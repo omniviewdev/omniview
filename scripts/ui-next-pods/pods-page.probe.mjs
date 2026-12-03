@@ -1,80 +1,65 @@
-// Probes the REAL Pods page (real Go host, the Kubernetes plugin's own bundle, real kind cluster) in WebKit and Chromium at 1440 x 900 and 1030 x 720. Read only:
-// kubectl is only ever asked `get pods -A --no-headers`; the page is only read and driven with real key presses and real pointer events.
+// Probes the real Pods list in WebKit and Chromium. The app and the kubectl oracle read the same cluster.
 //
 //   node scripts/ui-next-pods/pods-page.probe.mjs             (run from the worktree root)
 //
-//   PAGE_URL=<url>            default http://127.0.0.1:34302/ (the window as the native app opens it: no parameter, no hash; the plugin picks its first connection.
-//                             `/#/kubernetes/pods?connection=<id>` names one)
-//   KUBECONFIG_PATH=<file>    default /tmp/ov-1a6-env/kubeconfig
-//   AXE=<path to axe.min.js>  default: the first of /tmp/ov-axe, /tmp/axe-core, /tmp/atoms/axe (node_modules/axe-core/axe.min.js) that exists
-//   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1030x720   (defaults: both of each)
-//   SECTIONS=keyboard,names,axe,counts,shift   (default: all)
+//   PAGE_URL=<url>            base URL of the real host; opens Pods through the plugin landing and the resource sidebar
+//   KUBECONFIG_PATH=<file>    kubeconfig for the test cluster
+//   AXE=<path to axe.min.js>  optional override for the kit's installed axe-core
+//   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)
+//   SECTIONS=keyboard,structured,names,axe,counts,shift   (default: all)
 //   REPORT=<file>             write every assertion, focus order, axe result and sample table as JSON
 //
 // One line per assertion: PASS|FAIL [engine viewport] name -- measured value. INFO lines are measurements with no bar. Exit code 1 on any FAIL.
 //
-//   keyboard  Tab order of the page (Refresh, ONE chip stop, search, the table's scroll region), Shift+Tab back, the chips' roving keys,
-//             the search (Escape, Enter, the 500 ms debounce, the clear control), Clear filters and its focus, Refresh (Enter and Space, focus
+//   keyboard  Filter-row tab order, picker navigation and multiselect, literal search, inline clear and focus, Refresh (Enter and Space, focus
 //             kept, aria-disabled, description) -- WebKit on macOS skips buttons with Tab: Alt+Tab there, as the kit's probes do
 //   names     aria snapshot, the names the plan fixes, a name on every control, no `title` attribute
 //   axe       axe-core in six states: ready, filter, search with a result, search without, during Refresh, after it
-//   counts    footer text and chip counts against kubectl, DOM element counts per region, all rows reached by scrolling
+//   counts    footer and State choices against kubectl, closed-picker work, all rows reached by scrolling
 //   shift     requestAnimationFrame samples of six rectangles around the user's own Refresh: movement must be 0
 import { writeFileSync } from 'node:fs';
-import { ENGINES, VIEWPORTS, check, classify, findAxe, info, installHelpers, readKube, results, sleep, tally } from './pods-page.probe-lib.mjs';
+import { clearFilters, stateCounts, stateList, stateTrigger, toggleState } from './filter-picker.mjs';
+import { kubectl, openPods, readPage } from './parity.mjs';
+import { ENGINES, VIEWPORTS, check, findAxe, info, installHelpers, readKube, results, sleep, tally } from './pods-page.probe-lib.mjs';
 
 const PAGE_URL = process.env.PAGE_URL ?? 'http://127.0.0.1:34302/';
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
-const sections = new Set((process.env.SECTIONS ?? 'keyboard,names,axe,counts,shift').split(','));
+const sections = new Set((process.env.SECTIONS ?? 'keyboard,structured,names,axe,counts,shift').split(','));
 const axe = findAxe();
 const report = { focusOrder: {}, axe: {}, counts: {}, shift: {}, snapshot: {}, dom: {} };
 
 // ---------------------------------------------------------------------------------------------------------------------------
 const active = (page) => page.evaluate(() => window.__p.describe(document.activeElement));
-const footerText = (page) => page.evaluate(() => document.querySelector('[data-ov-part=footer] [role=status]')?.textContent?.trim() ?? null);
-const slotText = (page) => page.evaluate(() => document.querySelector('[data-ov-slot]')?.textContent?.trim() ?? '');
-const chips = (page) => page.evaluate(() => [...document.querySelectorAll('[role=group][aria-label="Pod state"] button')].map((b) => ({
-  label: b.firstElementChild?.firstChild?.textContent?.trim() ?? b.textContent, count: b.querySelector('b')?.textContent ?? null, pressed: b.getAttribute('aria-pressed'), tabindex: b.getAttribute('tabindex'),
-})));
-const rowCount = (page) => page.evaluate(() => document.querySelectorAll('tbody tr').length);
+const footerText = (page) => page.evaluate(() => window.__p.pane()?.querySelector('[data-ov-part=footer] [role=status]')?.textContent?.trim() ?? null);
+const slotText = (page) => page.evaluate(() => window.__p.pane()?.querySelector('[data-ov-slot]')?.textContent?.trim() ?? '');
+const filterRow = (page) => page.getByRole('group', { name: 'Search and filter Pods', exact: true });
+const rowCount = (page) => page.getByRole('region', { name: 'Pods', exact: true }).locator('tbody tr').count();
 const stopKey = (d) => `${d.role}:${d.name}`;
 const search = (page) => page.evaluate(() => {
-  const i = document.querySelector('input[type=search]');
+  const i = window.__p.pane()?.querySelector('input[type=search]');
   return i ? { value: i.value, focused: document.activeElement === i } : null;
 });
 
 async function fresh(page) {
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      await page.goto(PAGE_URL);
-      await page.waitForSelector('[data-testid=pod-name]', { timeout: 20000 });
-      await page.waitForFunction(() => /^\d+ Pods$/.test(document.querySelector('[data-ov-part=footer] [role=status]')?.textContent?.trim() ?? ''), null, { timeout: 20000 });
-      break;
-    } catch (error) {
-      const state = await page.evaluate(() => ({ view: document.querySelector('[data-ov-state]')?.getAttribute('data-ov-state') ?? null, text: document.body.innerText.slice(0, 160) })).catch(() => null);
-      console.log(`INFO [load] attempt ${attempt} did not render rows: ${JSON.stringify(state)}`);
-      if (attempt >= 2) throw error;
-    }
-  }
-  await sleep(900);
+  const panel = page.getByRole('dialog', { name: 'Filter fields' });
+  if (await panel.isVisible()) await panel.getByRole('button', { name: 'Close filter fields' }).click();
+  if (await clearFilters(page).isVisible()) await clearFilters(page).click();
+  const field = page.getByRole('searchbox', { name: 'Search Pods', exact: true });
+  await field.fill('');
+  await field.press('Enter');
+  await page.waitForFunction(() => /^\d[\d,]* Pods$/.test(window.__p.pane()?.querySelector('[data-ov-part=footer] [role=status]')?.textContent?.trim() ?? ''));
+  await page.waitForFunction(() => {
+    const refresh = window.__p.pane()?.querySelector('button[aria-label="Refresh Pods"]');
+    return refresh && refresh.getAttribute('aria-disabled') !== 'true' && !refresh.disabled;
+  });
 }
 
-const keyFor = (engine, back) => `${engine === 'webkit' ? 'Alt+' : ''}${back ? 'Shift+' : ''}Tab`;
+const keyFor = (engine, back) => `${engine === 'webkit' && process.platform === 'darwin' ? 'Alt+' : ''}${back ? 'Shift+' : ''}Tab`;
 async function press(page, engine, back = false) {
   await page.keyboard.press(keyFor(engine, back));
   await sleep(40);
   return active(page);
-}
-/** Walk with Tab until focus leaves the page (or `max`): every stop, the last one outside the page when there is one. */
-async function walk(page, engine, back, max = 8) {
-  const stops = [];
-  for (let i = 0; i < max; i += 1) {
-    const d = await press(page, engine, back);
-    stops.push(d);
-    if (!d.inPage) break;
-  }
-  return stops;
 }
 async function tabTo(page, engine, pred, max = 8) {
   for (let i = 0; i < max; i += 1) {
@@ -86,7 +71,6 @@ async function tabTo(page, engine, pred, max = 8) {
 }
 const isRefresh = (d) => d.role === 'button' && d.name === 'Refresh Pods';
 const isSearch = (d) => d.role === 'searchbox';
-const isChip = (d) => d.role === 'button' && /^(All|Running|Pending|Failed|Completed) \d+$/.test(d.name);
 const expectedFooter = (total, k) => (k === total ? `${total} Pods` : `${k} of ${total} Pods`);
 const nameMatches = (kube, q) => kube.filter((p) => `${p.name} ${p.namespace}`.toLowerCase().includes(q)).length;
 const orderOf = (stops) => stops.map((d) => `${stopKey(d)}${d.pressed === null || d.pressed === undefined ? '' : `[pressed=${d.pressed}]`}`);
@@ -107,77 +91,42 @@ async function keyboard(page, engine, s) {
   const total = kube.length;
   const t = tally(kube);
 
-  // ---- 1. Tab order from a click on the title, and back.
-  await page.locator('[role=tabpanel] h1').click();
-  info(s, 'focus after clicking the title', stopKey(await active(page)));
-  const forward = await walk(page, engine, false);
-  const inside = forward.filter((d) => d.inPage);
-  const outside = forward.find((d) => !d.inPage);
-  report.focusOrder[s] = { forward: orderOf(forward), outside: outside ? stopKey(outside) : null };
-  const expected = ['button:Refresh Pods', `button:All ${total}[pressed=true]`, 'searchbox:Search Pods', 'region:Pods'];
-  check(s, 'Tab order inside the page', JSON.stringify(orderOf(inside)) === JSON.stringify(expected), { got: orderOf(inside), expected });
-  info(s, 'focus after the last page stop', outside ? `${stopKey(outside)} (${outside.tag})` : 'never left the page in 8 presses');
-  check(s, 'table rows and cells are not tab stops', !forward.some((d) => ['row', 'cell', 'gridcell'].includes(d.role) || ['tr', 'td'].includes(d.tag)), orderOf(forward));
-  const stopsDom = await page.evaluate(() => window.__p.tabStops().map((d) => `${d.role}:${d.name}`));
-  check(s, 'tabbable elements of the page (DOM)', stopsDom.length === 4, stopsDom);
+  // Only the row's own stops count here. Column headings and identity links remain reachable in the table.
+  const fieldControl = page.getByRole('searchbox', { name: 'Search Pods' });
+  await fieldControl.focus();
+  const forward = [await active(page)];
+  for (let i = 0; i < 5; i += 1) forward.push(await press(page, engine));
+  const backward = [];
+  for (let i = 0; i < 5; i += 1) backward.push(await press(page, engine, true));
+  report.focusOrder[s] = { forward: orderOf(forward), backward: orderOf(backward) };
+  const stops = ['searchbox:Search Pods', 'button:Add filter', 'button:State', 'button:Node', 'button:Labels', 'button:Annotations'];
+  check(s, 'Tab reaches Filter before the four pinned fields', JSON.stringify(forward.map(stopKey)) === JSON.stringify(stops), orderOf(forward));
+  check(s, 'Shift+Tab visits the same controls in reverse', JSON.stringify(backward.map(stopKey)) === JSON.stringify(stops.slice(0, -1).reverse()), orderOf(backward));
+  check(s, 'table rows and cells are not tab stops', await page.locator('tbody tr[tabindex="0"], tbody td[tabindex="0"]').count() === 0);
 
-  // back: tab forward to the table region, then Shift+Tab up to Refresh and out (a click inside the region would start the walk from the clicked node)
-  await fresh(page);
-  await page.locator('[role=tabpanel] h1').click();
-  const atRegion = await tabTo(page, engine, (d) => d.role === 'region');
-  info(s, 'focus after Tab to the table region', atRegion && stopKey(atRegion));
-  const back = await walk(page, engine, true);
-  report.focusOrder[s].back = orderOf(back);
-  const expectedBack = ['searchbox:Search Pods', `button:All ${total}[pressed=true]`, 'button:Refresh Pods'];
-  check(s, 'Shift+Tab walks the page back', JSON.stringify(orderOf(back.filter((d) => d.inPage))) === JSON.stringify(expectedBack), { got: orderOf(back), expected: expectedBack });
-  const left = back.find((d) => !d.inPage);
-  info(s, 'focus after Refresh, Shift+Tab', left ? `${stopKey(left)} (${left.tag})` : 'did not leave');
-
-  // ---- 2. The chips: one stop, arrows move and activate nothing, Space and Enter toggle.
-  await fresh(page);
-  await page.locator('[role=tabpanel] h1').click();
-  const chip0 = await tabTo(page, engine, isChip);
-  check(s, 'Tab reaches the pressed chip', chip0 && chip0.name === `All ${total}` && chip0.pressed === 'true', chip0 && stopKey(chip0));
-  const before = await chips(page);
-  check(s, 'the chips are ONE tab stop (roving tabindex)', before.filter((c) => c.tabindex === '0').length === 1, before.map((c) => `${c.label}:${c.tabindex}`));
-  check(s, 'quick filter counts shown', JSON.stringify(before.map((c) => [c.label, Number(c.count)])) === JSON.stringify([['All', t.all], ['Running', t.running], ['Pending', t.pending], ['Failed', t.failed], ['Completed', t.completed]]), before.map((c) => `${c.label} ${c.count}`));
-  const moves = [];
-  for (const key of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowLeft', 'End', 'Home', 'ArrowLeft']) {
-    await page.keyboard.press(key);
-    await sleep(30);
-    moves.push(`${key}->${(await active(page)).name}`);
-  }
-  report.focusOrder[s].chipMoves = moves;
-  info(s, 'chip focus moves (start All)', moves);
-  const afterMoves = await chips(page);
-  check(s, 'arrow, Home and End keys activate nothing', JSON.stringify(afterMoves.map((c) => c.pressed)) === JSON.stringify(before.map((c) => c.pressed)) && (await footerText(page)) === `${total} Pods`, { pressed: afterMoves.map((c) => c.pressed), footer: await footerText(page) });
-  const rightOnce = await (async () => { await page.keyboard.press('Home'); await page.keyboard.press('ArrowRight'); await sleep(30); return active(page); })();
-  check(s, 'ArrowRight from All focuses Running', rightOnce.name === `Running ${t.running}`, stopKey(rightOnce));
-  await page.keyboard.press('End');
-  await sleep(30);
-  const end = await active(page);
-  check(s, 'End focuses Completed', end.name === `Completed ${t.completed}`, stopKey(end));
+  await stateTrigger(page).focus();
+  await page.keyboard.press('Enter');
+  const list = stateList(page);
+  await list.waitFor();
+  const completed = list.getByRole('checkbox', { name: 'Completed', exact: true });
+  const running = list.getByRole('checkbox', { name: 'Running', exact: true });
+  for (let i = 0; i < 20 && !(await completed.evaluate((el) => document.activeElement === el)); i += 1) await press(page, engine);
+  check(s, 'keyboard reaches Completed without changing the result', await completed.evaluate((el) => document.activeElement === el) && (await footerText(page)) === `${total} Pods`);
   await page.keyboard.press('Space');
-  await sleep(120);
-  const afterSpace = await chips(page);
-  const focusSpace = await active(page);
-  check(s, 'Space toggles aria-pressed on the focused chip', afterSpace.at(-1).pressed === 'true' && afterSpace[0].pressed === 'false' && focusSpace.name === `Completed ${t.completed}`, afterSpace.map((c) => `${c.label}:${c.pressed}`));
-  check(s, 'filter chosen: footer reads K of N Pods', (await footerText(page)) === expectedFooter(total, t.completed), await footerText(page));
-  check(s, 'still ONE tab stop after choosing', (await chips(page)).filter((c) => c.tabindex === '0').length === 1, (await chips(page)).map((c) => `${c.label}:${c.tabindex}`));
-  await page.keyboard.press('Enter');
-  await sleep(120);
-  const afterEnter = await chips(page);
-  check(s, 'Enter on the pressed chip toggles it back (All pressed)', afterEnter.at(-1).pressed === 'false' && afterEnter[0].pressed === 'true' && (await footerText(page)) === `${total} Pods`, afterEnter.map((c) => `${c.label}:${c.pressed}`));
-  await page.keyboard.press('Home');
-  await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Enter');
-  await sleep(120);
-  const afterEnter2 = await chips(page);
-  check(s, 'Enter on Running presses it', afterEnter2[1].pressed === 'true' && (await footerText(page)) === expectedFooter(total, t.running), afterEnter2.map((c) => `${c.label}:${c.pressed}`));
+  check(s, 'Space applies the focused choice', await completed.isChecked() && await waitFooter(page, expectedFooter(total, t.completed), 1500) !== null);
+  for (let i = 0; i < 8 && !(await running.evaluate((el) => document.activeElement === el)); i += 1) await press(page, engine, true);
+  await page.keyboard.press('Space');
+  check(s, 'adding Running ORs the two checked states', await running.isChecked() && await completed.isChecked() && await waitFooter(page, expectedFooter(total, t.running + t.completed), 1500) !== null);
+  await page.keyboard.press('Escape');
+  check(s, 'Escape returns to State without dropping applied choices', !(await list.isVisible())
+    && await stateTrigger(page).evaluate((button) => document.activeElement === button)
+    && await footerText(page) === expectedFooter(total, t.running + t.completed));
+  check(s, 'speech input can target the visible selected State and its additional choice',
+    await filterRow(page).getByRole('button', { name: /^State\s+(?:Running|Completed)\s+\+1$/ }).isVisible());
 
   // ---- 3. The search.
   await fresh(page);
-  await page.locator('[role=tabpanel] h1').click();
+  await page.getByRole('heading', { level: 1, name: 'Pods', exact: true }).click();
   const field = await tabTo(page, engine, isSearch);
   check(s, 'Tab reaches the search field', Boolean(field) && field.name === 'Search Pods', field && stopKey(field));
   const debounceQ = 'cart';
@@ -190,10 +139,9 @@ async function keyboard(page, engine, s) {
   const applied = ms === null ? null : Date.now() - tEnd;
   check(s, 'typed text is applied ~500 ms after the last key', applied !== null && applied >= 380 && applied <= 900, { appliedAfterMs: applied, footer: await footerText(page), expected: expectedFooter(total, kDebounce) });
   check(s, 'the clear control exists while there is text and is out of the tab order', await page.evaluate(() => { const b = document.querySelector('input[type=search]')?.parentElement?.querySelector('button'); return Boolean(b) && b.tabIndex === -1; }), await page.evaluate(() => { const b = document.querySelector('input[type=search]')?.parentElement?.querySelector('button'); return b ? { name: b.getAttribute('aria-label'), tabindex: b.getAttribute('tabindex') } : null; }));
-  check(s, 'Clear filters appears while a search is applied', await page.getByRole('button', { name: 'Clear filters', exact: true }).count() === 1);
-  const withText = await walk(page, engine, false);
-  report.focusOrder[s].withTextFromSearch = orderOf(withText);
-  check(s, 'with text applied: Tab from the search goes to Clear filters then the region, never the clear control', JSON.stringify(orderOf(withText.filter((d) => d.inPage))) === JSON.stringify(['button:Clear filters', 'region:Pods']), orderOf(withText));
+  check(s, 'text alone has no duplicate Clear command', await clearFilters(page).count() === 0);
+  const afterText = await press(page, engine);
+  check(s, 'Tab skips the text clear affordance and reaches Add filter', afterText.name === 'Add filter', stopKey(afterText));
   // Escape
   await page.locator('input[type=search]').click();
   await page.evaluate(() => { window.__esc = null; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__esc = { prevented: e.defaultPrevented }; }); });
@@ -205,7 +153,7 @@ async function keyboard(page, engine, s) {
   check(s, 'Escape applies the cleared search at once', cleared !== null && cleared < 300, { ms: cleared, footer: await footerText(page) });
   const esc = await page.evaluate(() => window.__esc);
   check(s, 'Escape does not bubble to the shell (document listener not reached)', esc === null, esc === null ? 'not reached' : `reached, defaultPrevented=${esc.prevented}`);
-  check(s, 'Clear filters is gone with nothing applied', await page.getByRole('button', { name: 'Clear filters', exact: true }).count() === 0);
+  check(s, 'structured clear is absent with nothing applied', await clearFilters(page).count() === 0);
   void t0;
   // Enter
   await page.keyboard.type('nightly', { delay: 20 });
@@ -213,37 +161,20 @@ async function keyboard(page, engine, s) {
   const kNightly = nameMatches(kube, 'nightly');
   const enterMs = await waitFooter(page, expectedFooter(total, kNightly), 300);
   check(s, 'Enter applies the search at once (< 300 ms, debounce is 500)', enterMs !== null && enterMs < 300, { ms: enterMs, footer: await footerText(page), expected: expectedFooter(total, kNightly) });
-  // Clear filters by pointer: focus returns to the field
-  await page.getByRole('button', { name: 'Completed', exact: false }).click();
-  await sleep(100);
-  const toolbarBefore = await chips(page);
-  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await sleep(150);
-  const afterClear = await search(page);
-  const chipsAfter = await chips(page);
-  check(s, 'Clear filters (pointer) returns focus to the search field and clears search and filter', Boolean(afterClear?.focused) && afterClear.value === '' && chipsAfter[0].pressed === 'true' && (await footerText(page)) === `${total} Pods`, { search: afterClear, allPressed: chipsAfter[0].pressed, footer: await footerText(page), chosenBefore: toolbarBefore.filter((c) => c.pressed === 'true').map((c) => c.label) });
-  // by keyboard
-  await page.keyboard.type('nightly');
-  await page.keyboard.press('Enter');
-  await sleep(120);
-  const nextStop = await press(page, engine, false);
-  check(s, 'Tab from the applied search reaches Clear filters', nextStop.name === 'Clear filters', stopKey(nextStop));
-  await page.keyboard.press('Enter');
-  await sleep(150);
-  const afterClearKey = await search(page);
-  check(s, 'Clear filters (Enter) returns focus to the search field', Boolean(afterClearKey?.focused) && afterClearKey.value === '' && (await footerText(page)) === `${total} Pods`, { search: afterClearKey, footer: await footerText(page) });
-  await page.keyboard.type('nightly');
-  await page.keyboard.press('Enter');
-  await sleep(120);
-  await press(page, engine, false);
-  await page.keyboard.press('Space');
-  await sleep(150);
-  const afterClearSpace = await search(page);
-  check(s, 'Clear filters (Space) returns focus to the search field', Boolean(afterClearSpace?.focused) && afterClearSpace.value === '', afterClearSpace);
+  // Clear a structured condition and any pending text through the row, by pointer and by keyboard.
+  for (const method of ['pointer', 'Enter', 'Space']) {
+    await toggleState(page, 'Completed');
+    await fieldControl.fill('nightly');
+    const clear = clearFilters(page);
+    if (method === 'pointer') await clear.click();
+    else await clear.press(method);
+    const afterClear = await search(page);
+    check(s, `Clear (${method}) cancels search and State and returns focus`, afterClear?.focused && afterClear.value === '' && !(await clear.isVisible()) && await waitFooter(page, `${total} Pods`, 1500) !== null, afterClear);
+  }
 
   // ---- 4. Refresh: reachable, operable, keeps focus, says why it is unavailable.
   await fresh(page);
-  await page.locator('[role=tabpanel] h1').click();
+  await page.getByRole('heading', { level: 1, name: 'Pods', exact: true }).click();
   const refresh = await tabTo(page, engine, isRefresh);
   check(s, 'Tab reaches Refresh', Boolean(refresh), refresh && stopKey(refresh));
   const idle = await active(page);
@@ -282,39 +213,38 @@ async function names(page, engine, s) {
   await fresh(page);
   const kube = readKube();
   const t = tally(kube);
-  const snapshot = await page.locator('[role=tabpanel]').ariaSnapshot();
+  const pane = page.getByRole('tabpanel', { name: /^Pods(?:,|$)/ });
+  const snapshot = await pane.ariaSnapshot();
   report.snapshot[s] = snapshot;
-  const h1s = await page.evaluate(() => [...document.querySelectorAll('h1')].map((h) => h.textContent));
+  const h1s = await pane.getByRole('heading', { level: 1 }).allTextContents();
   check(s, 'one h1 "Pods"', JSON.stringify(h1s) === '["Pods"]', h1s);
   check(s, 'button "Refresh Pods"', (await page.getByRole('button', { name: 'Refresh Pods', exact: true }).count()) === 1);
-  const stateGroup = page.getByRole('group', { name: 'Pod state', exact: true });
-  check(s, 'group "Pod state"', (await stateGroup.count()) === 1);
-  const want = [`All ${t.all}`, `Running ${t.running}`, `Pending ${t.pending}`, `Failed ${t.failed}`, `Completed ${t.completed}`];
-  const got = [];
-  for (const name of want) got.push([name, await stateGroup.getByRole('button', { name, exact: true }).count()]);
-  check(s, 'chips named All N, Running N, Pending N, Failed N, Completed N', got.every(([, n]) => n === 1) && (await stateGroup.getByRole('button').count()) === 5, got);
+  check(s, 'State choices are absent while closed', !(await stateList(page).isVisible()));
+  const options = await stateCounts(page);
+  const expected = [['Any state', t.all], ['Running', t.running], ['Pending', t.pending], ['Failed', t.failed], ['Completed', t.completed]];
+  check(s, 'open State lists named choices with kubectl counts', JSON.stringify(options.map(({ label, count }) => [label, Number(count)])) === JSON.stringify(expected), options);
+  await page.keyboard.press('Escape');
   const toolbar = page.getByRole('group', { name: 'Search and filter Pods', exact: true });
   check(s, 'group "Search and filter Pods" with searchbox "Search Pods"', (await toolbar.count()) === 1 && (await toolbar.getByRole('searchbox', { name: 'Search Pods', exact: true }).count()) === 1);
   const region = page.getByRole('region', { name: 'Pods', exact: true });
   check(s, 'region "Pods" holding the table', (await region.count()) === 1 && (await region.locator('table').count()) === 1);
   const unnamed = await page.evaluate(() => {
-    const root = document.querySelector('[role=tabpanel]');
+    const root = window.__p.pane();
     const sel = 'button,input,select,textarea,a[href],[role=button],[role=tab],[role=checkbox],[role=switch],[role=progressbar],[role=group],[role=region],[role=searchbox],[role=status]:not(:empty),svg:not([aria-hidden=true])';
     return [...root.querySelectorAll(sel)].filter((el) => !window.__p.nameOf(el) && el.getAttribute('role') !== 'status').map((el) => `${el.tagName.toLowerCase()}${el.getAttribute('role') ? `[role=${el.getAttribute('role')}]` : ''}`);
   });
   check(s, 'every control has a name (buttons, inputs, groups, region, non-hidden svg)', unnamed.length === 0, unnamed);
-  info(s, 'the table itself has no accessible name (the region "Pods" names it)', await page.evaluate(() => { const t = document.querySelector('table'); return { name: window.__p.nameOf(t), ariaLabel: t.getAttribute('aria-label'), caption: Boolean(t.querySelector('caption')) }; }));
+  info(s, 'the table itself has no accessible name (the region "Pods" names it)', await region.locator('table').evaluate((t) => ({ name: window.__p.nameOf(t), ariaLabel: t.getAttribute('aria-label'), caption: Boolean(t.querySelector('caption')) })));
   const titles = await page.evaluate(() => ({
-    page: [...document.querySelector('[role=tabpanel]').querySelectorAll('[title]')].map((e) => e.tagName),
-    shell: [...document.querySelectorAll('[title]')].filter((e) => !document.querySelector('[role=tabpanel]').contains(e)).map((e) => e.tagName),
+    page: [...window.__p.pane().querySelectorAll('[title]')].map((e) => e.tagName),
+    shell: [...document.querySelectorAll('[title]')].filter((e) => !window.__p.pane().contains(e)).map((e) => e.tagName),
     svgTitle: document.querySelectorAll('svg title').length,
   }));
   check(s, 'no title attribute in the page', titles.page.length === 0 && titles.svgTitle === 0, titles);
   check(s, 'no title attribute in the shell either', titles.shell.length === 0, titles.shell);
-  const cellNames = [...snapshot.matchAll(/- row "[^"]*":\n\s+- cell "([^"]*)"/g)].map((m) => m[1]);
-  const fulls = await page.evaluate(() => [...document.querySelectorAll('tbody tr')].filter((tr) => tr.querySelector('[data-testid=pod-name]')).map((tr) => { const n = tr.querySelector('[data-testid=pod-name]'); return { full: n.getAttribute('data-ov-full') ?? n.textContent, ns: tr.querySelector('[data-testid=pod-namespace]')?.textContent }; }));
-  const split = cellNames.map((c, i) => ({ c, full: fulls[i]?.full })).filter((x) => x.full && !x.c.includes(x.full));
-  check(s, 'a Pod name cell is read whole in the accessibility tree (split name halves are joined without a space)', cellNames.length > 0 && split.length === 0, split.length ? { splitRows: split.length, of: cellNames.length, first: split[0] } : { rows: cellNames.length });
+  const fulls = await region.locator('[data-testid=pod-name]').evaluateAll((names) => names.map((n) => n.getAttribute('data-ov-full') ?? n.textContent));
+  const split = (await Promise.all(fulls.map(async (name) => await region.getByRole('cell', { name, exact: true }).count() > 0 ? undefined : name))).filter(Boolean);
+  check(s, 'each mounted Pod name has a cell with its full accessible name', fulls.length > 0 && split.length === 0, split.length ? split : { rows: fulls.length });
   if (engine === 'chromium') {
     const cdp = await page.context().newCDPSession(page);
     const { nodes } = await cdp.send('Accessibility.getFullAXTree');
@@ -329,7 +259,7 @@ async function runAxe(page) {
   const slotBefore = await slotText(page);
   const found = await page.evaluate(() => axe.run(document, { resultTypes: ['violations'] }).then((r) => r.violations.map((v) => ({
     id: v.id, impact: v.impact, help: v.help,
-    nodes: v.nodes.map((n) => ({ target: n.target.join(' '), inPage: (() => { try { const el = document.querySelector(n.target[0]); return Boolean(el && document.querySelector('[role=tabpanel]').contains(el)); } catch { return null; } })(), html: n.html.slice(0, 110) })),
+    nodes: v.nodes.map((n) => ({ target: n.target.join(' '), inPage: (() => { try { const el = document.querySelector(n.target[0]); return Boolean(el && window.__p.pane().contains(el)); } catch { return null; } })(), html: n.html.slice(0, 110) })),
   }))));
   return { found, slotBefore, slotAfter: await slotText(page) };
 }
@@ -353,11 +283,14 @@ async function axeSection(page, engine, s) {
     states.push({ name, violations: res.found.map((v) => ({ id: v.id, impact: v.impact, nodes: v.nodes.length })) });
   };
   await record('ready', async () => [(await footerText(page)) === `${total} Pods`, await footerText(page)]);
-  await page.getByRole('button', { name: `Running ${t.running}`, exact: true }).click();
-  await sleep(150);
+  await stateTrigger(page).click();
+  await stateList(page).getByRole('checkbox', { name: 'Running', exact: true }).waitFor();
+  await record('State picker open', async () => [await stateList(page).isVisible(), 'State']);
+  await page.keyboard.press('Escape');
+  await toggleState(page, 'Running');
+  await waitFooter(page, expectedFooter(total, t.running), 1500);
   await record('filter chosen', async () => [(await footerText(page)) === expectedFooter(total, t.running), await footerText(page)]);
-  await page.getByRole('button', { name: `Running ${t.running}`, exact: true }).click();
-  await sleep(100);
+  await clearFilters(page).click();
   await page.locator('input[type=search]').click();
   await page.keyboard.type('cart');
   await sleep(700);
@@ -367,11 +300,10 @@ async function axeSection(page, engine, s) {
   await page.keyboard.type('zzqxnonsense');
   await sleep(700);
   await record('search with NO result', async () => [(await rowCount(page)) === 0, { rows: await rowCount(page), footer: await footerText(page), view: await page.evaluate(() => document.querySelector('[data-ov-state]')?.getAttribute('data-ov-state')) }]);
-  await page.getByRole('button', { name: 'Clear filters', exact: true }).click();
-  await sleep(200);
+  await page.getByRole('searchbox', { name: 'Search Pods' }).press('Escape');
   await page.getByRole('button', { name: 'Refresh Pods', exact: true }).click();
   await record('during Refresh ("Refreshing…")', async (res) => [res.slotBefore.includes('Refreshing') && res.slotAfter.includes('Refreshing'), { slotBefore: res.slotBefore, slotAfter: res.slotAfter }]);
-  await page.waitForFunction(() => document.querySelector('[data-ov-slot]')?.textContent?.includes('Updated'), null, { timeout: 5000 });
+  await page.waitForFunction(() => window.__p.pane()?.querySelector('[data-ov-slot]')?.textContent?.includes('Updated'), null, { timeout: 5000 });
   await record('after Refresh ("Updated")', async (res) => [res.slotBefore.includes('Updated') && res.slotAfter.includes('Updated'), { slotBefore: res.slotBefore, slotAfter: res.slotAfter }]);
   report.axe[s] = states;
 }
@@ -380,13 +312,13 @@ async function axeSection(page, engine, s) {
 async function counts(page, engine, s) {
   await fresh(page);
   let kube = readKube();
-  let got = { footer: await footerText(page), chips: await chips(page) };
+  let got = { footer: await footerText(page), options: await stateCounts(page) };
   let t = tally(kube);
-  const mismatch = () => got.footer !== `${kube.length} Pods` || JSON.stringify(got.chips.map((c) => Number(c.count))) !== JSON.stringify([t.all, t.running, t.pending, t.failed, t.completed]);
+  const mismatch = () => got.footer !== `${kube.length} Pods` || JSON.stringify(got.options.map((c) => Number(c.count))) !== JSON.stringify([t.all, t.running, t.pending, t.failed, t.completed]);
   if (mismatch()) { // a Pod may have been created or deleted between the two reads: once more, page first then kubectl
     await sleep(1500);
     await fresh(page);
-    got = { footer: await footerText(page), chips: await chips(page) };
+    got = { footer: await footerText(page), options: await stateCounts(page) };
     kube = readKube();
     t = tally(kube);
   }
@@ -394,36 +326,32 @@ async function counts(page, engine, s) {
   for (const p of kube) statuses[p.status] = (statuses[p.status] ?? 0) + 1;
   info(s, 'kubectl STATUS words', statuses);
   check(s, '(a) footer reads "N Pods" with N = lines of kubectl get pods -A', got.footer === `${kube.length} Pods`, { footer: got.footer, kubectl: kube.length });
-  check(s, '(b) chip counts equal the plan rule applied to kubectl', JSON.stringify(got.chips.map((c) => Number(c.count))) === JSON.stringify([t.all, t.running, t.pending, t.failed, t.completed]), { page: got.chips.map((c) => `${c.label} ${c.count}`), kubectl: t });
-  report.counts[s] = { footer: got.footer, chips: got.chips, kubectl: t };
-  // a filter chosen: footer "K of N Pods", rows and chips (real pointer)
+  check(s, '(b) open State counts match kubectl', !mismatch(), { page: got.options, kubectl: t });
+  report.counts[s] = { footer: got.footer, options: got.options, kubectl: t };
   for (const [id, label] of [['running', 'Running'], ['pending', 'Pending'], ['failed', 'Failed'], ['completed', 'Completed']]) {
-    await page.getByRole('button', { name: new RegExp(`^${label} \\d+$`) }).click();
-    await sleep(150);
-    const f = await footerText(page);
-    const rows = await rowCount(page);
-    check(s, `(a) filter ${label}: footer "K of N Pods"`, f === expectedFooter(kube.length, t[id]), { footer: f, expected: expectedFooter(kube.length, t[id]), rowsMounted: rows });
-    await page.getByRole('button', { name: new RegExp(`^${label} \\d+$`) }).click();
-    await sleep(100);
+    await toggleState(page, label);
+    const expected = expectedFooter(kube.length, t[id]);
+    check(s, `choosing ${label} narrows the Pods`, await waitFooter(page, expected, 1500) !== null, { footer: await footerText(page), expected });
+    await clearFilters(page).click();
   }
   // (c) DOM element counts
   const dom = await page.evaluate(() => {
-    const q = (sel) => document.querySelector(sel);
+    const page_ = window.__p.pane();
+    const q = (sel) => page_.querySelector(sel);
     const d = (el) => (el ? el.querySelectorAll('*').length : null);
     const group = q('[role=group][aria-label^="Search and filter"]');
     const block = q('[data-ov-block=toolbar]');
-    const page_ = q('[role=tabpanel]');
     const row = q('tbody tr');
     const tags = (el) => { const m = {}; el.querySelectorAll('*').forEach((e) => { m[e.tagName.toLowerCase()] = (m[e.tagName.toLowerCase()] ?? 0) + 1; }); return m; };
     return {
-      pageHeaderDescendants: d(q('[role=tabpanel] header')),
+      pageHeaderDescendants: d(q('header')),
       toolbarChromeElements: block && group ? 1 + d(block) - d(group) : null,
       toolbarBlockDescendants: d(block),
       searchFieldDescendants: d(group),
       footerDescendants: d(q('[data-ov-part=footer]')),
-      filtersStripDescendants: d(q('[data-ov-block=filters]')),
+      closedOptions: document.querySelectorAll('[data-ov-part=filter-option]').length,
       tableRowDescendants: d(row), tableRowElementsWithSelf: row ? d(row) + 1 : null, tableRowTags: row ? tags(row) : null,
-      rowsMounted: document.querySelectorAll('tbody tr').length,
+      rowsMounted: page_.querySelectorAll('tbody tr').length,
       pageElementsWithin: d(page_) + 1, documentElements: document.querySelectorAll('*').length,
       dataViewDescendants: d(q('[data-ov-state]')),
     };
@@ -433,10 +361,15 @@ async function counts(page, engine, s) {
   const withText = await page.evaluate(() => document.querySelector('[role=group][aria-label^="Search and filter"]').querySelectorAll('*').length);
   report.dom[s] = { ...dom, searchFieldWithText: withText };
   info(s, '(c) DOM element counts as rendered', report.dom[s]);
-  check(s, '(c) page header descendants = 7 (unit test)', dom.pageHeaderDescendants === 7, dom.pageHeaderDescendants);
+  check(s, '(c) filter controls belong to one row outside the page header', await filterRow(page).evaluate((row) => row.closest('header') === null && row.querySelectorAll('input[type=search]').length === 1));
   check(s, '(c) footer descendants = 2 (unit test)', dom.footerDescendants === 2, dom.footerDescendants);
-  check(s, '(c) search field = 4, 7 with text (unit test)', dom.searchFieldDescendants === 4 && withText === 7, { rest: dom.searchFieldDescendants, withText });
-  check(s, '(c) toolbar chrome = 2 (unit test)', dom.toolbarChromeElements === 2, dom.toolbarChromeElements);
+  check(s, '(c) draft text mounts no option rows', dom.closedOptions === 0 && await page.locator('[data-ov-part=filter-option]').count() === 0);
+  const oneLine = await filterRow(page).evaluate((row) => {
+    const rail = row.getBoundingClientRect();
+    const controls = [...row.querySelectorAll('input, button')].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0);
+    return controls.every((box) => box.top >= rail.top - 1 && box.bottom <= rail.bottom + 1 && box.right <= rail.right + 1) && rail.height <= 29;
+  });
+  check(s, '(c) visible controls fit in one compact row', oneLine);
   // (d) every row is reachable through the virtualised region
   await fresh(page);
   const region = page.locator('[role=region][aria-label=Pods]');
@@ -465,7 +398,7 @@ async function counts(page, engine, s) {
   const missing = [...want].filter((k) => !gotKeys.has(k));
   const extra = [...gotKeys].filter((k) => !want.has(k));
   check(s, '(d) all rows reached by scrolling; set equals kubectl', missing.length === 0 && extra.length === 0 && gotKeys.size === kube.length, { collected: gotKeys.size, kubectl: kube.length, missing, extra, maxMountedAtOnce: mountedMax.v, reachedEnd: atEnd });
-  const rowcount = await page.evaluate(() => document.querySelector('table')?.getAttribute('aria-rowcount'));
+  const rowcount = await region.locator('table').getAttribute('aria-rowcount');
   check(s, '(d) table aria-rowcount = N + 1 (header)', Number(rowcount) === kube.length + 1, rowcount);
   // keyboard scroll on the focused region
   await region.evaluate((el) => { el.scrollTop = 0; });
@@ -479,12 +412,13 @@ async function counts(page, engine, s) {
 // ---------------------------------------------------------------------------------------------------------------------------
 async function shift(page, engine, s) {
   await fresh(page);
+  await page.waitForFunction(() => !window.__p.pane()?.querySelector('[data-ov-slot]')?.textContent?.trim());
   await page.evaluate(() => {
-    const q = (sel) => document.querySelector(sel);
+    const q = (sel) => window.__p.pane()?.querySelector(sel);
     const targets = {
-      pageHeader: () => q('[role=tabpanel] header'), quickFilters: () => q('[data-ov-block=filters]'), toolbar: () => q('[data-ov-block=toolbar]'),
+      pageHeader: () => q('header'), filterRow: () => q('[role=group][aria-label="Search and filter Pods"]'), toolbar: () => q('[data-ov-block=toolbar]'),
       tableHeader: () => q('thead'), firstRow: () => q('tbody tr'), footer: () => q('[data-ov-part=footer]'),
-      slot: () => q('[data-ov-slot]'), title: () => { const h = q('[role=tabpanel] h1'); const r = document.createRange(); r.selectNodeContents(h); return r; }, titleBox: () => q('[role=tabpanel] h1'), refresh: () => q('button[aria-label="Refresh Pods"]'),
+      slot: () => q('[data-ov-slot]'), title: () => { const h = q('h1'); const r = document.createRange(); r.selectNodeContents(h); return r; }, titleBox: () => q('h1'), refresh: () => q('button[aria-label="Refresh Pods"]'),
     };
     const state = { stop: false, frames: [] };
     window.__shift = state;
@@ -504,10 +438,10 @@ async function shift(page, engine, s) {
   });
   await sleep(500);
   await page.getByRole('button', { name: 'Refresh Pods', exact: true }).click();
-  await page.waitForFunction(() => document.querySelector('[data-ov-slot]')?.textContent?.includes('Updated'), null, { timeout: 8000 });
+  await page.waitForFunction(() => window.__p.pane()?.querySelector('[data-ov-slot]')?.textContent?.includes('Updated'), null, { timeout: 8000 });
   await sleep(1000);
   const frames = await page.evaluate(() => { window.__shift.stop = true; return window.__shift.frames; });
-  const required = ['pageHeader', 'quickFilters', 'toolbar', 'tableHeader', 'firstRow', 'footer'];
+  const required = ['pageHeader', 'filterRow', 'toolbar', 'tableHeader', 'firstRow', 'footer'];
   const extras = ['title', 'refresh', 'slot', 'titleBox'];
   const first = frames[0].rects;
   const move = (key) => frames.reduce((m, f) => (f.rects[key] && first[key] ? Math.max(m, ...f.rects[key].map((v, i) => Math.abs(v - first[key][i]))) : m), 0);
@@ -520,7 +454,7 @@ async function shift(page, engine, s) {
   const table = Object.fromEntries([...required, ...extras].map((k) => [k, { rect0: first[k], maxMove: move(k) }]));
   report.shift[s] = { frames: frames.length, phases, movement: table };
   info(s, 'shift: frames per phase and the header slot rectangle [x,y,w,h]', phases);
-  for (const k of required) check(s, `shift: ${k} does not move around Refresh`, move(k) === 0, { maxMove: move(k), rect: first[k] });
+  for (const k of required) check(s, `shift: ${k} exists and does not move around Refresh`, first[k] !== null && move(k) === 0, { maxMove: move(k), rect: first[k] });
   for (const k of extras) {
     // the slot box opens from 0 width by design and the title's box gives it room: both are reported, the title's TEXT and Refresh are asserted
     if (k === 'slot' || k === 'titleBox') info(s, `shift: ${k} box (reported, not asserted)`, { maxMove: move(k), rect: first[k] });
@@ -530,15 +464,274 @@ async function shift(page, engine, s) {
   check(s, 'shift: the slot rectangle is the same in every frame of idle (stays, empty)', phases.idle?.slotConstant === true, phases.idle?.slot);
 }
 
+// Keep the same popup open for every edit. Compare the screen with Kubernetes objects,
+// not the UI's projected fields. Never log annotation values.
+async function metadata(page, scope, items) {
+  const row = filterRow(page);
+  const panel = page.getByRole('dialog', { name: 'Filter fields' });
+  const geometry = async () => {
+    const controls = row.locator('[data-ov-part=add-filter], [data-ov-filter-field]');
+    const edges = await controls.evaluateAll((elements) => elements.map((el) => {
+      const { x, y, width, height } = el.getBoundingClientRect();
+      return [el.getAttribute('data-ov-filter-field') ?? 'add', x, y, width, height];
+    }));
+    const { x, y } = await panel.boundingBox();
+    return { edges, panel: [x, y] };
+  };
+  const expected = (predicate) => items.filter(predicate).map((p) => `${p.metadata.namespace}/${p.metadata.name}`).sort();
+  const sameRows = async (name, matches) => {
+    if (matches.length === 0) throw new Error(`No oracle rows for ${name}`);
+    await waitFooter(page, expectedFooter(items.length, matches.length), 2500);
+    const actual = (await readPage(page)).names;
+    check(scope, name, JSON.stringify(actual) === JSON.stringify(matches), { expected: matches, actual });
+  };
+  await row.locator('[data-ov-filter-field=state]').click();
+  const running = panel.getByRole('checkbox', { name: 'Running', exact: true });
+  for (const [word, glyph] of [['Running', 'play'], ['Pending', 'clock'], ['Failed', 'status-error'], ['Completed', 'status-success']]) {
+    const choice = panel.getByRole('checkbox', { name: word, exact: true });
+    const actual = await choice.evaluate((input) => input.labels[0].querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph'));
+    check(scope, `${word} has its table status glyph without changing the checkbox name`, actual === glyph, { expected: glyph, actual });
+  }
+  const controlInsets = await row.evaluate((bar) => {
+    const inset = (el) => parseFloat(getComputedStyle(el).paddingInlineStart) + parseFloat(getComputedStyle(el).borderInlineStartWidth);
+    const input = bar.querySelector('input[type=search]');
+    const glyph = input.parentElement.querySelector('svg');
+    return [inset(bar.querySelector('[data-ov-part=add-filter]')), inset(bar.querySelector('[data-ov-filter-field]')),
+      glyph.getBoundingClientRect().left - input.getBoundingClientRect().left];
+  });
+  check(scope, 'Filter, pinned facets and the leading search glyph share an inset', Math.max(...controlInsets) - Math.min(...controlInsets) <= 1, controlInsets);
+  const count = panel.locator('[data-ov-part=filter-option]').filter({ has: page.getByRole('checkbox', { name: 'Running', exact: true }) }).locator('[data-ov-part=option-count]');
+  await count.waitFor();
+  const countBox = await count.boundingBox();
+  const pressCount = () => page.mouse.click(countBox.x + countBox.width / 2, countBox.y + countBox.height / 2);
+  await pressCount();
+  check(scope, 'clicking the visible count selects its option', await running.isChecked());
+  await pressCount();
+  check(scope, 'clicking the count again removes the same option', !await running.isChecked());
+  await panel.getByRole('button', { name: 'Close filter fields' }).click();
+  await row.locator('[data-ov-filter-field=labels]').click();
+  const before = await geometry();
+  const group = (name) => panel.getByRole('group', { name, exact: true });
+  const [paneBox, soloBox] = await Promise.all([row.boundingBox(), group('Labels keys').boundingBox()]);
+  check(scope, 'a single field uses the available editing width', soloBox.width >= Math.min(1000, paneBox.width * 0.8), { pane: paneBox.width, editor: soloBox.width });
+  await group('Labels keys').getByRole('button', { name: 'app', exact: true }).click();
+  const app = group('Labels: app');
+  const anyOf = app.getByRole('button', { name: 'Any of', exact: true });
+  await anyOf.click();
+  const appNames = new Set(items.map((pod) => pod.metadata.labels?.app).filter((name) => name !== undefined));
+  await app.getByRole('checkbox', { name: 'cart-api', exact: true }).waitFor();
+  const visibleValues = await app.getByRole('checkbox').evaluateAll((inputs) => inputs.filter((input) => {
+    const option = input.closest('[data-ov-part="filter-option"]');
+    const rect = option.getBoundingClientRect();
+    const list = option.parentElement.getBoundingClientRect();
+    return rect.top >= list.top - 1 && rect.bottom <= list.bottom + 1
+      && option.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+  }).length);
+  check(scope, 'exact values stay readable without scrolling after a key is selected', visibleValues >= Math.min(8, appNames.size), { visible: visibleValues, available: appNames.size });
+  await app.getByRole('checkbox', { name: 'cart-api', exact: true }).check();
+  await app.getByRole('checkbox', { name: 'payment-gateway', exact: true }).check();
+  const wantedApp = (p) => ['cart-api', 'payment-gateway'].includes(p.metadata.labels?.app);
+  await sameRows('two exact values of the same label are ORed', expected(wantedApp));
+  const component = 'app.kubernetes.io/component';
+  await group('Labels keys').getByRole('button', { name: component, exact: true }).click();
+  const componentEditor = group(`Labels: ${component}`);
+  const hasComponent = (p) => Object.hasOwn(p.metadata.labels ?? {}, component);
+  await panel.getByRole('button', { name: 'Annotations', exact: true }).click();
+  const annotation = 'metrics.example.com/scrape';
+  await group('Annotations keys').getByRole('button', { name: annotation, exact: true }).click();
+  const annotationEditor = group(`Annotations: ${annotation}`);
+  const [leftEditor, rightEditor] = await Promise.all([app.boundingBox(), annotationEditor.boundingBox()]);
+  check(scope, 'two open metadata fields have room for long names', leftEditor.width >= 400 && rightEditor.width >= 400 && leftEditor.x + leftEditor.width <= rightEditor.x, { left: leftEditor.width, right: rightEditor.width });
+  const hasAnnotation = (p) => Object.hasOwn(p.metadata.annotations ?? {}, annotation);
+  await sameRows('annotation presence AND both label keys match kubectl', expected((p) => wantedApp(p) && hasComponent(p) && hasAnnotation(p)));
+  await annotationEditor.getByRole('button', { name: 'Missing', exact: true }).click();
+  await sameRows('changing only annotation presence to absence updates the intersection', expected((p) => wantedApp(p) && hasComponent(p) && !hasAnnotation(p)));
+  check(scope, 'both fields and three key editors stay open', await app.isVisible() && await componentEditor.isVisible() && await annotationEditor.isVisible());
+  for (const name of ['Labels', 'Annotations']) {
+    const clear = panel.getByRole('button', { name: `Remove ${name} filter`, exact: true });
+    const insets = await clear.evaluate((button) => {
+      const action = button.getBoundingClientRect();
+      const header = button.closest('[data-ov-expanded]').querySelector('[data-ov-filter-section]').parentElement.getBoundingClientRect();
+      return [header.right - action.right, action.top - header.top, header.bottom - action.bottom];
+    });
+    check(scope, `${name} clear action has matching end, top and bottom insets`, Math.min(...insets) >= 1 && Math.max(...insets) - Math.min(...insets) <= 1, insets);
+  }
+  const canHit = (control) => control.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+  });
+  check(scope, 'both metadata operators can be hit without scrolling between fields', await canHit(anyOf) && await canHit(annotationEditor.getByRole('button', { name: 'Missing', exact: true })));
+  check(scope, 'annotations expose neither a value search nor selectable values', await annotationEditor.getByRole('searchbox').count() === 0 && await annotationEditor.getByRole('checkbox').count() === 0 && await annotationEditor.getByRole('button', { name: 'Any of' }).count() === 0);
+  const chips = app.getByRole('list', { name: 'Applied values for app', exact: true });
+  const picker = app.getByRole('group', { name: 'Values for app', exact: true });
+  for (const [editor, keyName, state, detail] of [
+    [annotationEditor, annotation, 'presence-only rule'],
+    [componentEditor, component, 'long label rule'],
+    [app, 'app', 'rule with applied exact values', chips],
+    [app, 'app', 'rule with open exact-value picker', picker],
+  ]) {
+    if (detail) await anyOf.click();
+    const key = editor.getByText(keyName, { exact: true }).locator('xpath=ancestor-or-self::*[@data-ov-clip][1]');
+    const names = ['Present', 'Missing', ...(editor === annotationEditor ? [] : ['Any of']), `Remove key ${keyName}`];
+    const [keyBox, inner, ...controls] = await Promise.all([
+      key.boundingBox(),
+      editor.evaluate((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        const css = getComputedStyle(el);
+        return {
+          left: left + parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft),
+          right: right - parseFloat(css.borderRightWidth) - parseFloat(css.paddingRight),
+        };
+      }),
+      ...names.map((name) => editor.getByRole('button', { name, exact: true }).boundingBox()),
+    ]);
+    const header = keyBox !== null && controls.every((box, index) => {
+      const previous = index === 0 ? keyBox : controls[index - 1];
+      return box !== null && box.x >= previous.x + previous.width - 1 && box.x + box.width <= inner.right + 1
+        && Math.abs(box.y + box.height / 2 - (keyBox.y + keyBox.height / 2)) <= Math.min(keyBox.height, box.height) / 2;
+    });
+    check(scope, `${state}: key and controls share one line`, header, {
+      key: keyBox, controls: Object.fromEntries(names.map((name, index) => [name, controls[index]])), right: inner.right,
+    });
+    if (editor === componentEditor) {
+      const text = await key.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const { height } = range.getBoundingClientRect();
+        const { lineHeight, overflowX, textOverflow } = getComputedStyle(el);
+        return { height, lineHeight: parseFloat(lineHeight), overflowX, textOverflow, width: el.clientWidth, scrollWidth: el.scrollWidth };
+      });
+      check(scope, 'the long label key in the two-field layout stays on one line and ellipsizes if too wide',
+        text.height <= text.lineHeight + 1 && (text.scrollWidth <= text.width
+          || (['clip', 'hidden'].includes(text.overflowX) && text.textOverflow === 'ellipsis')), text);
+    }
+    if (detail) {
+      const box = await detail.boundingBox();
+      const bottom = Math.max(...[keyBox, ...controls].filter(Boolean).map(({ y, height }) => y + height));
+      check(scope, `${state}: details use the full width below the header`,
+        box !== null && box.y >= bottom - 1 && Math.abs(box.x - inner.left) <= 1
+          && Math.abs(box.x + box.width - inner.right) <= 1, { box, bottom, inner });
+      if (detail === chips) {
+        const accepted = await chips.getByRole('listitem').evaluateAll((items) => items.map((el) => {
+          const { left, right, top, width, height } = el.getBoundingClientRect();
+          return { value: el.textContent.trim(), left, right, top, width, height };
+        }));
+        check(scope, 'both accepted values appear as chips below the header',
+          JSON.stringify(accepted.map(({ value }) => value).sort()) === JSON.stringify(['cart-api', 'payment-gateway'])
+            && accepted.every((chip) => chip.top >= bottom - 1 && chip.left >= inner.left - 1
+              && chip.right <= inner.right + 1 && chip.width > 0 && chip.height > 0), accepted);
+      }
+    }
+  }
+  const after = await geometry();
+  check(scope, 'metadata edits leave the opening button, neighboring fields, and panel origin stationary', JSON.stringify(before) === JSON.stringify(after), { before, after });
+  await panel.getByRole('button', { name: 'Unpin Node from toolbar' }).click();
+  check(scope, 'unpinning an unused field leaves the editors open', await row.locator('[data-ov-filter-field=node]').count() === 0 && await annotationEditor.isVisible());
+  await panel.getByRole('button', { name: 'Pin Node to toolbar' }).click();
+  const pinned = await geometry();
+  check(scope, 'pinning appends to the right without moving Filter', pinned.edges.at(-1)?.[0] === 'node' && JSON.stringify(pinned.edges[0]) === JSON.stringify(before.edges[0]));
+  await panel.locator('[data-ov-filter-section=labels]').click();
+  await panel.locator('[data-ov-filter-section=node]').click();
+  const nodeQuery = panel.getByRole('searchbox', { name: 'Search Node', exact: true });
+  const annotationMode = annotationEditor.getByRole('button', { name: 'Missing', exact: true });
+  const nodeBox = await panel.locator('[data-ov-filter-section=node]').boundingBox();
+  const annotationBox = await panel.locator('[data-ov-filter-section=annotations]').boundingBox();
+  check(scope, 'nonadjacent catalog fields open side by side and remain reachable', Math.abs(nodeBox.x - annotationBox.x) > 100 && await canHit(nodeQuery) && await canHit(annotationMode));
+  await nodeQuery.fill('unfinished-node');
+  await nodeQuery.press('Escape');
+  check(scope, 'Escape from a nonempty option draft dismisses the panel', !await panel.isVisible());
+  await row.locator('[data-ov-filter-field=labels]').hover();
+  const preview = page.locator('[data-ov-part=hover-card]:popover-open');
+  await preview.getByText('payment-gateway', { exact: true }).waitFor();
+  check(scope, 'the shared preview separates both label keys, both exact values and the presence condition',
+    (await Promise.all(['app', component, 'cart-api', 'payment-gateway', 'Present'].map((word) => preview.getByText(word, { exact: true }).isVisible()))).every(Boolean));
+  check(scope, 'the facet preview does not compete with a plain tooltip', await page.getByRole('tooltip').count() === 0);
+  await page.keyboard.press('Escape');
+}
+
+// Compare cross-field results against Kubernetes, not the host's own projection. Watch for acquisition
+// calls throughout the interaction: even a quick reopen with identical rows is a regression.
+async function structured(page, _engine, scope) {
+  await fresh(page);
+  const config = process.env.KUBECONFIG_PATH ?? '/tmp/ov-1a6-env/kubeconfig';
+  const { items } = JSON.parse(await kubectl(config, ['get', 'pods', '--all-namespaces', '-o', 'json']));
+  const anchor = items.find((pod) => pod.metadata.namespace === 'checkout' && pod.metadata.name.startsWith('cart-api-') && pod.spec.nodeName);
+  if (!anchor) throw new Error('Fixture is missing a scheduled checkout/cart-api Pod');
+  const node = anchor.spec.nodeName;
+  const running = new Set(readKube().filter((pod) => pod.status === 'Running').map((pod) => `${pod.namespace}/${pod.name}`));
+  const expected = items.filter((pod) => pod.spec.nodeName === node && pod.metadata.name.includes('cart-api'))
+    .map((pod) => `${pod.metadata.namespace}/${pod.metadata.name}`).filter((id) => running.has(id)).sort();
+  if (expected.length === 0) throw new Error('Fixture has no matching Running cart-api Pod');
+  const acquisitions = [];
+  const acquisition = (request) => {
+    if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/wails/runtime')) return;
+    const call = request.postDataJSON()?.args;
+    const name = call?.methodName;
+    if (typeof name !== 'string') return;
+    // Sidebar count refreshes enumerate one row of other kinds independently of the open Pods list.
+    const read = call.args?.[1]?.request;
+    if (name.endsWith('.Enumerate') && read?.pageSize === 1 && read.target?.type !== 'k8s:/pods') return;
+    return /\.(OpenSourceView|Enumerate|NativeQuery|RefreshSourceView|Get|CompletePredicate)$/.test(name) ? name : undefined;
+  };
+  const observe = (request) => {
+    const name = acquisition(request);
+    if (name) acquisitions.push(name);
+  };
+  page.on('request', observe);
+  try {
+    const row = filterRow(page);
+    const field = row.getByRole('searchbox', { name: 'Search Pods' });
+    await field.fill('cart-api');
+    await field.press('Enter');
+    await toggleState(page, 'Running');
+    const mac = await page.evaluate(() => navigator.platform.includes('Mac'));
+    await page.keyboard.press(`${mac ? 'Meta' : 'Control'}+KeyK`);
+    const palette = page.getByRole('dialog', { name: 'Search' });
+    await palette.getByRole('combobox').fill('Add filter');
+    await palette.getByRole('option', { name: /Add filter/i }).click();
+    const panel = page.getByRole('dialog', { name: 'Filter fields' });
+    await panel.getByRole('button', { name: 'Node', exact: true }).click();
+    const nodes = panel.getByRole('group', { name: 'Node values', exact: true });
+    const observed = nodes.getByRole('checkbox', { name: node, exact: true });
+    await observed.check();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction((want) => [...document.querySelectorAll('tbody [data-testid=pod-name]')].length === want, expected.length);
+    check(scope, 'literal AND State AND exact observed Node match kubectl', JSON.stringify((await readPage(page)).names) === JSON.stringify(expected), expected);
+    await field.fill('state:Failed');
+    await field.press('Enter');
+    await page.waitForSelector('[data-ov-state=no-match]');
+    check(scope, 'ordinary search does not parse a State expression', (await readPage(page)).names.length === 0);
+    await field.press('Escape');
+    await row.locator('[data-ov-filter-field=node]').click();
+    await nodes.getByRole('searchbox', { name: 'Search Node' }).fill('absent.local');
+    await nodes.getByRole('button', { name: 'Use “absent.local”', exact: true }).click();
+    await nodes.getByRole('searchbox', { name: 'Search Node' }).fill(node);
+    await observed.uncheck();
+    await panel.getByRole('button', { name: 'Close filter fields' }).click();
+    await page.waitForSelector('[data-ov-state=no-match]');
+    check(scope, 'unobserved exact Node stays active and matches no Pods', (await readPage(page)).names.length === 0);
+    await clearFilters(page).click();
+    await fresh(page);
+    await metadata(page, scope, items);
+    await clearFilters(page).click();
+    await page.waitForFunction(() => /^\d[\d,]* Pods$/.test(window.__p.pane()?.querySelector('[data-ov-part=footer] [role=status]')?.textContent?.trim() ?? ''));
+    check(scope, 'editing filters never opens, refreshes, or queries a collection', acquisitions.length === 0, acquisitions);
+    const explicitRead = page.waitForRequest((request) => Boolean(acquisition(request)), { timeout: 10_000 });
+    await page.getByRole('button', { name: 'Refresh Pods', exact: true }).click();
+    check(scope, 'the request observer sees an explicit Refresh', Boolean(acquisition(await explicitRead)));
+  } finally {
+    page.off('request', observe);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
-const runners = { keyboard, names, axe: axeSection, counts, shift };
+const runners = { keyboard, structured, names, axe: axeSection, counts, shift };
 const errors = [];
 for (const engineName of engineNames) {
   const browser = await ENGINES[engineName].launch();
   for (const viewportName of viewportNames) {
-    const context = await browser.newContext({ viewport: VIEWPORTS[viewportName] });
-    await context.addInitScript(installHelpers);
-    const page = await context.newPage();
+    const page = await openPods(browser, PAGE_URL, process.env.KUBECONFIG_PATH ?? '/tmp/ov-1a6-env/kubeconfig', { viewport: VIEWPORTS[viewportName] });
+    await page.evaluate(installHelpers);
     page.on('pageerror', (e) => errors.push(`[${engineName} ${viewportName}] pageerror: ${String(e).slice(0, 200)}`));
     const scope = `${engineName} ${viewportName}`;
     for (const [name, run] of Object.entries(runners)) {
@@ -549,7 +742,7 @@ for (const engineName of engineNames) {
         check(scope, `section ${name} ran to the end`, false, String(error?.stack ?? error).split('\n').slice(0, 4).join(' | '));
       }
     }
-    await context.close();
+    await page.close();
   }
   await browser.close();
 }

@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { converge } from './agreement.mjs';
 import { compareCounts, countLines } from './counts.mjs';
 import { compareDeployment, compareDetail, compareGone, DETAIL_DEPLOYMENT, DETAIL_POD, deploymentHref, detailHref, expectedDeployment, expectedDetail, goneDeployment, linkTo } from './detail.mjs';
+import { stateTrigger } from './filter-picker.mjs';
 import { compareLanding, LANDING_TAB, LANDING_TABLE, listedProblems, readLanding } from './landing.mjs';
 import { busyPod, busyRate, busyReplayed, compareEnded, compareLogs, compareRate, compareRepress, compareTabName, expectedLogs, LOGS_BUSY, LOGS_JOB, LOGS_RUNNING, readStrip, READY_SECONDS, TELLING_SAMPLES, waitProcessMs, withOwnedPod } from './logs.mjs';
 import { diffNames, fixtureGaps, ParityError, parseKubectlTable } from './oracle.mjs';
@@ -17,11 +18,11 @@ import { APISERVICE, AVAILABLE_JSONPATH, compareAvailability, compareFacts, refu
 const run = promisify(execFile);
 
 // The page's side of the contract: the only place that knows the list page's markup (the data view and its parts, `ui-next/page/` and the kit) and the test ids the
-// Kubernetes plugin's cells carry (`pod-name`, `pod-namespace`: the plugin's `ui/src/pods/cells.tsx`). It reads
+// Kubernetes plugin's cells carry (`pod-name`, `pod-namespace`). Compact lists report counts through their open State picker; legacy bundles through their strip.
 //   state     the body of the view (`data-ov-state` on its root): ready | loading | empty | no-match | error; null before the page is mounted
 //   message   what a body without rows says: the alert of a failure, the busy status of a load, the status line of an empty list
 //   count     the footer's count, as printed: `25 Pods` once the whole set is here, `25 Pods loaded` while it is arriving, `3 of 25 Pods` when filtered
-//   filters   the quick-filter chips, as printed: `All 25`, `Running 18`, ...
+//   filters   each State bucket and count, normalizing the two labels for no constraint ("All" and "Any state") to the oracle's "All"
 //   names     `namespace/name` of every row mounted, sorted (the identity cell's name and its second line)
 //   rowCount  how many rows the table says it holds (`aria-rowcount` less its header); the table mounts only the rows near its window, so a reading is
 //             whole only when `names.length` equals it (`openPods` gives the page a window tall enough to mount every row of the fixture)
@@ -54,11 +55,18 @@ export async function readPage(page) {
         return namespace === '' ? name : `${namespace}/${name}`;
       })
       .sort();
+    const options = document.querySelector('[role="group"][aria-label="State values"]')?.querySelectorAll('[data-ov-part="filter-option"]');
+    const filters = options === undefined
+      ? [...(root?.querySelectorAll('[data-ov-block=filters] button') ?? [])].map(text)
+      : [...options].map((option) => {
+          const label = text(option.querySelector('[data-ov-part="option-label"]'));
+          return `${label === 'Any state' ? 'All' : label} ${text(option.querySelector('[data-ov-part="option-count"]'))}`;
+        });
     return {
       state,
       message,
       count,
-      filters: [...(root?.querySelectorAll('[data-ov-block=filters] button') ?? [])].map((chip) => text(chip)),
+      filters,
       names,
       lane,
       rowCount: table === null ? 0 : Number(table.getAttribute('aria-rowcount')) - 1,
@@ -285,7 +293,18 @@ export async function checkParity({ browser, baseURL, kubeconfig, timeoutMs = 30
 
 // The agreement itself, on a page that is open: kubectl, the page and kubectl again, until the page agrees or `timeoutMs` has passed (see above). Throws ParityError('PAGE_MISMATCH') with the last problems.
 async function agreeWithKubectl(page, kubeconfig, timeoutMs) {
-  const result = await converge({ kubectl: () => oracleRows(kubeconfig), readPage: () => readPage(page), timeoutMs });
+  const trigger = stateTrigger(page);
+  const result = await converge({
+    kubectl: () => oracleRows(kubeconfig),
+    readPage: async () => {
+      if (await trigger.isVisible() && await trigger.isEnabled() && await trigger.getAttribute('aria-expanded') !== 'true') {
+        await trigger.click();
+      }
+      return readPage(page);
+    },
+    timeoutMs,
+  });
+  if (await trigger.isVisible() && await trigger.getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
   if (!result.agreed) {
     const names = result.after.map((row) => row.name);
     const changed = result.changing.length > 0 ? `; kubectl changed ${result.changing.join(', ')} between its two reads of the last comparison, so that Pod may read either way` : '';

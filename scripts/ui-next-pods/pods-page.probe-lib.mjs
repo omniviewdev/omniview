@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 const pw = createRequire(import.meta.url)('playwright');
 
 export const ENGINES = { webkit: pw.webkit, chromium: pw.chromium };
-export const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1030x720': { width: 1030, height: 720 } };
+export const VIEWPORTS = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -60,7 +60,7 @@ export function tally(kube) {
 
 // ---------------------------------------------------------------------------------------------------------------------------
 export function findAxe() {
-  const candidates = [process.env.AXE, '/tmp/ov-axe/node_modules/axe-core/axe.min.js', '/tmp/axe-core/node_modules/axe-core/axe.min.js', '/tmp/atoms/axe/node_modules/axe-core/axe.min.js'];
+  const candidates = [process.env.AXE, createRequire(new URL('../../packages/kit/package.json', import.meta.url)).resolve('axe-core/axe.min.js')];
   const found = candidates.find((p) => p && existsSync(p));
   return found ? { path: found, source: readFileSync(found, 'utf8') } : null;
 }
@@ -87,7 +87,7 @@ export function installHelpers() {
     const label = el.getAttribute('aria-label');
     if (label) return label;
     if (el.labels && el.labels[0]) return text(el.labels[0]);
-    if (['BUTTON', 'A', 'H1', 'H2', 'H3'].includes(el.tagName) || el.getAttribute('role') === 'button') return text(el);
+    if (['BUTTON', 'A', 'H1', 'H2', 'H3'].includes(el.tagName) || el.getAttribute('role') === 'button') return el.innerText.replace(/\s+/g, ' ').trim();
     return el.getAttribute('placeholder') || '';
   };
   const describedBy = (el) => {
@@ -100,8 +100,9 @@ export function installHelpers() {
     const cs = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none';
   };
+  const pane = () => [...document.querySelectorAll('[data-page-slot]')].find((slot) => slot.style.display !== 'none' && slot.querySelector('h1')?.textContent === 'Pods');
   const describe = (el) => {
-    const page = document.querySelector('[role=tabpanel]');
+    const page = pane();
     if (!el || el === document.body || el === document.documentElement) return { role: 'document', name: '', tag: 'body', inPage: false };
     return {
       role: roleOf(el), name: nameOf(el), tag: el.tagName.toLowerCase(), inPage: Boolean(page && page.contains(el)),
@@ -110,10 +111,10 @@ export function installHelpers() {
     };
   };
   const tabStops = () => {
-    const page = document.querySelector('[role=tabpanel]');
+    const page = pane();
     return [...page.querySelectorAll('button,input,select,textarea,a[href],[tabindex]')]
       .filter((el) => el.tabIndex >= 0 && !el.disabled && visible(el))
       .map(describe);
   };
-  window.__p = { describe: (el) => describe(el), tabStops, text, roleOf, nameOf, visible };
+  window.__p = { pane, describe, tabStops, text, roleOf, nameOf, visible };
 }
