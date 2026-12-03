@@ -43,7 +43,7 @@ function tabFaces(owner: readonly TabsItem[], point: DetailPoint | undefined): r
  * cannot be reached) through one placement of the page and is not computed in a render. One opening at a time: a menu opened again ends the one before, unless a command it chose is running, which holds it until it ends; a scope that ends and a page that goes end every one, and the owner's facts, when they change, are placed again in the ones that live.
  * A window with no notices has nowhere to tell information and extends nothing. `about` is the page's own title (a detail or overview page's heading, a list's title): what a command chosen in this menu says it was chosen for.
  */
-export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[], about: string): PageHeaderProps['extendMenu'] {
+export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, entries: readonly PluginEntry[], about: string, menuScope?: string): PageHeaderProps['extendMenu'] {
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
   const [openings] = useState(() => new Set<{ readonly menu: Contributed; readonly point: string }>());
@@ -107,7 +107,7 @@ export function useHeaderMenu(scope: DetailScope | undefined, adapter: unknown, 
     }
 
     openings.clear();
-  }, [openings, scope]);
+  }, [openings, scope, menuScope]);
   useLayoutEffect(() => {
     for (const open of openings) {
       if (!open.menu.live()) {

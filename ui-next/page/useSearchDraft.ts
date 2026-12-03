@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 /** How long a typed text waits before the list applies it (slice 1a plan 1.2: search over the acquired rows, 500 ms debounce). */
 export const SEARCH_DELAY_MS = 500;
@@ -14,11 +14,15 @@ export type SearchDraft = {
   flush(): void;
   /** Drops the draft, the query and any text still waiting (Clear filters). */
   clear(): void;
+  /** Resets the draft after its caller atomically cleared search together with other view state. Does not call the commit hooks. */
+  reset(): void;
 };
 
 export type SearchDraftOptions = {
   /** The search the field opens with, applied at once: the one the page was left with (H7), which was applied when it was left. */
   readonly initial?: string | undefined;
+  /** Refuse a commit without losing the draft or replacing the previously applied text. */
+  readonly accept?: ((query: string) => boolean) | undefined;
   /** Told the search each time the one the list applies changes, from the timer, Enter and a cleared field; never for the initial one, and never for a text that is typed and not yet applied. */
   readonly onApply?: ((query: string) => void) | undefined;
 };
@@ -35,13 +39,13 @@ export function useSearchDraft(delay: number = SEARCH_DELAY_MS, options: SearchD
   const latest = useRef(options.initial ?? '');
   // The text the list applies now, so that what is told is a change; and who is told, as of the last render (a timer outlives the render that made it).
   const applied = useRef(options.initial ?? '');
-  const told = useRef(options.onApply);
+  const callbacks = useRef(options);
 
-  useEffect(() => {
-    told.current = options.onApply;
+  useLayoutEffect(() => {
+    callbacks.current = options;
   });
 
-  useEffect(
+  useLayoutEffect(
     () => () => {
       clearTimeout(timer.current);
     },
@@ -49,11 +53,13 @@ export function useSearchDraft(delay: number = SEARCH_DELAY_MS, options: SearchD
   );
 
   const apply = (value: string) => {
-    setQuery(value);
-    if (value !== applied.current) {
-      applied.current = value;
-      told.current?.(value);
+    if (value === applied.current || callbacks.current.accept?.(value) === false) {
+      return;
     }
+
+    applied.current = value;
+    setQuery(value);
+    callbacks.current.onApply?.(value);
   };
 
   const change = (value: string) => {
@@ -78,13 +84,23 @@ export function useSearchDraft(delay: number = SEARCH_DELAY_MS, options: SearchD
     apply(latest.current);
   };
 
-  const clear = () => {
+  const clearDraft = () => {
     clearTimeout(timer.current);
     timer.current = undefined;
     latest.current = '';
     setDraft('');
+  };
+
+  const clear = () => {
+    clearDraft();
     apply('');
   };
 
-  return { draft, query, change, flush, clear };
+  const reset = () => {
+    clearDraft();
+    applied.current = '';
+    setQuery('');
+  };
+
+  return { draft, query, change, flush, clear, reset };
 }

@@ -188,7 +188,7 @@
      paint over one another in that order. */
   .option {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 16px;
+    grid-template-columns: minmax(0, 1fr);
     align-items: center;
     gap: var(--ov-spacing-8);
     box-sizing: border-box;
@@ -198,6 +198,24 @@
     background-color: transparent;
     color: var(--ov-fg);
     cursor: pointer;
+  }
+
+  .option[data-ov-checkable] {
+    grid-template-columns: minmax(0, 1fr) 16px;
+  }
+
+  .option[data-ov-counted] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .option[data-ov-counted][data-ov-checkable] {
+    grid-template-columns: minmax(0, 1fr) auto 16px;
+  }
+
+  .count {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
   }
 
   .option:where(:not([aria-disabled='true'])):hover {

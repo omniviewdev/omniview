@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -221,6 +221,33 @@ describe('ValuePicker', () => {
     expect(document.activeElement).not.toBe(trigger());
   });
 
+  it('keeps focus on list scroll, but restores the trigger when the anchor moves', () => {
+    const { container } = render(<div><Harness /></div>);
+    const input = open();
+    fireEvent.scroll(screen.getByRole('listbox'));
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.scroll(container.firstElementChild!);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+
+    open();
+    fireEvent.resize(window);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('leaves focus on the outside control that dismissed the popup', () => {
+    render(<><Harness /><button type="button">Other command</button></>);
+    open();
+    const outside = screen.getByRole('button', { name: 'Other command' });
+    act(() => {
+      outside.focus();
+    });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(outside);
+  });
+
   it('is named by its Field, and a picker that cannot change does not open, says why, stays a tab stop, and closes when it becomes unavailable', () => {
     const noop = () => undefined;
     const inField = render(
@@ -258,6 +285,19 @@ describe('ValuePicker', () => {
     alone.rerender(own());
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('still positions a standalone picker against the viewport, not its narrower control lane', () => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1200);
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800);
+    render(<Harness />);
+    const button = trigger();
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(640, 48, 72, 28));
+    vi.spyOn(button.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(580, 48, 140, 28));
+    fireEvent.click(button);
+    const panel = screen.getByRole('listbox', { name: 'Platform' }).closest<HTMLElement>('[data-ov-part="popup"]')!;
+    expect(panel.style.getPropertyValue('--_x')).toBe('640px');
+    expect(panel.style.getPropertyValue('--_width')).toBe('280px');
   });
 
   it('mounts a screenful of five thousand options, and keeps the active option mounted as the keys move through it', () => {

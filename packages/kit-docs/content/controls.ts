@@ -10,6 +10,7 @@ export const entries = {
       'Use a short label that says what the action does.',
       'Reserve primary emphasis for the main action in a group. Secondary is the default; use ghost for quiet toolbar commands and tone="danger" for destructive actions.',
       'Use disabledReason when an unavailable action should explain why. The button stays focusable but cannot activate; show the same reason beside it.',
+      'Use pressed for an applied toggle. To open an editor without changing the choice, use aria-expanded and aria-controls instead; describe the applied condition separately.',
       'Enter and Space activate the native button. Button does not submit a form.',
       'Use size="compact" for tighter side padding or size="row" within table rows. Use icon to add a decorative glyph before the label.',
       'busy announces work immediately and replaces an existing glyph after one second. It does not block activation or change the label.',
@@ -156,6 +157,16 @@ export const entries = {
       'Give options a description for a second line, or disabledReason to keep an option listed but unavailable. The search reads label, description, or the reason.',
       'Focus stays in the search field: Up and Down move through options, Enter chooses, Escape closes and returns focus. Turn searchable off for a short list.',
       'Use Select to choose one value. Use disabledReason on the picker when it cannot change.',
+    ],
+  },
+  ListFilterBar: {
+    category,
+    summary: 'Search and filter a list from one row, with a shared panel for editing several fields at once.',
+    guidance: [
+      'Give each field a stable ID and a readable label. Use a visual or a description when it helps people distinguish fields or choices.',
+      'Own the search, selection and pins. Use the primary field for the most common question. Pinned and applied fields occupy the available row; the Filter button always opens the full catalog.',
+      'Provide the editor for each field. Keep controls available for additional values while other fields are open. Clearing filters must not change scope or pin preferences.',
+      'Return only selections the reader can still see. The preview distinguishes keys, conditions and exact values, including an empty string; do not decorate literals with quotes or expose withheld operands in a tooltip.',
     ],
   },
   PagedPicker: {

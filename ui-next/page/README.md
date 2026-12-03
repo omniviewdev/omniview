@@ -17,7 +17,15 @@ The page is a **pure function of `(definition, source)` and what the person chos
 
 A plugin's bundle states its page as plain data: a `definition` and one data hook that returns the page's `source` and its frame (`ListPageV1`, `ui-next/plugins/contract/v1.ts`). The host runs the hook and hands both values to `ListPage` and `Shell` in `ui-next/plugins/host/PluginHost.tsx`: **the type checker holds the two shapes together there**, where a drift is a compile error. The page knows no plugin and imports none; its own probe (`probes/`, run by hand) draws it on a neutral fixture.
 
-## What it decides (`view.ts`, pure, tested without a browser)
+### Structured local filtering (`filter-list`)
+
+Declare a `FilterListPageV1` with `definition.filters` instead of `quickFilters`. A `choice` field supplies stable option IDs and labels. A `string` field with `suggest: 'observed'` offers exact values from the current scoped rows. A `keyed` field supplies literal key names and one keyed reader. Its `keyMode` can hide a key, allow only presence/absence, or enable exact values. A reader returns `undefined` for known absence, `null` for unavailable evidence, and for keyed fields may return `true` to confirm presence without disclosing a value.
+
+Text, fields and distinct keys combine with AND; checked values for one scalar or key combine with OR. **Add filter** opens the shared panel from the row or the command palette. Multiple field editors can stay expanded. Set `filters.pinned` to recommend toolbar fields; users can change the pins without changing their query. The search field clears only text. **Clear search and filters** keeps pins, scope, sort and scroll.
+
+The owner supplies receipt, enumeration, access and context evidence in `source.filtering`. The page collects hints only for expanded fields and value editors. It never opens a source to filter or complete a value. Unknown or retired saved conditions block the list until cleared; they never silently broaden it. See the [resource-list filter design](../../docs/ui-next/slices/resource-list-filtering.md#declaring-other-tag-like-fields) for the keyed contract and example policies.
+
+## What the legacy list decides (`view.ts`, pure, tested without a browser)
 
 - The rows: the source's, narrowed by the search (a substring of `searchText`, 500 ms after the last key, at once on Enter or when cleared) and then by the chosen quick filter. A filter chosen twice is cleared; All clears it.
 - The counts of the strip are taken **after the search and before the chosen filter**, so choosing one leaves the others' counts as they were. Nothing is counted while nothing is known (a load in progress): a chip with no number, and a zero is a count.

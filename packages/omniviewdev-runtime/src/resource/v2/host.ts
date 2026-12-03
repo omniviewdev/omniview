@@ -14,7 +14,14 @@ export interface HostRecord {
 export interface HostSourcePage { records: readonly HostRecord[]; sourcePage: Omit<SourcePage, 'records'> }
 /** Client cache overlay; sourcePage remains immutable native acquisition metadata. */
 export interface ResourceView extends HostSourcePage {
-  view?: { continuity: SourceContinuity; coverage?: SourceCoverage; count: Count; viewGeneration: string };
+  view?: {
+    continuity: SourceContinuity;
+    coverage?: SourceCoverage;
+    count: Count;
+    viewGeneration: string;
+    /** Accepted healthy snapshot boundary for these records, including subsequent contiguous changes. Absent for retained replays. */
+    readonly readableGeneration?: string;
+  };
 }
 export interface HostSourceViewRequest { targetId: string; target: ReadTarget; updates: 'none' | 'ifSupported' }
 export interface HostSourceViewOpened { viewId: string; topic: string; mode: SourceMode }

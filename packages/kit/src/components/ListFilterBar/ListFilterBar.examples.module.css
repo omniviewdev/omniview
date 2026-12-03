@@ -1,0 +1,38 @@
+@layer ov.plugin {
+  .pane {
+    box-sizing: border-box;
+    inline-size: 100%;
+    block-size: 320px;
+    min-inline-size: 0;
+    padding: var(--ov-spacing-12);
+    background-color: var(--ov-bg-island);
+  }
+
+  .pane[data-narrow] {
+    inline-size: min(100%, 320px);
+  }
+
+  .choices {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .choice {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+  }
+
+  .choiceCount {
+    color: var(--ov-fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  [data-example='ListFilterBar/Default'],
+  [data-example='ListFilterBar/NarrowApplied'],
+  [data-example='ListFilterBar/LoadedOnly'] {
+    grid-column: 1 / -1;
+  }
+}

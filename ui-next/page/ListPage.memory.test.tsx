@@ -309,6 +309,33 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     expect([region().scrollTop, region().scrollLeft]).toEqual([80, 300]);
   });
 
+  it('keeps both offsets while refresh withholds rows and restores the next readable table', () => {
+    contentWidth = 2000;
+    const kept = memoryOf();
+    const scoped = (received: 'none' | 'snapshot') => (
+      <ListPage
+        kind="filter-list"
+        definition={{ title: 'Items', nouns: definition.nouns, columns: COLUMNS, lines: 1, getRowKey: definition.getRowKey, searchText: definition.searchText, filters: { fields: [] } }}
+        source={{ ...source(), filtering: { contextKey: 'same', received, access: 'readable', enumeration: 'exhausted' } }}
+        memory={kept.memory}
+      />
+    );
+    const { rerender } = render(scoped('snapshot'));
+    scrollTo(120, 230);
+    settle(SCROLL_SETTLE_MS);
+    rerender(scoped('none'));
+    expect(screen.queryByRole('table')).toBeNull();
+    rerender(scoped('snapshot'));
+    expect([region().scrollTop, region().scrollLeft]).toEqual([120, 230]);
+    fireEvent.scroll(region());
+    settle(SCROLL_SETTLE_MS);
+    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }]);
+
+    scrollTo(122, 230);
+    settle(SCROLL_SETTLE_MS);
+    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }, { scroll: { top: 122, left: 230 } }]);
+  });
+
   it('puts it back once, and never again over a person who scrolled since: the table is theirs', () => {
     const { rerender } = render(page(memoryOf({ scroll: { top: 120, left: 0 } }).memory));
     expect(region().scrollTop).toBe(120);
@@ -351,8 +378,12 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
 
   it('puts it back as far as the list goes when the list is complete and has become shorter than it was', () => {
     contentHeight = 700;
-    render(page(memoryOf({ scroll: { top: 400, left: 0 } }).memory));
+    const kept = memoryOf({ scroll: { top: 400, left: 0 } });
+    render(page(kept.memory));
     expect(region().scrollTop).toBe(100);
+    fireEvent.scroll(region());
+    settle(SCROLL_SETTLE_MS);
+    expect(kept.writes).toEqual([]);
   });
 
   it('puts nothing back for what is not a position: a negative offset, a text, not a number, a record with none, or nothing at all', () => {

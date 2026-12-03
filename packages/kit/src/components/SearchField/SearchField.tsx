@@ -36,8 +36,8 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   const counted = count !== undefined;
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    // A key that confirms a composition, and a chord, are not the field's.
-    if (event.nativeEvent.isComposing) {
+    // WebKit can send the composition-ending key with isComposing already false.
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
       return;
     }
 

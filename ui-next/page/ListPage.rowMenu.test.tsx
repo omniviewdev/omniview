@@ -1,8 +1,9 @@
 import { MenuHost, type MenuItem } from '@omniviewdev/kit';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { ResourceDeleteTargetV1 } from '../plugins/contract/v1';
 import { installPopover, teardown } from '../shell/notices/testing';
-import type { ListPageDefinition, ListSource } from './definition';
+import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource } from './definition';
 import { ListPage, type ListPageProps } from './ListPage';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
@@ -20,7 +21,7 @@ const item = (key: string, name: string): Item => ({ key, name });
 const ITEMS: readonly Item[] = [item('a', 'alpha'), item('b', 'beta'), item('c', 'gamma')];
 
 const cellRenders: string[] = [];
-const base: ListPageDefinition<Item> = {
+const base = {
   title: 'Items',
   nouns: { one: 'Item', other: 'Items' },
   columns: [{ id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => {
@@ -30,11 +31,11 @@ const base: ListPageDefinition<Item> = {
   lines: 1,
   getRowKey: (row) => row.key,
   searchText: (row) => row.name,
-};
+} satisfies ListPageDefinition<Item>;
 
 const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({ state: { kind: 'ready' }, rows, complete: true, refreshing: false, refresh: async () => undefined });
 const own = (row: Item): readonly MenuItem[] => [{ kind: 'action', id: 'open', label: `Open ${row.name}`, onSelect: () => undefined }];
-const page = (definition: ListPageDefinition<Item>, rows?: readonly Item[], extra: Partial<ListPageProps<Item>> = {}) => (
+const page = (definition: ListPageDefinition<Item>, rows?: readonly Item[], extra: Pick<ListPageProps<Item>, 'extendRowMenu' | 'deletion'> = {}) => (
   <MenuHost>
     <ListPage definition={definition} source={source(rows)} {...extra} />
   </MenuHost>
@@ -134,6 +135,20 @@ describe('ListPage: resource deletion', () => {
     ask: vi.fn(),
   });
 
+  const target = (row: Item): ResourceDeleteTargetV1 => ({
+    name: row.name,
+    kind: 'Item',
+    reference: { address: { provider: 'test', authority: 'lab', type: 'item', scope: [], id: row.key } },
+  });
+  const filterDefinition: ListFilterDefinition<Item> = { ...base, filters: { fields: [] } };
+  const scopedPage = (deletion: DeleteActions, filtering: Partial<ListFilterSource<Item>['filtering']> = {}) => (
+    <MenuHost>
+      <ListPage kind="filter-list" definition={filterDefinition} deletion={deletion} source={{ ...source(),
+        filtering: { contextKey: 'east', access: 'readable', received: 'snapshot', enumeration: 'exhausted', ...filtering },
+      }} />
+    </MenuHost>
+  );
+
   it('names checkboxes from row labels or identity text without resolving Delete targets', () => {
     const target = vi.fn(() => {
       throw new Error('Target resolution failed');
@@ -189,6 +204,55 @@ describe('ListPage: resource deletion', () => {
     fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
     expect(screen.getByRole('menuitem', { name: 'Open alpha' })).toBeVisible();
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+    expect(actions.ask).not.toHaveBeenCalled();
+  });
+
+  it('keeps hidden selections but only offers deletion for rows in the applied view', () => {
+    const actions = deletion(target);
+    render(scopedPage(actions));
+    const bulk = screen.getByRole('button', { name: 'Delete selected' });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select alpha' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select beta' }));
+
+    const search = screen.getByRole('searchbox', { name: 'Search Items' });
+    fireEvent.change(search, { target: { value: 'beta' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(screen.queryByRole('checkbox', { name: 'Select alpha' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Select beta' })).toBeChecked();
+    expect(bulk).toHaveAccessibleDescription('Some selected resources are hidden, changed, or unavailable for deletion.');
+    fireEvent.click(bulk);
+    expect(actions.ask).not.toHaveBeenCalled();
+
+    fireEvent.contextMenu(rowOf('beta'), { button: 2, clientX: 40, clientY: 60 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(actions.ask).toHaveBeenCalledExactlyOnceWith([target(ITEMS[1])], expect.any(Function), ['b']);
+
+    fireEvent.change(search, { target: { value: '' } });
+    expect(screen.getByRole('checkbox', { name: 'Select alpha' })).toBeChecked();
+    fireEvent.click(bulk);
+    expect(actions.ask).toHaveBeenNthCalledWith(2, [target(ITEMS[0]), target(ITEMS[1])], expect.any(Function), ['a', 'b']);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(search).toHaveFocus();
+    expect(screen.getByRole('checkbox', { name: 'Select beta' })).not.toBeChecked();
+  });
+
+  it.each(['stale', 'denied'] as const)('withdraws deletion while %s and does not carry selection across scopes', (access) => {
+    const actions = deletion(target);
+    const { rerender } = render(scopedPage(actions));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select alpha' }));
+    fireEvent.contextMenu(rowOf('alpha'), { button: 2, clientX: 40, clientY: 60 });
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
+
+    rerender(scopedPage(actions, { access }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).toBeNull();
+
+    rerender(scopedPage(actions, { contextKey: 'west' }));
+    expect(screen.getByRole('checkbox', { name: 'Select alpha' })).not.toBeChecked();
+    const bulk = screen.getByRole('button', { name: 'Delete selected' });
+    expect(bulk).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(bulk);
     expect(actions.ask).not.toHaveBeenCalled();
   });
 });

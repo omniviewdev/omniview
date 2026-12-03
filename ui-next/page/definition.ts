@@ -1,4 +1,4 @@
-import type { ChipTone, DataTableColumn, DataTableSort, IconName, KindTileTone, MenuItem, PageHeaderCommands } from '@omniviewdev/kit';
+import type { ChipTone, DataTableColumn, DataTableSort, FacetVisual, IconName, KindTileTone, MenuItem, PageHeaderCommands } from '@omniviewdev/kit';
 
 // What a list page is, and what feeds it. Plain data and one function per question, so a plugin states its page as a value and the host draws
 // it (slice 1a plan 2.4: the shape of the mock's definition record). The page is a pure function of `(definition, source)`: the source is a
@@ -19,6 +19,40 @@ export type ListQuickFilters<TRow> = {
   readonly label: string;
   /** The filters after All, in order. The strip always starts with All. */
   readonly filters: ReadonlyArray<ListQuickFilter<TRow>>;
+};
+
+type ListFilterLabel = {
+  readonly label: string;
+  readonly visual?: FacetVisual | undefined;
+  /** Additional plain text, separate from the label. */
+  readonly description?: string | undefined;
+};
+
+/** An owner-declared filter. Scalar readers return undefined for unreported values and null for unknown coverage. */
+export type ListFilterField<TRow> = ListFilterLabel & {
+  readonly id: string;
+  /** Alternate names for finding this field in the picker. */
+  readonly aliases?: readonly string[];
+} & (
+  | { readonly kind: 'choice'; readonly options: ReadonlyArray<ListFilterLabel & { readonly value: string }>; readonly read: (row: TRow) => string | undefined | null }
+  | { readonly kind: 'string'; readonly suggest: 'observed'; readonly read: (row: TRow) => string | undefined | null }
+  | {
+    readonly kind: 'keyed';
+    /** Lazily enumerate known opaque keys. Use `complete: false` for a partial set and null for unknown coverage. The host may close the iterator early. */
+    readonly keys: (row: TRow) => { readonly names: Iterable<string>; readonly complete: boolean } | null;
+    /** Undefined means absent, null means unknown, and true means present without a value. */
+    readonly read: (row: TRow, key: string) => string | true | undefined | null;
+    /** Static owner policy: hide this key, allow presence checks, or allow presence and value checks. */
+    readonly keyMode: (key: string) => 'hidden' | 'presence' | 'values';
+  }
+);
+
+/** Owner-declared fields in display order, recommended pins and explicit old preset mappings. */
+export type ListFilterCatalog<TRow> = {
+  readonly fields: ReadonlyArray<ListFilterField<TRow>>;
+  readonly primary?: string;
+  readonly pinned?: readonly string[];
+  readonly legacy?: Readonly<Record<string, { readonly field: string; readonly value: string }>>;
 };
 
 /** One menu point an owner gives contributors, and the facts it gives for it: the point's local ID and its declared fields (strings, numbers and lists of strings). The SDK's `menuOutlet(point, facts)` builds it and checks the point's exact fields before its type is erased here. */
@@ -83,6 +117,12 @@ export type ListPageDefinition<TRow> = {
   readonly rowLabel?: ((row: TRow) => string | undefined) | undefined;
 };
 
+/** Opt-in list with structured local filters instead of the old predicate strip. */
+export type ListFilterDefinition<TRow> = Omit<ListPageDefinition<TRow>, 'quickFilters'> & {
+  readonly filters: ListFilterCatalog<TRow>;
+  readonly quickFilters?: never;
+};
+
 /** Where the source is, as the page words it. */
 export type ListSourceState =
   /** The connection or the first rows are on their way. */
@@ -113,4 +153,15 @@ export type ListSource<TRow> = {
    * and Refresh is available again; its error goes to the log.
    */
   readonly refresh: () => Promise<void>;
+};
+
+/** A structured list's scoped rows and the evidence for reading and counting them. */
+export type ListFilterSource<TRow> = ListSource<TRow> & {
+  readonly filtering: {
+    /** Opaque identity of the authorized target and catalog, stable through page-to-snapshot handoff. */
+    readonly contextKey: string;
+    readonly received: 'none' | 'page' | 'snapshot';
+    readonly enumeration: 'unknown' | 'partial' | 'exhausted';
+    readonly access: 'readable' | 'stale' | 'denied' | 'unavailable';
+  };
 };

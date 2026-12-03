@@ -1,7 +1,7 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderState, StatusRole } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
-import type { DetailPageDefinition, DetailSource, DetailTab, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
+import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
 
 // A plugin writes its contribution against this one module: the types of the list page, the detail page, the overview page and the shell it fills in come out of it.
@@ -19,6 +19,10 @@ export type {
   DetailTabContent,
   DetailTagsSection,
   DetailView,
+  ListFilterCatalog,
+  ListFilterDefinition,
+  ListFilterField,
+  ListFilterSource,
   ListPageDefinition,
   ListQuickFilter,
   ListQuickFilters,
@@ -405,6 +409,21 @@ export type ListPageV1<TRow> = {
   readonly usePage: (context: ContextV1) => ListPageViewV1<TRow>;
 };
 
+/** A list hook's answer with evidence of current authority and coverage. Frame and menu outlets work as on `list`. */
+export type ListFilterPageViewV1<TRow> = Omit<ListPageViewV1<TRow>, 'source'> & {
+  readonly source: ListFilterSource<TRow>;
+};
+
+/**
+ * An opt-in list with typed local filters. A host that predates this kind refuses the bundle at admission rather than drawing an unfiltered list.
+ * The host owns the filter and does not ask the hook to acquire a different source when it changes.
+ */
+export type FilterListPageV1<TRow> = {
+  readonly kind: 'filter-list';
+  readonly definition: ListFilterDefinition<TRow>;
+  readonly usePage: (context: ContextV1) => ListFilterPageViewV1<TRow>;
+};
+
 /**
  * What a detail page's data hook answers: the object's source (its state, and the view while it is read) and, once the plugin has them, the faces of the scope lane. The host draws both. An overview page's hook answers it too (`OverviewPageV1`), so what this type says is what an overview says: a
  * change to it reaches overviews (the rule above, "an overview follows the detail view"). The state is ONE state, for the whole page; a section's own loading, partial, failed or not available is the plugin's own words in the section (the rule above, "no fake zeros").
@@ -757,10 +776,9 @@ export type SidebarPluginScopeV1 = {
 };
 
 /**
- * A page of any kind and any row type. The host holds pages of different row types in one record, and each page's definition and hook are typed together where the
- * plugin writes them (`satisfies ListPageV1<Row>`, `satisfies DetailPageV1`, `satisfies OverviewPageV1`, `satisfies CustomPageV1`), so the record erases the row type in this one place.
+ * A page of any kind and any row type. Each list definition and hook share their row type where the plugin declares them; only this union erases it.
  */
-export type PageV1 = ListPageV1<any> | DetailPageV1 | OverviewPageV1 | CustomPageV1;
+export type PageV1 = ListPageV1<any> | FilterListPageV1<any> | DetailPageV1 | OverviewPageV1 | CustomPageV1;
 
 /**
  * The plugin's entry in the window's rail, the 40 px column left of the sidebar: one entry for every plugin that contributes, and choosing it shows this plugin's sidebar. The entries are

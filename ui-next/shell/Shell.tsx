@@ -129,15 +129,11 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
       </div>
     </TabsProvider>
   );
-  const framed =
-    panel === undefined ? (
-      content
-    ) : (
-      <PanelProvider panel={panel}>
-        {content}
-        <SessionCards />
-      </PanelProvider>
-    );
+  const framed = (
+    <PanelProvider panel={panel ?? null}>
+      <SessionCards>{content}</SessionCards>
+    </PanelProvider>
+  );
   const noticed = notices === undefined ? framed : <NoticesProvider notices={notices}>{framed}</NoticesProvider>;
   const settled = settings === undefined ? noticed : <SettingsProvider settings={settings}>{noticed}</SettingsProvider>;
   return palette === undefined ? settled : <PaletteProvider palette={palette}>{settled}</PaletteProvider>;

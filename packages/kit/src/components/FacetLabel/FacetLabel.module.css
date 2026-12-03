@@ -1,0 +1,11 @@
+@layer ov.components {
+  .label > :is(span, svg) {
+    margin-inline-end: var(--ov-spacing-4);
+    /* Center the 16px decoration on the first line’s capitals without taking the label out of text flow. */
+    vertical-align: calc((1cap - 16px) / 2);
+  }
+
+  .label > svg {
+    color: var(--ov-icon);
+  }
+}

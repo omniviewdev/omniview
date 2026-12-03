@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { useFieldControl } from '../FormControl/useFieldControl';
@@ -54,6 +54,7 @@ export type ValuePickerProps = {
 export function ValuePicker({ label, options, value, onValueChange, allOption, searchable = true, disabledReason, ...rest }: ValuePickerProps) {
   const control = useFieldControl({ label, invalid: undefined, readOnly: undefined, disabledReason });
   const trigger = useRef<HTMLButtonElement>(null);
+  const anchor = useCallback(() => trigger.current, []);
   const listId = useId();
   const summaryId = useId();
   const [open, setOpen] = useState(false);
@@ -128,15 +129,15 @@ export function ValuePicker({ label, options, value, onValueChange, allOption, s
       </button>
       {open ? (
         <ValuePickerPopup
-          anchor={trigger}
+          anchor={anchor}
           listId={listId}
           name={control.name ?? label}
           options={options}
-          value={value}
-          onValueChange={onValueChange}
-          allOption={allOption}
+          selection={{ kind: 'multiple', value, onValueChange, allOption }}
           searchable={searchable}
-          onClose={close}
+          onClose={(reason) => {
+            close(reason !== 'outside');
+          }}
         />
       ) : null}
       {control.reasonId === undefined ? null : (

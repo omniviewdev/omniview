@@ -168,6 +168,7 @@ type Setup = {
   readonly terminalPanes?: boolean;
   /** Present, the palette offers the command that shows and hides the extension slots. */
   readonly slots?: HostPaletteDeps['slots'];
+  readonly filterButton?: HostPaletteDeps['filterButton'];
   /** The names the window learned and the host's list that gives them: what a row of the palette says a connection by. */
   readonly names?: ConnectionNames;
 };
@@ -213,7 +214,7 @@ function build(setup: Setup = {}): World {
     },
   });
   const watched = watching(setup.tabs === undefined ? tabs : setup.tabs(tabs));
-  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, newTerminal: setup.newTerminal, slots: setup.slots });
+  const palette = createHostPalette({ tabs: watched.store, plugins, contributions, nodes, frames, names: setup.names, panel: setup.panel, platform: setup.platform ?? 'mac', onCloseWindow: setup.onCloseWindow, remembered: setup.remembered, report: setup.report, panelHosts: setup.panelHosts, terminalScreenReader: setup.terminalScreenReader, terminalAccessibleView: setup.terminalAccessibleView, terminalPanes: setup.terminalPanes, openSettings: setup.openSettings, filterButton: setup.filterButton, newTerminal: setup.newTerminal, slots: setup.slots });
   return {
     palette,
     store: palette.store,
@@ -1419,6 +1420,27 @@ describe('the commands', () => {
       state: 'available',
       command: 'host.terminal.toggleScreenReader',
     });
+  });
+
+  it('opens Add filter after dismissal and never dispatches to a replaced or unreadable list', () => {
+    vi.useFakeTimers();
+    const button = document.createElement('button');
+    const open = vi.fn();
+    button.addEventListener('click', open);
+    let target: HTMLButtonElement | undefined = button;
+    const w = build({ filterButton: () => target });
+    w.store.open({ kind: 'commands' });
+    expect(titlesOf(w, 'commands')).toContain('Add filter');
+    expect(w.palette.run({ id: 'host.list.addFilter' })).toBe(true);
+    expect(open).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(w.palette.run({ id: 'host.list.addFilter' })).toBe(true);
+    target = undefined;
+    vi.runAllTimers();
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(w.palette.run({ id: 'host.list.addFilter' })).toEqual({ ok: false, reason: 'This command is not available.' });
+    vi.useRealTimers();
   });
 
   it('lists the Terminal\'s accessible scrollback command only when the window has the Terminal tool, and running it opens the view one task after the palette is gone', () => {

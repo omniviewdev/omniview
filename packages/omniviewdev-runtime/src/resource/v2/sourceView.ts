@@ -8,6 +8,8 @@ import { MIN_DELIVERY_INTERVAL_MS } from './sourceViewLimits';
 
 export interface SourceViewSnapshot {
   viewGeneration?: string;
+  /** Generation whose current records were settled at a readable boundary. */
+  readonly readableGeneration?: string;
   /**
    * Current records by host key. A map handed out here is never modified afterwards. A record that a
    * later snapshot repeats unchanged is the same object, so a reader can tell which records moved.
@@ -142,13 +144,19 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset') {
     published = undefined;
     if (patch.records && patch.records !== snapshot.records) publishedRecords = undefined;
-    if (patch.status) Object.freeze(patch.status);
-    snapshot = { ...snapshot, ...patch, ...(kind ? { event: { kind, revision: ++revision } } : {}) };
+    const status = patch.status;
+    if (status) Object.freeze(status);
+    const following = status?.mode === 'snapshotAndUpdates' && status.state === 'following' && !status.error;
+    const finished = status?.mode === 'snapshot' && status.state === 'finished' && !status.error;
+    // Wire snapshots can replay retained members while the native source is down. Only the
+    // status on the accepted boundary can certify its members; a later status alone cannot.
+    const receipt = kind === 'snapshotEnd'
+      ? { readableGeneration: following || finished ? generation : undefined }
+      : kind === 'reset' || (status && !following && !finished) ? { readableGeneration: undefined } : undefined;
+    snapshot = { ...snapshot, ...patch, ...receipt, ...(kind ? { event: { kind, revision: ++revision } } : {}) };
     if (roots) {
-      // Only a complete following snapshot can establish provenance. A status change alone must
-      // never re-authorize the old rows that a refreshing or recovering page keeps on screen.
-      if (kind === 'reset' || (patch.status && (patch.status.mode !== 'snapshotAndUpdates' ||
-        patch.status.state !== 'following' || patch.status.error))) witnessedGeneration = undefined;
+      // Extension action provenance also stays retired while an explicit refresh is requested.
+      if (kind === 'reset' || (status && !following)) witnessedGeneration = undefined;
       else if (kind === 'snapshotEnd') witnessedGeneration = generation;
       roots.publish(witnessedGeneration, witnessedGeneration ? snapshot.records : undefined);
     }
@@ -173,7 +181,8 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     staging = undefined;
     awaitingGeneration = true;
     witnessedGeneration = undefined;
-    roots?.publish();
+    if (snapshot.readableGeneration !== undefined) update({ readableGeneration: undefined });
+    else roots?.publish();
     const now = Date.now();
     attempts = attempts.filter(time => now - time < 10_000);
     if (attempts.length >= 3) {

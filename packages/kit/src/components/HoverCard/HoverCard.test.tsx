@@ -1,10 +1,11 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
-import { createContext, StrictMode, useContext, useState, type ReactElement, type ReactNode } from 'react';
+import { Activity, createContext, StrictMode, useContext, useState, type ReactElement, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as kit from '@omniviewdev/kit';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
-import { HoverCardHost, type HoverCardContent, type HoverCardHostProps } from './HoverCard';
+import { HoverCardHost, useHoverCard, type HoverCardContent, type HoverCardHostProps } from './HoverCard';
 import * as examples from './HoverCard.examples';
 import { hoverCard, hoverCardAnchor } from './card';
 
@@ -61,7 +62,7 @@ const dialog = (): HTMLElement => {
 };
 
 const region = (): HTMLElement => {
-  const element = document.querySelector<HTMLElement>('[role="status"]');
+  const element = document.querySelector<HTMLElement>('[aria-live="polite"]');
   if (element === null) {
     throw new Error('no live region is mounted');
   }
@@ -144,7 +145,7 @@ describe('HoverCardHost', () => {
   it('is one popover element with role dialog and a live region beside it, both empty until a card opens', () => {
     mount();
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-    expect(document.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(document.querySelectorAll('[aria-live="polite"]')).toHaveLength(1);
     const element = dialog();
     expect(element.getAttribute('popover')).toBe('manual');
     expect(element.getAttribute('data-ov-part')).toBe('hover-card');
@@ -153,6 +154,7 @@ describe('HoverCardHost', () => {
     expect(element.hasAttribute('aria-hidden')).toBe(false);
     expect(isOpen()).toBe(false);
     expect(region().getAttribute('aria-live')).toBe('polite');
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(region().textContent).toBe('');
     expect(region().childElementCount).toBe(0);
   });
@@ -371,29 +373,186 @@ describe('HoverCardHost', () => {
     expect([...document.documentElement.style].filter((property) => property.startsWith('--'))).toEqual([]);
   });
 
-  it('has closed props: render, and nothing else', () => {
+  it('does not accept className or style on the host', () => {
     // Types only: these are never rendered.
     const accepted: HoverCardHostProps = { render: () => undefined };
     // @ts-expect-error className is not a prop of a kit part
     const withClass: HoverCardHostProps = { render: () => undefined, className: 'x' };
     // @ts-expect-error style is not a prop of a kit part
     const withStyle: HoverCardHostProps = { render: () => undefined, style: { color: 'red' } };
-    // @ts-expect-error the host draws what render gives: it takes no children
-    const withChildren: HoverCardHostProps = { render: () => undefined, children: 'x' };
-    // @ts-expect-error a host with nothing to render has no cards
-    const noRender: HoverCardHostProps = {};
+    const declarative: HoverCardHostProps = { children: <button type="button">Trigger</button> };
     // @ts-expect-error a card has a name: an accessible name is not optional
     const noLabel: HoverCardContent = { content: 'x' };
     // @ts-expect-error the announcement is text
     const loudNumber: HoverCardContent = { label: 'x', content: 'x', announce: 3 };
-    expect([accepted, withClass, withStyle, withChildren, noRender, noLabel, loudNumber]).toHaveLength(7);
+    expect([accepted, withClass, withStyle, declarative, noLabel, loudNumber]).toHaveLength(6);
   });
 
-  it('is the whole public surface of the part: the host, the trigger helper and the anchor helper', () => {
-    expect(Object.keys(kit).filter((name) => /hovercard/i.test(name)).sort()).toEqual(['HoverCardHost', 'hoverCard', 'hoverCardAnchor']);
+  it('is the whole public surface of the part: the host, the trigger helpers and the anchor helper', () => {
+    expect(Object.keys(kit).filter((name) => /hovercard/i.test(name)).sort()).toEqual(['HoverCardHost', 'hoverCard', 'hoverCardAnchor', 'useHoverCard']);
     expect(kit.hoverCard).toBe(hoverCard);
     expect(kit.hoverCardAnchor).toBe(hoverCardAnchor);
     expect(kit.HoverCardHost).toBe(HoverCardHost);
+    expect(kit.useHoverCard).toBe(useHoverCard);
+  });
+});
+
+const FIRST: HoverCardContent = { label: 'Current source', content: <p>Reading from east</p> };
+const SECOND: HoverCardContent = { label: 'New source', content: <p>Reading from west</p> };
+
+function Preview({ content, name = 'Preview' }: { readonly content: HoverCardContent | undefined; readonly name?: string }) {
+  const card = useHoverCard(content);
+  return <button type="button" {...card}>{name}</button>;
+}
+
+describe('useHoverCard', () => {
+  it('shows the latest content after the delay and updates in place while open', () => {
+    function ChangingPreview() {
+      const [content, setContent] = useState(FIRST);
+      return (
+        <>
+          <Preview content={content} />
+          <button type="button" onClick={() => {
+            setContent((current) => current === FIRST ? SECOND : FIRST);
+          }}>
+            Change source
+          </button>
+        </>
+      );
+    }
+
+    render(<HoverCardHost><ChangingPreview /></HoverCardHost>);
+    const change = () => {
+      act(() => {
+        triggerOf('Change source').click();
+      });
+    };
+
+    hover(triggerOf('Preview'), 250);
+    change();
+    advance(250);
+    const card = screen.getByRole('dialog', { name: SECOND.label });
+    expect(isOpen()).toBe(true);
+    expect(within(card).getByText('Reading from west')).toBeTruthy();
+    change();
+    expect(isOpen()).toBe(true);
+    expect(screen.getByRole('dialog', { name: FIRST.label })).toBe(card);
+    expect(within(card).queryByText('Reading from west')).toBeNull();
+    expect(within(card).getByText('Reading from east')).toBeTruthy();
+  });
+
+  it('cancels a pending preview on revocation and removes open content immediately', () => {
+    const tree = (content: HoverCardContent | undefined) => <HoverCardHost><Preview content={content} /></HoverCardHost>;
+    const view = render(tree(FIRST));
+    hover(triggerOf('Preview'), 250);
+    view.rerender(tree(undefined));
+    view.rerender(tree(SECOND));
+    advance(500);
+    expect(isOpen()).toBe(false);
+    hover(triggerOf('Preview'));
+    expect(screen.getByRole('dialog', { name: SECOND.label })).toBe(dialog());
+    expect(isOpen()).toBe(true);
+    view.rerender(tree(undefined));
+    expect(isOpen()).toBe(false);
+    expect(screen.queryByText('Reading from west')).toBeNull();
+  });
+
+  it('closes on unmount and cannot reopen with the old marker', () => {
+    const view = render(<HoverCardHost><Preview content={FIRST} /></HoverCardHost>);
+    const button = triggerOf('Preview');
+    const stale = button.cloneNode() as HTMLElement;
+    view.container.append(stale);
+    hover(button);
+    expect(isOpen()).toBe(true);
+    view.rerender(<HoverCardHost />);
+    expect(isOpen()).toBe(false);
+    expect(screen.queryByText('Reading from east')).toBeNull();
+    hover(stale);
+    expect(isOpen()).toBe(false);
+  });
+
+  it('revokes the preview when a kept-alive page hides and restores it when the page returns', () => {
+    const tree = (visible: boolean) => (
+      <HoverCardHost>
+        <Activity mode={visible ? 'visible' : 'hidden'}>
+          <div><Preview content={FIRST} /></div>
+        </Activity>
+      </HoverCardHost>
+    );
+    const view = render(tree(true));
+    const trigger = triggerOf('Preview');
+    hover(trigger);
+    expect(isOpen()).toBe(true);
+    view.rerender(tree(false));
+    expect(trigger.isConnected).toBe(true);
+    expect(isOpen()).toBe(false);
+    expect(screen.queryByText('Reading from east')).toBeNull();
+    view.rerender(tree(true));
+    hover(trigger);
+    expect(screen.getByRole('dialog', { name: FIRST.label })).toBe(dialog());
+  });
+
+  it('keeps resolver keys separate and lets ArrowDown and Escape reach a focused preview command', () => {
+    const handle = vi.fn();
+    const tree = (sessionKey?: string) => (
+      <HoverCardHost render={(key) => key === sessionKey ? CARDS.one : undefined}>
+        <div onKeyDown={(event) => handle(event.key)}>
+          <Preview content={FIRST} />
+          <button type="button" {...hoverCard(sessionKey, { arrow: 'down' })}>Session</button>
+        </div>
+      </HoverCardHost>
+    );
+    const view = render(tree());
+    const preview = triggerOf('Preview');
+    const key = preview.getAttribute('data-ov-card-binding');
+    expect(key).not.toBeNull();
+    view.rerender(tree(key ?? undefined));
+    tabTo(preview);
+    advance(500);
+    expect(screen.getByRole('dialog', { name: FIRST.label })).toBe(dialog());
+    expect(press('ArrowDown').defaultPrevented).toBe(false);
+    expect(isOpen()).toBe(true);
+    expect(press('Escape').defaultPrevented).toBe(false);
+    expect(handle.mock.calls).toEqual([['ArrowDown'], ['Escape']]);
+    expect(isOpen()).toBe(false);
+    expect(document.activeElement).toBe(preview);
+
+    const session = triggerOf('Session');
+    tabTo(session);
+    expect(press('ArrowDown').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(within(screen.getByRole('dialog', { name: 'Card one' })).getByRole('link'));
+    expect(press('Escape').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(session);
+  });
+
+  it('uses only the bindings from the host in the same window', () => {
+    const iframe = <iframe title="Second window" />;
+    const view = render(<>{iframe}</>);
+    const other = view.container.querySelector('iframe')?.contentDocument;
+    if (other?.defaultView == null) {
+      throw new Error('missing second window');
+    }
+
+    const prototype = other.defaultView.HTMLElement.prototype;
+    prototype.showPopover = HTMLElement.prototype.showPopover;
+    prototype.hidePopover = HTMLElement.prototype.hidePopover;
+    view.rerender(
+      <>
+        {iframe}
+        <HoverCardHost>
+          <Preview content={FIRST} />
+          {createPortal(<Preview content={FIRST} name="Foreign trigger" />, other.body)}
+        </HoverCardHost>
+        {createPortal(<HoverCardHost><Preview content={SECOND} name="Local trigger" /></HoverCardHost>, other.body)}
+      </>,
+    );
+    const otherWindow = within(other.body);
+    hover(otherWindow.getByRole('button', { name: 'Local trigger' }));
+    expect(otherWindow.getByRole('dialog', { name: SECOND.label })).toBeTruthy();
+    hover(otherWindow.getByRole('button', { name: 'Foreign trigger' }));
+    expect(otherWindow.queryByText('Reading from east')).toBeNull();
+    hover(triggerOf('Preview'));
+    expect(screen.getByRole('dialog', { name: FIRST.label })).toBe(dialog());
   });
 });
 
@@ -447,6 +606,15 @@ async function violations(): Promise<string[]> {
 }
 
 describe('HoverCard examples: the a11y matrix', () => {
+  it('offers the read-only Notes preview text through a disclosure without hovering', () => {
+    render(<examples.TabsWithCards />);
+    act(() => {
+      triggerOf('Notes').click();
+    });
+    expect(within(screen.getByRole('region', { name: 'Notes' })).getByText('Notes are saved with this workspace and are visible only to you.')).toBeTruthy();
+    expect(isOpen()).toBe(false);
+  });
+
   it('has a row for every example, and an example for every row', () => {
     expect(Object.keys(examples).sort()).toEqual(Object.keys(MATRIX).sort());
   });
@@ -461,9 +629,8 @@ describe('HoverCard examples: the a11y matrix', () => {
 
       render(<Example />);
       expect(await violations()).toEqual([]);
-      for (const [name, key] of Object.entries(row.triggers)) {
+      for (const name of Object.keys(row.triggers)) {
         const element = triggerOf(name);
-        expect(element.getAttribute('data-ov-card')).toBe(key);
         expect(element.getAttribute('data-ov-card-arrow') === 'down').toBe(row.arrow.includes(name));
         expect(element.tabIndex).toBe(0);
         expect(element.hasAttribute('title')).toBe(false);

@@ -129,6 +129,16 @@ describe('SearchField', () => {
       expect(onValueChange).not.toHaveBeenCalled();
     });
 
+    it('lets WebKit finish an IME Escape before clearing literal search', () => {
+      const onValueChange = vi.fn();
+      render(field({ value: '編集中', onValueChange }));
+      const input = screen.getByRole('searchbox');
+      expect(fireEvent.keyDown(input, { key: 'Escape', keyCode: 229, isComposing: false })).toBe(true);
+      expect(onValueChange).not.toHaveBeenCalled();
+      fireEvent.keyDown(input, { key: 'Escape', keyCode: 27 });
+      expect(onValueChange.mock.calls).toEqual([['']]);
+    });
+
     it('submits on Enter, for a caller that waits (the debounce is the caller\'s): the work it was waiting for starts now', () => {
       const onSubmit = vi.fn();
       render(field({ value: 'web', onSubmit }));
