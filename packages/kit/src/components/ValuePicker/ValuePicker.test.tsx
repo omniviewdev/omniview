@@ -260,6 +260,19 @@ describe('ValuePicker', () => {
     expect(trigger().getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('still positions a standalone picker against the viewport, not its narrower control lane', () => {
+    vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(1200);
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800);
+    render(<Harness />);
+    const button = trigger();
+    vi.spyOn(button, 'getBoundingClientRect').mockReturnValue(new DOMRect(640, 48, 72, 28));
+    vi.spyOn(button.parentElement!, 'getBoundingClientRect').mockReturnValue(new DOMRect(580, 48, 140, 28));
+    fireEvent.click(button);
+    const panel = screen.getByRole('listbox', { name: 'Platform' }).closest<HTMLElement>('[data-ov-part="popup"]')!;
+    expect(panel.style.getPropertyValue('--_x')).toBe('640px');
+    expect(panel.style.getPropertyValue('--_width')).toBe('280px');
+  });
+
   it('mounts a screenful of five thousand options, and keeps the active option mounted as the keys move through it', () => {
     // jsdom lays nothing out: the list has the height of the mock's, and the scroll goes where it is told.
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function height(this: Element) {

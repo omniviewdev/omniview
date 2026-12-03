@@ -22,6 +22,8 @@ type ScrollMemoryOptions = {
   readonly label: string;
   /** The list has everything it will show: a position it cannot reach now it never will, and is put back as far as it goes. */
   readonly settled: boolean;
+  /** Structured lists remove their table while the source cannot prove a readable receipt. Legacy lists keep their existing restore behavior. */
+  readonly availability: 'readable' | 'suspended' | undefined;
 };
 
 const regionOf = (root: Element | null, label: string): HTMLElement | null =>
@@ -37,32 +39,74 @@ const regionOf = (root: Element | null, label: string): HTMLElement | null =>
  * READING: as the page opens, the table is put back where the host says it was left, as soon as the table can reach that place: while the list loads or its rows are still coming there is nothing to scroll, so it
  * waits, and it puts the table back as far as it goes once the list is complete. A table that is already scrolled, because the person did it, is theirs and is left alone.
  */
-export function useScrollMemory({ root, memory, opened, label, settled }: ScrollMemoryOptions): ScrollMemory {
+export function useScrollMemory({ root, memory, opened, label, settled, availability }: ScrollMemoryOptions): ScrollMemory {
   const [wanted] = useState(() => keptScroll(opened));
   // Where the table is to be put back: nothing once it is there, once the person scrolled it, or once the list is complete and it was put back as far as it goes.
   const pending = useRef<Scroll | undefined>(wanted);
+  const lastPosition = useRef(wanted);
   // The position the table was last seen at and has not been written, and the timer that writes it.
   const latest = useRef<Scroll | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // After every render until it has put the table back: the rows, and so the room to scroll, arrive with a render of the page.
   useLayoutEffect(() => {
+    if (availability === 'suspended') {
+      pending.current = lastPosition.current;
+      return;
+    }
+
     const target = pending.current;
     const region = target === undefined ? null : regionOf(root.current, label);
     if (target === undefined || region === null) {
       return;
     }
 
-    if (region.scrollTop !== 0 || region.scrollLeft !== 0) {
-      pending.current = undefined;
-      return;
-    }
+    const restore = () => {
+      if (pending.current !== target) {
+        return true;
+      }
 
-    const farthest = { top: Math.max(0, region.scrollHeight - region.clientHeight), left: Math.max(0, region.scrollWidth - region.clientWidth) };
-    if ((target.top <= farthest.top && target.left <= farthest.left) || settled) {
-      region.scrollTop = Math.min(target.top, farthest.top);
-      region.scrollLeft = Math.min(target.left, farthest.left);
+      if (region.scrollTop !== 0 || region.scrollLeft !== 0) {
+        pending.current = undefined;
+        return true;
+      }
+
+      const top = Math.max(0, region.scrollHeight - region.clientHeight);
+      const left = Math.max(0, region.scrollWidth - region.clientWidth);
+      if (target.top > top || target.left > left) {
+        if (!settled) {
+          return false;
+        }
+
+        // A complete source can mount a nonempty virtual table one commit before its first rows.
+        // Its current scroll range is not yet the farthest the user can reach.
+        if (availability === 'readable') {
+          const table = region.querySelector('table');
+          if (table !== null && Number(table.getAttribute('aria-rowcount')) > 1 && !table.tBodies[0]?.rows.length) {
+            return false;
+          }
+        }
+      }
+
+      region.scrollTop = Math.min(target.top, top);
+      region.scrollLeft = Math.min(target.left, left);
       pending.current = undefined;
+      return true;
+    };
+
+    if (!restore() && settled) {
+      const body = region.querySelector('tbody');
+      if (body !== null) {
+        const mounted = new MutationObserver(() => {
+          if (restore()) {
+            mounted.disconnect();
+          }
+        });
+        mounted.observe(body, { childList: true });
+        return () => {
+          mounted.disconnect();
+        };
+      }
     }
   });
 
@@ -99,6 +143,7 @@ export function useScrollMemory({ root, memory, opened, label, settled }: Scroll
       pending.current = undefined;
     }
 
+    lastPosition.current = position;
     latest.current = position;
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, SCROLL_SETTLE_MS);

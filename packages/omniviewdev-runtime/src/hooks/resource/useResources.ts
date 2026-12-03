@@ -168,6 +168,7 @@ function pageFromSnapshot(snapshot: SourceViewSnapshot): ResourceView {
     sourcePage: { count: status?.count ?? { kind: 'unknown' }, coverage: { kind: 'unknown', paths: [] }, consistency: 'unknown' },
     view: snapshot.viewGeneration ? {
       viewGeneration: snapshot.viewGeneration,
+      readableGeneration: snapshot.readableGeneration,
       continuity: status?.continuity ?? 'notApplicable',
       coverage: status?.coverage,
       count: status?.count ?? { kind: 'unknown' },
@@ -291,19 +292,24 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
         const update = () => {
           if (!current()) return;
           const snapshot = client.getSnapshot();
+          if (snapshot.complete) {
+            // Update the cached records and receipt before publishing the sampled source status.
+            const state = queryClient.getQueryState<ResourceView>(queryKey);
+            const held = state?.status === 'success' && !state.isInvalidated ? state.data : undefined;
+            if (snapshot.status?.state !== 'failed' && snapshot.status?.state !== 'closed') {
+              // An errored or invalidated entry is written even when equal: recovery clears it.
+              const page = sharePage(held, pageFromSnapshot(snapshot)) as ResourceView;
+              if (page !== held) queryClient.setQueryData(queryKey, page);
+            } else if (held?.view?.readableGeneration !== undefined) {
+              // Preserve the cached rows for existing callers, but retire their read evidence.
+              queryClient.setQueryData(queryKey, { ...held, view: { ...held.view, readableGeneration: undefined } });
+            }
+          }
           // Avoid dispatching even an equal state: React may render once before bailing out.
           if (!hasPublishedStatus || publishedStatus !== snapshot.status) {
             hasPublishedStatus = true;
             publishedStatus = snapshot.status;
             setSourceSnapshot({ key: viewKey, status: snapshot.status });
-          }
-          if (snapshot.complete && snapshot.status?.state !== 'failed' && snapshot.status?.state !== 'closed') {
-            // A cache write notifies every observer, so a page equal to the healthy one held is not written.
-            // An errored or invalidated entry is written even then: a source that recovered clears it.
-            const state = queryClient.getQueryState<ResourceView>(queryKey);
-            const held = state?.status === 'success' && !state.isInvalidated ? state.data : undefined;
-            const page = sharePage(held, pageFromSnapshot(snapshot)) as ResourceView;
-            if (page !== held) queryClient.setQueryData(queryKey, page);
           }
         };
         unsubscribe = client.subscribe(update);

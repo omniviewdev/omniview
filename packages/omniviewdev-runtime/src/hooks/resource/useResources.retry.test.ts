@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
@@ -42,6 +42,7 @@ const request: HostEnumerateRequest = {
   },
 };
 const body = { metadata: { name: 'recovered-item' }, spec: { value: 'full-body' }, status: { phase: 'Ready' } };
+const following = { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count: { kind: 'exact', value: '1' } } as const;
 const bodyText = JSON.stringify(body);
 const row: HostRecord = {
   key: 'record-one', addressKey: 'address-one', targetId: 'target', route: { connection: 'c' },
@@ -91,7 +92,7 @@ beforeEach(() => {
     emit({ data: { viewId: 'view', viewGeneration: 'generation-1', sequence: '1', kind: 'snapshot', records: [row] } });
     emit({ data: {
       viewId: 'view', viewGeneration: 'generation-1', sequence: '2', kind: 'snapshotEnd',
-      status: { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count: { kind: 'exact', value: '1' } },
+      status: following,
     } });
   });
   native.refresh.mockResolvedValue(undefined);
@@ -120,6 +121,42 @@ it.each([
 
   expect((await screen.findByRole('listitem')).textContent).toBe(bodyText);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('reattaches to a lingering collection without certifying its retained replay from a healthy status alone', async () => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const useCollection = () => useResources({ pluginID: 'provider', request, collection: true });
+  const first = renderHook(useCollection, { wrapper });
+  await waitFor(() => expect(first.result.current.view?.readableGeneration).toBe('generation-1'));
+  first.unmount();
+
+  const denied = { ...following, state: 'failed' as const, error: { code: 'FORBIDDEN', title: 'Denied', message: 'Access refused' } };
+  const publish = (viewGeneration: string, sequence: string, kind: HostSourceViewEvent['kind'], fields: Partial<HostSourceViewEvent>) =>
+    emit({ data: { viewId: 'view', viewGeneration, sequence, kind, ...fields } });
+  await act(async () => {
+    publish('generation-1', '3', 'status', { status: denied });
+    publish('generation-1', '4', 'reset', { reset: { reason: 'sourceReset', message: 'Retry' } });
+    publish('replay', '1', 'snapshot', { records: [row] });
+    publish('replay', '2', 'snapshotEnd', { status: denied });
+    publish('replay', '3', 'status', { status: following });
+    await vi.advanceTimersByTimeAsync(1);
+  });
+
+  const second = renderHook(useCollection, { wrapper });
+  await waitFor(() => expect(second.result.current.source?.state).toBe('following'));
+  expect(second.result.current.view?.viewGeneration).toBe('replay');
+  expect(second.result.current.view?.readableGeneration).toBeUndefined();
+  expect(second.result.current.resources.data?.records.map(record => record.key)).toEqual([row.key]);
+  expect(native.open).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    publish('replay', '4', 'reset', { reset: { reason: 'resync', message: 'Fresh boundary' } });
+    publish('fresh', '1', 'snapshot', { records: [{ ...row, key: 'fresh-row' }] });
+    publish('fresh', '2', 'snapshotEnd', { status: following });
+  });
+  await waitFor(() => expect(second.result.current.view?.readableGeneration).toBe('fresh'));
+  expect(second.result.current.resources.data?.records.map(record => record.key)).toEqual(['fresh-row']);
+  second.unmount();
 });
 
 it('reattaches every mounted observer to one pending Retry, then refreshes the recovered view', async () => {

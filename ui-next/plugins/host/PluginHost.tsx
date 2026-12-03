@@ -2,7 +2,9 @@ import { ErrorBody, LinkProvider, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
-import { DetailPage, headingOf, ListPage, type PageMemory } from '../../page';
+import { DetailPage, headingOf, ListPage, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
+import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
+import { ListStatusPage } from '../../page/ListPage';
 import {
   browserSave,
   createLogStreams,
@@ -66,7 +68,7 @@ import type { OpenSubject } from '../../shell/panel/subject';
 import { pluginsPage } from '../../shell/plugins-page';
 import { openable } from '../contract/admit';
 import { currentOf, leafOf, readTarget } from '../contract/sidebarTargets';
-import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FrameV1, PanelHostV1, ScopeDimensionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
+import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FilterListPageV1, FrameV1, ListPageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
 import { ContributionBoundary } from './ContributionBoundary';
 import { useOwnerOutlets } from './DetailOutlets';
@@ -99,8 +101,8 @@ import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } f
 import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
-import { useGuardedDefinition, useGuardedHeader } from './pageFailures';
-import { pageMemoryOf } from './pageMemory';
+import { useGuardedHeader } from './pageFailures';
+import { pageMemoryOf, type TabPageMemory } from './pageMemory';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
@@ -416,6 +418,27 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   } });
   const settings = createSettingsControl({ load: async () => import('../../shell/settings/surface'), openWindow: openSettingsWindow });
   const slots = createSlotSwitch();
+  const filterButton = (): HTMLButtonElement | undefined => {
+    const { active, tabs: byId } = tabs.getSnapshot();
+    const route = active === null ? undefined : byId[active]?.location.route;
+    if (route === undefined || route.kind === 'extension-view') {
+      return undefined;
+    }
+
+    const owner = ownerOf(route.plugin);
+    if (owner?.phase !== 'ready' || owner.contribution.pages[pageOf(owner.contribution, route)]?.kind !== 'filter-list') {
+      return undefined;
+    }
+
+    for (const slot of document.querySelectorAll<HTMLElement>('[data-page-slot]')) {
+      if (slot.dataset.tabId === active) {
+        return slot.querySelector<HTMLButtonElement>('[data-ov-part="list-filter-bar"] > [data-ov-part="add-filter"]') ?? undefined;
+      }
+    }
+
+    return undefined;
+  };
+
   return {
     frames,
     inspectors: new Inspectors(),
@@ -440,7 +463,7 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     rail: createRailChoice(restored?.rail ?? null),
     contributions,
     opened: new Published<string>(),
-    palette: createHostPalette({ tabs, plugins, contributions, nodes, frames, names, connections, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
+    palette: createHostPalette({ tabs, plugins, contributions, nodes, frames, names, connections, filterButton, panel: store, platform: platformOf(navigator), onCloseWindow, openSettings: settings.open, remembered: (plugin) => sidebarPageRoute(ownerOf(plugin), routes.get(plugin)), panelHosts, terminalScreenReader: { toggle: terminals.screenReader.toggle, say: notices.announcer.polite.announce }, terminalAccessibleView: terminals.openAccessibleView, terminalPanes: true, newTerminal: terminals.newSession.start, slots: authority === null ? undefined : { overlay: slots, say: notices.announcer.polite.announce } }),
     notices,
     settings,
     slots,
@@ -651,7 +674,7 @@ type ListProps = {
   /** What the plugin asks of the bottom panel: `ctx.panel`. */
   readonly panelHost: PanelHostV1;
   /** Where the page keeps what the person chose in it (the sort of the list), for this window to give back when the page is drawn again: the tab's own. */
-  readonly memory: PageMemory;
+  readonly memory: TabPageMemory;
   /** The tab model and the tab this page is drawn for, what the window knows of its connections and the installed plugins, by which a contributor is named: the menus of the rows and of the header are placed in the tab on screen, in a connection that is connected. */
   readonly tabs: TabsStore;
   readonly tabId: TabId;
@@ -665,13 +688,45 @@ type ListProps = {
   readonly plugins: PluginSource;
 };
 
-/** The page's own component: its data hook runs here, in its tab's own subtree, and what the hook says about the frame is published for the frame and the tab to read. */
-function ListContribution({ entry, route, page: pageId, frames, panelHost, memory, tabs, tabId, connections, entries, selection, readIn, deletes, plugins }: ListProps) {
+/** Check saved filters before dispatching either list hook, including a legacy list after a bundle rollback. */
+function ListContribution(props: ListProps) {
+  const { entry, page: pageId, memory } = props;
   const page = entry.contribution.pages[pageId];
-  if (page?.kind !== 'list') {
+  if (page?.kind !== 'list' && page?.kind !== 'filter-list') {
     throw new Error(`The plugin has no list page "${pageId}"`);
   }
 
+  const [retry, setRetry] = useState<{ readonly revision: number; readonly problem?: string }>({ revision: 0 });
+  const kept = memory.read();
+  const valid = useMemo(() => {
+    return page.kind === 'filter-list' ? checkListFilterMemory(kept, page.definition.filters)
+      : checkListFilterMemory(kept) && memory.boundLegacyFilterScope(kept) === undefined;
+  }, [kept, memory, page]);
+  if (!valid) {
+    return <ListStatusPage definition={page.definition} state={{
+      kind: 'error',
+      title: 'Unavailable filter',
+      message: retry.problem ?? 'This plugin version cannot apply the saved filters.',
+      action: { label: 'Clear saved filters', onSelect: () => {
+        const cleared = clearListFilterMemory(memory.read());
+        if (cleared.kind === 'rejected') {
+          setRetry({ revision: retry.revision, problem: 'The saved filters could not be cleared within the tab state limit.' });
+          return;
+        }
+
+        memory.write(cleared.value);
+        setRetry({ revision: retry.revision + 1 });
+      } },
+    }} />;
+  }
+
+  return <ListData key={`${page.kind}:${entry.generation ?? ''}`} {...props} list={page} />;
+}
+
+type ListDataProps<TRow> = ListProps & { readonly list: ListPageV1<TRow> | FilterListPageV1<TRow> };
+
+/** The plugin's one list hook and frame publication. List commands and outlets are read below the authority gate. */
+function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelHost, memory, tabs, tabId, connections, entries, selection, readIn, deletes, plugins }: ListDataProps<TRow>) {
   const connection = connectionOf(route);
   // What the person chose in the connection the page is read in (SC1): the same list until that choice changes, which is the one change of it that draws this page again.
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
@@ -681,15 +736,15 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, panelHost, chosen, ask]);
   const view = page.usePage(context);
   const { frame, source } = view;
-  const { rows, refresh, refreshing, state } = source;
+  const { refresh } = source;
   const target = view.deleteTarget;
-  const getRowKey = page.definition.getRowKey;
-  useLayoutEffect(() => bind({
-    ready: state.kind === 'ready' && !refreshing,
-    scope: chosen,
+  const { getRowKey } = page.definition;
+  const bindDelete = useCallback((rows: readonly TRow[], scope: readonly ScopeSelectionV1[] | undefined) => bind({
+    ready: true,
+    scope,
     verifySelection: (confirmed, rowKeys) => matchesDeleteSelection(rows, getRowKey, target, confirmed, rowKeys),
     refresh,
-  }), [bind, state.kind, refreshing, chosen, rows, getRowKey, target, refresh]);
+  }), [bind, getRowKey, target, refresh]);
   const deletion = target === undefined || ask === undefined || readIn === undefined ? undefined : {
     target,
     identity: deleteIdentity,
@@ -698,19 +753,57 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
     maxTargets: MAX_RESOURCE_DELETE_TARGETS,
     ask,
   };
-  const definition = useGuardedDefinition(page.definition, entry.id);
-  // A list that places a menu point is drawn through a child that holds the menu hooks (`ListWithMenus`): they read the window's navigation, which changes with every tab switch, and this component, which calls the plugin's data hook, must not be drawn again for that. A list that places none has no such child.
-  const places = definition.rowOutlet !== undefined || ownData(view, 'headerMenuOutlet') !== undefined;
+  const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
+  const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows) => (
+    <>
+      {deletion === undefined || visibleRows === undefined ? null : (
+        <ListDeleteBinding key={scope} rows={visibleRows} chosen={chosen} scoped={scope !== undefined} bind={bindDelete} />
+      )}
+      <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}>
+        {draw}
+      </ListWithMenus>
+    </>
+  );
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
     frames.publish(routeKey(route), frame);
   }, [frames, route, frame]);
 
-  return places ? (
-    <ListWithMenus definition={definition} source={source} memory={memory} host={host} entries={entries} view={view} deletion={deletion} />
-  ) : (
-    <ListPage definition={definition} source={source} memory={memory} deletion={deletion} />
-  );
+  if (page.kind === 'filter-list') {
+    if (!isFilterListSource(source)) {
+      return <ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} />;
+    }
+
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} legacyFilterScope={memory.legacyFilterScope} deletion={deletion} withMenus={withMenus} />;
+  }
+
+  return <ListPage definition={page.definition} source={source} memory={memory} deletion={deletion} withMenus={withMenus} />;
+}
+
+/** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
+function ListDeleteBinding<TRow>({ rows, chosen, scoped, bind }: {
+  readonly rows: readonly TRow[];
+  readonly chosen: readonly ScopeSelectionV1[] | undefined;
+  readonly scoped: boolean;
+  readonly bind: (rows: readonly TRow[], scope: readonly ScopeSelectionV1[] | undefined) => () => void;
+}) {
+  // The delete coordinator compares this identity at approval and before refreshing.
+  const scope = useMemo(() => scoped ? (chosen === undefined ? [] : chosen.slice()) : chosen, [scoped, chosen]);
+  useLayoutEffect(() => bind(rows, scope), [bind, rows, scope]);
+  return null;
+}
+
+/** A hook answer is not part of static admission. Missing evidence must not fall back to the legacy list. */
+function isFilterListSource<TRow>(source: ListSource<TRow>): source is ListFilterSource<TRow> {
+  const filtering = ownData(source, 'filtering');
+  const contextKey = ownData(filtering, 'contextKey');
+  const access = ownData(filtering, 'access');
+  const received = ownData(filtering, 'received');
+  const enumeration = ownData(filtering, 'enumeration');
+  return typeof contextKey === 'string' && contextKey !== ''
+    && (access === 'readable' || access === 'stale' || access === 'denied' || access === 'unavailable')
+    && (received === 'none' || received === 'page' || received === 'snapshot')
+    && (enumeration === 'unknown' || enumeration === 'partial' || enumeration === 'exhausted');
 }
 
 type OwnerPageProps = {
@@ -783,7 +876,8 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     ? { ...source, state: { ...state, title: 'Resource no longer exists' } }
     : source;
   const list = definition.list;
-  const returnToList = gone && list !== undefined && entry.contribution.pages[list.page]?.kind === 'list'
+  const listKind = list === undefined ? undefined : entry.contribution.pages[list.page]?.kind;
+  const returnToList = gone && list !== undefined && (listKind === 'list' || listKind === 'filter-list')
     ? {
       label: `Return to ${list.label}`,
       onSelect: () => {

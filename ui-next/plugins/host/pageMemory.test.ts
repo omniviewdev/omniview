@@ -80,6 +80,36 @@ describe('pageMemoryOf: the tab\'s page state as a page\'s memory', () => {
     expect(pageMemoryOf(tabs, id).read()).toEqual(SORT);
   });
 
+  it('keeps a legacy scope across sort, Back, and a new visit without recording a migration', () => {
+    const { tabs, open } = world();
+    const id = open('widgets');
+    const memory = pageMemoryOf(tabs, id);
+    const legacy = { search: 'private', scroll: { top: 40, left: 0 } };
+    memory.write(legacy);
+    const heard = vi.fn();
+    tabs.subscribe(heard);
+    memory.legacyFilterScope(memory.read())!.bind('east');
+    expect(memory.boundLegacyFilterScope(memory.read())).toBe('east');
+    expect(heard).not.toHaveBeenCalled();
+
+    memory.write({ ...legacy, ...SORT });
+    const go = (contribution: string) => tabs.open({ route: { plugin: 'acme', contribution, params: {} } }, { how: 'here', source: 'test' });
+    go('gadgets');
+    tabs.back(id);
+    expect(pageMemoryOf(tabs, id).boundLegacyFilterScope(memory.read())).toBe('east');
+    tabs.forward(id);
+    go('widgets');
+    expect(memory.read()).toEqual({ search: 'private', ...SORT });
+    expect(pageMemoryOf(tabs, id).boundLegacyFilterScope(memory.read())).toBe('east');
+
+    memory.write(SORT);
+    expect(memory.boundLegacyFilterScope(memory.read())).toBeUndefined();
+    expect(memory.read()).toEqual(SORT);
+    // Re-entering the same text is a new legacy choice, not an inherited view from the older visit.
+    memory.write({ search: 'private', ...SORT });
+    expect(memory.boundLegacyFilterScope(memory.read())).toBeUndefined();
+  });
+
   it('comes back with the tab when the tab is closed and reopened', () => {
     const { tabs, open } = world();
     const id = open('widgets');

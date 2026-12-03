@@ -1,6 +1,6 @@
 import { historyOf } from './state';
 import { normaliseTabRoute, sameRoute } from './route';
-import { isObject } from './json';
+import { isObject, isPlainObject } from './json';
 import type { Plugins } from './plugins';
 import { LIMITS, type Availability, type Face, type History, type Json, type Preferences, type TabDestination, type TabRoute, type TabId } from './types';
 
@@ -48,17 +48,42 @@ export type Moved = { readonly history: History; readonly pageState: Json };
 /** The member of a page state that says where the page is scrolled (ch16 S141): the one thing in it the model reads. */
 export const PAGE_SCROLL = 'scroll';
 
+// A seed is another holder of the same kept view. Its volatile lineage never retains the JSON or enters the session.
+export type PageStateLineage = { readonly kind: 'page-state-lineage' };
+const pageStateLineages = new WeakMap<Readonly<Record<string, unknown>>, PageStateLineage>();
+
+export function pageStateLineage(state: Readonly<Record<string, unknown>>): PageStateLineage | undefined {
+  return pageStateLineages.get(state);
+}
+
+export function ensurePageStateLineage(state: Readonly<Record<string, unknown>>): PageStateLineage {
+  const present = pageStateLineage(state);
+  if (present !== undefined) {
+    return present;
+  }
+
+  const lineage: PageStateLineage = { kind: 'page-state-lineage' };
+  pageStateLineages.set(state, lineage);
+  return lineage;
+}
+
 /**
  * What a new navigation to a place the tab has been at takes of the page state that place kept: all of it but where it was scrolled. A page that is navigated to opens at its top; Back and Forward are
  * what give a place back as it was left, offset included.
  */
 export function seeded(state: Json): Json {
-  if (state === null || typeof state !== 'object' || Array.isArray(state) || !Object.hasOwn(state, PAGE_SCROLL)) {
+  if (!isPlainObject(state) || !Object.hasOwn(state, PAGE_SCROLL)) {
     return state;
   }
 
   const rest = Object.fromEntries(Object.entries(state).filter(([member]) => member !== PAGE_SCROLL));
-  return Object.keys(rest).length === 0 ? null : Object.freeze(rest);
+  if (Object.keys(rest).length === 0) {
+    return null;
+  }
+
+  const copy = Object.freeze(rest);
+  pageStateLineages.set(copy, ensurePageStateLineage(state));
+  return copy;
 }
 
 /** What each entry's page kept when it was left, one for each entry: `null` where nothing was (`History.states`, which is absent while nothing was kept). */

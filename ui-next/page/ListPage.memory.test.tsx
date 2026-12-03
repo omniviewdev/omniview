@@ -309,6 +309,27 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     expect([region().scrollTop, region().scrollLeft]).toEqual([80, 300]);
   });
 
+  it('keeps both offsets while refresh withholds rows and restores the next readable table', () => {
+    contentWidth = 2000;
+    const kept = memoryOf();
+    const scoped = (received: 'none' | 'snapshot') => (
+      <ListPage
+        kind="filter-list"
+        definition={{ title: 'Items', nouns: definition.nouns, columns: COLUMNS, lines: 1, getRowKey: definition.getRowKey, searchText: definition.searchText, filters: { fields: [] } }}
+        source={{ ...source(), filtering: { contextKey: 'same', received, access: 'readable', enumeration: 'exhausted' } }}
+        memory={kept.memory}
+      />
+    );
+    const { rerender } = render(scoped('snapshot'));
+    scrollTo(120, 230);
+    settle(SCROLL_SETTLE_MS);
+    rerender(scoped('none'));
+    expect(screen.queryByRole('table')).toBeNull();
+    rerender(scoped('snapshot'));
+    expect([region().scrollTop, region().scrollLeft]).toEqual([120, 230]);
+    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }]);
+  });
+
   it('puts it back once, and never again over a person who scrolled since: the table is theirs', () => {
     const { rerender } = render(page(memoryOf({ scroll: { top: 120, left: 0 } }).memory));
     expect(region().scrollTop).toBe(120);

@@ -1,8 +1,9 @@
-import { MenuHost } from '@omniviewdev/kit';
+import { MenuHost, useHoverCard } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPanelStore, restorePanel, type ToolInput } from '../core/panel';
+import { installPopover, teardown } from '../notices/testing';
 import type { ShellRegistration } from '../registration';
 import { StaticShell, staticTabs } from '../testing';
 import { LogToolbar } from './logs/LogToolbar';
@@ -70,6 +71,27 @@ describe('a shell with no panel', () => {
     expect(screen.queryByRole('separator')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Panel' })).not.toBeInTheDocument();
   });
+});
+
+it.each([false, true])('opens a page preview with the panel enabled: %s', (panelEnabled) => {
+  function Page() {
+    const preview = useHoverCard({ label: 'About the source', content: <p>Reading from east</p> });
+    return <button type="button" {...preview}>Source</button>;
+  }
+
+  vi.useFakeTimers();
+  try {
+    installPopover();
+    const panel = panelEnabled ? staticPanel({ tools: [TERMINAL], sessions: [running('Shell')] }) : undefined;
+    render(<StaticShell registration={registration} panel={panel}><Page /></StaticShell>);
+    fireEvent.pointerOver(screen.getByRole('button', { name: 'Source' }), { pointerType: 'mouse' });
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(within(screen.getByRole('dialog', { name: 'About the source' })).getByText('Reading from east')).toBeInTheDocument();
+  } finally {
+    teardown();
+  }
 });
 
 it('maximizes from hidden and restores the chosen height without replacing the panel', async () => {

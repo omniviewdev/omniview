@@ -1,6 +1,5 @@
 import type { MenuItem, PageHeaderCommand, PageHeaderCommands, PageHeaderMenuItem } from '@omniviewdev/kit';
 import { useCallback, useMemo } from 'react';
-import type { ListPageDefinition } from '../contract/v1';
 import { useNotices } from '../../shell';
 import { failureNotice } from './notices';
 
@@ -94,12 +93,6 @@ function usePageFailures(plugin: string): CommandFailure {
     },
     [store, plugin],
   );
-}
-
-/** A list page's definition with its header commands guarded. The same object while there is nothing to guard. */
-export function useGuardedDefinition<TRow>(definition: ListPageDefinition<TRow>, plugin: string): ListPageDefinition<TRow> {
-  const failed = usePageFailures(plugin);
-  return useMemo(() => (definition.commands === undefined ? definition : { ...definition, commands: guardCommands(definition.commands, failed) }), [definition, failed]);
 }
 
 /** Guard only the commands; copying the whole view could invoke getters in an unrelated extension outlet. */

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en" data-ov-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Resource list filters · Design studies</title>
+<link rel="stylesheet" href="../../../packages/kit/src/generated/tokens.css">
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; padding: 24px; background: var(--ov-bg-window); color: var(--ov-fg); font: 400 var(--ov-fs-13)/var(--ov-lh-18) var(--ov-font-ui); }
+main { max-width: 930px; margin: auto; }
+h1 { font-size: var(--ov-fs-18); line-height: var(--ov-lh-24); margin: 0; }
+p { color: var(--ov-fg-muted); margin: 4px 0 16px; }
+h2 { font-size: var(--ov-fs-13); font-weight: 550; margin: 18px 0 6px; }
+h2 small { margin-right: 8px; color: var(--ov-fg-muted); font: var(--ov-fs-12) var(--ov-font-code); }
+.icons { position: absolute; width: 0; height: 0; overflow: hidden; }
+.i { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.45; stroke-linecap: round; stroke-linejoin: round; }
+.pane { container-type: inline-size; min-width: 0; padding: 12px; border: 1px solid var(--ov-border-control); border-radius: var(--ov-radius-popup); background: var(--ov-bg-island); color: var(--ov-fg); }
+.heading, .bar, .control, .line, .foot, .pick-head { display: flex; align-items: center; }
+.heading { justify-content: space-between; font-weight: 600; font-size: var(--ov-fs-16); height: 24px; margin-bottom: 8px; }
+.heading .i { color: var(--ov-fg-muted); }
+.bar { height: var(--ov-control-height); gap: 6px; margin-bottom: 8px; white-space: nowrap; }
+.control { height: var(--ov-control-height); gap: 6px; padding: 0 8px; border: 1px solid var(--ov-border-control); border-radius: var(--ov-radius-control); background: var(--ov-bg-inline); }
+.search { flex: 0 1 260px; min-width: 0; color: var(--ov-fg-muted); }
+.search .term { overflow: hidden; text-overflow: ellipsis; }
+.search .clear { margin-left: auto; }
+.focus { outline: 1px solid var(--ov-accent); outline-offset: -1px; }
+.active { border-color: var(--ov-tab-border); background: var(--ov-tab-bg); }
+.active b { font-weight: 550; }
+.add { background: none; }
+.clear-all { justify-content: center; width: 28px; padding: 0; border-color: transparent; background: none; }
+.ns-inline { display: none; color: var(--ov-fg-muted); }
+.overflow { display: none; }
+.badge { padding: 0 4px; border-radius: var(--ov-radius-mark); background: var(--ov-selection-active); }
+.grid { font-variant-numeric: tabular-nums; overflow: hidden; }
+.line { display: grid; grid-template-columns: minmax(160px,2.3fr) minmax(86px,1fr) minmax(120px,1.3fr) minmax(50px,.55fr); column-gap: 12px; height: var(--ov-row-height); padding: 0 8px; }
+.line span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line.header { height: var(--ov-table-header-height); background: var(--ov-bg-inline); color: var(--ov-fg-muted); font-size: var(--ov-fs-12); }
+.name { color: var(--ov-link); }
+.status { display: flex; align-items: center; gap: 6px; }
+.mark { width: 7px; height: 7px; flex: none; border: 1px solid currentColor; }
+.run { border-radius: 50%; color: var(--ov-success-fg); }
+.fail { transform: rotate(45deg); color: var(--ov-error-fg); }
+.foot { gap: 12px; min-height: 28px; margin-top: 6px; padding: 6px 8px 0; border-top: 1px solid var(--ov-border-subtle); color: var(--ov-fg-muted); font-size: var(--ov-fs-12); }
+.stage { position: relative; min-height: 194px; --search-size: min(260px, 38cqi); }
+.stage .search { flex: 0 0 var(--search-size); }
+.popup { z-index: 1; position: absolute; left: calc(var(--search-size) + 6px); top: calc(var(--ov-control-height) + 4px); width: min(224px, 100%); padding: 4px; border: 1px solid var(--ov-border-popup); border-radius: var(--ov-radius-popup); box-shadow: var(--ov-shadow-popup); background: var(--ov-bg-popup); color: var(--ov-fg); }
+.pick-head { height: 26px; padding: 0 8px; font-weight: 550; }
+.option { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 6px; min-height: 24px; padding: 0 8px; border-radius: var(--ov-radius-control); }
+.option b { font-weight: 500; }
+.option em { color: var(--ov-fg-muted); font: normal var(--ov-fs-12) var(--ov-font-ui); font-variant-numeric: tabular-nums; }
+.option.on { background: var(--ov-selection-active); }
+.divide { border-top: 1px solid var(--ov-border-control); margin: 2px 4px; }
+.duo { display: grid; grid-template-columns: minmax(0,360px) minmax(0,1fr); align-items: start; gap: 16px; }
+.detail { display: grid; gap: 4px; padding: 8px; }
+.hint { font-size: var(--ov-fs-12); color: var(--ov-fg-muted); }
+.detail .option { grid-template-columns: 1fr auto; }
+@container (max-width: 640px) { .many .facet, .many .add { display: none; } .many .overflow { display: flex; } .stage .search { flex: 1 1 140px; } .stage .popup { left: auto; right: 0; } }
+@container (max-width: 510px) { .line { grid-template-columns: minmax(75px,1.3fr) minmax(92px,.8fr); } .line > :nth-child(2), .line > :last-child { display: none; } .ns-inline { display: inline; } }
+@media (max-width: 660px) { body { padding: 12px; } .duo { grid-template-columns: minmax(0,1fr); } .duo .split { max-width: 360px; } }
+</style>
+</head>
+<body>
+<svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
+  <symbol id="search" viewBox="0 0 16 16"><circle cx="6.8" cy="6.8" r="4.6"/><path d="m10.2 10.2 3.6 3.6"/></symbol>
+  <symbol id="down" viewBox="0 0 16 16"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></symbol>
+  <symbol id="cross" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8"/></symbol>
+  <symbol id="plus" viewBox="0 0 16 16"><path d="M3 8h10M8 3v10"/></symbol>
+  <symbol id="reset" viewBox="0 0 16 16"><path d="M2 3h12l-4.8 5.5V13l-2.4-1.5v-3zM11.8 10.8l3 3m0-3-3 3"/></symbol>
+  <symbol id="refresh" viewBox="0 0 16 16"><path d="M13 6a5 5 0 0 0-8.7-1.5L2 7m0-3v3h3m-2 3a5 5 0 0 0 8.7 1.5L14 9m0 3V9h-3"/></symbol>
+</defs></svg>
+<main>
+<h1>Resource list filters</h1><p>Design studies · Illustrative Pods and counts. These are states, not a running plugin.</p>
+<h2><small>01</small>Search only</h2>
+<section class="pane" aria-label="Search only">
+<div class="heading">Pods <svg class="i"><use href="#refresh"/></svg></div>
+<div class="bar"><span class="control search focus"><svg class="i"><use href="#search"/></svg><span class="term">core</span><svg class="i clear"><use href="#cross"/></svg></span><span class="control">State <svg class="i"><use href="#down"/></svg></span><span class="control add"><svg class="i"><use href="#plus"/></svg> Filter</span></div>
+<div class="grid"><div class="line header"><span>Name ↑</span><span>Namespace</span><span>Status</span><span>Restarts</span></div><div class="line"><span class="name"><span class="ns-inline">kube-system/</span>coredns-6b6c5c9577-l6gmg</span><span>kube-system</span><span class="status"><i class="mark run"></i>Running</span><span>55</span></div><div class="line"><span class="name"><span class="ns-inline">kube-system/</span>coredns-6b6c5c9577-ph8c7</span><span>kube-system</span><span class="status"><i class="mark run"></i>Running</span><span>51</span></div></div><div class="foot">2 of 24 Pods</div>
+</section>
+<h2><small>02</small>Change a state without losing the node filter</h2>
+<section class="pane" aria-label="State picker open">
+<div class="heading">Pods <svg class="i"><use href="#refresh"/></svg></div>
+<div class="stage"><div class="bar many"><span class="control search"><svg class="i"><use href="#search"/></svg><span class="term">Search Pods…</span></span><span class="control active focus facet">State: <b>Failed</b> <svg class="i"><use href="#down"/></svg></span><span class="control active facet">Node: <b>worker-01</b> <svg class="i"><use href="#down"/></svg></span><span class="control add"><svg class="i"><use href="#plus"/></svg> Filter</span><span class="control active focus overflow">Filters <b class="badge">2</b><svg class="i"><use href="#down"/></svg></span><span class="control clear-all" aria-label="Clear search and filters"><svg class="i"><use href="#reset"/></svg></span></div>
+<div class="popup"><div class="pick-head">State group</div><div class="option"><span></span><b>Any state</b><em>8</em></div><div class="divide"></div><div class="option"><span></span><b>Running</b><em>5</em></div><div class="option"><span></span><b>Pending</b><em>1</em></div><div class="option on"><span>✓</span><b>Failed</b><em>2</em></div><div class="option"><span></span><b>Completed</b><em>0</em></div></div>
+<div class="grid"><div class="line header"><span>Name ↑</span><span>Namespace</span><span>Status</span><span>Restarts</span></div><div class="line"><span class="name"><span class="ns-inline">payments/</span>api-64975887cb-z2n4v</span><span>payments</span><span class="status"><i class="mark fail"></i>CrashLoopBackOff</span><span>7</span></div><div class="line"><span class="name"><span class="ns-inline">payments/</span>worker-7bdc5c4bd9-hp6sq</span><span>payments</span><span class="status"><i class="mark fail"></i>ErrImagePull</span><span>0</span></div></div></div><div class="foot">2 of 24 Pods</div>
+</section>
+<div class="duo">
+<div><h2><small>03</small>Split pane · three active conditions</h2><section class="pane split" data-ov-theme="light" aria-label="Narrow split pane"><div class="heading">Pods <svg class="i"><use href="#refresh"/></svg></div><div class="bar many"><span class="control search"><svg class="i"><use href="#search"/></svg><span class="term">Search Pods…</span></span><span class="control active overflow">Filters <b class="badge">3</b><svg class="i"><use href="#down"/></svg></span><span class="control clear-all" aria-label="Clear search and filters"><svg class="i"><use href="#reset"/></svg></span></div><div class="grid"><div class="line header"><span>Name ↑</span><span>Namespace</span><span>Status</span><span>Restarts</span></div><div class="line"><span class="name"><span class="ns-inline">payments/</span>api-64975887cb-z2n4v</span><span>payments</span><span class="status"><i class="mark fail"></i>CrashLoopBackOff</span><span>7</span></div></div><div class="foot">1 of 24 Pods <span>2 selected · 1 hidden</span></div></section></div>
+<div><h2><small>04</small>Add filter · field discovery</h2><section class="pane detail" aria-label="Field chooser detail"><div class="pick-head">Add a filter</div><div class="control search focus"><svg class="i"><use href="#search"/></svg><span>res</span></div><div class="option on"><b>Restarts</b><em>Number</em></div><div class="hint">Sum across regular containers. Choose a comparison next.</div></section></div>
+</div>
+</main>
+</body>
+</html>

@@ -34,7 +34,7 @@ const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(VIEWPORTS).join(',')).split(',');
 const SHOTS = process.env.SHOTS;
-// ONLY=busy runs the busy section alone (the loader's timing and reduced motion), for repeated runs under load; ONLY=commands runs the commands section alone.
+// ONLY=busy, ONLY=commands or ONLY=glyphs runs just that section.
 const ONLY = process.env.ONLY;
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 
@@ -232,6 +232,25 @@ async function glyphGeometry(page, where) {
   const names = new Set(rows.map((row) => row.glyph));
   if (rows.length !== names.size * 3) fail(where, `AllGlyphs draws ${rows.length} svgs for ${names.size} glyphs, expected three sizes each`);
   report.notes.push(`${where} glyph geometry: ${names.size} glyphs x 3 sizes, box, ink inside the artboard and centred; widest off-centre ${Math.max(...rows.map((row) => Math.max(Math.abs(row.cx - row.box / 2), Math.abs(row.cy - row.box / 2)))).toFixed(2)}`);
+
+  // In running text, the decoration belongs beside the first line's capitals, not beside the font's x-height.
+  const facets = page.locator('[data-example="FacetLabel/CategoryAndState"] [data-ov-part="facet-label"]');
+  await facets.first().waitFor({ state: 'attached' });
+  const offsets = await facets.evaluateAll(async (labels) => {
+    await document.fonts.ready;
+    const cap = document.createElement('i');
+    cap.style.cssText = 'display:inline-block; width:0; height:1cap; font:inherit; vertical-align:baseline';
+    return labels.map((label) => {
+      label.prepend(cap);
+      const reference = cap.getBoundingClientRect();
+      const icon = label.querySelector('svg').getBoundingClientRect();
+      cap.remove();
+      return { name: label.textContent, offset: (icon.top + icon.height / 2) - (reference.top + reference.height / 2) };
+    });
+  });
+  for (const { name, offset } of offsets) {
+    if (Math.abs(offset) > 0.75) fail(where, `facet ${name}: glyph center is ${offset.toFixed(2)} px from the capital center`);
+  }
   return rows;
 }
 
@@ -733,6 +752,12 @@ try {
       }
 
       const { page, context, errors } = await open(browser, partsUrl, viewport);
+      if (ONLY === 'glyphs') {
+        await glyphGeometry(page, where);
+        await context.close();
+        continue;
+      }
+
       report.parity[where] = { buttons: await parity(page, where), icons: await icons(page, where) };
       report.parity[where].glyphs = await glyphGeometry(page, where);
       await countsAndRootWrites(page, where);

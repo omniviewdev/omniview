@@ -27,7 +27,7 @@ type Opening = { readonly menu: Contributed; readonly point: string; readonly ke
  * object has (`detail`: a tab of that page can then be opened), or `own` as it is when nothing can be added: the window has no authority or notices, the page is not the one on screen, or its connection is not connected. `refresh` is for the surface that learns that the facts of a menu's subject changed: it is
  * asked what the subject's outlet is now, and the facts are placed again or the opening ends.
  */
-function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: boolean) {
+function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: boolean, menuScope?: string) {
   const authority = useContext(ExtensionAuthorityContext);
   const navigation = useContext(ExtensionMenuNavigationContext);
   const notices = useMaybeNotices();
@@ -109,7 +109,7 @@ function usePageMenus(host: PlaceHost, entries: readonly PluginEntry[], bare: bo
     }
 
     openings.clear();
-  }, [openings, authority, entry, route, tabs, tabId]);
+  }, [openings, authority, entry, route, tabs, tabId, menuScope]);
   return { open, refresh };
 }
 
@@ -216,12 +216,14 @@ export function useRowMenu<TRow>(
   host: PlaceHost,
   entries: readonly PluginEntry[],
   definition: Pick<ListPageDefinition<TRow>, 'getRowKey' | 'rowOutlet' | 'rowDetail' | 'rowLabel'>,
-  rows: readonly TRow[],
+  rows: readonly TRow[] | undefined,
+  menuScope?: string,
 ): ListPageProps<TRow>['extendRowMenu'] {
-  const { getRowKey, rowOutlet } = definition;
+  const { getRowKey } = definition;
+  const rowOutlet = rows === undefined ? undefined : definition.rowOutlet;
   const { entry, route } = host;
   const { id } = entry;
-  const { open, refresh } = usePageMenus(host, entries, false);
+  const { open, refresh } = usePageMenus(host, entries, false, menuScope);
   // A row's outlet is the owner's code: a throw costs that row its contributions and nothing else.
   const outletOfRow = useCallback((row: TRow): Outlet | undefined => {
     try {
@@ -232,7 +234,7 @@ export function useRowMenu<TRow>(
   }, [rowOutlet, id]);
   useLayoutEffect(() => {
     refresh((key) => {
-      const row = rows.find((candidate) => getRowKey(candidate) === key);
+      const row = rows?.find((candidate) => getRowKey(candidate) === key);
       return row === undefined ? undefined : outletOfRow(row);
     });
   }, [refresh, rows, getRowKey, outletOfRow]);
@@ -249,10 +251,10 @@ export function useRowMenu<TRow>(
 }
 
 /** The header menu of a list page, from the outlet its data hook's answer names: a live scope while it names one, and the helper of the detail pages' header. A command chosen in it is chosen for the list: `about` is its title. */
-export function useListHeaderMenu(host: PlaceHost, entries: readonly PluginEntry[], view: unknown, about: string): PageHeaderProps['extendMenu'] {
+export function useListHeaderMenu(host: PlaceHost, entries: readonly PluginEntry[], view: unknown, about: string, menuScope?: string): PageHeaderProps['extendMenu'] {
   const adapter = ownData(view, 'headerMenuOutlet');
   const { scope } = useListScope(host, adapter !== undefined);
-  return useHeaderMenu(scope, adapter, entries, about);
+  return useHeaderMenu(scope, adapter, entries, about, menuScope);
 }
 
 /** The element the shell keeps for the page of a tab. */

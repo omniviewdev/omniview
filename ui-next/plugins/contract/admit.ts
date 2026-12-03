@@ -1,5 +1,6 @@
 import { isIconName } from '@omniviewdev/kit';
 import { isExtensionIdSegment } from '@omniviewdev/runtime/internal/extensions-v1';
+import { isListFilterCatalog } from '../../page/listFilters';
 import { ContractError } from '../loader/failure';
 import { PALETTE_LIMITS } from './paletteRows';
 import { dressed, dressProblems, readTarget } from './sidebarTargets';
@@ -198,7 +199,7 @@ function checkListOf(page: unknown, pages: Readonly<Record<string, unknown>>, at
 
   const target = page.definition.list.page;
   const listed = typeof target === 'string' && Object.hasOwn(pages, target) ? pages[target] : undefined;
-  if (isText(target) && !(isRecord(listed) && listed.kind === 'list')) {
+  if (isText(target) && !(isRecord(listed) && (listed.kind === 'list' || listed.kind === 'filter-list'))) {
     problems.push(`${at}.definition.list.page "${target}" is not a list page of this contribution`);
   }
 }
@@ -219,7 +220,7 @@ function checkLanding(landing: unknown, pages: Readonly<Record<string, unknown>>
     return;
   }
 
-  if (page.kind === 'list' || page.kind === 'detail' || page.kind === 'overview') {
+  if (page.kind === 'list' || page.kind === 'filter-list' || page.kind === 'detail' || page.kind === 'overview') {
     problems.push(`landing "${landing}" is ${page.kind === 'overview' ? 'an overview' : `a ${page.kind}`} page: a landing is a custom page of scope "plugin"`);
   } else if (page.kind === 'custom' && page.scope === 'connection') {
     problems.push(`landing "${landing}" is a custom page of scope "connection": a landing is read in no connection, so its scope is "plugin"`);
@@ -232,8 +233,8 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
     return;
   }
 
-  if (page.kind !== 'list' && page.kind !== 'detail' && page.kind !== 'overview' && page.kind !== 'custom') {
-    problems.push(`${at}.kind is "${String(page.kind)}", and this version draws "list", "detail", "overview" and "custom" pages`);
+  if (page.kind !== 'list' && page.kind !== 'filter-list' && page.kind !== 'detail' && page.kind !== 'overview' && page.kind !== 'custom') {
+    problems.push(`${at}.kind is "${String(page.kind)}", and this version draws "list", "filter-list", "detail", "overview" and "custom" pages`);
   }
 
   if (page.kind === 'custom') {
@@ -280,6 +281,16 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
 
   if (!isFunction(definition.getRowKey) || !isFunction(definition.searchText)) {
     problems.push(`${at}.definition needs getRowKey and searchText functions`);
+  }
+
+  if (page.kind === 'filter-list') {
+    if (!isListFilterCatalog(definition.filters)) {
+      problems.push(`${at}.definition.filters is not a valid list filter catalog`);
+    }
+
+    if (Object.hasOwn(definition, 'quickFilters')) {
+      problems.push(`${at}.definition.quickFilters belongs to a "list" page, not a "filter-list" page`);
+    }
   }
 
   for (const member of ['rowMenu', 'rowOutlet', 'rowDetail', 'rowLabel'] as const) {

@@ -13,6 +13,7 @@ import * as dataTableParityModule from '../components/DataTable/DataTable.parity
 import * as dataViewModule from '../components/DataView/DataView.examples';
 import * as disclosureModule from '../components/Disclosure/Disclosure.examples';
 import * as emptyStateModule from '../components/EmptyState/EmptyState.examples';
+import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
@@ -25,6 +26,7 @@ import * as keyHintModule from '../components/KeyHint/KeyHint.examples';
 import * as keyValueModule from '../components/KeyValue/KeyValue.examples';
 import * as kindTileModule from '../components/KindTile/KindTile.examples';
 import * as linkModule from '../components/Link/Link.examples';
+import * as listFilterBarModule from '../components/ListFilterBar/ListFilterBar.examples';
 import * as listRowsModule from '../components/ListRows/ListRows.examples';
 import * as logViewModule from '../components/LogView/LogView.examples';
 import * as logViewParityModule from '../components/LogView/LogView.parity.examples';
@@ -74,6 +76,7 @@ export const partExamples = {
   DataView: dataViewModule,
   Disclosure: disclosureModule,
   EmptyState: emptyStateModule,
+  FacetLabel: facetLabelModule,
   Field: fieldModule,
   FileButton: fileButtonModule,
   FormActions: formActionsModule,
@@ -86,6 +89,7 @@ export const partExamples = {
   KeyValue: keyValueModule,
   KindTile: kindTileModule,
   Link: linkModule,
+  ListFilterBar: listFilterBarModule,
   ListRows: listRowsModule,
   LogView: logViewModule,
   LogViewParity: logViewParityModule,

@@ -30,3 +30,18 @@ export const STATUS_GLYPHS: Readonly<Record<StatusRole, IconName>> = {
 
 /** Progress that waits to start (13 SR1: Pending is a clock) is not the loader of work under way. */
 export const QUEUED_GLYPH: IconName = 'clock';
+
+export type StatusIndicator =
+  | { readonly role: Exclude<StatusRole, 'progress'>; readonly queued?: undefined }
+  | { readonly role: 'progress'; readonly queued?: boolean | undefined };
+
+const BOOLEAN_WORD = /^(?:yes|no|true|false)$/i;
+
+/** A boolean is a word, not a verdict. A queued transition uses the clock everywhere. */
+export function statusGlyph(word: string, role: StatusRole, queued: boolean | undefined): IconName | undefined {
+  if (BOOLEAN_WORD.test(word.trim())) {
+    return undefined;
+  }
+
+  return queued === true ? QUEUED_GLYPH : STATUS_GLYPHS[role];
+}

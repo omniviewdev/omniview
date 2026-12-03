@@ -20,7 +20,9 @@ spec:
   replicas: 3
   selector: {matchLabels: {app: cart-api}}
   template:
-    metadata: {labels: {app: cart-api}}
+    metadata:
+      labels: {app: cart-api, app.kubernetes.io/component: api}
+      annotations: {metrics.example.com/scrape: "true"}
     spec:
       containers:
         - {name: app, image: busybox:1.37.0, command: [sh, -c, "sleep 100000"]}
@@ -33,7 +35,8 @@ spec:
   replicas: 2
   selector: {matchLabels: {app: payment-gateway}}
   template:
-    metadata: {labels: {app: payment-gateway}}
+    metadata:
+      labels: {app: payment-gateway, app.kubernetes.io/component: api}
     spec:
       containers:
         - {name: app, image: busybox:1.37.0, command: [sh, -c, "sleep 100000"]}
@@ -57,7 +60,9 @@ metadata: {name: node-agent, namespace: monitoring}
 spec:
   selector: {matchLabels: {app: node-agent}}
   template:
-    metadata: {labels: {app: node-agent}}
+    metadata:
+      labels: {app: node-agent}
+      annotations: {metrics.example.com/scrape: "true"}
     spec:
       containers:
         - {name: agent, image: busybox:1.37.0, command: [sh, -c, "sleep 100000"]}

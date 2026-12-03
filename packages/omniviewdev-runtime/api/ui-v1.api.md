@@ -827,6 +827,7 @@ export interface ResourceView extends HostSourcePage {
         coverage?: SourceCoverage;
         count: Count;
         viewGeneration: string;
+        readonly readableGeneration?: string;
     };
 }
 
@@ -1127,6 +1128,7 @@ export const useResources: (input: UseResourcesOptions) => {
         coverage?: SourceCoverage;
         count: Count;
         viewGeneration: string;
+        readonly readableGeneration?: string;
     } | undefined;
     source: HostSourceStatus | undefined;
     isLive: boolean;

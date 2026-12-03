@@ -125,6 +125,29 @@ describe('DataView, the composition (design 12 section 5)', () => {
     expect(screen.getByRole('status').textContent).toBe('3 items loaded');
   });
 
+  it('does not claim an unreceived count and can explain a loaded no-match or a blocked collection', () => {
+    const recover = vi.fn();
+    const { rerender } = render(view({ state: { kind: 'loading' }, hideFooter: true }));
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeTruthy();
+    expect(screen.queryByText('3 items')).toBeNull();
+
+    rerender(view({
+      state: { kind: 'no-match', title: 'No matches among loaded items' },
+      footer: { ...FOOTER, shown: 0, total: { kind: 'unknown', loaded: 3 } },
+    }));
+    expect(screen.getByText('No matches among loaded items')).toBeTruthy();
+    expect(screen.getByText('0 shown · 3 loaded')).toBeTruthy();
+
+    rerender(view({
+      state: { kind: 'error', title: 'Saved filters cannot be applied', action: { label: 'Clear saved filters', onSelect: recover } },
+    }));
+    const alert = screen.getByRole('alert');
+    expect(within(alert).getByText('Saved filters cannot be applied')).toBeTruthy();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Clear saved filters' }));
+    expect(recover).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('3 items')).toBeNull();
+  });
+
   it('passes data attributes to its root and nothing else', () => {
     const { container } = render(view({ 'data-testid': 'collection' }));
     expect(screen.getByTestId('collection')).toBe(root(container));

@@ -1,21 +1,23 @@
-import { CARD_ANCHOR_ATTRIBUTE, CARD_ARROW_ATTRIBUTE, CARD_ATTRIBUTE } from './card';
+import { CARD_ANCHOR_ATTRIBUTE, CARD_ARROW_ATTRIBUTE, CARD_ATTRIBUTE, CARD_BINDING_ATTRIBUTE } from './card';
 import { place } from './placement';
 
 /**
  * The delegated hover card: ONE set of listeners on the document and the window serves every trigger in the application, however many are
- * mounted, and ONE popover element shows the card of whichever trigger is current. Nothing binds per trigger. A trigger is any element with
- * `data-ov-card`; its value is the key the host's `render` answers with content. This is the mock's session card (shell-panel.js, "Session
- * cards"; design 16 SCD1) kept in what it does and rewritten as plain functions over one small state, so it runs without React:
+ * mounted, and ONE popover element shows the card of whichever trigger is current. There are no per-trigger listeners. A trigger has
+ * `data-ov-card` for a host-resolved key or `data-ov-card-binding` for a declarative preview. This is the mock's session card
+ * (shell-panel.js, "Session cards"; design 16 SCD1), kept in what it does and rewritten as plain functions over one small state:
  *
  *   open     500 ms after the pointer reaches a trigger, and 500 ms after keyboard `:focus-visible`; at once when another card is already
  *            showing (the card of the next trigger replaces it: no second wait); the Down arrow on a trigger that asks for it (`data-ov-card-arrow`)
- *            opens the card at once and enters it. A trigger that is detached, inert, inside an open `dialog`, or whose key has no card never opens
+ *            opens the card at once and enters it. A detached, hidden or inert trigger cannot open a card, nor can it open over a dialog
+ *            or when there is no card for its key
  *   persist  while the trigger is `:focus-visible` or focus is inside the card, or either is hovered; leaving both closes the card after a 120 ms
  *            grace, so that crossing the 8 px gap to the card, or from one trigger to the next, does not flicker (the stylesheet bridges the gap)
  *   close    Escape; a press outside the card; a click on a link or button in it; a scroll of anything that holds the trigger; a resize; the window
- *            losing focus; the trigger leaving the page, going inert or changing its key; a dialog opening; the host having no card for the key now
- *   Escape   closes the card and goes no further (it is prevented and stopped) only when a card was open: the layer behind it must not close with
- *            it. The same hover or focus does not bring the card back; leaving the trigger with both pointer and focus does (WCAG 1.4.13: dismissible)
+ *            losing focus; the trigger leaving the page, going hidden or inert, or changing its key; a dialog opening; the host having no card for the key now
+ *   Escape   closes the card and prevents the key only for an open resolver-backed card. A declarative preview leaves the trigger's
+ *            key handling alone. The same hover or focus does not bring it back; leaving the trigger with both pointer and focus does
+ *            (WCAG 1.4.13: dismissible)
  *   never    takes the focus when it opens: only the Down arrow, which asks for it, moves the focus in. Tab, Shift+Tab and the arrows then walk its
  *            controls and wrap; Escape closes the card and returns the focus to the trigger (WCAG 1.4.13: hoverable, persistent)
  *
@@ -28,11 +30,11 @@ export const OPEN_DELAY_MS = 500;
 /** The grace after the pointer leaves the trigger and the card, so that crossing the gap between them does not close it. */
 export const GRACE_MS = 120;
 
-const TRIGGER = `[${CARD_ATTRIBUTE}]`;
+const TRIGGER = `[${CARD_ATTRIBUTE}], [${CARD_BINDING_ATTRIBUTE}]`;
 const ANCHOR = `[${CARD_ANCHOR_ATTRIBUTE}]`;
 /** What the keyboard walks inside a card (a native `disabled` button cannot take focus: the kit's own never use it). */
 const CONTROLS = 'a[href], button:not([disabled])';
-const WATCHED = [CARD_ATTRIBUTE, CARD_ANCHOR_ATTRIBUTE, 'inert', 'open'];
+const WATCHED = [CARD_ATTRIBUTE, CARD_BINDING_ATTRIBUTE, CARD_ANCHOR_ATTRIBUTE, 'hidden', 'inert', 'open'];
 
 /** A host is attached once per document: a second one would be a second popup, which is what this exists to prevent. */
 const attached = new WeakSet<Document>();
@@ -42,22 +44,30 @@ export type CardEntry = 'pointer' | 'focus' | 'arrow';
 
 const RANK: Readonly<Record<CardEntry, number>> = { pointer: 0, focus: 1, arrow: 2 };
 
-/** The card that is open, or `null`. The object is replaced whenever any of it changes, so it is a snapshot a store can compare. */
-export type CardState = {
-  /** The trigger's `data-ov-card`: what the host's `render` answers. */
+type TriggerAttribute = typeof CARD_ATTRIBUTE | typeof CARD_BINDING_ATTRIBUTE;
+type CardTrigger = {
+  readonly attribute: TriggerAttribute;
   readonly key: string;
   readonly trigger: Element;
+};
+
+/** The card that is open, or `null`. A new snapshot signals a change to its trigger, entry or bound content. */
+export type CardState<Preview = never> = (CardTrigger & {
   /** The element the card is placed against: the nearest ancestor-or-self of the trigger with `data-ov-card-anchor`, else the trigger. */
   readonly anchor: Element;
   readonly entry: CardEntry;
-} | null;
+  /** Committed content for a declarative preview. Resolver-backed cards draw from the host's render prop. */
+  readonly preview: Preview | undefined;
+}) | null;
 
-export type HoverCards = {
+export type HoverCards<Preview = never> = {
   readonly subscribe: (listener: () => void) => () => void;
   /** The card that is open now. Stable between changes. */
-  readonly getSnapshot: () => CardState;
-  /** How to find out whether a key has a card now; asked when a card is about to open. Until it is set, no key has one. */
+  readonly getSnapshot: () => CardState<Preview>;
+  /** How to find out whether a resolver-backed key has a card now. */
   readonly setAvailability: (has: (key: string) => boolean) => void;
+  /** Updates only the open or waiting preview for this binding. */
+  readonly bindingChanged: (key: string, preview: Preview | undefined) => void;
   /**
    * Installs the listeners on the document of `host` (a connected element with the `popover` attribute) and says where the live region is.
    * Returns the function that removes them and closes the card.
@@ -82,18 +92,19 @@ function matches(element: Element, selector: string): boolean {
   }
 }
 
-const elementOf = (event: Event): Element | null => (event.target instanceof Element ? event.target : null);
-const nodeOf = (target: EventTarget | null): Node | null => (target instanceof Node ? target : null);
+const attributeOf = (trigger: Element): TriggerAttribute =>
+  trigger.hasAttribute(CARD_BINDING_ATTRIBUTE) ? CARD_BINDING_ATTRIBUTE : CARD_ATTRIBUTE;
 
-function keyOf(trigger: Element): string | null {
-  const key = trigger.getAttribute(CARD_ATTRIBUTE);
-  return key === null || key.trim() === '' ? null : key;
+function readTrigger(trigger: Element): CardTrigger | null {
+  const attribute = attributeOf(trigger);
+  const key = trigger.getAttribute(attribute);
+  return key === null || key.trim() === '' ? null : { attribute, key, trigger };
 }
 
-export function createHoverCards(): HoverCards {
-  let state: CardState = null;
+export function createHoverCards<Preview = never>(getPreview: (key: string) => Preview | undefined = () => undefined): HoverCards<Preview> {
+  let state: CardState<Preview> = null;
   let has: (key: string) => boolean = () => false;
-  let bound: { readonly settle: HoverCards['settle']; readonly close: HoverCards['close'] } | null = null;
+  let bound: (Pick<HoverCards<Preview>, 'settle' | 'close' | 'bindingChanged'> & { readonly checkPending: () => void }) | null = null;
   const listeners = new Set<() => void>();
 
   const notify = () => {
@@ -109,6 +120,8 @@ export function createHoverCards(): HoverCards {
       throw new Error('HoverCardHost needs a window: its document has none.');
     }
 
+    const windowElement = win.HTMLElement;
+
     if (attached.has(doc)) {
       throw new Error('Mount one HoverCardHost per window: another is already attached to this document.');
     }
@@ -119,8 +132,11 @@ export function createHoverCards(): HoverCards {
 
     attached.add(doc);
 
+    const elementOf = (event: Event): Element | null => (event.target instanceof win.Element ? event.target : null);
+    const nodeOf = (target: EventTarget | null): Node | null => (target instanceof win.Node ? target : null);
+
     /** The trigger whose pointer or focus is waiting for the delay. */
-    let pending: Element | null = null;
+    let pending: CardTrigger | null = null;
     let pendingEntry: CardEntry = 'pointer';
     let timer: ReturnType<typeof setTimeout> | undefined;
     let grace: ReturnType<typeof setTimeout> | undefined;
@@ -156,7 +172,7 @@ export function createHoverCards(): HoverCards {
     const focusOn = (control: HTMLElement) => {
       control.focus({ preventScroll: true });
       const body = host.firstElementChild;
-      if (host.getAttribute('data-ov-clamped') !== 'true' || !(body instanceof HTMLElement) || !body.contains(control)) {
+      if (host.getAttribute('data-ov-clamped') !== 'true' || !(body instanceof windowElement) || !body.contains(control)) {
         return;
       }
 
@@ -179,9 +195,12 @@ export function createHoverCards(): HoverCards {
       return list.length > 0;
     };
 
-    /** A trigger a card may open for now: on the page, not behind an inert region, and no dialog open over the page. */
+    /** A trigger a card may open for now: on the page, neither hidden nor inert, and with no dialog open over the page. */
     const allowed = (trigger: Element): boolean =>
-      trigger.isConnected && trigger.closest('[inert]') === null && doc.querySelector('dialog[open]') === null;
+      trigger.ownerDocument === doc && trigger.isConnected && trigger.closest('[hidden], [inert]') === null && doc.querySelector('dialog[open]') === null;
+
+    const currentTrigger = ({ trigger, attribute, key }: CardTrigger): boolean =>
+      allowed(trigger) && attributeOf(trigger) === attribute && trigger.getAttribute(attribute) === key;
 
     /** Forgets the card that waits for its delay. The page is watched only while a card is open or waits, so nothing waits: it is not watched. */
     const cancel = () => {
@@ -200,17 +219,17 @@ export function createHoverCards(): HoverCards {
 
     /** Something changed that an open or waiting card depends on: end it, and say nothing. */
     const check = () => {
-      if (pending !== null && !(allowed(pending) && keyOf(pending) !== null)) {
+      if (pending !== null && !currentTrigger(pending)) {
         cancel();
       }
 
-      if (state !== null && !(allowed(state.trigger) && keyOf(state.trigger) === state.key)) {
+      if (state !== null && !currentTrigger(state)) {
         end();
       }
     };
 
     const watch = () => {
-      observer ??= new MutationObserver(check);
+      observer ??= new win.MutationObserver(check);
       observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: WATCHED });
     };
 
@@ -220,7 +239,7 @@ export function createHoverCards(): HoverCards {
      */
     function end(dismiss = false) {
       const owner = state?.trigger ?? null;
-      const waiting = pending;
+      const waiting = pending?.trigger ?? null;
       const inside = host.contains(doc.activeElement);
       clearGrace();
       clearTimeout(release);
@@ -249,7 +268,7 @@ export function createHoverCards(): HoverCards {
       host.removeAttribute('data-ov-clamped');
       resize?.disconnect();
       observer?.disconnect();
-      if (inside && owner instanceof HTMLElement && owner.isConnected) {
+      if (inside && owner instanceof windowElement && owner.isConnected) {
         // A trigger that wraps its link or button cannot take the focus itself: the control inside it that held the focus before the card took it does.
         const back = returnTo !== null && returnTo.isConnected && owner.contains(returnTo) ? returnTo : owner;
         back.focus({ preventScroll: true });
@@ -293,8 +312,8 @@ export function createHoverCards(): HoverCards {
         host.showPopover();
         shown = true;
         // The content of a card changes by itself (what it subscribes to): when its size does, it is placed again.
-        if (typeof ResizeObserver === 'function') {
-          resize ??= new ResizeObserver(() => {
+        if (typeof win.ResizeObserver === 'function') {
+          resize ??= new win.ResizeObserver(() => {
             if (state !== null && shown) {
               position(state.anchor);
             }
@@ -309,17 +328,22 @@ export function createHoverCards(): HoverCards {
         focusControl(0);
       }
 
-      if (card.entry === 'focus' && !announced && announce !== undefined && announce.trim() !== '' && controls().length > 0) {
+      if (card.attribute === CARD_ATTRIBUTE && card.entry === 'focus' && !announced && announce !== undefined && announce.trim() !== '' && controls().length > 0) {
         announced = true;
         region.textContent = announce;
       }
     };
 
-    /** Opens the card of `owner` now, or says that it cannot be: there is none for its key, or it is not allowed or was dismissed. */
-    function open(owner: Element, entry: CardEntry): boolean {
+    /** Opens the card now, or says that it cannot be: it changed, was revoked, is not allowed or was dismissed. */
+    function open(candidate: CardTrigger, entry: CardEntry): boolean {
       cancel();
-      const key = keyOf(owner);
-      if (key === null || !allowed(owner) || (owner === dismissed && entry !== 'arrow') || !has(key)) {
+      const { trigger: owner, key, attribute } = candidate;
+      if (!currentTrigger(candidate) || (owner === dismissed && entry !== 'arrow')) {
+        return false;
+      }
+
+      const preview = attribute === CARD_BINDING_ATTRIBUTE ? getPreview(key) : undefined;
+      if (attribute === CARD_BINDING_ATTRIBUTE ? preview === undefined : !has(key)) {
         return false;
       }
 
@@ -330,7 +354,7 @@ export function createHoverCards(): HoverCards {
 
       clearGrace();
       const card = state;
-      if (card !== null && card.trigger === owner && card.key === key) {
+      if (card !== null && card.trigger === owner && card.key === key && card.attribute === attribute) {
         // The card is already showing: a keyboard arrival after a pointer one is how it is announced, and the arrow is how it is entered.
         if (RANK[entry] > RANK[card.entry]) {
           state = { ...card, entry };
@@ -342,7 +366,7 @@ export function createHoverCards(): HoverCards {
 
       // Ending the old card cancels what handing its focus back to the trigger queued (it cancels itself): the card opened now is the only one.
       end();
-      state = { key, trigger: owner, anchor: owner.closest(ANCHOR) ?? owner, entry };
+      state = { ...candidate, anchor: owner.closest(ANCHOR) ?? owner, entry, preview };
       watch();
       notify();
       return true;
@@ -350,12 +374,12 @@ export function createHoverCards(): HoverCards {
 
     /** A card that is already showing is replaced at once by the card of the next trigger (no second wait); otherwise the standard delay. */
     function schedule(owner: Element, entry: 'pointer' | 'focus') {
-      const showing = state?.trigger ?? null;
-      if (owner === showing || owner === pending) {
+      const showing = state;
+      if (owner === showing?.trigger || owner === pending?.trigger) {
         clearGrace();
         if (entry === 'focus') {
-          if (owner === showing) {
-            open(owner, 'focus');
+          if (owner === showing?.trigger) {
+            open(showing, 'focus');
           } else {
             pendingEntry = 'focus';
           }
@@ -364,21 +388,30 @@ export function createHoverCards(): HoverCards {
         return;
       }
 
-      if (owner === dismissed || !allowed(owner)) {
+      if (owner === dismissed) {
+        return;
+      }
+
+      const candidate = readTrigger(owner);
+      if (candidate === null) {
         return;
       }
 
       if (showing !== null) {
-        open(owner, entry);
+        open(candidate, entry);
+        return;
+      }
+
+      if (!allowed(owner)) {
         return;
       }
 
       cancel();
-      pending = owner;
+      pending = candidate;
       pendingEntry = entry;
       timer = setTimeout(() => {
-        if (pending === owner) {
-          open(owner, pendingEntry);
+        if (pending === candidate) {
+          open(candidate, pendingEntry);
         }
       }, OPEN_DELAY_MS);
       watch();
@@ -387,7 +420,7 @@ export function createHoverCards(): HoverCards {
     /** Leaving the trigger and the card closes the card after a short grace; a card that the keyboard holds, or the pointer is on, stays. */
     function leave() {
       // The wait of a trigger that the keyboard holds goes on (no other focus event will start it again); the wait of a pointer that merely leaves is given up.
-      if (pending !== null && state === null && !keyboardHolds(pending)) {
+      if (pending !== null && state === null && !keyboardHolds(pending.trigger)) {
         cancel();
       }
 
@@ -458,7 +491,7 @@ export function createHoverCards(): HoverCards {
       const owner = target.closest(TRIGGER);
       // The control that holds the focus in a trigger is where the focus goes back to when the card has taken it: focus in the card leaves that as it was, focus anywhere else forgets it.
       if (!host.contains(target)) {
-        returnTo = owner !== null && target instanceof HTMLElement ? target : null;
+        returnTo = owner !== null && target instanceof windowElement ? target : null;
       }
 
       if (owner !== null && matches(target, ':focus-visible')) {
@@ -488,7 +521,7 @@ export function createHoverCards(): HoverCards {
           dismissed = null;
         }
 
-        if (out === pending && state === null) {
+        if (out === pending?.trigger && state === null) {
           cancel();
         }
       }
@@ -505,7 +538,7 @@ export function createHoverCards(): HoverCards {
 
     /** A press anywhere but the card ends it; a press on the trigger ends it for the episode too: the user acts, the card steps aside. */
     const onPointerDown = (event: PointerEvent) => {
-      const active = state?.trigger ?? pending;
+      const active = state?.trigger ?? pending?.trigger ?? null;
       const target = elementOf(event);
       if (active === null || (target !== null && host.contains(target))) {
         return;
@@ -534,8 +567,8 @@ export function createHoverCards(): HoverCards {
       }
 
       if (event.key === 'Escape' && (state !== null || pending !== null)) {
-        // Only an open card consumes the press: the layer behind it (a dialog, a menu) must not close with it.
-        if (state !== null) {
+        // Declarative previews dismiss without taking Escape away from their trigger's commands.
+        if (state?.attribute === CARD_ATTRIBUTE) {
           event.preventDefault();
           event.stopPropagation();
         }
@@ -547,13 +580,18 @@ export function createHoverCards(): HoverCards {
       const bare = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       if (!host.contains(target)) {
         // The Down arrow on a trigger that asks for it: the way into the card from the keyboard.
-        if (event.key === 'ArrowDown' && bare && matches(target, TRIGGER) && target.getAttribute(CARD_ARROW_ATTRIBUTE) === 'down') {
-          if (state?.trigger === target && shown) {
+        if (event.key === 'ArrowDown' && bare && target.getAttribute(CARD_ARROW_ATTRIBUTE) === 'down') {
+          const candidate = readTrigger(target);
+          if (candidate?.attribute !== CARD_ATTRIBUTE) {
+            return;
+          }
+
+          if (state?.trigger === target && state.attribute === CARD_ATTRIBUTE && state.key === candidate.key && shown) {
             event.preventDefault();
             event.stopPropagation();
             entered = true;
             focusControl(0);
-          } else if (open(target, 'arrow')) {
+          } else if (open(candidate, 'arrow')) {
             event.preventDefault();
             event.stopPropagation();
           }
@@ -594,10 +632,11 @@ export function createHoverCards(): HoverCards {
     };
 
     const onScroll = (event: Event) => {
-      const moves = (owner: Element | null) => owner !== null && (event.target === doc || (event.target instanceof Element && event.target.contains(owner)));
+      const target = elementOf(event);
+      const moves = (owner: Element | null) => owner !== null && (event.target === doc || target?.contains(owner) === true);
       if (moves(state?.trigger ?? null)) {
         end();
-      } else if (moves(pending)) {
+      } else if (moves(pending?.trigger ?? null)) {
         cancel();
       }
     };
@@ -616,9 +655,29 @@ export function createHoverCards(): HoverCards {
     win.addEventListener('keydown', onKeyDown, true);
     win.addEventListener('resize', onWindowChange);
     win.addEventListener('blur', onWindowChange);
-    bound = { settle, close: () => {
-      end(); 
-    } };
+    bound = {
+      settle,
+      close: end,
+      checkPending: () => {
+        if (pending?.attribute === CARD_ATTRIBUTE && !has(pending.key)) {
+          cancel();
+        }
+      },
+      bindingChanged: (key, preview) => {
+        if (preview === undefined && pending?.attribute === CARD_BINDING_ATTRIBUTE && pending.key === key) {
+          cancel();
+        }
+
+        if (state?.attribute === CARD_BINDING_ATTRIBUTE && state.key === key) {
+          if (preview !== undefined) {
+            state = { ...state, preview };
+            notify();
+          } else {
+            end();
+          }
+        }
+      },
+    };
 
     return () => {
       end();
@@ -649,6 +708,10 @@ export function createHoverCards(): HoverCards {
     getSnapshot: () => state,
     setAvailability: (next) => {
       has = next;
+      bound?.checkPending();
+    },
+    bindingChanged: (key, preview) => {
+      bound?.bindingChanged(key, preview);
     },
     attach,
     settle: (announce) => {
