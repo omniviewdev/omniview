@@ -144,6 +144,79 @@ func TestResolveTargetEditorSchemaRejectsAcquisitionRetiredBeforeRead(t *testing
 	require.Equal(t, 2, calls)
 }
 
+func TestSchemaDeliveryRejectsAuthorityReplacedAfterReadmission(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctx := testInvocationContext()
+	epoch := bindingTestEpoch(t)
+	catalog := bindingTestCatalog(t, epoch, "initial", "backingA")
+	replacement := bindingTestCatalog(t, epoch, "replacement", "backingB")
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return catalog, nil },
+		ResolveSchemaFunc: func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
+			return inlineSchemaBinding(editorTestDocument), nil
+		},
+	})
+	read := bindingTestRequest()
+	initial, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	request := targetedSchemaRequest(read.Route.Connection, read.Type)
+	pin := TargetEditorSchemaRequest{Request: request, Provider: initial.Target.Provider, Authority: initial.Target.Authority, CatalogRevision: initial.CatalogRevision}
+	pinned := context.WithValue(ctx, targetEditorSchemaKey{}, pin)
+	pinned, err = ctrl.admit(pinned, "resource.ResolveEditorSchema", schemaInvocationTarget("p1", request))
+	require.NoError(t, err)
+	provider, generation, session, cleanup, err := ctrl.operationGeneration(pinned, "p1", request.Route)
+	require.NoError(t, err)
+	defer cleanup()
+	session, admitted, err := ctrl.admitSchemaTarget(session, "p1", provider, generation, request)
+	require.NoError(t, err)
+	resolution, err := admitted.entry.Resolve(session, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
+	require.NoError(t, err)
+	session, current, err := ctrl.admitSchemaTarget(session, "p1", provider, generation, request)
+	require.NoError(t, err)
+	require.Equal(t, admitted, current)
+
+	// Place the replacement between successful readmission and the final fence.
+	catalog = replacement
+	fresh, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	require.NotEqual(t, initial.Target.Authority, fresh.Target.Authority)
+	require.NoError(t, ctrl.currentGeneration(session, "p1", generation))
+	require.NoError(t, admitted.entry.Current(resolution.Observation))
+	err = ctrl.checkSchemaDelivery(session, "p1", generation, request.Route, admitted, resolution.Observation)
+	require.Equal(t, "RESET_REQUIRED", resource.ErrorCode(err))
+}
+
+func TestResolveEditorSchemaDoesNotRebindAuthorityDuringResolution(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctx := testInvocationContext()
+	epoch := bindingTestEpoch(t)
+	initial := bindingTestCatalog(t, epoch, "initial", "backingA")
+	replacement := bindingTestCatalog(t, epoch, "replacement", "backingB")
+	catalog := initial
+	read := bindingTestRequest()
+	var replaced ResolvedTarget
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return catalog, nil },
+		ResolveSchemaFunc: func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
+			// Restore the original catalog before readmission. Its shape is unchanged,
+			// but observing it again must issue a fresh authority.
+			catalog = replacement
+			var err error
+			replaced, err = ctrl.ResolveTarget(ctx, "p1", read)
+			catalog = initial
+			return inlineSchemaBinding(editorTestDocument), err
+		},
+	})
+	old, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	out, err := ctrl.ResolveEditorSchema(ctx, "p1", targetedSchemaRequest(read.Route.Connection, read.Type))
+	require.NotEmpty(t, replaced.Target.Authority)
+	require.NotEqual(t, old.Target.Authority, replaced.Target.Authority)
+	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
+	assert.Nil(t, out.Document)
+	assert.Empty(t, out.Observation)
+}
+
 func TestResolveEditorSchemaReportsOptionalStates(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerMockPlugin(ctrl, "p1", &mockProvider{CatalogFunc: schemaTestCatalog(), ResolveSchemaFunc: schemaTestResolver(editorTestDocument)})

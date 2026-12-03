@@ -88,11 +88,11 @@ func isSchemaLifecycleCode(code string) bool {
 // observeSchemaCatalog is retained for source/privacy and authoring callers that
 // independently admit their exact target before using the snapshot.
 func (c *controller) observeSchemaCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, route resourcev2.AccessRoute) (context.Context, *resourcecatalog.Snapshot, error) {
-	ctx, catalog, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, route, "", nil)
+	ctx, admission, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, route, "", nil)
 	if err != nil {
 		return ctx, nil, err
 	}
-	return c.observeSchemaSnapshot(ctx, pluginID, generation, route, catalog)
+	return c.observeSchemaSnapshot(ctx, pluginID, generation, route, admission.catalog)
 }
 
 func (c *controller) observeSchemaSnapshot(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, catalog resourcev2.Catalog) (context.Context, *resourcecatalog.Snapshot, error) {
@@ -139,38 +139,49 @@ func schemaInvocationTarget(pluginID string, request resourcev2.SchemaRequest) i
 	return ancillaryTarget(pluginID, request.Route, request.Type, ref, "")
 }
 
-func (c *controller) admitSchemaTarget(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.SchemaRequest) (context.Context, *resourcecatalog.Entry, error) {
+type schemaTargetAdmission struct {
+	entry     *resourcecatalog.Entry
+	provider  string
+	authority string
+}
+
+func (c *controller) admitSchemaTarget(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.SchemaRequest) (context.Context, schemaTargetAdmission, error) {
 	if err := resourcev2.ValidateSchemaRequest(request); err != nil {
-		return ctx, nil, err
+		return ctx, schemaTargetAdmission{}, err
 	}
 	pin, pinned := ctx.Value(targetEditorSchemaKey{}).(TargetEditorSchemaRequest)
 	if pinned && (request.Target.Representation == nil || pin.Provider == "" || pin.Authority == "" || pin.CatalogRevision == "") {
-		return ctx, nil, resourcev2.NewError("INVALID_REQUEST", "An acquired representation, provider, authority and catalog revision are required.")
+		return ctx, schemaTargetAdmission{}, resourcev2.NewError("INVALID_REQUEST", "An acquired representation, provider, authority and catalog revision are required.")
 	}
-	ctx, catalog, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, request.Route, request.Type, schemaReference(request))
+	ctx, admission, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, request.Route, request.Type, schemaReference(request))
 	if err != nil {
-		return ctx, nil, err
+		return ctx, schemaTargetAdmission{}, err
 	}
+	catalog := admission.catalog
 	if pinned {
 		c.pluginsMu.RLock()
 		matches := catalog.Provider == pin.Provider && catalog.Revision == pin.CatalogRevision &&
+			admission.authority == pin.Authority &&
 			c.authorityCurrentLocked(pluginID, request.Route, pin.Provider, request.Type, pin.Authority)
 		c.pluginsMu.RUnlock()
 		if !matches {
-			return ctx, nil, resourcev2.NewError("RESET_REQUIRED", "The acquired schema target is no longer current.")
+			return ctx, schemaTargetAdmission{}, resourcev2.NewError("RESET_REQUIRED", "The acquired schema target is no longer current.")
 		}
 	}
 	ctx, snapshot, err := c.observeSchemaSnapshot(ctx, pluginID, generation, request.Route, catalog)
 	if err != nil {
-		return ctx, nil, err
+		return ctx, schemaTargetAdmission{}, err
 	}
 	entry, err := snapshot.Target(request)
-	return ctx, entry, err
+	if err != nil {
+		return ctx, schemaTargetAdmission{}, err
+	}
+	return ctx, schemaTargetAdmission{entry: entry, provider: catalog.Provider, authority: admission.authority}, nil
 }
 
 // finishSchemaTarget revalidates the original principal and captured lifecycle.
-// A fresh epoch can never bless work started under a retired epoch.
-func (c *controller) finishSchemaTarget(ctx context.Context, operation, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.SchemaRequest, entry *resourcecatalog.Entry, observation string) error {
+// Neither a fresh epoch nor a new authority can bless an old schema observation.
+func (c *controller) finishSchemaTarget(ctx context.Context, operation, pluginID string, provider ResourceProvider, generation *pluginState, request resourcev2.SchemaRequest, admitted schemaTargetAdmission, observation string) error {
 	if _, err := c.boundary.Admit(ctx, operation, schemaInvocationTarget(pluginID, request)); err != nil {
 		return err
 	}
@@ -178,15 +189,26 @@ func (c *controller) finishSchemaTarget(ctx context.Context, operation, pluginID
 	if err != nil {
 		return err
 	}
-	if current != entry {
+	if current != admitted {
 		return resourcev2.NewError("RESET_REQUIRED", "Schema target changed during resolution.")
 	}
+	return c.checkSchemaDelivery(ctx, pluginID, generation, request.Route, admitted, observation)
+}
+
+func (c *controller) checkSchemaDelivery(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, admitted schemaTargetAdmission, observation string) error {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
 		return err
 	}
-	return entry.Current(observation)
+	if err := admitted.entry.Current(observation); err != nil {
+		return err
+	}
+	// ResolveTarget can replace authority without changing the epoch or schema entry.
+	if !c.authorityCurrentLocked(pluginID, route, admitted.provider, admitted.entry.Type, admitted.authority) {
+		return resourcev2.NewError("RESET_REQUIRED", "Schema authority retired before delivery.")
+	}
+	return nil
 }
 
 func (c *controller) GetSchemaFields(ctx context.Context, pluginID string, request SchemaFieldsRequest) (out SchemaFieldsResult, retErr error) {
@@ -208,19 +230,19 @@ func (c *controller) GetSchemaFields(ctx context.Context, pluginID string, reque
 		return out, err
 	}
 	defer cleanup()
-	sessionCtx, entry, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request.Request)
+	sessionCtx, admitted, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request.Request)
 	if err != nil {
 		return out, err
 	}
-	resolution, resolveErr := entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Request.Route))
+	resolution, resolveErr := admitted.entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Request.Route))
 	if resolveErr != nil && (isDenialCode(resourcev2.ErrorCode(resolveErr)) || isSchemaLifecycleCode(resourcev2.ErrorCode(resolveErr)) || (!isDeterministicSchemaCode(resourcev2.ErrorCode(resolveErr)) && resolution.Binding.State != "unavailable")) {
 		return out, resolveErr
 	}
-	out, err = schemaFields(sessionCtx, entry, resolution, resolveErr, request.Path)
+	out, err = schemaFields(sessionCtx, admitted.entry, resolution, resolveErr, request.Path)
 	if err != nil {
 		return SchemaFieldsResult{}, err
 	}
-	if err = c.finishSchemaTarget(sessionCtx, "resource.GetSchemaFields", pluginID, provider, generation, request.Request, entry, resolution.Observation); err != nil {
+	if err = c.finishSchemaTarget(sessionCtx, "resource.GetSchemaFields", pluginID, provider, generation, request.Request, admitted, resolution.Observation); err != nil {
 		return SchemaFieldsResult{}, err
 	}
 	return out, nil
@@ -284,16 +306,16 @@ func (c *controller) ResolveEditorSchema(ctx context.Context, pluginID string, r
 		return out, err
 	}
 	defer cleanup()
-	sessionCtx, entry, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request)
+	sessionCtx, admitted, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request)
 	if err != nil {
 		return out, err
 	}
-	resolution, resolveErr := entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
-	out, err = editorSchema(entry, resolution, resolveErr)
+	resolution, resolveErr := admitted.entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
+	out, err = editorSchema(admitted.entry, resolution, resolveErr)
 	if err != nil {
 		return EditorSchemaResult{}, err
 	}
-	if err = c.finishSchemaTarget(sessionCtx, "resource.ResolveEditorSchema", pluginID, provider, generation, request, entry, resolution.Observation); err != nil {
+	if err = c.finishSchemaTarget(sessionCtx, "resource.ResolveEditorSchema", pluginID, provider, generation, request, admitted, resolution.Observation); err != nil {
 		return EditorSchemaResult{}, err
 	}
 	return out, nil

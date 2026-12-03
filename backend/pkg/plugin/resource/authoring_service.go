@@ -131,10 +131,11 @@ func (c *controller) completeAgainstSnapshot(ctx context.Context, pluginID strin
 		return resourceauthoring.CompletionResponse{}, err
 	}
 	schemaRequest := resourcev2.SchemaRequest{Route: target.Route, Type: target.Type, Target: entry.Target}
-	ctx, entry, err = c.admitSchemaTarget(ctx, pluginID, provider, generation, schemaRequest)
+	ctx, admitted, err := c.admitSchemaTarget(ctx, pluginID, provider, generation, schemaRequest)
 	if err != nil {
 		return resourceauthoring.CompletionResponse{}, err
 	}
+	entry = admitted.entry
 	resolution, resolveErr := entry.Resolve(ctx, schemaBindingSource(provider), schemaDocumentSource(provider, target.Route))
 	schema := resolution.Schema
 	if resolveErr != nil {
@@ -184,7 +185,7 @@ func (c *controller) completeAgainstSnapshot(ctx context.Context, pluginID strin
 	if err != nil {
 		return resourceauthoring.CompletionResponse{}, err
 	}
-	if err := c.finishSchemaTarget(ctx, "resource.CompletePredicate", pluginID, provider, generation, schemaRequest, entry, resolution.Observation); err != nil {
+	if err := c.finishSchemaTarget(ctx, "resource.CompletePredicate", pluginID, provider, generation, schemaRequest, admitted, resolution.Observation); err != nil {
 		return resourceauthoring.CompletionResponse{}, err
 	}
 	if snapshot.Revision() != catalogRevision {

@@ -53,10 +53,11 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 		return nil, nil, err
 	}
 	defer cleanup()
-	ctx, catalog, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, route, reference.Address.Type, &reference)
+	ctx, admission, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, route, reference.Address.Type, &reference)
 	if err != nil {
 		return nil, nil, err
 	}
+	catalog := admission.catalog
 	var descriptor resourcev2.ResourceType
 	for _, candidate := range catalog.Types {
 		if candidate.Type == reference.Address.Type {

@@ -38,10 +38,11 @@ func (c *controller) AdmitReference(ctx context.Context, operation string, plugi
 		return ctx, err
 	}
 	defer cleanup()
-	sessionCtx, catalog, err := c.admitAncillaryCatalog(sessionCtx, pluginID, provider, generation, route, reference.Address.Type, &reference)
+	sessionCtx, admission, err := c.admitAncillaryCatalog(sessionCtx, pluginID, provider, generation, route, reference.Address.Type, &reference)
 	if err != nil {
 		return ctx, err
 	}
+	catalog := admission.catalog
 	if len(catalog.Revision) > resourcev2.MaxCatalogRevisionBytes {
 		return ctx, resourcev2.NewError("RESOURCE_LIMIT", "The accepted catalog revision exceeds the transport limit.")
 	}
