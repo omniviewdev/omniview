@@ -5,6 +5,7 @@ import { CloseSourceView, OpenSourceView, RefreshSourceView, SyncSourceView } fr
 import { CollectionRootSource } from './extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, HostSourceViewEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
 import { MIN_DELIVERY_INTERVAL_MS } from './sourceViewLimits';
+import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './sourceViewFailure';
 
 export interface SourceViewSnapshot {
   viewGeneration?: string;
@@ -52,6 +53,7 @@ const now = (): number => typeof performance !== 'undefined' && typeof performan
   ? performance.now()
   : Date.now();
 
+const emptyMembers: ReadonlyMap<string, HostRecord> = new Map();
 const openViews = new Set<SourceViewClient>();
 if (typeof window !== 'undefined') {
   window.addEventListener('beforeunload', () => {
@@ -69,7 +71,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     opened = await OpenSourceView(pluginID, request);
   } catch (error) {
     recordSync('snapshot', 'initial', openStart, error);
-    throw error;
+    throw openSourceDenial(error) ?? error;
   }
   let roots = opened.mode === 'snapshotAndUpdates' && connection
     ? new CollectionRootSource(pluginID, connection, opened.viewId, targetId, provider, authority, resourceType)
@@ -116,9 +118,10 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   let lastDelivery: number | undefined;
   let attempts: number[] = [];
   const listeners = new Set<() => void>();
+  let membershipFailure: SourceMembershipFailure | undefined;
 
-  function notify() {
-    if (frame !== undefined || timer !== undefined || intervalTimer !== undefined || closed) return;
+  function notify(immediate: boolean) {
+    if (closed || (!immediate && (frame !== undefined || timer !== undefined || intervalTimer !== undefined))) return;
     const deliver = () => {
       frame = undefined;
       timer = undefined;
@@ -126,6 +129,14 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       lastDelivery = now();
       for (const listener of listeners) listener();
     };
+    if (immediate) {
+      if (frame !== undefined && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+      clearTimeout(timer);
+      clearTimeout(intervalTimer);
+      intervalTimer = undefined;
+      deliver();
+      return;
+    }
     const schedule = () => {
       if (typeof requestAnimationFrame === 'function') frame = requestAnimationFrame(deliver);
       else timer = setTimeout(deliver, 0);
@@ -142,25 +153,40 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   }
 
   function update(patch: Partial<SourceViewSnapshot>, kind?: 'snapshotEnd' | 'changes' | 'reset') {
-    published = undefined;
-    if (patch.records && patch.records !== snapshot.records) publishedRecords = undefined;
+    const priorFailure = membershipFailure;
+    const failure = membershipFailureFromStatus(patch.status);
+    if (failure && (failure.kind === 'access' || !priorFailure)) membershipFailure = failure;
     const status = patch.status;
-    if (status) Object.freeze(status);
     const following = status?.mode === 'snapshotAndUpdates' && status.state === 'following' && !status.error;
     const finished = status?.mode === 'snapshot' && status.state === 'finished' && !status.error;
+    const healthyBoundary = kind === 'snapshotEnd' && (following || finished);
+    if (healthyBoundary) membershipFailure = undefined;
+    if (membershipFailure) {
+      // Only an accepted healthy boundary can reestablish membership after access or sync loss.
+      writable = undefined;
+      patch.records = emptyMembers;
+      if (status) patch.status = {
+        ...status, error: failure?.statusError ?? status.error,
+        count: unknownSourceCount, continuity: undefined, coverage: undefined,
+      };
+    }
+    published = undefined;
+    if (patch.records && patch.records !== snapshot.records) publishedRecords = undefined;
+    if (patch.status) Object.freeze(patch.status);
     // Wire snapshots can replay retained members while the native source is down. Only the
     // status on the accepted boundary can certify its members; a later status alone cannot.
     const receipt = kind === 'snapshotEnd'
-      ? { readableGeneration: following || finished ? generation : undefined }
-      : kind === 'reset' || (status && !following && !finished) ? { readableGeneration: undefined } : undefined;
+      ? { readableGeneration: healthyBoundary ? generation : undefined }
+      : kind === 'reset' || membershipFailure || (status && !following && !finished) ? { readableGeneration: undefined } : undefined;
     snapshot = { ...snapshot, ...patch, ...receipt, ...(kind ? { event: { kind, revision: ++revision } } : {}) };
     if (roots) {
       // Extension action provenance also stays retired while an explicit refresh is requested.
-      if (kind === 'reset' || (status && !following)) witnessedGeneration = undefined;
+      if (kind === 'reset' || membershipFailure || (status && !following)) witnessedGeneration = undefined;
       else if (kind === 'snapshotEnd') witnessedGeneration = generation;
       roots.publish(witnessedGeneration, witnessedGeneration ? snapshot.records : undefined);
     }
-    notify();
+    // An immediate recovery must not coalesce away an access withdrawal.
+    notify(membershipFailure !== undefined && membershipFailure !== priorFailure);
   }
 
   function fail(message: string, cause: unknown = new Error('source view sync failed')) {
@@ -171,8 +197,8 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       ...snapshot.status,
       state: 'failed',
       mode: snapshot.status?.mode ?? opened.mode,
-      count: snapshot.status?.count ?? { kind: 'exact', value: String(snapshot.records.size) },
-      error: { code: 'sourceViewSyncFailed', title: 'Source view synchronization failed', message },
+      count: unknownSourceCount,
+      error: { code: sourceSyncFailure, title: 'Source view synchronization failed', message },
     } });
   }
 
@@ -195,7 +221,10 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     }
     attempts.push(now);
     beginSync('resync', reason, attempts.length);
-    void SyncSourceView(pluginID, opened.viewId).catch(error => fail(String(error), error));
+    const sync = pending;
+    void SyncSourceView(pluginID, opened.viewId).catch(error => {
+      if (pending === sync) fail('Could not synchronize this source view.', error);
+    });
   }
 
   function shareRecord(record: HostRecord, held: HostRecord | undefined, revision: string | undefined): HostRecord {
@@ -287,7 +316,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       }
       case 'changes':
         if (staging) { resync(); return; }
-        update({ records: applyChanges(event.removes ?? [], event.upserts ?? [], event.memberRevisions) }, 'changes');
+        update(membershipFailure ? {} : { records: applyChanges(event.removes ?? [], event.upserts ?? [], event.memberRevisions) }, 'changes');
         break;
       case 'status': {
         if (staging || !event.status) { resync(); return; }
@@ -306,7 +335,11 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     getSnapshot() {
       writable = undefined;
-      return published ??= Object.freeze({ ...snapshot, records: publishedRecords ??= new PublishedRecords(snapshot.records) });
+      if (!published) {
+        published = Object.freeze({ ...snapshot, records: publishedRecords ??= new PublishedRecords(snapshot.records) });
+        if (membershipFailure) retiredSourceSnapshots.set(published, membershipFailure);
+      }
+      return published;
     },
     async refresh() {
       const wasFailed = failed;

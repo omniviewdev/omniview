@@ -36,6 +36,7 @@ type sourceView struct {
 	control             *HostSourceViewEvent
 	generation          string
 	sequence            uint64
+	deliveryRevision    uint64
 	closed              bool
 	synced              bool
 	rootRead            *extensionRootWatch
@@ -317,6 +318,7 @@ func (v *sourceView) retrySnapshotLocked(required int) {
 
 // Reset, replacement, failure and close all retire the previous delivery, including its selected root read.
 func (v *sourceView) retireDeliveryLocked() {
+	v.deliveryRevision++
 	v.cancelRootReadLocked()
 	if v.retryCancel != nil {
 		close(v.retryCancel)
@@ -324,10 +326,21 @@ func (v *sourceView) retireDeliveryLocked() {
 	}
 }
 
+// A queued denial must reach the consumer even if a retry starts before the
+// worker drains it. Keep it in the existing snapshot slot, not a second queue.
+func (v *sourceView) denialPendingLocked() bool {
+	status := v.snapshotStatus
+	if status == nil || status.State != "failed" || status.Error == nil {
+		return false
+	}
+	_, denied := sourceFailureClass(status.Error)
+	return denied
+}
+
 func (v *sourceView) resetLocked(reason, message string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if v.closed {
+	if v.closed || v.denialPendingLocked() {
 		return
 	}
 	if reason == "overflow" {
@@ -463,6 +476,10 @@ func (v *sourceView) syncLocked(reason string) {
 		return
 	}
 	v.mu.Lock()
+	if v.denialPendingLocked() {
+		v.mu.Unlock()
+		return
+	}
 	already := v.synced
 	v.mu.Unlock()
 	if reason != "" && already {
@@ -545,6 +562,7 @@ func (v *sourceView) syncLocked(reason string) {
 		return
 	}
 	v.snapshotStatus = &status
+	v.synced = !v.denialPendingLocked()
 	v.snapshotOffset = 0
 	v.snapshotSequence = 0
 	v.sequence = uint64(len(v.snapshotEnds) + 1)
@@ -725,10 +743,19 @@ func (v *sourceView) changesLocked(members []sourceMember, refs []resourcev2.Res
 }
 func (v *sourceView) close() {
 	v.mu.Lock()
+	defer v.mu.Unlock()
 	if v.closed {
-		v.mu.Unlock()
 		return
 	}
+	v.closed = true
+	// Native closure can race delivery to still-mounted consumers. Finish
+	// the empty denied boundary before replacing its control with "closed".
+	if !v.denialPendingLocked() {
+		v.finishCloseLocked()
+	}
+}
+
+func (v *sourceView) finishCloseLocked() {
 	v.retireDeliveryLocked()
 	if v.generation == "" {
 		v.generation = uuid.NewString()
@@ -742,9 +769,7 @@ func (v *sourceView) close() {
 	v.snapshotTarget = resourcev2.ReadTarget{}
 	v.snapshotStatus = nil
 	v.control = &event
-	v.closed = true
 	v.signal()
-	v.mu.Unlock()
 }
 func (v *sourceView) emitLoop() {
 	defer func() {
@@ -765,6 +790,7 @@ func (v *sourceView) emitLoop() {
 		for {
 			v.mu.Lock()
 			var item queuedSourceViewEvent
+			var denial *resourcev2.ResourceOperationError
 			switch {
 			case v.control != nil:
 				item.event = *v.control
@@ -813,7 +839,11 @@ func (v *sourceView) emitLoop() {
 					v.releaseSnapshotLocked()
 					v.snapshotBinding = resourcev2.Representation{}
 					v.snapshotTarget = resourcev2.ReadTarget{}
-					v.snapshotStatus = nil
+					if v.denialPendingLocked() {
+						denial = v.snapshotStatus.Error
+					} else {
+						v.snapshotStatus = nil
+					}
 				}
 			case len(v.queue) > 0:
 				item = v.queue[0]
@@ -828,25 +858,57 @@ func (v *sourceView) emitLoop() {
 				}
 				break drain
 			}
+			revision := v.deliveryRevision
 			v.mu.Unlock()
 			func() {
 				defer item.release(v.transientLedger)
 				event, err := item.materialize(v.owner, v.targetID)
 				if err != nil {
 					v.logError("materialize", err)
+				}
+				v.mu.Lock()
+				// Resets are controls for the next generation, not payloads
+				// belonging to the generation they replace.
+				if revision != v.deliveryRevision && event.Kind != "reset" {
+					v.mu.Unlock()
+					return
+				}
+				if denial != nil {
+					v.snapshotStatus = nil
+					if v.closed {
+						v.finishCloseLocked()
+						denial = nil // No catch-up after closure.
+					} else {
+						v.synced = true
+					}
+				}
+				if err != nil {
 					event.Kind = "reset"
 					event.Records, event.Upserts, event.Removes = nil, nil, nil
 					event.Reset = &HostSourceViewReset{Reason: "resync", Message: "Source view record could not be decoded."}
-					v.mu.Lock()
-					if !v.closed && v.generation == event.ViewGeneration {
-						v.releaseQueueLocked()
-						v.generation = uuid.NewString()
-						v.failSnapshotLocked("Source view record could not be decoded.")
-					}
-					v.mu.Unlock()
+					v.releaseQueueLocked()
+					v.generation = uuid.NewString()
+					v.failSnapshotLocked("Source view record could not be decoded.")
 				}
+				v.mu.Unlock()
+				// This worker orders admitted deliveries ahead of the next
+				// control. Never hold the lock across the emitter callback.
 				if emitter := v.ctrl.emitter; emitter != nil {
 					emitter.Emit("resource/source-view/"+v.id, event)
+				}
+				if denial != nil {
+					s := v.session
+					s.mu.Lock()
+					v.mu.Lock()
+					current := !v.closed && v.deliveryRevision == revision
+					v.mu.Unlock()
+					// Retry work can commit while the denial is pending.
+					// Rebuild from the latest state after admitting the denial.
+					if current && s.status.Error != denial {
+						v.resetLocked("resync", "Source view resynchronized.")
+						v.syncLocked("")
+					}
+					s.mu.Unlock()
 				}
 			}()
 		}

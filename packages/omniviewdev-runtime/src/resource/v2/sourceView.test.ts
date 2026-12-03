@@ -115,24 +115,47 @@ describe('source views', () => {
   it('issues one resync per gap and caps repeated failed generations', async () => {
     vi.useFakeTimers();
     const view = await openSourceView('plugin', request);
-    event('one', '1', 'snapshotEnd', { status });
-    event('one', '3', 'changes');
+    event('one', '1', 'snapshot', { records: [record('protected')] });
+    event('one', '2', 'snapshotEnd', { status });
     event('one', '4', 'changes');
+    event('one', '5', 'changes');
     event('other', '2', 'changes');
     event('other', '3', 'status', { status });
     expect(mocks.sync).toHaveBeenCalledTimes(2);
     expect(view.getSnapshot().status?.state).toBe('following');
     expect(view.getSnapshot().readableGeneration).toBeUndefined();
-    event('two', '1', 'snapshotEnd', { status });
-    event('two', '3', 'changes');
-    event('three', '1', 'snapshotEnd', { status });
-    event('three', '3', 'changes');
+    event('two', '1', 'snapshot', { records: [record('protected')] });
+    event('two', '2', 'snapshotEnd', { status });
+    event('two', '4', 'changes');
+    event('three', '1', 'snapshot', { records: [record('protected')] });
+    event('three', '2', 'snapshotEnd', { status });
+    event('three', '4', 'changes');
     expect(mocks.sync).toHaveBeenCalledTimes(4);
-    event('four', '1', 'snapshotEnd', { status });
-    event('four', '3', 'changes');
+    event('four', '1', 'snapshot', { records: [record('protected')] });
+    event('four', '2', 'snapshotEnd', { status });
+    expect([...view.getSnapshot().records.keys()]).toEqual(['protected']);
+    event('four', '4', 'changes');
     expect(mocks.sync).toHaveBeenCalledTimes(4);
     expect(view.getSnapshot().status?.state).toBe('failed');
     expect(view.getSnapshot().status?.error?.message).toContain('contiguous');
+    expect(view.getSnapshot().status?.count).toEqual({ kind: 'unknown' });
+    expect(view.getSnapshot().records.size).toBe(0);
+    view.close();
+  });
+
+  it('ignores a late sync error after the replacement boundary was accepted', async () => {
+    const view = await openSourceView('plugin', request);
+    const lateSync = Promise.withResolvers<void>();
+    mocks.sync.mockReturnValueOnce(lateSync.promise);
+    event('old', '1', 'snapshotEnd', { status });
+    event('old', '3', 'changes');
+    event('new', '1', 'snapshot', { records: [record('new')] });
+    event('new', '2', 'snapshotEnd', { status });
+    lateSync.reject(new Error('Late sync failure'));
+    await Promise.resolve();
+
+    expect([...view.getSnapshot().records.keys()]).toEqual(['new']);
+    expect(view.getSnapshot().readableGeneration).toBe('new');
     view.close();
   });
 
@@ -165,19 +188,19 @@ describe('source views', () => {
     view.close();
   });
 
-  it('does not authorize a retained replay after denial until a healthy snapshot ends', async () => {
+  it('does not authorize a retained replay after an outage until a healthy snapshot ends', async () => {
     const view = await openSourceView('plugin', request);
     event('initial', '1', 'snapshot', { records: [record('retained')] });
     event('initial', '2', 'snapshotEnd', { status });
     expect(view.getSnapshot().readableGeneration).toBe('initial');
 
-    const denied = { ...status, state: 'failed' as const, error: { code: 'FORBIDDEN', title: 'Denied', message: 'Access refused' } };
-    event('initial', '3', 'status', { status: denied });
+    const unavailable = { ...status, state: 'failed' as const, error: { code: 'UNAVAILABLE', title: '', message: 'Source unavailable' } };
+    event('initial', '3', 'status', { status: unavailable });
     expect(view.getSnapshot().readableGeneration).toBeUndefined();
     event('initial', '4', 'reset', { reset: { reason: 'sourceReset', message: 'Retry' } });
     event('replay', '1', 'snapshot', { records: [record('retained')] });
     expect(view.getSnapshot().viewGeneration).toBe('initial');
-    event('replay', '2', 'snapshotEnd', { status: denied });
+    event('replay', '2', 'snapshotEnd', { status: unavailable });
     event('replay', '3', 'status', { status: { ...status, state: 'snapshotting' } });
     event('replay', '4', 'status', { status });
     const replay = view.getSnapshot();
@@ -198,6 +221,34 @@ describe('source views', () => {
     event('fresh', '3', 'changes', { upserts: [record('healthy-delta')] });
     expect(view.getSnapshot().readableGeneration).toBe('fresh');
     expect([...view.getSnapshot().records.keys()]).toEqual(['fresh', 'healthy-delta']);
+    view.close();
+  });
+
+  it('delivers access retirement before a later recovery can replace the snapshot', async () => {
+    useTimers();
+    const view = await openSourceView('plugin', request);
+    const seen: string[][] = [];
+    view.subscribe(() => { seen.push([...view.getSnapshot().records.keys()]); });
+    event('initial', '1', 'snapshot', { records: [record('protected')] });
+    event('initial', '2', 'snapshotEnd', { status });
+    frame?.(0);
+
+    event('initial', '3', 'reset', { reset: { reason: 'sourceReset', message: 'Source reset' } });
+    event('denied', '1', 'snapshotEnd', { status: {
+      ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'GRANT_DENIED', title: '', message: 'Source session failed.' },
+    } });
+    event('denied', '2', 'status', { status });
+    const retired = view.getSnapshot();
+    expect(retired.records.size).toBe(0);
+    expect(retired.status?.count).toEqual({ kind: 'unknown' });
+    expect(retired.readableGeneration).toBeUndefined();
+
+    event('denied', '3', 'reset', { reset: { reason: 'sourceReset', message: 'Source reset' } });
+    event('fresh', '1', 'snapshot', { records: [record('fresh')] });
+    event('fresh', '2', 'snapshotEnd', { status });
+    expect(seen).toEqual([['protected'], []]);
+    expect([...view.getSnapshot().records.keys()]).toEqual(['fresh']);
+    expect(view.getSnapshot().readableGeneration).toBe('fresh');
     view.close();
   });
 
