@@ -74,7 +74,7 @@ function apiDeclarations(report: string) {
     const identifiers = ts.isVariableStatement(statement)
       ? statement.declarationList.declarations.map(({ name }) => name)
       : ts.isFunctionDeclaration(statement) || ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)
-        || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement)
+        || ts.isClassDeclaration(statement) || ts.isEnumDeclaration(statement) || ts.isModuleDeclaration(statement)
         ? [statement.name]
         : [undefined];
     for (const identifier of identifiers) {

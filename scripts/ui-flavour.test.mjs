@@ -36,7 +36,32 @@ function build(ui, outputDirectory) {
 function bundleOf(...args) {
   const run = spawnSync(process.execPath, [path.join(root, 'scripts/ui-next-bundle.mjs'), ...args], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  return JSON.parse(run.stdout).chunks.map(chunk => ({ ...chunk, modules: chunk.modules.map(id => id.split('\\').join('/')) }));
+  const bundle = JSON.parse(run.stdout);
+  return { ...bundle, chunks: bundle.chunks.map(chunk => ({ ...chunk, modules: chunk.modules.map(id => id.split('\\').join('/')) })) };
+}
+
+const EDITOR_MODULE = /\/packages\/kit\/dist\/editor\/|\/node_modules\/(?:monaco-editor|monaco-yaml)\//;
+const EDITOR_STYLES_ASSET = /(?:^|\/)editorStyles-[^/]+\.css$/;
+const EDITOR_WORKER_ASSET = /\/(?:editor|json|yaml)\.worker-[^/]+\.js$/;
+
+function initialEditorFiles({ chunks, initialAssets }) {
+  const byFile = new Map(chunks.map(chunk => [chunk.file, chunk]));
+  const pending = [...chunks.filter(chunk => chunk.entry).map(chunk => chunk.file), ...initialAssets];
+  const seen = new Set();
+  const editor = new Set();
+  while (pending.length) {
+    const file = pending.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (EDITOR_STYLES_ASSET.test(file) || EDITOR_WORKER_ASSET.test(file)) editor.add(file);
+    const chunk = byFile.get(file);
+    if (!chunk) continue;
+    for (const id of chunk.modules) {
+      if (EDITOR_MODULE.test(id)) editor.add(id);
+    }
+    pending.push(...chunk.imports, ...chunk.assets);
+  }
+  return [...editor];
 }
 
 test('the stable build output holds nothing from ui-next', async () => {
@@ -71,11 +96,19 @@ test('OMNIVIEW_UI=next builds ui-next alone as the entry and replaces the output
     const styles = files.filter(file => file.endsWith('.css'));
     const linked = [...(await readFile(path.join(output, 'index.html'), 'utf8')).matchAll(/<link[^>]*rel="stylesheet"[^>]*href="\/([^"]+)"/g)].map(match => match[1]);
     assert.equal(linked.length, 1, 'the entry loads one stylesheet');
+    const editorStyles = styles.filter(file => EDITOR_STYLES_ASSET.test(file));
+    assert.equal(editorStyles.length, 1, 'the host ships one separate Monaco stylesheet');
+    assert.notEqual(linked[0], editorStyles[0], 'the editor stylesheet is not the entry stylesheet');
+    // Monaco ships its own !important declarations and an inline codicon font. The host copies
+    // that vendor asset verbatim; every host or kit stylesheet still follows the authored CSS policy.
+    const kitEditorStyle = await readFile(path.join(root, 'packages/kit/dist/editor/editorStyles.css'), 'utf8');
+    assert.ok(await readFile(path.join(output, editorStyles[0]), 'utf8') === kitEditorStyle, `${editorStyles[0]} must match the kit's Monaco asset`);
     const layers = await readFile(path.join(root, 'packages/kit/src/styles/layers.css'), 'utf8');
     const entryStyle = await readFile(path.join(output, linked[0]), 'utf8');
     // A lazy chunk (Settings' is the first with rules of its own) brings its stylesheet when it loads, after the entry's: the two together must hold what the entry's holds alone.
     // The host's bundler takes the kit's font files into assets/ under hashed names; the stylesheet's `url()` follows them there.
     for (const style of styles) {
+      if (style === editorStyles[0]) continue;
       const css = style === linked[0] ? entryStyle : `${entryStyle}\n${await readFile(path.join(output, style), 'utf8')}`;
       assert.deepEqual(checkStylesheet(css, declaredLayerOrder(layers), HOST_FONT_URL), [], style);
     }
@@ -116,14 +149,23 @@ test('the guard for the Pods code can fail: it names every marker it finds', () 
 // serves the curated entry (`ui/v1`), whose graph holds none of them (`packages/omniviewdev-runtime/scripts/check-ui-v1.ts` checks its source, its
 // declarations and its scripts); this checks what the host's bundle then holds, and the next test is the control that it can fail.
 test('the next build holds no module of the previous UI libraries, with the runtime shared through its curated entry', () => {
-  const modules = bundleOf().flatMap(chunk => chunk.modules);
+  const bundle = bundleOf();
+  const modules = bundle.chunks.flatMap(chunk => chunk.modules);
   assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/ui/v1.ts')), 'the curated runtime entry is in the build (the shared list serves it)');
   assert.ok(modules.some(id => id.endsWith('/packages/omniviewdev-runtime/src/hooks/resource/useResources.ts')), 'and the data hooks a plugin reads through it');
   assert.deepEqual(oldUiModules(modules), []);
+  assert.ok(modules.some(id => id.endsWith('/packages/kit/dist/editor/editorRuntime.js')), 'the lazy kit editor is in the build');
+  assert.deepEqual(initialEditorFiles(bundle), [], 'initial HTML, scripts and assets stay Monaco-free');
+});
+
+test('the first-screen Monaco guard finds eager core even when the editor runtime stays lazy', () => {
+  const eager = initialEditorFiles(bundleOf('--probe', 'editor-core'));
+  assert.ok(eager.some(id => /\/packages\/kit\/dist\/editor\/editor\.api-/.test(id)), 'the eager editor core trips the guard');
+  assert.ok(eager.every(id => !id.endsWith('/editorRuntime.js')), 'the control does not eagerly import the editor runtime');
 });
 
 test('the guard goes red when the runtime is shared as its whole barrel', () => {
-  const chunks = bundleOf('--probe', 'barrel');
+  const { chunks } = bundleOf('--probe', 'barrel');
   const old = chunks.map(chunk => ({ file: chunk.file, bytes: chunk.bytes, old: oldUiModules(chunk.modules) })).filter(chunk => chunk.old.length > 0);
   const modules = old.flatMap(chunk => chunk.old);
   assert.ok(modules.some(id => id.includes('/node_modules/@omniviewdev/base-ui/')), 'the barrel brings the previous UI library');

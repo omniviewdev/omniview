@@ -45,10 +45,11 @@ describe('registered in SystemJS', () => {
     expect(served.useTheme).toBe(kit.useTheme);
   });
 
-  it('serves the runtime\'s curated entry as the instance the host holds, so a plugin\'s hook reads the host\'s query client and connection store', async () => {
+  it('shares the host hooks but leaves the editor resolver to plugin page loads', async () => {
     const served = await systemJs.import<typeof runtime>('@omniviewdev/runtime/ui/v1');
 
-    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).sort());
+    expect(Object.keys(served).sort()).toEqual(Object.keys(runtime).filter(name => name !== 'resolveResourceSchema').sort());
+    expect(served.resolveResourceSchema).toBeUndefined();
     expect(served.useResources).toBe(runtime.useResources);
     expect(served.useConnections).toBe(runtime.useConnections);
     expect(served.parseAppError).toBe(runtime.parseAppError);

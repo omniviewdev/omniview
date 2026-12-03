@@ -12,6 +12,7 @@ const productionViews = ['react', 'react/jsx-runtime', 'react/compiler-runtime',
 const withheldNames: Readonly<Record<string, string>> = {
   extensionRootOf: 'the handle of the owner\'s native root stays with the owner\'s own page',
   pluginData: 'a plugin\'s own saved data stays with the plugin\'s own pages',
+  resolveResourceSchema: 'editor schema resolution belongs to the plugin\'s own pages',
 };
 const roleEntries = ['extension.ts', 'entry.ts', 'features.ts', 'views.tsx'];
 

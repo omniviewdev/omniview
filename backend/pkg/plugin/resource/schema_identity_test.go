@@ -26,7 +26,7 @@ func identitySchema(t *testing.T, plugin, connection, typ, representation, key, 
 		request.Target.Auxiliary = &resource.AuxiliarySchemaTarget{Key: key,
 			Reference: resource.ResourceReference{Address: resource.ResourceAddress{Provider: "identity", Authority: "authority", Type: typ, ID: key, Scope: []resource.ScopeEntry{}}}}
 	}
-	entry, err := snapshot.Target(request)
+	entry, err := snapshot.Target(request, "authority")
 	require.NoError(t, err)
 	resolution, err := entry.Resolve(context.Background(), func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
 		return inlineSchemaBinding(document), nil

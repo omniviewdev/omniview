@@ -66,6 +66,15 @@ export interface EditorSchemaResult {
 /** Host-rendered draft-07 editor document. */
 export interface EditorSchemaDocument { documentId: string; schema: unknown }
 
+export interface TargetEditorSchemaRequest {
+  request: SchemaRequest;
+  provider: string;
+  authority: string;
+  catalogRevision: string;
+  knownObservation?: string;
+}
+export type TargetEditorSchemaResult = EditorSchemaResult & { unchanged?: boolean };
+
 /** Stable editor identity. Revisions describe enrichment or content, never a model. */
 export interface ResourceEditorModelIdentity {
   pluginID: string;

@@ -1,5 +1,5 @@
 import type { PanelStore } from '../../shell/core/panel';
-import { newUuid, STATE_VERSION, type Guard, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabsStore, type TabWindows, type WindowPoint } from '../../shell/core/tabs';
+import { newUuid, STATE_VERSION, type PersistedTab, type TabId, type TabPlace, type TabReceiver, type TabsStore, type TabWindows, type WindowPoint } from '../../shell/core/tabs';
 import { SESSION_VERSION } from '../../shell/session';
 import { MAIN_WINDOW } from '../../shell/session/window';
 
@@ -90,14 +90,14 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
   report();
 
   // The tab leaves only once `send` has put it in the other window: whatever goes wrong leaves it here. A `send` that answers `false` sent nothing, and the tab stays, as does one that changed (or became unsaved) while `send` waited.
-  const leave = (id: TabId, guard: Guard | undefined, send: (tab: PersistedTab) => Promise<unknown>): ReturnType<TabWindows['moveToNew']> => {
+  const leave = (id: TabId, send: (tab: PersistedTab) => Promise<unknown>): ReturnType<TabWindows['moveToNew']> => {
+    if (tabs.getSnapshot().tabs[id]?.flags.unsaved) {
+      return { status: 'refused', reason: 'unavailable', message: 'Discard the local draft before moving this tab.' };
+    }
+
     const tab = tabs.serialise().tabs.find((saved) => saved.id === id);
     if (tab === undefined) {
       return { status: 'noop' };
-    }
-
-    if (tabs.getSnapshot().tabs[id]?.flags.unsaved && guard?.confirmed !== true) {
-      return { status: 'confirm', action: 'close', tabs: [id] };
     }
 
     const sent = JSON.stringify(tab);
@@ -153,7 +153,7 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
         }
       },
       drop: (x, y) => {
-        const moved = leave(id, undefined, async (tab) => {
+        const moved = leave(id, async (tab) => {
           const { accepted, targetWindow } = await run(async () => service.endDrag(sessionId, x, y));
           if (accepted) {
             return service.focus(targetWindow).catch(warn('the window could not be focused'));
@@ -265,8 +265,8 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
 
   const windows: TabWindows = {
     others: () => others,
-    moveToNew: (id, guard) => leave(id, guard, launch),
-    moveTo: (target, id, guard) => leave(id, guard, async (tab) => {
+    moveToNew: (id) => leave(id, launch),
+    moveTo: (target, id) => leave(id, async (tab) => {
       await deliver(target, tab);
       return service.focus(target).catch(warn('the window could not be focused'));
     }),
@@ -290,8 +290,8 @@ export function withWindows(tabs: TabsStore, panel: PanelStore, service: WindowS
       return result;
     }
 
-    const moved = leave(result.existing, options, launch);
-    return moved.status === 'confirm' ? moved : result;
+    const moved = leave(result.existing, launch);
+    return moved.status === 'refused' ? moved : result;
   };
 
   const stranding = () => Object.values(panel.getSnapshot().sessions).some((session) => session.state === 'starting' || session.state === 'running');

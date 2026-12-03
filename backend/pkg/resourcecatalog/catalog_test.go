@@ -421,7 +421,7 @@ func TestSupportRevisionPreservesPendingTarget(t *testing.T) {
 }
 
 func TestResolveRetiredCancellationIgnoringWorkCannotPublish(t *testing.T) {
-	for _, retirement := range []string{"connection", "plugin", "generation", "epoch", "representation"} {
+	for _, retirement := range []string{"connection", "plugin", "generation", "epoch", "representation", "authority"} {
 		t.Run(retirement, func(t *testing.T) {
 			c := NewCatalog(DefaultPolicy())
 			cat := catalogOf("c1", typeOf("pod", "r0"))
@@ -462,6 +462,13 @@ func TestResolveRetiredCancellationIgnoringWorkCannotPublish(t *testing.T) {
 				cat.Revision = "c2"
 				cat.Types[0].Representations[0].Revision = "rep/2"
 				c.Observe(route, cat)
+			case "authority":
+				request := resourcev2.SchemaRequest{
+					Route: resourcev2.AccessRoute{Connection: "a"}, Type: "pod", Target: e.Target,
+				}
+				if _, targetErr := s.Target(request, "replacement-authority"); targetErr != nil {
+					t.Fatal(targetErr)
+				}
 			}
 			await(t, cancelled)
 			requireCode(t, await(t, result), codeResetRequired, "")
@@ -922,7 +929,11 @@ func auxiliaryType() resourcev2.ResourceType {
 
 func targetEntry(t *testing.T, snapshot *Snapshot, request resourcev2.SchemaRequest) *Entry {
 	t.Helper()
-	e, err := snapshot.Target(request)
+	var authority string
+	if auxiliary := request.Target.Auxiliary; auxiliary != nil {
+		authority = auxiliary.Reference.Address.Authority
+	}
+	e, err := snapshot.Target(request, authority)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1076,15 +1087,15 @@ func TestTargetRequiresExactCurrentSelection(t *testing.T) {
 		t.Fatal("explicit format target must use its existing catalog entry")
 	}
 	request.Target.Representation = &resourcev2.Representation{ID: "r0", Revision: "rep/old"}
-	_, err := s.Target(request)
+	_, err := s.Target(request, "")
 	requireCode(t, err, codeResetRequired, "")
 	request.Target.Representation = &resourcev2.Representation{ID: "r0", Revision: "rep/1"}
 	request.Route.Connection = "other"
-	_, err = s.Target(request)
+	_, err = s.Target(request, "")
 	requireCode(t, err, codeResetRequired, "")
 	request.Route.Connection = "a"
 	request.Target = resourcev2.SchemaTarget{}
-	_, err = s.Target(request)
+	_, err = s.Target(request, "")
 	requireCode(t, err, codeInvalidRequest, "")
 }
 
@@ -1185,6 +1196,45 @@ func TestSharedDocumentFetchPreservesOtherTargetOwner(t *testing.T) {
 	}
 	if schema := resolve(t, a, bindings.resolve, fetch); schema == nil || calls.Load() != 1 {
 		t.Fatal("cancelled target retry must reuse the surviving target's fresh document association")
+	}
+}
+
+func TestDocumentAssociationDoesNotCrossSchemaAuthorities(t *testing.T) {
+	c := NewCatalog(DefaultPolicy())
+	s := c.Observe(key("a"), catalogOf("c1", typeOf("pod", "r0"), typeOf("peer", "r0")))
+	request := resourcev2.SchemaRequest{
+		Route: resourcev2.AccessRoute{Connection: "a"}, Type: "pod",
+		Target: resourcev2.SchemaTarget{Representation: &resourcev2.Representation{ID: "r0", Revision: "rep/1"}},
+	}
+	source := bindingFor("pod", refBinding(d2020, "doc", ""))
+	old, err := s.Target(request, "old-authority")
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldServer := newDocumentServer(d2020, map[string]string{"doc": podSchema})
+	resolve(t, old, source, oldServer.fetch)
+
+	// Keep the old document resident through a peer on the old authority.
+	peerRequest := request
+	peerRequest.Type = "peer"
+	peer, err := s.Target(peerRequest, "old-authority")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve(t, peer, bindingFor("peer", refBinding(d2020, "doc", "")), oldServer.fetch)
+	if oldServer.calls.Load() != 1 {
+		t.Fatal("the same authority did not reuse its exact-reference association")
+	}
+
+	fresh, err := s.Target(request, "replacement-authority")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const replacement = `{"type":"integer"}`
+	newServer := newDocumentServer(d2020, map[string]string{"doc": replacement})
+	got := resolve(t, fresh, source, newServer.fetch)
+	if string(got.Document.RawJSON()) != replacement || newServer.calls.Load() != 1 {
+		t.Fatal("new authority reused the old authority's exact-reference association")
 	}
 }
 

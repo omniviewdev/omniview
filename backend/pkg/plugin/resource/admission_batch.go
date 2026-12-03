@@ -17,28 +17,23 @@ type admissionBatchKey struct {
 	typ        string
 }
 
-type admissionBatchEntry struct {
-	catalog   resourcev2.Catalog
-	authority AuthorityResolution
-}
-
 type admissionBatch struct {
 	mu      sync.Mutex
-	entries map[admissionBatchKey]admissionBatchEntry
+	entries map[admissionBatchKey]ancillaryCatalogAdmission
 }
 
-func (b *admissionBatch) lookup(key admissionBatchKey) (admissionBatchEntry, bool) {
+func (b *admissionBatch) lookup(key admissionBatchKey) (ancillaryCatalogAdmission, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	entry, ok := b.entries[key]
 	return entry, ok
 }
 
-func (b *admissionBatch) store(key admissionBatchKey, entry admissionBatchEntry) {
+func (b *admissionBatch) store(key admissionBatchKey, entry ancillaryCatalogAdmission) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.entries == nil {
-		b.entries = make(map[admissionBatchKey]admissionBatchEntry)
+		b.entries = make(map[admissionBatchKey]ancillaryCatalogAdmission)
 	}
 	b.entries[key] = entry
 }

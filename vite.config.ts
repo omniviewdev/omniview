@@ -36,6 +36,8 @@ if (uiFlavour !== 'current' && uiFlavour !== 'next') {
   throw new Error(`OMNIVIEW_UI must be "current" or "next", got "${uiFlavour}"`);
 }
 const uiNextRoot = uiFlavour === 'next' && !process.env.VITEST ? path.join(__dirname, 'ui-next') : undefined;
+// The kit's editor lazy entry resolves its workers and styles next to the built package, not .vite/deps.
+const nextAssets = uiNextRoot ? ['@omniviewdev/kit', '@omniviewdev/kit/examples'] : [];
 const buildOutputDirectory = process.env.OMNIVIEW_BUILD_OUTPUT_DIRECTORY || 'dist';
 // The Wails plugin resolves this specifier from the root in the dev server but from the working
 // directory in a build, so it cannot be relative while the root moves into ui-next/.
@@ -137,7 +139,7 @@ export default defineConfig({
   optimizeDeps: selectedRoots ? {
     exclude: ['@omniviewdev/base-ui', '@omniviewdev/ai-ui', '@omniviewdev/editors',
       '@omniviewdev/providers', '@omniviewdev/runtime', '@omniviewdev/runtime/api',
-      '@omniviewdev/runtime/models', '@omniviewdev/runtime/runtime', '@omniviewdev/runtime/ui/v1'],
+      '@omniviewdev/runtime/models', '@omniviewdev/runtime/runtime', '@omniviewdev/runtime/ui/v1', ...nextAssets],
     // Exclusion keeps linked code live but also stops transitive scanning.
     // Scan its real entries so all third-party imports are discovered together.
     entries: [
@@ -153,7 +155,7 @@ export default defineConfig({
       '@omniviewdev/base-ui > @base-ui/react > @base-ui/utils > use-sync-external-store/shim/with-selector',
     ],
     force: true,
-  } : undefined,
+  } : uiNextRoot ? { exclude: nextAssets } : undefined,
   plugins: [
     managedViteFeedback(),
     {

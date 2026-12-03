@@ -49,13 +49,22 @@ describe('load', () => {
 
   it('drops the answer of a load still in flight for a generation that a newer one replaced', async () => {
     const pending = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<AbortSignal>();
     const answers = [pending.promise, Promise.resolve(good())];
-    const loader = deps(async () => answers.shift());
+    const loader = deps(async (_id, _dev, signal) => {
+      if (answers.length === 2) {
+        started.resolve(signal);
+      }
+
+      return answers.shift();
+    });
     const store = new PluginStore(loader);
     const one = { ...descriptor('acme'), generation: 'one' };
 
     const old = store.load(one);
+    const signal = await started.promise;
     await store.load({ ...one, generation: 'two' });
+    expect(signal.aborted).toBe(true);
     pending.resolve({ plugin: {} });
     await old;
 
@@ -123,7 +132,7 @@ describe('a plugin linked to its source tree', () => {
     await store.load(linked);
     await store.load(descriptor('other'));
 
-    expect(importBundle.mock.calls).toEqual([['acme', true], ['other', false]]);
+    expect(importBundle.mock.calls.map(([id, dev]) => [id, dev])).toEqual([['acme', true], ['other', false]]);
     expect(entry(store, 'acme')).toMatchObject({ phase: 'ready', dev: true });
   });
 
@@ -206,11 +215,20 @@ describe('retry', () => {
   it('drops the answer of a load that a retry superseded', async () => {
     const first = Promise.withResolvers<unknown>();
     const second = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<AbortSignal>();
     const answers = [first, second];
-    const store = new PluginStore(deps(async () => answers.shift()!.promise));
+    const store = new PluginStore(deps(async (_id, _dev, signal) => {
+      if (answers.length === 2) {
+        started.resolve(signal);
+      }
+
+      return answers.shift()!.promise;
+    }));
 
     const stale = store.load(descriptor('acme'));
+    const signal = await started.promise;
     const fresh = store.retry(descriptor('acme'));
+    expect(signal.aborted).toBe(true);
     second.resolve({ [CONTRIBUTION_EXPORT_V1]: acme({ plugin: { name: 'Newer' } }) });
     await fresh;
     first.resolve({ [CONTRIBUTION_EXPORT_V1]: acme({ plugin: { name: 'Older' } }) });
@@ -297,7 +315,7 @@ const CRASHED = 'The plugin process stopped unexpectedly, so its pages can\'t lo
 /** A store with these plugins loaded and ready. `read` changes what the bundles answer from then on. */
 async function loaded(...ids: readonly string[]) {
   let reading: LoaderDeps['importBundle'] = async () => good();
-  const loader = deps(async (id, dev) => reading(id, dev));
+  const loader = deps(async (id, dev, signal) => reading(id, dev, signal));
   const store = new PluginStore(loader);
   for (const id of ids) {
     await store.load(descriptor(id));

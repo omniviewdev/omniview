@@ -1,9 +1,10 @@
 import type { Route, TabId, TabsStore } from '../../../shell';
-import { navigationOrigin, type ExtensionViewRoute } from '../../../shell/core/tabs';
+import { navigationOrigin, type ExtensionViewRoute, type OpenResult, type TabResult, type TabRoute } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensionAuthority';
 import { connectionOf, readsNoConnection, type PluginSource } from '../contributions';
 import type { PluginEntry } from '../pluginStore';
 import { NO_WINDOWS } from '../windows';
+import type { AskDiscard } from '../useViewNavigation';
 import type { ConnectionsStore } from './store';
 
 // What choosing a connection does (HM1): the one place the chip's picker, Home and the palette meet, so that all three say the same thing and fail the same way. A connection that is not connected is started FIRST, by the host, with
@@ -20,7 +21,7 @@ type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
 type OpenOptions = NonNullable<Parameters<TabsStore['open']>[1]>;
 
 /** What an action came to: done, or why not, in a sentence a person reads (the palette says it, the picker's row already says what the store knows). */
-export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly reason: string };
+export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly cancelled?: true };
 
 export type ConnectionActions = {
   /** The tab goes to another connection of its plugin. Resolves when it has, or when it could not. A later choice for the same tab supersedes this one: the earlier answers `ok` and changes nothing. */
@@ -37,12 +38,13 @@ export type ConnectionActionsDeps = {
   readonly connections: ConnectionsStore;
   /** Re-read this mounted leaf's declaration, admission and collisions. Never resolve it as an ordinary page. */
   readonly viewBinding?: ((route: ExtensionViewRoute) => ExtensionBinding | undefined) | undefined;
+  readonly askDiscard?: AskDiscard | undefined;
 };
 
 const NOT_AVAILABLE = 'This plugin is not available.';
 const UNSAVED = 'This tab has unsaved changes.';
 
-export function createConnectionActions({ tabs, plugins, connections, viewBinding }: ConnectionActionsDeps): ConnectionActions {
+export function createConnectionActions({ tabs, plugins, connections, viewBinding, askDiscard }: ConnectionActionsDeps): ConnectionActions {
   const readyEntry = (plugin: string): Ready | undefined => {
     const entry = plugins.getSnapshot().find((candidate) => candidate.id === plugin);
     return entry?.phase === 'ready' ? entry : undefined;
@@ -78,6 +80,25 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     return result.status === 'confirm' ? { ok: false, reason: UNSAVED } : { ok: true };
   };
 
+  const afterDiscard = (result: OpenResult | TabResult, retry: () => ActionResult): ActionResult | Promise<ActionResult> => {
+    if (result.status !== 'confirm' || !askDiscard) {
+      return answerOf(result);
+    }
+
+    return new Promise<ActionResult>(resolve => {
+      askDiscard(result, () => {
+        resolve(retry());
+      }, () => {
+        resolve({ ok: false, reason: 'Navigation cancelled.', cancelled: true });
+      });
+    });
+  };
+
+  const connected = (plugin: string, key: string) => {
+    const list = connections.getSnapshot();
+    return list.loaded && !list.failed && list.connections.some(row => row.plugin === plugin && row.key === key && row.state === 'connected' && row.busy === undefined);
+  };
+
   const latest = new Map<TabId, symbol>();
 
   const switchTab: ConnectionActions['switchTab'] = async (tab, key) => {
@@ -97,49 +118,65 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
 
     const token = Symbol(key);
     latest.set(tab, token);
-    const outcome = await connections.connect(from.plugin, key);
-    // Another choice was made for this tab while this one connected: that one is the answer, whether this one connected or failed.
-    if (latest.get(tab) !== token) {
-      return { ok: true };
-    }
-
-    latest.delete(tab);
-    if (outcome.status === 'failed') {
-      return { ok: false, reason: outcome.reason };
-    }
-
-    // The tab may have moved on while the connection started (another page, another plugin, closed): where it is now is where the change applies, and a tab that left the plugin is left alone.
-    const now = tabs.getSnapshot().tabs[tab]?.location.route;
-    const entry = readyEntry(from.plugin);
-    if (now?.plugin !== from.plugin) {
-      return { ok: true };
-    }
-
-    if (entry === undefined) {
-      return { ok: false, reason: NOT_AVAILABLE };
-    }
-
-    if (from.kind === 'extension-view') {
-      const route: ExtensionViewRoute = { ...from, connection: key };
-      const list = connections.getSnapshot();
-      if (!list.loaded || list.failed || !list.connections.some(row => row.plugin === from.plugin && row.key === key && row.state === 'connected' && row.busy === undefined) ||
-          viewBinding?.(route) !== witness) {
-        return { ok: false, reason: 'View unavailable.' };
+    try {
+      const outcome = await connections.connect(from.plugin, key);
+      // A newer choice for this tab supersedes the first, including while it asks to discard.
+      if (latest.get(tab) !== token) {
+        return { ok: true };
       }
 
-      return answerOf(tabs.navigate(tab, { route }, { history: 'replace', source: 'connection', reuse: true, origin }));
-    }
+      if (outcome.status === 'failed') {
+        return { ok: false, reason: outcome.reason };
+      }
 
-    if (now.kind === 'extension-view') {
-      return { ok: true };
-    }
+      // Apply the change to the latest place in this plugin after the connection starts.
+      const now = tabs.getSnapshot().tabs[tab]?.location.route;
+      if (now?.plugin !== from.plugin) {
+        return { ok: true };
+      }
 
-    if (connectionOf(now) === key) {
-      return { ok: true };
-    }
+      const entry = readyEntry(from.plugin);
+      if (!entry) {
+        return { ok: false, reason: NOT_AVAILABLE };
+      }
 
-    // `reuse`: the open model shows a tab that already shows the destination's place, and leaves this tab where it is, instead of making a second tab of that place.
-    return answerOf(tabs.navigate(tab, { route: targetOf(entry, now, key) }, { history: 'replace', source: 'connection', reuse: true }));
+      let route: TabRoute;
+      if (from.kind === 'extension-view') {
+        route = { ...from, connection: key };
+        if (!connected(from.plugin, key) || viewBinding?.(route) !== witness) {
+          return { ok: false, reason: 'View unavailable.' };
+        }
+      } else {
+        if (now.kind === 'extension-view' || connectionOf(now) === key) {
+          return { ok: true };
+        }
+
+        route = targetOf(entry, now, key);
+      }
+
+      // Reuse an open destination without discarding the departing tab's draft.
+      const options = { history: 'replace' as const, source: 'connection', reuse: true, origin };
+      const result = tabs.navigate(tab, { route }, options);
+      return await afterDiscard(result, () => {
+        if (latest.get(tab) !== token) {
+          return { ok: true };
+        }
+
+        if (readyEntry(from.plugin) !== entry || !connected(from.plugin, key)) {
+          return { ok: false, reason: NOT_AVAILABLE };
+        }
+
+        if (route.kind === 'extension-view' && viewBinding?.(route) !== witness) {
+          return { ok: false, reason: 'View unavailable.' };
+        }
+
+        return answerOf(tabs.navigate(tab, { route }, { ...options, confirmed: true }));
+      });
+    } finally {
+      if (latest.get(tab) === token) {
+        latest.delete(tab);
+      }
+    }
   };
 
   const go: ConnectionActions['go'] = async (plugin, key, options) => {
@@ -154,7 +191,20 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     }
 
     const entry = readyEntry(plugin);
-    return entry === undefined ? { ok: false, reason: NOT_AVAILABLE } : answerOf(tabs.open({ route: homeIn(entry, key) }, options));
+    if (!entry) {
+      return { ok: false, reason: NOT_AVAILABLE };
+    }
+
+    const route = homeIn(entry, key);
+    const result = tabs.open({ route }, options);
+    const origin = result.status === 'confirm' ? options.origin ?? navigationOrigin(tabs.getSnapshot()) : undefined;
+    return afterDiscard(result, () => {
+      if (readyEntry(plugin) !== entry || !connected(plugin, key)) {
+        return { ok: false, reason: NOT_AVAILABLE };
+      }
+
+      return answerOf(tabs.open({ route }, { ...options, origin, confirmed: true }));
+    });
   };
 
   const goOrSwitch: ConnectionActions['goOrSwitch'] = async (plugin, key) => {

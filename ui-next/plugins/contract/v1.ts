@@ -447,6 +447,8 @@ export type DetailPageViewV1 = {
   readonly source: DetailSource;
   /** The reference of the displayed record, including while it refreshes. The host uses it to distinguish a pending deletion from a replacement at the same route. */
   readonly resourceReference?: ResourceReference | undefined;
+  /** True while this visit owns a dirty in-memory draft. Keep reporting it across subtabs and read failures. Report false when the draft is discarded or clean. */
+  readonly unsaved?: boolean | undefined;
 };
 
 /**

@@ -158,7 +158,12 @@ export type DetailTabContent =
     /** The host draws admitted sections after this Overview's owner sections, in its main column. */
     readonly outlets?: readonly DetailOutlet[] | undefined;
   }
-  | { readonly kind: 'custom'; readonly content: ReactNode };
+  | {
+    readonly kind: 'custom';
+    readonly content: ReactNode;
+    /** Fill the remaining page height. The content owns its own scrolling. */
+    readonly fill?: boolean | undefined;
+  };
 
 /** The object, as the page draws it: the header, the counts of the tabs, and what each tab shows. A function of the object alone. */
 export type DetailView = {

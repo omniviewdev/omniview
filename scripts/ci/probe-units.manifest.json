@@ -1,4 +1,12 @@
 {
+  "packages/kit/probes/editor-presentation-probe.mjs": {
+    "probe": true,
+    "controls": []
+  },
+  "packages/kit/probes/editor-probe.mjs": {
+    "probe": true,
+    "controls": ["hover-fade", "hover-thumb-frame", "find-small-close-glyph"]
+  },
   "packages/kit/probes/fonts-probe.mjs": {
     "probe": true,
     "controls": []

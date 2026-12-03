@@ -1,0 +1,53 @@
+@layer ov.components {
+  /* The first four pixels of Monaco's existing line-decoration gutter are not fold controls. */
+  .annotation {
+    clip-path: inset(0 calc(100% - 4px) 0 0);
+    color: var(--ov-accent);
+  }
+
+  .annotation::before {
+    position: absolute;
+    inset-block: 1px;
+    inset-inline-start: 1px;
+    border-inline-start: 2px solid currentcolor;
+    content: '';
+  }
+
+  .sharedAnnotation {
+    color: var(--ov-link);
+  }
+
+  .sharedAnnotation::before {
+    border-inline-start-style: dashed;
+  }
+
+  .changedAnnotation::after {
+    position: absolute;
+    inset-block-start: 1px;
+    inset-inline-start: 0;
+    inline-size: 4px;
+    border-block-start: 2px solid var(--ov-warning-fg);
+    content: '';
+  }
+
+  .details {
+    z-index: 10;
+    inline-size: max-content;
+    max-inline-size: min(320px, calc(100% - 36px));
+    padding: var(--ov-spacing-8);
+    overflow: auto;
+    border: 1px solid var(--ov-border-popup);
+    background-color: var(--ov-bg-popup);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .details:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+}

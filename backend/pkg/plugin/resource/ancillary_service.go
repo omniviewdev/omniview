@@ -20,34 +20,21 @@ func ancillaryUnsupported() error {
 	return resourcev2.NewError("UNSUPPORTED", "The provider does not support this ancillary operation.")
 }
 
+type ancillaryCatalogAdmission struct {
+	catalog   resourcev2.Catalog
+	authority string
+}
+
 // admitAncillaryCatalog binds metadata admission without requiring Get support.
 // Within an admission batch (see WithAdmissionBatch) the catalog, its validation
 // and authority resolution are acquired once per resource type; every reference
 // still passes the generation fence and its own address/authority checks.
-func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, route resourcev2.AccessRoute, typ string, reference *resourcev2.ResourceReference) (context.Context, resourcev2.Catalog, error) {
+func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string, provider ResourceProvider, generation *pluginState, route resourcev2.AccessRoute, typ string, reference *resourcev2.ResourceReference) (context.Context, ancillaryCatalogAdmission, error) {
 	batch, key := admissionBatchFrom(ctx), admissionBatchKey{}
 	if batch != nil && typ != "" {
 		key = admissionBatchKey{plugin: pluginID, route: route, generation: generation, epoch: captureCatalogAdmission(ctx, generation).epoch, typ: typ}
 		if entry, ok := batch.lookup(key); ok {
-			c.pluginsMu.RLock()
-			err := c.currentGenerationLocked(ctx, pluginID, generation)
-			if err == nil && reference != nil {
-				// A foreign provider is an invalid request, not a retired authority:
-				// judge it before authority currency, as the admission that acquired
-				// this catalog did.
-				err = checkAncillaryProvider(entry.catalog.Provider, reference)
-			}
-			if err == nil && reference != nil && !c.referenceCurrentLocked(pluginID, route, *reference) {
-				err = resourcev2.NewError("RESET_REQUIRED", "Observation authority retired.")
-			}
-			c.pluginsMu.RUnlock()
-			if err != nil {
-				return ctx, entry.catalog, err
-			}
-			if err := checkAncillaryReference(entry.catalog, entry.authority, typ, reference); err != nil {
-				return ctx, entry.catalog, err
-			}
-			return resourcev2.WithCatalogRevision(ctx, entry.catalog.Revision), entry.catalog, nil
+			return c.admitCachedAncillaryCatalog(ctx, pluginID, generation, route, typ, reference, entry)
 		}
 	}
 	catalog, err := provider.Catalog(ctx, resourcev2.CatalogRequest{Route: route})
@@ -60,22 +47,44 @@ func (c *controller) admitAncillaryCatalog(ctx context.Context, pluginID string,
 	if err == nil {
 		err = c.currentGeneration(ctx, pluginID, generation)
 	}
+	admission := ancillaryCatalogAdmission{catalog: catalog, authority: ""}
 	if err != nil {
-		return ctx, catalog, err
+		return ctx, admission, err
 	}
 	if typ != "" {
 		authority, err := c.resolveAuthority(ctx, pluginID, route, catalog, captureCatalogAdmission(ctx, generation), typ)
 		if err != nil {
-			return ctx, catalog, err
+			return ctx, admission, err
 		}
-		if err := checkAncillaryReference(catalog, authority, typ, reference); err != nil {
-			return ctx, catalog, err
+		if err = checkAncillaryReference(catalog, authority.Authority, typ, reference); err != nil {
+			return ctx, admission, err
 		}
+		admission.authority = authority.Authority
 		if batch != nil {
-			batch.store(key, admissionBatchEntry{catalog: catalog, authority: authority})
+			batch.store(key, admission)
 		}
 	}
-	return resourcev2.WithCatalogRevision(ctx, catalog.Revision), catalog, nil
+	return resourcev2.WithCatalogRevision(ctx, catalog.Revision), admission, nil
+}
+
+func (c *controller) admitCachedAncillaryCatalog(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, typ string, reference *resourcev2.ResourceReference, entry ancillaryCatalogAdmission) (context.Context, ancillaryCatalogAdmission, error) {
+	c.pluginsMu.RLock()
+	err := c.currentGenerationLocked(ctx, pluginID, generation)
+	if err == nil && reference != nil {
+		// A foreign provider is an invalid request, not a retired authority.
+		err = checkAncillaryProvider(entry.catalog.Provider, reference)
+	}
+	if err == nil && reference != nil && !c.referenceCurrentLocked(pluginID, route, *reference) {
+		err = resourcev2.NewError("RESET_REQUIRED", "Observation authority retired.")
+	}
+	c.pluginsMu.RUnlock()
+	if err != nil {
+		return ctx, entry, err
+	}
+	if err = checkAncillaryReference(entry.catalog, entry.authority, typ, reference); err != nil {
+		return ctx, entry, err
+	}
+	return resourcev2.WithCatalogRevision(ctx, entry.catalog.Revision), entry, nil
 }
 
 func checkAncillaryProvider(catalogProvider string, reference *resourcev2.ResourceReference) error {
@@ -85,14 +94,14 @@ func checkAncillaryProvider(catalogProvider string, reference *resourcev2.Resour
 	return nil
 }
 
-func checkAncillaryReference(catalog resourcev2.Catalog, authority AuthorityResolution, typ string, reference *resourcev2.ResourceReference) error {
+func checkAncillaryReference(catalog resourcev2.Catalog, authority string, typ string, reference *resourcev2.ResourceReference) error {
 	if reference == nil {
 		return nil
 	}
 	if err := checkAncillaryProvider(catalog.Provider, reference); err != nil {
 		return err
 	}
-	if reference.Address.Authority != authority.Authority {
+	if reference.Address.Authority != authority {
 		return resourcev2.NewError("RESET_REQUIRED", "Reference authority is no longer current for this route.")
 	}
 	for _, descriptor := range catalog.Types {
@@ -213,10 +222,11 @@ func (c *controller) ResolveRelationships(ctx context.Context, pluginID string, 
 	if !ok {
 		return out, ancillaryUnsupported()
 	}
-	sessionCtx, catalog, err := c.admitAncillaryCatalog(sessionCtx, pluginID, provider, generation, request.Route, request.Reference.Address.Type, &request.Reference)
+	sessionCtx, admission, err := c.admitAncillaryCatalog(sessionCtx, pluginID, provider, generation, request.Route, request.Reference.Address.Type, &request.Reference)
 	if err != nil {
 		return out, err
 	}
+	catalog := admission.catalog
 	resolution, err := c.relationshipRequest(sessionCtx, pluginID, catalog, generation, ancillary, request)
 	if err != nil {
 		return nil, err
@@ -376,15 +386,15 @@ func (c *controller) ResolveSchema(ctx context.Context, pluginID string, request
 		return out, err
 	}
 	defer cleanup()
-	sessionCtx, entry, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request)
+	sessionCtx, admitted, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request)
 	if err != nil {
 		return out, err
 	}
-	resolution, resolveErr := entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
+	resolution, resolveErr := admitted.entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
 	if resolveErr != nil && resolution.Binding.State != "unavailable" {
 		return out, resolveErr
 	}
-	if err = c.finishSchemaTarget(sessionCtx, "resource.ResolveSchema", pluginID, provider, generation, request, entry, resolution.Observation); err != nil {
+	if err = c.finishSchemaTarget(sessionCtx, "resource.ResolveSchema", pluginID, provider, generation, request, admitted, resolution.Observation); err != nil {
 		return out, err
 	}
 	return resolution.Binding, nil
@@ -413,11 +423,11 @@ func (c *controller) GetSchemaDocument(ctx context.Context, pluginID string, req
 	if _, ok := provider.(resourcev2.SchemaResolver); !ok {
 		return out, ancillaryUnsupported()
 	}
-	sessionCtx, entry, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request.Request)
+	sessionCtx, admitted, err := c.admitSchemaTarget(sessionCtx, pluginID, provider, generation, request.Request)
 	if err != nil {
 		return out, err
 	}
-	resolution, err := entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Request.Route))
+	resolution, err := admitted.entry.Resolve(sessionCtx, schemaBindingSource(provider), schemaDocumentSource(provider, request.Request.Route))
 	if err != nil {
 		return out, err
 	}
@@ -425,7 +435,7 @@ func (c *controller) GetSchemaDocument(ctx context.Context, pluginID string, req
 		return out, resourcev2.NewError("NOT_FOUND", "Schema document is not associated with this target.")
 	}
 	out = resourcev2.SchemaDocument{Reference: request.Reference, Dialect: resolution.Binding.Dialect, Document: resolution.Schema.Document.RawJSON()}
-	if err = c.finishSchemaTarget(sessionCtx, "resource.GetSchemaDocument", pluginID, provider, generation, request.Request, entry, resolution.Observation); err != nil {
+	if err = c.finishSchemaTarget(sessionCtx, "resource.GetSchemaDocument", pluginID, provider, generation, request.Request, admitted, resolution.Observation); err != nil {
 		return resourcev2.SchemaDocument{}, err
 	}
 	return out, nil

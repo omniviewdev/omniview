@@ -89,6 +89,16 @@ export interface AuthorityDisclosure {
     limitations: readonly string[];
 }
 
+// @public (undocumented)
+export interface AuxiliarySchemaTarget {
+    // (undocumented)
+    key: string;
+    // (undocumented)
+    reference: ResourceReference;
+    // (undocumented)
+    sourceRevision?: string;
+}
+
 // @public
 export class Connection {
     constructor($$source?: Partial<Connection>);
@@ -247,6 +257,39 @@ export interface Dimension {
     // (undocumented)
     name: string;
 }
+
+// @public
+export interface EditorSchemaDocument {
+    // (undocumented)
+    documentId: string;
+    // (undocumented)
+    schema: unknown;
+}
+
+// @public (undocumented)
+export interface EditorSchemaResult {
+    // (undocumented)
+    code?: string;
+    // (undocumented)
+    dialect?: string;
+    // (undocumented)
+    document?: EditorSchemaDocument;
+    // (undocumented)
+    observation: string;
+    // (undocumented)
+    root?: string;
+    // (undocumented)
+    schemaRevision?: string;
+    // (undocumented)
+    status: EditorSchemaStatus;
+    // (undocumented)
+    target: SchemaTarget;
+    // (undocumented)
+    type: string;
+}
+
+// @public (undocumented)
+export type EditorSchemaStatus = 'available' | 'absent' | 'unavailable' | 'unsupported' | 'invalid' | 'limit';
 
 // @public (undocumented)
 export interface EnumerateRequest {
@@ -738,6 +781,21 @@ export interface ResolvedResourceTarget {
     targetId: string;
 }
 
+// @public
+export function resolveResourceSchema(input: ResolveResourceSchemaOptions): Promise<EditorSchemaResult>;
+
+// @public (undocumented)
+export interface ResolveResourceSchemaOptions {
+    // (undocumented)
+    pluginID: string;
+    // (undocumented)
+    representation: Representation;
+    // (undocumented)
+    signal?: AbortSignal;
+    // (undocumented)
+    target: ResolvedResourceTarget;
+}
+
 // @public (undocumented)
 export interface ResolveTargetRequest {
     representation?: string;
@@ -863,6 +921,15 @@ export interface SchemaProperty {
     // (undocumented)
     type: SchemaType;
 }
+
+// @public (undocumented)
+export type SchemaTarget = {
+    representation: Representation;
+    auxiliary?: never;
+} | {
+    representation?: never;
+    auxiliary: AuxiliarySchemaTarget;
+};
 
 // @public (undocumented)
 export type SchemaType = 'string' | 'integer' | 'number' | 'boolean' | 'object' | 'array';

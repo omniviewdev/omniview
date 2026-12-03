@@ -13,6 +13,7 @@ const VALUES = [
   'openLogSession',
   'parseAppError',
   'pluginData',
+  'resolveResourceSchema',
   'useConnectionMetadata',
   'useConnectionReadiness',
   'useConnections',
@@ -22,12 +23,13 @@ const VALUES = [
   'valueToJSON',
 ] as const;
 
-// The opaque root, the log session store (`openLogSession`), the imperative connection list and a plugin's own saved data belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
-const ONLY_HERE: readonly string[] = ['extensionRootOf', 'listConnections', 'openLogSession', 'pluginData', 'useConnectionMetadata'];
+// These names belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
+const ONLY_HERE: readonly string[] = ['extensionRootOf', 'listConnections', 'openLogSession', 'pluginData', 'resolveResourceSchema', 'useConnectionMetadata'];
 
 describe('@omniviewdev/runtime/ui/v1', () => {
   it('exposes exactly the curated owner values', () => {
     expect(Object.keys(curated).sort()).toEqual([...VALUES]);
+    expect('resolveResourceSchema' in main).toBe(false);
     expect('extensionRootOf' in main).toBe(false);
     expectTypeOf({}).not.toMatchTypeOf<curated.ExtensionRootV1>();
     expectTypeOf(curated.extensionRootOf).returns.toEqualTypeOf<curated.ExtensionRootV1 | undefined>();
