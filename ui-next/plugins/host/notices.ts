@@ -43,15 +43,18 @@ export type HostNotices = NoticesBindings & {
 };
 
 /**
- * A command of `plugin`'s page failed with `error`: the failure is that plugin's notice, with a Retry that runs `retry`, which is the command asked by the same path (a second failure is a count on the one toast).
+ * A command of `plugin`'s page failed with `error`: the failure is that plugin's notice. A Retry, when supplied, asks by the same path.
  * What the runtime's parser makes of the error is all that is read of it: a cancellation is no notice, and what is not the host's envelope is a generic failure that shows none of its text.
  */
-export function failureNotice(store: NoticesStore, plugin: string, error: unknown, retry: () => void): void {
+export function failureNotice(store: NoticesStore, plugin: string, error: unknown, retry?: () => void, group?: string): void {
   if (!isCancelledError(error)) {
     console.error(`[notices] a command of ${plugin} failed`, error);
   }
 
-  store.forSource(plugin).fromError(parseAppError(error), { actions: [{ id: 'again', label: 'Retry', icon: 'rotate-cw', primary: true, run: retry }] });
+  store.forSource(plugin).fromError(parseAppError(error), {
+    group,
+    actions: retry === undefined ? undefined : [{ id: 'again', label: 'Retry', icon: 'rotate-cw', primary: true, run: retry }],
+  });
 }
 
 /** The route of the tab on screen: the same object until the tab moves. */

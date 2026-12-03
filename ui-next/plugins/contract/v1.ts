@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderState, StatusRole } from '@omniviewdev/kit';
+import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
@@ -385,6 +385,12 @@ export type FrameV1 = {
   readonly scope?: readonly ShellScopeFace[];
 };
 
+/** A plugin command for the whole current selection of visible rows, independent of host Delete. */
+export type ListSelectionActionV1<TRow> = Pick<PageHeaderCommand, 'id' | 'label' | 'icon' | 'disabledReason' | 'busy'> & {
+  /** Called on invocation, with all the selected rows in the current list, or not at all. */
+  readonly onSelect: (rows: readonly TRow[]) => void;
+};
+
 /** What a list page's data hook answers: the frame, and the rows with their state. The host draws both; the page reads no data layer. */
 export type ListPageViewV1<TRow> = {
   readonly frame: FrameV1;
@@ -394,6 +400,13 @@ export type ListPageViewV1<TRow> = {
    * them alone when the page has no item of its own. The page's scope key is its own page's. Absent: the header's menu is the page's own.
    */
   readonly headerMenuOutlet?: MenuOutlet | undefined;
+  /** Optional selection commands. An older host ignores this member. */
+  readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;
+  /**
+   * A cheap identity that survives updates to the same row, but changes if another object takes its place.
+   * Without a usable identity, a changed row object must be selected again. A Resource v2 reference with an incarnation also lets host Delete recognize prior requests.
+   */
+  readonly selectionIdentity?: ((row: TRow) => string | ResourceReference) | undefined;
   /** Opt in to the host's row and selection Delete actions. Return the row's exact current target, or `undefined` when it cannot be deleted. */
   readonly deleteTarget?: ((row: TRow) => ResourceDeleteTargetV1 | undefined) | undefined;
 };

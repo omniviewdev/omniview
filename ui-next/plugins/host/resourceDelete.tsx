@@ -3,9 +3,10 @@ import { parseAppError, type AppError, type ResourceReference } from '@omniviewd
 import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { getConnectionReadinessGeneration } from '../../../packages/omniviewdev-runtime/src/connection/connectionReadiness';
 import { executeResourceDelete, MAX_RESOURCE_DELETE_TARGETS, resourceDeleteAddressKey, type ResourceDeleteOutcome } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
+import type { ListSelectionAction, ListSelectionOptions } from '../../page/selection';
 import type { NoticesStore } from '../../shell';
 import { line } from '../../shell/core/notices/text';
-import type { ResourceDeleteTargetV1, ScopeSelectionV1 } from '../contract/v1';
+import type { ResourceDeleteTargetV1 } from '../contract/v1';
 import type { PluginSource } from './contributions';
 import { placeNow, type PlaceHost } from './detailScope';
 import styles from './resourceDelete.module.css';
@@ -13,12 +14,21 @@ import styles from './resourceDelete.module.css';
 const MAX_RECENT_REQUESTS = MAX_RESOURCE_DELETE_TARGETS * 10;
 const UNAVAILABLE = 'The resources are no longer available for deletion. Refresh and select them again.';
 const ALREADY_REQUESTED = 'Deletion has already been requested for a selected resource.';
+const RESOURCE_WITNESS = 'resource:';
+const OPAQUE_WITNESS = 'opaque:';
+const DELETE_ACTION = '@host/delete';
 
 type Owner = PlaceHost['entry'];
 type SnapshotTarget = ResourceDeleteTargetV1 & { readonly key: string; readonly addressKey: string };
+type DeleteSelection = {
+  readonly rowKeys: readonly string[];
+  readonly current: () => readonly unknown[] | undefined;
+  readonly clear: (acceptedRowKeys: ReadonlySet<string>) => void;
+};
+type AskPageResourceDelete = (targets: readonly ResourceDeleteTargetV1[] | undefined, selection?: DeleteSelection) => void;
 type PageEvidence = {
   readonly ready: boolean;
-  readonly scope?: readonly ScopeSelectionV1[] | undefined;
+  readonly scope?: unknown;
   readonly key?: string | undefined;
   readonly verifySelection?: ((targets: readonly SnapshotTarget[], rowKeys: readonly string[] | undefined) => boolean) | undefined;
   readonly refresh: () => Promise<void>;
@@ -33,7 +43,7 @@ type DeleteOrigin = {
   readonly watch: (notify: () => void) => () => void;
   readonly refresh: () => void;
   readonly restoreFocus?: (() => void) | undefined;
-  readonly accepted?: ((keys: ReadonlySet<string>) => void) | undefined;
+  readonly selection?: DeleteSelection | undefined;
 };
 
 type OpenDelete = {
@@ -50,12 +60,58 @@ export type ResourceDeletes = {
   readonly subscribeReceipts: (listener: () => void) => () => void;
   readonly wasRequested: (owner: Owner, connection: string, key: string) => boolean;
   readonly ask: (origin: DeleteOrigin, input: readonly ResourceDeleteTargetV1[]) => void;
+  readonly unavailable: () => void;
   readonly confirm: () => void;
   readonly close: () => void;
 };
 
 export function deleteIdentity({ address, incarnation }: ResourceReference): string {
   return JSON.stringify([resourceDeleteAddressKey(address), incarnation]);
+}
+
+const nonempty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
+
+function nativeWitness(reference: ResourceReference): string | undefined {
+  const { address, incarnation } = reference;
+  const { provider, authority, type, id, scope } = address;
+  if (!nonempty(incarnation) || !nonempty(provider) || !nonempty(authority) || !nonempty(type) || !nonempty(id) || !Array.isArray(scope)) {
+    return undefined;
+  }
+
+  for (const { dimension, value } of scope) {
+    if (!nonempty(dimension) || typeof value !== 'string') {
+      return undefined;
+    }
+  }
+
+  return RESOURCE_WITNESS + deleteIdentity(reference);
+}
+
+/** An unproven plugin witness cannot transfer a selection to a replacement under the same key. */
+export function listRowWitness<TRow>(row: TRow, resolve: ((row: TRow) => string | ResourceReference) | undefined): unknown {
+  try {
+    const value = resolve?.(row);
+    if (typeof value === 'string') {
+      return OPAQUE_WITNESS + value;
+    } else if (value !== undefined) {
+      const witness = nativeWitness(value);
+      if (witness !== undefined) {
+        return witness;
+      }
+    }
+  } catch {
+    // A broken resolver supplies no proof, but the displayed row still works.
+  }
+
+  return typeof row === 'string' ? `row:${row}` : row;
+}
+
+function nativeKey(witness: unknown): string | undefined {
+  return typeof witness === 'string' && witness.startsWith(RESOURCE_WITNESS) ? witness.slice(RESOURCE_WITNESS.length) : undefined;
+}
+
+function declaredWitness(witness: unknown): witness is string {
+  return typeof witness === 'string' && (witness.startsWith(RESOURCE_WITNESS) || witness.startsWith(OPAQUE_WITNESS));
 }
 
 /** The targets are stable at approval, but the list observation and its capabilities can change. */
@@ -132,8 +188,8 @@ function snapshotOf(target: ResourceDeleteTargetV1): SnapshotTarget | undefined 
 
   const { address, incarnation } = reference;
   const { provider, authority, type, id, scope: coordinates } = address;
-  if (![provider, authority, type, id].every(value => typeof value === 'string' && value.length > 0) ||
-    (incarnation !== undefined && (typeof incarnation !== 'string' || incarnation.length === 0)) || !Array.isArray(coordinates)) {
+  if (![provider, authority, type, id].every(nonempty) ||
+    (incarnation !== undefined && !nonempty(incarnation)) || !Array.isArray(coordinates)) {
     return undefined;
   }
 
@@ -262,7 +318,9 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
       return;
     }
 
-    let accepted: Set<string> | undefined;
+    let accepted = 0;
+    let acceptedRows: Set<string> | undefined;
+    const selection = origin.selection;
     let receipts: Set<string> | undefined;
     for (const [index, outcome] of outcomes.entries()) {
       if (outcome.status !== 'accepted') {
@@ -270,7 +328,11 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
       }
 
       const target = targets[index];
-      (accepted ??= new Set()).add(target.key);
+      accepted++;
+      if (selection !== undefined) {
+        (acceptedRows ??= new Set()).add(selection.rowKeys[index]);
+      }
+
       receipts ??= requested.get(origin.owner) ?? new Set();
       receipts.add(receiptKey(origin.connection, target.key));
       // An address-only request may return an incarnation. Neither key matches a replacement.
@@ -279,7 +341,7 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
       }
     }
 
-    if (accepted !== undefined && receipts !== undefined) {
+    if (receipts !== undefined) {
       while (receipts.size > MAX_RECENT_REQUESTS) {
         const oldest = receipts.values().next();
         if (!oldest.done) {
@@ -288,7 +350,10 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
       }
 
       requested.set(origin.owner, receipts);
-      origin.accepted?.(accepted);
+      if (acceptedRows !== undefined) {
+        selection?.clear(acceptedRows);
+      }
+
       for (const listener of receiptListeners) {
         listener();
       }
@@ -298,7 +363,7 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
       origin.refresh();
     }
 
-    if (accepted?.size === targets.length) {
+    if (accepted === targets.length) {
       const name = targets.length === 1 && open?.origin === origin && origin.current() ? targets[0].name : undefined;
       finish(origin, null);
       notices.notify({ title: 'Deletion requested', severity: 'info', initiator: 'user',
@@ -313,7 +378,7 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
-        listeners.delete(listener); 
+        listeners.delete(listener);
       };
     },
     subscribeReceipts(listener) {
@@ -324,6 +389,9 @@ export function createResourceDeletes(notices: NoticesStore, execute = executeRe
     },
     wasRequested,
     ask,
+    unavailable: () => {
+      refuse(UNAVAILABLE);
+    },
     confirm() {
       const question = open;
       if (question?.phase !== 'question') {
@@ -360,12 +428,17 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     onEvidence.current?.();
   }, []);
   useLayoutEffect(() => () => {
-    bind(null); 
+    bind(null);
   }, [bind]);
-  const ask = useCallback((targets: readonly ResourceDeleteTargetV1[], accepted?: (keys: ReadonlySet<string>) => void, rowKeys?: readonly string[]) => {
+  const ask = useCallback<AskPageResourceDelete>((targets, selection) => {
     const evidence = held.current;
     const place = placeNow({ entry, route, tabs, tabId, connections }, false);
     if (connection === undefined || place?.connection !== connection || evidence === null) {
+      return;
+    }
+
+    if (targets === undefined) {
+      deletes.unavailable();
       return;
     }
 
@@ -387,15 +460,19 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
         return false;
       }
 
+      if (selection !== undefined && selection.current() === undefined) {
+        return false;
+      }
+
       if (latest.verifySelection !== undefined) {
-        return latest.verifySelection(confirmed, rowKeys);
+        return latest.verifySelection(confirmed, selection?.rowKeys);
       }
 
       return latest.key !== undefined && confirmed.length === 1 && confirmed[0].key === latest.key;
     };
 
     deletes.ask({
-      owner: entry, connection, name: line(listed()?.name, 200) || 'the current connection', current, stillReady, accepted,
+      owner: entry, connection, name: line(listed()?.name, 200) || 'the current connection', current, stillReady, selection,
       watch(notify) {
         onEvidence.current = notify;
         const offPlace = place.watch(notify);
@@ -431,6 +508,107 @@ export function usePageResourceDelete(deletes: ResourceDeletes, plugins: PluginS
     }, targets);
   }, [entry, route, tabs, tabId, connections, connection, plugins, deletes]);
   return { bind, ask: connection === undefined || connections === undefined ? undefined : ask };
+}
+
+type ListDeleteOptions<TRow> = Pick<ListSelectionOptions<TRow>, 'rowItems' | 'subscribe' | 'capture'> & {
+  readonly action: ListSelectionAction<TRow>;
+};
+
+/** Host Delete uses the same selected rows as plugin commands. Single-row menus never use the bulk selection. */
+export function listDeleteActions<TRow>(
+  { deletes, owner, connection, ask, targetOf, ready }: {
+    readonly deletes: ResourceDeletes;
+    readonly owner: Owner;
+    readonly connection: string;
+    readonly ask: AskPageResourceDelete;
+    readonly targetOf: (row: TRow) => ResourceDeleteTargetV1 | undefined;
+    readonly ready: boolean;
+  },
+): ListDeleteOptions<TRow> {
+  const requested = (key: string) => deletes.wasRequested(owner, connection, key);
+  function targetFor(row: TRow, pinned: unknown) {
+    try {
+      const target = targetOf(row);
+      const key = nativeKey(pinned);
+      return target === undefined || (key !== undefined && key !== deleteIdentity(target.reference)) ? undefined : target;
+    } catch {
+      return undefined;
+    }
+  }
+
+  return {
+    action: {
+      id: DELETE_ACTION, label: 'Delete selected', icon: 'trash', tone: 'danger',
+      limit: { max: MAX_RESOURCE_DELETE_TARGETS, reason: `Select at most ${MAX_RESOURCE_DELETE_TARGETS} resources to delete.` },
+      blocked: {
+        includes: identity => {
+          const key = nativeKey(identity);
+          return key !== undefined && requested(key);
+        },
+        reason: ALREADY_REQUESTED,
+      },
+      onSelect({ rows, rowKeys, clear, current, witnessFor, capturedFor }) {
+        const targets: ResourceDeleteTargetV1[] = [];
+        for (const [index, row] of rows.entries()) {
+          const rowKey = rowKeys[index];
+          const witness = capturedFor(rowKey) ?? witnessFor(rowKey);
+          const target = declaredWitness(witness) ? targetFor(row, witness) : undefined;
+          if (target === undefined) {
+            ask(undefined);
+            return;
+          }
+
+          targets.push(target);
+        }
+
+        ask(targets, { rowKeys, clear, current });
+      },
+    },
+    capture: {
+      action: DELETE_ACTION,
+      max: MAX_RESOURCE_DELETE_TARGETS,
+      reason: 'Select the rows again to verify their delete targets.',
+      required: witness => !declaredWitness(witness),
+      witness(row) {
+        try {
+          const target = targetOf(row);
+          return target === undefined ? undefined : nativeWitness(target.reference);
+        } catch {
+          return undefined;
+        }
+      },
+    },
+    subscribe: deletes.subscribeReceipts,
+    rowItems(row, { rowKeys, clear, current, witnessFor }) {
+      const pinned = witnessFor(rowKeys[0]);
+      let target: SnapshotTarget | undefined;
+      if (ready) {
+        const observed = targetFor(row, pinned);
+        try {
+          target = observed === undefined ? undefined : snapshotOf(observed);
+        } catch {
+          // A malformed target cannot authorize a row-menu action.
+        }
+      }
+
+      const disabled = target === undefined ? 'This resource is unavailable for deletion.'
+        : requested(target.key) ? 'Deletion has already been requested.' : undefined;
+      const needsCapture = !declaredWitness(pinned);
+      const witness = needsCapture && target?.reference.incarnation ? RESOURCE_WITNESS + target.key : undefined;
+      return [{
+        kind: 'action', id: DELETE_ACTION, label: 'Delete', icon: 'trash', destructive: true, disabled,
+        onSelect: () => {
+          if (target !== undefined) {
+            ask([target], { rowKeys, current, clear: keys => {
+              if (!needsCapture || witness !== undefined) {
+                clear(keys, witness);
+              }
+            } });
+          }
+        },
+      }];
+    },
+  };
 }
 
 function OutcomeStatus({ status }: { readonly status: ResourceDeleteOutcome['status'] }) {

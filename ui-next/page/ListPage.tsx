@@ -1,6 +1,5 @@
 import { Button, DataView, PageHeader, SearchField, Text, WorkspaceToolbar, useMenu, type CollectionFooterProps, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react';
-import type { ResourceDeleteTargetV1 } from '../plugins/contract/v1';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
@@ -11,20 +10,12 @@ import styles from './ListPage.module.css';
 import { clearListFilterMemory, compileListFilter, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
 import { refreshReason } from './refresh';
+import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type ListSelectionState } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
 import { useScrollMemory } from './useScrollMemory';
 import { deriveListView, normalizeSearch } from './view';
-
-type ListDelete<TRow> = {
-  readonly target: (row: TRow) => ResourceDeleteTargetV1 | undefined;
-  readonly identity: (reference: ResourceDeleteTargetV1['reference']) => string;
-  readonly requested: (key: string) => boolean;
-  readonly subscribe: (listener: () => void) => () => void;
-  readonly maxTargets: number;
-  readonly ask: (targets: readonly ResourceDeleteTargetV1[], accepted: (keys: ReadonlySet<string>) => void, rowKeys: readonly string[]) => void;
-};
 
 type ListMenus<TRow> = {
   /**
@@ -41,8 +32,8 @@ type ListMenus<TRow> = {
 type ListShellProps<TRow> = ListMenus<TRow> & {
   /** The tab's applied view, sort and scroll. Drafts and results are never written to it. */
   readonly memory?: PageMemory | undefined;
-  /** Host-only deletion actions for a list that publishes exact targets. */
-  readonly deletion?: ListDelete<TRow> | undefined;
+  /** Host-only adapter for actions on selected rows and their optional row menu counterparts. */
+  readonly selection?: ListSelectionOptions<TRow> | undefined;
   /** Keep the frame mounted even without authority. The host checks deletion against visible, ready rows, not the menu's source rows. */
   readonly withMenus?: ((
     rows: readonly TRow[] | undefined,
@@ -52,45 +43,6 @@ type ListShellProps<TRow> = ListMenus<TRow> & {
     verifyFilter: (() => boolean) | undefined,
   ) => ReactElement) | undefined;
 };
-
-const NO_SELECTION: ReadonlyMap<string, string | undefined> = new Map();
-const NO_SELECTED_KEYS: ReadonlySet<string> = new Set();
-const noSubscription = () => () => undefined;
-
-/** Only a receipt for the current selection changes the bulk action; row menus read receipts when opened. */
-function useSelectionRequested<TRow>(selected: ReadonlyMap<string, string | undefined>, deletion: ListDelete<TRow> | undefined): boolean {
-  return useSyncExternalStore(selected.size === 0 ? noSubscription : deletion?.subscribe ?? noSubscription, () => {
-    for (const identity of selected.values()) {
-      if (identity !== undefined && deletion?.requested(identity) === true) {
-        return true;
-      }
-    }
-
-    return false;
-  });
-}
-
-function withoutAccepted(
-  before: ReadonlyMap<string, string | undefined>,
-  accepted: ReadonlySet<string>,
-): ReadonlyMap<string, string | undefined> {
-  let next: Map<string, string | undefined> | undefined;
-  for (const [key, identity] of before) {
-    if (identity !== undefined && accepted.has(identity)) {
-      (next ??= new Map(before)).delete(key);
-    }
-  }
-
-  return next === undefined ? before : next.size === 0 ? NO_SELECTION : next;
-}
-
-function targetFor<TRow>(deletion: ListDelete<TRow>, row: TRow): ResourceDeleteTargetV1 | undefined {
-  try {
-    return deletion.target(row);
-  } catch {
-    return undefined;
-  }
-}
 
 function rowName<TRow>(rowLabel: ListPageDefinition<TRow>['rowLabel'], row: TRow): string | undefined {
   try {
@@ -110,39 +62,58 @@ function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['t
   }
 }
 
-/** Resolve the whole selection or none. Hidden, unavailable and replaced rows never enter an approved batch. */
-function deletionTargets<TRow>(
-  rows: readonly TRow[],
-  getRowKey: (row: TRow) => string,
-  selection: ReadonlyMap<string, string | undefined>,
-  deletion: ListDelete<TRow>,
-): { readonly targets: readonly ResourceDeleteTargetV1[]; readonly rowKeys: readonly string[] } | undefined {
-  const targets: ResourceDeleteTargetV1[] = [];
-  const rowKeys: string[] = [];
-  for (const row of rows) {
-    const key = getRowKey(row);
-    if (!selection.has(key)) {
-      continue;
-    }
+type SelectionButtonProps<TRow> = {
+  readonly action: ListSelectionAction<TRow>;
+  readonly reason: string | undefined;
+  readonly takeBatch: ListSelectionState<TRow>['batch'];
+  readonly captureReason: string | undefined;
+  readonly selected: ListSelectionState<TRow>;
+  readonly subscribe: ListSelectionOptions<TRow>['subscribe'];
+};
 
-    const target = targetFor(deletion, row);
-    if (target === undefined) {
-      return undefined;
-    }
+const noSubscription = () => () => undefined;
 
-    const identity = deletion.identity(target.reference);
-    if (selection.get(key) !== identity) {
-      return undefined;
-    }
+function SelectionButton<TRow>({ action, reason, captureReason, selected, takeBatch, subscribe }: SelectionButtonProps<TRow>) {
+  const limit = action.limit;
+  const disabled = reason ?? action.disabledReason ?? (limit !== undefined && selected.count > limit.max ? limit.reason : captureReason);
+  const check = disabled === undefined ? action.blocked : undefined;
+  const blocked = useSyncExternalStore(check === undefined ? noSubscription : subscribe ?? noSubscription, () => check !== undefined && selected.hasBlocked(action.id, check.includes));
+  const unavailable = disabled ?? (blocked ? check?.reason : undefined);
+  return (
+    <Button
+      size="compact"
+      icon={action.icon}
+      tone={action.tone}
+      busy={action.busy}
+      disabledReason={unavailable}
+      data-ov-tip={unavailable}
+      onClick={() => {
+        const batch = takeBatch();
+        if (batch !== undefined) {
+          action.onSelect(batch);
+        }
+      }}
+    >{action.label}</Button>
+  );
+}
 
-    targets.push(target);
-    rowKeys.push(key);
-    if (targets.length === selection.size) {
-      return { targets, rowKeys };
-    }
+type SelectionAuthority = {
+  readonly scope: Record<string, unknown>;
+  readonly ready: boolean;
+  readonly verifyFilter: (() => boolean) | undefined;
+};
+
+function selectionAllowed(authority: SelectionAuthority | undefined, scope: Record<string, unknown> | undefined): boolean {
+  return authority !== undefined && authority.scope === scope && authority.ready && authority.verifyFilter?.() !== false;
+}
+
+function guardBatch<TRow>(batch: ListSelectionBatch<TRow>, authority: RefObject<SelectionAuthority | undefined>, scope: Record<string, unknown> | undefined): ListSelectionBatch<TRow> {
+  if (authority.current?.verifyFilter === undefined) {
+    return batch;
   }
 
-  return undefined;
+  const { current } = batch;
+  return { ...batch, current: () => selectionAllowed(authority.current, scope) ? current() : undefined };
 }
 
 type LegacyListProps<TRow> = ListShellProps<TRow> & {
@@ -177,7 +148,7 @@ const NO_PINS: readonly string[] = [];
 type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status'>;
 const HIDDEN_COUNT: Footer = { shown: 0, total: { kind: 'unknown' } };
 
-/** Both list kinds share the header, table, sort, scroll, menus and deletion. Only their view controls differ. */
+/** Both list kinds share the header, table, sort, scroll, menus and selection. Only their view controls differ. */
 export function ListPage<TRow>(props: ListPageProps<TRow>) {
   return props.kind === 'filter-list' ? <FilterList {...props} /> : <LegacyList {...props} />;
 }
@@ -217,6 +188,8 @@ function LegacyList<TRow>({ definition, source, memory, ...shell }: LegacyListPr
       state={view.state}
       footer={view.footer}
       settled={source.complete && source.state.kind === 'ready'}
+      appliedText={text}
+      appliedFilter={chosen}
       quickFilters={view.quickFilters === undefined ? undefined : {
         ...view.quickFilters,
         selected: chosen,
@@ -283,6 +256,9 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const refusal = authorityRefusal ?? (restored?.kind === 'unavailable' ? restored.reason
     : legacy && legacyScope !== undefined && legacyScope !== scope ? 'context' : undefined);
   const query = restored?.kind === 'ready' && (!legacy || legacyScope === scope) ? restored.query : undefined;
+  const clauses = query?.clauses;
+  const selectable = shell.selection !== undefined;
+  const appliedFilter = useMemo(() => !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses), [selectable, clauses]);
   const plan = useMemo(() => query === undefined ? undefined : compileListFilter(definition, query), [definition, query]);
   // Matching revalidates the accepted plan's key policy on each publication before reading rows.
   const match = useMemo(() => plan === undefined ? undefined : matchListFilter(publication, plan), [publication, plan]);
@@ -467,7 +443,9 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       settled={actionRows !== undefined && match?.coverage === 'complete'}
       compact
       scope={scope}
-      verifyFilter={scope === undefined || actionRows === undefined || shell.withMenus === undefined ? undefined
+      appliedText={plan?.text ?? ''}
+      appliedFilter={appliedFilter}
+      verifyFilter={scope === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
         : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
       refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
         : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
@@ -485,8 +463,12 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly rows: readonly TRow[];
   readonly actionRows?: readonly TRow[] | undefined;
   readonly scope?: string | undefined;
-  readonly deleteRows?: readonly TRow[] | undefined;
-  readonly deletion?: ListDelete<TRow> | undefined;
+  readonly selection?: ListSelectionOptions<TRow> | undefined;
+  readonly appliedText?: string;
+  readonly appliedFilter?: string | null;
+  readonly ready?: boolean;
+  readonly settled?: boolean;
+  readonly verifyFilter?: (() => boolean) | undefined;
   readonly commands?: PageHeaderCommands | undefined;
   readonly sort?: DataTableSort | undefined;
   readonly onSortChange?: ((next: DataTableSort) => void) | undefined;
@@ -503,15 +485,14 @@ export function ListStatusPage<TRow>({ definition, state }: Pick<CollectionProps
 }
 
 type ListLayoutProps<TRow> = ListShellProps<TRow> &
-  Omit<CollectionProps<TRow>, 'commands' | 'operation' | 'sort' | 'onSortChange' | 'deleteRows' | 'deletion'> & {
+  Omit<CollectionProps<TRow>, 'commands' | 'operation' | 'sort' | 'onSortChange' | 'ready' | 'settled'> & {
     readonly opened: unknown;
     readonly source: ListSource<TRow>;
     readonly settled: boolean;
     readonly refreshAvailability?: 'allowed' | 'unavailable' | 'denied' | 'blocked';
-    readonly verifyFilter?: (() => boolean) | undefined;
   };
 
-function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', verifyFilter, actionRows, deletion, withMenus, ...collection }: ListLayoutProps<TRow>) {
+function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', verifyFilter, actionRows, withMenus, ...collection }: ListLayoutProps<TRow>) {
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(definition.columns, opened));
   const page = useRef<HTMLDivElement>(null);
   const availability = collection.compact === true ? (actionRows === undefined ? 'suspended' : 'readable') : undefined;
@@ -555,7 +536,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
   };
 
   const menuScope = actionRows === undefined ? undefined : scope;
-  const deleteRows = actionRows !== undefined && source.state.kind === 'ready' && !source.refreshing ? collection.rows : undefined;
+  const visibleRows = actionRows !== undefined && source.state.kind === 'ready' && !source.refreshing ? collection.rows : undefined;
   const draw = (menus?: ListMenus<TRow> & { readonly commands?: ListPageDefinition<TRow>['commands'] }) => (
     <ListCollection
       {...collection}
@@ -563,8 +544,9 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
       definition={definition}
       actionRows={actionRows}
       scope={scope}
-      deleteRows={deleteRows}
-      deletion={actionRows === undefined ? undefined : deletion}
+      ready={visibleRows !== undefined}
+      settled={settled}
+      verifyFilter={verifyFilter}
       commands={{
         ...(actionRows === undefined ? undefined : menus === undefined ? definition.commands : menus.commands),
         utility,
@@ -576,7 +558,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
   );
   return (
     <div className={styles.page} ref={page} onScrollCapture={actionRows === undefined ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
-      {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, deleteRows, verifyFilter)}
+      {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter)}
       {/* Always mounted so assistive technology announces refresh updates. */}
       <span className={styles.live} role="status">
         {showFeedback ? feedback.announcement : ''}
@@ -585,97 +567,112 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
   );
 }
 
-function ListCollection<TRow>({ definition, rows, actionRows, scope, deleteRows, deletion, state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData }: CollectionProps<TRow>) {
+function ListCollection<TRow>({
+  definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
+  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData,
+}: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
-  // Retain selection through filters and temporary read gaps, not a new readable scope.
-  const [held, setHeld] = useState(() => ({ scope, rows: NO_SELECTION }));
-  const scopeChanged = scope !== undefined && scope !== held.scope;
-  if (scopeChanged) {
-    setHeld({ scope, rows: NO_SELECTION });
-  }
+  const hasOptions = options !== undefined && actionRows !== undefined;
+  const enabled = hasOptions && options.actions.length !== 0;
+  const hostScope = options?.scope;
+  const getRowIdentity = options?.getRowIdentity;
+  const capture = options?.capture;
+  const rowItems = options?.rowItems;
+  // A return to an earlier query or readable scope must not revive a row action captured there.
+  const selectionScope = useMemo(() => hasOptions ? {
+    scope, hostScope, text: appliedText, filter: appliedFilter,
+  } : undefined, [hasOptions, scope, hostScope, appliedText, appliedFilter]);
+  const selectionRows = useMemo(() => hasOptions ? { rows, rowsKey: Symbol() } : undefined, [hasOptions, rows]);
+  const live = useMemo(() => selectionRows === undefined || selectionScope === undefined ? undefined : {
+    ...selectionRows, scope: selectionScope, text: selectionScope.text, filter: selectionScope.filter,
+    enabled, ready, settled: ready && settled, getRowKey, getRowIdentity, capture,
+  }, [selectionRows, selectionScope, enabled, ready, settled, getRowKey, getRowIdentity, capture]);
+  const selected = useListSelection(live);
 
-  const selectionScope = held.scope;
-  const selected = scopeChanged || deletion === undefined ? NO_SELECTION : held.rows;
-  const selectedKeys = useMemo(() => selected.size === 0 ? NO_SELECTED_KEYS : new Set(selected.keys()), [selected]);
-  const clearAccepted = useCallback((accepted: ReadonlySet<string>) => {
-    setHeld(before => {
-      if (before.scope !== selectionScope) {
-        return before;
-      }
+  const authority = useRef<SelectionAuthority | undefined>(undefined);
+  useLayoutEffect(() => {
+    authority.current = selectionScope === undefined ? undefined : { scope: selectionScope, ready, verifyFilter };
+    return () => {
+      authority.current = undefined;
+    };
+  }, [selectionScope, ready, verifyFilter]);
+  const canSelect = () => selectionAllowed(authority.current, selectionScope);
+  const takeBatch = () => {
+    if (!canSelect()) {
+      return undefined;
+    }
 
-      const rows = withoutAccepted(before.rows, accepted);
-      return rows === before.rows ? before : { scope: before.scope, rows };
-    });
-  }, [selectionScope]);
+    const batch = selected.batch();
+    return batch === undefined ? undefined : guardBatch(batch, authority, selectionScope);
+  };
 
-  const selectionRequested = useSelectionRequested(selected, deletion);
-  const targets = useMemo(() => deletion !== undefined && deleteRows !== undefined && !selectionRequested && selected.size > 0 && selected.size <= deletion.maxTargets
-    ? deletionTargets(deleteRows, getRowKey, selected, deletion)
-    : undefined, [deletion, deleteRows, getRowKey, selected, selectionRequested]);
-  const deleteReason = deletion === undefined || targets !== undefined ? undefined
-    : selected.size === 0 ? 'Select resources to delete.'
-      : selected.size > deletion.maxTargets ? `Select at most ${deletion.maxTargets} resources to delete.`
-        : deleteRows === undefined ? 'Wait for the resource list to finish loading.'
-          : 'Some selected resources are hidden, changed, or unavailable for deletion.';
-  const identityText = deletion === undefined ? undefined : definition.columns.find(column => column.fit === 'id')?.text;
-  const selection = deletion === undefined ? undefined : {
-    selected: selectedKeys,
+  const selectionReason = selected.count === 0 ? 'Select rows to use this action.'
+    : !ready ? 'Wait for the list to finish loading.'
+      : selected.unavailable ? 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.'
+        : undefined;
+  // Keep long reasons out of the toolbar so making a selection does not take height from the table.
+  const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
+    action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
+  )?.limit?.reason ?? selected.captureReason;
+  const identityText = enabled ? definition.columns.find(column => column.fit === 'id')?.text : undefined;
+  const selection = enabled && ready ? {
+    selected: selected.checked,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
-      const key = getRowKey(row);
-      const target = targetFor(deletion, row);
-      // A row key alone cannot stand for an incarnation.
-      const identity = target === undefined ? undefined : deletion.identity(target.reference);
-      setHeld(before => {
-        const next = new Map(before.rows);
-        if (next.has(key)) {
-          next.delete(key);
-        } else {
-          next.set(key, identity);
-        }
-
-        return { scope: before.scope, rows: next.size === 0 ? NO_SELECTION : next };
-      });
+      if (canSelect()) {
+        selected.toggle(row);
+      }
     },
-  };
-  const deleteTools = deletion === undefined ? undefined : (
+    all: selected.all === undefined ? undefined : {
+      state: selected.all,
+      label: 'Select all loaded rows',
+      onToggle: () => {
+        if (canSelect()) {
+          selected.toggleAll();
+        }
+      },
+    },
+  } : undefined;
+  const selectionTools = !enabled ? undefined : (
     <>
-      {selected.size === 0 ? null : (
+      {selected.count === 0 ? null : (
         <>
-          <Text tone="muted">{selected.size} selected</Text>
+          <Text tone="muted">{selected.checked.size} selected</Text>
           <Button variant="ghost" size="compact" onClick={(event) => {
             event.currentTarget.closest('[data-ov-block="toolbar"]')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
-            setHeld({ scope: selectionScope, rows: NO_SELECTION });
+            selected.clear();
           }}>Clear selection</Button>
         </>
       )}
-      {selected.size > deletion.maxTargets ? <Text tone="muted">{deleteReason}</Text> : null}
-      <Button tone="danger" icon="trash" size="compact" disabledReason={deleteReason} onClick={() => {
-        if (targets !== undefined) {
-          deletion.ask(targets.targets, clearAccepted, targets.rowKeys);
-        }
-      }}>Delete selected</Button>
+      {options.actions.map(action => (
+        <SelectionButton key={action.id} action={action} reason={selectionReason} captureReason={capture?.action === action.id ? selected.captureReason : undefined} selected={selected} takeBatch={takeBatch} subscribe={options.subscribe} />
+      ))}
     </>
   );
-  const toolbarContent = compact ? toolbar === undefined && deleteTools === undefined ? undefined : (
+  const toolbarContent = compact ? toolbar === undefined && selectionTools === undefined ? undefined : (
     <>
       {toolbar}
-      {deleteTools === undefined ? null : <WorkspaceToolbar label="Resource selection" end={deleteTools}>{null}</WorkspaceToolbar>}
+      {selectionTools === undefined ? null : <WorkspaceToolbar label="Row selection" end={selectionTools}>{null}</WorkspaceToolbar>}
     </>
   ) : toolbar === undefined ? undefined : (
-    <WorkspaceToolbar label={`Search and filter ${definition.title}`} end={deleteTools}>{toolbar}</WorkspaceToolbar>
+    <WorkspaceToolbar label={`Search and filter ${definition.title}`} end={selectionTools}>{toolbar}</WorkspaceToolbar>
   );
 
-  const opening = useRef<{ readonly row: TRow; readonly deleting: boolean; readonly dismiss: () => void } | undefined>(undefined);
+  const opening = useRef<{ readonly row: TRow; readonly selectionScope: Record<string, unknown> | undefined; readonly dismiss: () => void } | undefined>(undefined);
   // Check identity only while a menu is open. An immutable row can survive a watch patch or sort by reference.
   useLayoutEffect(() => {
     const target = opening.current;
-    if (target !== undefined && (!actionRows?.includes(target.row) || (target.deleting
-      && (deletion === undefined || (deleteRows !== actionRows && !deleteRows?.includes(target.row)))))) {
+    if (target === undefined) {
+      return;
+    }
+
+    const actionUnavailable = target.selectionScope !== undefined
+      && (!ready || rowItems === undefined || target.selectionScope !== selectionScope || (actionRows !== rows && !rows.includes(target.row)));
+    if (!actionRows?.includes(target.row) || actionUnavailable) {
       target.dismiss();
     }
-  }, [actionRows, deletion, deleteRows]);
+  }, [actionRows, ready, rowItems, rows, selectionScope]);
   useLayoutEffect(() => () => opening.current?.dismiss(), []);
 
   const rowMenu = useMenu((key) => {
@@ -684,32 +681,24 @@ function ListCollection<TRow>({ definition, rows, actionRows, scope, deleteRows,
       return null;
     }
 
-    let own = ownItems(definition, row);
-    let deleting = false;
-    if (deletion !== undefined) {
-      const target = deleteRows !== undefined && (deleteRows === actionRows || deleteRows.includes(row)) ? targetFor(deletion, row) : undefined;
-      const disabled = target === undefined ? 'This resource is unavailable for deletion.'
-        : deletion.requested(deletion.identity(target.reference)) ? 'Deletion has already been requested.' : undefined;
-      deleting = disabled === undefined;
-      own = [...own, {
-        kind: 'action', id: '@host/delete', label: 'Delete', icon: 'trash', destructive: true, disabled,
-        onSelect: () => {
-          if (target !== undefined && disabled === undefined) {
-            deletion.ask([target], clearAccepted, [key]);
-          }
-        },
-      }];
+    const rowAction = ready && rowItems !== undefined && (actionRows === rows || rows.includes(row)) ? rowItems : undefined;
+    if (rowAction === undefined ? verifyFilter?.() === false : !canSelect()) {
+      return null;
     }
 
-    const menu = extendRowMenu === undefined ? own : extendRowMenu(row, own);
-    if (!compact && !deleting) {
+    const added = rowAction?.(row, guardBatch(selected.rowBatch(row, key), authority, selectionScope));
+    const own = ownItems(definition, row);
+    const items = added === undefined || added.length === 0 ? own : [...own, ...added];
+    const actionScope = items === own ? undefined : selectionScope;
+    const menu = extendRowMenu === undefined ? items : extendRowMenu(row, items);
+    if (!compact && actionScope === undefined) {
       return menu;
     }
 
     return {
       items: 'subscribe' in menu ? menu.items : menu,
       subscribe(update) {
-        const target = { row, deleting, dismiss: () => {
+        const target = { row, selectionScope: actionScope, dismiss: () => {
           update(null);
         } };
         opening.current = target;
@@ -742,9 +731,12 @@ function ListCollection<TRow>({ definition, rows, actionRows, scope, deleteRows,
         onSortChange,
         rowsAreImmutable: true,
         selection,
-        rowMenu: actionRows === undefined || (definition.rowMenu === undefined && extendRowMenu === undefined && deletion === undefined) ? undefined : rowMenu,
+        rowMenu: actionRows === undefined || (definition.rowMenu === undefined && extendRowMenu === undefined && (!ready || rowItems === undefined)) ? undefined : rowMenu,
       }}
-      footer={{ ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other }}
+      footer={{
+        ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other,
+        status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
+      }}
       hideFooter={footer === undefined}
       state={state}
     />

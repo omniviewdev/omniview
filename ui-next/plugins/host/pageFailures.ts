@@ -20,15 +20,15 @@ type CaptureCommand = () => (() => boolean) | undefined;
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof value === 'object' && value !== null && 'then' in value && typeof value.then === 'function';
 
-function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFailure, capture: CaptureCommand | undefined): TCommand {
-  const run = (retry: () => void, current?: () => boolean): void => {
+function commandRunner(command: Guardable, failed: CommandFailure, current?: () => boolean): () => void {
+  const run = (): void => {
     if (current?.() === false) {
       return;
     }
 
     const fail = (error: unknown): void => {
       try {
-        failed(error, retry, { id: command.id, label: command.label });
+        failed(error, run, { id: command.id, label: command.label });
       } catch (problem) {
         // The report of a failure is not worth the page: a window that cannot tell the person still has its page.
         console.error('[page] the report of a failed command failed', problem);
@@ -45,16 +45,14 @@ function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFai
     }
   };
 
-  const onSelect: () => void = capture === undefined ? () => {
-    run(onSelect); 
-  } : () => {
+  return run;
+}
+
+function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFailure, capture: CaptureCommand | undefined): TCommand {
+  const onSelect = capture === undefined ? commandRunner(command, failed) : () => {
     const current = capture();
     if (current !== undefined) {
-      const retry = () => {
-        run(retry, current); 
-      };
-
-      retry();
+      commandRunner(command, failed, current)();
     }
   };
 
@@ -106,14 +104,39 @@ export function guardCommands(commands: Omit<PageHeaderCommands, 'utility'> | un
 }
 
 /** What a plugin's failed command becomes in this window: its failure notice, with the way to ask again. */
-function usePageFailures(plugin: string): CommandFailure {
+function usePageFailures(plugin: string) {
   const { store } = useNotices();
-  return useCallback<CommandFailure>(
-    (error, retry) => {
+  return useCallback(
+    (error: unknown, retry: (() => void) | undefined) => {
       failureNotice(store, plugin, error, retry);
     },
     [store, plugin],
   );
+}
+
+let nextSelectionRun = 0;
+
+/** Selection commands rerun through their current selection and visit guards, if those still hold. */
+export function useRunPageCommand(plugin: string) {
+  const { store } = useNotices();
+  return useCallback((command: Guardable, canRetry: () => boolean) => {
+    const group = `selection-command:${++nextSelectionRun}`;
+    commandRunner(command, (error, retry) => {
+      if (!canRetry()) {
+        failureNotice(store, plugin, error, undefined, `${group}:retired`);
+        return;
+      }
+
+      failureNotice(store, plugin, error, () => {
+        if (!canRetry()) {
+          const detail = 'The selection is no longer current. Select the rows again.';
+          throw Object.assign(new Error(detail), { type: 'omniview:selection/changed', title: 'Selection changed', status: 409, detail });
+        }
+
+        retry();
+      }, group);
+    })();
+  }, [store, plugin]);
 }
 
 /** Guard only the commands; copying the whole view could invoke getters in an unrelated extension outlet. */

@@ -47,7 +47,8 @@ export function ListWithMenus<TRow>({ definition, rows, menuScope, host, plugins
     const place = placeNow({ entry, route, tabs, tabId, connections }, true);
     return place === undefined ? undefined : () => {
       const latest = committed.current;
-      return latest?.scope === scope && place.current() && plugins.getSnapshot().includes(entry) && latest.verifyFilter?.() !== false;
+      return latest?.scope === scope && place.current() && tabs.getSnapshot().tabs[tabId]?.location === place.visit.location
+        && plugins.getSnapshot().includes(entry) && latest.verifyFilter?.() !== false;
     };
   }, [scope, entry, route, tabs, tabId, connections, plugins]);
   const commands = useGuardedHeader(readable ? definition.commands : undefined, entry.id, capture);

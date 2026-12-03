@@ -1,10 +1,11 @@
 import { MenuHost, type MenuItem } from '@omniviewdev/kit';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { ResourceDeleteTargetV1 } from '../plugins/contract/v1';
 import { installPopover, teardown } from '../shell/notices/testing';
 import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource } from './definition';
 import { ListPage, type ListPageProps } from './ListPage';
+import type { ListSelectionBatch } from './selection';
 
 // jsdom lays nothing out: the table's region gets the size a browser would give it, so rows are in view.
 Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
@@ -35,7 +36,7 @@ const base = {
 
 const source = (rows: readonly Item[] = ITEMS): ListSource<Item> => ({ state: { kind: 'ready' }, rows, complete: true, refreshing: false, refresh: async () => undefined });
 const own = (row: Item): readonly MenuItem[] => [{ kind: 'action', id: 'open', label: `Open ${row.name}`, onSelect: () => undefined }];
-const page = (definition: ListPageDefinition<Item>, rows?: readonly Item[], extra: Pick<ListPageProps<Item>, 'extendRowMenu' | 'deletion'> = {}) => (
+const page = (definition: ListPageDefinition<Item>, rows?: readonly Item[], extra: Pick<ListPageProps<Item>, 'extendRowMenu' | 'selection'> = {}) => (
   <MenuHost>
     <ListPage definition={definition} source={source(rows)} {...extra} />
   </MenuHost>
@@ -48,6 +49,7 @@ afterEach(() => {
   cleanup();
   cellRenders.length = 0;
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 afterAll(teardown);
 
@@ -124,33 +126,29 @@ describe('ListPage: the menu of a row', () => {
   });
 });
 
-describe('ListPage: resource deletion', () => {
-  type DeleteActions = NonNullable<ListPageProps<Item>['deletion']>;
-  const deletion = (target: DeleteActions['target']): DeleteActions => ({
-    target,
-    identity: (reference) => reference.address.id,
-    requested: () => false,
-    subscribe: () => () => undefined,
-    maxTargets: 50,
-    ask: vi.fn(),
-  });
-
-  const target = (row: Item): ResourceDeleteTargetV1 => ({
-    name: row.name,
-    kind: 'Item',
-    reference: { address: { provider: 'test', authority: 'lab', type: 'item', scope: [], id: row.key } },
-  });
-  const filterDefinition: ListFilterDefinition<Item> = { ...base, filters: { fields: [] } };
-  const scopedPage = (deletion: DeleteActions, filtering: Partial<ListFilterSource<Item>['filtering']> = {}) => (
+describe('ListPage: selection and row actions', () => {
+  type Selection = NonNullable<ListPageProps<Item>['selection']>;
+  const filterDefinition: ListFilterDefinition<Item> = {
+    ...base,
+    columns: base.columns.map(column => ({ ...column, sortKey: (row: Item) => row.name })),
+    filters: { fields: [{
+      id: 'state', label: 'State', kind: 'choice', read: (row) => row.key === 'b' ? 'inactive' : 'active',
+      options: [{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Inactive' }],
+    }] },
+  };
+  const scopedPage = (selection: Selection, filtering: Partial<ListFilterSource<Item>['filtering']> = {}, definition = filterDefinition) => (
     <MenuHost>
-      <ListPage kind="filter-list" definition={filterDefinition} deletion={deletion} source={{ ...source(),
+      <ListPage kind="filter-list" definition={definition} selection={selection} source={{ ...source(),
         filtering: { contextKey: 'east', access: 'readable', received: 'snapshot', enumeration: 'exhausted', ...filtering },
       }} />
     </MenuHost>
   );
+  const checkbox = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
+  const headerCheckbox = () => checkbox('all loaded rows');
+  const inspectButton = () => screen.getByRole('button', { name: 'Inspect selected' });
 
-  it('names checkboxes from row labels or identity text without resolving Delete targets', () => {
-    const target = vi.fn(() => {
+  it('names checkboxes from row labels or identity text without capturing action targets', () => {
+    const witness = vi.fn(() => {
       throw new Error('Target resolution failed');
     });
     render(page({
@@ -166,93 +164,167 @@ describe('ListPage: resource deletion', () => {
         ...column,
         text: (row) => row.name === 'gamma' ? '' : [{ text: row.name }, { text: 'Secondary text' }],
       })),
-    }, undefined, { deletion: deletion(target) }));
+    }, undefined, { selection: {
+      actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: vi.fn() }],
+      capture: { action: 'inspect', max: 50, required: () => true, witness, reason: 'Target unavailable.' },
+    } }));
 
     expect(within(rowOf('alpha')).getByRole('checkbox', { name: 'Select Named alpha' })).toBeVisible();
     expect(within(rowOf('beta')).getByRole('checkbox', { name: 'Select beta' })).toBeVisible();
     expect(within(rowOf('gamma')).getByRole('checkbox', { name: 'Select Item' })).toBeVisible();
-    expect(target).not.toHaveBeenCalled();
+    expect(witness).not.toHaveBeenCalled();
   });
 
-  it('keeps selection and the row menu usable when resolving a Delete target throws', () => {
-    const actions = deletion(row => {
-      if (row.name !== 'beta') {
-        throw new Error('Target resolution failed');
-      }
-
-      return {
-        name: row.name,
-        kind: 'Item',
-        reference: { address: { provider: 'test', authority: 'lab', type: 'item', scope: [], id: row.key } },
-      };
-    });
-    const definition = { ...base, rowMenu: own };
-    const { rerender } = render(page(definition, undefined, { deletion: actions }));
-    const bulk = screen.getByRole('button', { name: 'Delete selected' });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select beta' }));
-    expect(bulk).not.toHaveAttribute('aria-disabled');
-
-    rerender(page(definition, [ITEMS[0], item('b', 'beta-two')], { deletion: actions }));
-    expect(screen.getByRole('checkbox', { name: 'Select beta-two' })).toBeChecked();
-    expect(bulk).toHaveAccessibleDescription('Some selected resources are hidden, changed, or unavailable for deletion.');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+  it('keeps a row menu action separate from the bulk selection and clears only its accepted row', async () => {
+    const inspect = vi.fn();
+    const rowItems: NonNullable<NonNullable<ListPageProps<Item>['selection']>['rowItems']> = (row, batch) => [{
+      kind: 'action',
+      id: 'archive-one',
+      label: `Archive ${row.name}`,
+      onSelect: () => {
+        inspect(batch.rows);
+        batch.clear(new Set(batch.rowKeys));
+      },
+    }];
+    render(page({ ...base, rowMenu: own }, undefined, {
+      selection: { actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: vi.fn() }], rowItems },
+    }));
     const alpha = screen.getByRole('checkbox', { name: 'Select alpha' });
+    const beta = screen.getByRole('checkbox', { name: 'Select beta' });
     fireEvent.click(alpha);
+    fireEvent.click(beta);
+    fireEvent.contextMenu(rowOf('beta'), { button: 2 });
+    expect(drawn()).toEqual(['Open beta', 'Archive beta']);
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Archive beta' }));
+    expect(inspect).toHaveBeenCalledExactlyOnceWith([ITEMS[1]]);
     expect(alpha).toBeChecked();
-    expect(bulk).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
-    expect(screen.getByRole('menuitem', { name: 'Open alpha' })).toBeVisible();
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
-    expect(actions.ask).not.toHaveBeenCalled();
+    expect(beta).not.toBeChecked();
   });
 
-  it('keeps hidden selections but only offers deletion for rows in the applied view', () => {
-    const actions = deletion(target);
-    render(scopedPage(actions));
-    const bulk = screen.getByRole('button', { name: 'Delete selected' });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select alpha' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select beta' }));
+  it('clears selection on applied facets and search, while the header selects only matching rows and sort stays in force', () => {
+    vi.useFakeTimers();
+    const inspect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
+    render(scopedPage({ actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: inspect }] }));
+    fireEvent.click(checkbox('alpha'));
+    fireEvent.click(checkbox('beta'));
+    const nameHeader = () => screen.getByRole('columnheader', { name: 'Name' });
+    const sort = within(nameHeader()).getByRole('button', { name: 'Name' });
+    fireEvent.click(sort);
+    fireEvent.click(sort);
+    expect(checkbox('alpha')).toBeChecked();
+    expect(checkbox('beta')).toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filter fields' }));
+    fireEvent.click(panel.getByRole('button', { name: 'State' }));
+    act(() => {
+      vi.advanceTimersByTime(20);
+    });
+    fireEvent.click(within(panel.getByRole('group', { name: 'State values' })).getByRole('checkbox', { name: 'Active' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Close filter fields' }));
+
+    expect(screen.queryByRole('checkbox', { name: 'Select beta' })).toBeNull();
+    expect(checkbox('alpha')).not.toBeChecked();
+    expect(headerCheckbox()).not.toBePartiallyChecked();
+    expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(nameHeader()).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(headerCheckbox());
+    fireEvent.click(inspectButton());
+    expect(inspect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rows: [ITEMS[0], ITEMS[2]], rowKeys: ['a', 'c'] }));
+    expect(inspect.mock.calls[0][0].current()).toEqual([ITEMS[0], ITEMS[2]]);
 
     const search = screen.getByRole('searchbox', { name: 'Search Items' });
-    fireEvent.change(search, { target: { value: 'beta' } });
+    fireEvent.change(search, { target: { value: 'gamma' } });
+    expect(checkbox('gamma')).toBeChecked();
     fireEvent.keyDown(search, { key: 'Enter' });
-    expect(screen.queryByRole('checkbox', { name: 'Select alpha' })).toBeNull();
-    expect(screen.getByRole('checkbox', { name: 'Select beta' })).toBeChecked();
-    expect(bulk).toHaveAccessibleDescription('Some selected resources are hidden, changed, or unavailable for deletion.');
-    fireEvent.click(bulk);
-    expect(actions.ask).not.toHaveBeenCalled();
+    expect(checkbox('gamma')).not.toBeChecked();
+    expect(inspect.mock.calls[0][0].current()).toBeUndefined();
+    fireEvent.click(headerCheckbox());
+    fireEvent.click(inspectButton());
+    expect(inspect).toHaveBeenNthCalledWith(2, expect.objectContaining({ rows: [ITEMS[2]], rowKeys: ['c'] }));
 
-    fireEvent.contextMenu(rowOf('beta'), { button: 2, clientX: 40, clientY: 60 });
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
-    expect(actions.ask).toHaveBeenCalledExactlyOnceWith([target(ITEMS[1])], expect.any(Function), ['b']);
-
-    fireEvent.change(search, { target: { value: '' } });
-    expect(screen.getByRole('checkbox', { name: 'Select alpha' })).toBeChecked();
-    fireEvent.click(bulk);
-    expect(actions.ask).toHaveBeenNthCalledWith(2, [target(ITEMS[0]), target(ITEMS[1])], expect.any(Function), ['a', 'b']);
-
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+    expect(headerCheckbox()).not.toBeChecked();
+    expect(nameHeader()).toHaveAttribute('aria-sort', 'descending');
+    fireEvent.click(headerCheckbox());
     fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
     expect(search).toHaveFocus();
-    expect(screen.getByRole('checkbox', { name: 'Select beta' })).not.toBeChecked();
+    expect(checkbox('beta')).not.toBeChecked();
   });
 
-  it.each(['stale', 'denied'] as const)('withdraws deletion while %s and does not carry selection across scopes', (access) => {
-    const actions = deletion(target);
-    const { rerender } = render(scopedPage(actions));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select alpha' }));
+  it.each(['activate', 'retry'] as const)('refuses to %s a selection action after filter-key authority is withdrawn without a publication', (trigger) => {
+    vi.useFakeTimers();
+    let mode: 'values' | 'hidden' = 'values';
+    const definition: ListFilterDefinition<Item> = {
+      ...filterDefinition,
+      filters: { fields: [{
+        id: 'labels', label: 'Labels', kind: 'keyed', keyMode: () => mode,
+        keys: () => ({ names: ['track'], complete: true }),
+        read: (row) => row.key === 'a' ? 'stable' : undefined,
+      }] },
+    };
+    const inspect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
+    render(scopedPage({ actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: inspect }] }, {}, definition));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+    const panel = within(screen.getByRole('dialog', { name: 'Filter fields' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Labels' }));
+    act(() => {
+      vi.advanceTimersByTime(20);
+    });
+    fireEvent.click(within(panel.getByRole('group', { name: 'Labels keys' })).getByRole('button', { name: 'track' }));
+    fireEvent.click(panel.getByRole('button', { name: 'Close filter fields' }));
+    expect(screen.queryByRole('checkbox', { name: 'Select beta' })).toBeNull();
+    fireEvent.click(checkbox('alpha'));
+
+    if (trigger === 'retry') {
+      fireEvent.click(inspectButton());
+      const batch = inspect.mock.calls[0][0];
+      expect(batch.current()).toEqual([ITEMS[0]]);
+      mode = 'hidden';
+      act(() => {
+        expect(batch.current()).toBeUndefined();
+      });
+    } else {
+      mode = 'hidden';
+      fireEvent.click(inspectButton());
+      expect(inspect).not.toHaveBeenCalled();
+    }
+
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Remove unavailable key from Labels' })).toBeVisible();
+  });
+
+  it.each(['stale', 'denied'] as const)('retires selection and row actions while %s, even if the same scope returns', (access) => {
+    const inspect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
+    const captureRow = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
+    const selection: Selection = {
+      actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: inspect }],
+      rowItems: (row, batch) => {
+        captureRow(batch);
+        return [{ kind: 'action', id: 'open', label: `Open ${row.name}`, onSelect: () => undefined }];
+      },
+    };
+    const { rerender } = render(scopedPage(selection));
+    fireEvent.click(checkbox('alpha'));
+    fireEvent.click(inspectButton());
     fireEvent.contextMenu(rowOf('alpha'), { button: 2, clientX: 40, clientY: 60 });
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('menuitem', { name: 'Open alpha' })).toBeVisible();
+    expect(captureRow.mock.calls[0][0].current()).toEqual([ITEMS[0]]);
 
-    rerender(scopedPage(actions, { access }));
+    rerender(scopedPage(selection, { access }));
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete selected' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
 
-    rerender(scopedPage(actions, { contextKey: 'west' }));
-    expect(screen.getByRole('checkbox', { name: 'Select alpha' })).not.toBeChecked();
-    const bulk = screen.getByRole('button', { name: 'Delete selected' });
-    expect(bulk).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.click(bulk);
-    expect(actions.ask).not.toHaveBeenCalled();
+    rerender(scopedPage(selection));
+    expect(checkbox('alpha')).not.toBeChecked();
+    expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(inspect.mock.calls[0][0].current()).toBeUndefined();
+    expect(captureRow.mock.calls[0][0].current()).toBeUndefined();
+
+    fireEvent.click(checkbox('alpha'));
+    rerender(scopedPage(selection, { contextKey: 'west' }));
+    expect(checkbox('alpha')).not.toBeChecked();
+    expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
   });
 });

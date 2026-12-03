@@ -1,7 +1,6 @@
 import { ErrorBody, LinkProvider, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { DetailPage, headingOf, ListPage, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ListStatusPage } from '../../page/ListPage';
@@ -94,7 +93,7 @@ import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
 import { createResourceShells } from './resourceShells';
-import { createResourceDeletes, deleteIdentity, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
+import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } from './panelTools';
@@ -107,6 +106,7 @@ import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
 import { ListWithMenus } from './ListWithMenus';
+import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
 import { PlaceholderPage } from './PlaceholderPage';
 import { QuickView } from './QuickView';
@@ -740,34 +740,48 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, panelHost, chosen, ask]);
   const view = page.usePage(context);
   const { frame, source } = view;
-  const { refresh } = source;
-  const target = view.deleteTarget;
+  const { refresh, refreshing, state } = source;
+  const { deleteTarget, selectionIdentity } = view;
+  const ready = state.kind === 'ready' && !refreshing;
   const { getRowKey } = page.definition;
-  const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: readonly ScopeSelectionV1[] | undefined, verifyFilter: (() => boolean) | undefined) => {
+  const bindDelete = useCallback((rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => {
     bind({
       ready: rows !== undefined,
       scope,
       verifySelection: rows === undefined ? undefined : (confirmed, rowKeys) =>
-        verifyFilter?.() !== false && matchesDeleteSelection(rows, getRowKey, target, confirmed, rowKeys),
+        verifyFilter?.() !== false && matchesDeleteSelection(rows, getRowKey, deleteTarget, confirmed, rowKeys),
       refresh,
     });
-  }, [bind, getRowKey, target, refresh]);
+  }, [bind, getRowKey, deleteTarget, refresh]);
   const clearDelete = useCallback(() => {
-    bind(null); 
+    bind(null);
   }, [bind]);
-  const deletion = target === undefined || ask === undefined || readIn === undefined ? undefined : {
-    target,
-    identity: deleteIdentity,
-    requested: (key: string) => deletes.wasRequested(entry, readIn, key),
-    subscribe: deletes.subscribeReceipts,
-    maxTargets: MAX_RESOURCE_DELETE_TARGETS,
-    ask,
-  };
+  const commands = useListSelectionCommands(view.selectionActions, host, plugins, readIn, chosen);
+  const deletion = useMemo(() => deleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
+    deletes, owner: entry, connection: readIn, ask, targetOf: deleteTarget, ready,
+  }), [deletes, entry, readIn, ask, deleteTarget, ready]);
+  const selectable = commands !== undefined || deletion !== undefined;
+  const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
+  const selectionOptions = useMemo<ListPageProps<TRow>['selection']>(() => {
+    const actions = deletion === undefined ? commands : commands === undefined ? [deletion.action] : [...commands, deletion.action];
+    if (actions === undefined) {
+      return undefined;
+    }
+
+    return {
+      actions,
+      scope: selectionScope,
+      getRowIdentity: row => listRowWitness(row, selectionIdentity),
+      capture: deletion?.capture,
+      rowItems: deletion?.rowItems,
+      subscribe: deletion?.subscribe,
+    };
+  }, [commands, deletion, selectionIdentity, selectionScope]);
   const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
   const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
     <>
-      {deletion === undefined || rows === undefined || (scope === undefined && source.state.kind !== 'ready') ? null : (
-        <ListDeleteBinding key={scope} rows={visibleRows} chosen={chosen} scoped={scope !== undefined}
+      {deletion === undefined || rows === undefined || (scope === undefined && state.kind !== 'ready') ? null : (
+        <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
           bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
       )}
       <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}
@@ -786,28 +800,29 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       return <ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} />;
     }
 
-    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} legacyFilterScope={memory.legacyFilterScope} deletion={deletion} withMenus={withMenus} />;
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} legacyFilterScope={memory.legacyFilterScope}
+      selection={selectionOptions} withMenus={withMenus} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} deletion={deletion} withMenus={withMenus} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selection={selectionOptions} withMenus={withMenus} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
-function ListDeleteBinding<TRow>({ rows, chosen, scoped, bind, clear, verifyFilter }: {
+function ListDeleteBinding<TRow>({ rows, chosen, scope, bind, clear, verifyFilter }: {
   readonly rows: readonly TRow[] | undefined;
   readonly chosen: readonly ScopeSelectionV1[] | undefined;
-  readonly scoped: boolean;
-  readonly bind: (rows: readonly TRow[] | undefined, scope: readonly ScopeSelectionV1[] | undefined, verifyFilter: (() => boolean) | undefined) => void;
+  readonly scope: string | undefined;
+  readonly bind: (rows: readonly TRow[] | undefined, scope: unknown, verifyFilter: (() => boolean) | undefined) => void;
   readonly clear: () => void;
   readonly verifyFilter: (() => boolean) | undefined;
 }) {
   // The delete coordinator compares this identity at approval and before refreshing.
-  const scope = useMemo(() => scoped ? (chosen === undefined ? [] : chosen.slice()) : chosen, [scoped, chosen]);
+  const identity = useMemo(() => scope === undefined ? chosen : { scope, chosen }, [scope, chosen]);
   // Disable approval during refresh without discarding a still-readable scope.
   useLayoutEffect(() => clear, [clear]);
   useLayoutEffect(() => {
-    bind(rows, scope, verifyFilter);
-  }, [bind, rows, scope, verifyFilter]);
+    bind(rows, identity, verifyFilter);
+  }, [bind, rows, identity, verifyFilter]);
   return null;
 }
 
