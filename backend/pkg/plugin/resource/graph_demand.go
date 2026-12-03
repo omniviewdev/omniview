@@ -26,83 +26,13 @@ const (
 	maxGraphAggregateResultBytes    = 32 << 20
 )
 
-// sourceChange is a full-snapshot invalidation, not an event queue. The source
-// never waits for extraction. No graph demand means no notification allocation.
-// changes is protected by changeMu; source publication additionally holds s.mu.
-type sourceChange struct {
-	revision  uint64
-	changed   chan struct{}
-	observers int
-}
-
-func (sc *sourceCoordinator) sourceChangedLocked(s *sourceSession) {
-	sc.changeMu.Lock()
-	defer sc.changeMu.Unlock()
-	change := sc.changes[s]
-	if change == nil {
-		return
-	}
-	change.revision++
-	close(change.changed)
-	if s.closed {
-		delete(sc.changes, s)
-	} else {
-		change.changed = make(chan struct{})
-	}
-}
-
-func (sc *sourceCoordinator) attachGraphInterest(interest *sourceInterest) error {
-	sc.mu.Lock()
-	defer sc.mu.Unlock()
-	if interest.closed {
-		return resourcev2.NewError("RESET_REQUIRED", "Graph interest retired.")
-	}
-	sc.changeMu.Lock()
-	defer sc.changeMu.Unlock()
-	if sc.changes == nil {
-		sc.changes = make(map[*sourceSession]*sourceChange)
-	}
-	change := sc.changes[interest.session]
-	if change == nil {
-		change = &sourceChange{changed: make(chan struct{})}
-		sc.changes[interest.session] = change
-	}
-	change.observers++
-	interest.projection = true
-	return nil
-}
-
-func (sc *sourceCoordinator) releaseGraphInterest(s *sourceSession) {
-	sc.changeMu.Lock()
-	defer sc.changeMu.Unlock()
-	if change := sc.changes[s]; change != nil {
-		change.observers--
-		if change.observers == 0 {
-			close(change.changed)
-			delete(sc.changes, s)
-		}
-	}
-}
-
-func (sc *sourceCoordinator) sourceRevisionLocked(s *sourceSession) (uint64, <-chan struct{}) {
-	sc.changeMu.Lock()
-	defer sc.changeMu.Unlock()
-	change := sc.changes[s]
-	if change == nil {
-		return 0, nil
-	}
-	return change.revision, change.changed
-}
-
 type graphPopulation struct {
 	interest   *sourceInterest
-	revision   uint64
-	generation string
+	watermark  sourceReadWatermark
 	target     resourcev2.ReadTarget
 	binding    sourceBinding
 	mode       string
 	changed    <-chan struct{}
-	members    []sourceMember
 	ledger     *sourceMemberLedger
 	aggregate  *sourceMemberLedger
 	retained   int
@@ -116,92 +46,71 @@ func (p *graphPopulation) release() {
 		p.aggregate.release(p.retained)
 	}
 	p.retained = 0
-	p.members = nil
 }
 
-func (sc *sourceCoordinator) graphPopulation(ctx context.Context, interest *sourceInterest, ledger *sourceMemberLedger, needsBody func(*sourceMemberHeader) bool) (graphPopulation, error) {
-	s := interest.session
+func (sc *sourceCoordinator) graphPopulation(ctx context.Context, interest *sourceInterest, visit func(sourceMember) error) (graphPopulation, error) {
+	var population graphPopulation
+	population.interest, population.changed = interest, interest.changes()
 	for {
-		s.mu.Lock()
-		if s.closed {
-			s.mu.Unlock()
-			return graphPopulation{}, resourcev2.NewError("RESET_REQUIRED", "Graph population retired.")
-		}
-		revision, changed := sc.sourceRevisionLocked(s)
-		population := graphPopulation{interest: interest, revision: revision, generation: s.generation, target: s.target, changed: changed, ledger: ledger, aggregate: &sc.ctrl.graphRetained, binding: s.ctx.Value(sourceBindingKey{}).(sourceBinding), mode: s.mode}
-		sc.mu.Lock()
-		retired := interest.closed || sc.sessions[s.key] != s
-		sc.mu.Unlock()
-		if retired || s.closed || !reflect.DeepEqual(interest.target, s.target) {
-			s.mu.Unlock()
-			return population, resourcev2.NewError("RESET_REQUIRED", "Graph population binding retired.")
-		}
-		if err := sc.ctrl.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration); err != nil {
-			s.mu.Unlock()
+		pending := false
+		err := interest.view(ctx, func(snapshot *sourceReadSnapshot) error {
+			population.watermark = snapshot.revision()
+			pending = snapshot.state == sourceStateOpening || snapshot.state == sourceStateSnapshotting
+			if pending {
+				return nil
+			}
+			return population.consume(ctx, snapshot, visit)
+		})
+		if err != nil || !pending {
 			return population, err
 		}
-		if s.status.Error != nil {
-			err := *s.status.Error
-			s.mu.Unlock()
-			return population, &err
-		}
-		if s.status.State == "opening" || s.status.State == "snapshotting" {
-			s.mu.Unlock()
-			select {
-			case <-ctx.Done():
-				return population, ctx.Err()
-			case <-changed:
-				continue
+		select {
+		case <-ctx.Done():
+			return population, ctx.Err()
+		case _, ok := <-population.changed:
+			if !ok {
+				return population, interest.readEnd()
 			}
 		}
-		if !s.hasSnapshot || s.status.Coverage == nil || s.status.Coverage.Enumeration != resourcev2.EnumerationExhausted || (s.status.State != "following" && s.status.State != "finished") {
-			s.mu.Unlock()
-			return population, resourcev2.NewError("UNAVAILABLE", "Graph population has no complete committed boundary.")
-		}
-		population.members = make([]sourceMember, 0, len(s.members))
-		for _, member := range s.members {
-			if member.header != nil && !needsBody(member.header) {
-				member.body = nil
-				member.size = member.retainedHeaderBytes()
-				member.transient = member.headerTransient
-			}
-			if member.size < 0 || !ledger.reserveLimit(member.size, maxGraphProjectionRetainedBytes) {
-				s.mu.Unlock()
-				population.release()
-				return population, resourcev2.NewError("RESOURCE_LIMIT", "Graph extraction retention is saturated.")
-			}
-			if !sc.ctrl.graphRetained.reserveLimit(member.size, maxGraphAggregateRetainedBytes) {
-				ledger.release(member.size)
-				s.mu.Unlock()
-				population.release()
-				return population, resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph extraction retention is saturated.")
-			}
-			// Graph retention has its own bounded charge. It cannot keep a
-			// source/view ledger charged after selected membership advances.
-			member.ref = nil
-			population.retained += member.size
-			population.members = append(population.members, member)
-		}
-		s.mu.Unlock()
-		return population, nil
 	}
+}
+
+func (p *graphPopulation) consume(ctx context.Context, snapshot *sourceReadSnapshot, visit func(sourceMember) error) error {
+	if err := snapshot.err(); err != nil {
+		return err
+	}
+	if !snapshot.freshness().synchronized || snapshot.coverage().state != readCoverageComplete {
+		return resourcev2.NewError(sourceReadUnavailableCode, "Graph population has no complete committed boundary.")
+	}
+	s := p.interest.session
+	s.mu.Lock()
+	if err := snapshot.checkLocked(); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	p.target = p.interest.target
+	p.binding, _ = s.ctx.Value(sourceBindingKey{}).(sourceBinding)
+	p.mode = snapshot.freshness().mode
+	s.mu.Unlock()
+	return snapshot.rangeMembers(ctx, func(row sourceReadMember) error {
+		if row.stale {
+			return nil
+		}
+		return visit(row.member)
+	})
 }
 
 func (sc *sourceCoordinator) graphPopulationCurrent(p graphPopulation) error {
 	s := p.interest.session
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sc.mu.Lock()
-	retired := p.interest.closed || sc.sessions[s.key] != s
-	sc.mu.Unlock()
-	if retired || s.closed {
-		return resourcev2.NewError("RESET_REQUIRED", "Graph population retired.")
+	if err := p.interest.readAccessLocked(); err != nil {
+		return err
 	}
-	revision, _ := sc.sourceRevisionLocked(s)
-	if retired || s.closed || revision != p.revision || s.generation != p.generation || !reflect.DeepEqual(s.target, p.target) {
+	if p.watermark != s.readWatermarkLocked() {
 		return resourcev2.NewError("UNAVAILABLE", "Graph extraction watermark is no longer current.")
 	}
-	return sc.ctrl.currentGeneration(s.ctx, s.pluginID, s.pluginGeneration)
+	return nil
 }
 
 type graphDemand struct {
@@ -518,7 +427,7 @@ func (d *graphDemand) acquire(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		if err := d.service.ctrl.sources.attachGraphInterest(interest); err != nil {
+		if err = d.service.ctrl.sources.attachReadInterest(interest); err != nil {
 			d.service.ctrl.sources.releaseInterest(interest)
 			return err
 		}
@@ -564,31 +473,48 @@ func (d *graphDemand) project(ctx context.Context) (*graph.RelationshipGraph, er
 	seen := make(map[string]sourceMember)
 	metadataBytes := 0
 	for _, key := range d.order {
-		population, err := d.service.ctrl.sources.graphPopulation(ctx, d.interests[key], &d.retained, d.needsBody)
-		d.populations = append(d.populations, population)
-		if err != nil {
-			return nil, err
-		}
-		for _, member := range population.members {
+		var retained int
+		population, err := d.service.ctrl.sources.graphPopulation(ctx, d.interests[key], func(member sourceMember) error {
 			if member.header == nil {
-				return nil, resourcev2.NewError("UNAVAILABLE", "Graph member admission is unavailable.")
+				return resourcev2.NewError("UNAVAILABLE", "Graph member admission is unavailable.")
+			}
+			if !d.needsBody(member.header) {
+				member.body = nil
+				member.size = member.retainedHeaderBytes()
+				member.transient = member.headerTransient
 			}
 			address := member.header.key
 			if old, exists := seen[address]; exists {
 				if !sameIncarnation(old.header.reference.Incarnation, member.header.reference.Incarnation) || !sameIncarnation(old.header.sourceRevision, member.header.sourceRevision) || !bytes.Equal(old.body, member.body) || !reflect.DeepEqual(old.metadata, member.metadata) {
-					return nil, resourcev2.NewError("UNAVAILABLE", "Overlapping graph populations contain conflicting observations.")
+					return resourcev2.NewError("UNAVAILABLE", "Overlapping graph populations contain conflicting observations.")
 				}
-				continue
+				return nil
 			}
 			if len(seen) >= maxSourceSessionMembers {
-				return nil, resourcev2.NewError("RESOURCE_LIMIT", "Graph member limit reached.")
+				return resourcev2.NewError("RESOURCE_LIMIT", "Graph member limit reached.")
 			}
 			cost := member.retainedHeaderBytes() + 512
 			if cost < 0 || cost > maxGraphMetadataBytes-metadataBytes {
-				return nil, resourcev2.NewError("RESOURCE_LIMIT", "Graph metadata limit reached.")
+				return resourcev2.NewError("RESOURCE_LIMIT", "Graph metadata limit reached.")
 			}
+			if !d.retained.reserveLimit(member.size, maxGraphProjectionRetainedBytes) {
+				return resourcev2.NewError("RESOURCE_LIMIT", "Graph extraction retention is saturated.")
+			}
+			if !d.service.ctrl.graphRetained.reserveLimit(member.size, maxGraphAggregateRetainedBytes) {
+				d.retained.release(member.size)
+				return resourcev2.NewError("RESOURCE_LIMIT", "Aggregate graph extraction retention is saturated.")
+			}
+			// Graph retention pays separately; it does not pin source rows.
+			member.ref = nil
+			retained += member.size
 			metadataBytes += cost
 			seen[address] = member
+			return nil
+		})
+		population.retained, population.ledger, population.aggregate = retained, &d.retained, &d.service.ctrl.graphRetained
+		d.populations = append(d.populations, population)
+		if err != nil {
+			return nil, err
 		}
 	}
 	if metadataBytes > d.memberMetadataCharge {
@@ -826,26 +752,8 @@ func graphFrontier(g *graph.RelationshipGraph, nodes []graph.GraphNode, directio
 	return next, nil
 }
 
-// rearm replaces the change notifications of the populations the previous
-// evaluation read. The change that woke this evaluation already closed them, and
-// the evaluation is about to read those populations again. One that fails before
-// project captures them would otherwise leave wait on closed channels and retry
-// in a hot loop until the failure clears.
-func (d *graphDemand) rearm() {
-	for i := range d.populations {
-		if d.populations[i].interest == nil {
-			continue
-		}
-		session := d.populations[i].interest.session
-		session.mu.Lock()
-		_, d.populations[i].changed = d.service.ctrl.sources.sourceRevisionLocked(session)
-		session.mu.Unlock()
-	}
-}
-
 func (d *graphDemand) evaluate(ctx context.Context) (graphQueryResult, error) {
 	d.releaseResult()
-	d.rearm()
 	admitted, err := d.service.admit(ctx, d.operation, d.request.PluginID, d.request.Reference, d.request.Route)
 	if err != nil {
 		return graphQueryResult{}, err
@@ -957,17 +865,18 @@ func (d *graphDemand) evaluate(ctx context.Context) (graphQueryResult, error) {
 func (d *graphDemand) wait(ctx context.Context, wake <-chan struct{}) error {
 	cases := []reflect.SelectCase{{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(ctx.Done())}, {Dir: reflect.SelectRecv, Chan: reflect.ValueOf(wake)}}
 	for _, population := range d.populations {
-		if population.changed != nil {
-			cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(population.changed)})
-		}
+		cases = append(cases, reflect.SelectCase{Dir: reflect.SelectRecv, Chan: reflect.ValueOf(population.changed), Send: reflect.Value{}})
 	}
 	if len(cases) == 2 && wake == nil {
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	index, _, _ := reflect.Select(cases)
+	index, _, open := reflect.Select(cases)
 	if index == 0 {
 		return ctx.Err()
+	}
+	if index >= 2 && !open {
+		return d.populations[index-2].interest.readEnd()
 	}
 	return nil
 }

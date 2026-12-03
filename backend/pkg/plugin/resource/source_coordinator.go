@@ -7,6 +7,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -141,8 +142,11 @@ type sourceCoordinator struct {
 	interests           map[string]*sourceInterest
 	viewInterests       map[string]*sourceInterest
 	connectionInterests map[string]*sourceInterest
-	changeMu            sync.Mutex
-	changes             map[*sourceSession]*sourceChange
+	readViews           atomic.Int32
+	readMetadata        sourceMemberLedger
+	readScratch         sourceMemberLedger
+	readRouteMu         sync.Mutex
+	readRoutes          map[catalogAdmission]*sourceReadRoute
 	now                 func() time.Time
 	// Retired host-issued owners cannot regain interests through an in-flight open.
 	retiredOwners  map[string]struct{}
@@ -153,10 +157,16 @@ type sourceCoordinator struct {
 }
 
 func newSourceCoordinator(c *controller) *sourceCoordinator {
-	return &sourceCoordinator{ctrl: c, sessions: make(map[string]*sourceSession), views: make(map[string]*sourceView), interests: make(map[string]*sourceInterest), viewInterests: make(map[string]*sourceInterest), connectionInterests: make(map[string]*sourceInterest), changes: make(map[*sourceSession]*sourceChange), now: time.Now, after: time.After}
+	sc := new(sourceCoordinator)
+	sc.ctrl, sc.now, sc.after = c, time.Now, time.After
+	sc.sessions = make(map[string]*sourceSession)
+	sc.views = make(map[string]*sourceView)
+	sc.interests = make(map[string]*sourceInterest)
+	sc.viewInterests = make(map[string]*sourceInterest)
+	sc.connectionInterests = make(map[string]*sourceInterest)
+	return sc
 }
 func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
-	sc.sourceChangedLocked(s)
 	key := sourceStateKey{pluginID: s.pluginID, route: s.target.Route, kind: s.target.Type}
 	sc.stateMu.Lock()
 	defer sc.stateMu.Unlock()
@@ -440,6 +450,7 @@ retry:
 			return nil, resourcev2.NewError("CANCELLED", "Source interest cancelled.")
 		}
 		interest.session = existing
+		interest.readAdmission = captureCatalogAdmission(opctx, generation)
 		sc.mu.Unlock()
 		existing.mu.Unlock()
 		cancel()
@@ -461,6 +472,7 @@ retry:
 	}
 	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, owner: owner, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: opctx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
 	interest.session = s
+	interest.readAdmission = captureCatalogAdmission(opctx, generation)
 	s.status = HostSourceStatus{State: "opening", Mode: mode}
 	s.updateCount()
 	sc.sessions[key] = s
@@ -475,7 +487,8 @@ type sourceInterest struct {
 	target               resourcev2.ReadTarget
 	session              *sourceSession
 	closed               bool
-	projection           bool
+	readAdmission        catalogAdmission // Fixed at acquisition.
+	read                 *sourceInterestRead
 }
 
 // Caller holds sc.mu. A pending open is an interest before provider I/O.
@@ -510,7 +523,7 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 	}
 	sc.mu.Lock()
 	candidates := make(map[*sourceSession]struct{}, len(interests))
-	var projections []*sourceSession
+	var closedReads []*sourceInterest
 	for _, interest := range interests {
 		if interest == nil || interest.closed {
 			continue
@@ -519,9 +532,7 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 		delete(sc.interests, interest.id)
 		if s := interest.session; s != nil {
 			candidates[s] = struct{}{}
-			if interest.projection {
-				projections = append(projections, s)
-			}
+			closedReads = append(closedReads, interest)
 		}
 	}
 	for key, interest := range sc.connectionInterests {
@@ -540,8 +551,11 @@ func (sc *sourceCoordinator) detachInterests(interests []*sourceInterest) []*sou
 		}
 	}
 	sc.mu.Unlock()
-	for _, s := range projections {
-		sc.releaseGraphInterest(s)
+	for _, interest := range closedReads {
+		s := interest.session
+		s.mu.Lock()
+		s.endReadInterestLocked(interest, errSourceReadClosed)
+		s.mu.Unlock()
 	}
 	return closing
 }
@@ -571,10 +585,16 @@ func (sc *sourceCoordinator) invalidate(pluginID, connectionID string) {
 	for _, s := range candidates {
 		s.mu.Lock()
 		sc.mu.Lock()
-		if sc.sessions[s.key] == s && s.pluginID == pluginID && (connectionID == "" || s.target.Route.Connection == connectionID) && sc.ctrl.currentGeneration(s.ctx, pluginID, s.pluginGeneration) != nil {
+		sc.ctrl.pluginsMu.RLock()
+		readErr := sc.ctrl.sourceReadRetirementLocked(pluginID, captureCatalogAdmission(s.ctx, s.pluginGeneration))
+		sc.ctrl.pluginsMu.RUnlock()
+		if sc.sessions[s.key] == s && s.pluginID == pluginID && (connectionID == "" || s.target.Route.Connection == connectionID) && readErr != nil {
+			s.retireMembersLocked()
+			s.discardStagingLocked()
+			s.endReadEpochLocked(readErr)
 			delete(sc.sessions, s.key)
 			for id, interest := range sc.interests {
-				if interest.session == s {
+				if interest.session == s && interest.read == nil {
 					interest.closed = true
 					delete(sc.interests, id)
 				}

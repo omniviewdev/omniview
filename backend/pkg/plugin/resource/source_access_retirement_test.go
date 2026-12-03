@@ -112,13 +112,14 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	ctrl.sources.mu.Lock()
 	interest := ctrl.sources.viewInterests[first.ViewID]
 	ctrl.sources.mu.Unlock()
-	require.NoError(t, ctrl.sources.attachGraphInterest(interest))
-	var ledger sourceMemberLedger
-	needBody := func(*sourceMemberHeader) bool { return true }
-	population, err := ctrl.sources.graphPopulation(ctx, interest, &ledger, needBody)
+	require.NoError(t, ctrl.sources.attachReadInterest(interest))
+	var rows []string
+	population, err := ctrl.sources.graphPopulation(ctx, interest, func(member sourceMember) error {
+		rows = append(rows, member.header.reference.Address.ID)
+		return nil
+	})
 	require.NoError(t, err)
-	defer population.release()
-	require.Len(t, population.members, 1)
+	require.Equal(t, []string{proof.Reference.Address.ID}, rows)
 
 	start := len(events.Events())
 	sourceSend(stream, resourcev2.SourceFrame{Failed: &resourcev2.SourceFailure{Code: "FORBIDDEN", Message: "private provider detail"}})
@@ -136,11 +137,12 @@ func TestSourceAccessLossRetiresSharedViewsAndGuards(t *testing.T) {
 	require.Nil(t, guard)
 	require.Equal(t, 1, gets, "observed reads cannot recover an old body through Get")
 	waitSourceViewTransient(t, population.changed)
-	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(ctrl.sources.graphPopulationCurrent(population)))
-	denied, err := ctrl.sources.graphPopulation(ctx, interest, &ledger, needBody)
-	defer denied.release()
+	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(ctrl.sources.graphPopulationCurrent(population)))
+	_, err = ctrl.sources.graphPopulation(ctx, interest, func(sourceMember) error {
+		t.Fatal("denied population exposed a member")
+		return nil
+	})
 	require.Equal(t, "FORBIDDEN", resourcev2.ErrorCode(err))
-	require.Empty(t, denied.members)
 
 	start = len(events.Events())
 	require.NoError(t, ctrl.SyncSourceView(ctx, "p1", first.ViewID))
