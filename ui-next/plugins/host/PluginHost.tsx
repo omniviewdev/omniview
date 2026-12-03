@@ -1,6 +1,6 @@
 import { ErrorBody, LinkProvider, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
-import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { DetailPage, headingOf, ListPage, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ListStatusPage } from '../../page/ListPage';
@@ -902,7 +902,7 @@ function useDraftFlag(tabs: TabsStore, tabId: TabId, location: PageTab['location
     if (typeof unsaved === 'boolean' && tabs.getSnapshot().tabs[tabId]?.location === location) {
       tabs.setUnsaved(tabId, unsaved);
     }
-    // No cleanup: Activity hides effects but keeps the draft. The model clears the flag on approved departure.
+    // No cleanup: Activity hides effects but keeps the draft. Departure, owner retirement and error fallbacks clear lost drafts.
   }, [tabs, tabId, location, unsaved]);
 }
 
@@ -1340,6 +1340,30 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   </>;
 }
 
+function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPageProps, 'tabs' | 'tabId' | 'location'> & {
+  readonly title: string;
+  readonly retry: () => void;
+}) {
+  // A hidden fallback commits without layout effects. Notify the tab store after the commit, not inside the insertion effect.
+  useInsertionEffect(() => {
+    const tab = tabs.getSnapshot().tabs[tabId];
+    if (tab?.location !== location || !tab.flags.unsaved) {
+      return;
+    }
+
+    let live = true;
+    queueMicrotask(() => {
+      if (live && tabs.getSnapshot().tabs[tabId]?.location === location) {
+        tabs.setUnsaved(tabId, false);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [tabs, tabId, location]);
+  return <PlaceholderPage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />;
+}
+
 /**
  * One tab's page: the plugin's, in its own boundary and with its links, or the state the plugin is in. A tab whose plugin the host does not have is pending while the list of plugins is on its
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
@@ -1375,7 +1399,8 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const title = found === undefined ? entry.name : found.kind === 'detail' ? found.definition.kind : found.kind === 'custom' ? found.title : found.definition.title;
   return (
     <LinkProvider handler={handler}>
-      <ContributionBoundary name={`${entry.id} page ${page}`} resetKey={page} fallback={(retry) => <PlaceholderPage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
+      <ContributionBoundary name={`${entry.id} page ${page}`} resetKey={page}
+        fallback={(retry) => <FailedPluginPage tabs={tabs} tabId={tabId} location={location} title={title} retry={retry} />}>
         {found?.kind === 'detail' ? (
           <DetailContribution entry={entry} route={route} page={page} frames={frames} names={names} tabs={tabs} tabId={tabId} location={location} connections={connections} entries={entries} panelHost={panelHosts(entry.id, panelConnection)} connectionSettings={connectionSettings(entry.id)} memory={memory} selection={selection} readIn={panelConnection} deletes={deletes} plugins={source} />
         ) : found?.kind === 'overview' ? (

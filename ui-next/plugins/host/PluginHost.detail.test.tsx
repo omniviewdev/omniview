@@ -1,7 +1,7 @@
 import { Link } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TabsStore } from '../../shell';
 import { installDialog } from '../../shell/palette/testing';
@@ -377,6 +377,46 @@ describe('a detail page local draft', () => {
     act(() => {
       source.set([]);
     });
+    expect(draft).not.toHaveAccessibleName(/unsaved changes/);
+    fireEvent(draft, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    expect(draft).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
+  });
+
+  it.each(['foreground', 'hidden'] as const)('closes a %s page without a question after a crash destroys its draft', async (visibility) => {
+    const mounted = Promise.withResolvers<() => void>();
+    const crashing: DetailPageV1 = {
+      ...draftPage,
+      usePage: (context) => {
+        const page = draftPage.usePage(context);
+        const [shouldCrash, setShouldCrash] = useState(false);
+        useEffect(() => {
+          mounted.resolve(() => {
+            setShouldCrash(true);
+          });
+        }, []);
+        if (shouldCrash) {
+          throw new Error('The editor failed to render.');
+        }
+
+        return page;
+      },
+    };
+    const entries = [ready(crashing)];
+    const { user } = mount({ link: deep('alpha'), plugins: { ...plugins, getSnapshot: () => entries } });
+    await user.click(screen.getByRole('tab', { name: /Notes/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
+    const draft = screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ });
+    if (visibility === 'hidden') {
+      await user.click(screen.getByRole('button', { name: 'New tab' }));
+      expect(draft).toHaveAccessibleName(/unsaved changes/);
+    }
+
+    const crash = await mounted.promise;
+    await act(async () => {
+      crash();
+    });
+    expect(await screen.findByText('This page failed to display.')).toBeInTheDocument();
     expect(draft).not.toHaveAccessibleName(/unsaved changes/);
     fireEvent(draft, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
     expect(draft).not.toBeInTheDocument();
