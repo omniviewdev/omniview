@@ -52,6 +52,7 @@ const descriptions = {
   fold: { label: 'Fold region', icon: 'chevron-right' },
   unfold: { label: 'Unfold region', icon: 'chevron-down' },
   wrap: { label: 'Wrap lines', icon: 'wrap-text' },
+  annotations: { label: 'Line annotations', icon: 'status-info' },
   commands: { label: 'Editor commands', icon: 'square-terminal' },
 } as const satisfies Record<EditorCommand, { label: string; icon: IconName }>;
 
@@ -159,6 +160,9 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
       if (view === 'source') {
         add('fold');
         add('unfold');
+        if (controls?.hasAnnotations) {
+          add('annotations');
+        }
       }
 
       items.push({ kind: 'checkbox', id: 'wrap', ...descriptions.wrap, checked: controls?.wrapping ?? false, disabled: disabledReason('wrap'), onChange: () => controls?.run('wrap') });
@@ -170,7 +174,7 @@ export function EditorWorkspace({ view, views, onViewChange, identity, onOpenInS
     }
 
     return items;
-  }, `${view}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}`);
+  }, `${view}:${compact}:${controls?.hasChanges}:${controls?.wrapping}:${controls?.inline}:${controls?.hasAnnotations}`);
   const picked = views.find((entry) => entry.value === view);
   const modeLabel = picked ? `Editor view: ${picked.label}` : '';
   return (

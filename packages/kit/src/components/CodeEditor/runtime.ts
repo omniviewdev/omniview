@@ -2,6 +2,7 @@ import { editor, KeyCode, MarkerSeverity, type IDisposable } from 'monaco-editor
 import type { CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorProblems, EditorSurface } from './editorState';
 import type { ModelLease } from './models';
 import { models, mountAppearance, sharedOptions } from './platform';
+import { createPresentation, type SourcePresentation } from './presentation';
 
 export { waitForStyles } from './platform';
 
@@ -24,7 +25,7 @@ function runAction(widget: editor.ICodeEditor, command: keyof typeof actionIDs) 
   }
 }
 
-const noWidget = 'editorTextFocus && !isComposing && !inQuickInput && !findWidgetVisible && !suggestWidgetVisible && !inSnippetMode && !inlineSuggestionVisible && !parameterHintsVisible && !renameInputVisible && !referenceSearchVisible && !markersNavigationVisible && !editorHoverVisible';
+const canDismiss = 'editorTextFocus && !isComposing && !inQuickInput && !findWidgetVisible && !suggestWidgetVisible && !inSnippetMode && !inlineSuggestionVisible && !parameterHintsVisible && !renameInputVisible && !referenceSearchVisible && !markersNavigationVisible && !editorHoverVisible && !messageVisible';
 
 function bindRegionKeys(container: HTMLElement) {
   const keydown = (event: KeyboardEvent) => {
@@ -73,6 +74,9 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
   let composing = false;
   let rejected = false;
   let problems: EditorProblems | undefined;
+  let presentation: SourcePresentation | undefined;
+  let hasAnnotations = false;
+  let edited = false;
   let disposed = false;
 
   function run(command: EditorCommand) {
@@ -84,13 +88,15 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
       wrapping = !wrapping;
       widget.updateOptions({ wordWrap: wrapping ? 'on' : 'off' });
       publish();
+    } else if (command === 'annotations') {
+      presentation?.showDetails();
     } else if (command !== 'next' && command !== 'previous') {
       runAction(widget, command);
     }
   }
 
   function publish() {
-    onControls({ run, wrapping, hasChanges: false, composing, problems });
+    onControls({ run, wrapping, hasChanges: false, composing, problems, hasAnnotations });
   }
 
   function publishProblems() {
@@ -147,13 +153,17 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
 
   function detach() {
     content?.dispose();
+    presentation?.detach(!edited && !composing && !disposed);
     widget.setModel(null);
     lease?.release();
     lease = undefined;
   }
 
   const start = widget.onDidCompositionStart(() => {
-    composing = true; publish(); 
+    composing = true;
+    edited = true;
+    presentation?.cancelFolds();
+    publish();
   });
   const end = widget.onDidCompositionEnd(() => {
     composing = false; publish(); 
@@ -188,7 +198,7 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
         escape?.dispose();
         escape = next.onDismiss ? widget.addAction({
           id: 'ov-editor-dismiss', label: 'Close editor surface', keybindings: [KeyCode.Escape],
-          precondition: noWidget,
+          precondition: canDismiss,
           run: () => {
             if (active && !composing) {
               input?.onDismiss?.();
@@ -209,10 +219,15 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
 
       if (!lease || next.uri !== previous?.uri) {
         detach();
+        edited = false;
         const current = models.acquire(scope, 'source', next.uri, next.language, next.value);
         lease = current;
         widget.setModel(current.model);
         content = current.model.onDidChangeContent(() => {
+          if (!current.muted) {
+            edited = true;
+          }
+          presentation?.invalidate();
           if (active && !current.muted && !input?.readOnly && input?.onChange) {
             input.onChange(current.text());
           }
@@ -229,6 +244,17 @@ export function createSource(container: HTMLElement, scope: symbol, onControls: 
       if (next.value !== previous?.value || next.uri !== previous?.uri) {
         lease.sync(next.value, !next.readOnly);
       }
+
+      if (!presentation && next.presentation) {
+        presentation = createPresentation(widget, (marked) => {
+          hasAnnotations = marked;
+          if (!disposed) {
+            publish();
+          }
+        });
+      }
+      const snapshot = next.presentation;
+      presentation?.update(snapshot, active && snapshot?.value === next.value ? lease : undefined, !edited && !composing);
 
       if (!previous && canFocus && next.autoFocus && active && container.getClientRects().length) {
         widget.focus();

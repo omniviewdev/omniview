@@ -150,11 +150,14 @@ function syncAppearance() {
     theme = nextTheme;
     const foreground = read(colors['editor.foreground']);
     if (foreground) {
+      // Monaco also uses editor colors as token defaults, which require full hex.
+      const color = (reference: string) => read(reference).replace(/^#[0-9a-f]{3,4}$/i, (short) =>
+        `#${short.slice(1).replace(/./g, '$&$&')}`);
       const base = theme === 'high-contrast-light' ? 'hc-light' : theme === 'high-contrast-dark' ? 'hc-black' : computed.colorScheme === 'light' ? 'vs' : 'vs-dark';
       monaco.editor.defineTheme('ov-editor', {
         base, inherit: true,
-        colors: Object.fromEntries(Object.entries(colors).map(([name, token]) => [name, read(token)])),
-        rules: Object.entries(syntax).map(([token, name]) => ({ token, foreground: read(name).replace(/^#/, '') })),
+        colors: Object.fromEntries(Object.entries(colors).map(([name, token]) => [name, color(token)])),
+        rules: Object.entries(syntax).map(([token, name]) => ({ token, foreground: color(name) })),
       });
       monaco.editor.setTheme('ov-editor');
     }

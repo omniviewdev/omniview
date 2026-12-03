@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Source presentation probe</title>
+    <style>
+      #root { width: min(740px, 90vw); height: 540px; margin: 16px auto; }
+      #root[data-narrow] { width: min(340px, 90vw); }
+      [data-source], [data-review], [data-peer] { height: 100%; }
+    </style>
+  </head>
+  <body>
+    <main id="root"></main>
+    <script type="module">
+      import { createElement as h, useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { CodeEditor, DiffEditor, EditorWorkspace, MenuHost, ThemeProvider } from '@omniviewdev/kit';
+      import '@omniviewdev/kit/styles.css';
+      import '../../../ui-next/global.css';
+
+      const params = new URLSearchParams(location.search);
+      const root = document.getElementById('root');
+      if (params.has('narrow')) root.setAttribute('data-narrow', '');
+      const rows = params.has('large') ? 640 : 8;
+      const body = [
+        'apiVersion: apps/v1', 'kind: Deployment', 'metadata:', '  name: editor-probe', '  labels:',
+        '    app: echo', '    editor-probe-note: sample', '  managedFields:',
+        '    - manager: find-me-in-the-fold', '      operation: Invalid', '      fieldsV1:', '        f:spec:',
+        ...Array.from({ length: rows }, (_, i) => `          'f:owned-key-${i.toString().padStart(4, '0')}': {}`),
+        'spec:', '  replicas: 1', '  template:', '    spec:', '      containers:', '        - name: api',
+        '          image: example.test/api:1', '',
+      ];
+      const original = body.join('\n');
+      const viewModes = [{ value: 'source', label: 'YAML' }, { value: 'review', label: 'Review changes' }];
+      const schema = { properties: { metadata: { properties: { managedFields: { items: {
+        properties: { operation: { enum: ['Apply', 'Update'] } },
+      } } } } } };
+      const sharedLabel = 'Controller A — Apply\nController B — Update · status\n<still plain text>';
+      let started = performance.now();
+      const status = {};
+      const observer = new MutationObserver(() => {
+        if (!status.editor && document.querySelector('[data-source] .view-line')) status.editor = performance.now() - started;
+        if (!status.fold && document.querySelector('[data-source] .inline-folded')) status.fold = performance.now() - started;
+      });
+      observer.observe(root, { childList: true, subtree: true });
+
+      function Fixture() {
+        const [saved, setSaved] = useState({ text: original, revision: 0 });
+        const [value, setValue] = useState(original);
+        const [view, setView] = useState('source');
+        const [mode, setMode] = useState('off');
+        const [snap, setSnap] = useState();
+        const [open, setOpened] = useState(!params.has('closed'));
+        const [unsafeFolds, setUnsafeFolds] = useState(false);
+        const uri = `fixture-${saved.revision}.yaml`;
+        const lines = (snap ?? value).split('\n');
+        const managed = lines.indexOf('  managedFields:') + 1;
+        const last = lines.indexOf('spec:');
+        const sharedStart = lines.indexOf('    app: echo') + 1;
+        const marks = mode === 'off' ? undefined : mode === 'a'
+          ? [{ startLineNumber: sharedStart, endLineNumber: sharedStart + 1, label: sharedLabel, variant: 'shared', localChange: true }]
+          : [{ startLineNumber: lines.findIndex((line) => line.startsWith('  name:')) + 1, label: 'Controller B — Update', variant: 'exclusive' }];
+        const presentation = {
+          value: snap ?? value,
+          documentKey: 'visit',
+          initialFolds: value !== saved.text || params.has('late') && !unsafeFolds ? undefined : [{
+            id: 'managed',
+            startLineNumber: params.has('parent') ? managed + 2 : managed,
+            endLineNumber: params.has('inexact') ? last - 1 : last,
+          }],
+          marks,
+        };
+        const input = { uri, value, language: 'yaml', schema, onChange: setValue };
+        window.presentationProbe = {
+          setView, setMode, setSnap, setUnsafeFolds, status,
+          setOpen(next) {
+            if (next) started = performance.now();
+            setOpened(next);
+          },
+          get value() { return value; },
+          refresh() {
+            const revision = saved.revision + 1;
+            const text = `# refresh ${revision}\n${original}`;
+            setSaved({ text, revision });
+            setValue(text);
+          },
+        };
+
+        if (!open) return null;
+        return h(EditorWorkspace, { view, views: viewModes, onViewChange: setView },
+          h('div', { 'data-source': '', hidden: view !== 'source' },
+            h(CodeEditor, { ...input, accessibleLabel: 'Source fixture', presentation })),
+          view === 'review' ? h('div', { 'data-review': '' },
+            h(DiffEditor, { ...input, accessibleLabel: 'Review fixture', original: saved.text, modified: value })) : null,
+          params.has('peer') ? h('div', { 'data-peer': '' },
+            h(CodeEditor, { ...input, accessibleLabel: 'Peer fixture' })) : null,
+        );
+      }
+
+      createRoot(root).render(h(ThemeProvider, { themeId: params.has('narrow') ? 'high-contrast-dark' : 'dark' }, h(MenuHost, null, h(Fixture))));
+
+      if (params.has('native')) {
+        const nextFrame = () => new Promise(requestAnimationFrame);
+        async function until(check, expected) {
+          const limit = performance.now() + 4000;
+          let found;
+          while (!(found = check())) {
+            if (performance.now() > limit) throw new Error(`Native fixture did not render ${expected}: ${JSON.stringify(status)}`);
+            await nextFrame();
+          }
+          return found;
+        }
+
+        async function sample() {
+          const editor = await until(() => root.querySelector('[data-source] .monaco-editor'), 'the editor');
+          const fold = await until(() => editor.querySelector('.view-line:has(.inline-folded)'), 'the initial fold');
+          if (!fold.textContent.includes('managedFields:')) throw new Error('Wrong native fold');
+          await document.fonts.ready;
+          const geometry = () => [editor, editor.querySelector('.editor-scrollable'), editor.querySelector('.margin')]
+            .map((node) => node.getBoundingClientRect().toJSON());
+          const before = JSON.stringify(geometry());
+          const selected = performance.now();
+          window.presentationProbe.setMode('a');
+          const mark = await until(() => editor.querySelector('.cldr[title^="Controller A"]'), 'marks');
+          const select = performance.now() - selected;
+          if (getComputedStyle(mark, '::before').borderInlineStartStyle !== 'dashed' || JSON.stringify(geometry()) !== before) {
+            throw new Error('Native rail shape or geometry changed');
+          }
+          window.presentationProbe.setMode('off');
+          await until(() => !editor.contains(mark), 'the clear gutter');
+          if (JSON.stringify(geometry()) !== before) throw new Error('Native clearing shifted geometry');
+          return { ...status, bytes: original.length, select, geometryShift: 0 };
+        }
+
+        const post = (result) => window.webkit.messageHandlers.result.postMessage(JSON.stringify(result));
+        sample().then(post, (error) => post({ error: error.message, stack: error.stack }));
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,38 @@
+@layer ov.components {
+  /* The first four pixels of Monaco's existing line-decoration gutter are not fold controls. */
+  .annotation {
+    clip-path: inset(0 calc(100% - 4px) 0 0);
+    color: var(--ov-accent);
+  }
+
+  .annotation::before {
+    position: absolute;
+    inset-block: 1px;
+    inset-inline-start: 1px;
+    border-inline-start: 2px solid currentcolor;
+    content: '';
+  }
+
+  .sharedAnnotation {
+    color: var(--ov-link);
+  }
+
+  .sharedAnnotation::before {
+    border-inline-start-style: dashed;
+  }
+
+  .changedAnnotation::after {
+    position: absolute;
+    inset-block-start: 1px;
+    inset-inline-start: 0;
+    inline-size: 4px;
+    border-block-start: 2px solid var(--ov-warning-fg);
+    content: '';
+  }
+
+  :global([data-ov-editor-input] .monaco-editor-overlaymessage .message) {
+    max-inline-size: min(320px, 85vw);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+}

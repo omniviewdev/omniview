@@ -27,3 +27,6 @@ export function CodeEditor(props: CodeEditorProps) {
     </EditorWorkspace>
   );
 }
+
+/** Lets a plugin detect presentation support when the running host supplied this component. */
+CodeEditor.supportsPresentation = true as const;

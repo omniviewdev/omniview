@@ -129,6 +129,36 @@ export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted';
 export function CodeEditor(props: CodeEditorProps): JSX.Element;
 
 // @public (undocumented)
+export namespace CodeEditor {
+    var // (undocumented)
+    supportsPresentation: true;
+}
+
+// @public
+export type CodeEditorInitialFold = {
+    readonly id: string;
+    readonly startLineNumber: number;
+    readonly endLineNumber: number;
+};
+
+// @public (undocumented)
+export type CodeEditorPresentation = {
+    readonly value: string;
+    readonly documentKey: string;
+    readonly marks?: readonly CodeEditorPresentationMark[] | undefined;
+    readonly initialFolds?: readonly CodeEditorInitialFold[] | undefined;
+};
+
+// @public
+export type CodeEditorPresentationMark = {
+    readonly startLineNumber: number;
+    readonly endLineNumber?: number | undefined;
+    readonly variant: 'exclusive' | 'shared';
+    readonly label: string;
+    readonly localChange?: boolean | undefined;
+};
+
+// @public (undocumented)
 export type CodeEditorProps = {
     readonly uri: string;
     readonly language: EditorLanguage;
@@ -138,6 +168,7 @@ export type CodeEditorProps = {
     readonly readOnly?: boolean | undefined;
     readonly schema?: EditorSchema | undefined;
     readonly diagnostics?: boolean | undefined;
+    readonly presentation?: CodeEditorPresentation | undefined;
     readonly autoFocus?: boolean | undefined;
     readonly onDismiss?: (() => void) | undefined;
 };
