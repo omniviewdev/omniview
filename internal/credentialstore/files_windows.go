@@ -91,3 +91,9 @@ func hasOneName(file *os.File) bool {
 	}
 	return info.NumberOfLinks == 1
 }
+
+// hasOneNameAt is hasOneName for a name that cannot be opened: Windows counts the names of a file through a handle on it, and a file
+// that its access list keeps this process from opening has none to count through. It says yes: the mode change that it guards is only
+// the read-only attribute, which a file that opens for reading does not need, and nothing is written to a file without the count
+// through the handle that it is opened with.
+func hasOneNameAt(*os.Root, string) bool { return true }
