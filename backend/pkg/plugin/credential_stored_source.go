@@ -287,6 +287,25 @@ func (s *StoredCredentials) publishGone(id credentialhost.CredentialID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.seq++
+	s.goneLocked(id)
+}
+
+// publishAllGone tells the watchers of every credential that it is unbound, as publishGone does for one, once a reset of the store has
+// erased every record: whatever a plugin watches was erased with the rest, and the revisions of what it watched are not known. It
+// counts as one change for the subscriptions that are being made, so that one that read the store before the reset reads it again.
+// It is called by the reset, which holds the gate.
+func (s *StoredCredentials) publishAllGone() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.seq++
+	for id := range s.watching {
+		s.goneLocked(id)
+	}
+}
+
+// goneLocked tells the watchers of the credential that it is unbound, at the revision after the last that any of them was told of, and
+// ends them. The caller holds mu.
+func (s *StoredCredentials) goneLocked(id credentialhost.CredentialID) {
 	var last uint64
 	for w := range s.watching[id] {
 		last = max(last, w.last)

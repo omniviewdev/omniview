@@ -244,12 +244,13 @@ func (b *credentialBinds) bindingsRead(pluginID string) bool {
 	return read
 }
 
-// marks is how many times the plugin's table was dropped, and how many times it was changed. A read or a change takes them before it
-// looks at the records, and gives them back with what it made: the table is changed only if they are what they were.
+// marks is how many times the plugin's table was dropped, by its uninstall or by a reset of the whole store, and how many times it was
+// changed. A read or a change takes them before it looks at the records, and gives them back with what it made: the table is changed
+// only if they are what they were.
 func (b *credentialBinds) marks(pluginID string) (uint64, uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.dropped[pluginID], b.changed[pluginID]
+	return b.dropped[pluginID] + b.reset, b.changed[pluginID]
 }
 
 // unreadableLocked says whether the host holds a record of the plugin's connection that it could not read. Caller holds mu.
@@ -347,7 +348,7 @@ func (b *credentialBinds) install(
 ) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.dropped[pluginID] != dropped || b.changed[pluginID] != changed {
+	if b.dropped[pluginID]+b.reset != dropped || b.changed[pluginID] != changed {
 		return false
 	}
 	if len(loaded) == 0 {
@@ -372,7 +373,7 @@ func (b *credentialBinds) install(
 func (b *credentialBinds) apply(pluginID, connectionID string, slots map[string]credentialhost.CredentialID, dropped uint64) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.dropped[pluginID] != dropped {
+	if b.dropped[pluginID]+b.reset != dropped {
 		return errBindingsMoved
 	}
 	b.setBoundLocked(pluginID, connectionID, slots)
@@ -389,6 +390,18 @@ func (b *credentialBinds) drop(pluginID string) {
 	delete(b.desired, pluginID)
 	delete(b.read, pluginID)
 	b.movedLocked(pluginID, true)
+}
+
+// dropAll forgets what the table holds of every plugin, and that any was read: a reset of the credential store erased every record,
+// and the next start of a connection reads the plugin's records again, of which there are none. It counts as a drop of every plugin's
+// table for the reads and the changes that began before it (marks), so that none of them puts back what it saw or lands on a record
+// that is gone. What a connection holds, which the plugin acknowledged, is not the table's and stays.
+func (b *credentialBinds) dropAll() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.reset++
+	b.desired = nil
+	b.read = nil
 }
 
 // readBindings reads the plugin's records of bindings into the table, all of them, unless that was done: the controller asks for it

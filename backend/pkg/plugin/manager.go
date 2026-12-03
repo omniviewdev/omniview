@@ -134,6 +134,10 @@ type Manager interface {
 	// CredentialDeclarations is what the plugin's bind pinned of the credential types that a user enters for it and of the slots of its
 	// connections, as a form needs them: the credential service reads it (credential_declarations.go), and it is not a Wails method.
 	CredentialDeclarations(pluginID string) CredentialDeclarations
+	// ResetCredentialStore erases every stored credential and every binding of every plugin, with the files that the host keeps beside
+	// the store (credential_reset.go), and answers whether the reset began, which is whether anything may have changed, and the error.
+	// The credential service is its one caller, and it is not a Wails method.
+	ResetCredentialStore(ctx context.Context) (bool, error)
 }
 
 // NewManager returns a new plugin manager.

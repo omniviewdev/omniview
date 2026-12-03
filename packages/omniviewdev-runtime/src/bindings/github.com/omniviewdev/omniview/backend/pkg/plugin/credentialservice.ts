@@ -19,6 +19,8 @@
  *     what is.
  *  4. SetCredentialBinding and ClearCredentialBinding bind a connection's slot to a credential, and say when the connection takes
  *     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone.
+ *  5. ResetCredentialStore erases every stored credential and binding of every plugin on this installation, the way out of a store
+ *     that cannot be used for a reason that only a person ends. It must be asked for by name.
  * 
  * Events (credential_service_events.go) say when to read again.
  * 
@@ -26,7 +28,7 @@
  * CreateCredential is refused with the code of that, and nothing is written to the disk by any of it.
  * 
  * What the service is not: a surface for the plugins (they read their credentials as leases, through the registry that the bind
- * serves), and a way to reset the store (nothing here removes a store that cannot be read).
+ * serves).
  * 
  * Wails binds every exported method of this type, and the audit allowlist (internal/auditgate/policy.json) classifies each: the ones
  * that take material or change what a connection authenticates with are denied to a remote audit browser.
@@ -143,6 +145,32 @@ export function RenameCredential(pluginID: string, credentialID: string, label: 
 export function ReplaceCredentialMaterial(pluginID: string, credentialID: string, material: $models.CredentialMaterial): $CancellablePromise<$models.CredentialInfo> {
     return $Call.ByID(646846066, pluginID, credentialID, material).then(($result: any) => {
         return $$createType1($result);
+    });
+}
+
+/**
+ * ResetCredentialStore erases every stored credential and every binding of every plugin on this installation, with the files that the
+ * host keeps beside the store, and leaves the credential store as a first run finds it. It is the way out of a store that cannot be
+ * used for a reason that only a person ends (the key is gone from the keychain, the file is damaged, was made by another kind of
+ * keychain or by a newer version, the list of erasures owed cannot be read), and a way to start again from one that works; it needs no
+ * answer of the keychain, and a keychain that is locked or fails is no obstacle to it. erase must be CredentialStoreEraseEverything,
+ * which names what is erased: anything else is refused with CREDENTIAL_RESET_NOT_CONFIRMED, and nothing is erased.
+ * 
+ * Nothing is stopped. A connection that runs on a stored credential keeps what its plugin holds and the set that was attached to it;
+ * its plugin's next lease of the credential finds it not configured, and the next start of the connection finds nothing bound to it:
+ * bind credentials that are entered again. The credential and binding lists of the windows are stale from the moment it begins, and
+ * every window is told (EventCredentialStoreReset) once it has begun, whether it finished or not; the answer is the status of the store
+ * as GetCredentialStoreStatus says it afterwards, which is told too when it moved.
+ * 
+ * A reset that failed is told as the store's own failures are (CREDENTIAL_STORE_IO for a failure of the file system, the caller's own
+ * error when it gave up), and is made again, which finishes it. What a failure leaves is in credential_reset.go: the files that the
+ * store erased are gone, oldest first, the list of erasures owed stays until the store's files are gone, and what the host held in
+ * memory is forgotten. It is the one call of this service that erases what the user did not choose one by one, so a person who is
+ * offered it must be told what it erases.
+ */
+export function ResetCredentialStore(erase: $models.CredentialStoreErasure): $CancellablePromise<$models.CredentialStoreStatus> {
+    return $Call.ByID(2677352825, erase).then(($result: any) => {
+        return $$createType3($result);
     });
 }
 

@@ -50,8 +50,8 @@ import (
 //     that is not the form above for whatever reason: damaged, cut short, with something after it, of another version,
 //     naming an owner twice or out of order): the list is unreadable. What is owed is then unknown, and unknown is not
 //     the same as nothing. It fails closed in the direction of erasing: no owner's records can be read or written
-//     (ErrOwedListUnreadable), and no uninstall that owes an erasure completes, until the file is readable again or a
-//     person removes it, the way a person resets the store. The host never replaces, repairs or removes it.
+//     (ErrOwedListUnreadable), and no uninstall that owes an erasure completes, until the file is readable again or the store is
+//     reset (CredentialService.ResetCredentialStore), which erases it with the store's files. The host never replaces or repairs it.
 //
 // The list is written the way the plugin inventory is: a temporary file, flushed, renamed over the list, and the directory
 // flushed. A change of it is done only when the directory is flushed: if that fails, the next use of the list flushes it
@@ -76,15 +76,15 @@ import (
 //
 //   - Such a writer can delete the file, or write another list. The obligation is then lost, and a plugin installed again
 //     under an ID that was on the list reads the records the old plugin left, as soon as the store can be read. A person
-//     who removes the file of a list that cannot be read, which is the way out that is given for it, does this knowingly:
-//     it is how a damaged list is given up.
+//     who removes the file of a list that cannot be read does this knowingly: it is how a damaged list is given up. The way
+//     out that the host gives for it is the reset of the store, which erases every record with the list.
 //   - An ID leaves the list when the store has no record to erase, and a store with no file has none. A store file that
 //     a person moves out of the state root, and puts back after the ID has left the list, brings the old records back to
 //     the same ID. Closing that takes tying an entry to the identity of the store it was owed over, which the store does
 //     not offer.
 //
-// Both need a writer of the state root, who can also read the store file and delete the key. The reset of a store, when
-// there is one, deletes the list with the store's files.
+// Both need a writer of the state root, who can also read the store file and delete the key. The reset of the store (credential_reset.go)
+// erases the list with the store's files, last, so that an owner is on the list for as long as the file that holds its records is.
 const (
 	// owedFile is the name of the list, in the state root.
 	owedFile = "credentials.owed"

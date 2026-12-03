@@ -23,6 +23,7 @@ export {
     CredentialInfo,
     CredentialSlotDeclaration,
     CredentialStatus,
+    CredentialStoreErasure,
     CredentialStoreStatus,
     CredentialTypeDeclaration,
     DeclarationsReason,
