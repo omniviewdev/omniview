@@ -796,7 +796,8 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	return nil
 }
 
-func (s *sourceSession) prevalidateSnapshotLocked(frame sourceFrameContext, exhausted bool) error {
+// Validate the staged rows and bound the resulting committed population in one pass.
+func (s *sourceSession) prevalidateSnapshotPopulationLocked(frame sourceFrameContext, exhausted bool) error {
 	if s.stagingBytes > defaultSourceStagingBytes {
 		return resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
 	}
@@ -827,6 +828,13 @@ func (s *sourceSession) prevalidateSnapshotLocked(frame sourceFrameContext, exha
 	}
 	if nextItems > s.memberLedger.populationItemLimit() {
 		return resourcev2.NewError("RESOURCE_LIMIT", "Source membership exceeds host limits.")
+	}
+	return nil
+}
+
+func (s *sourceSession) prevalidateSnapshotLocked(frame sourceFrameContext, exhausted bool) error {
+	if err := s.prevalidateSnapshotPopulationLocked(frame, exhausted); err != nil {
+		return err
 	}
 	if exhausted {
 		for key, member := range s.members {
