@@ -330,7 +330,7 @@ func (v *sourceView) retireDeliveryLocked() {
 // worker drains it. Keep it in the existing snapshot slot, not a second queue.
 func (v *sourceView) denialPendingLocked() bool {
 	status := v.snapshotStatus
-	if status == nil || status.State != "failed" || status.Error == nil {
+	if status == nil || status.State != sourceStateFailed || status.Error == nil {
 		return false
 	}
 	_, denied := sourceFailureClass(status.Error)

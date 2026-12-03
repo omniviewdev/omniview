@@ -19,7 +19,9 @@ import (
 )
 
 const (
+	sourceStateFailed             = "failed"
 	sourceStateFollowing          = "following"
+	sourceCountUnknown            = "unknown"
 	maxSourceMemberRevisionDigits = 20 // Longest decimal representation of a uint64.
 )
 
@@ -61,7 +63,7 @@ type sourceSession struct {
 
 func (s *sourceSession) updateCount() {
 	// A denied population remains unknown until a new snapshot commits.
-	if !s.hasSnapshot && s.status.Count.Kind == "unknown" {
+	if !s.hasSnapshot && s.status.Count.Kind == sourceCountUnknown {
 		return
 	}
 	count := strconv.Itoa(len(s.members))
@@ -84,7 +86,7 @@ func (s *sourceSession) retireMembersLocked() {
 
 func (s *sourceSession) statusLocked(state string, err error) {
 	s.status.State = state
-	if state == "failed" {
+	if state == sourceStateFailed {
 		s.staging = nil
 		s.stagingBytes = 0
 	}
@@ -92,10 +94,12 @@ func (s *sourceSession) statusLocked(state string, err error) {
 	accessLost := false
 	if err != nil {
 		code, denied := sourceFailureClass(err)
-		accessLost = state == "failed" && denied
+		accessLost = state == sourceStateFailed && denied
 		// Provider error details can contain credentials or resource payloads.
 		// Export only the bounded host classification and host-generated text.
-		s.status.Error = &resourcev2.ResourceOperationError{Code: code, Message: "Source session failed."}
+		s.status.Error = &resourcev2.ResourceOperationError{
+			Err: nil, Code: code, Title: "", Message: "Source session failed.", Suggestions: nil,
+		}
 	}
 	if accessLost {
 		// Fence every worker before replacing the view generation. An empty
@@ -106,7 +110,7 @@ func (s *sourceSession) statusLocked(state string, err error) {
 		s.retireMembersLocked()
 		s.status.Continuity = ""
 		s.status.Coverage = nil
-		s.status.Count = resourcev2.Count{Kind: "unknown"}
+		s.status.Count = resourcev2.Count{Kind: sourceCountUnknown, Value: nil}
 		for _, v := range s.views {
 			v.syncLocked("")
 		}
@@ -433,18 +437,9 @@ func (s *sourceSession) receiveError(generation string, err error) {
 	}
 	code := resourcev2.ErrorCode(err)
 	if code == "RESET_REQUIRED" {
-		// After Begin, the SDK wraps an RPC close in RESET_REQUIRED. A
-		// classified denial there revokes the old rows, not just continuity.
-		var reset *resourcev2.ResourceOperationError
-		if errors.As(err, &reset) && reset.Err != nil {
-			cause := reset.Err
-			if _, ok := status.FromError(cause); ok {
-				cause = resourceplugin.ResourceDomainError(cause)
-			}
-			if _, denied := sourceFailureClass(cause); denied {
-				s.statusLocked("failed", cause)
-				return
-			}
+		if denial := sourceTransportDenial(err); denial != nil {
+			s.statusLocked(sourceStateFailed, denial)
+			return
 		}
 	}
 	if code == "RESET_REQUIRED" || errors.Is(err, io.EOF) || (s.autoReopening && sourceTransientError(code)) {
@@ -454,14 +449,31 @@ func (s *sourceSession) receiveError(generation string, err error) {
 	s.statusLocked("failed", err)
 }
 
+// After Begin, the SDK wraps an RPC close in RESET_REQUIRED. A classified
+// denial inside that wrapper revokes the old rows, not just continuity.
+func sourceTransportDenial(err error) error {
+	var reset *resourcev2.ResourceOperationError
+	if !errors.As(err, &reset) || reset.Err == nil {
+		return nil
+	}
+	cause := reset.Err
+	if _, ok := status.FromError(cause); ok {
+		cause = resourceplugin.ResourceDomainError(cause)
+	}
+	if _, denied := sourceFailureClass(cause); denied {
+		return cause
+	}
+	return nil
+}
+
 func sourceFailureClass(err error) (string, bool) {
 	switch code := resourcev2.ErrorCode(err); code {
-	case "FORBIDDEN", "PERMISSION_DENIED", "UNAUTHORIZED", "GRANT_DENIED", "DELEGATION_NOT_ACTIVE":
+	case errorCodeForbidden, errorCodeDenied, unauthorizedCode, "GRANT_DENIED", "DELEGATION_NOT_ACTIVE":
 		return code, true
 	default:
 		// Also recognize normalized host and transport errors.
 		code = telemetryutil.ErrorClass(err)
-		return code, code == "FORBIDDEN" || code == "UNAUTHORIZED"
+		return code, code == errorCodeForbidden || code == unauthorizedCode
 	}
 }
 

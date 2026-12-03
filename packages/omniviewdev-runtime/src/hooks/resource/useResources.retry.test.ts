@@ -207,14 +207,15 @@ it.each(['FORBIDDEN', 'PERMISSION_DENIED', 'UNAUTHORIZED', 'GRANT_DENIED', 'DELE
     });
     expect(result.current.source?.count).toEqual({ kind: 'unknown' });
     expect(result.current.source?.coverage).toBeUndefined();
-    for (const page of [
-      result.current.resources.data, result.current.acquired?.page, client.getQueryData<ResourceView>(collectionKey),
-    ]) {
+    const cached = client.getQueryData<ResourceView>(collectionKey);
+    for (const page of [result.current.resources.data, result.current.acquired?.page, cached]) {
       expect(page?.records).toEqual([]);
       expect(page?.sourcePage.count).toEqual({ kind: 'unknown' });
-      expect(page?.view?.count).toEqual({ kind: 'unknown' });
-      expect(page?.view?.coverage).toBeUndefined();
-      expect(page?.view?.readableGeneration).toBeUndefined();
+    }
+    for (const view of [result.current.view, cached?.view]) {
+      expect(view?.count).toEqual({ kind: 'unknown' });
+      expect(view?.coverage).toBeUndefined();
+      expect(view?.readableGeneration).toBeUndefined();
     }
   },
 );
