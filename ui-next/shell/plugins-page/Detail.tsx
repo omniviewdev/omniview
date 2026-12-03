@@ -1,7 +1,7 @@
 import { Button, EmptyBody, ErrorBody, LoadingBody, TabPanel, Tabs, Text } from '@omniviewdev/kit';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { EventSource } from '../../plugins/host/lifecycle';
-import { channelOf, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type Marketplace, type Release, type Source } from './core/catalog';
+import { channelOf, marketplaceInstallation, recommendedRelease, releaseChangeBlocked, releaseVerb, type CatalogPlugin, type Marketplace, type Release, type Source } from './core/catalog';
 import type { PluginsModel, RowView } from './core/model';
 import { RUNNING } from './core/words';
 import styles from './Detail.module.css';
@@ -62,7 +62,15 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
   const local = row?.plugin;
   const entry = published?.entry;
   const market = source === 'marketplace';
-  const installedPackage = local?.builtin === false && !local.devMode ? local : undefined;
+  const archive = marketplaceInstallation(row);
+  const installedPackage = archive?.plugin;
+  // Keep the full inventory row for ID ownership checks, not as the public listing's identity.
+  const health = market ? archive : row;
+  const unmatched = market && archive === undefined ? local : undefined;
+  const unconfirmed = unmatched?.revision === '';
+  const otherSource = unmatched === undefined ? undefined : unconfirmed ? 'Wait for the host to report the installed package.'
+    : `${unmatched.builtin ? 'A built-in plugin' : 'A development link'} uses this ID. Manage it in Installed.`;
+  const noInstallation = unconfirmed ? 'Installed package not yet confirmed' : otherSource === undefined ? 'Not installed' : 'Marketplace package not installed';
   const reviewListing = market || installedPackage !== undefined ? entry : undefined;
   const reviewCount = reviewListing?.review_count ?? 0;
   const sections = useMemo(() => reviewCount > 0 ? SECTIONS.map((section) => section.id === 'reviews' ? { ...section, count: reviewCount } : section) : SECTIONS, [reviewCount]);
@@ -84,7 +92,7 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
   const currentRelease = market ? (recommended ?? recommendation.data?.versions[0]) : undefined;
   const alternatives = recommendation.data !== undefined && (recommendation.data.more !== false || recommendation.data.versions.length > 1);
   const actionBlocked = releaseBusy === true ? WAIT : releaseChangeBlocked(row);
-  const active = row?.state.kind === 'running' || row?.state.kind === 'degraded';
+  const active = health?.state.kind === 'running' || health?.state.kind === 'degraded';
   const open = active ? onOpenPlugin : undefined;
   const openSettings = !market && local?.hasSettings === true && active ? onOpenSettings : undefined;
   const name = plugin.name || plugin.id;
@@ -107,12 +115,12 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
     },
   };
 
-  const releaseState = !canReadRegistry || history.data !== undefined ? undefined : history.isError
+  const releaseState = registry === undefined || history.data !== undefined ? undefined : history.isError
     ? <ErrorBody title="Couldn’t load release history" onRetry={() => {
       void history.refetch();
     }} />
     : <LoadingBody label="release history" columns={3} />;
-  const more = <MoreReleases history={history} />;
+  const more = registry === undefined ? null : <MoreReleases history={history} />;
 
   let panel: ReactNode;
   switch (tab) {
@@ -125,35 +133,36 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
             setLookup(true);
           }}>Check marketplace</Button>
         </div>
-        : published !== undefined && history.data?.showFeatureChannels === true
-          ? <ChannelVersions {...options} client={published.client} id={id} installedChannel={installedChannel} />
+        : registry !== undefined && history.data?.showFeatureChannels === true
+          ? <ChannelVersions {...options} client={registry} id={id} installedChannel={installedChannel} />
           : <Versions {...options} />);
       break;
     }
 
     case 'changelog':
-      panel = releaseState ?? (published === undefined ? <EmptyBody title="No published changelog" /> : <Changelog releases={versionList} installed={installedPackage} more={more} onOpenLink={onOpenLink} />);
+      panel = releaseState ?? (registry === undefined ? <EmptyBody title="No published changelog" /> : <Changelog releases={versionList} installed={installedPackage} more={more} onOpenLink={onOpenLink} />);
       break;
     case 'permissions':
       panel = market && recommendation.isPending ? <LoadingBody label="release declarations" columns={1} />
-        : <Permissions installed={market ? undefined : local} release={market ? currentRelease : update} />;
+        : market && currentRelease === undefined ? <EmptyBody title="No release declarations available" hint="Check Versions for published packages." />
+          : <Permissions installed={market ? undefined : local} release={market ? currentRelease : update} />;
       break;
     case 'reviews':
       panel = published === undefined || reviewListing === undefined ? <EmptyBody title="No marketplace reviews" /> : <Reviews plugin={reviewListing} client={published.client} />;
       break;
     case 'status':
-      panel = row === undefined ? <EmptyBody title="Not installed" hint="Plugin health appears here after installation." /> : (
+      panel = health === undefined ? <EmptyBody title={noInstallation} hint={otherSource ?? 'Plugin health appears here after installation.'} /> : (
         <div className={styles.document}>
           <Text as="h3" variant="title">Health</Text>
           <dl className={styles.health}>
-            <div><dt>State</dt><dd>{row.state.word || RUNNING}</dd></div>
-            <div><dt>Service phase</dt><dd>{row.plugin.phase || 'Not reported'}</dd></div>
-            <div><dt>Version</dt><dd>{row.plugin.version}</dd></div>
-            <div><dt>Enabled</dt><dd>{row.plugin.enabled ? 'Yes' : 'No'}</dd></div>
+            <div><dt>State</dt><dd>{health.state.word || RUNNING}</dd></div>
+            <div><dt>Service phase</dt><dd>{health.plugin.phase || 'Not reported'}</dd></div>
+            <div><dt>Version</dt><dd>{health.plugin.version}</dd></div>
+            <div><dt>Enabled</dt><dd>{health.plugin.enabled ? 'Yes' : 'No'}</dd></div>
           </dl>
-          <Text>{row.state.sentence}</Text>
-          {open === undefined ? null : <Button icon="external-link" onClick={open}>{`Open ${row.plugin.name}`}</Button>}
-          {development === undefined || !row.plugin.devMode ? null : <Development client={development} id={row.id} events={events} />}
+          <Text>{health.state.sentence}</Text>
+          {open === undefined ? null : <Button icon="external-link" onClick={open}>{`Open ${health.plugin.name}`}</Button>}
+          {development === undefined || !health.plugin.devMode ? null : <Development client={development} id={health.id} events={events} />}
         </div>
       );
       break;
@@ -180,8 +189,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
           row={row}
           model={model}
           onUninstall={onUninstall}
-          catalog={entry}
-          onVersions={canReadRegistry && !row.plugin.builtin && !row.plugin.devMode && recommendation.data !== undefined ? openVersions : undefined}
+          catalog={reviewListing}
+          onVersions={registry !== undefined && recommendation.data !== undefined ? openVersions : undefined}
           onOpenPlugin={open}
           onOpenSettings={openSettings}
           onOpenLink={onOpenLink}
@@ -208,8 +217,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
           {failure.retry === undefined ? null : <Button size="row" onClick={failure.retry}>Retry</Button>}
           {failure.settings === undefined ? null : <Button size="row" onClick={failure.settings}>Developer settings</Button>}
         </div>
-      ) : row !== undefined ? (
-        <StatusLane state={row.state} working={row.op !== null || working !== undefined} update={update === undefined || actionBlocked !== undefined ? undefined : {
+      ) : health !== undefined ? (
+        <StatusLane state={health.state} working={health.op !== null || working !== undefined} update={update === undefined || actionBlocked !== undefined ? undefined : {
           label: `Marketplace release available: ${update.version} · ${channelOf(update)}`,
           show: () => {
             setTab('changelog');
@@ -217,8 +226,8 @@ function DetailPane({ id, source, row, model, onUninstall, published, working, r
         }} />
       ) : (
         <div className={styles.offerLane} data-pl-part="lane" role="status">
-          <Text as="p" variant="title">{working ?? (recommendation.isPending ? 'Checking releases…' : 'Not installed')}</Text>
-          <Text as="p" tone="muted">{recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : 'Review published versions and declared capabilities before installing.'}</Text>
+          <Text as="p" variant="title">{working ?? (otherSource === undefined && recommendation.isPending ? 'Checking releases…' : noInstallation)}</Text>
+          <Text as="p" tone="muted">{otherSource ?? (recommendation.isError ? 'Couldn’t check recommended releases.' : recommended === undefined && !recommendation.isPending ? 'No verified recommendation. Check Versions for published packages.' : 'Review published versions and declared capabilities before installing.')}</Text>
         </div>
       )}
       <Tabs id={tabId} label={`${name} sections`} tabs={sections} selected={tab} onSelect={setTab} data-pl-part="detail-tabs" />

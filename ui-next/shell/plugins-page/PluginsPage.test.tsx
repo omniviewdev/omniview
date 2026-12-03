@@ -535,6 +535,24 @@ describe('marketplace', () => {
     expect(development.rebuild).toHaveBeenCalledExactlyOnceWith('berry');
   });
 
+  it('keeps the installed package visible to the matching Marketplace listing and confirms its update', async () => {
+    const release = publishedRelease('2.0.0');
+    const install = vi.fn<Marketplace['install']>(async () => undefined);
+    const { user } = await mount([inventoryEntry('berry', { phase: 'Running', revision: 'managed-archive' })], {
+      entries: [], marketplace: marketplaceFixture({
+        catalog: async () => [catalogEntry('berry')],
+        releases: async () => ({ versions: [release], effectiveChannel: 'stable', more: false }),
+        install,
+      }),
+    });
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    await user.click(screen.getByRole('tab', { name: 'Status' }));
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('1.0.0');
+    await user.click(await screen.findByRole('button', { name: 'Update to 2.0.0 from Marketplace' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Update' }));
+    expect(install).toHaveBeenCalledExactlyOnceWith('berry', release, false, { version: '1.0.0', channel: '', revision: 'managed-archive' });
+  });
+
   it('hides previously loaded linked Markdown on a same-revision refusal and lets the user retry', async () => {
     const read = vi.fn<NonNullable<PluginsPageDeps['readInstalledReadme']>>()
       .mockResolvedValueOnce('# Original source documentation')

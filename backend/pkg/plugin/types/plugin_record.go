@@ -53,7 +53,7 @@ type PluginRecord struct {
 	DevPath        string                `json:"devPath,omitempty"`
 	LastError      string                `json:"lastError,omitempty"`
 	ErrorCount     int                   `json:"errorCount"`
-	InstalledAt    time.Time             `json:"installedAt"` // Zero when there is no recorded installation.
+	InstalledAt    time.Time             `json:"archiveInstalledAt,omitzero"`
 	ReleaseChannel string                `json:"releaseChannel,omitempty"`
 
 	// Runtime-only fields (not persisted).
@@ -120,6 +120,8 @@ func NewPluginRecord(id string, meta config.PluginMeta, initialPhase lifecycle.P
 }
 
 // PluginStateRecord is the subset of PluginRecord that gets persisted to disk.
+// Archive transactions record archiveInstalledAt. Legacy installedAt values
+// were last-load timestamps and must not be presented as installation dates.
 type PluginStateRecord struct {
 	ID             string                `json:"id"`
 	Phase          lifecycle.PluginPhase `json:"phase"`
@@ -129,7 +131,7 @@ type PluginStateRecord struct {
 	DevPath        string                `json:"devPath,omitempty"`
 	LastError      string                `json:"lastError,omitempty"`
 	ErrorCount     int                   `json:"errorCount"`
-	InstalledAt    time.Time             `json:"installedAt"`
+	InstalledAt    time.Time             `json:"archiveInstalledAt,omitzero"`
 	ReleaseChannel string                `json:"releaseChannel,omitempty"`
 }
 

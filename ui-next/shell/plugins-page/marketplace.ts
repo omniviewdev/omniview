@@ -8,6 +8,9 @@ export const marketplaceReadOptions = { staleTime: FRESH_FOR, retry: false, refe
 export const marketplaceKey = ['plugins-marketplace'] as const;
 export const catalogKey = [...marketplaceKey, 'catalog'] as const;
 const EMPTY_CATALOG: ReadonlyMap<string, CatalogPlugin> = new Map();
+// A disabled observer must not attach to the previous listing's populated cache entry.
+const IDLE_RECOMMENDATION = ['plugins-marketplace-idle', 'recommendation'] as const;
+const IDLE_HISTORY = ['plugins-marketplace-idle', 'versions'] as const;
 
 export type Catalog = {
   readonly entries: ReadonlyMap<string, CatalogPlugin>;
@@ -46,7 +49,7 @@ export function useMarketplace(client: Marketplace): Catalog {
 export function useRecommendation(client: Marketplace | undefined, id: string, installedChannel: string) {
   return useQuery({
     ...marketplaceReadOptions,
-    queryKey: [...marketplaceKey, 'recommendation', id, installedChannel],
+    queryKey: client === undefined ? IDLE_RECOMMENDATION : [...marketplaceKey, 'recommendation', id, installedChannel],
     queryFn: client === undefined ? skipToken : async ({ signal }) => client.releases(id, '', 0, signal),
   });
 }
@@ -54,7 +57,7 @@ export function useRecommendation(client: Marketplace | undefined, id: string, i
 export function useReleaseHistory(client: Marketplace | undefined, id: string, installedChannel: string, channel = '') {
   return useInfiniteQuery({
     ...marketplaceReadOptions,
-    queryKey: [...marketplaceKey, 'versions', id, installedChannel, channel],
+    queryKey: client === undefined ? IDLE_HISTORY : [...marketplaceKey, 'versions', id, installedChannel, channel],
     queryFn: client === undefined ? skipToken : async ({ pageParam, signal }) => client.releases(id, channel, pageParam, signal),
     initialPageParam: 1,
     getNextPageParam: (last, pages, page) => {

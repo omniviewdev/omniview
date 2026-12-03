@@ -1,6 +1,6 @@
 import { Button, CollectionFooter, EmptyBody, ErrorBody, IconButton, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
 import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
-import { compactCount, facetsOf, filterCount, listEntry, ratingOf, SORTS, hasNewerPublication, visibleIds, type CatalogPlugin, type Facet, type Filters, type Sort, type Source } from './core/catalog';
+import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, marketplaceInstallation, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type Sort, type Source } from './core/catalog';
 import type { PluginsModel, Tile as TileSpec } from './core/model';
 import type { LocalPluginPick } from './core/types';
 import { useList, useRow } from './hooks';
@@ -50,7 +50,7 @@ function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {
 }
 
 const MarketRow = memo(function MarketRow({ model, plugin, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
-  const row = useRow(model, plugin.id);
+  const row = marketplaceInstallation(useRow(model, plugin.id));
   const update = hasNewerPublication(row, plugin);
   const word = row?.state.word;
   const status = releaseBusy ? 'Changing release…' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;

@@ -125,13 +125,18 @@ export const releaseId = (release: Release): string => `${channelOf(release)}:${
 export const originOf = (plugin: Installed): string => plugin.builtin ? 'Built-in' : plugin.devMode ? 'Dev-linked' : 'External';
 export const availableRelease = (release: Release): boolean => release.compatible && release.platform_available === true && release.artifact_checksum !== '';
 
+/** Only an installed archive participates in the marketplace view for the same ID. */
+export function marketplaceInstallation(row: RowView | undefined): RowView | undefined {
+  return row === undefined || row.plugin.revision === '' || row.plugin.builtin || row.plugin.devMode ? undefined : row;
+}
+
 export function releaseChangeBlocked(row: RowView | undefined): string | undefined {
   if (row === undefined) {
     return undefined;
   }
 
-  if (row.plugin.builtin || row.plugin.devMode) {
-    return 'This plugin is not managed as a marketplace package.';
+  if (marketplaceInstallation(row) === undefined) {
+    return row.plugin.revision === '' ? 'Wait for the host to report the installed package.' : 'This plugin is not managed as a marketplace package.';
   }
 
   if (row.op !== null || row.state.busy) {
@@ -178,15 +183,16 @@ export function blockedRelease(release: Release): string | undefined {
 }
 
 export function hasNewerPublication(row: RowView | undefined, plugin: CatalogPlugin | undefined): boolean {
-  if (row === undefined || plugin === undefined || row.plugin.builtin || row.plugin.devMode) {
+  const installed = marketplaceInstallation(row)?.plugin;
+  if (installed === undefined || plugin === undefined) {
     return false;
   }
 
-  if (row.plugin.releaseChannel !== '' && row.plugin.releaseChannel !== 'stable') {
+  if (installed.releaseChannel !== '' && installed.releaseChannel !== 'stable') {
     return false;
   }
 
-  return !plugin.latest_version.split('+', 1)[0]?.includes('-') && (versionOrder(plugin.latest_version, row.plugin.versionIdentity) ?? 0) > 0;
+  return !plugin.latest_version.split('+', 1)[0]?.includes('-') && (versionOrder(plugin.latest_version, installed.versionIdentity) ?? 0) > 0;
 }
 
 export const SORTS: Readonly<Record<Source, ReadonlyArray<{ readonly id: Sort; readonly label: string }>>> = {
@@ -225,7 +231,7 @@ export function listEntry(id: string, installed: RowView | undefined, catalog: C
     category: local?.category ?? catalog?.category ?? '',
     publisher: local?.publisher ?? catalog?.publisher_name ?? '',
     tags: local?.tags ?? catalog?.tags ?? null,
-    installed,
+    installed: source === 'marketplace' ? marketplaceInstallation(installed) : installed,
     catalog,
   };
 }

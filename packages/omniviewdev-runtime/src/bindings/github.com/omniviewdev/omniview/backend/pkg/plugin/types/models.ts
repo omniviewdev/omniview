@@ -188,6 +188,8 @@ export class PluginInfo {
 
 /**
  * PluginStateRecord is the subset of PluginRecord that gets persisted to disk.
+ * Archive transactions record archiveInstalledAt. Legacy installedAt values
+ * were last-load timestamps and must not be presented as installation dates.
  */
 export class PluginStateRecord {
     "id": string;
@@ -198,7 +200,7 @@ export class PluginStateRecord {
     "devPath"?: string;
     "lastError"?: string;
     "errorCount": number;
-    "installedAt": string;
+    "archiveInstalledAt"?: string;
     "releaseChannel"?: string;
 
     /** Creates a new PluginStateRecord instance. */
@@ -220,9 +222,6 @@ export class PluginStateRecord {
         }
         if (!("errorCount" in $$source)) {
             this["errorCount"] = 0;
-        }
-        if (!("installedAt" in $$source)) {
-            this["installedAt"] = "0001-01-01T00:00:00.000Z";
         }
 
         Object.assign(this, $$source);
