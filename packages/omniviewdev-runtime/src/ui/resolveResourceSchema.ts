@@ -20,6 +20,7 @@ type Read = {
 
 const FRESH_FOR_MS = 30_000;
 const MAX_FRESH = 8;
+const CACHEABLE_STATUSES: readonly EditorSchemaResult['status'][] = ['available', 'absent'];
 const pending = new Map<string, Read>();
 const fresh = new Map<string, { result: EditorSchemaResult; until: number }>();
 
@@ -120,7 +121,7 @@ export async function resolveResourceSchema({ pluginID, target, representation, 
     const cancel = new AbortController();
     const result = readSchema(lease, { id, revision }, cancel.signal, known).then(observed => {
       if (!cancel.signal.aborted && isConnectionReadinessCurrent(pluginID, connection, generation) &&
-          (observed.status === 'available' || observed.status === 'absent')) {
+          CACHEABLE_STATUSES.includes(observed.status)) {
         if (!fresh.has(key) && fresh.size >= MAX_FRESH) {
           const oldest = fresh.keys().next().value;
           if (oldest !== undefined) fresh.delete(oldest);
@@ -148,7 +149,8 @@ export async function resolveResourceSchema({ pluginID, target, representation, 
     }) : result);
     signal?.throwIfAborted();
     if (!isConnectionReadinessCurrent(pluginID, connection, generation)) throw staleTarget();
-    return observed;
+    // Keep shared observations private; the last waiter can take an uncached result.
+    return CACHEABLE_STATUSES.includes(observed.status) || read.waiters > 1 ? structuredClone(observed) : observed;
   } finally {
     if (abort) signal?.removeEventListener('abort', abort);
     if (--read.waiters === 0 && pending.get(key) === read) {

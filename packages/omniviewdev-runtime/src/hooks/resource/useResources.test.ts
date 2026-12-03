@@ -1412,12 +1412,63 @@ describe('curated resource editor schema', () => {
       $ref: '#/definitions/n1', definitions: { n1: { properties: { child: { $ref: '#/definitions/n1' } } } },
     });
     native.schema.mockReturnValueOnce(ready({ ...result, document: undefined, unchanged: true }));
-    await expect(resolveResourceSchema({ pluginID: 'provider', target: second.result.current.data!, representation })).resolves.toBe(result);
+    await expect(resolveResourceSchema({ pluginID: 'provider', target: second.result.current.data!, representation })).resolves.toEqual(result);
     expect(native.schema).toHaveBeenLastCalledWith('provider', { ...request, knownObservation: result.observation });
     native.schema.mockReturnValueOnce(failed(resetRequired));
     await expect(resolveResourceSchema({ pluginID: 'provider', target: second.result.current.data!, representation })).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
     first.unmount();
     second.unmount();
+    client.clear();
+  });
+
+  it('retains the document when a caller deletes it before an unchanged read', async () => {
+    const { client, wrapper } = setup();
+    const hook = mountTarget(wrapper);
+    await waitFor(() => expect(hook.result.current.data).toBeDefined());
+    const representation = { id: 'raw', revision: 'removed-schema-document' };
+    const options = { pluginID: 'provider', target: hook.result.current.data!, representation };
+    const reply = schema(representation.revision);
+    native.schema.mockReturnValueOnce(ready(reply))
+      .mockReturnValueOnce(ready({ ...reply, document: undefined, unchanged: true }));
+
+    const first = await resolveResourceSchema(options);
+    delete first.document;
+    await expect(resolveResourceSchema(options)).resolves.toMatchObject({
+      status: 'available',
+      document: { documentId: representation.revision, schema: { $ref: '#/definitions/n1' } },
+    });
+    hook.unmount();
+    client.clear();
+  });
+
+  it('isolates nested target and document state from concurrent callers and unchanged reads', async () => {
+    const { client, wrapper } = setup();
+    const hook = mountTarget(wrapper);
+    await waitFor(() => expect(hook.result.current.data).toBeDefined());
+    const representation = { id: 'raw', revision: 'nested-schema-state' };
+    const options = { pluginID: 'provider', target: hook.result.current.data!, representation };
+    const reply = schema(representation.revision);
+    native.schema.mockReturnValueOnce(ready(reply))
+      .mockReturnValueOnce(ready({ ...reply, document: undefined, unchanged: true }));
+
+    const first = resolveResourceSchema(options);
+    const second = resolveResourceSchema(options);
+    const result = await first;
+    result.target.representation!.revision = 'changed';
+    result.document!.documentId = 'changed';
+    const { definitions } = result.document!.schema as { definitions: { n1: { type: string } } };
+    definitions.n1.type = 'string';
+
+    const intact = {
+      target: { representation },
+      document: {
+        documentId: representation.revision,
+        schema: { definitions: { n1: { type: 'object' } } },
+      },
+    };
+    await expect(second).resolves.toMatchObject(intact);
+    await expect(resolveResourceSchema(options)).resolves.toMatchObject(intact);
+    hook.unmount();
     client.clear();
   });
 
