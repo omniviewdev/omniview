@@ -55,6 +55,21 @@ describe('Markdown', () => {
     expect(await screen.findByRole('link', { name: 'https://example.com/docs' })).toBeDefined();
   });
 
+  it('names distinct tasks after the safe destination text of their otherwise empty links', async () => {
+    const docs = 'https://example.com/docs';
+    const api = 'https://example.com/api';
+    render(<Markdown source={[
+      `- [ ] [](${docs})`,
+      '- [x] [![](https://example.com/badge.png)](HTTPS://EXAMPLE.COM:443/api)',
+      '- [ ] Ignore [](/settings)',
+    ].join('\n')} />);
+    expect(await screen.findByRole('checkbox', { name: docs })).toMatchObject({ checked: false, disabled: true });
+    expect(screen.getByRole('checkbox', { name: api })).toMatchObject({ checked: true, disabled: true });
+    expect(screen.getByRole('checkbox', { name: 'Ignore' })).toMatchObject({ checked: false, disabled: true });
+    expect(screen.getByRole('link', { name: docs }).textContent).toBe(docs);
+    expect(screen.getByRole('link', { name: api }).textContent).toBe(api);
+  });
+
   it('delegates activation without exposing a native navigation destination', async () => {
     const onOpenLink = vi.fn();
     render(<Markdown source="[Guide](http://example.com/)" onOpenLink={onOpenLink} />);

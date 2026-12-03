@@ -5,7 +5,7 @@ import { Button } from '../Button';
 import { tip } from '../TooltipHost';
 import type { MarkdownProps } from './Markdown';
 import styles from './Markdown.module.css';
-import { disambiguateFootnotes, prepareMarkdownHtml } from './markdownPlugins';
+import { disambiguateFootnotes, prepareMarkdownHtml, webURL } from './markdownPlugins';
 
 type LinkContextValue = {
   readonly prefix: string;
@@ -17,27 +17,6 @@ const LinkContext = createContext<LinkContextValue>({ prefix: '', onOpenLink: un
 const remarkPlugins = [remarkGfm, disambiguateFootnotes];
 const rehypePlugins = [prepareMarkdownHtml];
 
-function webURL(value: string, key: string): string {
-  if (key !== 'href') {
-    return '';
-  }
-
-  if (value.startsWith('#')) {
-    return value;
-  }
-
-  if (!/^https?:\/\//i.test(value)) {
-    return '';
-  }
-
-  try {
-    const url = new URL(value);
-    return url.username || url.password ? '' : url.href;
-  } catch {
-    return '';
-  }
-}
-
 type DocumentLinkProps = ExtraProps & {
   readonly children?: ReactNode;
   readonly href?: string | undefined;
@@ -46,20 +25,6 @@ type DocumentLinkProps = ExtraProps & {
   readonly 'aria-describedby'?: string | undefined;
   readonly 'aria-label'?: string | undefined;
 };
-
-function hasLinkText(child: NonNullable<ExtraProps['node']>['children'][number]): boolean {
-  if (child.type === 'text') {
-    return /\S/.test(child.value);
-  }
-
-  if (child.type === 'element') {
-    return child.tagName === 'img'
-      ? typeof child.properties.alt === 'string' && /\S/.test(child.properties.alt)
-      : child.children.some(hasLinkText);
-  }
-
-  return false;
-}
 
 function DocumentLink({ href, children, node, id, title, 'aria-describedby': describedBy, 'aria-label': label }: DocumentLinkProps) {
   const { prefix, onOpenLink } = useContext(LinkContext);
@@ -92,10 +57,9 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
     );
   }
 
-  const text = node?.children.some(hasLinkText) ? children : href;
   const titleTip = tip(title)['data-ov-tip'];
   if (onOpenLink === undefined) {
-    return <a href={href} tabIndex={0} data-ov-tip={titleTip} target="_blank" rel="noopener noreferrer">{text}</a>;
+    return <a href={href} tabIndex={0} data-ov-tip={titleTip} target="_blank" rel="noopener noreferrer">{children}</a>;
   }
 
   // A native destination would let the browser's link context menu bypass the host's opener.
@@ -108,7 +72,7 @@ function DocumentLink({ href, children, node, id, title, 'aria-describedby': des
     onOpenLink(href);
   };
 
-  return <button type="button" role="link" tabIndex={0} className={styles.inlineLink} data-ov-tip={titleTip} onClick={open} onAuxClick={open}>{text}</button>;
+  return <button type="button" role="link" tabIndex={0} className={styles.inlineLink} data-ov-tip={titleTip} onClick={open} onAuxClick={open}>{children}</button>;
 }
 
 function DocumentHeading({ id, children }: { readonly id?: string | undefined; readonly children?: ReactNode }) {

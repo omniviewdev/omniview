@@ -1,6 +1,51 @@
 import type { Element, ElementContent, Root as HtmlRoot } from 'hast';
 import type { Root, RootContent } from 'mdast';
 
+function externalURL(value: string): string {
+  if (!/^https?:\/\//i.test(value)) {
+    return '';
+  }
+
+  try {
+    const url = new URL(value);
+    return url.username || url.password ? '' : url.href;
+  } catch {
+    return '';
+  }
+}
+
+export function webURL(value: string, key: string): string {
+  if (key !== 'href') {
+    return '';
+  }
+
+  return value.startsWith('#') ? value : externalURL(value);
+}
+
+function hasLinkText(child: ElementContent): boolean {
+  if (child.type === 'text') {
+    return /\S/.test(child.value);
+  }
+
+  if (child.type === 'element') {
+    return child.tagName === 'img'
+      ? typeof child.properties.alt === 'string' && /\S/.test(child.properties.alt)
+      : child.children.some(hasLinkText);
+  }
+
+  return false;
+}
+
+function fillEmptyExternalLink(link: Element) {
+  const href = link.properties.href;
+  if (typeof href === 'string' && !link.children.some(hasLinkText)) {
+    const fallback = externalURL(href);
+    if (fallback) {
+      link.children = [{ type: 'text', value: fallback }];
+    }
+  }
+}
+
 /** Footnote targets are effectively opaque. In particular, a second reference to `a` must not collide with a reference to `a-2`. */
 export function disambiguateFootnotes() {
   return (root: Root) => {
@@ -76,17 +121,6 @@ function detachFootnotes(parent: Element, notes?: Element[]): Element[] | undefi
 export function prepareMarkdownHtml() {
   return (root: HtmlRoot) => {
     function visit(node: HtmlRoot | Element) {
-      if (node.type === 'element' && node.tagName === 'li') {
-        // Give the disabled checkbox a name from its own task text, not from nested tasks.
-        // A loose list keeps its first paragraph; a tight list flattens it into the item.
-        const first = node.children.find(child => child.type === 'element');
-        const children = first?.tagName === 'p' ? first.children : node.children;
-        const checkbox = first?.tagName === 'p' ? children[0] : first;
-        if (checkbox?.type === 'element' && checkbox.tagName === 'input') {
-          checkbox.properties.ariaLabel = visibleTaskText(children).replace(/\s+/g, ' ').trim() || 'Task';
-        }
-      }
-
       for (let index = 0; index < node.children.length; index += 1) {
         const child = node.children[index];
         if (child?.type !== 'element') {
@@ -99,9 +133,21 @@ export function prepareMarkdownHtml() {
             node.children.splice(index + 1, 0, ...notes);
             index += notes.length;
           }
+
+          fillEmptyExternalLink(child);
         }
 
         visit(child);
+      }
+
+      if (node.type === 'element' && node.tagName === 'li') {
+        // Read the rendered task text after filling empty links. A loose list keeps its first paragraph.
+        const first = node.children.find(child => child.type === 'element');
+        const children = first?.tagName === 'p' ? first.children : node.children;
+        const checkbox = first?.tagName === 'p' ? children[0] : first;
+        if (checkbox?.type === 'element' && checkbox.tagName === 'input') {
+          checkbox.properties.ariaLabel = visibleTaskText(children).replace(/\s+/g, ' ').trim() || 'Task';
+        }
       }
     }
 
