@@ -25,7 +25,7 @@ describe('FormActions', () => {
     expect(buttons.map((button) => button.textContent)).toEqual(['Cancel', 'Save draft', 'Preview', 'Publish']);
     for (const button of buttons) {
       expect(button.tagName).toBe('BUTTON');
-      expect(button.getAttribute('tabindex')).toBeNull();
+      expect(button.getAttribute('tabindex')).toBe('0');
     }
   });
 
@@ -58,6 +58,7 @@ describe('FormActions', () => {
     const button = screen.getByRole('button', { name: 'Create', description: 'Enter a name first' });
     expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(button.hasAttribute('disabled')).toBe(false);
+    expect(button.getAttribute('tabindex')).toBe('0');
     fireEvent.click(button);
     expect(onSelect).not.toHaveBeenCalled();
   });
