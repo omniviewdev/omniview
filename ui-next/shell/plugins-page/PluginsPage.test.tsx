@@ -376,9 +376,10 @@ describe('marketplace', () => {
     expect(install).toHaveBeenCalledExactlyOnceWith(plugin.id, release, false, undefined);
   });
 
-  it('renders real downloads without inventing a rating and returns focus from a lone Install', async () => {
+  it('keeps an unrated Install aligned and restores keyboard focus while its inventory is still loading', async () => {
     const settleInstall = Promise.withResolvers<unknown>();
-    const { user } = await mount([], { entries: [], marketplace: marketplaceFixture({
+    const inventory = Promise.withResolvers<readonly InventoryEntry[]>();
+    const { h, user } = await mount([], { entries: [], marketplace: marketplaceFixture({
       catalog: async () => [catalogEntry('berry', { review_count: 0, average_rating: 4.7, download_count: 100 })],
       releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable', more: false }),
       install: async () => settleInstall.promise,
@@ -397,24 +398,59 @@ describe('marketplace', () => {
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Install' }));
     const progress = await screen.findByRole('group', { name: 'Installing Berry' });
     expect(progress).toHaveFocus();
+    h.read.mockImplementation(async () => inventory.promise);
     await act(async () => {
       settleInstall.resolve(undefined);
     });
-    expect(await screen.findByRole('button', { name: 'Install 2.0.0' })).toHaveFocus();
+    expect(await screen.findByRole('button', { name: 'Install 2.0.0' })).not.toHaveFocus();
+    expect(detail).toHaveFocus();
+    await act(async () => {
+      inventory.resolve([inventoryEntry('berry', { revision: 'committed', metadata: { version: '2.0.0' } })]);
+    });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Install 2.0.0' })).not.toBeInTheDocument());
+    expect(detail).toHaveFocus();
   });
 
-  it('keeps a same-ID development fork README separate and reloads only the new installed revision', async () => {
-    const linked = inventoryEntry('berry', { devMode: true, revision: 'fork' });
+  it('keeps both sources of a same-ID fork inspectable, without letting Marketplace replace the link', async () => {
+    const linked = inventoryEntry('berry', { devMode: true, revision: 'fork', metadata: { name: 'Berry source fork' } });
     const readme = vi.fn(async () => '# Marketplace documentation');
+    const reviews = vi.fn<Marketplace['reviews']>(async () => [
+      { id: 'official-review', title: 'Published review', body: 'This review is for the marketplace release.', rating: 5, created_at: '' },
+    ]);
+    const install = vi.fn<Marketplace['install']>(async () => undefined);
     const readLocal = vi.fn<NonNullable<PluginsPageDeps['readInstalledReadme']>>()
       .mockResolvedValueOnce('# The linked fork\n\n- Owned by this folder')
       .mockResolvedValueOnce('');
-    const { h } = await mount([linked], {
+    const { h, user } = await mount([linked], {
       entries: [], readInstalledReadme: readLocal,
-      marketplace: marketplaceFixture({ catalog: async () => [catalogEntry('berry')], readme }),
+      marketplace: marketplaceFixture({
+        catalog: async () => [catalogEntry('berry', { name: 'Published Berry', review_count: 1, average_rating: 5 })],
+        releases: async () => ({ versions: [publishedRelease('2.0.0')], effectiveChannel: 'stable', more: false }),
+        readme, reviews, install,
+      }),
     });
     expect(await screen.findByRole('heading', { name: 'The linked fork' })).toBeInTheDocument();
     expect(readLocal).toHaveBeenCalledExactlyOnceWith('berry', 'fork');
+    expect(readme).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('tab', { name: 'Reviews' }));
+    expect(screen.getByText('No marketplace reviews')).toBeInTheDocument();
+    expect(reviews).not.toHaveBeenCalled();
+
+    await user.click(await screen.findByRole('radio', { name: 'Marketplace 1' }));
+    expect(await screen.findByRole('heading', { name: 'Marketplace documentation' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Published Berry' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'The linked fork' })).not.toBeInTheDocument();
+    expect(readLocal).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('tab', { name: 'Reviews 1' }));
+    expect(await screen.findByText('This review is for the marketplace release.')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Versions' }));
+    const blocked = await screen.findByRole('button', { name: 'Install' });
+    expect(blocked).toHaveAttribute('aria-disabled', 'true');
+    await user.click(blocked);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(install).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('radio', { name: 'Installed 1' }));
     h.list.current = [{ ...linked, revision: 'replacement', devMode: false }];
     await act(async () => {
       h.events.emit('plugin/inventory_changed', { pluginID: 'berry' });
@@ -423,7 +459,26 @@ describe('marketplace', () => {
     expect(await screen.findByText('No README was included with this installation.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'The linked fork' })).not.toBeInTheDocument();
     expect(readLocal).toHaveBeenLastCalledWith('berry', 'replacement');
-    expect(readme).not.toHaveBeenCalled();
+    expect(readme).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides previously loaded linked Markdown on a same-revision refusal and lets the user retry', async () => {
+    const read = vi.fn<NonNullable<PluginsPageDeps['readInstalledReadme']>>()
+      .mockResolvedValueOnce('# Original source documentation')
+      .mockRejectedValueOnce(new Error('the installed README could not be read'))
+      .mockResolvedValueOnce('# Corrected source documentation');
+    const { user } = await mount([inventoryEntry('berry', { devMode: true, revision: 'same-source' })], {
+      entries: [], readInstalledReadme: read,
+    });
+    expect(await screen.findByRole('heading', { name: 'Original source documentation' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Status' }));
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
+    expect(await screen.findByText('Couldn’t load the README')).toBeInTheDocument();
+    expect(screen.getByText(/at most 256 KiB/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Original source documentation' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Corrected source documentation' })).toBeInTheDocument();
+    expect(read.mock.calls).toEqual(Array.from({ length: 3 }, () => ['berry', 'same-source']));
   });
 
   it('blocks an incompatible release and keeps a failed update on the installed version', async () => {

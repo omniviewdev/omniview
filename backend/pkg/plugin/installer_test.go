@@ -316,6 +316,8 @@ func TestInstallPluginFromPath_RefreshesInventoryOnlyAfterDurablePublication(t *
 				require.Len(t, persisted, 1)
 				assert.Equal(t, "0.4.0", persisted[0].Metadata.Version)
 				assert.Equal(t, lifecycle.PhaseRunning, persisted[0].Phase)
+				assert.False(t, persisted[0].InstalledAt.IsZero(), "a successful package transaction records when this archive was installed")
+				assert.True(t, persisted[0].InstalledAt.Equal(visibleInventory[0].InstalledAt))
 				bundle, readErr := os.ReadFile(pm.pluginsRoot.ResolvePath("flux/assets/entry.js"))
 				require.NoError(t, readErr)
 				assert.Equal(t, "installed bundle", string(bundle))
