@@ -50,6 +50,24 @@ type EditorSchemaDocument struct {
 	Schema     json.RawMessage `json:"schema"`
 }
 
+// TargetEditorSchemaRequest pins the read to the provider, authority and catalog
+// of the acquired representation. KnownObservation makes revalidation metadata-only
+// when the same normalized schema observation is still current.
+type TargetEditorSchemaRequest struct {
+	Request          resourcev2.SchemaRequest `json:"request"`
+	Provider         string                   `json:"provider"`
+	Authority        string                   `json:"authority"`
+	CatalogRevision  string                   `json:"catalogRevision"`
+	KnownObservation string                   `json:"knownObservation,omitempty"`
+}
+
+type TargetEditorSchemaResult struct {
+	EditorSchemaResult
+	Unchanged bool `json:"unchanged,omitempty"`
+}
+
+type targetEditorSchemaKey struct{}
+
 const (
 	editorStatusAvailable   = "available"
 	editorStatusAbsent      = "absent"
@@ -125,9 +143,22 @@ func (c *controller) admitSchemaTarget(ctx context.Context, pluginID string, pro
 	if err := resourcev2.ValidateSchemaRequest(request); err != nil {
 		return ctx, nil, err
 	}
+	pin, pinned := ctx.Value(targetEditorSchemaKey{}).(TargetEditorSchemaRequest)
+	if pinned && (request.Target.Representation == nil || pin.Provider == "" || pin.Authority == "" || pin.CatalogRevision == "") {
+		return ctx, nil, resourcev2.NewError("INVALID_REQUEST", "An acquired representation, provider, authority and catalog revision are required.")
+	}
 	ctx, catalog, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, request.Route, request.Type, schemaReference(request))
 	if err != nil {
 		return ctx, nil, err
+	}
+	if pinned {
+		c.pluginsMu.RLock()
+		matches := catalog.Provider == pin.Provider && catalog.Revision == pin.CatalogRevision &&
+			c.authorityCurrentLocked(pluginID, request.Route, pin.Provider, request.Type, pin.Authority)
+		c.pluginsMu.RUnlock()
+		if !matches {
+			return ctx, nil, resourcev2.NewError("RESET_REQUIRED", "The acquired schema target is no longer current.")
+		}
 	}
 	ctx, snapshot, err := c.observeSchemaSnapshot(ctx, pluginID, generation, request.Route, catalog)
 	if err != nil {
@@ -217,6 +248,21 @@ func schemaFields(ctx context.Context, entry *resourcecatalog.Entry, resolution 
 	}
 	out.Truncated, out.TruncationReason = navigation.Truncated, navigation.TruncationReason
 	return out, nil
+}
+
+// ResolveTargetEditorSchema uses the same continuous native admission as the legacy
+// resolver, rechecking the acquisition both before reading and before returning.
+func (c *controller) ResolveTargetEditorSchema(ctx context.Context, pluginID string, request TargetEditorSchemaRequest) (TargetEditorSchemaResult, error) {
+	result, err := c.ResolveEditorSchema(context.WithValue(ctx, targetEditorSchemaKey{}, request), pluginID, request.Request)
+	if err != nil {
+		return TargetEditorSchemaResult{}, err
+	}
+	unchanged := request.KnownObservation != "" && request.KnownObservation == result.Observation &&
+		(result.Status == editorStatusAvailable || result.Status == editorStatusAbsent)
+	if unchanged {
+		result.Document = nil
+	}
+	return TargetEditorSchemaResult{EditorSchemaResult: result, Unchanged: unchanged}, nil
 }
 
 func (c *controller) ResolveEditorSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (out EditorSchemaResult, retErr error) {

@@ -49,7 +49,7 @@ export type PluginEntry = Named &
 
 export type LoaderDeps = {
   /** `dev` is a plugin linked to its source tree: its bundle is the one its dev server builds. */
-  readonly importBundle: (id: string, dev: boolean) => Promise<unknown>;
+  readonly importBundle: (id: string, dev: boolean, signal: AbortSignal) => Promise<unknown>;
   readonly clearBundle: (id: string) => void;
   readonly log: (message: string, detail: unknown) => void;
 };
@@ -76,9 +76,10 @@ async function developmentOrigin(id: string): Promise<string> {
  * one place a static import cannot serve, because the point is to keep the loader out of the entry chunk.
  */
 export const productionDeps: LoaderDeps = {
-  importBundle: async (id, dev) => {
+  importBundle: async (id, dev, signal) => {
     const loader = await import('../loader/importBundle');
-    return dev ? loader.importDevBundle(id, await developmentOrigin(id)) : loader.importBundle(id);
+    signal.throwIfAborted();
+    return dev ? loader.importDevBundle(id, await developmentOrigin(id), undefined, signal) : loader.importBundle(id, undefined, signal);
   },
   clearBundle: (id) => {
     void import('../loader/importBundle').then((loader) => {
@@ -127,7 +128,7 @@ export class PluginStore {
   private entries: ReadonlyMap<string, PluginEntry> = new Map();
   private snapshot: readonly PluginEntry[] = [];
   private readonly listeners = new Set<() => void>();
-  private readonly generation = new Map<string, number>();
+  private readonly lifetimes = new Map<string, AbortController>();
   private readonly waiting: Array<() => void> = [];
   private running = 0;
 
@@ -285,41 +286,39 @@ export class PluginStore {
 
   /** Loads a plugin again from its files: the failed one, or one whose files changed. Its modules are dropped first, so no chunk of the old files is linked to the new. */
   private async reload(descriptor: PluginDescriptor): Promise<void> {
-    this.deps.clearBundle(descriptor.id);
+    this.supersede(descriptor.id);
     return this.start(descriptor);
   }
 
   /** The answers of loads that are on their way are stale from now on, and so are the modules of what they were loading. */
   private supersede(id: string): void {
-    this.generation.set(id, (this.generation.get(id) ?? 0) + 1);
+    this.lifetimes.get(id)?.abort();
+    this.lifetimes.delete(id);
     this.deps.clearBundle(id);
   }
 
   private async start(descriptor: PluginDescriptor): Promise<void> {
-    const generation = (this.generation.get(descriptor.id) ?? 0) + 1;
-    this.generation.set(descriptor.id, generation);
+    const life = new AbortController();
+    this.lifetimes.set(descriptor.id, life);
     this.set({ ...named(descriptor), phase: 'loading' });
-    return this.run(descriptor, generation);
+    return this.run(descriptor, life);
   }
 
-  private async run(descriptor: PluginDescriptor, generation: number): Promise<void> {
+  private async run(descriptor: PluginDescriptor, life: AbortController): Promise<void> {
     await this.acquire();
     try {
-      const exports = await this.deps.importBundle(descriptor.id, descriptor.dev === true);
-      this.settle(descriptor, generation, { ...named(descriptor), phase: 'ready', contribution: admitOrThrow(exports) });
+      if (life.signal.aborted) return;
+      const exports = await this.deps.importBundle(descriptor.id, descriptor.dev === true, life.signal);
+      if (life.signal.aborted) return;
+      this.set({ ...named(descriptor), phase: 'ready', contribution: admitOrThrow(exports) });
     } catch (error) {
+      if (life.signal.aborted) return;
+      life.abort();
       const failure = classify(error);
       this.deps.log(`plugin "${descriptor.id}" did not load (${failure.kind})`, { failure, error });
-      this.settle(descriptor, generation, { ...named(descriptor), phase: 'failed', failure });
+      this.set({ ...named(descriptor), phase: 'failed', failure });
     } finally {
       this.release();
-    }
-  }
-
-  /** An answer for a load that a later one superseded is dropped. */
-  private settle(descriptor: PluginDescriptor, generation: number, entry: PluginEntry): void {
-    if (this.generation.get(descriptor.id) === generation) {
-      this.set(entry);
     }
   }
 

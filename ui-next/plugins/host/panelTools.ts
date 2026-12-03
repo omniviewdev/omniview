@@ -229,7 +229,7 @@ export function subjectOpener({ tabs, contributions, connections, notices, resol
     const how = dispositionOf(event, { platform });
     if (subject.kind === 'connection') {
       void connections?.actions.go(subject.plugin, subject.connection, { how, source }).then((result) => {
-        if (!result.ok) {
+        if (!result.ok && !result.cancelled) {
           refused(subject, result.reason);
         }
       });

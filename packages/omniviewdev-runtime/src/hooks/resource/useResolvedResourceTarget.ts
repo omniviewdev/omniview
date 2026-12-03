@@ -1,11 +1,29 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ResolveTarget } from '../../resource/v2/client';
-import type { ResolveTargetRequest } from '../../resource/v2/host';
+import type { ResolvedResourceTarget, ResolveTargetRequest } from '../../resource/v2/host';
 import { parseAppError } from '../../errors/parseAppError';
 import { useResolvedPluginId } from '../useResolvedPluginId';
 import { useConnectionReadiness } from '../connection/useConnectionReadiness';
 import { useConnectionGeneration } from './useConnectionGeneration';
 import { useConnectionQueryGuard } from './useConnectionQueryGuard';
+
+export type TargetLease = {
+  readonly pluginID: string;
+  readonly connection: string;
+  readonly generation: number;
+  readonly type: string;
+  readonly representation: string;
+  readonly provider: string;
+  readonly authority: string;
+  readonly catalogRevision: string;
+};
+
+// Keep operation provenance with the acquired object, not its membership label.
+const targetLeases = new WeakMap<ResolvedResourceTarget, TargetLease>();
+
+export function resolvedResourceTargetLease(target: ResolvedResourceTarget): TargetLease | undefined {
+  return targetLeases.get(target);
+}
 
 /**
  * Authority, generation and representation admission belong to the host.
@@ -30,16 +48,28 @@ export function useResolvedResourceTarget({
   const query = useQuery({
     queryKey: [pluginID, 'resource-v2', 'resolve-target', request, generation],
     queryFn: queryEnabled ? async ({ signal, queryKey }) => {
+      const resolve = async () => {
+        const target = await guardQuery(queryKey, signal, () => ResolveTarget(pluginID, request));
+        targetLeases.set(target, {
+          pluginID, connection: target.target.route.connection, generation,
+          type: target.target.type, representation: target.target.representation,
+          provider: target.target.provider, authority: target.target.authority,
+          catalogRevision: target.catalogRevision,
+        });
+        return target;
+      };
       try {
-        return await guardQuery(queryKey, signal, () => ResolveTarget(pluginID, request));
+        return await resolve();
       } catch (error) {
         if (parseAppError(error).code !== 'RESET_REQUIRED') throw error;
         await queryClient.invalidateQueries({ queryKey: [pluginID, 'resource-v2', 'catalog', request.route, generation] });
-        return guardQuery(queryKey, signal, () => ResolveTarget(pluginID, request));
+        return resolve();
       }
     } : skipToken,
     enabled: queryEnabled,
     retry: false,
+    // The host always issues a new target ID. Keep the new acquisition object and its lease.
+    structuralSharing: false,
     // The key carries the connection generation, so within it a remount reuses the admission for as long as the cache
     // keeps it (the default gcTime) instead of resolving it again.
     staleTime: 5 * 60_000,

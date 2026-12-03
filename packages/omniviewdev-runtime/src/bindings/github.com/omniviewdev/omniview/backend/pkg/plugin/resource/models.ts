@@ -1273,6 +1273,88 @@ export class SourcePageMetadata {
     }
 }
 
+/**
+ * TargetEditorSchemaRequest pins the read to the provider, authority and catalog
+ * of the acquired representation. KnownObservation makes revalidation metadata-only
+ * when the same normalized schema observation is still current.
+ */
+export class TargetEditorSchemaRequest {
+    "request": resourcev2$0.SchemaRequest;
+    "provider": string;
+    "authority": string;
+    "catalogRevision": string;
+    "knownObservation"?: string;
+
+    /** Creates a new TargetEditorSchemaRequest instance. */
+    constructor($$source: Partial<TargetEditorSchemaRequest> = {}) {
+        if (!("request" in $$source)) {
+            this["request"] = null;
+        }
+        if (!("provider" in $$source)) {
+            this["provider"] = "";
+        }
+        if (!("authority" in $$source)) {
+            this["authority"] = "";
+        }
+        if (!("catalogRevision" in $$source)) {
+            this["catalogRevision"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TargetEditorSchemaRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TargetEditorSchemaRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new TargetEditorSchemaRequest($$parsedSource as Partial<TargetEditorSchemaRequest>);
+    }
+}
+
+export class TargetEditorSchemaResult {
+    "type": string;
+    "target": resourcev2$0.SchemaTarget;
+    "observation": string;
+    "status": string;
+    "code"?: string;
+    "schemaRevision"?: string;
+    "dialect"?: string;
+    "root"?: string;
+    "document"?: EditorSchemaDocument | null;
+    "unchanged"?: boolean;
+
+    /** Creates a new TargetEditorSchemaResult instance. */
+    constructor($$source: Partial<TargetEditorSchemaResult> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("target" in $$source)) {
+            this["target"] = null;
+        }
+        if (!("observation" in $$source)) {
+            this["observation"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new TargetEditorSchemaResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): TargetEditorSchemaResult {
+        const $$createField8_0 = $$createType13;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("document" in $$parsedSource) {
+            $$parsedSource["document"] = $$createField8_0($$parsedSource["document"]);
+        }
+        return new TargetEditorSchemaResult($$parsedSource as Partial<TargetEditorSchemaResult>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = apperror$0.AppError.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);

@@ -93,6 +93,12 @@ export type {
 } from '../resource/v2/domain';
 export type { Schema, SchemaProperty, SchemaType } from '../resource/v2/ancillary';
 
+// One schema observation for an owner's acquired native target. Not linked to contribution roles.
+export { resolveResourceSchema } from './resolveResourceSchema';
+export type { ResolveResourceSchemaOptions } from './resolveResourceSchema';
+export type { AuxiliarySchemaTarget, SchemaTarget } from '../resource/v2/domain';
+export type { EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus } from '../resource/v2/schema';
+
 // A record's body is an exact `Value` tree: `valueToJSON` is its presentation projection, `jsonToValue` its inverse (a test builds a record with it).
 export { jsonToValue, valueToJSON } from '../resource/v2/value';
 

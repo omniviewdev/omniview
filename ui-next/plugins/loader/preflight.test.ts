@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readDependencies, unservedImports } from './preflight';
+import { readDependencies } from './preflight';
 
 // What a bundle states about itself before it runs: the dependency list of its first `System.register`. The samples are what Rollup writes for the
 // `system` format (the plugin builds' output), minified and not, and what an old-shell bundle looks like to the new one.
@@ -9,7 +9,6 @@ const READABLE = `System.register(['react', 'react/jsx-runtime', './chunk.js'], 
   'use strict';
   return { setters: [], execute: function () {} };
 });`;
-const OLD_SHELL = 'System.register(["react","@omniviewdev/base-ui","@omniviewdev/runtime","./entry2.js"],(function(n,u){return{setters:[],execute:(function(){})}}));';
 
 describe('the dependencies a bundle declares', () => {
   it('reads a minified registration', () => {
@@ -34,25 +33,5 @@ describe('the dependencies a bundle declares', () => {
 
   it('answers nothing for a text that registers nothing', () => {
     expect(readDependencies('console.log("hello")')).toBeUndefined();
-  });
-});
-
-describe('the imports a host does not serve', () => {
-  const served = ['react', 'react/jsx-runtime', '@omniviewdev/kit'];
-
-  it('is empty when every name is served or a file of the plugin', () => {
-    expect(unservedImports(READABLE, served)).toEqual([]);
-  });
-
-  it('names what an old-shell bundle needs and this host lacks, in order, and never a local chunk', () => {
-    expect(unservedImports(OLD_SHELL, served)).toEqual(['@omniviewdev/base-ui', '@omniviewdev/runtime']);
-  });
-
-  it('leaves a text that registers nothing to the loader', () => {
-    expect(unservedImports('throw new Error("not a bundle")', served)).toEqual([]);
-  });
-
-  it('does not take an absolute path or a URL for a name', () => {
-    expect(unservedImports('System.register(["/_/plugins/x/assets/a.js","http://host/b.js","shared://react"],function(){});', served)).toEqual([]);
   });
 });

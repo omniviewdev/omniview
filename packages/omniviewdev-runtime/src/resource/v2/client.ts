@@ -27,6 +27,8 @@ import type {
   EditorSchemaResult,
   SchemaFieldsRequest,
   SchemaFieldsResult,
+  TargetEditorSchemaRequest,
+  TargetEditorSchemaResult,
 } from './schema';
 import type { CompletionRequest, CompletionResponse } from './authoring';
 import type { AppError } from '../../errors/types';
@@ -157,6 +159,8 @@ export const CompletePredicate = (pluginID: string, request: CompletionRequest) 
   invoke<CompletionResponse>('CompletePredicate', pluginID, request);
 export const ResolveEditorSchema = (pluginID: string, request: SchemaRequest) =>
   invoke<EditorSchemaResult>('ResolveEditorSchema', pluginID, request);
+export const ResolveTargetEditorSchema = (pluginID: string, request: TargetEditorSchemaRequest) =>
+  invoke<TargetEditorSchemaResult>('ResolveTargetEditorSchema', pluginID, request);
 export const GetRelationships = (pluginID: string, route: AccessRoute, type: string) =>
   invoke<RelationshipDescriptor[]>('GetRelationships', pluginID, route, type);
 export const ResolveRelationships = (pluginID: string, request: GetRequest) =>

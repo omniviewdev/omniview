@@ -191,6 +191,9 @@ func (s *ServiceWrapper) CompletePredicate(ctx context.Context, pluginID string,
 func (s *ServiceWrapper) ResolveEditorSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (EditorSchemaResult, error) {
 	return s.Ctrl.ResolveEditorSchema(s.realmContext(ctx), pluginID, request)
 }
+func (s *ServiceWrapper) ResolveTargetEditorSchema(ctx context.Context, pluginID string, request TargetEditorSchemaRequest) (TargetEditorSchemaResult, error) {
+	return s.Ctrl.ResolveTargetEditorSchema(s.realmContext(ctx), pluginID, request)
+}
 func (s *ServiceWrapper) ResolveSchema(ctx context.Context, pluginID string, request resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
 	return s.Ctrl.ResolveSchema(s.realmContext(ctx), pluginID, request)
 }

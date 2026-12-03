@@ -26,8 +26,8 @@ export type RuntimeScope = {
 type Passed = 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'valueToJSON';
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
-/** What a contributor never gets: the accessor of an owner's native root, and an owner's own saved data (`pluginData`, LH2: a contribution never reads its owner's store, and the host does not check which plugin's store a caller names, R10). */
-type Withheld = 'extensionRootOf' | 'pluginData';
+/** Native roots, owner data and editor schemas are capabilities of a plugin's own pages, not its contributions. */
+type Withheld = 'extensionRootOf' | 'pluginData' | 'resolveResourceSchema';
 /** Every other export reads or opens something of a plugin, so each is bound. A name added to the entry does not build here until it is classified. */
 type Bound = Exclude<keyof typeof Runtime, Passed | Copied | Withheld>;
 

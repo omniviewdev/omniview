@@ -13,6 +13,8 @@ import { useResourceMutations } from './useResourceMutations';
 import { useExecuteAction } from './useResourceActions';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
 import type { ActionRequest, MutationRequest } from '../../resource/v2/domain';
+import type { EditorSchemaResult } from '../../resource/v2/schema';
+import { resolveResourceSchema } from '../../ui/resolveResourceSchema';
 import type {
   HostEnumerateRequest,
   HostRecord,
@@ -30,6 +32,7 @@ const native = vi.hoisted(() => ({
   generations: new Map<string, number>(),
   listeners: new Set<() => void>(),
   resolveTarget: vi.fn(),
+  schema: vi.fn(),
   get: vi.fn(),
   groups: vi.fn(),
   catalog: vi.fn(),
@@ -40,6 +43,7 @@ const native = vi.hoisted(() => ({
 vi.mock('../../resource/v2/client', () => ({
   Enumerate: native.enumerate,
   ResolveTarget: native.resolveTarget,
+  ResolveTargetEditorSchema: native.schema,
   Get: native.get,
   GetResourceGroups: native.groups,
   Catalog: native.catalog,
@@ -278,6 +282,7 @@ beforeEach(() => {
   native.catalog.mockImplementation(() => ready(catalogOf('Pods')));
   native.resolveTarget.mockReset();
   native.resolveTarget.mockImplementation(() => ready(targetOf(request.targetId)));
+  native.schema.mockReset();
 });
 
 afterEach(async () => {
@@ -1364,4 +1369,88 @@ it('reuses a target admission across remounts within five minutes of resolving i
   expect(native.resolveTarget).toHaveBeenCalledTimes(2);
   third.unmount();
   client.clear();
+});
+
+describe('curated resource editor schema', () => {
+  const schema = (revision: string, root = '#/definitions/n1'): EditorSchemaResult => ({
+    type: 'items', target: { representation: { id: 'raw', revision } },
+    observation: revision, status: 'available', root,
+    document: {
+      documentId: revision,
+      schema: JSON.stringify({ $schema: 'http://json-schema.org/draft-07/schema#', definitions: { n1: { type: 'object', properties: { child: { $ref: '#/definitions/n1' } } } } }),
+    },
+  });
+
+  it('roots and shares one exact observation without letting one caller cancel the other', async () => {
+    const { client, wrapper } = setup();
+    const first = mountTarget(wrapper);
+    await waitFor(() => expect(first.result.current.data).toBeDefined());
+    native.resolveTarget.mockImplementationOnce(() => ready(targetOf('second')));
+    const second = renderHook(() => useResolvedResourceTarget({
+      pluginID: 'provider', route: podsRoute, type: 'items', representation: 'raw',
+    }), { wrapper });
+    await waitFor(() => expect(second.result.current.data?.targetId).toBe('second'));
+    const pending = Promise.withResolvers<EditorSchemaResult>();
+    const cancel = vi.fn(async () => {});
+    native.schema.mockReturnValueOnce(Object.assign(pending.promise, { cancel }));
+    const abort = new AbortController();
+    const representation = { id: 'raw', revision: 'shared-schema' };
+    const a = resolveResourceSchema({ pluginID: 'provider', target: first.result.current.data!, representation, signal: abort.signal });
+    const b = resolveResourceSchema({ pluginID: 'provider', target: second.result.current.data!, representation });
+    const request = {
+      request: { route: podsRoute, type: 'items', target: { representation } },
+      provider: 'provider', authority: 'authority', catalogRevision: 'catalog-1',
+    };
+    expect(native.schema).toHaveBeenCalledExactlyOnceWith('provider', request);
+    const cancelled = expect(a).rejects.toMatchObject({ name: 'AbortError' });
+    abort.abort();
+    await cancelled;
+    expect(cancel).not.toHaveBeenCalled();
+    pending.resolve(schema(representation.revision));
+    const result = await b;
+    expect(result.document?.schema).toMatchObject({
+      $ref: '#/definitions/n1', definitions: { n1: { properties: { child: { $ref: '#/definitions/n1' } } } },
+    });
+    native.schema.mockReturnValueOnce(ready({ ...result, document: undefined, unchanged: true }));
+    await expect(resolveResourceSchema({ pluginID: 'provider', target: second.result.current.data!, representation })).resolves.toBe(result);
+    expect(native.schema).toHaveBeenLastCalledWith('provider', { ...request, knownObservation: result.observation });
+    native.schema.mockReturnValueOnce(failed(resetRequired));
+    await expect(resolveResourceSchema({ pluginID: 'provider', target: second.result.current.data!, representation })).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
+    first.unmount();
+    second.unmount();
+    client.clear();
+  });
+
+  it('refuses invented or retired targets and cancels a late result on connection replacement', async () => {
+    const { client, wrapper } = setup();
+    const hook = mountTarget(wrapper);
+    await waitFor(() => expect(hook.result.current.data).toBeDefined());
+    const target = hook.result.current.data!;
+    const representation = { id: 'raw', revision: 'retired-schema' };
+    await expect(resolveResourceSchema({ pluginID: 'provider', target: { ...target }, representation })).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
+    await expect(resolveResourceSchema({ pluginID: 'another', target, representation })).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
+    await expect(resolveResourceSchema({ pluginID: 'provider', target, representation: { ...representation, id: 'another' } })).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
+    expect(native.schema).not.toHaveBeenCalled();
+
+    const held = Promise.withResolvers<EditorSchemaResult>();
+    const cancel = vi.fn(async () => {});
+    native.schema.mockReturnValueOnce(Object.assign(held.promise, { cancel }));
+    const stale = expect(resolveResourceSchema({ pluginID: 'provider', target, representation })).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
+    native.resolveTarget.mockImplementationOnce(() => ready(targetOf('replacement')));
+    act(() => {
+      native.generation++;
+      for (const listener of [...native.listeners]) listener();
+    });
+    await stale;
+    expect(cancel).toHaveBeenCalledOnce();
+    held.resolve(schema(representation.revision));
+    await waitFor(() => expect(hook.result.current.data?.targetId).toBe('replacement'));
+    await expect(resolveResourceSchema({ pluginID: 'provider', target, representation })).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
+
+    native.schema.mockReturnValueOnce(ready(schema(representation.revision, '#/definitions/missing')));
+    await expect(resolveResourceSchema({ pluginID: 'provider', target: hook.result.current.data!, representation })).resolves.toMatchObject({ status: 'invalid' });
+    expect(native.schema).toHaveBeenCalledTimes(2);
+    hook.unmount();
+    client.clear();
+  });
 });

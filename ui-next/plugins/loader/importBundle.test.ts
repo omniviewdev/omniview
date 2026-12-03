@@ -1,13 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as Runtime from '@omniviewdev/runtime/ui/v1';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError, classify } from './failure';
 import { clearBundle, devEntryUrl, entryUrl, importBundle, importDevBundle } from './importBundle';
-import { systemJs } from './systemjs';
 
 // The loader against the real SystemJS and a faked `fetch`: SystemJS fetches the plugin's file through the hook the loader installs, the host reads what
 // the bundle imports, and only then does SystemJS evaluate it. What the Go host serves (the allow-list, `no-store`, status 400 for a file it cannot read)
 // is stood in for by a response; the browser check runs the real host.
 
 const ANSWER = 'System.register(["react"],function(e){var r;return{setters:[function(m){r=m}],execute:function(){e("answer",typeof r.useState)}}});';
+const SCHEMA = 'System.register(["@omniviewdev/runtime/ui/v1"],function(e){return{setters:[function(m){e("schema",m.resolveResourceSchema)}],execute:function(){}}});';
+const schemaOptions: Runtime.ResolveResourceSchemaOptions = {
+  pluginID: 'schema-owner', representation: { id: 'native', revision: '1' },
+  target: {
+    targetId: 'not-acquired', authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: '1',
+    target: { route: { connection: 'dev' }, provider: 'native', authority: 'test', type: 'items', scope: [], representation: 'native' },
+  },
+};
+type SchemaPage = { schema: typeof Runtime.resolveResourceSchema };
 
 type Served = { readonly status?: number; readonly body: string } | 'hang';
 
@@ -44,6 +53,36 @@ describe('importBundle', () => {
 
     expect(entryUrl('acme')).toBe(`${window.location.origin}/_/plugins/acme/assets/entry.js`);
     expect(loaded).toMatchObject({ answer: 'function' });
+  });
+
+  it('binds an installed page chunk to its own resolver and retires that capability on reload', async () => {
+    const id = schemaOptions.pluginID;
+    files[entryUrl(id)] = { body: 'System.register(["./schema.js"],function(e){return{setters:[function(m){e("schema",m.schema)}],execute:function(){}}});' };
+    files[new URL('./schema.js', entryUrl(id)).href] = { body: SCHEMA };
+    const first = await importBundle(id) as SchemaPage;
+    await expect(first.schema({ ...schemaOptions, pluginID: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    clearBundle(id);
+    const next = await importBundle(id) as SchemaPage;
+    await expect(first.schema(schemaOptions)).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(next.schema(schemaOptions)).rejects.toMatchObject({ code: 'RESET_REQUIRED' });
+    clearBundle(id);
+  });
+
+  it('does not link a page to assets in another loaded plugin', async () => {
+    const owner = schemaOptions.pluginID;
+    const neighbor = 'schema-neighbor';
+    files[entryUrl(owner)] = { body: SCHEMA };
+    files[entryUrl(neighbor)] = { body: SCHEMA };
+    const first = await importBundle(owner) as SchemaPage;
+    const second = await importBundle(neighbor) as SchemaPage;
+    await expect(first.schema({ ...schemaOptions, pluginID: neighbor })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(second.schema(schemaOptions)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+    clearBundle(neighbor);
+    files[entryUrl(neighbor)] = { body: `System.register([${JSON.stringify(entryUrl(owner))}],function(e){return{setters:[function(m){e('schema',m.schema)}],execute:function(){}}}); window.__ran = true;` };
+    await expect(importBundle(neighbor)).rejects.toBeInstanceOf(IncompatibleBundleError);
+    expect(Reflect.get(window, '__ran')).toBeUndefined();
+    clearBundle(owner);
   });
 
   it('refuses a bundle that imports what the host does not serve, and runs none of it', async () => {
@@ -119,12 +158,13 @@ describe('clearBundle', () => {
     files[entryUrl('keep')] = { body: ANSWER };
     files[entryUrl('keep-too')] = { body: ANSWER };
     await importBundle('keep');
-    await importBundle('keep-too');
+    const other = await importBundle('keep-too');
 
     clearBundle('keep');
 
-    expect(systemJs.has(entryUrl('keep'))).toBe(false);
-    expect(systemJs.has(entryUrl('keep-too'))).toBe(true);
+    files[entryUrl('keep')] = { body: 'System.register([],function(e){return{execute:function(){e("answer","replaced")}}});' };
+    await expect(importBundle('keep')).resolves.toMatchObject({ answer: 'replaced' });
+    await expect(importBundle('keep-too')).resolves.toBe(other);
   });
 });
 
@@ -145,6 +185,17 @@ describe('importDevBundle', () => {
 
     expect(await importDevBundle('acme', origin)).toMatchObject({ answer: 'function' });
     expect(entry).toBe(`${origin}/__omniview/page/v1/assets/entry.js`);
+  });
+
+  it('withdraws the dev page resolver with the plugin load, before its files are cleared', async () => {
+    const { origin, entry } = leased();
+    files[entry] = { body: 'System.register([],function(e,c){return{execute:async function(){e("schema",(await c.import("@omniviewdev/runtime/ui/v1")).resolveResourceSchema)}}});' };
+    const lifetime = new AbortController();
+    const page = await importDevBundle(schemaOptions.pluginID, origin, undefined, lifetime.signal) as SchemaPage;
+    await expect(page.schema({ ...schemaOptions, pluginID: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    lifetime.abort();
+    await expect(page.schema(schemaOptions)).rejects.toMatchObject({ name: 'AbortError' });
+    clearBundle(schemaOptions.pluginID);
   });
 
   it('refuses a bundle that imports what the host does not serve, and runs none of it: the rule of an installed bundle', async () => {
@@ -181,17 +232,41 @@ describe('importDevBundle', () => {
 
   it('drops the entry and the chunks of a plugin imported from its dev server, and no other plugin\'s', async () => {
     const { origin, entry, chunk } = leased();
-    files[entry] = { body: 'System.register(["./chunk.js"],function(){return{setters:[function(){}],execute:function(){}}});' };
-    files[chunk] = { body: 'System.register([],function(){return{execute:function(){}}});' };
+    files[entry] = { body: 'System.register(["./chunk.js"],function(e){return{setters:[function(m){e("answer",m.answer)}],execute:function(){}}});' };
+    files[chunk] = { body: 'System.register([],function(e){return{execute:function(){e("answer","old")}}});' };
     files[entryUrl('keep')] = { body: ANSWER };
-    await importDevBundle('acme', origin);
-    await importBundle('keep');
-    expect(systemJs.has(chunk)).toBe(true);
+    await expect(importDevBundle('acme', origin)).resolves.toMatchObject({ answer: 'old' });
+    const keep = await importBundle('keep');
 
     clearBundle('acme');
 
-    expect(systemJs.has(entry)).toBe(false);
-    expect(systemJs.has(chunk)).toBe(false);
-    expect(systemJs.has(entryUrl('keep'))).toBe(true);
+    files[chunk] = { body: 'System.register([],function(e){return{execute:function(){e("answer","new")}}});' };
+    await expect(importDevBundle('acme', origin)).resolves.toMatchObject({ answer: 'new' });
+    await expect(importBundle('keep')).resolves.toBe(keep);
+  });
+
+  it('replaces a generation without waiting for its old fetch at the same URL', async () => {
+    const { origin, entry } = leased();
+    const pending = Promise.withResolvers<Response>();
+    const started = Promise.withResolvers<void>();
+    vi.mocked(fetch).mockImplementationOnce(() => {
+      started.resolve();
+      return pending.promise;
+    });
+    const stale = expect(importDevBundle('generation', origin, 500)).rejects.toMatchObject({ name: 'AbortError' });
+    await started.promise;
+    clearBundle('generation');
+    files[entry] = { body: ANSWER };
+    try {
+      await expect(importDevBundle('generation', origin, 500)).resolves.toMatchObject({ answer: 'function' });
+      await stale;
+    } finally {
+      const retired = new Response('window.__ran = true;', { headers: { 'content-type': 'text/javascript' } });
+      const read = vi.spyOn(retired, 'text');
+      pending.resolve(retired);
+      await pending.promise;
+      expect(read).not.toHaveBeenCalled();
+      clearBundle('generation');
+    }
   });
 });

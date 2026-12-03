@@ -1,11 +1,16 @@
 import { Link } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TabsStore } from '../../shell';
+import { installDialog } from '../../shell/palette/testing';
 import type { ContextV1, DetailPageV1, DetailSource, DetailView, ListPageV1 } from '../contract/v1';
 import { acme, answering, startedOn, widgetPage, WIDGETS, type Widget } from '../testing';
+import type { ConnectionsApi } from './connections';
 import { describeDetail } from './contributions';
 import { PluginHost, type PluginHostProps } from './PluginHost';
+import { unusedVerbs } from './homeTesting';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
@@ -107,6 +112,7 @@ const selectedTab = () => tabs().find((tab) => tab.getAttribute('aria-selected')
 const labels = () => tabs().map((tab) => tab.textContent);
 
 beforeEach(() => {
+  installDialog();
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
 });
 
@@ -266,6 +272,121 @@ describe('the detail page of a route', () => {
     await user.keyboard('{Enter}');
     expect(selectedTab()).toHaveAccessibleName('Widgets, north');
     expect(labels()).toHaveLength(2);
+  });
+});
+
+describe('a detail page local draft', () => {
+  const draftPage: DetailPageV1 = {
+    ...sprocketPage,
+    usePage: (context) => {
+      const [draft, setDraft] = useState('');
+      const original = sprocketPage.usePage(context);
+      const detail = view();
+      return {
+        ...original, unsaved: draft !== '',
+        scope: [{ label: 'Connection', icon: 'server', text: context.route.connection ?? 'none', role: 'connection' }],
+        source: { ...original.source, view: {
+          ...detail,
+          tabs: { ...detail.tabs, notes: { kind: 'custom', fill: true,
+            content: <textarea aria-label="Local draft" value={draft} onChange={event => setDraft(event.currentTarget.value)} />,
+          } },
+        } },
+      };
+    },
+  };
+  const catalog = [ready(draftPage)];
+  const installed = { ...plugins, getSnapshot: () => catalog };
+
+  it('protects the local draft from Back until Discard, and does not restore it on Forward', async () => {
+    const { user } = mount({ plugins: installed });
+    await user.click(screen.getByRole('link', { name: 'alpha' }));
+    await user.click(screen.getByRole('tab', { name: /Notes/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
+    await user.click(screen.getByRole('tab', { name: 'Overview' }));
+    const back = screen.getByRole('button', { name: 'Back' });
+    await user.click(back);
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    await user.click(cancel);
+    expect(screen.getByRole('heading', { name: 'alpha' })).toBeVisible();
+
+    await user.click(back);
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(screen.getByRole('heading', { name: 'Widgets' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Forward' }));
+    await user.click(screen.getByRole('tab', { name: /Notes/ }));
+    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('');
+    expect(selectedTab()).not.toHaveAccessibleName(/unsaved changes/);
+  });
+
+  it('retains the draft under keep-alive pressure and closes only after Discard', async () => {
+    let store: TabsStore | undefined;
+    const session = startedOn(catalog)!;
+    const { user } = mount({ link: deep('alpha'), plugins: installed, session: { ...session, attach: parts => {
+      store = parts.tabs as TabsStore;
+      return session.attach(parts);
+    } } });
+    await user.click(screen.getByRole('tab', { name: /Notes/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'keep me');
+    for (let index = 0; index < 6; index++) {
+      await user.click(screen.getByRole('button', { name: 'New tab' }));
+    }
+    const dirty = screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ });
+    await user.click(dirty);
+    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('keep me');
+    const saved = JSON.stringify(store!.serialise());
+    expect(saved).not.toContain('keep me');
+    expect(saved).not.toContain('"unsaved"');
+    const close = () => fireEvent(dirty, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true }));
+    close();
+    await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('keep me');
+
+    close();
+    const originallyAsked = await screen.findByRole('button', { name: 'Discard' });
+    act(() => {
+      const id = store!.getSnapshot().active!;
+      store!.setUnsaved(id, false);
+      store!.setUnsaved(id, true);
+    });
+    await user.click(originallyAsked);
+    expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('keep me');
+
+    close();
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('tab', { name: /alpha · Sprocket/ })).toBeNull();
+  });
+
+  it('keeps the draft when a connection switch is cancelled and navigates only after Discard', async () => {
+    const read = (id: string) => ({ connection: { id, name: id }, readiness: 'CONNECTED' });
+    const connections: ConnectionsApi = {
+      ...unusedVerbs,
+      states: async () => ({ acme: [read('north'), read('south')] }),
+      start: async () => ({ status: 'CONNECTED' }),
+      onStatus: () => () => undefined,
+      onSync: () => () => undefined,
+    };
+    const showPopover = document.createElement('style');
+    showPopover.textContent = '[popover] { display: block !important; }';
+    document.head.append(showPopover);
+    try {
+      const { user } = mount({ plugins: installed, link: deep('alpha'), connections });
+      await user.click(screen.getByRole('tab', { name: /Notes/ }));
+      await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
+      const switchToSouth = async () => {
+        await user.click(await screen.findByRole('button', { name: 'Connection: north' }));
+        await user.click(await screen.findByRole('option', { name: /south/ }));
+      };
+      await switchToSouth();
+      await user.click(await screen.findByRole('button', { name: 'Cancel' }));
+      expect(screen.getByRole('textbox', { name: 'Local draft' })).toHaveValue('edited');
+      await switchToSouth();
+      await user.click(await screen.findByRole('button', { name: 'Discard' }));
+      expect(await screen.findByRole('heading', { name: 'Widgets' })).toBeVisible();
+      expect(selectedTab()).toHaveAccessibleName('Widgets, south');
+    } finally {
+      showPopover.remove();
+    }
   });
 });
 
