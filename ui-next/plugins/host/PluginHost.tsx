@@ -1,7 +1,6 @@
 import { ErrorBody, LinkProvider, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { MAX_RESOURCE_DELETE_TARGETS } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
 import { DetailPage, headingOf, ListPage, type PageMemory } from '../../page';
 import {
   browserSave,
@@ -92,7 +91,7 @@ import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
 import { createResourceShells } from './resourceShells';
-import { createResourceDeletes, deleteIdentity, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
+import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
 import { attachPanelTools, badgesOf, cancelFailed, resolverOf, subjectOpener } from './panelTools';
@@ -105,6 +104,7 @@ import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
 import { ListWithMenus } from './ListWithMenus';
+import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
 import { PlaceholderPage } from './PlaceholderPage';
 import { QuickView } from './QuickView';
@@ -682,22 +682,36 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
   const view = page.usePage(context);
   const { frame, source } = view;
   const { rows, refresh, refreshing, state } = source;
-  const target = view.deleteTarget;
+  const { deleteTarget, selectionIdentity } = view;
+  const ready = state.kind === 'ready' && !refreshing;
   const getRowKey = page.definition.getRowKey;
   useLayoutEffect(() => bind({
-    ready: state.kind === 'ready' && !refreshing,
+    ready,
     scope: chosen,
-    verifySelection: (confirmed, rowKeys) => matchesDeleteSelection(rows, getRowKey, target, confirmed, rowKeys),
+    verifySelection: deleteTarget === undefined ? undefined : (confirmed, rowKeys) => matchesDeleteSelection(rows, getRowKey, deleteTarget, confirmed, rowKeys),
     refresh,
-  }), [bind, state.kind, refreshing, chosen, rows, getRowKey, target, refresh]);
-  const deletion = target === undefined || ask === undefined || readIn === undefined ? undefined : {
-    target,
-    identity: deleteIdentity,
-    requested: (key: string) => deletes.wasRequested(entry, readIn, key),
-    subscribe: deletes.subscribeReceipts,
-    maxTargets: MAX_RESOURCE_DELETE_TARGETS,
-    ask,
-  };
+  }), [bind, ready, chosen, rows, getRowKey, deleteTarget, refresh]);
+  const commands = useListSelectionCommands(view.selectionActions, host, plugins, readIn, chosen);
+  const deletion = useMemo(() => deleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
+    deletes, owner: entry, connection: readIn, ask, targetOf: deleteTarget, ready,
+  }), [deletes, entry, readIn, ask, deleteTarget, ready]);
+  const selectable = commands !== undefined || deletion !== undefined;
+  const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
+  const selectionOptions = useMemo(() => {
+    const actions = deletion === undefined ? commands : commands === undefined ? [deletion.action] : [...commands, deletion.action];
+    if (actions === undefined) {
+      return undefined;
+    }
+
+    return {
+      actions,
+      scope: selectionScope,
+      getRowIdentity: (row: unknown) => listRowWitness(row, selectionIdentity),
+      capture: deletion?.capture,
+      rowItems: deletion?.rowItems,
+      subscribe: deletion?.subscribe,
+    };
+  }, [commands, deletion, selectionIdentity, selectionScope]);
   const definition = useGuardedDefinition(page.definition, entry.id);
   // A list that places a menu point is drawn through a child that holds the menu hooks (`ListWithMenus`): they read the window's navigation, which changes with every tab switch, and this component, which calls the plugin's data hook, must not be drawn again for that. A list that places none has no such child.
   const places = definition.rowOutlet !== undefined || ownData(view, 'headerMenuOutlet') !== undefined;
@@ -707,9 +721,9 @@ function ListContribution({ entry, route, page: pageId, frames, panelHost, memor
   }, [frames, route, frame]);
 
   return places ? (
-    <ListWithMenus definition={definition} source={source} memory={memory} host={host} entries={entries} view={view} deletion={deletion} />
+    <ListWithMenus definition={definition} source={source} memory={memory} host={host} entries={entries} view={view} selection={selectionOptions} />
   ) : (
-    <ListPage definition={definition} source={source} memory={memory} deletion={deletion} />
+    <ListPage definition={definition} source={source} memory={memory} selection={selectionOptions} />
   );
 }
 

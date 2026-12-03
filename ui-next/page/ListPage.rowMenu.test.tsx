@@ -1,5 +1,6 @@
 import { MenuHost, type MenuItem } from '@omniviewdev/kit';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installPopover, teardown } from '../shell/notices/testing';
 import type { ListPageDefinition, ListSource } from './definition';
@@ -123,21 +124,8 @@ describe('ListPage: the menu of a row', () => {
   });
 });
 
-describe('ListPage: resource deletion', () => {
-  type DeleteActions = NonNullable<ListPageProps<Item>['deletion']>;
-  const deletion = (target: DeleteActions['target']): DeleteActions => ({
-    target,
-    identity: (reference) => reference.address.id,
-    requested: () => false,
-    subscribe: () => () => undefined,
-    maxTargets: 50,
-    ask: vi.fn(),
-  });
-
-  it('names checkboxes from row labels or identity text without resolving Delete targets', () => {
-    const target = vi.fn(() => {
-      throw new Error('Target resolution failed');
-    });
+describe('ListPage: selection and row actions', () => {
+  it('names checkboxes from row labels or identity text', () => {
     render(page({
       ...base,
       rowLabel: (row) => {
@@ -151,44 +139,36 @@ describe('ListPage: resource deletion', () => {
         ...column,
         text: (row) => row.name === 'gamma' ? '' : [{ text: row.name }, { text: 'Secondary text' }],
       })),
-    }, undefined, { deletion: deletion(target) }));
+    }, undefined, { selection: { actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: vi.fn() }] } }));
 
     expect(within(rowOf('alpha')).getByRole('checkbox', { name: 'Select Named alpha' })).toBeVisible();
     expect(within(rowOf('beta')).getByRole('checkbox', { name: 'Select beta' })).toBeVisible();
     expect(within(rowOf('gamma')).getByRole('checkbox', { name: 'Select Item' })).toBeVisible();
-    expect(target).not.toHaveBeenCalled();
   });
 
-  it('keeps selection and the row menu usable when resolving a Delete target throws', () => {
-    const actions = deletion(row => {
-      if (row.name !== 'beta') {
-        throw new Error('Target resolution failed');
-      }
-
-      return {
-        name: row.name,
-        kind: 'Item',
-        reference: { address: { provider: 'test', authority: 'lab', type: 'item', scope: [], id: row.key } },
-      };
-    });
-    const definition = { ...base, rowMenu: own };
-    const { rerender } = render(page(definition, undefined, { deletion: actions }));
-    const bulk = screen.getByRole('button', { name: 'Delete selected' });
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select beta' }));
-    expect(bulk).not.toHaveAttribute('aria-disabled');
-
-    rerender(page(definition, [ITEMS[0], item('b', 'beta-two')], { deletion: actions }));
-    expect(screen.getByRole('checkbox', { name: 'Select beta-two' })).toBeChecked();
-    expect(bulk).toHaveAccessibleDescription('Some selected resources are hidden, changed, or unavailable for deletion.');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+  it('keeps a row menu action separate from the bulk selection and clears only its accepted row', async () => {
+    const inspect = vi.fn();
+    const rowItems: NonNullable<NonNullable<ListPageProps<Item>['selection']>['rowItems']> = (row, batch) => [{
+      kind: 'action',
+      id: 'archive-one',
+      label: `Archive ${row.name}`,
+      onSelect: () => {
+        inspect(batch.rows);
+        batch.clear(new Set(batch.rowKeys));
+      },
+    }];
+    render(page({ ...base, rowMenu: own }, undefined, {
+      selection: { actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: vi.fn() }], rowItems },
+    }));
     const alpha = screen.getByRole('checkbox', { name: 'Select alpha' });
+    const beta = screen.getByRole('checkbox', { name: 'Select beta' });
     fireEvent.click(alpha);
+    fireEvent.click(beta);
+    fireEvent.contextMenu(rowOf('beta'), { button: 2 });
+    expect(drawn()).toEqual(['Open beta', 'Archive beta']);
+    await userEvent.setup().click(screen.getByRole('menuitem', { name: 'Archive beta' }));
+    expect(inspect).toHaveBeenCalledExactlyOnceWith([ITEMS[1]]);
     expect(alpha).toBeChecked();
-    expect(bulk).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.contextMenu(rowOf('alpha'), { button: 2 });
-    expect(screen.getByRole('menuitem', { name: 'Open alpha' })).toBeVisible();
-    expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
-    expect(actions.ask).not.toHaveBeenCalled();
+    expect(beta).not.toBeChecked();
   });
 });

@@ -18,7 +18,7 @@ type Guardable = { readonly id: string; readonly label: string; readonly onSelec
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof value === 'object' && value !== null && 'then' in value && typeof value.then === 'function';
 
-function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFailure): TCommand {
+function commandRunner(command: Guardable, failed: CommandFailure): () => void {
   const run = (): void => {
     const fail = (error: unknown): void => {
       try {
@@ -39,7 +39,11 @@ function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFai
     }
   };
 
-  return { ...command, onSelect: run };
+  return run;
+}
+
+function guard<TCommand extends Guardable>(command: TCommand, failed: CommandFailure): TCommand {
+  return { ...command, onSelect: commandRunner(command, failed) };
 }
 
 /** The items of a menu with the action of each target guarded, in groups and submenus at any depth: what a person chooses in a command's menu is the plugin's callback like the command's own. A checkbox or a radio group holds a value, not a command: it is left as it is. */
@@ -86,14 +90,39 @@ export function guardCommands(commands: Omit<PageHeaderCommands, 'utility'> | un
 }
 
 /** What a plugin's failed command becomes in this window: its failure notice, with the way to ask again. */
-function usePageFailures(plugin: string): CommandFailure {
+function usePageFailures(plugin: string) {
   const { store } = useNotices();
-  return useCallback<CommandFailure>(
-    (error, retry) => {
+  return useCallback(
+    (error: unknown, retry: (() => void) | undefined) => {
       failureNotice(store, plugin, error, retry);
     },
     [store, plugin],
   );
+}
+
+let nextSelectionRun = 0;
+
+/** Selection commands rerun through their current selection and visit guards, if those still hold. */
+export function useRunPageCommand(plugin: string) {
+  const { store } = useNotices();
+  return useCallback((command: Guardable, canRetry: () => boolean) => {
+    const group = `selection-command:${++nextSelectionRun}`;
+    commandRunner(command, (error, retry) => {
+      if (!canRetry()) {
+        failureNotice(store, plugin, error, undefined, `${group}:retired`);
+        return;
+      }
+
+      failureNotice(store, plugin, error, () => {
+        if (!canRetry()) {
+          const detail = 'The selection is no longer current. Select the rows again.';
+          throw Object.assign(new Error(detail), { type: 'omniview:selection/changed', title: 'Selection changed', status: 409, detail });
+        }
+
+        retry();
+      }, group);
+    })();
+  }, [store, plugin]);
 }
 
 /** A list page's definition with its header commands guarded. The same object while there is nothing to guard. */

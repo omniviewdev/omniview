@@ -4,15 +4,18 @@ import userEvent from '@testing-library/user-event';
 import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { executeResourceDelete } from '../../../packages/omniviewdev-runtime/src/resource/v2/delete';
+import type { TabsStore } from '../../shell';
 import { createNoticesStore } from '../../shell/core/notices';
 import { installPopover, teardown } from '../../shell/notices/testing';
-import type { ContextV1, DetailPageV1, ResourceDeleteTargetV1 } from '../contract/v1';
-import { acme, answering, widgetPage, type Widget } from '../testing';
+import type { LoadedSession } from '../../shell/session';
+import { admitOrThrow } from '../contract/admit';
+import type { ContextV1, DetailPageV1, ListPageDefinition, ListPageViewV1, ListSelectionActionV1, ResourceDeleteTargetV1 } from '../contract/v1';
+import { acme, answering, startedOn, widgetPage, type Widget } from '../testing';
 import type { ConnectionsApi } from './connections/api';
 import { pluginSource, unusedVerbs } from './homeTesting';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
-import { createResourceDeletes, ResourceDeleteQuestion } from './resourceDelete';
+import { createResourceDeletes, deleteIdentity, ResourceDeleteQuestion } from './resourceDelete';
 import type { HostRoute } from './route';
 
 vi.mock(import('../../../packages/omniviewdev-runtime/src/resource/v2/delete'), async original => ({
@@ -59,7 +62,18 @@ function resourceState<T>(initial: T) {
   };
 }
 
-function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA, BETA]) {
+type ListOptions = {
+  readonly deletion?: 'current' | 'legacy' | 'none';
+  readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<Widget>>;
+  readonly rowMenu?: ListPageDefinition<Widget>['rowMenu'];
+  readonly headerOutlet?: boolean;
+  readonly selectionIdentity?: ListPageViewV1<Widget>['selectionIdentity'];
+  readonly resolveDelete?: (row: Row) => ResourceDeleteTargetV1 | undefined;
+  readonly captureTabs?: boolean;
+};
+
+function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA, BETA], options: ListOptions = {}) {
+  const { deletion = 'current', selectionActions, rowMenu, headerOutlet, selectionIdentity, resolveDelete, captureTabs = false } = options;
   const rows = resourceState(initialRows);
   const detail = resourceState<Row | undefined>(ALPHA);
   const refresh = vi.fn<() => Promise<void>>(async () => undefined);
@@ -75,10 +89,26 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     const list = answering(current)(context);
     return {
       ...list, source: { ...list.source, refresh },
-      deleteTarget: row => {
-        const latest = current.find(candidate => candidate === row);
-        return latest === undefined || latest.unavailable ? undefined : rowTarget(latest.name, latest.incarnation, latest.revision);
-      },
+      ...(headerOutlet ? { headerMenuOutlet: { point: 'actions', context: {} } } : {}),
+      ...(selectionActions === undefined ? {} : { selectionActions }),
+      ...(deletion === 'current' ? {
+        selectionIdentity: selectionIdentity ?? ((widget: Widget) => {
+          const { name, incarnation } = widget as Row;
+          return rowTarget(name, incarnation).reference;
+        }),
+      } : {}),
+      ...(deletion === 'none' ? {} : {
+        deleteTarget: (row: Widget) => {
+          const latest = current.find(candidate => candidate === row);
+          if (latest === undefined) {
+            return undefined;
+          }
+
+          return resolveDelete === undefined
+            ? latest.unavailable ? undefined : rowTarget(latest.name, latest.incarnation, latest.revision)
+            : resolveDelete(latest);
+        },
+      }),
     };
   });
   const widget: DetailPageV1 = {
@@ -107,11 +137,11 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
   };
   const entry: PluginEntry = {
     id: 'acme', name: 'Acme', phase: 'ready',
-    contribution: acme({ pages: {
+    contribution: admitOrThrow({ contributionV1: acme({ pages: {
       ...acme().pages,
-      widgets: { ...widgets, definition: { ...widgets.definition, rowLabel: (row: Widget) => row.name } },
+      widgets: { ...widgets, definition: { ...widgets.definition, rowLabel: (row: Widget) => row.name, ...(rowMenu === undefined ? {} : { rowMenu }) } },
       widget,
-    } }),
+    } }) }),
   };
   const api: ConnectionsApi = {
     ...unusedVerbs,
@@ -120,14 +150,24 @@ function scenario(link = route('widgets'), initialRows: readonly Row[] = [ALPHA,
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
   };
+  let tabs: TabsStore | undefined;
+  const started = captureTabs ? startedOn([entry]) : undefined;
+  const session: LoadedSession | undefined = started === undefined ? undefined : {
+    ...started,
+    attach(parts) {
+      tabs = parts.tabs as TabsStore;
+      return started.attach(parts);
+    },
+  };
   const props: PluginHostProps = {
-    plugins: pluginSource([entry]), inventory: 'ready', link, connections: api,
+    plugins: pluginSource([entry]), inventory: 'ready', link, connections: api, session,
     onRetry: vi.fn(), onRetryInventory: vi.fn(), terminals: { shells: { getSnapshot: () => noShells, subscribe: () => () => undefined } },
   };
   const host = (at: HostRoute) => <MenuHost><PluginHost {...props} link={at} /></MenuHost>;
   const view = render(host(link));
   return {
     user: userEvent.setup(), rows, detail, refresh,
+    reload: () => tabs?.reload(),
     deleteFromList: (target: ResourceDeleteTargetV1) => askFromList?.([target]),
     open: (at: HostRoute) => {
       view.rerender(host(at));
@@ -160,6 +200,137 @@ const selected = (name: string) => screen.getByRole('checkbox', { name: `Select 
 const bulk = () => screen.getByRole('button', { name: 'Delete selected' });
 const inDialog = () => within(screen.getByRole('dialog'));
 
+const copyNames: ListSelectionActionV1<Widget> = {
+  id: 'copy-names', label: 'Copy selected names', icon: 'copy',
+  onSelect: async rows => {
+    await navigator.clipboard.writeText(rows.map(row => row.name).join('\n'));
+  },
+};
+
+describe('plugin list selection commands', () => {
+  it.each(['none', 'current'] as const)('copies the whole selection with Delete mode %s', async deletion => {
+    const { user } = scenario(route('widgets'), [ALPHA, { ...BETA, unavailable: true }, GAMMA], {
+      deletion, selectionActions: [copyNames], headerOutlet: deletion === 'current',
+    });
+
+    const copy = await screen.findByRole('button', { name: 'Copy selected names' });
+    expect(copy).toHaveAccessibleDescription('Select rows to use this action.');
+    await user.click(selected('beta'));
+    await user.click(selected('alpha'));
+    await user.click(copy);
+    expect(await navigator.clipboard.readText()).toBe('alpha\nbeta');
+
+    if (deletion === 'current') {
+      await user.click(bulk());
+      expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+    } else {
+      expect(screen.queryByRole('button', { name: 'Delete selected' })).not.toBeInTheDocument();
+    }
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('admits an older row-menu bundle and keeps its menu without adding selection', async () => {
+    installPopover();
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], {
+      deletion: 'none',
+      rowMenu: row => [{ kind: 'action', id: 'copy-name', label: 'Copy name', onSelect: async () => {
+        await navigator.clipboard.writeText(row.name);
+      } }],
+    });
+
+    const row = await screen.findByRole('row', { name: /beta/ });
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    fireEvent.contextMenu(row, { button: 2, clientX: 40, clientY: 60 });
+    await user.click(screen.getByRole('menuitem', { name: 'Copy name' }));
+    expect(await navigator.clipboard.readText()).toBe('beta');
+  });
+
+  it('keeps one actionable command for duplicate IDs, with busy used as a spinner', async () => {
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], {
+      selectionActions: [{ ...copyNames, busy: true }, { ...copyNames, label: 'Conflicting duplicate' }],
+    });
+
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    expect(screen.queryByRole('button', { name: 'Conflicting duplicate' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
+    expect(await navigator.clipboard.readText()).toBe('alpha');
+  });
+
+  it('retries a rejected command against the latest observation of the same selection', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const copy = vi.fn(async (rows: readonly Widget[]) => {
+      await navigator.clipboard.writeText(rows.map(widget => (widget as Row).revision ?? widget.name).join('\n'));
+    }).mockRejectedValueOnce(new Error('Clipboard was unavailable'));
+    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], {
+      selectionActions: [{ ...copyNames, onSelect: copy }],
+    });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+
+    act(() => {
+      rows.set([{ ...ALPHA, revision: 'revised alpha' }, BETA]);
+    });
+    await user.click(retry);
+    expect(await navigator.clipboard.readText()).toBe('revised alpha');
+    report.mockRestore();
+  });
+
+  it('keeps a retired failure separate from another invocation’s Retry, and refuses stale Retry presses', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const timeout = {
+      type: 'omniview:resource/timeout', title: 'Timed out', status: 408, code: 'TIMEOUT', detail: 'The operation did not complete.',
+    };
+    const second = Promise.withResolvers<void>();
+    const copy = vi.fn<(rows: readonly Widget[]) => Promise<void>>().mockRejectedValueOnce(timeout).mockReturnValueOnce(second.promise);
+    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], {
+      selectionActions: [{ ...copyNames, onSelect: copy }],
+    });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+
+    await user.click(screen.getByRole('button', { name: 'Clear selection' }));
+    await user.click(selected('beta'));
+    await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
+    act(() => {
+      rows.set([ALPHA, { ...BETA, incarnation: 'replacement' }]);
+    });
+    await act(async () => {
+      second.reject(timeout);
+    });
+
+    const errors = screen.getAllByRole('alert', { name: /^Error: Timed out/ });
+    expect(errors).toHaveLength(2);
+    expect(errors.filter(error => within(error).queryByRole('button', { name: 'Retry' }) !== null)).toHaveLength(1);
+    await user.click(retry);
+    expect(await screen.findByText('The selection is no longer current. Select the rows again.')).toBeVisible();
+    expect(copy).toHaveBeenCalledTimes(2);
+    report.mockRestore();
+  });
+
+  it('refuses a Retry for the retired tab location when the same route reloads', async () => {
+    const report = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const copy = vi.fn<(rows: readonly Widget[]) => Promise<void>>().mockRejectedValueOnce(new Error('Clipboard unavailable'));
+    const { user, reload } = scenario(route('widgets'), [ALPHA, BETA], {
+      selectionActions: [{ ...copyNames, onSelect: copy }], captureTabs: true,
+    });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    act(() => {
+      expect(reload()).toMatchObject({ status: 'done' });
+      fireEvent.click(retry);
+    });
+
+    expect(await screen.findByText('The selection is no longer current. Select the rows again.')).toBeVisible();
+    expect(copy).toHaveBeenCalledTimes(1);
+    report.mockRestore();
+  });
+});
+
 describe('confirmed resource deletion in the window', () => {
   it('does not send caller mutations made after the approval snapshot', () => {
     const controller = createResourceDeletes(createNoticesStore());
@@ -184,6 +355,7 @@ describe('confirmed resource deletion in the window', () => {
     installPopover();
     const { user } = scenario();
     const checkbox = await screen.findByRole('checkbox', { name: 'Select alpha' });
+    await user.click(selected('beta'));
     checkbox.focus();
     // Native input context menus belong to the input. Invoke the row's menu on the row itself.
     fireEvent.contextMenu(screen.getByRole('row', { name: /alpha/ }), { button: 2, clientX: 40, clientY: 60 });
@@ -200,6 +372,7 @@ describe('confirmed resource deletion in the window', () => {
     await user.click(cancel);
     expect(execute).not.toHaveBeenCalled();
     expect(checkbox).toHaveFocus();
+    expect(selected('beta')).toBeChecked();
   });
 
   it.each([10, 50])('keeps all %i resources available to review with one keyboard scroll stop', async count => {
@@ -313,8 +486,8 @@ describe('confirmed resource deletion in the window', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
-  it('disables Delete selected after a list context request for the selection is accepted', async () => {
-    const { user, deleteFromList } = scenario();
+  it.each(['current', 'legacy'] as const)('disables %s selection after a list context request is accepted', async deletion => {
+    const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], { deletion });
     execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
     const checkbox = await screen.findByRole('checkbox', { name: 'Select alpha' });
     await user.click(checkbox);
@@ -329,17 +502,131 @@ describe('confirmed resource deletion in the window', () => {
     expect(bulk()).toHaveAttribute('aria-disabled', 'true');
   });
 
-  it('refuses the whole selection when a row key now points to a different incarnation', async () => {
-    const { user, rows } = scenario();
+  it.each([
+    { name: 'current', config: {} },
+    { name: 'legacy', config: { deletion: 'legacy' } },
+    { name: 'throwing witness', config: { selectionIdentity: () => {
+      throw new Error('Identity unavailable');
+    } } },
+    { name: 'address-only witness', config: { selectionIdentity: (row: Widget) => rowTarget(row.name, undefined).reference } },
+    { name: 'malformed witness', config: { selectionIdentity: (row: Widget) => {
+      const { reference } = rowTarget(row.name, 'unverified');
+      return { ...reference, address: { ...reference.address, authority: '' } };
+    } } },
+    { name: 'mixed opaque and native witnesses', config: { selectionIdentity: (row: Widget) => {
+      const { reference } = rowTarget(row.name, 'replacement');
+      return (row as Row).incarnation === 'replacement' ? reference : deleteIdentity(reference);
+    } } },
+  ] satisfies ReadonlyArray<{ name: string; config: ListOptions }>)('fences a reused row key ($name)', async ({ config }) => {
+    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], config);
     await screen.findByRole('checkbox', { name: 'Select alpha' });
     await user.click(selected('alpha'));
     await user.click(selected('beta'));
     act(() => {
       rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]); 
     });
-    expect(bulk()).toHaveAccessibleDescription('Some selected resources are hidden, changed, or unavailable for deletion.');
+    expect(bulk()).toHaveAccessibleDescription('Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.');
     await user.click(bulk());
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(execute).not.toHaveBeenCalled();
+
+    await user.click(selected('alpha'));
+    await user.click(bulk());
+    expect(screen.getByRole('dialog', { name: 'Delete 2 resources?' })).toBeVisible();
+  });
+
+  it('does not use an opaque witness as a receipt key', async () => {
+    const unrelated = rowTarget(BETA.name, BETA.incarnation);
+    const { user, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA], {
+      selectionIdentity: () => deleteIdentity(unrelated.reference),
+    });
+    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    act(() => {
+      deleteFromList(unrelated);
+    });
+    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+
+    await user.click(bulk());
+    expect(inDialog().getByText('alpha')).toBeVisible();
+  });
+
+  it.each(['current', 'legacy'] as const)('refuses %s Delete when a retained display object retargets', async deletion => {
+    let incarnation = ALPHA.incarnation;
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], {
+      deletion,
+      selectionIdentity: row => rowTarget(row.name, incarnation).reference,
+      resolveDelete: row => rowTarget(row.name, incarnation),
+    });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    incarnation = 'replacement';
+    await user.click(bulk());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(['bulk action', 'row menu'] as const)('rejects a target that conflicts with the displayed v2 witness in the %s', async entry => {
+    installPopover();
+    const { user } = scenario(route('widgets'), [ALPHA, BETA], {
+      resolveDelete: row => rowTarget(row.name, 'replacement'),
+    });
+
+    if (entry === 'bulk action') {
+      await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+      await user.click(bulk());
+      expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+    } else {
+      const row = await screen.findByRole('row', { name: /alpha/ });
+      fireEvent.contextMenu(row, { button: 2, clientX: 40, clientY: 60 });
+      expect(screen.getByRole('menuitem', { name: 'Delete' })).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    expect(screen.queryByRole('dialog', { name: /^Delete / })).not.toBeInTheDocument();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it.each(['bulk action', 'row menu'] as const)('rechecks the displayed identity before an address-only confirmation from the %s', async entry => {
+    installPopover();
+    const { user, rows } = scenario(route('widgets'), [ALPHA, BETA], {
+      selectionIdentity: row => (row as Row).incarnation ?? row.key,
+      resolveDelete: row => ({ ...rowTarget(row.name, undefined), expectedRevision: undefined }),
+    });
+    if (entry === 'bulk action') {
+      await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+      await user.click(bulk());
+    } else {
+      const row = await screen.findByRole('row', { name: /alpha/ });
+      fireEvent.contextMenu(row, { button: 2, clientX: 40, clientY: 60 });
+      await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    }
+
+    const dialog = screen.getByRole('dialog', { name: 'Delete Widget?' });
+    const confirm = within(dialog).getByRole('button', { name: 'Delete' });
+    act(() => {
+      rows.set([{ ...ALPHA, incarnation: 'replacement' }, BETA]);
+    });
+    await user.click(confirm);
+    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
+    expect(dialog).not.toBeInTheDocument();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('verifies an unkeyed request at the source tail again before confirming', async () => {
+    const resolveDelete = vi.fn((row: Row) => rowTarget(row.name, row.incarnation, row.revision));
+    const { user, rows, deleteFromList } = scenario(route('widgets'), [ALPHA, BETA, GAMMA], { resolveDelete });
+    await screen.findByRole('heading', { name: 'Widgets' });
+    expect(resolveDelete).not.toHaveBeenCalled();
+    act(() => {
+      deleteFromList(rowTarget(GAMMA.name, GAMMA.incarnation));
+    });
+
+    const confirm = inDialog().getByRole('button', { name: 'Delete' });
+    act(() => {
+      rows.set([ALPHA, BETA, { ...GAMMA, revision: '8' }]);
+    });
+    await user.click(confirm);
+    expect(resolveDelete.mock.calls.map(([row]) => row.name)).toEqual(['alpha', 'beta', 'gamma', 'alpha', 'beta', 'gamma']);
+    expect(screen.getByText('Couldn’t delete resources')).toBeVisible();
     expect(execute).not.toHaveBeenCalled();
   });
 
@@ -380,17 +667,43 @@ describe('confirmed resource deletion in the window', () => {
     ] });
   });
 
-  it('shows the batch limit before confirmation', async () => {
+  it('retains an explicit identity across row updates and asks with the latest revision', async () => {
+    const { user, rows } = scenario();
+    execute.mockImplementationOnce(async ({ targets }) => targets.map(target => ({ target, status: 'accepted', reference: target.reference })));
+    await user.click(await screen.findByRole('checkbox', { name: 'Select alpha' }));
+    act(() => {
+      rows.set([{ ...ALPHA, revision: '8' }, BETA]);
+    });
+    await user.click(bulk());
+    await user.click(inDialog().getByRole('button', { name: 'Delete' }));
+    expect(execute).toHaveBeenCalledExactlyOnceWith({ pluginID: 'acme', route: { connection: 'north' }, targets: [
+      expect.objectContaining({ reference: rowTarget('alpha', 'first-alpha').reference, expectedRevision: '8' }),
+    ] });
+  });
+
+  it.each(['current', 'legacy'] as const)('bounds %s header selection before resolving delete targets', async deletion => {
     const rows = Array.from({ length: 51 }, (_, index): Row => ({ key: String(index), name: `item-${index}`, incarnation: `first-${index}` }));
-    const { user } = scenario(route('widgets'), rows);
-    await screen.findByRole('checkbox', { name: 'Select item-0' });
-    for (const row of rows) {
-      fireEvent.click(selected(row.name));
+    const resolveDelete = vi.fn((row: Row) => rowTarget(row.name, row.incarnation));
+    const { user } = scenario(route('widgets'), rows, { deletion, resolveDelete });
+    await user.click(await screen.findByRole('checkbox', { name: 'Select all loaded rows' }));
+    expect(resolveDelete).not.toHaveBeenCalled();
+    expect(bulk()).toHaveAccessibleDescription('Select at most 50 resources to delete.');
+
+    await user.click(selected('item-0'));
+    expect(resolveDelete).not.toHaveBeenCalled();
+    if (deletion === 'legacy') {
+      expect(bulk()).toHaveAccessibleDescription('Select the rows again to verify their delete targets.');
+      await user.click(screen.getByRole('button', { name: 'Clear selection' }));
+      await user.click(selected('item-50'));
+      expect(resolveDelete).toHaveBeenCalledExactlyOnceWith(rows[50]);
+      await user.click(bulk());
+      expect(inDialog().getByText('item-50')).toBeVisible();
+    } else {
+      await user.click(bulk());
+      expect(screen.getByRole('dialog', { name: 'Delete 50 resources?' })).toBeVisible();
+      expect(resolveDelete.mock.calls.length).toBeLessThanOrEqual(100);
     }
 
-    expect(bulk()).toHaveAccessibleDescription('Select at most 50 resources to delete.');
-    await user.click(bulk());
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(execute).not.toHaveBeenCalled();
   });
 
