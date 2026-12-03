@@ -89,6 +89,10 @@ type recordStore interface {
 // under the gate too, right after the store's erase and whatever it answered (erased), so that to a writer the erase of a plugin's
 // records and the end of the table that described them are one step.
 //
+// The records of the bindings of a connection that was removed are removed with it, or owed a removal until the store can be read
+// (credential_unbind.go): what is owed is a second list, kept beside the list of erasures and settled at the same door, and an erase
+// of a plugin's records ends what it owed for them.
+//
 // Prompts. Only an operation that a person asked for through the credential service (CredentialService: to enter, replace, rename,
 // delete or list a credential, and to set or clear a binding) may let the key custody prompt. A keychain prompts when it is locked or
 // does not admit this program, and a prompt waits for as long as the person takes, while the store's lock, this type's and the
@@ -107,6 +111,10 @@ type CredentialRecords struct {
 	// the answer is one step. It is held while the store is called, and is not the manager's.
 	mu   sync.Mutex
 	owed owedList
+	// unbind is the list of the records of bindings that are owed a removal, and loose the removals that could not be put on it, which
+	// are kept for this run (credential_unbind.go). Both are used with mu held.
+	unbind owedList
+	loose  map[string]struct{}
 	// writes is the gate of the writes of the records and of the erase of them.
 	writes writeGate
 	// erased is called with the gate of the writes held, once the store's erase of a plugin's records was made, whatever it answered:
@@ -174,7 +182,9 @@ func NewCredentialRecords(
 		logger:   logger,
 		mu:       sync.Mutex{},
 		observed: 0,
-		owed:     owedList{root: root, fault: nil, unsynced: false},
+		owed:     owedList{root: root, fault: nil, unsynced: false, bindings: false},
+		unbind:   owedList{root: nil, fault: nil, unsynced: false, bindings: false},
+		loose:    nil,
 		writes:   writeGate{once: sync.Once{}, slot: nil},
 		erased:   nil,
 	}
@@ -195,6 +205,8 @@ func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID st
 	if err == nil || errors.Is(err, credentialstore.ErrInvalid) {
 		// ErrInvalid is the store's refusal of an owner it cannot name: the one argument EraseOwner has. A plugin ID
 		// that is not 1 to credentialstore.MaxOwnerBytes of its alphabet can own no record, so nothing is owed.
+		// What the plugin was owed for the records of its bindings ends with its records.
+		c.endUnbinds(pluginID)
 		return nil
 	}
 	state := store.State()
