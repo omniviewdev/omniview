@@ -654,6 +654,16 @@ func (o *OwnerRecords) List(ctx context.Context, kind credentialstore.Kind) ([]c
 	return store.List(ctx, o.owner, kind)
 }
 
+// ListWithDamaged is List for a reader that has to see a record that cannot be authenticated, to say it is damaged and to remove it
+// (Delete): such a record is listed with Damaged set, and with nothing else of it but its id and its kind, where List fails for it.
+func (o *OwnerRecords) ListWithDamaged(ctx context.Context, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
+	store, err := o.records.settled(ctx, o.owner)
+	if err != nil {
+		return nil, err
+	}
+	return store.ListWithDamaged(ctx, o.owner, kind)
+}
+
 // Get returns the owner's record with the id. A record of another owner is not found, and nothing of it is returned.
 func (o *OwnerRecords) Get(ctx context.Context, id string) (credentialstore.Record, error) {
 	store, err := o.records.settled(ctx, o.owner)
@@ -685,19 +695,36 @@ func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) e
 // removes by id alone, so the owner is checked here, by reading the record first. The two calls are not one step. That does
 // not let an owner remove another's record, because an id is the owner's until this removes it and the store refuses a
 // record whose id it holds for another owner; it would, for an id that another owner could be given in the instant between the
-// two calls, which an id that the host makes at random is not.
+// two calls, which an id that the host makes at random is not. A record that fails authentication cannot be read to say whose it
+// is, and is the owner's if the store lists it among the owner's (it keeps the owner in the clear): it is removed all the same,
+// which is the one way out of a record that nothing can read.
 func (o *OwnerRecords) Delete(ctx context.Context, id string) error {
 	store, err := o.records.settled(ctx, o.owner)
 	if err != nil {
 		return err
 	}
 	record, err := store.Get(ctx, id)
+	if errors.Is(err, credentialstore.ErrRecordDamaged) {
+		return o.deleteDamaged(ctx, store, id)
+	}
 	if err != nil {
 		return err
 	}
 	owned := record.Owner == o.owner
 	record.Wipe()
 	if !owned {
+		return credentialstore.ErrNotFound
+	}
+	return store.Delete(ctx, id)
+}
+
+// deleteDamaged removes the record under the id, which failed authentication, if the owner's list has it as damaged.
+func (o *OwnerRecords) deleteDamaged(ctx context.Context, store recordStore, id string) error {
+	listed, err := store.ListWithDamaged(ctx, o.owner, "")
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(listed, func(summary credentialstore.Summary) bool { return summary.Damaged && summary.ID == id }) {
 		return credentialstore.ErrNotFound
 	}
 	return store.Delete(ctx, id)

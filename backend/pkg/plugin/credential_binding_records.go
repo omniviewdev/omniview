@@ -154,43 +154,58 @@ func slotDeclared(inventory credential.Inventory, slot string) bool {
 
 // credentialTypesOf is the type of each credential that the view's plugin has, as the metadata of its record says: one read of
 // the store, with no secret. A record that is not in a layout that this host reads is left out, so that it can be bound to
-// nothing.
-func credentialTypesOf(ctx context.Context, view *OwnerRecords) (map[credentialhost.CredentialID]string, error) {
-	summaries, err := view.List(ctx, credentialstore.KindCredential)
+// nothing. A record that fails authentication does not fail the read: it is left out as well, and its id is in the second answer, so
+// that what is bound to it is told from what is bound to a credential that is gone.
+func credentialTypesOf(ctx context.Context, view *OwnerRecords) (
+	map[credentialhost.CredentialID]string, map[credentialhost.CredentialID]struct{}, error,
+) {
+	summaries, err := view.ListWithDamaged(ctx, credentialstore.KindCredential)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	typesOf := make(map[credentialhost.CredentialID]string, len(summaries))
+	damaged := make(map[credentialhost.CredentialID]struct{})
 	for _, summary := range summaries {
+		if summary.Damaged {
+			damaged[credentialhost.CredentialID(summary.ID)] = struct{}{}
+			continue
+		}
 		if meta, ok := decodeStoredMeta(summary.Kind, summary.Meta); ok {
 			typesOf[credentialhost.CredentialID(summary.ID)] = meta.typeID
 		}
 	}
-	return typesOf, nil
+	return typesOf, damaged, nil
 }
 
 // bindingsAdmitted says whether every credential that a set binds is one that the plugin has, of a type that its slot takes, by
-// what the store says now. A store that cannot be read, a credential that is gone and one that was never the plugin's (the door
-// does not tell them apart) are all a no: the start that asked is refused, and is not started on the set that was attached before.
+// what the store says now. A credential that is gone and one that was never the plugin's (the door does not tell them apart) are a
+// no: the start that asked is refused, and is not started on the set that was attached before. A credential that is the plugin's and
+// fails authentication is not a no, and is told apart: the error is credentialstore.ErrRecordDamaged, for the start to be refused as
+// one whose credential is damaged. A store that cannot be read says nothing of the credentials: the error that it answered with
+// comes back, for the start to be refused as one that cannot read it.
 func (pm *pluginManager) bindingsAdmitted(
 	ctx context.Context, stored *StoredCredentials, pluginID string, inventory credential.Inventory,
 	desired map[string]credentialhost.CredentialID,
-) bool {
+) (bool, error) {
 	view, err := stored.records.OwnerView(ctx, pluginID)
 	if err != nil {
-		return false
+		return false, err
 	}
-	typesOf, err := credentialTypesOf(ctx, view)
+	typesOf, damaged, err := credentialTypesOf(ctx, view)
 	if err != nil {
-		return false
+		return false, err
 	}
+	admitted := true
 	for slot, id := range desired {
+		if _, isDamaged := damaged[id]; isDamaged {
+			return false, credentialstore.ErrRecordDamaged
+		}
 		typeID, found := typesOf[id]
 		if !found || !slotAccepts(inventory, slot, typeID) {
-			return false
+			admitted = false
 		}
 	}
-	return true
+	return admitted, nil
 }
 
 // errBindingsMoved says that a read of the plugin's bindings, or a change of them, was overtaken: an uninstall dropped the table, or
@@ -215,6 +230,10 @@ const (
 	// bindingRecordUnreadable: the record is there and this host cannot read it: another layout, a secret that is not one that
 	// encodeBindingSecret could have made, or the record of another connection than the one its id is made for.
 	bindingRecordUnreadable
+	// bindingRecordDamaged: the record is there and fails authentication, so that nothing of it is known. It is unreadable all
+	// the same, and the start of its connection is refused as one whose record is damaged, which a person can remove (the change of
+	// the connection's binding removes it) and not as one that needs a credential.
+	bindingRecordDamaged
 )
 
 // bindingsRead says whether the table holds the plugin's bindings as the records have them.
@@ -246,6 +265,17 @@ func (b *credentialBinds) unreadable(pluginID, connectionID string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.unreadableLocked(pluginID, connectionID)
+}
+
+// damagedLocked says whether the host holds a record of the plugin's connection that fails authentication. Caller holds mu.
+func (b *credentialBinds) damagedLocked(pluginID, connectionID string) bool {
+	return b.read[pluginID][bindingRecordID(pluginID, connectionID)] == bindingRecordDamaged
+}
+
+func (b *credentialBinds) damaged(pluginID, connectionID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.damagedLocked(pluginID, connectionID)
 }
 
 // knownLocked says whether the table can be asked what the plugin's connection is bound to: the plugin's records were read, and the
@@ -313,7 +343,7 @@ func (b *credentialBinds) movedLocked(pluginID string, dropped bool) {
 // install makes the table hold what the records held when a read of them began, if that is still what the table's marks say it was.
 // It answers false when the table was changed or dropped meanwhile, which a read that is not repeated would put back over.
 func (b *credentialBinds) install(
-	pluginID string, loaded map[string]map[string]credentialhost.CredentialID, unreadable map[string]struct{}, dropped, changed uint64,
+	pluginID string, loaded map[string]map[string]credentialhost.CredentialID, unreadable map[string]bindingRecord, dropped, changed uint64,
 ) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -329,7 +359,7 @@ func (b *credentialBinds) install(
 		b.desired[pluginID] = loaded
 	}
 	if b.read == nil {
-		b.read = make(map[string]map[string]struct{})
+		b.read = make(map[string]map[string]bindingRecord)
 	}
 	b.read[pluginID] = unreadable
 	return true
@@ -387,10 +417,10 @@ func (pm *pluginManager) readBindings(ctx context.Context, stored *StoredCredent
 }
 
 // loadBindingRecords is what the records hold of the plugin's bindings, by connection, and the ids of the records that could not be
-// read.
+// read, with why: a record that fails authentication is remembered as damaged, which refuses the start of its connection and no other.
 func (pm *pluginManager) loadBindingRecords(
 	ctx context.Context, stored *StoredCredentials, pluginID string,
-) (map[string]map[string]credentialhost.CredentialID, map[string]struct{}, error) {
+) (map[string]map[string]credentialhost.CredentialID, map[string]bindingRecord, error) {
 	view, err := stored.records.OwnerView(ctx, pluginID)
 	if errors.Is(err, ErrErasureOwed) {
 		return nil, nil, nil
@@ -398,20 +428,24 @@ func (pm *pluginManager) loadBindingRecords(
 	if err != nil {
 		return nil, nil, err
 	}
-	summaries, err := view.List(ctx, credentialstore.KindBinding)
+	summaries, err := view.ListWithDamaged(ctx, credentialstore.KindBinding)
 	if err != nil {
 		return nil, nil, err
 	}
 	loaded := make(map[string]map[string]credentialhost.CredentialID, len(summaries))
-	unreadable := make(map[string]struct{})
+	unreadable := make(map[string]bindingRecord)
 	for _, summary := range summaries {
+		if summary.Damaged {
+			unreadable[summary.ID] = bindingRecordDamaged
+			continue
+		}
 		connection, slots, state, readErr := readBinding(ctx, view, pluginID, summary.ID)
 		if readErr != nil {
 			return nil, nil, readErr
 		}
 		switch state {
-		case bindingRecordUnreadable:
-			unreadable[summary.ID] = struct{}{}
+		case bindingRecordUnreadable, bindingRecordDamaged:
+			unreadable[summary.ID] = state
 		case bindingRecordRead:
 			loaded[connection] = slots
 		case bindingRecordGone:
@@ -422,30 +456,41 @@ func (pm *pluginManager) loadBindingRecords(
 }
 
 // listBindings is the plugin's bindings as the records hold them, by connection and slot, or those of one connection: ids and
-// nothing else. A record that cannot be read is not listed.
+// nothing else. A record that cannot be read is not listed, but for one that fails authentication: it is listed as damaged, with
+// the connection that was asked for (the record of a connection is named by a digest, so that none is named when all are asked
+// for), and with no slot and no credential, which nothing says.
 func listBindings(ctx context.Context, view *OwnerRecords, pluginID, connectionID string) ([]CredentialBinding, error) {
 	ids := []string{bindingRecordID(pluginID, connectionID)}
+	var listed []CredentialBinding
 	if connectionID == "" {
-		summaries, err := view.List(ctx, credentialstore.KindBinding)
+		summaries, err := view.ListWithDamaged(ctx, credentialstore.KindBinding)
 		if err != nil {
 			return nil, err
 		}
 		ids = ids[:0]
 		for _, summary := range summaries {
+			if summary.Damaged {
+				listed = append(listed, damagedBinding(pluginID, connectionID))
+				continue
+			}
 			ids = append(ids, summary.ID)
 		}
 	}
-	var listed []CredentialBinding
 	for _, id := range ids {
 		connection, slots, state, err := readBinding(ctx, view, pluginID, id)
 		if err != nil {
 			return nil, err
 		}
+		if state == bindingRecordDamaged {
+			listed = append(listed, damagedBinding(pluginID, connectionID))
+		}
 		if state != bindingRecordRead {
 			continue
 		}
 		for slot, credentialID := range slots {
-			listed = append(listed, CredentialBinding{Plugin: pluginID, Connection: connection, Slot: slot, Credential: credentialID})
+			listed = append(listed, CredentialBinding{
+				Plugin: pluginID, Connection: connection, Slot: slot, Credential: credentialID, Damaged: false,
+			})
 		}
 	}
 	slices.SortFunc(listed, func(x, y CredentialBinding) int {
@@ -457,15 +502,24 @@ func listBindings(ctx context.Context, view *OwnerRecords, pluginID, connectionI
 	return listed, nil
 }
 
+// damagedBinding is the listing of a record of bindings that fails authentication.
+func damagedBinding(pluginID, connectionID string) CredentialBinding {
+	return CredentialBinding{Plugin: pluginID, Connection: connectionID, Slot: "", Credential: "", Damaged: true}
+}
+
 // readBinding reads the record of the plugin under the id. A record that is not in the layout above, or whose id is not the one its
-// connection makes, is unreadable: it is neither taken for the connection's bindings nor taken for no bindings. A record that is not
-// there, or was removed since it was listed, is gone; one that the store could not read is the store's error.
+// connection makes, is unreadable: it is neither taken for the connection's bindings nor taken for no bindings. A record that
+// fails authentication is damaged, which is unreadable and is told apart. A record that is not there, or was removed since it was
+// listed, is gone; one that the store could not read is the store's error.
 func readBinding(
 	ctx context.Context, view *OwnerRecords, pluginID, id string,
 ) (string, map[string]credentialhost.CredentialID, bindingRecord, error) {
 	record, err := view.Get(ctx, id)
 	if errors.Is(err, credentialstore.ErrNotFound) {
 		return "", nil, bindingRecordGone, nil
+	}
+	if errors.Is(err, credentialstore.ErrRecordDamaged) {
+		return "", nil, bindingRecordDamaged, nil
 	}
 	if err != nil {
 		return "", nil, bindingRecordGone, err

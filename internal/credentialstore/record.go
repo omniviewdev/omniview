@@ -119,6 +119,9 @@ type Summary struct {
 	Kind    Kind
 	Meta    map[string]string
 	Updated time.Time
+	// Damaged says that the record fails authentication, which only ListWithDamaged lists: nothing of it is known but its ID,
+	// its Owner and its Kind, which the store keeps in the clear, and its Meta and Updated are empty.
+	Damaged bool
 }
 
 // valid reports whether k is one of the kinds.
@@ -300,5 +303,5 @@ func decodeRecord(plain []byte) (Record, error) {
 
 // summary returns r without its Secret.
 func (r *Record) summary() Summary {
-	return Summary{ID: r.ID, Owner: r.Owner, Kind: r.Kind, Meta: r.Meta, Updated: r.Updated}
+	return Summary{ID: r.ID, Owner: r.Owner, Kind: r.Kind, Meta: r.Meta, Updated: r.Updated, Damaged: false}
 }

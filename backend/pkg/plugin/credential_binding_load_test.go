@@ -227,8 +227,8 @@ func TestWhatAStartDoesForEachStateOfTheStoreAndItsFileWhenItsConnectionsBinding
 				f.restart()
 				require.Equal(t, row.want, f.held.State())
 
-				require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, bound, 0), "the bound connection is refused")
-				require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, unbound, 0),
+				require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, bound, 0), "the bound connection is refused")
+				require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, unbound, 0),
 					"and so is one that the host cannot say is not bound")
 				require.Empty(t, f.attached(bindingPluginA), "nothing was attached")
 				require.False(t, f.pm.BindsCredentialSources(bindingPluginA, bound))
@@ -253,7 +253,7 @@ func TestWhatAStartDoesForEachStateOfTheStoreAndItsFileWhenItsConnectionsBinding
 		f.install(bindingPluginA, bindingInventory(bindingPluginA))
 		f.openErr = errors.New("the store cannot be opened")
 
-		require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, bindingConnection("one"), 0))
+		require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, bindingConnection("one"), 0))
 
 		require.Empty(t, f.attached(bindingPluginA))
 		require.Contains(t, f.said(), string(StoredReasonUnavailable))
@@ -266,7 +266,7 @@ func TestWhatAStartDoesForEachStateOfTheStoreAndItsFileWhenItsConnectionsBinding
 		list := filepath.Join(f.cf.svc.Root(), owedFile)
 		require.NoError(t, os.WriteFile(list, []byte("this is not a list"), 0o600))
 
-		require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, bindingConnection("one"), 0))
+		require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, bindingConnection("one"), 0))
 
 		require.Empty(t, f.attached(bindingPluginA))
 		require.Contains(t, f.said(), string(StoredReasonOwedListUnreadable))

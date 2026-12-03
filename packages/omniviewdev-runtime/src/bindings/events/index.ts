@@ -29,6 +29,21 @@ export const CoreNetworkerPortforwardClosed = "core/networker/portforward/closed
 export const CoreNetworkerPortforwardCreated = "core/networker/portforward/created";
 
 /**
+ * Name of the custom event "credential/binding_changed".
+ */
+export const CredentialBindingChanged = "credential/binding_changed";
+
+/**
+ * Name of the custom event "credential/changed".
+ */
+export const CredentialChanged = "credential/changed";
+
+/**
+ * Name of the custom event "credential/store_status_changed".
+ */
+export const CredentialStoreStatusChanged = "credential/store_status_changed";
+
+/**
  * Name of the custom event "mcp/config_changed".
  */
 export const McpConfigChanged = "mcp/config_changed";

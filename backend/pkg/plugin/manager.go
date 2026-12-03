@@ -131,6 +131,9 @@ type Manager interface {
 	) (BindingOutcome, error)
 	ClearCredentialBinding(ctx context.Context, pluginID, connectionID, slot string, apply BindingApply) (BindingOutcome, error)
 	CredentialBindings(ctx context.Context, pluginID, connectionID string) ([]CredentialBinding, error)
+	// CredentialDeclarations is what the plugin's bind pinned of the credential types that a user enters for it and of the slots of its
+	// connections, as a form needs them: the credential service reads it (credential_declarations.go), and it is not a Wails method.
+	CredentialDeclarations(pluginID string) CredentialDeclarations
 }
 
 // NewManager returns a new plugin manager.

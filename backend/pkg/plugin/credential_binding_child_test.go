@@ -598,7 +598,7 @@ func TestAStartOfABoundConnectionIsRefusedWhenItsCredentialIsGoneOrTheStoreIsLoc
 
 	require.NoError(t, c.stop("conn-1"))
 	unlock := c.lock()
-	requireCode(t, "UNAUTHORIZED", c.start("conn-1"))
+	requireCode(t, "CREDENTIAL_STORE_UNREADABLE", c.start("conn-1"))
 	require.Len(t, c.observer.attaches(), 2, "a store that is locked: the bound connection was attached nothing")
 	requireCode(t, "UNAUTHORIZED", c.start("conn-3"))
 	attached := c.observer.attaches()

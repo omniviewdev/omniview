@@ -384,8 +384,25 @@ func (s *Store) Get(ctx context.Context, id string) (Record, error) {
 }
 
 // List returns the records of an owner and a kind, in order of id, without their
-// secrets. An empty owner matches every owner, and an empty kind every kind.
+// secrets. An empty owner matches every owner, and an empty kind every kind. A record
+// that fails authentication fails the call: a list does not skip what it cannot
+// authenticate.
 func (s *Store) List(ctx context.Context, owner string, kind Kind) ([]Summary, error) {
+	return s.list(ctx, owner, kind, false)
+}
+
+// ListWithDamaged is List for a caller that has to tell a record that it cannot read from
+// one that is not there, and that must be able to remove it (Delete): a record that fails
+// authentication does not fail the call. It is listed as a Summary with Damaged set, and
+// nothing of it is known but what the store keeps in the clear, its id, its owner and its
+// kind. Every other record is listed as List lists it, and any other failure is still the
+// call's.
+func (s *Store) ListWithDamaged(ctx context.Context, owner string, kind Kind) ([]Summary, error) {
+	return s.list(ctx, owner, kind, true)
+}
+
+// list is List and ListWithDamaged: keepDamaged says whether a record that fails authentication is listed as damaged, or fails the call.
+func (s *Store) list(ctx context.Context, owner string, kind Kind, keepDamaged bool) ([]Summary, error) {
 	if owner != "" && !validOwner(owner) {
 		return nil, fieldError(ErrInvalid, "owner")
 	}
@@ -414,12 +431,11 @@ func (s *Store) List(ctx context.Context, owner string, kind Kind) ([]Summary, e
 			if (owner != "" && e.owner != owner) || (kind != "" && e.kind != kind) {
 				continue
 			}
-			record, openErr := keys.open(&image.header, e)
+			summary, openErr := summarize(keys, &image.header, e, keepDamaged)
 			if openErr != nil {
 				return openErr
 			}
-			summaries = append(summaries, record.summary())
-			record.Wipe()
+			summaries = append(summaries, summary)
 		}
 		return nil
 	})
@@ -427,6 +443,20 @@ func (s *Store) List(ctx context.Context, owner string, kind Kind) ([]Summary, e
 		return nil, err
 	}
 	return summaries, nil
+}
+
+// summarize opens an entry and returns its summary, without the secret. An entry that fails authentication is a damaged summary when
+// keepDamaged says so, and the failure of the call otherwise.
+func summarize(keys *keySet, h *header, e *entry, keepDamaged bool) (Summary, error) {
+	record, err := keys.open(h, e)
+	switch {
+	case err == nil:
+		defer record.Wipe()
+		return record.summary(), nil
+	case keepDamaged && errors.Is(err, ErrRecordDamaged):
+		return Summary{ID: e.id, Owner: e.owner, Kind: e.kind, Meta: nil, Updated: time.Time{}, Damaged: true}, nil
+	}
+	return Summary{}, err
 }
 
 // Put stores a record, replacing the one with the same id: with a new data key,

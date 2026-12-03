@@ -1,0 +1,89 @@
+package plugin
+
+import (
+	"context"
+
+	"github.com/omniviewdev/omniview/internal/credentialstore"
+	"github.com/omniviewdev/omniview/internal/keycustody"
+)
+
+// The state of the credential store as a user needs to be told it: whether a credential can be kept now and, when it cannot, a
+// fixed reason and whether it ends by itself. It is read from what the records already hold, the store that this attempt has and the
+// list of erasures owed, and from the kind of key custody that the host wired, which is what tells a build that has no keychain
+// from one whose keychain did not answer (the store names both ErrNoCustody).
+//
+//	the store is Empty or Ready, and the host has a custody                       usable
+//	the store is Empty, and the host has no custody (a build with no keychain)    no-custody, for a person: only another build ends it
+//	the store is locked by a keychain that is locked or denies access             custody-locked, retry: the user unlocks it
+//	the store is locked because no custody answered                               no-custody, retry when the host has one that did not answer
+//	the key of the file is missing                                                key-missing, for a person
+//	the file was keyed by another kind of custody                                 kind-mismatch, for a person
+//	the file is damaged                                                           damaged, for a person
+//	the file is of a format that this build does not know                         unsupported-version, for a person
+//	the list of erasures owed cannot be relied on                                 owed-list-unreadable, for a person
+//	no store could be had for this attempt                                        io or unavailable, retry
+//
+// Reading it creates nothing: a store that is Empty has no file, and one that is locked is opened again, as every attempt that needs
+// a store opens it, and that creates no store file and no key (credentialstore.Open).
+
+// status says whether credentials can be kept now, and the number of the read: the reads that could tell are numbered in the order in
+// which the store was looked at, so that a caller that tells what it read can tell which of two reads is the later. It answers false
+// when the caller's context ended before it could tell, which is no answer and not a state of the store.
+func (c *CredentialRecords) status(ctx context.Context) (CredentialStoreStatus, uint64, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	status, ok := c.statusLocked(ctx)
+	if !ok {
+		return status, 0, false
+	}
+	c.observed++
+	return status, c.observed, true
+}
+
+// statusLocked is the state of the store as a status, with c.mu held.
+func (c *CredentialRecords) statusLocked(ctx context.Context) (CredentialStoreStatus, bool) {
+	if _, err := c.owed.read(); err != nil {
+		return c.unusable(StoredReasonOwedListUnreadable), true
+	}
+	store, err := c.storeFor(ctx)
+	if err != nil {
+		if ctx.Err() != nil {
+			return CredentialStoreStatus{Usable: false, Reason: "", Recovery: ""}, false
+		}
+		return c.unusable(unavailableReason(err)), true
+	}
+	switch store.State() {
+	case credentialstore.Empty, credentialstore.Ready:
+		if c.custody == keycustody.KindUnavailable {
+			return c.unusable(StoredReasonNoCustody), true
+		}
+		return CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone}, true
+	case credentialstore.LockedNoCustody:
+		return c.unusable(StoredReasonNoCustody), true
+	case credentialstore.LockedCustodyLocked:
+		return c.unusable(StoredReasonCustodyLocked), true
+	case credentialstore.LockedKeyMissing:
+		return c.unusable(StoredReasonKeyMissing), true
+	case credentialstore.LockedKindMismatch:
+		return c.unusable(StoredReasonKindMismatch), true
+	case credentialstore.LockedDamaged:
+		return c.unusable(StoredReasonDamaged), true
+	case credentialstore.LockedUnsupportedVersion:
+		return c.unusable(StoredReasonUnsupportedVersion), true
+	}
+	return c.unusable(StoredReasonUnavailable), true
+}
+
+// unusable is the status of a store that cannot be used for the reason, and whether that ends by itself: a keychain that is locked or
+// that did not answer, and a file system that failed, may be tried again; the rest wait for a person, a build with no keychain
+// included.
+func (c *CredentialRecords) unusable(reason StoredReason) CredentialStoreStatus {
+	recovery := StoreRecoveryUser
+	switch {
+	case reason == StoredReasonCustodyLocked, reason == StoredReasonIO, reason == StoredReasonUnavailable:
+		recovery = StoreRecoveryRetry
+	case reason == StoredReasonNoCustody && c.custody != keycustody.KindUnavailable:
+		recovery = StoreRecoveryRetry
+	}
+	return CredentialStoreStatus{Usable: false, Reason: reason, Recovery: recovery}
+}

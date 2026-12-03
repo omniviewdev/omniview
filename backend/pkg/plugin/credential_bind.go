@@ -191,11 +191,12 @@ type credentialBinds struct {
 	// only a test writes it otherwise. It is guarded by mu, and a map in it is replaced, never changed in place.
 	desired map[string]map[string]map[string]credentialhost.CredentialID
 	// read is the plugins whose bindings the table holds in full, because they were read from the credential records, each with
-	// the ids of the records of theirs that the host holds and could not read (a connection whose record is one of them is
-	// refused its start). They are read once for each run of the host, before the first start of one of the plugin's connections
+	// the ids of the records of theirs that the host holds and could not read, and why (bindingRecordUnreadable, or
+	// bindingRecordDamaged for a record that fails authentication): a connection whose record is one of them is refused its start.
+	// They are read once for each run of the host, before the first start of one of the plugin's connections
 	// asks what it is bound to and before the first change of one (credential_binding_records.go), and dropped when the plugin is
 	// uninstalled. It is guarded by mu.
-	read map[string]map[string]struct{}
+	read map[string]map[string]bindingRecord
 	// dropped and changed count, for each plugin, the times its table was dropped (its uninstall) and the times it was changed (a
 	// change was applied to it, or it was read again), so that a read, or a change, that was overtaken is made again and does not
 	// put back what it saw. They are guarded by mu, and are never reset.

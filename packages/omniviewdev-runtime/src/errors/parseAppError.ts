@@ -29,7 +29,26 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   RESET_REQUIRED: [ErrorTypes.RESOURCE_RESET_REQUIRED, 409, 'restartQuery'],
   PARTIAL_RESULT: [ErrorTypes.RESOURCE_PARTIAL, 422, 'none'],
   PROVIDER_ERROR: [ErrorTypes.RESOURCE_PROVIDER_ERROR, 502, 'none'],
+  CREDENTIAL_STORE_UNREADABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
+  CREDENTIAL_RECORD_DAMAGED: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   INTERNAL: [ErrorTypes.INTERNAL, 500, 'none'],
+};
+
+/**
+ * The title and sentence of the credential classes whose words are the host's own: no provider's text is shown under their codes,
+ * as backend/pkg/apperror/resource.go (classTextOnly) never shows one. The C02 corpus test compares them with what the host says.
+ */
+const hostCredentialWords: Record<string, { readonly title: string; readonly detail: string }> = {
+  CREDENTIAL_STORE_UNREADABLE: {
+    title: 'Credentials unavailable',
+    detail:
+      'The credential store cannot be read, so the credentials for this plugin are unavailable until it can.',
+  },
+  CREDENTIAL_RECORD_DAMAGED: {
+    title: 'Credential damaged',
+    detail:
+      "A stored credential for this connection, or the record of which credential it uses, is damaged and cannot be read. Delete the damaged credential, or clear the connection's credential, and choose a credential again.",
+  },
 };
 
 /** The tokens a terminal's SHELL_UNAVAILABLE problem uses (backend/pkg/terminal, internal/shellenv); any other token is 'other'. */
@@ -162,11 +181,15 @@ function decode(error: unknown, depth: number): AppError | undefined {
     if (!Object.prototype.hasOwnProperty.call(resourceCodes, code)) code = 'INTERNAL';
     if (code === 'CANCELLED') return cancellation();
     const [type, status, recovery] = resourceCodes[code]!;
+    const hostWords = Object.prototype.hasOwnProperty.call(hostCredentialWords, code)
+      ? hostCredentialWords[code]
+      : undefined;
     const safe =
       code === 'FORBIDDEN' ||
       code === 'UNAUTHORIZED' ||
       code === 'INTERNAL' ||
-      code === 'PROVIDER_ERROR';
+      code === 'PROVIDER_ERROR' ||
+      hostWords !== undefined;
     return {
       type,
       status,
@@ -177,12 +200,12 @@ function decode(error: unknown, depth: number): AppError | undefined {
           ? 'Access denied'
           : code === 'UNAUTHORIZED'
             ? 'Authentication required'
-            : 'Operation failed'
+            : (hostWords?.title ?? 'Operation failed')
         : text(parsed.title, 256)
           ? parsed.title
           : 'Operation failed',
       detail: safe
-        ? 'The operation could not be completed.'
+        ? (hostWords?.detail ?? 'The operation could not be completed.')
         : text(parsed.message, 4096)
           ? parsed.message
           : 'The operation could not be completed.',

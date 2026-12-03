@@ -158,6 +158,7 @@ func boundServiceTypes() []any {
 		(*processinfo.Service)(nil),
 		(*settingsservice.Binding)(nil),
 		(*plugin.ServiceWrapper)(nil),
+		(*plugin.CredentialService)(nil),
 		(*mcprelay.ServiceWrapper)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
@@ -759,6 +760,9 @@ func main() {
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
 	pluginManagerSvc := &plugin.ServiceWrapper{Mgr: pluginManager}
+	// The credential service is what the frontend reaches of the credential records that wireCredentialStore gave the manager, and
+	// tells the windows what changes in them.
+	credentialService := plugin.NewCredentialService(pluginManager, resource.NewAppEmitter(app))
 	extensionReads := resource.NewExtensionReadService(resourceController, resourceUIRealm, resourceBoundary, pluginManager.ResolveExtensionRead)
 	extensionDiagnostics := extensiondiagnostics.NewBroker()
 
@@ -842,6 +846,7 @@ func main() {
 		application.NewService(processInventory),
 		application.NewService(&settingsservice.Binding{Service: coreSettings}),
 		application.NewService(pluginManagerSvc),
+		application.NewService(credentialService),
 		application.NewService(&mcprelay.ServiceWrapper{Relay: mcpRelay}),
 	}
 

@@ -584,8 +584,8 @@ func TestAnErasureThatAnUninstallOwedRefusesBindingsUntilItIsSettledAndSettlesTh
 	require.Equal(t, fresh, f.listed(bindingPluginA, one)[0].Credential)
 }
 
-// A store that cannot be read fails a start of a bound connection closed, with the class of a credential that is required, and
-// leaves the start of a connection that is bound to nothing as it was.
+// A store that cannot be read fails a start of a bound connection closed, with the class of a credential store that cannot be read
+// (and not that of a credential that is required), and leaves the start of a connection that is bound to nothing as it was.
 func TestAStoreThatCannotBeReadFailsTheStartOfABoundConnectionClosedAndNotThatOfAnUnboundOne(t *testing.T) {
 	f := newBindingFixture(t)
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
@@ -596,9 +596,9 @@ func TestAStoreThatCannotBeReadFailsTheStartOfABoundConnectionClosedAndNotThatOf
 	flaky := f.cf.custody
 
 	flaky.fail(keycustody.ErrLocked)
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, bound, 0),
+	require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, bound, 0),
 		"the start of a bound connection fails closed, whether its set is current or not")
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, bound, 1))
+	require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, bound, 1))
 	require.NoError(t, f.attach(bindingPluginA, unbound, 0), "the start of a connection that is bound to nothing is as it was")
 	require.NoError(t, f.attach(bindingPluginA, unbound, 1))
 	attached := f.attached(bindingPluginA)
@@ -617,8 +617,8 @@ func TestAStoreThatCannotBeReadFailsTheStartOfABoundConnectionClosedAndNotThatOf
 }
 
 // A host that starts with a store file that it cannot read cannot say which connections of a plugin are bound, and does not guess:
-// every start of the plugin's connections is refused, with the class of a credential that is required and nothing attached, the
-// connection that is bound and the one that may be as well, for a plugin that falls back to what it finds itself would run on that
+// every start of the plugin's connections is refused, with the class of a credential store that cannot be read and nothing attached,
+// the connection that is bound and the one that may be as well, for a plugin that falls back to what it finds itself would run on that
 // as a connection that is connected. The plugin's bindings are read at the first start after the store can be read, and the bound
 // connection is then attached what it is bound to.
 func TestAHostThatStartsWithAStoreFileItCannotReadRefusesEveryStartOfThePluginsConnectionsUntilItCan(t *testing.T) {
@@ -632,8 +632,8 @@ func TestAHostThatStartsWithAStoreFileItCannotReadRefusesEveryStartOfThePluginsC
 	f.restart()
 	require.Equal(t, credentialstore.LockedKeyMissing, f.held.State())
 
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, bound, 0), "a start of the bound connection is refused")
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, unbound, 0),
+	require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, bound, 0), "a start of the bound connection is refused")
+	require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, unbound, 0),
 		"and so is one that the host cannot say is not bound: it is not attached the empty set")
 	require.Empty(t, f.attached(bindingPluginA), "nothing was attached")
 	require.False(t, f.pm.BindsCredentialSources(bindingPluginA, bound), "and nothing is known of what is bound")
@@ -769,11 +769,13 @@ func TestChangesMadeAtOnceLeaveTheTableWhatTheStoreHolds(t *testing.T) {
 
 func TestTheAPIOfBindingsListsIdsAndNothingThatCouldCarryASecret(t *testing.T) {
 	listedFields := reflect.TypeFor[CredentialBinding]()
-	require.Equal(t, 4, listedFields.NumField())
+	require.Equal(t, 5, listedFields.NumField())
 	for i := range listedFields.NumField() {
-		require.Equal(t, reflect.String, listedFields.Field(i).Type.Kind(), "a listed binding is ids, which are text")
+		require.Contains(t, []reflect.Kind{reflect.String, reflect.Bool}, listedFields.Field(i).Type.Kind(),
+			"a listed binding is ids, which are text, and whether its record could be authenticated")
 	}
-	require.Equal(t, 2, reflect.TypeFor[BindingOutcome]().NumField(), "an outcome says what became of the connection, and why a restart failed")
+	require.Equal(t, 3, reflect.TypeFor[BindingOutcome]().NumField(),
+		"an outcome says what became of the connection, why a restart failed, and whether the connection stopped meanwhile")
 	f := newBindingFixture(t)
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
 	token := f.createToken(bindingPluginA, "secret-sentinel-"+storedSentinel)

@@ -7,6 +7,12 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as apperror$0 from "../apperror/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as credentialhost$0 from "./credentialhost/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as lifecycle$0 from "./lifecycle/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -14,6 +20,716 @@ import * as types$0 from "./types/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as registry$0 from "../../../../registry/models.js";
+
+/**
+ * BindingApplyMode says when a connection that is running takes a change of its bindings.
+ */
+export enum BindingApplyMode {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * BindingApplyModeNextStart saves the change and leaves a connection that runs as it is.
+     */
+    BindingApplyModeNextStart = "next-start",
+
+    /**
+     * BindingApplyModeNow saves the change and starts a connection that runs again at once, which stops it first. A binding that is
+     * saved as asked already (one that was saved for the next start) starts a connection that runs on another set all the same.
+     */
+    BindingApplyModeNow = "now",
+};
+
+/**
+ * BindingChangeKind says what was done to a binding.
+ */
+export enum BindingChangeKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * BindingChangeSet: a slot of a connection was bound to a credential, in place of the one it was bound to.
+     */
+    BindingChangeSet = "set",
+
+    /**
+     * BindingChangeCleared: a slot of a connection was bound to nothing.
+     */
+    BindingChangeCleared = "cleared",
+};
+
+/**
+ * BindingResultKind says what became of the connection when a binding of it was set or cleared.
+ */
+export enum BindingResultKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * BindingResultUnchanged: the binding was as asked already, and the connection was left as it was: nothing was written and
+     * nothing was restarted.
+     */
+    BindingResultUnchanged = "unchanged",
+
+    /**
+     * BindingResultNextStart: the binding was saved, and the connection takes it when it is next started. The caller asked for that,
+     * or the connection was not running, or the restart that the caller asked for was not made (Restart says why when it failed).
+     */
+    BindingResultNextStart = "next-start",
+
+    /**
+     * BindingResultRestarted: the connection was running, and was stopped and started again on the binding, which was new or was as
+     * asked already while the connection ran on another set (a binding that was saved for the next start, or a change that was saved
+     * for a caller that gave up). How that start ended is Restart.
+     */
+    BindingResultRestarted = "restarted",
+};
+
+/**
+ * CreateCredentialRequest is what a user enters to keep a credential for a plugin: one of the types that the plugin's
+ * declarations list for entry by hand (GetCredentialDeclarations), the user's name for it, and the text of the type's fields.
+ */
+export class CreateCredentialRequest {
+    /**
+     * Type is the ID of one of the types that GetCredentialDeclarations lists.
+     */
+    "type": string;
+
+    /**
+     * Label is the user's name for the credential: 1 to 256 bytes of printable text.
+     */
+    "label": string;
+
+    /**
+     * Material is the text of each field of the type, by the name of the field. It is never returned.
+     */
+    "material": CredentialMaterial;
+
+    /** Creates a new CreateCredentialRequest instance. */
+    constructor($$source: Partial<CreateCredentialRequest> = {}) {
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("material" in $$source)) {
+            this["material"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CreateCredentialRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CreateCredentialRequest {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CreateCredentialRequest($$parsedSource as Partial<CreateCredentialRequest>);
+    }
+}
+
+/**
+ * CredentialBindingChangedPayload is sent with EventCredentialBindingChanged.
+ */
+export class CredentialBindingChangedPayload {
+    "pluginID": string;
+    "connectionID": string;
+    "slot": string;
+    "change": BindingChangeKind;
+
+    /** Creates a new CredentialBindingChangedPayload instance. */
+    constructor($$source: Partial<CredentialBindingChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("change" in $$source)) {
+            this["change"] = BindingChangeKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialBindingChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialBindingChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialBindingChangedPayload($$parsedSource as Partial<CredentialBindingChangedPayload>);
+    }
+}
+
+/**
+ * CredentialBindingResult is what a change of a binding that was accepted came to.
+ */
+export class CredentialBindingResult {
+    "result": BindingResultKind;
+
+    /**
+     * StoppedMeanwhile says that the caller asked for the connection to be started again, and that the host took it to be running
+     * when the change was applied but no longer when the restart was due: a stop that a user asked for since, a crash of the plugin
+     * and the retirement of the connection's profile all end the connection in between, and the host does not tell them apart. The
+     * connection was not started again, and takes the binding when it is next started. It is only ever true with
+     * BindingResultNextStart.
+     */
+    "stoppedMeanwhile": boolean;
+
+    /**
+     * Restart is how the start that the change asked for failed, when it did: the host's own error, with its class and its sentence.
+     * The binding is saved whatever it says.
+     */
+    "restart"?: apperror$0.AppError | null;
+
+    /** Creates a new CredentialBindingResult instance. */
+    constructor($$source: Partial<CredentialBindingResult> = {}) {
+        if (!("result" in $$source)) {
+            this["result"] = BindingResultKind.$zero;
+        }
+        if (!("stoppedMeanwhile" in $$source)) {
+            this["stoppedMeanwhile"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialBindingResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialBindingResult {
+        const $$createField2_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("restart" in $$parsedSource) {
+            $$parsedSource["restart"] = $$createField2_0($$parsedSource["restart"]);
+        }
+        return new CredentialBindingResult($$parsedSource as Partial<CredentialBindingResult>);
+    }
+}
+
+/**
+ * CredentialBindingView is a binding as it is listed: the ids of a plugin's connection, slot and credential, and what the host
+ * knows of the credential, so that a binding that names one that is gone can be seen. There is nothing in it that could carry a
+ * secret, a handle or a reference.
+ */
+export class CredentialBindingView {
+    "plugin": string;
+    "connection": string;
+    "slot": string;
+    "credential": credentialhost$0.CredentialID;
+
+    /**
+     * Exists says whether the plugin has a stored credential with that ID. A binding whose credential does not exist is dangling:
+     * the start of its connection is refused until the slot is bound to another credential or cleared.
+     */
+    "exists": boolean;
+
+    /**
+     * Status is the status of the credential that the binding names, and is empty when it does not exist.
+     */
+    "status": CredentialStatus;
+
+    /**
+     * Damaged says that the host's record of the connection's bindings fails authentication, so that nothing is known of what it
+     * binds: the entry has the connection that the list asked for, no slot and no credential. The start of the connection is refused
+     * until the record is removed, which ClearCredentialBinding of the connection does, whatever slot it is given; the connection is
+     * then bound to nothing. A list that asked for every connection has no connection to give such an entry (a record is named by a
+     * digest of its connection), and so nothing that clears it: it says that a record is damaged, and a list for the connection says
+     * which.
+     */
+    "damaged": boolean;
+
+    /** Creates a new CredentialBindingView instance. */
+    constructor($$source: Partial<CredentialBindingView> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("credential" in $$source)) {
+            this["credential"] = "";
+        }
+        if (!("exists" in $$source)) {
+            this["exists"] = false;
+        }
+        if (!("status" in $$source)) {
+            this["status"] = CredentialStatus.$zero;
+        }
+        if (!("damaged" in $$source)) {
+            this["damaged"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialBindingView instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialBindingView {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialBindingView($$parsedSource as Partial<CredentialBindingView>);
+    }
+}
+
+/**
+ * CredentialChangeKind says what was done to a stored credential.
+ */
+export enum CredentialChangeKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialChangeCreated: a credential was made.
+     */
+    CredentialChangeCreated = "created",
+
+    /**
+     * CredentialChangeReplaced: the material of a credential was replaced, and its revision grew. A credential that needed attention
+     * is ready again.
+     */
+    CredentialChangeReplaced = "replaced",
+
+    /**
+     * CredentialChangeRenamed: a credential was given another label.
+     */
+    CredentialChangeRenamed = "renamed",
+
+    /**
+     * CredentialChangeDeleted: a credential was removed. A binding that names it is dangling.
+     */
+    CredentialChangeDeleted = "deleted",
+
+    /**
+     * CredentialChangeNeedsAttention: the plugin reported that the target rejected the credential, and the host marked it as needing
+     * attention: it is not served until the user replaces its material.
+     */
+    CredentialChangeNeedsAttention = "needs-attention",
+};
+
+/**
+ * CredentialChangedPayload is sent with EventCredentialChanged.
+ */
+export class CredentialChangedPayload {
+    "pluginID": string;
+    "credentialID": credentialhost$0.CredentialID;
+    "change": CredentialChangeKind;
+
+    /** Creates a new CredentialChangedPayload instance. */
+    constructor($$source: Partial<CredentialChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("credentialID" in $$source)) {
+            this["credentialID"] = "";
+        }
+        if (!("change" in $$source)) {
+            this["change"] = CredentialChangeKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialChangedPayload {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialChangedPayload($$parsedSource as Partial<CredentialChangedPayload>);
+    }
+}
+
+/**
+ * CredentialDeclarations is what a plugin declares of the credentials that a user enters for it and of the slots of its
+ * connections, as the plugin's bind pinned it. A plugin that is not loaded or that declares nothing has none: Reason says which,
+ * and Types and Slots are empty. It is an answer, and not an error.
+ */
+export class CredentialDeclarations {
+    "plugin": string;
+    "reason": DeclarationsReason;
+
+    /**
+     * MaxLabelBytes is the longest label that the host keeps of a credential.
+     */
+    "maxLabelBytes": number;
+    "types": CredentialTypeDeclaration[];
+    "slots": CredentialSlotDeclaration[];
+
+    /** Creates a new CredentialDeclarations instance. */
+    constructor($$source: Partial<CredentialDeclarations> = {}) {
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = DeclarationsReason.$zero;
+        }
+        if (!("maxLabelBytes" in $$source)) {
+            this["maxLabelBytes"] = 0;
+        }
+        if (!("types" in $$source)) {
+            this["types"] = [];
+        }
+        if (!("slots" in $$source)) {
+            this["slots"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialDeclarations instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialDeclarations {
+        const $$createField3_0 = $$createType3;
+        const $$createField4_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("types" in $$parsedSource) {
+            $$parsedSource["types"] = $$createField3_0($$parsedSource["types"]);
+        }
+        if ("slots" in $$parsedSource) {
+            $$parsedSource["slots"] = $$createField4_0($$parsedSource["slots"]);
+        }
+        return new CredentialDeclarations($$parsedSource as Partial<CredentialDeclarations>);
+    }
+}
+
+/**
+ * CredentialFieldDeclaration is one field of a credential type that a user enters, with everything a form needs of it. The SDK's
+ * declarations carry no label for a field and no display name for a type: a form names a field by Name and a type by its ID.
+ */
+export class CredentialFieldDeclaration {
+    /**
+     * Name is the name of the field in the material.
+     */
+    "name": string;
+
+    /**
+     * Secret says that the value is secret: a form hides it.
+     */
+    "secret": boolean;
+
+    /**
+     * Required says that the type needs a value for the field.
+     */
+    "required": boolean;
+
+    /**
+     * Format is the SDK's identifier of what the value is ("bearer-token", "pem-private-key", "text"), or empty when the type
+     * states none. It is a hint for a form and for a check on the way in; the host does not check it.
+     */
+    "format": string;
+
+    /**
+     * Multiline says that a form should take several lines for the field.
+     */
+    "multiline": boolean;
+
+    /**
+     * MaxBytes is the most bytes of value that the host keeps of one field.
+     */
+    "maxBytes": number;
+
+    /** Creates a new CredentialFieldDeclaration instance. */
+    constructor($$source: Partial<CredentialFieldDeclaration> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("secret" in $$source)) {
+            this["secret"] = false;
+        }
+        if (!("required" in $$source)) {
+            this["required"] = false;
+        }
+        if (!("format" in $$source)) {
+            this["format"] = "";
+        }
+        if (!("multiline" in $$source)) {
+            this["multiline"] = false;
+        }
+        if (!("maxBytes" in $$source)) {
+            this["maxBytes"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialFieldDeclaration instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialFieldDeclaration {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialFieldDeclaration($$parsedSource as Partial<CredentialFieldDeclaration>);
+    }
+}
+
+/**
+ * CredentialInfo is what is known of a stored credential without its material: it has no field that could hold a secret or a
+ * handle, so that nothing that lists credentials can carry one. Its status is the one that the metadata of the record says (see
+ * StoredCredentials.List).
+ */
+export class CredentialInfo {
+    "id": credentialhost$0.CredentialID;
+    "plugin": string;
+    "type": string;
+    "label": string;
+    "created": string;
+    "updated": string;
+
+    /**
+     * Revision counts the changes of the credential (see the record above), and is 0 for an unreadable one.
+     */
+    "revision": number;
+    "status": CredentialStatus;
+
+    /** Creates a new CredentialInfo instance. */
+    constructor($$source: Partial<CredentialInfo> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("type" in $$source)) {
+            this["type"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("created" in $$source)) {
+            this["created"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("updated" in $$source)) {
+            this["updated"] = "0001-01-01T00:00:00.000Z";
+        }
+        if (!("revision" in $$source)) {
+            this["revision"] = 0;
+        }
+        if (!("status" in $$source)) {
+            this["status"] = CredentialStatus.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialInfo instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialInfo {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialInfo($$parsedSource as Partial<CredentialInfo>);
+    }
+}
+
+/**
+ * CredentialMaterial is the text that a user entered for each field of a credential type, by the name of the field: what
+ * CreateCredential and ReplaceCredentialMaterial are given, and the only secret that the service takes. It is kept, encrypted, and
+ * never returned, logged, sent in an event or put in an error.
+ * 
+ * It has no field that anything outside this file can reach, and renders as a fixed word whatever prints or encodes it (every verb of
+ * fmt, JSON, text and the structured loggers), so that a request that holds it cannot be logged by accident: a log line that is
+ * given a request, a panic that prints one and a trace attribute show the word. A library that dumps a value by reflection, and does not
+ * call its methods (testify's diff of two values that a test compared and found different), shows what it holds, so a test does not
+ * compare values that hold material. Its JSON form on the wire, which the frontend writes, is one object of text values,
+ * {"token": "..."}, and the type decodes it and nothing else (UnmarshalJSON says no more of a failure than that it is not such an
+ * object).
+ * 
+ * What it cannot do, and nothing in Go can: Wails writes the arguments of every call that it binds to its own log at the debug
+ * level, as the page sent them, before this type sees them (docs/development-audit-gateway.md, "What is not covered"). The host
+ * never sets the level of that log (main.go leaves application.Options.LogLevel and Logger alone), and a test fails when it does.
+ */
+export type CredentialMaterial = any;
+
+/**
+ * CredentialSlotDeclaration is a slot that the plugin defines for each of its connections to be bound to a credential: the
+ * name that SetCredentialBinding names, and the IDs of the types that it takes, exactly.
+ */
+export class CredentialSlotDeclaration {
+    /**
+     * Name is the slot's ID.
+     */
+    "name": string;
+    "accepts": string[];
+
+    /** Creates a new CredentialSlotDeclaration instance. */
+    constructor($$source: Partial<CredentialSlotDeclaration> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("accepts" in $$source)) {
+            this["accepts"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialSlotDeclaration instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialSlotDeclaration {
+        const $$createField1_0 = $$createType6;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("accepts" in $$parsedSource) {
+            $$parsedSource["accepts"] = $$createField1_0($$parsedSource["accepts"]);
+        }
+        return new CredentialSlotDeclaration($$parsedSource as Partial<CredentialSlotDeclaration>);
+    }
+}
+
+/**
+ * CredentialStatus says whether a stored credential can be served.
+ */
+export enum CredentialStatus {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialReady: the credential is served to its plugin.
+     */
+    CredentialReady = "ready",
+
+    /**
+     * CredentialNeedsAttention: the target rejected the credential. It is not served until the user replaces its material,
+     * and the plugin is told that a sign-in is needed.
+     */
+    CredentialNeedsAttention = "needs-attention",
+
+    /**
+     * CredentialUnreadable: the record is not one that this host reads. It is listed so that it can be deleted, and nothing but
+     * its id and time is known of it.
+     */
+    CredentialUnreadable = "unreadable",
+
+    /**
+     * CredentialDamaged: the record fails authentication, so that nothing is known of it but its id. It is listed so that it can be
+     * deleted, which is the one way out of it, and nothing that is bound to it can be served or started.
+     */
+    CredentialDamaged = "damaged",
+};
+
+/**
+ * CredentialStoreStatus is whether credentials can be kept now, as a user needs to be told. Reason is one of the StoredReason codes of
+ * the store's refusals, and is the same code that the refusals of the service name; it is empty while the store is usable.
+ */
+export class CredentialStoreStatus {
+    /**
+     * Usable says whether a credential can be entered: the store can be read and written, and has a key custody to make a key in.
+     * A store that is Usable has nothing in it until a user enters the first credential, and until then no file of it exists.
+     */
+    "usable": boolean;
+
+    /**
+     * Reason is why the store cannot be used, and is empty when it can.
+     */
+    "reason": StoredReason;
+
+    /**
+     * Recovery says whether the cause clears by itself (retry) or needs a person (user), and is none when the store is usable.
+     */
+    "recovery": StoreRecovery;
+
+    /** Creates a new CredentialStoreStatus instance. */
+    constructor($$source: Partial<CredentialStoreStatus> = {}) {
+        if (!("usable" in $$source)) {
+            this["usable"] = false;
+        }
+        if (!("reason" in $$source)) {
+            this["reason"] = StoredReason.$zero;
+        }
+        if (!("recovery" in $$source)) {
+            this["recovery"] = StoreRecovery.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialStoreStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialStoreStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialStoreStatus($$parsedSource as Partial<CredentialStoreStatus>);
+    }
+}
+
+/**
+ * CredentialTypeDeclaration is a credential type that a user may enter for a plugin, with the fields of its schema: those that it
+ * declares or inherits, merged as the SDK merges them.
+ */
+export class CredentialTypeDeclaration {
+    /**
+     * ID is the type's ID, which CreateCredentialRequest names.
+     */
+    "id": string;
+    "fields": CredentialFieldDeclaration[];
+
+    /** Creates a new CredentialTypeDeclaration instance. */
+    constructor($$source: Partial<CredentialTypeDeclaration> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("fields" in $$source)) {
+            this["fields"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialTypeDeclaration instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialTypeDeclaration {
+        const $$createField1_0 = $$createType8;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("fields" in $$parsedSource) {
+            $$parsedSource["fields"] = $$createField1_0($$parsedSource["fields"]);
+        }
+        return new CredentialTypeDeclaration($$parsedSource as Partial<CredentialTypeDeclaration>);
+    }
+}
+
+/**
+ * DeclarationsReason says why a plugin has no declarations to show.
+ */
+export enum DeclarationsReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * DeclarationsKnown: the plugin's declarations are the ones listed. The reason is empty.
+     */
+    DeclarationsKnown = "",
+
+    /**
+     * DeclarationsNotLoaded: the plugin is not running with a credential bind, so that what it declares is not known now: it is not
+     * installed or not loaded, or it declares the credential capability and its bind was lost or is not made yet.
+     */
+    DeclarationsNotLoaded = "not-loaded",
+
+    /**
+     * DeclarationsNone: the plugin is bound, or does not declare the credential capability, and declares no type that a user may
+     * enter and no slot.
+     */
+    DeclarationsNone = "declares-nothing",
+};
 
 /**
  * DeprecatedProtocolPayload is sent with EventDeprecatedProtocol.
@@ -99,7 +815,7 @@ export class LoadPluginOptions {
      * Creates a new LoadPluginOptions instance from a string or object.
      */
     static createFrom($$source: any = {}): LoadPluginOptions {
-        const $$createField2_0 = $$createType1;
+        const $$createField2_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("ExistingState" in $$parsedSource) {
             $$parsedSource["ExistingState"] = $$createField2_0($$parsedSource["ExistingState"]);
@@ -203,7 +919,7 @@ export class PluginReleaseState {
      * Creates a new PluginReleaseState instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginReleaseState {
-        const $$createField2_0 = $$createType3;
+        const $$createField2_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("channels" in $$parsedSource) {
             $$parsedSource["channels"] = $$createField2_0($$parsedSource["channels"]);
@@ -281,6 +997,140 @@ export class StateWriteErrorPayload {
 }
 
 /**
+ * StoreRecovery says what ends a credential store that cannot be used.
+ */
+export enum StoreRecovery {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * StoreRecoveryNone: nothing is wrong. The store is usable.
+     */
+    StoreRecoveryNone = "none",
+
+    /**
+     * StoreRecoveryRetry: the cause can end without anything that Omniview does or asks of the user (a keychain that is locked and
+     * is unlocked, one that did not answer), so that trying again later is right.
+     */
+    StoreRecoveryRetry = "retry",
+
+    /**
+     * StoreRecoveryUser: nothing ends it but a person (a build with no keychain, a key that is gone, a file that is damaged or
+     * too new): trying again does not help.
+     */
+    StoreRecoveryUser = "user",
+};
+
+/**
+ * StoredReason is why a credential or the store was refused, as a fixed code and nothing more.
+ */
+export enum StoredReason {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * The reasons of a CredentialInvalidError, then those of a CredentialsUnavailableError.
+     *
+     * StoredReasonType: the type is not one that the plugin declares or that one of its slots accepts, or the host has no schema of it.
+     */
+    StoredReasonType = "type",
+
+    /**
+     * StoredReasonLabel: the label is empty, too long or not printable text.
+     */
+    StoredReasonLabel = "label",
+
+    /**
+     * StoredReasonTooManyFields: the material has more fields than the SDK admits.
+     */
+    StoredReasonTooManyFields = "too-many-fields",
+
+    /**
+     * StoredReasonFieldUnknown: the material has a field that the type does not declare.
+     */
+    StoredReasonFieldUnknown = "field-unknown",
+
+    /**
+     * StoredReasonFieldMissing: a required field has no value. The error names the field.
+     */
+    StoredReasonFieldMissing = "field-missing",
+
+    /**
+     * StoredReasonFieldTooLarge: a field is beyond what the SDK admits. The error names the field.
+     */
+    StoredReasonFieldTooLarge = "field-too-large",
+
+    /**
+     * StoredReasonTooLarge: the material is beyond what the store keeps in one record.
+     */
+    StoredReasonTooLarge = "too-large",
+
+    /**
+     * StoredReasonArgument: the store refused an argument that is not a credential's id or plugin's id.
+     */
+    StoredReasonArgument = "argument",
+
+    /**
+     * StoredReasonCustodyLocked: the key custody is locked, or denies access: the user can unlock it.
+     */
+    StoredReasonCustodyLocked = "custody-locked",
+
+    /**
+     * StoredReasonNoCustody: this build has no key custody, or one that exists did not answer.
+     */
+    StoredReasonNoCustody = "no-custody",
+
+    /**
+     * StoredReasonKeyMissing: the store file has no key in the custody.
+     */
+    StoredReasonKeyMissing = "key-missing",
+
+    /**
+     * StoredReasonKindMismatch: the store file was keyed by another kind of custody.
+     */
+    StoredReasonKindMismatch = "kind-mismatch",
+
+    /**
+     * StoredReasonDamaged: the store file is damaged or failed authentication.
+     */
+    StoredReasonDamaged = "damaged",
+
+    /**
+     * StoredReasonUnsupportedVersion: the store file has a format that this build does not know.
+     */
+    StoredReasonUnsupportedVersion = "unsupported-version",
+
+    /**
+     * StoredReasonErasureOwed: an uninstall of the plugin left an erasure of its records owed that could not be settled.
+     */
+    StoredReasonErasureOwed = "erasure-owed",
+
+    /**
+     * StoredReasonOwedListUnreadable: the list of erasures owed cannot be relied on, so that no plugin's records can be.
+     */
+    StoredReasonOwedListUnreadable = "owed-list-unreadable",
+
+    /**
+     * StoredReasonRecordUnreadable: the record is damaged or in a layout that this host does not read.
+     */
+    StoredReasonRecordUnreadable = "record-unreadable",
+
+    /**
+     * StoredReasonIO: the file system failed, and it is not known whether the change was made.
+     */
+    StoredReasonIO = "io",
+
+    /**
+     * StoredReasonUnavailable: anything else.
+     */
+    StoredReasonUnavailable = "unavailable",
+};
+
+/**
  * UnloadCause says why a plugin is not serving the window. It is one of the seven words below and nothing else: the window words each for the person itself, so no text of the plugin, of
  * its process or of an error ever travels with the event (docs/development-plugin-lifecycle.md, "What the window is told when a plugin stops").
  */
@@ -353,7 +1203,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType5;
+        const $$createField2_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -419,9 +1269,18 @@ export class UpdatePayload {
 }
 
 // Private type creation functions
-const $$createType0 = types$0.PluginStateRecord.createFrom;
+const $$createType0 = apperror$0.AppError.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
-const $$createType2 = registry$0.PluginChannel.createFrom;
+const $$createType2 = CredentialTypeDeclaration.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = types$0.Incompatibility.createFrom;
-const $$createType5 = $Create.Nullable($$createType4);
+const $$createType4 = CredentialSlotDeclaration.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Array($Create.Any);
+const $$createType7 = CredentialFieldDeclaration.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = types$0.PluginStateRecord.createFrom;
+const $$createType10 = $Create.Nullable($$createType9);
+const $$createType11 = registry$0.PluginChannel.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = types$0.Incompatibility.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);

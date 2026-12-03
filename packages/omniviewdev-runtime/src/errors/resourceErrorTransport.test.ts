@@ -11,13 +11,22 @@ it.skipIf(!corpusPath)('decodes the actual SDK→gRPC→host error corpus withou
   expect(new Set(corpus.map(item => item.code))).toEqual(new Set([
     'FORBIDDEN', 'UNAUTHORIZED', 'INVALID_REQUEST', 'UNSUPPORTED', 'PARTIAL_RESULT',
     'RESOURCE_LIMIT', 'RESET_REQUIRED', 'PROVIDER_ERROR', 'CANCELLED',
+    'CREDENTIAL_STORE_UNREADABLE', 'CREDENTIAL_RECORD_DAMAGED',
   ]));
+  const hostWords = ['CREDENTIAL_STORE_UNREADABLE', 'CREDENTIAL_RECORD_DAMAGED'];
   for (const item of corpus) {
     const error = parseAppError(new Error(item.wire));
     expect(error.code).toBe(item.code);
     expect(error.type).toBe(item.type);
     expect(error.status).toBe(item.status);
     expect(error.requestId).toBeTruthy();
-    if (['FORBIDDEN', 'UNAUTHORIZED', 'PROVIDER_ERROR'].includes(item.code)) expect(JSON.stringify(error)).not.toContain('secret');
+    if (['FORBIDDEN', 'UNAUTHORIZED', 'PROVIDER_ERROR', ...hostWords].includes(item.code)) expect(JSON.stringify(error)).not.toContain('secret');
+    if (hostWords.includes(item.code)) {
+      // The words of these classes are the host's, and the parser shows them for the code alone: what a provider says under the code,
+      // which is the part of the wire that the host's own envelope does not have, never reaches the user.
+      const fromProvider = parseAppError({ code: item.code, title: 'secret-title', message: 'secret-detail' });
+      expect(fromProvider.title).toBe(error.title);
+      expect(fromProvider.detail).toBe(error.detail);
+    }
   }
 });
