@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DataView } from '../DataView';
@@ -6,6 +7,7 @@ import { HoverCardHost, hoverCard } from '../HoverCard';
 import { SearchField } from '../SearchField';
 import { TooltipHost } from '../TooltipHost';
 import { ListFilterBar, type ListFilterBarField } from './ListFilterBar';
+import * as examples from './ListFilterBar.examples';
 
 const FIELDS: readonly ListFilterBarField[] = [
   { id: 'state', label: 'State' },
@@ -122,6 +124,18 @@ const row = () => Array.from(bar().querySelectorAll<HTMLButtonElement>('button[d
 const trigger = (id: string) => row().find((button) => button.dataset.ovFilterField === id)!;
 const rowIds = () => row().map((button) => button.dataset.ovFilterField);
 
+function mockFacetLane(width: number) {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function box(this: HTMLElement) {
+    const isProbe = this.tagName === 'SPAN';
+    const lane = isProbe ? this.parentElement : this;
+    if (lane?.previousElementSibling?.getAttribute('data-ov-part') !== 'add-filter') {
+      return new DOMRect();
+    }
+
+    return isProbe ? new DOMRect(0, 0, 104, 0) : new DOMRect(0, 0, width, 28);
+  });
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -207,6 +221,29 @@ describe('ListFilterBar', () => {
     fireEvent.click(section('Remove Region filter'));
     expect(within(bar()).getAllByRole('button', { name: 'Region' })).toContain(trigger('region'));
     expect(section('Unpin Region from toolbar')).toBeTruthy();
+  });
+
+  it.each([
+    [99, []],
+    [100, ['state']],
+    [203, ['state']],
+    [204, ['state', 'node']],
+  ] as const)('fits exactly the facets and intervening gaps in a %ipx lane', (width, expected) => {
+    mockFacetLane(width);
+    const resize = new Set<() => void>();
+    vi.stubGlobal('ResizeObserver', function ResizeObserver(callback: () => void) {
+      resize.add(callback);
+      return { observe: () => undefined, disconnect: () => resize.delete(callback) };
+    });
+    render(<Harness />);
+    const lane = add().nextElementSibling as HTMLElement;
+    lane.style.columnGap = '4px';
+    act(() => {
+      for (const update of resize) {
+        update();
+      }
+    });
+    expect(rowIds()).toEqual(expected);
   });
 
   it('keeps the same visible facet when a one-slot pane remounts after unpinning an applied field', () => {
@@ -632,6 +669,30 @@ describe('ListFilterBar previews', () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it('selects glyphs from the literal token rather than its compact spelling', () => {
+    const booleanWord = '\nYes';
+    const status = 'Waiting\n';
+    render(previewFixture([{
+      id: 'state',
+      label: 'State',
+      readSelection: () => ({ rules: [{
+        op: 'anyOf',
+        values: [{ label: booleanWord, visual: { role: 'healthy' } }, { label: status, visual: { role: 'progress', queued: true } }],
+      }] }),
+    }]));
+    const rawText = { normalizer: (text: string) => text };
+    const button = trigger('state');
+    const compact = within(button).getByText('\\nYes', rawText).closest('bdi')!;
+    expect(compact.querySelector('[data-ov-glyph]')).toBeNull();
+
+    focusForPreview(button);
+    const card = within(screen.getByRole('dialog', { name: 'State details' }));
+    const exactBoolean = card.getByText(booleanWord, rawText).closest('bdi')!;
+    const exactStatus = card.getByText(status, rawText).closest('bdi')!;
+    expect(exactBoolean.querySelector('[data-ov-glyph]')).toBeNull();
+    expect(exactStatus.querySelector('[data-ov-glyph="clock"]')).not.toBeNull();
+  });
+
   it('keeps each key and condition together and opens the editor on Down from a focused preview', () => {
     render(previewFixture([{
       id: 'labels',
@@ -741,6 +802,40 @@ describe('ListFilterBar previews', () => {
     expect(screen.getByRole('button', { name: 'Labels 1 hidden', description: '1 selection withheld' })).toBe(button);
   });
 
+  it.each(['focus', 'pointer', 'delayed preview'] as const)('retires a withdrawn rule on %s while other rules stay readable', (entry) => {
+    let keys = ['Restricted key', 'Public key'];
+    render(previewFixture([{
+      id: 'labels',
+      label: 'Labels',
+      readSelection: () => ({ rules: keys.map((key) => ({ key, op: 'present' })) }),
+    }]));
+    const button = screen.getByRole('button', { name: 'Labels Present Restricted key +1', description: /Restricted key/ });
+
+    if (entry === 'delayed preview') {
+      fireEvent.pointerOver(button, { pointerType: 'mouse' });
+    }
+
+    keys = ['Public key'];
+    if (entry === 'focus') {
+      act(() => {
+        button.focus();
+      });
+    } else if (entry === 'pointer') {
+      fireEvent.pointerOver(button, { pointerType: 'mouse' });
+    }
+
+    const readable = { name: 'Labels Present Public key', description: 'Key Literal text: Public key. Present' };
+    if (entry !== 'delayed preview') {
+      expect(screen.getByRole('button', readable)).toBe(button);
+    }
+
+    advancePreview();
+    expect(screen.getByRole('button', readable)).toBe(button);
+    const card = within(screen.getByRole('dialog', { name: 'Labels details' }));
+    expect(card.getByText('Public key')).toBeTruthy();
+    expect(card.queryByText('Restricted key')).toBeNull();
+  });
+
   it('retires prior results when focus observes a denied read that a later render cannot repeat', () => {
     const read = vi.fn<NonNullable<ListFilterBarField['readSelection']>>().mockReturnValue({
       rules: [{ key: 'Previously readable key', op: 'present' }],
@@ -833,4 +928,50 @@ describe('ListFilterBar previews', () => {
     expect(within(screen.getByRole('dialog', { name: `${rich} details` })).getByText('Full description')).toBeTruthy();
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
+});
+
+const EXAMPLE_MATRIX = [
+  { name: 'Default', lane: 208, facets: ['State', 'Node'], state: 'State', applied: 0, failed: false },
+  { name: 'NarrowApplied', lane: 48, facets: [], state: 'State Failed', applied: 2, failed: true },
+  { name: 'LoadedOnly', lane: 208, facets: ['State Running +1', 'Node'], state: 'State Running +1', applied: 1, failed: true },
+] as const;
+
+describe('ListFilterBar examples: the a11y matrix', () => {
+  it('has one row for every example', () => {
+    expect(EXAMPLE_MATRIX.map(({ name }) => name).sort()).toEqual(Object.keys(examples).sort());
+  });
+
+  it.each(EXAMPLE_MATRIX)('$name: names filters and gives keyboard access to choices', async ({ name, lane, facets, state, applied, failed }) => {
+    mockFacetLane(lane);
+    const Example = examples[name];
+    const { container } = render(<Example />);
+    expect(literal().tabIndex).toBe(0);
+    expect(row()).toEqual(facets.map((label) => within(bar()).getByRole('button', { name: label, expanded: false })));
+    const filter = within(bar()).getByRole('button', {
+      name: 'Add filter',
+      expanded: false,
+      ...(applied === 0 ? {} : { description: `${applied} active ${applied === 1 ? 'filter' : 'filters'}` }),
+    });
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    expect(filter.getAttribute('aria-controls')).toBe(dialog().id);
+    expect(document.activeElement).toBe(search());
+    fireEvent.keyDown(search(), { key: 'Enter' });
+    expect(document.activeElement).toBe(section(state));
+    expect(within(dialog()).getByRole('checkbox', { name: 'Failed', checked: failed }).tabIndex).toBe(0);
+
+    const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+    expect(result.violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+  });
+});
+
+it('keeps a selected loaded count when the draft narrows suggestions', () => {
+  render(<examples.LoadedOnly />);
+  fireEvent.click(trigger('node'));
+  const editor = within(dialog());
+  fireEvent.click(editor.getByRole('checkbox', { name: 'worker-01' }));
+  expect(editor.getByRole('checkbox', { name: 'worker-02', checked: false })).toBeTruthy();
+  fireEvent.change(editor.getByRole('searchbox', { name: 'Search node values' }), { target: { value: 'zz' } });
+  expect(editor.queryByRole('checkbox', { name: 'worker-02' })).toBeNull();
+  const selected = editor.getByRole('checkbox', { name: 'worker-01', checked: true });
+  expect(within(selected.closest('label')!.parentElement!).getByText('2 loaded')).toBeTruthy();
 });

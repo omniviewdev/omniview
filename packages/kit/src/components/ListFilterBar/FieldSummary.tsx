@@ -1,6 +1,7 @@
-import { useId, useLayoutEffect } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { FacetLabel, type FacetVisual } from '../FacetLabel';
 import { useHoverCard } from '../HoverCard';
+import { statusGlyph } from '../Status/roles';
 import type { ListFilterBarField, ListFilterBarRule } from './ListFilterBar';
 import styles from './ListFilterBar.module.css';
 
@@ -20,8 +21,71 @@ function describeToken(label: string): string {
   return label === '' ? `${EMPTY} (zero characters)` : `${LITERAL}: ${label}`;
 }
 
-function withheldCount(selection: Selection | undefined): number | undefined {
-  return selection !== undefined && 'withheld' in selection ? selection.withheld : undefined;
+function sameVisual(left: FacetVisual | undefined, right: FacetVisual | undefined): boolean {
+  if (left === right) {
+    return true;
+  }
+
+  if (left === undefined || right === undefined) {
+    return false;
+  }
+
+  return 'role' in left
+    ? 'role' in right && left.role === right.role && left.queued === right.queued
+    : 'icon' in right && left.icon === right.icon && left.tone === right.tone;
+}
+
+/** Compare only the rendered rules and operands, without serializing or consulting suggestions. */
+function sameSelection(left: Selection | undefined, right: Selection | undefined): boolean {
+  if (left === right) {
+    return true;
+  }
+
+  if (left === undefined || right === undefined) {
+    return false;
+  }
+
+  if ('withheld' in left) {
+    return 'withheld' in right && left.withheld === right.withheld;
+  }
+
+  if ('withheld' in right) {
+    return false;
+  }
+
+  const { rules } = left;
+  const other = right.rules;
+  if (rules === other) {
+    return true;
+  }
+
+  if (rules.length !== other.length) {
+    return false;
+  }
+
+  for (let index = 0; index < rules.length; index += 1) {
+    const rule = rules[index]!;
+    const previous = other[index]!;
+    if (rule.op !== previous.op || rule.key !== previous.key) {
+      return false;
+    }
+
+    if (rule.op === 'anyOf' && previous.op === 'anyOf' && rule.values !== previous.values) {
+      if (rule.values.length !== previous.values.length) {
+        return false;
+      }
+
+      for (let valueIndex = 0; valueIndex < rule.values.length; valueIndex += 1) {
+        const value = rule.values[valueIndex]!;
+        const before = previous.values[valueIndex]!;
+        if (value.label !== before.label || !sameVisual(value.visual, before.visual)) {
+          return false;
+        }
+      }
+    }
+  }
+
+  return true;
 }
 
 function withheldObserver(selection: Selection | undefined): (() => void) | undefined {
@@ -64,11 +128,14 @@ function Operand({ label, visual, preview = false }: {
 }) {
   const empty = label === '';
   const display = empty ? EMPTY : preview ? label : label.replace(/[\\\n\r\f\v\u0085\u2028\u2029]/g, (character) => COMPACT_ESCAPE[character as keyof typeof COMPACT_ESCAPE]);
+  // Escaping can hide whitespace that made the original word a bare boolean.
+  const displayVisual = display !== label && visual !== undefined && 'role' in visual
+    && statusGlyph(label, visual.role, visual.queued) === undefined ? undefined : visual;
   return (
     <>
       {preview ? <span className={styles.spoken}>{empty ? 'Zero characters:' : `${LITERAL}:`} </span> : null}
       <bdi data-ov-empty={empty ? '' : undefined}>
-        <FacetLabel visual={visual}>{display}</FacetLabel>
+        <FacetLabel visual={displayVisual}>{display}</FacetLabel>
       </bdi>
     </>
   );
@@ -121,22 +188,25 @@ export function FieldFace({ field, selection }: {
   );
 }
 
-function FieldPreview({ field, panelId, triggerWithheld, refreshSelections }: {
+function FieldPreview({ field, panelId, triggerSelection, refreshSelections }: {
   readonly field: ListFilterBarField;
   readonly panelId: string | undefined;
-  readonly triggerWithheld: number | undefined;
+  readonly triggerSelection: Selection | undefined;
   readonly refreshSelections: () => void;
 }) {
   'use no memo';
-  // The shared host renders this later. No authorized operands or keys are captured by the trigger.
+  // The host renders this later. Only a fresh read can supply the card's content.
   const selection = useGuardedSelection(field.readSelection);
-  const withheld = withheldCount(selection);
-  // The lease may have changed while the pointer waited. Redraw the faces before this card paints.
+  const refreshed = useRef<Selection | undefined | null>(null);
   useLayoutEffect(() => {
-    if (withheld !== triggerWithheld) {
+    if (sameSelection(selection, triggerSelection)) {
+      refreshed.current = null;
+    } else if (refreshed.current === null || !sameSelection(selection, refreshed.current)) {
+      // A distinct preview read can retire stale trigger content before paint. Don't retry the same mismatch.
+      refreshed.current = selection;
       refreshSelections();
     }
-  }, [withheld, triggerWithheld, refreshSelections]);
+  }, [selection, triggerSelection, refreshSelections]);
   return (
     <div className={styles.preview} data-ov-filter-preview={panelId} data-ov-selectable="">
       <strong><FacetLabel visual={field.visual}>{field.label}</FacetLabel></strong>
@@ -178,7 +248,6 @@ export function useFieldSummary(field: ListFilterBarField, preview: boolean, ref
   const id = useId();
   const { readSelection } = field;
   const selection = useGuardedSelection(readSelection);
-  const withheld = withheldCount(selection);
   const onWithheld = withheldObserver(selection);
   const summary = selection === undefined ? undefined : describeSelection(selection);
   const description = field.description === undefined ? summary : summary === undefined ? field.description : `${field.description} ${summary}`;
@@ -190,13 +259,13 @@ export function useFieldSummary(field: ListFilterBarField, preview: boolean, ref
     recheck: readSelection === undefined ? undefined : () => {
       const latest = readSelection();
       const observed = withheldObserver(latest);
-      if (withheldCount(latest) !== withheld || observed !== onWithheld) {
+      if (!sameSelection(selection, latest) || observed !== onWithheld) {
         refreshSelections(observed);
       }
     },
     card: useHoverCard(preview && (field.readSelection !== undefined || field.description !== undefined) ? {
       label: `${field.label} details`,
-      content: <FieldPreview field={field} panelId={panelId} triggerWithheld={withheld} refreshSelections={refreshSelections} />,
+      content: <FieldPreview field={field} panelId={panelId} triggerSelection={selection} refreshSelections={refreshSelections} />,
     } : undefined),
   };
 }

@@ -149,6 +149,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     let entered = false;
     let announced = false;
     let observer: MutationObserver | undefined;
+    let watching = false;
     let resize: ResizeObserver | undefined;
     /**
      * The control that holds the focus in a trigger while the focus is outside the card: where the focus goes back to when the card took it and ends. A trigger that wraps its link or button cannot
@@ -202,13 +203,20 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     const currentTrigger = ({ trigger, attribute, key }: CardTrigger): boolean =>
       allowed(trigger) && attributeOf(trigger) === attribute && trigger.getAttribute(attribute) === key;
 
+    const stopWatching = () => {
+      if (!watching) return;
+      watching = false;
+      observer?.disconnect();
+      doc.removeEventListener('pointerdown', onPointerDown, true);
+    };
+
     /** Forgets the card that waits for its delay. The page is watched only while a card is open or waits, so nothing waits: it is not watched. */
     const cancel = () => {
       clearTimeout(timer);
       timer = undefined;
       pending = null;
       if (state === null) {
-        observer?.disconnect();
+        stopWatching();
       }
     };
 
@@ -229,6 +237,9 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     };
 
     const watch = () => {
+      if (watching) return;
+      watching = true;
+      doc.addEventListener('pointerdown', onPointerDown, true);
       observer ??= new win.MutationObserver(check);
       observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: WATCHED });
     };
@@ -267,7 +278,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
       host.removeAttribute('data-placement');
       host.removeAttribute('data-ov-clamped');
       resize?.disconnect();
-      observer?.disconnect();
+      stopWatching();
       if (inside && owner instanceof windowElement && owner.isConnected) {
         // A trigger that wraps its link or button cannot take the focus itself: the control inside it that held the focus before the card took it does.
         const back = returnTo !== null && returnTo.isConnected && owner.contains(returnTo) ? returnTo : owner;
@@ -649,7 +660,6 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
     doc.addEventListener('pointerout', onPointerOut);
     doc.addEventListener('focusin', onFocusIn);
     doc.addEventListener('focusout', onFocusOut);
-    doc.addEventListener('pointerdown', onPointerDown, true);
     doc.addEventListener('click', onClick, true);
     doc.addEventListener('scroll', onScroll, true);
     win.addEventListener('keydown', onKeyDown, true);
@@ -681,13 +691,11 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
 
     return () => {
       end();
-      observer?.disconnect();
       resize?.disconnect();
       doc.removeEventListener('pointerover', onPointerOver);
       doc.removeEventListener('pointerout', onPointerOut);
       doc.removeEventListener('focusin', onFocusIn);
       doc.removeEventListener('focusout', onFocusOut);
-      doc.removeEventListener('pointerdown', onPointerDown, true);
       doc.removeEventListener('click', onClick, true);
       doc.removeEventListener('scroll', onScroll, true);
       win.removeEventListener('keydown', onKeyDown, true);

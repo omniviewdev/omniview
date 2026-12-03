@@ -248,7 +248,7 @@ describe('attaching', () => {
     return () => [...doc.mock.calls, ...win.mock.calls].map(([type, , options]) => `${type}:${options === true || (typeof options === 'object' && options.capture === true)}`).sort();
   };
 
-  it('is one set of ten listeners on the document and the window, and a thousand triggers add none', () => {
+  it('does not listen for a press while idle and shares one dismissal listener across all active triggers', () => {
     const listeners = allListeners();
     const { cards } = mount();
     expect(listeners()).toEqual([
@@ -257,7 +257,6 @@ describe('attaching', () => {
       'focusin:false',
       'focusout:false',
       'keydown:true',
-      'pointerdown:true',
       'pointerout:false',
       'pointerover:false',
       'resize:false',
@@ -266,19 +265,25 @@ describe('attaching', () => {
 
     vi.clearAllMocks();
     const added = allListeners();
+    const add = vi.spyOn(document, 'addEventListener');
+    const remove = vi.spyOn(document, 'removeEventListener');
+    const activePresses = () => add.mock.calls.filter(([type]) => type === 'pointerdown').length - remove.mock.calls.filter(([type]) => type === 'pointerdown').length;
     for (let index = 0; index < 1000; index += 1) {
       tab(index % 2 === 0 ? 'a' : 'b');
     }
 
     expect(document.querySelectorAll('[data-ov-card]')).toHaveLength(1000);
-    // Using them adds none either: opening, replacing and closing.
+    expect(added()).toEqual([]);
     const first = document.querySelectorAll<HTMLElement>('[data-ov-card]');
     hover(defined(first[0]));
+    expect(activePresses()).toBe(1);
     movePointer(first[1] ?? null);
+    expect(activePresses()).toBe(1);
     movePointer(null);
     advance(GRACE_MS);
     expect(cards.getSnapshot()).toBeNull();
-    expect(added()).toEqual([]);
+    expect(activePresses()).toBe(0);
+    expect(added().every((listener) => listener === 'pointerdown:true')).toBe(true);
   });
 
   it('removes every listener it added when it detaches, and a trigger then does nothing', () => {

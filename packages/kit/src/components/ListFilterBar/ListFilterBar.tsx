@@ -77,7 +77,9 @@ function useCapacity(lane: ElementRef<HTMLDivElement>, unit: ElementRef<HTMLSpan
     const update = () => {
       const width = measure.getBoundingClientRect().width;
       if (width > 0) {
-        setCapacity(Math.floor(slots.getBoundingClientRect().width / width));
+        const gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0;
+        // The probe measures one stride, but the last facet needs no trailing gap.
+        setCapacity(Math.floor((slots.getBoundingClientRect().width + gap) / width));
       }
     };
 

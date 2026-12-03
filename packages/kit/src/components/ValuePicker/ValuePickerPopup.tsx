@@ -38,7 +38,7 @@ type Selection =
   };
 
 export type PickerPopupOption = ValuePickerOption & { readonly countLabel?: string | undefined };
-export type PickerDismissal = 'escape' | 'tab' | 'outside';
+export type PickerDismissal = 'escape' | 'tab' | 'outside' | 'anchor-moved';
 
 /** Why an option cannot be chosen: its reason, when it has one. An empty reason is no reason, as everywhere in the kit. */
 function reasonOf(option: ValuePickerOption | undefined): string | undefined {
@@ -278,12 +278,12 @@ export function ValuePickerPopup({
     const scroll = (event: Event) => {
       const trigger = anchor();
       if (event.target === doc || (trigger !== null && event.target instanceof Node && event.target.contains(trigger))) {
-        dismiss('outside');
+        dismiss('anchor-moved');
       }
     };
 
     const resize = () => {
-      dismiss('outside'); 
+      dismiss('anchor-moved');
     };
 
     win.addEventListener('pointerdown', away, true);

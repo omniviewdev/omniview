@@ -292,17 +292,23 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
         const update = () => {
           if (!current()) return;
           const snapshot = client.getSnapshot();
-          if (snapshot.complete) {
+          const terminal = snapshot.status?.state === 'failed' || snapshot.status?.state === 'closed';
+          if (snapshot.complete || terminal) {
             // Update the cached records and receipt before publishing the sampled source status.
             const state = queryClient.getQueryState<ResourceView>(queryKey);
-            const held = state?.status === 'success' && !state.isInvalidated ? state.data : undefined;
-            if (snapshot.status?.state !== 'failed' && snapshot.status?.state !== 'closed') {
+            const cached = state?.data;
+            if (terminal) {
+              if (cached?.view?.readableGeneration !== undefined) {
+                // Retire the receipt without replacing the last-known rows or marking the query successful.
+                queryClient.getQueryCache().find<ResourceView>({ queryKey })?.setState({
+                  data: { ...cached, view: { ...cached.view, readableGeneration: undefined } },
+                });
+              }
+            } else {
               // An errored or invalidated entry is written even when equal: recovery clears it.
+              const held = state?.status === 'success' && !state.isInvalidated ? cached : undefined;
               const page = sharePage(held, pageFromSnapshot(snapshot)) as ResourceView;
               if (page !== held) queryClient.setQueryData(queryKey, page);
-            } else if (held?.view?.readableGeneration !== undefined) {
-              // Preserve the cached rows for existing callers, but retire their read evidence.
-              queryClient.setQueryData(queryKey, { ...held, view: { ...held.view, readableGeneration: undefined } });
             }
           }
           // Avoid dispatching even an equal state: React may render once before bailing out.

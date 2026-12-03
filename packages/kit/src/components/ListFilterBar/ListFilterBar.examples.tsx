@@ -51,10 +51,14 @@ function Editor({ field, text, applied, partial, onChange }: {
   const counts = new Map<string, number>();
   const needle = draft.trim().toLowerCase();
   for (const item of ITEMS) {
+    if (!includesItem(item, text, applied, id)) {
+      continue;
+    }
+
     const value = item[id];
-    if (value.includes(needle) && includesItem(item, text, applied, id)) {
+    counts.set(value, (counts.get(value) ?? 0) + 1);
+    if (value.includes(needle)) {
       values.add(value);
-      counts.set(value, (counts.get(value) ?? 0) + 1);
     }
   }
 

@@ -53,6 +53,10 @@ export type ButtonProps = {
     readonly icon?: IconName | undefined;
     readonly chevron?: boolean | undefined;
     readonly busy?: boolean | undefined;
+    readonly pressed?: boolean | undefined;
+    readonly 'aria-expanded'?: boolean | undefined;
+    readonly 'aria-controls'?: string | undefined;
+    readonly description?: string | undefined;
     readonly disabledReason?: string | undefined;
     readonly 'aria-haspopup'?: 'menu' | undefined;
     readonly onClick?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;

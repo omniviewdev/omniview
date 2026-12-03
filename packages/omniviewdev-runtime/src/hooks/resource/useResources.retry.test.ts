@@ -2,9 +2,10 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { resourceQueryKeys } from '../../resourceQueryKeys';
 import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
 import { useResources } from './useResources';
-import type { HostEnumerateRequest, HostRecord, HostSourceViewEvent, HostSourceViewOpened } from '../../resource/v2/host';
+import type { HostEnumerateRequest, HostRecord, HostSourceViewEvent, HostSourceViewOpened, ResourceView } from '../../resource/v2/host';
 import { jsonToValue, valueToJSONText } from '../../resource/v2/value';
 
 const native = vi.hoisted(() => ({
@@ -41,6 +42,7 @@ const request: HostEnumerateRequest = {
     pageSize: 1,
   },
 };
+const collectionKey = [...resourceQueryKeys.list('provider', request), 'collection', 'ifSupported'];
 const body = { metadata: { name: 'recovered-item' }, spec: { value: 'full-body' }, status: { phase: 'Ready' } };
 const following = { state: 'following', mode: 'snapshotAndUpdates', continuity: 'bestEffort', count: { kind: 'exact', value: '1' } } as const;
 const bodyText = JSON.stringify(body);
@@ -121,6 +123,46 @@ it.each([
 
   expect((await screen.findByRole('listitem')).textContent).toBe(bodyText);
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it.each([
+  { state: 'failed', query: 'invalidated' },
+  { state: 'closed', query: 'errored' },
+] as const)('retires the cached receipt for a $state source after the query is $query', async ({ state, query }) => {
+  const wrapper = ({ children }: { children: React.ReactNode }) => React.createElement(QueryClientProvider, { client }, children);
+  const { result } = renderHook(() => useResources({ pluginID: 'provider', request, collection: true }), { wrapper });
+  await waitFor(() => expect(result.current.view?.readableGeneration).toBe('generation-1'));
+  const held = result.current.acquired!.page;
+
+  await act(async () => {
+    if (query === 'invalidated') {
+      await client.invalidateQueries({ queryKey: collectionKey, exact: true, refetchType: 'none' });
+    }
+    const boundary = { viewId: 'view', viewGeneration: 'generation-1', sequence: '3' };
+    if (state === 'failed') {
+      emit({ data: { ...boundary, kind: 'status', status: {
+        ...following, state, error: { code: 'FORBIDDEN', title: 'Denied', message: 'Access refused' },
+      } } });
+    } else {
+      emit({ data: { ...boundary, kind: 'reset', reset: { reason: 'closed', message: 'Source closed' } } });
+    }
+    if (query === 'errored') {
+      // The query can read the closure before the source delivers its batched notification.
+      expect((await result.current.resources.refetch()).isError).toBe(true);
+    }
+  });
+
+  await waitFor(() => {
+    expect(result.current.source?.state).toBe(state);
+    expect(result.current.view?.readableGeneration).toBeUndefined();
+  });
+  expect(result.current.view?.viewGeneration).toBe('generation-1');
+  expect(result.current.acquired?.page.records).toBe(held.records);
+  expect(result.current.resources.isError).toBe(query === 'errored');
+  const cached = client.getQueryState<ResourceView>(collectionKey);
+  expect(cached?.data?.records).toBe(held.records);
+  expect(cached?.data?.view?.readableGeneration).toBeUndefined();
+  expect(cached?.isInvalidated).toBe(true);
 });
 
 it('reattaches to a lingering collection without certifying its retained replay from a healthy status alone', async () => {

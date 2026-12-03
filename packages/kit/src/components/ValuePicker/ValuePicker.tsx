@@ -136,7 +136,7 @@ export function ValuePicker({ label, options, value, onValueChange, allOption, s
           selection={{ kind: 'multiple', value, onValueChange, allOption }}
           searchable={searchable}
           onClose={(reason) => {
-            close(reason !== 'outside'); 
+            close(reason !== 'outside');
           }}
         />
       ) : null}

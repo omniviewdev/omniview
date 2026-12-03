@@ -754,6 +754,7 @@ try {
       const { page, context, errors } = await open(browser, partsUrl, viewport);
       if (ONLY === 'glyphs') {
         await glyphGeometry(page, where);
+        if (errors.length) fail(where, `page errors: ${errors.join(' | ')}`);
         await context.close();
         continue;
       }

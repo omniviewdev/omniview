@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -219,6 +219,33 @@ describe('ValuePicker', () => {
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(document.activeElement).not.toBe(trigger());
+  });
+
+  it('keeps focus on list scroll, but restores the trigger when the anchor moves', () => {
+    const { container } = render(<div><Harness /></div>);
+    const input = open();
+    fireEvent.scroll(screen.getByRole('listbox'));
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.scroll(container.firstElementChild!);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+
+    open();
+    fireEvent.resize(window);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(trigger());
+  });
+
+  it('leaves focus on the outside control that dismissed the popup', () => {
+    render(<><Harness /><button type="button">Other command</button></>);
+    open();
+    const outside = screen.getByRole('button', { name: 'Other command' });
+    act(() => {
+      outside.focus();
+    });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(document.activeElement).toBe(outside);
   });
 
   it('is named by its Field, and a picker that cannot change does not open, says why, stays a tab stop, and closes when it becomes unavailable', () => {
