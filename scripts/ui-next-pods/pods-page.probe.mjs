@@ -697,7 +697,8 @@ async function structured(page, _engine, scope) {
     await page.keyboard.press('Escape');
     await page.waitForFunction((want) => [...document.querySelectorAll('tbody [data-testid=pod-name]')].length === want, expected.length);
     check(scope, 'literal AND State AND exact observed Node match kubectl', JSON.stringify((await readPage(page)).names) === JSON.stringify(expected), expected);
-    await field.fill('state:Failed');
+    // Parsing this as the already-selected State would keep the matching rows; literal search must not.
+    await field.fill('state:Running');
     await field.press('Enter');
     await page.waitForSelector('[data-ov-state=no-match]');
     check(scope, 'ordinary search does not parse a State expression', (await readPage(page)).names.length === 0);
