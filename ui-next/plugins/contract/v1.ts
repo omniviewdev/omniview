@@ -397,10 +397,10 @@ export type ListPageViewV1<TRow> = {
    */
   readonly headerMenuOutlet?: MenuOutlet | undefined;
   /** Optional selection commands. An older host ignores this member. */
-  readonly selectionActions?: readonly ListSelectionActionV1<TRow>[] | undefined;
+  readonly selectionActions?: ReadonlyArray<ListSelectionActionV1<TRow>> | undefined;
   /**
    * A cheap identity that survives updates to the same row, but changes if another object takes its place.
-   * Without it, a changed row object must be selected again. A Resource v2 reference also lets host Delete recognize prior requests.
+   * Without a usable identity, a changed row object must be selected again. A Resource v2 reference with an incarnation also lets host Delete recognize prior requests.
    */
   readonly selectionIdentity?: ((row: TRow) => string | ResourceReference) | undefined;
   /** Opt in to the host's row and selection Delete actions. Return the row's exact current target, or `undefined` when it cannot be deleted. */
