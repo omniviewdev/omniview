@@ -126,13 +126,9 @@ export type ChipProps = StaticChip | ToggleChip | RemovableChip;
 export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted';
 
 // @public
-export function CodeEditor(props: CodeEditorProps): JSX.Element;
-
-// @public (undocumented)
-export namespace CodeEditor {
-    var // (undocumented)
+export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
     supportsPresentation: true;
-}
+};
 
 // @public
 export type CodeEditorInitialFold = {

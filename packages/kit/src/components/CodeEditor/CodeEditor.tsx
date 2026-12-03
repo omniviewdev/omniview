@@ -19,14 +19,17 @@ function SourceSurface({ input: props }: { readonly input: CodeEditorProps }) {
 }
 
 /** A lazily loaded source editor. Share its workspace with a mounted comparison or form to switch views without losing undo. */
-export function CodeEditor(props: CodeEditorProps) {
-  const workspace = useContext(EditorWorkspaceContext);
-  return workspace ? <SourceSurface input={props} /> : (
-    <EditorWorkspace view="source" views={sourceView} onViewChange={() => undefined} identity={props.accessibleLabel}>
-      <SourceSurface input={props} />
-    </EditorWorkspace>
-  );
-}
-
-/** Lets a plugin detect presentation support when the running host supplied this component. */
-CodeEditor.supportsPresentation = true as const;
+export const CodeEditor = Object.assign(
+  function CodeEditor(props: CodeEditorProps) {
+    const workspace = useContext(EditorWorkspaceContext);
+    return workspace ? <SourceSurface input={props} /> : (
+      <EditorWorkspace view="source" views={sourceView} onViewChange={() => undefined} identity={props.accessibleLabel}>
+        <SourceSurface input={props} />
+      </EditorWorkspace>
+    );
+  },
+  {
+    /** Lets a plugin detect presentation support when the running host supplied this component. */
+    supportsPresentation: true as const,
+  },
+);
