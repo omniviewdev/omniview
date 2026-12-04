@@ -91,11 +91,12 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
   const wanted = pages.find(candidate => candidate.id === selected);
   const selectedState = selected === undefined ? undefined : unavailable.get(selected);
   const warning = selectedState?.warning;
-  // Keep a recovering plugin selected, including while its Retry action is available.
-  const waiting = selected !== undefined && selected.startsWith('plugin/') && (plugins.phase === 'loading' || selectedState?.phase === 'loading' || warning !== undefined);
-  const page = wanted ?? (waiting ? undefined : pages[0]);
+  // A discovered plugin with no exposed settings keeps its explicit target.
+  const pluginTarget = selected?.startsWith('plugin/') === true &&
+    (plugins.phase !== 'ready' || plugins.entries.some((plugin) => plugin.id === selected));
+  const page = wanted ?? (pluginTarget ? undefined : pages[0]);
   const pageId = page?.id;
-  if (!waiting && pageId !== selected) {
+  if (!pluginTarget && pageId !== selected) {
     setSelected(pageId);
   }
 
@@ -172,7 +173,10 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
   }, [jump]);
   const announcements = (page?.session ?? session).announcements;
   const said = useSyncExternalStore(announcements.subscribe, announcements.getSnapshot);
-  const pageState = selectedState?.phase === 'failed' && warning ? 'unavailable' : loading ? 'loading' : notices.length > 0 ? 'unavailable' : 'empty';
+  const pageState = pluginTarget
+    ? selectedState?.phase === 'failed' || plugins.phase === 'failed' ? 'unavailable'
+      : plugins.phase === 'loading' || selectedState?.phase === 'loading' ? 'loading' : 'empty'
+    : loading ? 'loading' : notices.length > 0 ? 'unavailable' : 'empty';
 
   return (
     <>
@@ -192,7 +196,7 @@ function Ready({ headingLevel, model, form, session, memory }: ReadyProps) {
           {page ? <Page page={page} headingLevel={headingLevel} /> : (
             <div className={styles.state} role="status" data-settings-part="state" data-settings-state={pageState}>
               {pageState === 'loading' ? <Text tone="muted">{warning ?? 'Loading settings…'}</Text> : (
-                <Text>{pageState === 'empty' ? 'The host has no settings to show.' : `${warning ?? 'Couldn’t load plugin settings.'} Retry from the sidebar.`}</Text>
+                <Text>{pageState === 'empty' ? (pluginTarget ? 'This plugin has no settings to show.' : 'The host has no settings to show.') : `${warning ?? 'Couldn’t load plugin settings.'} Retry from the sidebar.`}</Text>
               )}
             </div>
           )}

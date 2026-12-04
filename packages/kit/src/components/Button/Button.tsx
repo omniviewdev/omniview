@@ -47,6 +47,7 @@ export function Button({ children, variant = 'secondary', tone = 'neutral', size
     <button
       {...dataAttributes(rest)}
       type="button"
+      tabIndex={0}
       className={styles.root}
       data-ov-variant={variant}
       data-ov-tone={tone}

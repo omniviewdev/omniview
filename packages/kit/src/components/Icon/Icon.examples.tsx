@@ -31,6 +31,7 @@ const ALL: readonly IconName[] = [
   'layout-list', 'layout-template', 'list-filter', 'list-ordered', 'loader', 'loader-circle', 'log-in', 'minus', 'network', 'package', 'paintbrush', 'panel-bottom', 'panel-right-open',
   'paste', 'pause', 'pencil', 'pin', 'play', 'plug', 'plus', 'power', 'power-off', 'puzzle', 'refresh', 'regex', 'repeat', 'rocket', 'rotate-ccw', 'rotate-cw', 'ruler', 'scaling',
   'scroll-text', 'search', 'search-x', 'select-all', 'server', 'server-cog', 'settings', 'settings-2', 'shield', 'shield-check', 'ship', 'sliders-horizontal', 'split', 'square-terminal',
+  'star', 'star-filled',
   'status-error', 'status-info', 'status-success', 'status-warning', 'table', 'target', 'trash', 'triangle-alert', 'umbrella', 'undo', 'unplug', 'waypoints', 'whole-word', 'wrap-text', 'wrench',
 ];
 

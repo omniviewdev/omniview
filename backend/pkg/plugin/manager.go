@@ -26,12 +26,12 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/omniview/internal/appstate"
+	"github.com/omniviewdev/omniview/internal/releasechannel"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
-	regclient "github.com/omniviewdev/registry"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -81,6 +81,9 @@ type Manager interface {
 	InstallFromPathPrompt() (*config.PluginMeta, error)
 	InstallPluginFromPath(path string) (*config.PluginMeta, error)
 	InstallPluginVersion(pluginID string, version string) (*config.PluginMeta, error)
+	InstallMarketplaceRelease(pluginID string, selection MarketplaceRelease) (*config.PluginMeta, error)
+	PickNewLocalPlugin(dev bool) (*LocalPluginPreview, error)
+	InstallNewLocalPlugin(token string) error
 
 	LoadPlugin(id string, opts *LoadPluginOptions) (plugintypes.PluginInfo, error)
 	ReloadPlugin(id string) (plugintypes.PluginInfo, error)
@@ -93,6 +96,7 @@ type Manager interface {
 
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
 	ListPlugins() []plugintypes.PluginInfo
+	GetInstalledPluginReadme(id string, revision string) (string, error)
 	ReadExtensionAsset(id, generation, role string) (string, error)
 	// ResolveExtensionRead is native broker authority, never a Wails method.
 	ResolveExtensionRead(key extensionread.Binding) (extensionread.Contract, bool)
@@ -112,6 +116,7 @@ type Manager interface {
 	GetPluginReviews(pluginID string, page int) ([]registry.Review, error)
 	GetPluginDownloadStats(pluginID string) (*registry.DownloadStats, error)
 	GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error)
+	GetMarketplaceReleaseHistory(ctx context.Context, pluginID, channel string, page int) (MarketplaceReleaseHistory, error)
 
 	HandlePluginCrash(pluginID string)
 
@@ -198,6 +203,9 @@ func NewManager(
 		emitter:            resource.NoopEmitter{},
 		pluginOpsMu:        sync.Mutex{},
 		pluginOpsLocks:     make(map[string]*sync.Mutex),
+		localSelectionsMu:  sync.Mutex{},
+		localSelections:    nil,
+		registrySettingsMu: sync.Mutex{},
 	}
 	if source, ok := resourceController.(interface {
 		SetFatalTransportCallback(func(string, plugintypes.PluginBackend, func(func()) bool))
@@ -254,9 +262,12 @@ type pluginManager struct {
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.
 	// two file-change events triggering simultaneous reloads).
-	pluginOpsMu     sync.Mutex
-	pluginOpsLocks  map[string]*sync.Mutex
-	installOpsLocks map[string]*sync.Mutex
+	pluginOpsMu        sync.Mutex
+	pluginOpsLocks     map[string]*sync.Mutex
+	installOpsLocks    map[string]*sync.Mutex
+	localSelectionsMu  sync.Mutex
+	localSelections    map[string]*localPluginSelection
+	registrySettingsMu sync.Mutex
 
 	// lifecycleCtxs maps a plugin ID to the span context of the lifecycle
 	// operation currently running for it, so nested steps become child spans.
@@ -851,6 +862,7 @@ func (pm *pluginManager) stubMissingDevBinary(name string, state plugintypes.Plu
 	record.Enabled = state.Enabled
 	record.DevMode = true
 	record.DevPath = state.DevPath
+	record.InstalledAt = state.InstalledAt
 	pm.recordsMu.Lock()
 	pm.records[name] = record
 	pm.recordsMu.Unlock()
@@ -973,17 +985,17 @@ func (pm *pluginManager) syncRegistryURL() {
 	if pm.settingsProvider == nil {
 		return
 	}
+	pm.registrySettingsMu.Lock()
+	defer pm.registrySettingsMu.Unlock()
 	url, err := pm.settingsProvider.GetString("developer.marketplace_url")
-	if err == nil {
-		pm.registryClient.SetBaseURL(url)
+	if err != nil {
+		url = pm.registryClient.BaseURL()
 	}
-
-	// Allow overriding the default registry public key via settings.
-	// If the setting is empty, the compiled-in default is used.
-	if key, keyErr := pm.settingsProvider.GetString("developer.registry_public_key"); keyErr == nil && key != "" {
-		if setErr := regclient.SetPublicKey(key); setErr != nil {
-			pm.logger.Warnw(pm.ctx, "invalid registry public key in settings, using default", "error", setErr)
-		}
+	key, err := pm.settingsProvider.GetString("developer.registry_public_key")
+	if err == nil {
+		pm.registryClient.Configure(url, key)
+	} else {
+		pm.registryClient.SetBaseURL(url)
 	}
 }
 
@@ -1021,4 +1033,32 @@ func (pm *pluginManager) GetPluginDownloadStats(pluginID string) (*registry.Down
 func (pm *pluginManager) GetPluginReleaseHistory(pluginID string) ([]registry.VersionInfo, error) {
 	pm.syncRegistryURL()
 	return pm.registryClient.GetPluginVersions(context.Background(), pluginID, pm.effectiveReleaseChannel(pluginID))
+}
+
+// MarketplaceReleaseHistory keeps effective selection policy independent of channel discovery.
+type MarketplaceReleaseHistory struct {
+	Versions            []registry.VersionInfo `json:"versions"`
+	EffectiveChannel    string                 `json:"effectiveChannel"`
+	ShowFeatureChannels bool                   `json:"showFeatureChannels"`
+	More                bool                   `json:"more"`
+}
+
+func (pm *pluginManager) GetMarketplaceReleaseHistory(ctx context.Context, pluginID, channel string, page int) (MarketplaceReleaseHistory, error) {
+	if page < 0 {
+		return MarketplaceReleaseHistory{}, errors.New("invalid marketplace release page")
+	}
+	effective := pm.effectiveReleaseChannel(pluginID)
+	showFeatures := false
+	if pm.settingsProvider != nil {
+		showFeatures, _ = pm.settingsProvider.GetBool("developer.show_feature_channels")
+	}
+	switch {
+	case channel == "":
+		channel = effective
+	case channel != releasechannel.Stable && (!showFeatures || !releasechannel.IsFeature(channel)):
+		return MarketplaceReleaseHistory{}, errors.New("invalid marketplace release channel")
+	}
+	pm.syncRegistryURL()
+	versions, more, err := pm.registryClient.GetPluginVersionsPage(ctx, pluginID, channel, page)
+	return MarketplaceReleaseHistory{Versions: versions, EffectiveChannel: effective, ShowFeatureChannels: showFeatures, More: more}, err
 }

@@ -27,14 +27,14 @@ const uninstallRecoveryHeader = "{\"cleanupStarted\":0,\"record\":"
 const uninstallCleanupOffset = len("{\"cleanupStarted\":")
 
 type uninstallRecovery struct {
-	Version         int                           `json:"version"`
-	ProfileRoot     string                        `json:"profileRoot"`
-	ProfileIdentity appstate.FilesystemIdentity   `json:"profileIdentity"`
-	PluginsIdentity appstate.FilesystemIdentity   `json:"pluginsIdentity"`
-	Plugin          plugintypes.PluginStateRecord `json:"plugin"`
-	Stage           string                        `json:"stage"`
-	StageIdentity   appstate.FilesystemIdentity   `json:"stageIdentity"`
-	OwnedIdentity   appstate.FilesystemIdentity   `json:"ownedIdentity"`
+	Version         int                         `json:"version"`
+	ProfileRoot     string                      `json:"profileRoot"`
+	ProfileIdentity appstate.FilesystemIdentity `json:"profileIdentity"`
+	PluginsIdentity appstate.FilesystemIdentity `json:"pluginsIdentity"`
+	Plugin          recoveryPluginState         `json:"plugin"`
+	Stage           string                      `json:"stage"`
+	StageIdentity   appstate.FilesystemIdentity `json:"stageIdentity"`
+	OwnedIdentity   appstate.FilesystemIdentity `json:"ownedIdentity"`
 	markerIdentity  appstate.FilesystemIdentity
 	cleanupStarted  bool
 }
@@ -168,7 +168,8 @@ func (pm *pluginManager) prepareUninstallRecovery(id string, record *plugintypes
 	state := record.ToStateRecord()
 	state.Phase = lifecycle.PhaseStopped
 	recovery = &uninstallRecovery{Version: 1, ProfileRoot: profile, ProfileIdentity: profileIdentity,
-		PluginsIdentity: pluginsIdentity, Plugin: state, Stage: stage, StageIdentity: stageIdentity, OwnedIdentity: owned}
+		PluginsIdentity: pluginsIdentity, Plugin: recoveryPluginState{PluginStateRecord: state, LastLoadAt: time.Time{}},
+		Stage: stage, StageIdentity: stageIdentity, OwnedIdentity: owned}
 	file, err := pm.stateRoot.OpenFile(uninstallRecoveryName(id), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return nil, fmt.Errorf("uninstall staging retained at %s: %w", directory, err)
@@ -442,7 +443,7 @@ func (pm *pluginManager) restoreUninstallRecovery(ctx context.Context, id string
 		detail = "pending uninstall; " + finishErr.Error()
 	}
 
-	state := recovery.Plugin
+	state := &recovery.Plugin.PluginStateRecord
 	record := plugintypes.NewPluginRecord(id, state.Metadata, lifecycle.PhaseFailed)
 	record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
 	record.ErrorCount, record.InstalledAt = state.ErrorCount, state.InstalledAt

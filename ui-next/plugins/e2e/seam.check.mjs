@@ -3620,7 +3620,7 @@ async function checkPluginsPage(browser, engine, binary, work) {
         const expected = inventory.toSorted(byName).map((entry) => ({ id: entry.id, name: entry.metadata.name, version: entry.metadata.version }));
         for (const [target, which] of [[page, 'first'], [second, 'second']]) {
           assert.deepEqual((await rowsOf(target)).map(({ id, name, version }) => ({ id, name, version })), expected, `${engine}: the list is the host's inventory: its rows, their versions and their order (${which} window)`);
-          assert.equal(await target.locator('[data-pl-part="list-head"]').textContent(), `Installed${String(expected.length)}`, `${engine}: the list is the host's inventory: the count in its heading (${which} window)`);
+          assert.equal(await target.getByRole('radio', { name: `Installed ${String(expected.length)}`, exact: true }).count(), 1, `${engine}: the list is the host's inventory: the count in its source control (${which} window)`);
           assert.equal(await target.locator('[data-pl-part="list-foot"]').textContent(), `${String(expected.length)} plugins`, `${engine}: the list is the host's inventory: the count in its footer (${which} window)`);
         }
       },
@@ -3846,7 +3846,7 @@ async function checkPluginsPage(browser, engine, binary, work) {
         assert.equal(await lane(page), `Seam Fixture didn't start ${COULD_NOT_START}`, `${engine}: ${says} (the lane)`);
         assert.equal(await primary('Retry').count(), 1, `${engine}: ${says} (the Retry)`);
         await page.getByRole('button', { name: 'More actions for Seam Fixture', exact: true }).click();
-        assert.deepEqual(await page.getByRole('menuitem').evaluateAll((items) => items.map((item) => item.textContent)), ['Disable', 'Uninstall…'], `${engine}: ${says} (the menu offers Disable: the plugin is on)`);
+        assert.deepEqual(await page.getByRole('menuitem').evaluateAll((items) => items.map((item) => item.textContent)), ['Disable', 'Uninstall…'], `${engine}: ${says} (the menu offers Disable but not actions that require a live plugin)`);
         await page.keyboard.press('Escape');
         assert.deepEqual((await railOf(page)).map((entry) => entry.name), ['Seam Fixture Copy', 'Seam Fixture, did not start'], `${engine}: ${says} (the rail, first window)`);
         assert.equal((await railOf(page))[1].tip, `Seam Fixture, did not start\n${COULD_NOT_START}`, `${engine}: ${says} (the rail's tip)`);
@@ -4036,8 +4036,10 @@ async function checkPluginsPage(browser, engine, binary, work) {
         assert.equal(removing.held(), true, `${engine}: ${leaves} (the call is still held)`);
         assert.deepEqual((await rowsOf(page)).map((entry) => entry.id), remaining.map((entry) => entry.id), `${engine}: ${leaves} (the row)`);
         assert.deepEqual((await railOf(page)).map((entry) => entry.name), ['Seam Fixture'], `${engine}: ${leaves} (the rail's entry)`);
-        assert.equal(await page.locator('[data-pl-part="list-head"]').textContent(), `Installed${String(remaining.length)}`, `${engine}: ${leaves} (the count)`);
-        assert.deepEqual(toldOf(frames, DUP, removeAt).filter((frame) => frame.name !== 'plugin/state_change').map((frame) => [frame.name, frame.data?.cause]), [['plugin/unloaded', 'uninstalled']], `${engine}: ${leaves} (the host's event)`);
+        const source = page.getByRole('radiogroup', { name: 'Plugin source' }).getByRole('radio', { checked: true });
+        assert.equal(await source.getAttribute('aria-label'), `Installed ${String(remaining.length)}`, `${engine}: ${leaves} (the count)`);
+        const lifecycle = toldOf(frames, DUP, removeAt).filter((frame) => frame.name !== 'plugin/state_change' && frame.name !== 'plugin/inventory_changed');
+        assert.deepEqual(lifecycle.map((frame) => [frame.name, frame.data?.cause]), [['plugin/unloaded', 'uninstalled']], `${engine}: ${leaves} (the host's event)`);
         assert.equal(frames.slice(removeAt).some((frame) => frame.name === 'plugin/inventory_changed'), true, `${engine}: ${leaves} (and it says the inventory changed)`);
       },
     );

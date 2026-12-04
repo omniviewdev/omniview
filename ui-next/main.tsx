@@ -3,7 +3,7 @@ import '@omniviewdev/kit/styles.css';
 import './global.css';
 import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import { WindowClient } from '@omniviewdev/runtime/api';
-import { Window } from '@omniviewdev/runtime/runtime';
+import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -13,6 +13,7 @@ import { TooltipStress } from './parts/TooltipStress';
 import { PluginHostScreen } from './plugins';
 import { createQueryClient } from './queryClient';
 import { isNativeWindow, resolveWindowKind, WindowKindScreen } from './shell';
+import { watchMarketplaceCache } from './shell/plugins-page/marketplace';
 
 // What the window shows comes from the plugins: with no parameter and no hash it opens the first page a loaded plugin contributes, and a plugin names its own
 // route (a native window cannot take a parameter; docs/ui-next/slices/n19-plugin-seam.md, 2.2). `?screen=` picks one of the host's own pages, which exist for
@@ -27,6 +28,8 @@ const windowKind = async () => resolveWindowKind({ name: async () => Window.Name
 
 // The host owns the one QueryClient; no screen builds its own (docs/ui-next/optimisations.md RTM-14, MNR-D8).
 const queryClient = createQueryClient();
+const stopMarketplaceCache = watchMarketplaceCache(queryClient, Events);
+import.meta.hot?.dispose(stopMarketplaceCache);
 
 function Screen() {
   if (screen === 'parts') {

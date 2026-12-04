@@ -37,8 +37,9 @@ describe('CardGrid', () => {
     // The grid is not a control and not a region: no landmark, no heading of its own, and no Tab stop other than the cards' own.
     expect(screen.queryByRole('region')).toBeNull();
     expect(screen.queryByRole('heading')).toBeNull();
-    expect(list.querySelectorAll('[tabindex]')).toHaveLength(0);
-    expect(screen.getAllByRole('button')).toHaveLength(3);
+    expect(list.tabIndex).toBe(-1);
+    expect(list.querySelector('[tabindex]:not(button)')).toBeNull();
+    expect(cells.map(cell => within(cell).getByRole('button', { name: 'Open' }).getAttribute('tabindex'))).toEqual(['0', '0', '0']);
   });
 
   it('is a labelled section with a heading for each group, the muted line beside it, and nothing for a group with no items', () => {

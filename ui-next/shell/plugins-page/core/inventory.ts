@@ -37,10 +37,28 @@ function wordsOf(list: unknown, max: number, count: number): readonly string[] {
   return words;
 }
 
-/** A web address a manifest names, or nothing: a link that is not an http or https address, or has a blank in it, is no link. */
-function addressOf(text: unknown): string {
-  const address = bounded(text, BOUNDS.address);
-  return /^https?:\/\/\S+$/i.test(address) ? address : '';
+/** A public web address from a manifest, or no link. Never turn a relative path or truncated value into a URL. */
+export function pluginWebAddress(text: unknown): string {
+  if (typeof text !== 'string') {
+    return '';
+  }
+
+  const address = text.trim();
+  if (address.length > BOUNDS.address || /\s/.test(address)) {
+    return '';
+  }
+
+  const absolute = /^https?:\/\//i.test(address);
+  if (!absolute && !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:[/?#]|$)/i.test(address)) {
+    return '';
+  }
+
+  try {
+    const url = new URL(absolute ? address : `https://${address}`);
+    return url.username === '' && url.password === '' ? url.href : '';
+  } catch {
+    return '';
+  }
 }
 
 /** One inventory entry as the page keeps it. */
@@ -51,19 +69,24 @@ export function installedOf(entry: InventoryEntry): Installed {
     id: entry.id,
     name: name === '' ? entry.id : name,
     version: bounded(metadata.version, BOUNDS.version),
+    versionIdentity: metadata.version,
+    revision: entry.revision,
+    installedAt: entry.installedAt ?? '',
     description: bounded(metadata.description, BOUNDS.description),
     publisher: bounded(metadata.author?.name, BOUNDS.publisher),
     license: bounded(metadata.license, BOUNDS.license),
     category: bounded(metadata.category, BOUNDS.category),
-    repository: addressOf(metadata.repository),
-    website: addressOf(metadata.website),
+    repository: pluginWebAddress(metadata.repository),
+    website: pluginWebAddress(metadata.website),
     tags: wordsOf(metadata.tags, BOUNDS.tag, BOUNDS.tags),
     dependencies: wordsOf(metadata.dependencies, BOUNDS.dependency, BOUNDS.dependencies),
     capabilities: wordsOf(metadata.capabilities, BOUNDS.capability, BOUNDS.capabilities),
+    declarationsKnown: entry.declarationsKnown,
+    hasSettings: entry.capabilities?.includes('settings') === true,
     builtin: entry.origin === 'builtin',
     enabled: entry.enabled,
     devMode: entry.devMode,
-    releaseChannel: bounded(entry.releaseChannel, BOUNDS.name),
+    releaseChannel: entry.releaseChannel,
     phase: entry.phase,
   };
 }

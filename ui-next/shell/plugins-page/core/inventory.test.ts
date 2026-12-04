@@ -14,6 +14,8 @@ const entry = (patch: Partial<Omit<InventoryEntry, 'metadata'>> & { readonly met
     phase: 'Running',
     devMode: false,
     releaseChannel: '',
+    revision: 'fixture-alpha',
+    declarationsKnown: metadata?.capabilities !== null,
     metadata: {
       name: 'Alpha Metrics',
       version: '1.8.2',
@@ -38,6 +40,10 @@ describe('installedOf', () => {
       id: 'alpha',
       name: 'Alpha Metrics',
       version: '1.8.2',
+      versionIdentity: '1.8.2',
+      revision: 'fixture-alpha',
+      installedAt: '',
+      declarationsKnown: true,
       description: 'Dashboards and data sources for the alpha service.',
       publisher: 'Fixture Labs',
       license: 'Apache-2.0',
@@ -47,6 +53,7 @@ describe('installedOf', () => {
       tags: ['metrics'],
       dependencies: [],
       capabilities: ['resource', 'log'],
+      hasSettings: false,
       builtin: false,
       enabled: true,
       devMode: false,
@@ -94,6 +101,9 @@ describe('installedOf', () => {
   it('keeps an address only when it is a web address, and no other text: a link that is not one is no link', () => {
     expect(installedOf(entry({ metadata: { repository: 'javascript:alert(1)', website: 'file:///etc/passwd' } }))).toMatchObject({ repository: '', website: '' });
     expect(installedOf(entry({ metadata: { repository: ' https://example.test/a b', website: 'http://example.test/' } }))).toMatchObject({ repository: '', website: 'http://example.test/' });
+    expect(installedOf(entry({ metadata: { repository: 'git.example.test/project', website: 'https://user:pass@example.test' } }))).toMatchObject({
+      repository: 'https://git.example.test/project', website: '',
+    });
   });
 
   it('never reads the text of the last error: the host holds it raw, and the page says why in the host\'s own words', () => {

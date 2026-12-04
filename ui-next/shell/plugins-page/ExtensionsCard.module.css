@@ -1,6 +1,6 @@
-/* The "Extensions" card of a plugin's detail (EX5b): the details card's own look (the inline fill, the control radius, 12 px inside, 480 px at most, at the start of the pane under it) around two lists, what the plugin lets others add and what it adds. Host composition, so it sits in ov.shell. */
+/* Static extension facts behind the Overview's Extensions disclosure. */
 @layer ov.shell {
-  .card {
+  [data-pl-part='extensions'] [data-ov-part='body'] {
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-12);
@@ -8,7 +8,7 @@
     inline-size: 100%;
     max-inline-size: 480px;
     min-inline-size: 0;
-    margin-block-start: var(--ov-spacing-12);
+    margin: 0;
     padding: var(--ov-spacing-12);
     border-radius: var(--ov-radius-control);
     background-color: var(--ov-bg-inline);
@@ -19,13 +19,6 @@
     font-synthesis: none;
     font-weight: 400;
     letter-spacing: normal;
-    line-height: var(--ov-lh-16);
-  }
-
-  .title {
-    margin: 0;
-    font-size: var(--ov-fs-13);
-    font-weight: 600;
     line-height: var(--ov-lh-16);
   }
 

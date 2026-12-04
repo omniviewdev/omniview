@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
@@ -292,11 +293,13 @@ func TestInstallPluginFromPath_RefreshesInventoryOnlyAfterDurablePublication(t *
 		}
 		t.Run(name, func(t *testing.T) {
 			pm := newTestManager(t)
+			previousDate := time.Date(2026, time.January, 5, 2, 4, 6, 0, time.UTC)
 			if replacement {
 				installPluginFixture(t, pm, "flux", []string{"ui"}, false)
 				require.NoError(t, os.MkdirAll(pm.pluginsRoot.ResolvePath("flux/assets"), 0755))
 				_, err := pm.LoadPlugin("flux", nil)
 				require.NoError(t, err)
+				pm.records["flux"].InstalledAt = previousDate
 				require.NoError(t, pm.writePluginStateJSON())
 			}
 			archive := writeTestTarball(t, []tarEntry{
@@ -316,6 +319,11 @@ func TestInstallPluginFromPath_RefreshesInventoryOnlyAfterDurablePublication(t *
 				require.Len(t, persisted, 1)
 				assert.Equal(t, "0.4.0", persisted[0].Metadata.Version)
 				assert.Equal(t, lifecycle.PhaseRunning, persisted[0].Phase)
+				assert.False(t, persisted[0].InstalledAt.IsZero(), "a successful package transaction records when this archive was installed")
+				assert.True(t, persisted[0].InstalledAt.Equal(visibleInventory[0].InstalledAt))
+				if replacement {
+					assert.True(t, persisted[0].InstalledAt.After(previousDate), "the replacement has its own installation date")
+				}
 				bundle, readErr := os.ReadFile(pm.pluginsRoot.ResolvePath("flux/assets/entry.js"))
 				require.NoError(t, readErr)
 				assert.Equal(t, "installed bundle", string(bundle))
@@ -393,6 +401,7 @@ func TestInstallPluginFromPath_FailedReplacementRestoresUsableInstallation(t *te
 				require.NoError(t, err)
 				require.NoError(t, pm.writePluginStateJSON())
 				before := pm.records["flux"].ToStateRecord()
+				beforeRevision := pm.records["flux"].Revision
 				beforeIdentity, err := pm.pluginsRoot.DirectoryIdentity("flux")
 				require.NoError(t, err)
 				beforeDurable, err := pm.stateRoot.ReadFile(stateFileName)
@@ -417,6 +426,7 @@ func TestInstallPluginFromPath_FailedReplacementRestoresUsableInstallation(t *te
 				require.Contains(t, pm.records, "flux")
 				restored := pm.records["flux"]
 				assert.Equal(t, before, restored.ToStateRecord(), "rejection must restore original source and inventory, not retain the candidate")
+				assert.Equal(t, beforeRevision, restored.Revision, "rollback must preserve the review identity of unchanged bytes")
 				if assert.NotNil(t, restored.Backend, "the original runtime must be usable again") {
 					resource, dispenseErr := restored.Backend.Dispense("resource")
 					require.NoError(t, dispenseErr)
@@ -1445,7 +1455,7 @@ func TestMarketplaceArchive_WrongIdentityLeavesBothInstallationsUntouched(t *tes
 	})
 	lock := pm.installOpsLock("flux")
 	lock.Lock()
-	_, err = pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", "")
+	_, err = pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", "", nil)
 	lock.Unlock()
 	require.ErrorContains(t, err, "identity mismatch")
 	assert.Same(t, flux, pm.records["flux"])
@@ -1466,7 +1476,7 @@ func TestMarketplaceArchive_VersionSurvivesReloadAndLaterLocalReplacement(t *tes
 	require.NoError(t, err)
 	lock := pm.installOpsLock("flux")
 	lock.Lock()
-	metadata, err := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", "")
+	metadata, err := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", "", nil)
 	lock.Unlock()
 	require.NoError(t, err)
 	assert.Equal(t, "0.14.0", metadata.Version)
@@ -1519,7 +1529,7 @@ func TestMarketplaceArchive_QueuedUninstallRunsAfterPublication(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", "")
+	_, installErr := pm.installPluginArchive(context.Background(), archive, "flux", "0.14.0", "", "", nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)
@@ -1550,7 +1560,7 @@ func TestMarketplaceArchive_QueuedLocalUpdateKeepsItsOwnVersion(t *testing.T) {
 		done <- err
 	}()
 	<-started
-	_, installErr := pm.installPluginArchive(context.Background(), marketplace, "flux", "0.14.0", "", "")
+	_, installErr := pm.installPluginArchive(context.Background(), marketplace, "flux", "0.14.0", "", "", nil)
 	lock.Unlock()
 	require.NoError(t, installErr)
 	require.NoError(t, <-done)

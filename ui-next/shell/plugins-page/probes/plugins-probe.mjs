@@ -470,9 +470,7 @@ function geometryList(where, M, O) {
     near(A, where, 'count text width', M.text.footCount.ink?.[2] ?? m.footCount[2], O.footCount?.ink?.[2]);
   }
 
-  // The list's head is the shell sidebar's header (41 px, mock-shell.json `sidebarHeader`): the mock's Plugins page has a search column there instead, which this slice does not draw (PL1.md). What both sides share is where the rows begin:
-  // at the top of the scroller, and the scroller ends where the foot begins.
-  if (O.listHead !== null) near(A, where, 'head height (the shell sidebar header, mock-shell.json)', 41, O.listHead.rect[3]);
+  near(A, where, 'source controls fill the space before the rows', m.scroll[1] - m.sidebar[1], O.listHead?.rect[3]);
   if (O.rows.length > 0 && O.rows[0] !== null && O.listScroll !== null) {
     near(A, where, 'first row at the top of the scroller', m.rows[0][1] - m.scroll[1], O.rows[0].rect[1] - O.listScroll.rect[1]);
     near(A, where, 'scroller ends where the foot begins', m.foot[1] - (m.scroll[1] + m.scroll[3]), O.listFoot.rect[1] - (O.listScroll.rect[1] + O.listScroll.rect[3]));
@@ -533,6 +531,13 @@ function geometryHeader(where, M, C, O) {
   const c = C.rects;
   const detail = rectOf(O.detail);
   const head = rectOf(O.head);
+  // WebKit's original mock ran the slots outside their box. Use Chromium's occupied slot dimensions in both engines.
+  const actions = rectOf(O.actions);
+  const primary = O.primaryButton !== null || O.prog !== null;
+  const secondary = O.secondaryButton !== null;
+  const more = O.more !== null;
+  const slots = [primary, secondary, more].filter(Boolean).length;
+  const actionsWidth = (primary ? c.slotPrimary[2] : 0) + (secondary ? c.slotSecondary[2] : 0) + (more ? c.more[2] : 0) + 8 * Math.max(0, slots - 1);
   insides(H, where, 'header in the pane', m.head, m.pane, head, detail, [0, 1, 3]);
   near(H, where, 'header right inset in the pane', m.pane[0] + m.pane[2] - (m.head[0] + m.head[2]), detail === null || head === null ? null : detail[0] + detail[2] - (head[0] + head[2]));
   insides(H, where, 'tile box', m.art, m.head, rectOf(O.headTile), head);
@@ -540,8 +545,8 @@ function geometryHeader(where, M, C, O) {
   insides(H, where, 'tile glyph', m.artGlyph, m.artTile, rectOf(O.headGlyph), rectOf(O.headKind));
   insides(H, where, 'name', m.title, m.head, rectOf(O.title), head, [0, 1, 3]);
   near(H, where, 'name width (the words are the same)', M.text.title?.ink?.[2], O.title?.ink?.[2]);
-  // The room the cluster leaves the name is the design's, and the mock's WebKit does not lay the cluster out (its note 3: the slots run out of it): both engines are held to Chromium's boxes.
-  near(H, where, 'name leaves the cluster its room (header width less the name)', c.head[2] - c.title[2], head === null || O.title === null ? null : head[2] - O.title.rect[2]);
+  const nameInset = c.head[2] - c.title[2] - c.actions[2] - (slots === 0 ? 8 : 0);
+  near(H, where, 'name leaves room only for the occupied controls', nameInset + actionsWidth, head === null || O.title === null ? null : head[2] - O.title.rect[2]);
   insides(H, where, 'chips row', m.meta, m.head, rectOf(O.meta), head, [0, 1, 3]);
   near(H, where, 'chips row width (header less the tile column)', m.head[2] - m.meta[2], head === null || O.meta === null ? null : head[2] - O.meta.rect[2]);
   insides(H, where, 'version chip', m.chipVersion, m.meta, rectOf(O.chipVersion), rectOf(O.meta));
@@ -558,14 +563,14 @@ function geometryHeader(where, M, C, O) {
   insides(H, where, 'facts line', m.facts, m.head, rectOf(O.facts), head, [0, 1, 3]);
   insides(H, where, 'summary', m.summary, m.head, rectOf(O.summary), head, [0, 1, 3]);
 
-  // The action cluster: three slots that never change size, whatever the state shows inside them.
-  const actions = rectOf(O.actions);
-  near(S, where, 'cluster flush with the header\'s right edge', c.head[0] + c.head[2] - (c.actions[0] + c.actions[2]), head === null || actions === null ? null : head[0] + head[2] - (actions[0] + actions[2]));
-  near(S, where, 'cluster width (176 + 8 + 176 + 8 + 28)', c.actions[2], actions?.[2]);
-  insides(S, where, 'cluster top and height', c.actions, c.head, actions, head, [1, 3]);
-  insides(S, where, 'primary slot', c.slotPrimary, c.actions, rectOf(O.slotPrimary), actions);
-  insides(S, where, 'secondary slot', c.slotSecondary, c.actions, rectOf(O.slotSecondary), actions);
-  insides(S, where, 'more slot', c.more, c.actions, rectOf(O.slotMore), actions);
+  near(S, where, 'cluster width is only the occupied controls and gaps', actionsWidth, actions?.[2] ?? 0);
+  if (slots > 0) {
+    near(S, where, 'cluster flush with the header\'s right edge', 0, head === null || actions === null ? null : head[0] + head[2] - (actions[0] + actions[2]));
+    insides(S, where, 'cluster top and height', c.actions, c.head, actions, head, [1, 3]);
+  }
+  for (const [drawn, part, reference] of [[primary, O.slotPrimary, c.slotPrimary], [secondary, O.slotSecondary, c.slotSecondary], [more, O.slotMore, c.more]]) {
+    near(S, where, 'only an occupied slot has a box', drawn ? reference[2] : 0, rectOf(part)?.[2] ?? 0);
+  }
   // A button fills its slot (the mock's buttons are the slot's width); the ink of its words (glyph and label) stands where the mock's does where the label has the same length.
   for (const [slot, button, key] of [['slotPrimary', 'primaryButton', 'primary'], ['slotSecondary', 'secondaryButton', 'secondary']]) {
     if (c[button] === null || c[button] === undefined || O[button] === null) continue;
@@ -615,7 +620,7 @@ function geometryLane(where, M, O) {
   }
 }
 
-/** geometry.card: the details card, inside itself (it stands at the pane's start under the lane here; the mock's is the overview's second column, under a tabs bar this slice does not draw). */
+/** geometry.card: the details card, measured inside itself. */
 function geometryCard(where, M, O) {
   const A = 'geometry.card';
   const m = M.rects;
@@ -1109,21 +1114,22 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await sleep(300);
   if (perturb?.page !== undefined) await page.evaluate(perturb.page);
 
-  // Tab from the tab on screen, through the window: the list is ONE stop (the selected row), the detail's buttons and the More button follow it in order, and the next stop is outside the page.
+  // Start on the shell tab and follow the sidebar controls, selected row and detail.
   await page.evaluate(() => document.querySelector('[data-shell-part="tab"] [role="tab"]').focus());
   const stops = [];
-  for (let press = 0; press < 12; press += 1) {
+  for (let press = 0; press < 18; press += 1) {
     await page.keyboard.press(next);
     stops.push(await focused());
+    if (!stops.at(-1)?.inPage && stops.some((stop) => stop?.inPage)) break;
   }
 
   const inPage = stops.filter((stop) => stop?.inPage);
-  // The list is ONE stop: of everything Tab reached in the list pane, one element, and it is the selected row.
   const stopsInList = inPage.filter((stop) => stop.inList);
-  check('keyboard.stop', stopsInList.length === 1 && stopsInList[0].part === 'row' && stopsInList[0].current === 'true', `Tab reached ${String(stopsInList.length)} stops in the list (${stopsInList.map((stop) => stop.id ?? stop.text).join(', ')}), wanted ONE: the selected row`);
+  const [source, search, filter, row] = stopsInList;
+  check('keyboard.stop', stopsInList.length === 4 && source?.role === 'radio' && search?.tag === 'INPUT' && filter?.text === 'Filter' && row?.part === 'row' && row.current === 'true', `Tab reached ${JSON.stringify(stopsInList.map((stop) => stop.id ?? stop.text))}, wanted the source switch, search, toolbar and selected row`);
   const rowAt = stops.findIndex((stop) => stop?.part === 'row');
-  const controls = inPage.filter((stop) => !stop.inList).map((stop) => stop.part ?? stop.text);
-  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Reload', 'head-more']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && stop.part !== 'row'), `the page's stops after the list are ${JSON.stringify(controls)}, wanted Reload then the More button, after the list`);
+  const controls = inPage.filter((stop) => !stop.inList).map((stop) => stop.role ?? stop.part ?? stop.text);
+  check('keyboard.order', JSON.stringify(controls) === JSON.stringify(['Reload', 'head-more', 'tab', 'tabpanel']) && rowAt >= 0 && rowAt < stops.findIndex((stop) => stop?.inPage && !stop.inList), `the detail’s stops after the selected row are ${JSON.stringify(controls)}`);
   const last = stops.reduce((at, stop, index) => (stop?.inPage ? index : at), -1);
   check('keyboard.free', last >= 0 && last < stops.length - 1 && stops[last + 1]?.inPage === false, 'the next Tab after the last stop of the page did not leave the page: the page holds the focus');
   // And back: Shift+Tab from the More button goes to Reload and then to the selected row, and leaves.
@@ -1196,9 +1202,8 @@ async function keyboardSection(browser, engine, viewportName, viewport, origin, 
   await page.locator('[data-pl-part="head-more"]').focus();
   await page.keyboard.press('Enter');
   await until(page, () => document.activeElement?.getAttribute('role') === 'menuitem');
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('[data-pl-part="confirm"][open]');
+  await page.getByRole('menuitem', { name: 'Uninstall…' }).press('Enter', { timeout: WAIT });
+  await page.waitForSelector('[data-pl-part="confirm"][open]', { timeout: WAIT });
   await settleFrames(page);
   check('keyboard.confirm', (await focused())?.part === 'confirm-cancel', `the confirm opened with the focus on ${JSON.stringify((await focused())?.part ?? (await focused())?.text)}, wanted Cancel`);
   check('keyboard.confirm', await page.evaluate(() => document.querySelector('[data-pl-part="confirm"]').matches(':modal')), 'the confirm is not the browser\'s modal dialog');

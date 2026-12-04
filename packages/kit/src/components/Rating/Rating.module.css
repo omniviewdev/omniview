@@ -1,0 +1,48 @@
+@layer ov.components {
+  .root {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    vertical-align: middle;
+  }
+
+  .root[data-ov-variant='compact'],
+  .root[data-ov-variant='header'] {
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .root[data-ov-variant='summary'] {
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  .root > svg,
+  .stars {
+    color: var(--ov-icon);
+  }
+
+  .stars {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-2);
+  }
+
+  .summaryScore {
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-18);
+    font-weight: 600;
+    line-height: var(--ov-lh-24);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .count {
+    color: var(--ov-fg-muted);
+    font-weight: 400;
+    white-space: nowrap;
+  }
+}

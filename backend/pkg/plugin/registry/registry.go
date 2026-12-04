@@ -2,8 +2,10 @@ package registry
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash"
 	"io"
@@ -15,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 	otelcodes "go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -30,40 +33,46 @@ import (
 // AvailablePlugin represents a plugin from the marketplace, enriched with
 // local install status for the desktop app frontend.
 type AvailablePlugin struct {
-	ID            string   `json:"id"`
-	Name          string   `json:"name"`
-	Description   string   `json:"description"`
-	IconURL       string   `json:"icon_url"`
-	Category      string   `json:"category"`
-	Tags          []string `json:"tags"`
-	License       string   `json:"license"`
-	Official      bool     `json:"official"`
-	Featured      bool     `json:"featured"`
-	DownloadCount int64    `json:"download_count"`
-	AverageRating float64  `json:"average_rating"`
-	ReviewCount   int64    `json:"review_count"`
-	Repository    string   `json:"repository"`
-	URL           string   `json:"url"`
-	PublisherName string   `json:"publisher_name"`
-	Installed     bool     `json:"installed"`
-	InstalledVer  string   `json:"installed_version"`
-	LatestVer     string   `json:"latest_version"`
-	UpdateAvail   bool     `json:"update_available"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Description     string   `json:"description"`
+	IconURL         string   `json:"icon_url"`
+	Category        string   `json:"category"`
+	Tags            []string `json:"tags"`
+	License         string   `json:"license"`
+	Official        bool     `json:"official"`
+	Featured        bool     `json:"featured"`
+	DownloadCount   int64    `json:"download_count"`
+	AverageRating   float64  `json:"average_rating"`
+	ReviewCount     int64    `json:"review_count"`
+	Repository      string   `json:"repository"`
+	URL             string   `json:"url"`
+	PublisherName   string   `json:"publisher_name"`
+	Installed       bool     `json:"installed"`
+	InstalledVer    string   `json:"installed_version"`
+	LatestVer       string   `json:"latest_version"`
+	LatestReleaseAt string   `json:"latest_release_at,omitempty"`
+	UpdateAvail     bool     `json:"update_available"`
 }
 
 // VersionInfo represents a plugin version for the frontend.
 type VersionInfo struct {
-	Version             string   `json:"version"`
-	Channel             string   `json:"channel"`
-	Description         string   `json:"description"`
-	Changelog           string   `json:"changelog"`
-	MinIDEVersion       string   `json:"min_ide_version"`
-	MaxIDEVersion       string   `json:"max_ide_version"`
-	Capabilities        []string `json:"capabilities"`
-	CreatedAt           string   `json:"created_at"`
-	Compatible          bool     `json:"compatible"`
-	CompatibilityReason string   `json:"compatibility_reason"`
-	DiscoverySupported  bool     `json:"discovery_supported"`
+	Version             string    `json:"version"`
+	Channel             string    `json:"channel"`
+	Description         string    `json:"description"`
+	Changelog           string    `json:"changelog"`
+	MinIDEVersion       string    `json:"min_ide_version"`
+	MaxIDEVersion       string    `json:"max_ide_version"`
+	Capabilities        *[]string `json:"capabilities"` // Preserve unknown (null) through generated JS bindings.
+	CreatedAt           string    `json:"created_at"`
+	PublishedAt         string    `json:"published_at,omitempty"`
+	Compatible          bool      `json:"compatible"`
+	CompatibilityReason string    `json:"compatibility_reason"`
+	DiscoverySupported  bool      `json:"discovery_supported"`
+	ArtifactSize        int64     `json:"artifact_size"`
+	ArtifactChecksum    string    `json:"artifact_checksum"`
+	PlatformAvailable   *bool     `json:"platform_available,omitempty"`
+	RegistrySource      string    `json:"registry_source"`
 }
 
 // Review represents a plugin review for the frontend.
@@ -95,14 +104,17 @@ type Client struct {
 	mu                 sync.RWMutex
 	inner              *regclient.Client
 	baseURL            string // tracks the current API URL so we can detect changes
+	source             string // opaque identity of the current client, not the configured URL
+	keySetting         string
+	invalidKey         bool
 	logger             logging.Logger
 	hostReleaseChannel string
 }
 
 // NewClient creates a new registry client.
 func NewClient(baseURL string) *Client {
-	c := &Client{mu: sync.RWMutex{}, inner: nil, baseURL: baseURL, logger: nil}
-	c.inner = newRegistryClient(baseURL, c)
+	c := &Client{mu: sync.RWMutex{}, inner: nil, baseURL: baseURL, source: uuid.NewString(), keySetting: "", invalidKey: false, logger: nil, hostReleaseChannel: ""}
+	c.inner = newRegistryClient(baseURL, nil, c)
 	return c
 }
 
@@ -126,11 +138,36 @@ func (c *Client) HostReleaseChannel() string {
 func (c *Client) SetBaseURL(baseURL string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if baseURL == c.baseURL {
+	c.configureLocked(baseURL, c.keySetting)
+}
+
+// Configure atomically updates the marketplace URL and its verification policy.
+// An empty key restores the SDK defaults. Invalid custom keys fail closed.
+func (c *Client) Configure(baseURL, keySetting string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.configureLocked(baseURL, keySetting)
+}
+
+func (c *Client) configureLocked(baseURL, keySetting string) {
+	if baseURL == c.baseURL && keySetting == c.keySetting {
 		return
 	}
-	c.baseURL = baseURL
-	c.inner = newRegistryClient(baseURL, c)
+	var key ed25519.PublicKey
+	invalidKey := false
+	if keySetting != "" {
+		decoded, err := hex.DecodeString(keySetting)
+		invalidKey = err != nil || len(decoded) != ed25519.PublicKeySize
+		if invalidKey {
+			key = ed25519.PublicKey{0} // Nonempty and invalid; never enable default trust.
+		} else {
+			key = decoded
+		}
+	}
+	c.baseURL, c.keySetting, c.invalidKey = baseURL, keySetting, invalidKey
+	c.inner = newRegistryClient(baseURL, key, c)
+	c.invalidKey = invalidKey || (keySetting != "" && len(c.inner.TrustedPublicKeys()) == 0)
+	c.source = uuid.NewString()
 }
 
 // BaseURL returns the current marketplace API URL.
@@ -146,23 +183,30 @@ func (c *Client) snapshot() *regclient.Client {
 	return c.inner
 }
 
-func newRegistryClient(baseURL string, owner *Client) *regclient.Client {
+// marketplaceSnapshot identifies the same origin as the returned immutable client.
+// The origin itself may contain credentials and does not cross the binding.
+func (c *Client) marketplaceSnapshot() (*regclient.Client, string, bool) {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.inner, c.source, c.invalidKey
+}
+
+func newRegistryClient(baseURL string, verificationKey ed25519.PublicKey, owner *Client) *regclient.Client {
 	if baseURL == "" {
 		baseURL = coresettings.DefaultMarketplaceURL
 	}
 	// The registry client appends absolute API paths to this string.
 	baseURL = strings.TrimRight(baseURL, "/")
-	client := regclient.NewClient(regclient.WithBaseURL(baseURL))
+	key := regclient.WithVerificationKey(verificationKey)
 	base, err := url.Parse(baseURL)
 	if err != nil {
 		// Preserve the registry client's request-time validation of malformed URLs.
-		return client
+		return regclient.NewClient(regclient.WithBaseURL(baseURL), key)
 	}
-	regclient.WithHTTPClient(&http.Client{
+	return regclient.NewClient(regclient.WithBaseURL(baseURL), key, regclient.WithHTTPClient(&http.Client{
 		Timeout:   30 * time.Second, // Preserve the registry client's default.
 		Transport: &compatibilityTransport{base: base, next: http.DefaultTransport, owner: owner},
-	})(client)
-	return client
+	}))
 }
 
 // compatibilityTransport only decorates direct registry API requests. Redirects
@@ -279,26 +323,31 @@ const (
 
 // toAvailablePlugin converts a registry Plugin to the frontend-facing AvailablePlugin.
 func toAvailablePlugin(p regclient.Plugin) AvailablePlugin {
+	publishedAt := ""
+	if p.LatestReleaseAt != nil {
+		publishedAt = p.LatestReleaseAt.UTC().Format(time.RFC3339Nano)
+	}
 	return AvailablePlugin{
-		ID:            p.ID,
-		Name:          p.Name,
-		Description:   p.Description,
-		IconURL:       p.IconURL,
-		Category:      p.Category,
-		Tags:          p.Tags,
-		License:       p.License,
-		Official:      p.Official,
-		Featured:      p.Featured,
-		DownloadCount: p.DownloadCount,
-		AverageRating: p.AverageRating,
-		ReviewCount:   p.ReviewCount,
-		Repository:    p.Repository,
-		URL:           p.URL,
-		PublisherName: p.PublisherName,
-		LatestVer:     p.LatestVersion,
-		Installed:     false,
-		InstalledVer:  "",
-		UpdateAvail:   false,
+		ID:              p.ID,
+		Name:            p.Name,
+		Description:     p.Description,
+		IconURL:         p.IconURL,
+		Category:        p.Category,
+		Tags:            p.Tags,
+		License:         p.License,
+		Official:        p.Official,
+		Featured:        p.Featured,
+		DownloadCount:   p.DownloadCount,
+		AverageRating:   p.AverageRating,
+		ReviewCount:     p.ReviewCount,
+		Repository:      p.Repository,
+		URL:             p.URL,
+		PublisherName:   p.PublisherName,
+		LatestVer:       p.LatestVersion,
+		LatestReleaseAt: publishedAt,
+		Installed:       false,
+		InstalledVer:    "",
+		UpdateAvail:     false,
 	}
 }
 
@@ -320,6 +369,7 @@ func (c *Client) ListPlugins(ctx context.Context) (plugins []AvailablePlugin, er
 		Search:         "",
 		Category:       "",
 		Featured:       false,
+		Summary:        true,
 	})
 }
 
@@ -375,6 +425,7 @@ func (c *Client) SearchPlugins(
 		Search:         query,
 		Category:       category,
 		Featured:       false,
+		Summary:        true,
 	}
 	if sort != "" {
 		opts.OrderField = sort
@@ -410,12 +461,14 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 	}()
 	discovery := &versionDiscovery{}
 	ctx = context.WithValue(ctx, versionDiscoveryKey{}, discovery)
-	inner := c.snapshot()
+	inner, source, _ := c.marketplaceSnapshot()
 	opts := &regclient.ListOptions{Page: 1, PerPage: pluginsPageSize}
 	if channel != "stable" {
 		opts.Channel = channel
 	}
 	versions = make([]VersionInfo, 0)
+	platform := regclient.CurrentPlatform()
+	nightly := c.HostReleaseChannel() == "nightly"
 	for {
 		result, err := inner.ListVersions(ctx, pluginID, opts)
 		if err != nil {
@@ -426,23 +479,7 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 		trace.SpanFromContext(ctx).AddEvent("page",
 			trace.WithAttributes(attribute.Int("page", opts.Page), attribute.Int("items", len(result.Items))))
 		for _, v := range result.Items {
-			reason := ""
-			if c.HostReleaseChannel() != "nightly" {
-				reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
-			}
-			versions = append(versions, VersionInfo{
-				Version:             v.Version,
-				Channel:             v.Channel,
-				Description:         v.Description,
-				Changelog:           v.Changelog,
-				MinIDEVersion:       v.MinIDEVersion,
-				MaxIDEVersion:       v.MaxIDEVersion,
-				Capabilities:        v.Capabilities,
-				CreatedAt:           v.CreatedAt.Format("2006-01-02T15:04:05Z"),
-				Compatible:          reason == "",
-				CompatibilityReason: reason,
-				DiscoverySupported:  discovery.supported,
-			})
+			versions = append(versions, projectVersion(v, source, platform, discovery.supported, nightly))
 		}
 		if result.Pagination == nil || opts.Page >= int(result.Pagination.TotalPages) {
 			break
@@ -453,6 +490,88 @@ func (c *Client) GetPluginVersions(ctx context.Context, pluginID, channel string
 		return semver.Compare("v"+versions[i].Version, "v"+versions[j].Version) > 0
 	})
 	return versions, nil
+}
+
+// GetPluginVersionsPage reads one page. Page zero is a small recommendation
+// window; it returns no release notes and never walks the remaining history.
+func (c *Client) GetPluginVersionsPage(ctx context.Context, pluginID, channel string, page int) ([]VersionInfo, bool, error) {
+	discovery := &versionDiscovery{supported: false}
+	ctx = context.WithValue(ctx, versionDiscoveryKey{}, discovery)
+	inner, source, _ := c.marketplaceSnapshot()
+	header := page == 0
+	pageSize := 20
+	if header {
+		page, pageSize = 1, 8
+	}
+	if channel == "stable" {
+		channel = ""
+	}
+	options := new(regclient.ListOptions)
+	options.Page, options.PerPage, options.Channel, options.Summary = page, pageSize, channel, header
+	result, err := inner.ListVersions(ctx, pluginID, options)
+	if err != nil {
+		return nil, false, err
+	}
+	platform := regclient.CurrentPlatform()
+	nightly := c.HostReleaseChannel() == "nightly"
+	versions := make([]VersionInfo, 0, len(result.Items))
+	for _, item := range result.Items {
+		if header {
+			item.Changelog = ""
+		}
+		versions = append(versions, projectVersion(item, source, platform, discovery.supported, nightly))
+	}
+	more := len(versions) >= pageSize // Legacy registries may omit pagination.
+	if result.Pagination != nil {
+		more = len(versions) != 0 && page < int(result.Pagination.TotalPages)
+	}
+	return versions, more, nil
+}
+
+func projectVersion(v regclient.PluginVersion, source, platform string, discovered, nightly bool) VersionInfo {
+	reason := ""
+	if !nightly {
+		reason = compatibilityReason(v.MinIDEVersion, v.MaxIDEVersion)
+	}
+	var platformAvailable *bool
+	artifact, available := v.Artifacts[platform]
+	if v.Artifacts != nil {
+		platformAvailable = &available
+	}
+	var declarations *[]string
+	if v.Capabilities != nil {
+		capabilities := v.Capabilities
+		declarations = &capabilities
+	}
+	checksum := ""
+	if IsArtifactChecksum(artifact.Checksum) {
+		checksum = artifact.Checksum
+	}
+	published := ""
+	if v.PublishedAt != nil {
+		published = v.PublishedAt.UTC().Format(time.RFC3339)
+	}
+	return VersionInfo{
+		Version: v.Version, Channel: v.Channel, Description: v.Description, Changelog: v.Changelog,
+		MinIDEVersion: v.MinIDEVersion, MaxIDEVersion: v.MaxIDEVersion, Capabilities: declarations,
+		CreatedAt: v.CreatedAt.Format("2006-01-02T15:04:05Z"), PublishedAt: published, Compatible: reason == "",
+		CompatibilityReason: reason, DiscoverySupported: discovered, ArtifactSize: artifact.Size,
+		PlatformAvailable: platformAvailable, ArtifactChecksum: checksum, RegistrySource: source,
+	}
+}
+
+// IsArtifactChecksum accepts the canonical SHA-256 string used by signed registry downloads.
+func IsArtifactChecksum(checksum string) bool {
+	if len(checksum) != sha256.Size*2 {
+		return false
+	}
+	for i := range len(checksum) {
+		ch := checksum[i]
+		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // ListChannels returns the active release channels for a plugin.
@@ -546,17 +665,35 @@ func (c *Client) GetPluginDownloadStats(ctx context.Context, pluginID string) (s
 	return stats, nil
 }
 
-// DownloadPlugin returns the temporary archive and the digest authenticated by the
-// registry download. Neither the destination path nor a registry version is a pin.
+// ErrMarketplaceChanged reports that a selection came from a different registry.
+var ErrMarketplaceChanged = errors.New("marketplace changed")
+
+// ErrInvalidMarketplaceKey means the configured public key cannot verify a package.
+var ErrInvalidMarketplaceKey = errors.New("invalid marketplace verification key")
+
+// DownloadPlugin returns the temporary archive and the digest authenticated by the registry download.
+func (c *Client) DownloadPlugin(ctx context.Context, pluginID, version string) (string, string, error) {
+	return c.DownloadPluginFromSource(ctx, pluginID, version, "")
+}
+
+// DownloadPluginFromSource optionally requires the registry that listed the selected release.
+// Both the comparison and signed download use one immutable client.
 //
 //nolint:nonamedreturns // Deferred telemetry records the returned error.
-func (c *Client) DownloadPlugin(ctx context.Context, pluginID, version string) (path, digest string, err error) {
+func (c *Client) DownloadPluginFromSource(ctx context.Context, pluginID, version, expectedSource string) (path, digest string, err error) {
 	ctx, span := startSpan(ctx, "registry.DownloadPlugin",
 		attribute.String("plugin_id", pluginID), attribute.String("version", version))
 	defer func() { endSpan(span, err) }()
+	inner, source, invalidKey := c.marketplaceSnapshot()
+	if expectedSource != "" && expectedSource != source {
+		return "", "", ErrMarketplaceChanged
+	}
+	if invalidKey {
+		return "", "", ErrInvalidMarketplaceKey
+	}
 	artifact := &artifactRequest{url: "", digest: sha256.New()}
 	ctx = context.WithValue(ctx, artifactRequestKey{}, artifact)
-	path, err = c.snapshot().DownloadPlugin(ctx, pluginID, version)
+	path, err = inner.DownloadPlugin(ctx, pluginID, version)
 	if err != nil {
 		return path, "", err
 	}

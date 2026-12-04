@@ -86,23 +86,10 @@ func (r *Reconciler) Reconcile(
 
 		if state, ok := stateByID[id]; ok {
 			// Have both disk and state — use state, update metadata.
-			record := &plugintypes.PluginRecord{
-				ID:             id,
-				Phase:          r.determineInitialPhase(state, location),
-				Metadata:       meta,
-				Enabled:        state.Enabled,
-				DevMode:        state.DevMode,
-				DevPath:        state.DevPath,
-				LastError:      state.LastError,
-				ErrorCount:     state.ErrorCount,
-				InstalledAt:    state.InstalledAt,
-				ReleaseChannel: state.ReleaseChannel,
-				Backend:        nil,
-				StateMachine: lifecycle.NewPluginStateMachine(id,
-					r.determineInitialPhase(state, location)),
-				Capabilities:    nil,
-				ProtocolVersion: 0,
-			}
+			record := plugintypes.NewPluginRecord(id, meta, r.determineInitialPhase(state, location))
+			record.Enabled, record.DevMode, record.DevPath = state.Enabled, state.DevMode, state.DevPath
+			record.LastError, record.ErrorCount = state.LastError, state.ErrorCount
+			record.InstalledAt, record.ReleaseChannel = state.InstalledAt, state.ReleaseChannel
 			result.Records[id] = record
 		} else {
 			// On disk but not in state — orphan. Adopt it.

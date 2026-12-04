@@ -1,64 +1,234 @@
-import { CollectionFooter, EmptyBody, ErrorBody, LoadingBody, RovingGroup, Text } from '@omniviewdev/kit';
-import type { ReactNode } from 'react';
-import type { PluginsModel } from './core/model';
-import { useList } from './hooks';
+import { Button, CollectionFooter, EmptyBody, ErrorBody, IconButton, LoadingBody, Rating, RovingGroup, SearchField, SegmentedControl, menuTrigger, useMenu, type MenuItem } from '@omniviewdev/kit';
+import { memo, useDeferredValue, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { compactCount, facetsOf, filterCount, hasNewerPublication, listEntry, marketplaceInstallation, ratingOf, SORTS, visibleIds, type CatalogPlugin, type Facet, type Filters, type Sort, type Source } from './core/catalog';
+import type { PluginsModel, Tile as TileSpec } from './core/model';
+import type { LocalPluginPick } from './core/types';
+import { useList, useRow } from './hooks';
+import type { Catalog } from './marketplace';
 import styles from './List.module.css';
 import { Row } from './Row';
+import rowStyles from './Row.module.css';
+import { StateChip } from './StateChip';
+import { Tile } from './Tile';
 
-// The left pane of the Plugins page (ch16 S133): the installed plugins, one row each, in the order the model gives. The list reads the model's snapshot (its status, its plugins and the one selected); each row reads its own
-// plugin (`Row`), so a state event on one plugin renders that row and not this list. The rows are one Tab stop in the kit's roving group: the arrows, Home and End move the focus and select nothing, Enter and Space choose,
-// and the selected row holds the stop. What the first slice does not have is not drawn: no search, no filter, no sort, no switch on the row.
+const CLOSED_FILTERS: Filters = {};
+const UNWATCHED = () => () => undefined;
+const NO_REVISION = () => 0;
+const CATALOG_TILE: TileSpec = { icon: 'puzzle', accent: undefined };
+const formatTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' });
 
-export function List({ model }: { readonly model: PluginsModel }) {
+function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+    return;
+  }
+
+  const target = event.target;
+  if (!(target instanceof HTMLElement)) {
+    return;
+  }
+
+  const row = target.closest('[data-pl-row-frame]');
+  if (row === null) {
+    return;
+  }
+
+  const toggle = target.matches('[role="switch"]');
+  const selector = toggle ? '[role="switch"]' : '[data-pl-part="row"]';
+  let next: HTMLElement | null | undefined;
+  switch (event.key) {
+    case 'ArrowLeft': next = row.querySelector<HTMLElement>('[data-pl-part="row"]'); break;
+    case 'ArrowRight': next = row.querySelector<HTMLElement>('[role="switch"]'); break;
+    case 'ArrowUp': next = row.previousElementSibling?.querySelector<HTMLElement>(selector); break;
+    case 'ArrowDown': next = row.nextElementSibling?.querySelector<HTMLElement>(selector); break;
+    case 'Home': next = row.parentElement?.firstElementChild?.querySelector<HTMLElement>(selector); break;
+    case 'End': next = row.parentElement?.lastElementChild?.querySelector<HTMLElement>(selector); break;
+    default: return;
+  }
+
+  event.preventDefault();
+  next?.focus();
+}
+
+const MarketRow = memo(function MarketRow({ model, plugin, selected, choose, releaseBusy }: { readonly model: PluginsModel; readonly plugin: CatalogPlugin; readonly selected: boolean; readonly choose: (id: string) => void; readonly releaseBusy: boolean }) {
+  const row = marketplaceInstallation(useRow(model, plugin.id));
+  const update = hasNewerPublication(row, plugin);
+  const word = row?.state.word;
+  const status = releaseBusy ? 'Changing release…' : word === undefined || word === '' ? update ? 'Newer release published' : row === undefined ? '' : 'Installed' : word;
+  const localVersion = row?.plugin.version;
+  const version = localVersion === undefined || localVersion === '' ? plugin.latest_version : localVersion;
+  const name = plugin.name || plugin.id;
+  const rating = ratingOf(plugin);
+  return (
+    <button type="button" className={rowStyles.row} data-pl-part="row" data-pl-id={plugin.id} data-pl-selected={selected ? 'true' : 'false'} aria-current={selected ? 'true' : undefined} onClick={() => {
+      choose(plugin.id);
+    }}>
+      <Tile tile={row?.tile ?? CATALOG_TILE} size={24} data-pl-part="row-tile" />
+      <span className={rowStyles.text}>
+        <span className={rowStyles.first} data-ov-clip="">
+          <span className={rowStyles.name} data-pl-part="row-name">{name}</span>
+          {version === '' ? null : <>{' '}<span className={rowStyles.version}>{version}</span></>}
+        </span>
+        {' '}
+        <span className={rowStyles.second}>
+          {row !== undefined && row.state.word !== '' && !releaseBusy ? <StateChip state={row.state} /> : status === '' ? null : <span>{status}{' · '}</span>}
+          <span className={rowStyles.clip} data-ov-clip="">{[plugin.publisher_name, plugin.description].filter(Boolean).join(' · ')}</span>
+        </span>
+      </span>
+      <span className={styles.score}>
+        {rating === undefined ? null : <><Rating value={rating} /><span aria-hidden="true">·</span></>}
+        <span role="img" aria-label={`${plugin.download_count.toLocaleString('en-US')} downloads`}>{compactCount(plugin.download_count)}</span>
+      </span>
+    </button>
+  );
+});
+
+type ListProps = {
+  readonly model: PluginsModel;
+  readonly catalog: Catalog;
+  readonly source: Source;
+  readonly onSource: (source: Source) => void;
+  readonly marketChoice: string | null;
+  readonly onMarketChoice: (id: string) => void;
+  readonly releaseChangingId?: string | undefined;
+  readonly onLocalPick?: ((kind: LocalPluginPick) => void) | undefined;
+};
+
+export function List({ model, catalog, source, onSource, marketChoice, onMarketChoice, releaseChangingId, onLocalPick }: ListProps) {
   const { status, ids, selected } = useList(model);
-  const count = ids.length;
+  const localMenu = useMenu(onLocalPick === undefined ? [] : [
+    { id: 'archive', kind: 'action', label: 'Install from file…', onSelect: () => {
+      onLocalPick('archive');
+    } },
+    { id: 'folder', kind: 'action', label: 'Link a development folder…', onSelect: () => {
+      onLocalPick('folder');
+    } },
+  ]);
+  const { entries } = catalog;
+  const [draft, setDraft] = useState('');
+  const query = useDeferredValue(draft);
+  const [filtersBySource, setFilters] = useState<Partial<Record<Source, Filters>>>({});
+  const [sortBySource, setSort] = useState<Partial<Record<Source, Sort>>>({});
+  const filters = filtersBySource[source] ?? CLOSED_FILTERS;
+  const sort = sortBySource[source] ?? 'name';
+  const filtered = filterCount(filters);
+  const browse = source === 'marketplace';
+  const total = browse ? entries.size : ids.length;
+  const active = query.trim() !== '' || filtered !== 0 || sort !== 'name';
+  const watchRows = browse ? (filters.status?.length ?? 0) !== 0 : active;
+  const revision = useSyncExternalStore(watchRows ? model.subscribeRows : UNWATCHED, watchRows ? model.rowRevision : NO_REVISION);
+  const listed = useMemo(() => {
+    if (!browse && !active) {
+      return ids;
+    }
 
+    const keys = browse ? [...entries.keys()] : ids;
+    return visibleIds(keys.map((id) => listEntry(id, revision === 0 ? undefined : model.row(id), entries.get(id), source)), source, query, filters, sort);
+  }, [active, browse, entries, filters, ids, model, query, revision, sort, source]);
+
+  const clear = () => {
+    setDraft('');
+    setFilters((previous) => ({ ...previous, [source]: CLOSED_FILTERS }));
+  };
+
+  const changeFilter = (facet: Facet, value: string, checked: boolean) => {
+    setFilters((current) => {
+      const currentFilters = current[source] ?? CLOSED_FILTERS;
+      const values = currentFilters[facet] ?? [];
+      return { ...current, [source]: { ...currentFilters, [facet]: checked ? [...values, value] : values.filter((entry) => entry !== value) } };
+    });
+  };
+
+  const filterMenu = useMenu(() => {
+    const keys = browse ? [...entries.keys()] : ids;
+    const options = facetsOf(keys.map((id) => listEntry(id, model.row(id), entries.get(id), source)), source, filters);
+    const items: MenuItem[] = options.map(({ id, label, values }) => ({
+      id, label, kind: 'submenu',
+      items: values.map((value) => ({
+        id: value, label: value, kind: 'checkbox', checked: filters[id]?.includes(value) ?? false,
+        onChange: (checked) => {
+          changeFilter(id, value, checked);
+        },
+      })),
+    }));
+    if (filtered !== 0) {
+      items.push({ id: 'clear', kind: 'action', label: 'Clear all filters', onSelect: () => {
+        setFilters((previous) => ({ ...previous, [source]: CLOSED_FILTERS }));
+      } });
+    }
+
+    return items;
+  }, filters);
+  const sortMenu = useMenu([{
+    id: 'sort', kind: 'radio', value: sort, options: SORTS[source],
+    onChange: (value) => {
+      const option = SORTS[source].find(({ id }) => id === value);
+      if (option !== undefined) {
+        setSort((previous) => ({ ...previous, [source]: option.id }));
+      }
+    },
+  }], `${source}:${sort}`);
+
+  const count = listed.length;
+  const loading = browse ? catalog.loading && catalog.fetchedAt === 0 : status === 'loading';
+  const failed = browse ? catalog.failed && catalog.fetchedAt === 0 : status === 'failed';
+  const label = browse ? 'Marketplace plugins' : 'Installed plugins';
+  const hasQuery = query.trim() !== '' || filtered !== 0;
   let body: ReactNode;
-  if (status === 'loading') {
-    body = (
-      <div data-pl-part="list-loading">
-        <LoadingBody label="installed plugins" columns={2} />
-      </div>
-    );
-  } else if (status === 'failed') {
-    body = (
-      <div data-pl-part="list-failed">
-        <ErrorBody
-          title="Couldn't list the installed plugins"
-          onRetry={() => {
-            model.refresh();
-          }}
-        />
-      </div>
-    );
+  if (failed) {
+    body = <div data-pl-part="list-failed"><ErrorBody title={browse ? 'Couldn’t reach the marketplace' : 'Couldn\'t list the installed plugins'} onRetry={browse ? catalog.refresh : model.refresh} /></div>;
+  } else if (loading) {
+    body = <div data-pl-part="list-loading"><LoadingBody label={label.toLocaleLowerCase()} columns={2} /></div>;
   } else if (count === 0) {
     body = (
       <div data-pl-part="list-empty">
-        <EmptyBody title="No plugins installed" hint="Plugins add pages, tools and connections to Omniview." />
+        <EmptyBody
+          title={hasQuery ? 'No matching plugins' : browse ? 'The marketplace is empty' : 'No plugins installed'}
+          hint={hasQuery ? 'Change the search or filters.' : browse ? 'No plugins are listed for this version of Omniview.' : 'Plugins add pages, tools and connections to Omniview.'}
+        />
+        {hasQuery ? <Button onClick={clear}>Clear search and filters</Button> : browse ? null : <Button onClick={() => {
+          onSource('marketplace');
+        }}>Browse the marketplace</Button>}
       </div>
     );
   } else {
     body = (
       <RovingGroup label="Plugin list" kind="column">
-        {ids.map((id) => (
-          <Row key={id} model={model} id={id} selected={id === selected} />
-        ))}
+        {browse ? listed.map((id) => {
+          const plugin = entries.get(id);
+          return plugin === undefined ? null : <MarketRow key={id} model={model} plugin={plugin} selected={id === marketChoice} choose={onMarketChoice} releaseBusy={id === releaseChangingId} />;
+        }) : listed.map((id) => <Row key={id} model={model} id={id} selected={id === selected} catalog={entries.get(id)} releaseBusy={releaseChangingId === id} />)}
       </RovingGroup>
     );
   }
 
+  const segmented = [
+    { value: 'installed', label: status === 'ready' ? `Installed ${ids.length.toLocaleString('en-US')}` : 'Installed' },
+    { value: 'marketplace', label: catalog.fetchedAt === 0 ? 'Marketplace' : `Marketplace ${entries.size.toLocaleString('en-US')}` },
+  ] as const;
+
   return (
-    <section className={styles.list} aria-label="Installed plugins" data-pl-part="list">
+    <section className={styles.list} aria-label={label} data-pl-part="list">
       <div className={styles.head} data-pl-part="list-head">
-        <Text as="h2" variant="title">
-          Installed
-        </Text>
-        {status === 'ready' ? <span className={styles.count}>{count.toLocaleString('en-US')}</span> : null}
+        <SegmentedControl label="Plugin source" value={source} options={segmented} onValueChange={onSource} data-pl-part="list-source" />
+        <div><SearchField label="Search plugins" value={draft} onValueChange={setDraft} /></div>
+        <RovingGroup label="List options" role="toolbar" gap={4}>
+          <Button icon="list-filter" size="compact" variant="ghost" description={filtered === 0 ? undefined : `${filtered} filters applied`} data-pl-filtered={filtered === 0 ? undefined : ''} {...menuTrigger(filterMenu)}>
+            Filter
+          </Button>
+          <Button size="compact" variant="ghost" {...menuTrigger(sortMenu)}>Sort</Button>
+          <span className={styles.refresh}>
+            <IconButton label="Refresh the marketplace" icon="refresh" variant="ghost" size="row" disabledReason={catalog.fetching ? 'Refreshing the marketplace…' : undefined} onClick={catalog.refresh} />
+            {onLocalPick === undefined ? null : <IconButton label="Add a plugin" icon="plus" variant="ghost" size="row" {...menuTrigger(localMenu)} />}
+          </span>
+        </RovingGroup>
       </div>
-      <div className={styles.scroll} data-pl-part="list-scroll">
-        {body}
-      </div>
-      {status === 'ready' ? <CollectionFooter shown={count} total={{ kind: 'exact', value: count }} noun="plugin" plural="plugins" data-pl-part="list-foot" /> : null}
+      {browse ? (
+        <div className={styles.lane} role="status">
+          {catalog.fetching ? 'Refreshing the marketplace…' : failed ? 'Marketplace unavailable' : catalog.failed ? `Can’t reach the marketplace. Showing catalog from ${formatTime.format(catalog.fetchedAt)}.` : `Marketplace updated ${formatTime.format(catalog.fetchedAt)}.`}
+        </div>
+      ) : null}
+      <div className={styles.scroll} data-pl-part="list-scroll" onKeyDownCapture={browse ? undefined : moveInstalledFocus}>{body}</div>
+      {!loading && !failed ? <CollectionFooter shown={count} total={{ kind: 'exact', value: total }} noun="plugin" plural="plugins" data-pl-part="list-foot" /> : null}
     </section>
   );
 }

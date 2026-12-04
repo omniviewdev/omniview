@@ -4,17 +4,21 @@
  *
  *   - `exports` holds exactly `.`, `./examples` and `./styles.css`, and every target exists
  *   - the published package (`publishConfig.exports`, `files`) is the same minus the examples entry: no example script or declaration ships
- *   - the JavaScript that renders JSX was compiled by the React Compiler (it imports the compiler runtime) and imports only React; the examples
- *     entry may also import the kit itself, and the root entry holds no example
+ *   - shipped JavaScript uses the React Compiler for JSX and imports only internal chunks and React; the examples entry may also import the kit
+ *     itself, and the root entry holds no example
  *   - no source maps ship
  *   - the stylesheet keeps the layer contract (see `checkStylesheet`) and defines exactly the generated token names
  *   - the fonts the stylesheet names are the files of `fonts/manifest.json`, shipped beside it in `dist/fonts/`, byte for byte
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readdir, readFile, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, cp, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import ts from 'typescript';
 import { TOKEN_NAMES } from '../src/generated/tokenNames.ts';
 import { outputDirectory } from './outputDirectory.ts';
 import { EDITOR_CSS_NAME, EDITOR_DIRECTORY, EDITOR_RUNTIME_FILE } from './editorAssets.ts';
@@ -26,6 +30,33 @@ const dist = outputDirectory(root);
 /** `dist/x`, or `./dist/x` as the manifest names it, is `x` in the directory this build wrote to. */
 const inDist = (target: string): string => path.join(dist, target.replace(/^(?:\.\/)?dist\//, ''));
 const problems: string[] = [];
+
+function packedFiles(cwd: string): ReadonlySet<string> {
+  const result = execFileSync('pnpm', ['pack', '--dry-run', '--json', '--ignore-scripts'], { cwd, encoding: 'utf8' });
+  const { files } = JSON.parse(result) as { readonly files: ReadonlyArray<{ readonly path: string }> };
+  const paths = new Set<string>();
+  for (const { path: file } of files) {
+    paths.add(file);
+  }
+
+  return paths;
+}
+
+async function packedOutput(): Promise<ReadonlySet<string>> {
+  if (dist === path.join(root, 'dist')) {
+    return packedFiles(root);
+  }
+
+  // Pack staged output under its published name without replacing the workspace's current dist.
+  const staging = await mkdtemp(path.join(tmpdir(), 'ov-kit-pack-'));
+  try {
+    await copyFile(path.join(root, 'package.json'), path.join(staging, 'package.json'));
+    await cp(dist, path.join(staging, 'dist'), { recursive: true, mode: constants.COPYFILE_FICLONE, verbatimSymlinks: true });
+    return packedFiles(staging);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
 
 const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8')) as PublishedManifest;
 assert.deepEqual(
@@ -50,27 +81,47 @@ for (const entry of entries.filter((name) => name.endsWith('.map'))) {
   problems.push(`dist/${entry} ships a source map`);
 }
 
-// Each script entry, with the packages it may import besides React: the examples are consumer code and import the kit by name.
-const scripts = [
-  { file: 'dist/index.js', external: ['react-dom'] },
-  { file: 'dist/examples.js', external: ['@omniviewdev/kit'] },
-];
-for (const { file, external } of scripts) {
+const packed = await packedOutput();
+// Check lazy and shared chunks too: only React is external. The example entry imports the kit as a consumer.
+const scripts = new Set(entries.filter(name => name.endsWith('.js')).map(name => name.split(path.sep).join('/')));
+for (const entry of scripts) {
+  const file = `dist/${entry}`;
+  const external = entry === 'examples.js' ? '@omniviewdev/kit' : 'react-dom';
   const script = await readFile(inDist(file), 'utf8');
   // Any script that renders JSX went through the React Compiler (an empty registry has no component to compile).
   if (script.includes('react/jsx-runtime') && !script.includes('react/compiler-runtime')) {
     problems.push(`${file} was not compiled by the React Compiler`);
   }
 
-  for (const [, specifier] of script.matchAll(/^import .* from "([^"]+)";?$/gm)) {
-    if (specifier !== undefined && specifier !== 'react' && !specifier.startsWith('react/') && !external.includes(specifier)) {
-      problems.push(`${file} imports ${specifier}; only React${external.length > 0 ? ` and ${external.join(', ')}` : ''} may be external`);
+  // Read imports and re-exports as syntax: a CSS URL, a theme token or a JSDoc type is not a module dependency.
+  const directory = path.posix.dirname(entry);
+  const published = packed.has(file);
+  const visit = (node: ts.Node): void => {
+    let source: ts.Expression | undefined;
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      source = node.moduleSpecifier;
+    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      source = node.arguments[0];
     }
-  }
 
-  if (/\.css["']/.test(script)) {
-    problems.push(`${file} imports CSS; the host imports ./styles.css`);
-  }
+    if (source !== undefined && ts.isStringLiteralLike(source)) {
+      const specifier = source.text;
+      if (specifier.endsWith('.css')) {
+        problems.push(`${file} imports CSS directly (${specifier}); load stylesheets as assets`);
+      } else if (specifier !== 'react' && !specifier.startsWith('react/') && specifier !== external) {
+        const target = specifier.startsWith('.') ? path.posix.join(directory, specifier) : undefined;
+        if (target === undefined || !scripts.has(target)) {
+          problems.push(`${file} imports ${specifier}; expected a shipped chunk, React or ${external}`);
+        } else if (published && !packed.has(`dist/${target}`)) {
+          problems.push(`${file} imports unpublished dist/${target}`);
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(ts.createSourceFile(file, script, ts.ScriptTarget.Latest, false, ts.ScriptKind.JS));
 }
 
 const declarations = await readFile(inDist('dist/index.d.ts'), 'utf8');

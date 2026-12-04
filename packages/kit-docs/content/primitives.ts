@@ -29,6 +29,15 @@ export const entries = {
       'Registry glyphs use the current text color, fixed artwork colors, or theme colors, depending on the glyph layer.',
     ],
   },
+  Markdown: {
+    category: 'Primitives',
+    summary: 'Display a Markdown document with theme typography, tables, task lists, footnotes, and copyable code.',
+    guidance: [
+      'Pass Markdown as `source`. Supply `label` when the document needs a named region.',
+      'Raw HTML is ignored and images show their alternative text without fetching an image.',
+      'Only absolute HTTP(S) links and document footnotes are interactive. Set `onOpenLink` when the host should own external navigation.',
+    ],
+  },
   MiddleEllipsis: {
     category: 'Primitives',
     summary: 'Fits a name in a narrow space while preserving the distinguishing suffix of a long name.',
@@ -45,6 +54,15 @@ export const entries = {
       'Use it for absent data, not for zero or a real boolean value. It fits the surrounding text size and line height.',
       'The dash has the accessible name Not applicable by default. Pass name to describe a different kind of absence.',
       'Pass reason when the cause matters. It becomes part of the accessible name rather than relying on a tooltip.',
+    ],
+  },
+  Rating: {
+    category: 'Primitives',
+    summary: 'Show a read-only score on a five-star scale, optionally with the total number of ratings.',
+    guidance: [
+      'Use compact for a list, header for a detail header, summary for an aggregate, and stars for an individual rating.',
+      'Pass a real score from 1 to 5. A missing or invalid score is omitted rather than displayed as zero.',
+      'Supply the total only when known. The stars are decorative; assistive technology receives the score and tally once, and the display is not a tab stop.',
     ],
   },
   Stack: {

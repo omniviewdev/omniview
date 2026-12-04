@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -264,6 +265,45 @@ func TestReloadPlugin_ReloadsSuccessfully(t *testing.T) {
 	assert.Equal(t, string(lifecycle.PhaseRunning), info.Phase)
 	assert.Equal(t, "stable", info.ReleaseChannel)
 	assert.Equal(t, "stable", pm.records["reload-test"].ReleaseChannel)
+}
+
+func TestInstalledDateSurvivesStartupAndReload(t *testing.T) {
+	pm := catalogManager(t, []CatalogEntry{{
+		Metadata:       config.PluginMeta{ID: "bundled", Version: "1.0.0", Capabilities: []string{"ui"}},
+		FrontendModule: "bundled",
+	}})
+	for _, id := range []string{"archive", "adopted", "legacy"} {
+		installPluginFixture(t, pm, id, []string{"ui"}, false)
+		require.NoError(t, pm.pluginsRoot.MkdirAll(id+"/assets", 0755))
+	}
+	installed := time.Date(2026, time.January, 5, 2, 4, 6, 0, time.UTC)
+	require.NoError(t, pm.stateRoot.WriteFile(stateFileName, []byte(`[
+		{"id":"archive","enabled":true,"archiveInstalledAt":"2026-01-05T02:04:06Z"},
+		{"id":"legacy","enabled":true,"installedAt":"2026-01-05T02:04:06Z"},
+		{"id":"bundled","enabled":true,"installedAt":"2026-01-05T02:04:06Z"}
+	]`), 0600))
+
+	require.NoError(t, pm.Initialize(context.Background()))
+	for _, test := range []struct {
+		id   string
+		date time.Time
+	}{{"archive", installed}, {"adopted", time.Time{}}, {"legacy", time.Time{}}, {"bundled", time.Time{}}} {
+		info, err := pm.GetPlugin(test.id)
+		require.NoError(t, err)
+		assert.Equal(t, test.date, info.InstalledAt, "startup inventory for %s", test.id)
+		info, err = pm.ReloadPlugin(test.id)
+		require.NoError(t, err)
+		assert.Equal(t, test.date, info.InstalledAt, "reloaded inventory for %s", test.id)
+	}
+	states, err := pm.readPluginStateJSON()
+	require.NoError(t, err)
+	for _, state := range states {
+		if state.ID == "archive" {
+			assert.Equal(t, installed, state.InstalledAt)
+		} else {
+			assert.True(t, state.InstalledAt.IsZero(), "%s has no installation date", state.ID)
+		}
+	}
 }
 
 func TestReloadPlugin_PublishesRunningAfterReplacement(t *testing.T) {

@@ -230,6 +230,17 @@ describe('searching settings', () => {
     expect(screen.getByText('No plugin settings available.')).toBeInTheDocument();
   });
 
+  it('shows an explicit empty plugin target instead of an unrelated core page', async () => {
+    await mount({
+      page: 'plugin/empty',
+      prepare: host => {
+        host.plugin({ id: 'empty', name: 'Empty plugin', description: '', icon: '' }, []);
+      },
+    });
+    expect(await screen.findByText('This plugin has no settings to show.')).toBeInTheDocument();
+    expect(screen.queryByRole('treeitem', { name: 'Appearance', current: 'page' })).not.toBeInTheDocument();
+  });
+
   it('preserves a requested plugin page until discovery finishes', async () => {
     const plugin = { id: 'example', name: 'Example', description: '', icon: 'LuCode' };
     const inventory = deferred<readonly SettingsPlugin[]>();

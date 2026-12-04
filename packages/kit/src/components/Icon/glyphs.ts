@@ -123,6 +123,8 @@ export type IconName =
   | 'sliders-horizontal'
   | 'split'
   | 'square-terminal'
+  | 'star'
+  | 'star-filled'
   | 'status-error'
   | 'status-info'
   | 'status-success'
@@ -160,6 +162,8 @@ export type GlyphLayer = {
 
 /** An artboard (its viewBox is `0 0 box box`) and the layers drawn on it, in order. */
 export type Glyph = { readonly box: 16 | 24; readonly layers: readonly [GlyphLayer, ...GlyphLayer[]] };
+
+const STAR_PATH = 'M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z';
 
 export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   /* Lucide activity (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuActivity. */
@@ -377,6 +381,9 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
       { d: 'M4 6L6 8L4 10M7.5 10.5H11.5', stroke: 'ink', width: 1.2 },
     ],
   },
+  /* Lucide star (ISC; see NOTICE). The mock uses this outline for LuStar and paints the same path solid for LuStarFilled. */
+  star: { box: 24, layers: [{ d: STAR_PATH, stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  'star-filled': { box: 24, layers: [{ d: STAR_PATH, fill: 'ink', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Int UI status/error_dark.svg. Copyright 2000-2023 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock keys: IntUiError. */
   'status-error': {
     box: 16,

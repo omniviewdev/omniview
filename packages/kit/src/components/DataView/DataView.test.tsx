@@ -423,8 +423,11 @@ describe('DataView, the filters in force', () => {
 
   it('is one Tab stop for the chips, and the clear command is another', () => {
     render(view({ applied: { items: appliedItems(), onClear: () => undefined } }));
-    expect(within(group()).getAllByRole('button').map((button) => button.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
-    expect(screen.getByRole('button', { name: 'Clear filters' }).hasAttribute('tabindex')).toBe(false);
+    const chips = group();
+    const clear = screen.getByRole('button', { name: 'Clear filters' });
+    expect(within(chips).getAllByRole('button').map(button => button.getAttribute('tabindex'))).toEqual(['0', '-1', '-1']);
+    expect(clear.getAttribute('tabindex')).toBe('0');
+    expect(chips.compareDocumentPosition(clear) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   describe('the focus goes with the control that held it, and never to the document', () => {

@@ -16,10 +16,13 @@ import * as credentialhost$0 from "./credentialhost/models.js";
 import * as lifecycle$0 from "./lifecycle/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as registry$0 from "./registry/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as types$0 from "./types/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import * as registry$0 from "../../../../registry/models.js";
+import * as registry$1 from "../../../../registry/models.js";
 
 /**
  * BindingApplyMode says when a connection that is running takes a change of its bindings.
@@ -825,6 +828,147 @@ export class LoadPluginOptions {
 }
 
 /**
+ * LocalPluginPreview is the host's inspection of a new package or live project.
+ * Its token is a one-use reference to the selection, not a filesystem path.
+ */
+export class LocalPluginPreview {
+    "token": string;
+    "id": string;
+    "name": string;
+    "version": string;
+    "description": string;
+    "path": string;
+    "dev": boolean;
+
+    /** Creates a new LocalPluginPreview instance. */
+    constructor($$source: Partial<LocalPluginPreview> = {}) {
+        if (!("token" in $$source)) {
+            this["token"] = "";
+        }
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+        if (!("dev" in $$source)) {
+            this["dev"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LocalPluginPreview instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LocalPluginPreview {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LocalPluginPreview($$parsedSource as Partial<LocalPluginPreview>);
+    }
+}
+
+/**
+ * MarketplaceRelease is a selection from the registry and the installed identity reviewed with it.
+ */
+export class MarketplaceRelease {
+    "previousVersion": string | null;
+    "version": string;
+    "channel": string;
+    "registrySource": string;
+    "artifactChecksum": string;
+    "previousChannel": string;
+    "previousRevision": string;
+    "pinChannel": boolean;
+
+    /** Creates a new MarketplaceRelease instance. */
+    constructor($$source: Partial<MarketplaceRelease> = {}) {
+        if (!("previousVersion" in $$source)) {
+            this["previousVersion"] = null;
+        }
+        if (!("version" in $$source)) {
+            this["version"] = "";
+        }
+        if (!("channel" in $$source)) {
+            this["channel"] = "";
+        }
+        if (!("registrySource" in $$source)) {
+            this["registrySource"] = "";
+        }
+        if (!("artifactChecksum" in $$source)) {
+            this["artifactChecksum"] = "";
+        }
+        if (!("previousChannel" in $$source)) {
+            this["previousChannel"] = "";
+        }
+        if (!("previousRevision" in $$source)) {
+            this["previousRevision"] = "";
+        }
+        if (!("pinChannel" in $$source)) {
+            this["pinChannel"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarketplaceRelease instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarketplaceRelease {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new MarketplaceRelease($$parsedSource as Partial<MarketplaceRelease>);
+    }
+}
+
+/**
+ * MarketplaceReleaseHistory keeps effective selection policy independent of channel discovery.
+ */
+export class MarketplaceReleaseHistory {
+    "versions": registry$0.VersionInfo[];
+    "effectiveChannel": string;
+    "showFeatureChannels": boolean;
+    "more": boolean;
+
+    /** Creates a new MarketplaceReleaseHistory instance. */
+    constructor($$source: Partial<MarketplaceReleaseHistory> = {}) {
+        if (!("versions" in $$source)) {
+            this["versions"] = [];
+        }
+        if (!("effectiveChannel" in $$source)) {
+            this["effectiveChannel"] = "";
+        }
+        if (!("showFeatureChannels" in $$source)) {
+            this["showFeatureChannels"] = false;
+        }
+        if (!("more" in $$source)) {
+            this["more"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MarketplaceReleaseHistory instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MarketplaceReleaseHistory {
+        const $$createField0_0 = $$createType12;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("versions" in $$parsedSource) {
+            $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
+        }
+        return new MarketplaceReleaseHistory($$parsedSource as Partial<MarketplaceReleaseHistory>);
+    }
+}
+
+/**
  * PluginErrorPayload is sent with EventCrash, EventCrashRecoveryFailed and
  * EventRecovered (which leaves Error empty).
  */
@@ -898,7 +1042,7 @@ export class PluginProfilingStatus {
 export class PluginReleaseState {
     "effectiveChannel": string;
     "explicit": boolean;
-    "channels": registry$0.PluginChannel[];
+    "channels": registry$1.PluginChannel[];
 
     /** Creates a new PluginReleaseState instance. */
     constructor($$source: Partial<PluginReleaseState> = {}) {
@@ -919,7 +1063,7 @@ export class PluginReleaseState {
      * Creates a new PluginReleaseState instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginReleaseState {
-        const $$createField2_0 = $$createType12;
+        const $$createField2_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("channels" in $$parsedSource) {
             $$parsedSource["channels"] = $$createField2_0($$parsedSource["channels"]);
@@ -1203,7 +1347,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType14;
+        const $$createField2_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -1280,7 +1424,9 @@ const $$createType7 = CredentialFieldDeclaration.createFrom;
 const $$createType8 = $Create.Array($$createType7);
 const $$createType9 = types$0.PluginStateRecord.createFrom;
 const $$createType10 = $Create.Nullable($$createType9);
-const $$createType11 = registry$0.PluginChannel.createFrom;
+const $$createType11 = registry$0.VersionInfo.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = types$0.Incompatibility.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
+const $$createType13 = registry$1.PluginChannel.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = types$0.Incompatibility.createFrom;
+const $$createType16 = $Create.Nullable($$createType15);

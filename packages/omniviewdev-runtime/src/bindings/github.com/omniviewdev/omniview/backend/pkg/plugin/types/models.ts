@@ -98,6 +98,9 @@ export class PluginInfo {
     "origin": string;
     "frontendModule": string;
     "releaseChannel": string;
+    "revision": string;
+    "installedAt"?: string;
+    "declarationsKnown": boolean;
 
     /**
      * HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
@@ -148,6 +151,12 @@ export class PluginInfo {
         if (!("releaseChannel" in $$source)) {
             this["releaseChannel"] = "";
         }
+        if (!("revision" in $$source)) {
+            this["revision"] = "";
+        }
+        if (!("declarationsKnown" in $$source)) {
+            this["declarationsKnown"] = false;
+        }
 
         Object.assign(this, $$source);
     }
@@ -158,8 +167,8 @@ export class PluginInfo {
     static createFrom($$source: any = {}): PluginInfo {
         const $$createField1_0 = $$createType1;
         const $$createField6_0 = $$createType2;
-        const $$createField12_0 = $$createType4;
-        const $$createField13_0 = $$createType6;
+        const $$createField15_0 = $$createType4;
+        const $$createField16_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -168,10 +177,10 @@ export class PluginInfo {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
         }
         if ("extension" in $$parsedSource) {
-            $$parsedSource["extension"] = $$createField12_0($$parsedSource["extension"]);
+            $$parsedSource["extension"] = $$createField15_0($$parsedSource["extension"]);
         }
         if ("incompatible" in $$parsedSource) {
-            $$parsedSource["incompatible"] = $$createField13_0($$parsedSource["incompatible"]);
+            $$parsedSource["incompatible"] = $$createField16_0($$parsedSource["incompatible"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }
@@ -179,6 +188,8 @@ export class PluginInfo {
 
 /**
  * PluginStateRecord is the subset of PluginRecord that gets persisted to disk.
+ * Archive transactions record archiveInstalledAt. Legacy installedAt values
+ * were last-load timestamps and must not be presented as installation dates.
  */
 export class PluginStateRecord {
     "id": string;
@@ -189,7 +200,7 @@ export class PluginStateRecord {
     "devPath"?: string;
     "lastError"?: string;
     "errorCount": number;
-    "installedAt": string;
+    "archiveInstalledAt"?: string;
     "releaseChannel"?: string;
 
     /** Creates a new PluginStateRecord instance. */
@@ -211,9 +222,6 @@ export class PluginStateRecord {
         }
         if (!("errorCount" in $$source)) {
             this["errorCount"] = 0;
-        }
-        if (!("installedAt" in $$source)) {
-            this["installedAt"] = "0001-01-01T00:00:00.000Z";
         }
 
         Object.assign(this, $$source);

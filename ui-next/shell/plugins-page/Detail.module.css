@@ -1,5 +1,4 @@
-/* The detail pane (ch16 S133): an island surface over the window's colour, 12 px inside, scrolling on its own when the window is short. The pane takes the focus programmatically only (tabindex -1), as the place to land when the control that
-   held it is gone; it has no ring of its own. Host composition, so it sits in ov.shell. */
+/* The detail shell keeps the identity, state and tabs visible while the selected section scrolls. */
 @layer ov.shell {
   .pane {
     display: flex;
@@ -8,7 +7,8 @@
     min-inline-size: 0;
     min-block-size: 0;
     padding: var(--ov-spacing-12);
-    overflow: auto;
+    overflow: hidden;
+    container: plugin-detail / inline-size;
     border-radius: var(--ov-radius-island);
     background-color: var(--ov-surface-content);
     color: var(--ov-fg);
@@ -16,6 +16,219 @@
 
   .pane:focus {
     outline: 0;
+  }
+
+  .scroll {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    padding-block-start: var(--ov-spacing-12);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .versionBrowse {
+    display: grid;
+    gap: var(--ov-spacing-8);
+  }
+
+  .developmentActions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  .buildOutput {
+    max-block-size: 18rem;
+    margin: 0;
+    padding: var(--ov-spacing-8);
+    overflow: auto;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background: var(--ov-bg-inline);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .overview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+    align-items: start;
+    gap: var(--ov-spacing-24);
+  }
+
+  .overviewSide {
+    display: grid;
+    gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .about,
+  .document,
+  .entry {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .about > * {
+    max-inline-size: 100%;
+  }
+
+  .document {
+    gap: var(--ov-spacing-12);
+    max-inline-size: 72ch;
+  }
+
+  .reviews {
+    max-inline-size: 72ch;
+  }
+
+  .reviewSummary,
+  .reviewMeta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .reviewSummary {
+    margin-block-end: var(--ov-spacing-12);
+  }
+
+  .review {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    padding-block: var(--ov-spacing-12);
+    border-block-start: 1px solid var(--ov-border-subtle);
+    overflow-wrap: anywhere;
+  }
+
+  .review > * {
+    margin: 0;
+  }
+
+  .reviewMeta {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .entry {
+    inline-size: 100%;
+    padding-block: var(--ov-spacing-8);
+    border-block-start: 1px solid var(--ov-border-subtle);
+    overflow-wrap: anywhere;
+  }
+
+  .entryHeading,
+  .releaseTags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .entryHeading {
+    justify-content: space-between;
+    inline-size: 100%;
+  }
+
+  .entryHeading > h3 {
+    margin: 0;
+    font-size: var(--ov-fs-13);
+  }
+
+  .releaseTags code {
+    font-family: var(--ov-font-code);
+    overflow-wrap: anywhere;
+  }
+
+  .table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    text-align: start;
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+    font-weight: 400;
+    line-height: var(--ov-lh-20);
+  }
+
+  .table th,
+  .table td {
+    padding: var(--ov-spacing-8);
+    border-block-end: 1px solid var(--ov-border-subtle);
+    text-align: start;
+  }
+
+  .table thead th,
+  .health dt {
+    color: var(--ov-fg-muted);
+  }
+
+  .offerLane {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-4);
+    min-block-size: 80px;
+    margin-block: var(--ov-spacing-12);
+    padding: var(--ov-spacing-12);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .choices {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    margin: 0;
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .choice {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-4);
+    overflow-wrap: anywhere;
+  }
+
+  .choice input {
+    accent-color: var(--ov-accent);
+  }
+
+  .declarations,
+  .health {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    margin: 0;
+    padding: 0;
+  }
+
+  .declarations > li,
+  .health > div {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+  }
+
+  .health dd {
+    margin: 0;
+  }
+
+  @container plugin-detail (max-width: 720px) {
+    .overview {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   /* The kit's empty body sits at the start of its box; a grid with its tracks centred puts it in the middle of the pane. */

@@ -239,7 +239,7 @@ describe('what the host says while the page is open', () => {
   it('is the two events about one plugin and the five that change the list, and no others', async () => {
     const { events, detach } = await open();
 
-    expect(events.names()).toEqual(['plugin/enablement_changed', 'plugin/init_complete', 'plugin/install_finished', 'plugin/inventory_changed', 'plugin/state_change', 'plugin/unloaded', 'plugin/update_complete']);
+    expect(events.names()).toEqual(['plugin/dev_install_complete', 'plugin/dev_install_error', 'plugin/enablement_changed', 'plugin/init_complete', 'plugin/install_finished', 'plugin/inventory_changed', 'plugin/state_change', 'plugin/unloaded', 'plugin/update_complete']);
 
     detach();
   });
@@ -275,7 +275,7 @@ describe('what the host says while the page is open', () => {
     expect(model.getSnapshot().ids).toContain('epsilon');
   });
 
-  it.each(['plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/init_complete'])('asks the host again after %s', async (name) => {
+  it.each(['plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/init_complete', 'plugin/dev_install_error', 'plugin/dev_install_complete'])('asks the host again after %s', async (name) => {
     const { events, read } = await open();
 
     events.emit(name, undefined);

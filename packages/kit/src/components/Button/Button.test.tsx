@@ -18,7 +18,7 @@ describe('Button', () => {
     expect(button).toHaveProperty('dataset.ovVariant', 'secondary');
     expect(button).toHaveProperty('dataset.ovTone', 'neutral');
     expect(button).toHaveProperty('dataset.ovSize', 'standard');
-    for (const attribute of ['title', 'style', 'aria-disabled', 'aria-busy', 'aria-describedby', 'disabled', 'tabindex']) {
+    for (const attribute of ['title', 'style', 'aria-disabled', 'aria-busy', 'aria-describedby', 'disabled']) {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
   });
@@ -309,11 +309,12 @@ describe('Button', () => {
     render(<Loose {...loose} />);
     const button = screen.getByTestId('probe');
     expect(button.getAttribute('class')).not.toContain('restyled');
-    for (const attribute of ['style', 'id', 'title', 'tabindex']) {
+    for (const attribute of ['style', 'id', 'title']) {
       expect(button.hasAttribute(attribute), attribute).toBe(false);
     }
 
     expect(button.getAttribute('type')).toBe('button');
+    expect(button.tabIndex).toBe(0);
   });
 
   it('has closed props: no className, no style, a label that is text, values of the scales', () => {

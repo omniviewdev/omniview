@@ -1,4 +1,5 @@
 import { MenuHost } from '@omniviewdev/kit';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { unloadedFailure } from '../../plugins/loader/failure';
@@ -41,7 +42,12 @@ async function open(entries: readonly InventoryEntry[], id: string | null = entr
     await settle();
   });
   const onUninstall = vi.fn<(id: string) => void>();
-  render(<Detail model={model} id={id} onUninstall={onUninstall} />, { wrapper: MenuHost });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Detail model={model} source="installed" id={id} onUninstall={onUninstall} />
+    </QueryClientProvider>,
+    { wrapper: MenuHost },
+  );
   return { h, model, onUninstall };
 }
 
@@ -323,18 +329,21 @@ describe('the More menu', () => {
     await open([inventoryEntry('alpha', { origin: 'builtin', enabled: false, phase: 'Installed' })]);
 
     expect(part('head-more')).toBeNull();
-    expect(part('slot-more')).not.toBeNull();
+    expect(part('slot-more')).toBeNull();
+    expect(part('slot-secondary')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enable' })).toBeInTheDocument();
   });
 });
 
 describe('work under way', () => {
-  it('takes the primary slot, holds the focus, and gives it back; the three slots keep their elements', async () => {
+  it('takes the primary slot, holds focus and returns it to Reload without reserving empty slots', async () => {
     const { h } = await open([inventoryEntry('alpha')]);
     const { promise, resolve: finish } = Promise.withResolvers<void>();
     h.actions.reload.mockImplementation(async () => {
       await promise;
     });
-    const slots = ['slot-primary', 'slot-secondary', 'slot-more'].map((name) => part(name));
+    const more = part('slot-more');
+    expect(part('slot-primary')).toBeNull();
     const reload = screen.getByRole('button', { name: 'Reload' });
     reload.focus();
 
@@ -350,7 +359,8 @@ describe('work under way', () => {
     expect(progress?.textContent).toBe('Reloading…');
     expect(screen.queryByRole('button', { name: 'Reload' })).toBeNull();
     expect(document.activeElement).toBe(progress);
-    expect(['slot-primary', 'slot-secondary', 'slot-more'].map((name) => part(name))).toEqual(slots);
+    expect(part('slot-secondary')).toBeNull();
+    expect(part('slot-more')).toBe(more);
 
     await act(async () => {
       finish();
@@ -362,7 +372,8 @@ describe('work under way', () => {
 
     expect(part('head-progress')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Reload' }));
-    expect(['slot-primary', 'slot-secondary', 'slot-more'].map((name) => part(name))).toEqual(slots);
+    expect(part('slot-primary')).toBeNull();
+    expect(part('slot-more')).toBe(more);
   });
 
   it('keeps the lane quiet while the page\'s own work is under way, whatever notice the host\'s state would draw: the progress is the one presenter of the work', async () => {
@@ -426,7 +437,7 @@ describe('the details card', () => {
 
   it('says where the plugin came from', async () => {
     await open([inventoryEntry('alpha', { origin: 'builtin' })]);
-    expect(document.querySelectorAll('[data-pl-part="card-row"] dd')[4]?.textContent).toBe('Built into Omniview');
+    expect(part('card')).toHaveTextContent('Built into Omniview');
   });
 
   it('says a development link is linked from a source folder', async () => {
@@ -434,12 +445,15 @@ describe('the details card', () => {
     expect(Array.from(document.querySelectorAll('[data-pl-part="card-row"] dd'), (value) => value.textContent)).toContain('Linked from a source folder');
   });
 
-  it('draws the channel, the repository and the website as plain text, not links', async () => {
-    await open([inventoryEntry('alpha', { releaseChannel: 'beta', metadata: { repository: 'https://example.test/repo', website: 'https://example.test' } })]);
+  it('keeps the installed date, channel and requirements together, with the repository link in the header', async () => {
+    await open([inventoryEntry('alpha', {
+      releaseChannel: 'beta', installedAt: '2026-11-02T12:00:00Z', metadata: { repository: 'example.test/repo', website: 'https://example.test', dependencies: ['other >= 1.0.0'] },
+    })]);
 
-    expect(rowLabels()).toEqual(['Version', 'Publisher', 'License', 'Category', 'Source', 'Provides', 'Channel', 'Repository', 'Website']);
-    expect(part('card')?.querySelector('a')).toBeNull();
-    expect(part('card')?.textContent).toContain('https://example.test/repo');
+    expect(rowLabels()).toEqual(['Version', 'Requires', 'Source', 'Installed', 'Channel', 'Provides', 'Website']);
+    expect(part('card')).toHaveTextContent('Nov 2, 2026');
+    expect(part('card')).toHaveTextContent('other >= 1.0.0');
+    expect(screen.getByRole('link', { name: 'Repository' })).toHaveAttribute('href', 'https://example.test/repo');
   });
 });
 

@@ -90,6 +90,9 @@ export type PluginsModel = {
   readonly row: (id: string) => RowView | undefined;
   /** Tells `listener` when the row of `id` changes; nothing else. */
   readonly subscribeRow: (id: string, listener: () => void) => () => void;
+  /** Only projected lists observe row changes, rather than subscribing each row twice. */
+  readonly subscribeRows: (listener: () => void) => () => void;
+  readonly rowRevision: () => number;
   readonly select: (id: string) => void;
   /** Reads the host's inventory again. A request that comes while a read is out is answered by one more read. */
   readonly refresh: () => void;
@@ -112,7 +115,7 @@ export type PluginsModel = {
 type Patch = { readonly at: number; readonly phase?: Phase | undefined; readonly enabled?: boolean | undefined; readonly removed?: boolean | undefined };
 
 /** The events that change the list: the ones the window's own inventory is read again after (`useInstalledPlugins`). */
-const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete'] as const;
+const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_install_error'] as const;
 
 const sameWords = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((word, index) => word === b[index]);
 
@@ -120,7 +123,9 @@ function sameInstalled(a: Installed, b: Installed): boolean {
   return (
     a.id === b.id &&
     a.name === b.name &&
-    a.version === b.version &&
+    a.versionIdentity === b.versionIdentity &&
+    a.revision === b.revision &&
+    a.declarationsKnown === b.declarationsKnown &&
     a.description === b.description &&
     a.publisher === b.publisher &&
     a.license === b.license &&
@@ -128,6 +133,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.repository === b.repository &&
     a.website === b.website &&
     a.builtin === b.builtin &&
+    a.hasSettings === b.hasSettings &&
     a.enabled === b.enabled &&
     a.devMode === b.devMode &&
     a.releaseChannel === b.releaseChannel &&
@@ -189,6 +195,8 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
   let again = false;
   const listeners = new Set<() => void>();
   const rowListeners = new Map<string, Set<() => void>>();
+  const projectionListeners = new Set<() => void>();
+  let rowRevision = 0;
 
   /** The plugin as it is now: the newest list the host sent, what the events said after it began, and (for a plugin the host lists none of) what the window knows. */
   const installedAt = (id: string): Installed | undefined => {
@@ -230,6 +238,14 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     }
   };
 
+  const rowChanged = (id: string): void => {
+    rowRevision += 1;
+    notifyRow(id);
+    for (const listener of projectionListeners) {
+      listener();
+    }
+  };
+
   const notifyList = (): void => {
     for (const listener of [...listeners]) {
       listener();
@@ -245,7 +261,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
       }
 
       rows.delete(id);
-      notifyRow(id);
+      rowChanged(id);
       return true;
     }
 
@@ -254,7 +270,7 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     }
 
     rows.set(id, next);
-    notifyRow(id);
+    rowChanged(id);
     return true;
   };
 
@@ -565,6 +581,13 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
         }
       };
     },
+    subscribeRows: (listener) => {
+      projectionListeners.add(listener);
+      return () => {
+        projectionListeners.delete(listener);
+      };
+    },
+    rowRevision: () => rowRevision,
     select: (id) => {
       if (!rows.has(id) || selected === id) {
         return;
@@ -590,5 +613,5 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
 /** A plugin of which only the id is known. */
 function emptyInstalled(id: string): Installed {
-  return { id, name: id, version: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], dependencies: [], capabilities: [], builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
+  return { id, name: id, version: '', versionIdentity: '', revision: '', installedAt: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], dependencies: [], capabilities: [], declarationsKnown: false, hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
 }

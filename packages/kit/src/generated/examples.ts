@@ -33,6 +33,7 @@ import * as listFilterBarModule from '../components/ListFilterBar/ListFilterBar.
 import * as listRowsModule from '../components/ListRows/ListRows.examples';
 import * as logViewModule from '../components/LogView/LogView.examples';
 import * as logViewParityModule from '../components/LogView/LogView.parity.examples';
+import * as markdownModule from '../components/Markdown/Markdown.examples';
 import * as menuModule from '../components/Menu/Menu.examples';
 import * as middleEllipsisModule from '../components/MiddleEllipsis/MiddleEllipsis.examples';
 import * as missingValueModule from '../components/MissingValue/MissingValue.examples';
@@ -42,6 +43,7 @@ import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples'
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
+import * as ratingModule from '../components/Rating/Rating.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
 import * as rovingGroupModule from '../components/RovingGroup/RovingGroup.examples';
 import * as searchFieldModule from '../components/SearchField/SearchField.examples';
@@ -99,6 +101,7 @@ export const partExamples = {
   ListRows: listRowsModule,
   LogView: logViewModule,
   LogViewParity: logViewParityModule,
+  Markdown: markdownModule,
   Menu: menuModule,
   MiddleEllipsis: middleEllipsisModule,
   MissingValue: missingValueModule,
@@ -108,6 +111,7 @@ export const partExamples = {
   PagedPicker: pagedPickerModule,
   ProgressBar: progressBarModule,
   QuickFilters: quickFiltersModule,
+  Rating: ratingModule,
   ResourceCard: resourceCardModule,
   RovingGroup: rovingGroupModule,
   SearchField: searchFieldModule,

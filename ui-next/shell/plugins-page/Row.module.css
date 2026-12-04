@@ -1,6 +1,26 @@
-/* A plugin's row in the Installed list (ch16 S133, X4): 40 px, 4 px above and below two 16 px lines, the tile (`Tile.tsx`, 24 px) 12 px in, 8 px before the text. The button is the row and paints the hover and the selection; its focus
-   ring is drawn inside it, 2 px, as the mock's row button draws it. Both lines clip with an ellipsis and never wrap: the state chip leads the second line and only the text after it is cut. */
+/* The installed row pairs a selection button with an enablement switch. Both share the row fill. */
 @layer ov.shell {
+  .frame {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  .frame > button {
+    grid-area: 1 / 1;
+  }
+
+  .frame > button[role='switch'] {
+    justify-self: end;
+    margin-inline-end: var(--ov-spacing-12);
+  }
+
+  .frame > .row::after {
+    flex: 0 0 34px;
+    content: '';
+  }
+
   .row {
     display: flex;
     flex: none;
