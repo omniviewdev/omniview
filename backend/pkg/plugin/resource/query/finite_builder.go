@@ -156,7 +156,7 @@ func (b *builderLowerer) clause(n builderNode) error {
 		}
 		b.emit(path, op, operand)
 	case "exists":
-		if shape.Types &^ resourcecatalog.TypeNull != resourcecatalog.TypeArray || shape.Items == 0 {
+		if shape.Types&^resourcecatalog.TypeNull != resourcecatalog.TypeArray || shape.Items == 0 {
 			return unsupported("finite Builder exists requires a schema-declared list item")
 		}
 		if nullable {

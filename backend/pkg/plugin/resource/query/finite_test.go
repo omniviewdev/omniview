@@ -403,7 +403,9 @@ func TestFiniteCompileRefusesUnsupportedBeforeScan(t *testing.T) {
 		{"static nonboolean", "INVALID_REQUEST", func(q *QuerySpec) { q.Predicate = celPredicate("resource.name") }},
 		{"unknown field", "INVALID_REQUEST", func(q *QuerySpec) { q.Predicate = celPredicate("has(resource.unlisted)") }},
 		{"reserved shadow", "INVALID_REQUEST", func(q *QuerySpec) { q.Predicate = celPredicate("[true].exists(resource, resource)") }},
-		{"expanded AST nodes", "RESOURCE_LIMIT", func(q *QuerySpec) { q.Predicate = celPredicate("[" + strings.Repeat("0,", 4096) + "0].exists(i, i == 1)") }},
+		{"expanded AST nodes", "RESOURCE_LIMIT", func(q *QuerySpec) {
+			q.Predicate = celPredicate("[" + strings.Repeat("0,", 4096) + "0].exists(i, i == 1)")
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := finiteRequest(t, celPredicate("false"))

@@ -140,7 +140,7 @@ func (p *FinitePlan) compileFields(spec QuerySpec, schema *resourcecatalog.Schem
 			if err != nil {
 				return err
 			}
-			if n.Types == 0 || n.Types &^ (resourcecatalog.TypeNull|resourcecatalog.TypeString) != 0 || n.Format == "date-time" {
+			if n.Types == 0 || n.Types&^(resourcecatalog.TypeNull|resourcecatalog.TypeString) != 0 || n.Format == "date-time" {
 				return unsupported("finite text requires schema-proven string fields")
 			}
 			p.text.paths = append(p.text.paths, path)
@@ -157,7 +157,7 @@ func (p *FinitePlan) compileFields(spec QuerySpec, schema *resourcecatalog.Schem
 		if err != nil {
 			return err
 		}
-		if n.Types == 0 || n.Types &^ scalar != 0 {
+		if n.Types == 0 || n.Types&^scalar != 0 {
 			return unsupported("finite projection requires schema-proven scalar fields")
 		}
 		p.projection = append(p.projection, finiteProjection{id: field.ID, path: path})
@@ -169,7 +169,7 @@ func (p *FinitePlan) compileFields(spec QuerySpec, schema *resourcecatalog.Schem
 			return err
 		}
 		kind := n.Types &^ resourcecatalog.TypeNull
-		if n.Types == 0 || kind != resourcecatalog.TypeString && kind &^ number != 0 {
+		if n.Types == 0 || kind != resourcecatalog.TypeString && kind&^number != 0 {
 			return unsupported("finite ordering requires a string, timestamp or numeric domain")
 		}
 		o := finiteOrder{path: path, desc: term.Direction == "desc", missingRank: 2, nullRank: 1}
