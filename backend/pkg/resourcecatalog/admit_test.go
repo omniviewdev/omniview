@@ -8,6 +8,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -339,6 +340,35 @@ func TestAdmitUnconstrainedValuesConsumeWork(t *testing.T) {
 		_, err := Admit(context.Background(), schema, value, completeCoverage, policy)
 		requireCode(t, err, codeResourceLimit, "MaxAdmissionWork")
 	}
+}
+
+func TestAdmitDepthBoundaryPaths(t *testing.T) {
+	const name = "a~/b"
+	const segment = "/a~0~1b"
+	value := resourcev2.Value{Kind: "list"}
+	for range resourcev2.MaxValueDepth {
+		value = record(map[string]resourcev2.Value{name: value})
+	}
+	path := strings.Repeat(segment, resourcev2.MaxValueDepth)
+	schema := admitSchema(t, d2020, `{"$ref":"#/$defs/chain","$defs":{"chain":{
+		"properties":{"a~/b":{"$ref":"#/$defs/chain"}},
+		"anyOf":[{"type":"object"},{"const":["x"]}]
+	}}}`, "")
+	coverage := resourcev2.Coverage{Kind: "partial", Paths: []string{path + "/0"}}
+	got := mustAdmit(t, schema, value, coverage)
+	if !slices.Equal(got.UnavailablePaths, []string{path}) {
+		t.Fatalf("unavailable = %q, want %q", got.UnavailablePaths, []string{path})
+	}
+
+	tooDeep := record(map[string]resourcev2.Value{name: value})
+	policy := DefaultPolicy()
+	policy.MaxAdmissionWork = resourcev2.MaxValueDepth + 1
+	_, err := Admit(context.Background(), nil, tooDeep, completeCoverage, policy)
+	requireCode(t, err, codeResourceLimit, `at \"`+path+segment+`\"`)
+
+	policy.MaxAdmissionWork++
+	_, err = Admit(context.Background(), nil, tooDeep, completeCoverage, policy)
+	requireCode(t, err, codeResourceLimit, `resource value at \"\" exceeds value complexity limit`)
 }
 
 func TestAdmitDeepEqualityConsumesWork(t *testing.T) {
