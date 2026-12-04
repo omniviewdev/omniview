@@ -9,7 +9,6 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	resourcepb "github.com/omniviewdev/plugin-sdk/proto/resource/v2"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -589,17 +588,6 @@ func (m sourceMember) retainedHeaderBytes() int {
 		}
 	}
 	return size
-}
-
-// Materialization is reserved for actual body consumers. Each result owns
-// mutable headers and values; neither an emitter nor a reader can change the
-// admitted member or another consumer's output.
-func decodeSourceBody(member sourceMember) (resourcev2.Value, error) {
-	var p resourcepb.Value
-	if err := proto.Unmarshal(member.body, &p); err != nil {
-		return resourcev2.Value{}, err
-	}
-	return resourcev2.FromProtoValue(&p)
 }
 
 func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation, error) {

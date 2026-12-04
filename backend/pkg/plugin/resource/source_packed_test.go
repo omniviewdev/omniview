@@ -31,7 +31,10 @@ func fullTestSourceRecord(record resourcev2.SourceRecord) resourcev2.Record {
 
 func TestSourcePackedRoundTripAndOwnership(t *testing.T) {
 	o := accountingObservation()
-	o.Record.Body.Map["items"] = resourcev2.Value{Kind: "list", List: []resourcev2.Value{{Kind: "string", String: "original"}}}
+	o.Record.Body.Map["items"] = resourcev2.Value{Kind: "list", List: []resourcev2.Value{
+		{Kind: "string", String: "original"},
+		{Kind: "map", Map: map[string]resourcev2.Value{"nested": {Kind: "string", String: "inner"}}},
+	}}
 	o.Record.Body.Map["int64"] = resourcev2.Value{Kind: "int64", Int: "-9223372036854775808"}
 	o.Record.Body.Map["uint64"] = resourcev2.Value{Kind: "uint64", Uint: "18446744073709551615"}
 	o.Record.Body.Map["negativeZero"] = resourcev2.Value{Kind: "double", Double: math.Copysign(0, -1)}
@@ -45,7 +48,7 @@ func TestSourcePackedRoundTripAndOwnership(t *testing.T) {
 	o.Record.Reference.Incarnation = &incarnation
 	o.Record.SourceRevision = &sourceRevision
 	name, missing, items := "display", "missing", "items"
-	index := uint32(1)
+	index := uint32(2)
 	created := time.Unix(123, 456).UTC()
 	o.DisplayName = &name
 	o.Metadata = &resourcev2.ResourceMetadata{Labels: map[string]string{"label": "original"}, CreatedAt: &created}
@@ -59,6 +62,7 @@ func TestSourcePackedRoundTripAndOwnership(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, o, want)
 	require.True(t, math.Signbit(want.Record.Body.Map["negativeZero"].Double))
+	o.Record.Body.Map["items"].List[0].String = "input mutation"
 	o.Record.Body.Map["items"] = resourcev2.Value{Kind: "null"}
 	o.Metadata.Labels["label"] = "changed"
 	name = "changed"
@@ -71,7 +75,9 @@ func TestSourcePackedRoundTripAndOwnership(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, got)
 	got.Metadata.Labels["label"] = "decoded mutation"
-	got.Record.Body.Map["items"] = resourcev2.Value{Kind: "null"}
+	got.Record.Body.Map["items"].List[0] = resourcev2.Value{Kind: "null"}
+	got.Record.Body.Map["items"].List[1].Map["nested"] = resourcev2.Value{Kind: "null"}
+	delete(got.Record.Body.Map, "timestamp")
 	got.Record.Reference.Address.Scope[0].Value = "decoded mutation"
 	*got.Record.Reference.Incarnation = "decoded mutation"
 	*got.Record.SourceRevision = "decoded mutation"
@@ -81,6 +87,11 @@ func TestSourcePackedRoundTripAndOwnership(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, again)
 	require.NotEmpty(t, key)
+
+	// Neither strings nor keys in an owned result borrow packed bytes.
+	clear(member.body)
+	require.Equal(t, "original", again.Record.Body.Map["items"].List[0].String)
+	require.Equal(t, "inner", again.Record.Body.Map["items"].List[1].Map["nested"].String)
 }
 
 func TestSourcePackedSmallMapsAndLimits(t *testing.T) {
