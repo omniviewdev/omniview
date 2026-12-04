@@ -24,7 +24,7 @@
 //           Profiler, the engine's layout counters from the DevTools protocol.
 //
 // The numbers go to `report.perf["<engine> <viewport>"]` as
-//   { mount, mountStale: { pageCommits, windowCommits, batches, rowsChangedAfterThat, rows, inventoryReads }, event: { other, selected }, openCommits: { toRows, commitsSince, rowsAtTheEndOfEach },
+//   { mount, mountStale, mountCatalog: { pageCommits, windowCommits, batches, rowsChangedAfterThat, rows, inventoryReads, beforeCatalog? }, event: { other, selected }, openCommits: { toRows, commitsSince, rowsAtTheEndOfEach },
 //     open, open6: { plugins, runs, p50, p95, min, max, firstMs: { p50, p95 }, frames: { p50, max }, batches: { max }, measure }, idle: { settled, windowMs, <counts> } }
 // in milliseconds, nearest-rank percentiles; `fail(assertion, where, what)` records what must hold and is never thrown.
 import { execFileSync } from 'node:child_process';
@@ -234,7 +234,7 @@ async function quiet(page, read, still = 500, limit = WAIT) {
 
 export async function perf({ browser, engine, viewportName, viewport, production, development, report, fail, count, url, only, control = '' }) {
   const where = `${engine} ${viewportName}`;
-  const result = { mount: null, mountStale: null, event: null, openCommits: null, open: null, open6: null, idle: null, uptime: uptime() };
+  const result = { mount: null, mountStale: null, mountCatalog: null, event: null, openCommits: null, open: null, open6: null, idle: null, uptime: uptime() };
   report.perf[where] = result;
   const wants = (part) => only === undefined || only.includes(part);
   const A = { mount: 'perf.mount', event: 'perf.event', open: 'perf.open', idle: 'perf.idle' };
@@ -261,9 +261,12 @@ export async function perf({ browser, engine, viewportName, viewport, production
   // 1. mount: two hundred plugins, one commit. The window reads the inventory again first (the host's `plugin/inventory_changed`, which the window reads the inventory after), so that the page's first frame is seeded with what the host holds now;
   // a seed older than the host's answer is a row that really changes after the first frame, and a second commit by right. The crash of `gamma` is told by `state_change`, which the window does not read the inventory after, so the
   // window's copy still says Running for it: `mountStale` is the page opened on that copy, and it must cost one more commit, which changes the one row that differs and no other.
+  // `mountCatalog` keeps that inventory current but releases a cold catalog only after the inventory has settled. Its separate update must not touch an installed row.
   if (wants('mount') && development !== null) {
-    for (const [key, current] of [['mount', true], ['mountStale', false]]) {
-      await section(key, A.mount, development.origin, `count=${COUNT}`, '', {}, async (page) => {
+    for (const key of ['mount', 'mountStale', 'mountCatalog']) {
+      const current = key !== 'mountStale';
+      const coldCatalog = key === 'mountCatalog';
+      await section(key, A.mount, development.origin, `count=${COUNT}${coldCatalog ? '&catalog=pending&marketplace=1' : ''}`, '', {}, async (page) => {
         await windowReady(page);
         if (current) {
           const reads = await page.evaluate(() => window.__world.reads());
@@ -301,7 +304,7 @@ export async function perf({ browser, engine, viewportName, viewport, production
         await openByPalette(page);
         await page.waitForFunction((want) => document.querySelectorAll('[data-pl-part="row"]').length >= want, COUNT, { timeout: WAIT });
         // The control `late-change`: a plugin of the host changes its phase and the window is told to read the inventory again, right after the rows came in: a second commit that a page which mounts in one never makes.
-        if (control === 'late-change') {
+        if (control === 'late-change' && key === 'mount') {
           await page.evaluate(() => {
             window.__world.set('plugin-0100', { phase: 'Stopped' });
             window.__events.emit('plugin/inventory_changed');
@@ -309,6 +312,15 @@ export async function perf({ browser, engine, viewportName, viewport, production
         }
 
         await quiet(page, () => window.__commits.length + window.__world.reads(), 700);
+        let beforeCatalog;
+        if (coldCatalog) {
+          await page.getByRole('radio', { name: 'Marketplace', exact: true }).waitFor();
+          beforeCatalog = await page.evaluate(() => window.__pageCommits.slice(window.__before.page).map((commit) => commit.phase));
+          await page.evaluate(() => window.__resolveCatalog());
+          await page.getByRole('radio', { name: 'Marketplace 1', exact: true }).waitFor();
+          await quiet(page, () => window.__commits.length + window.__world.reads(), 700);
+        }
+
         const read = await page.evaluate(() => ({
           page: window.__pageCommits.slice(window.__before.page).map((commit) => commit.phase),
           window: window.__commits.slice(window.__before.window).length,
@@ -318,10 +330,15 @@ export async function perf({ browser, engine, viewportName, viewport, production
           reads: window.__world.reads(),
         }));
         result[key] = { pageCommits: read.page, windowCommits: read.window, batches: read.batches.map((batch) => batch.rows), rowsChangedAfterThat: read.late, rows: read.rows, inventoryReads: read.reads };
+        if (beforeCatalog !== undefined) result[key].beforeCatalog = beforeCatalog;
         count(A.mount);
         if (read.rows !== COUNT) fail(A.mount, where, `${key}: ${String(read.rows)} rows are in the document, the host lists ${String(COUNT)}`);
         if (read.batches.length !== 1 || read.batches[0].rows !== COUNT) fail(A.mount, where, `${key}: the rows reached the document in ${String(read.batches.length)} batches of ${read.batches.map((batch) => batch.rows).join(' + ') || 'none'}, wanted one batch of ${String(COUNT)}`);
-        if (current) {
+        if (coldCatalog) {
+          if (beforeCatalog?.join(',') !== 'mount' || read.page.join(',') !== 'mount,update' || read.late.join(',') !== 'page') {
+            fail(A.mount, where, `${key}: expected mount before the catalog answer and one controls-only update after it; read ${beforeCatalog?.join(',') || 'none'} before, ${read.page.join(',')} in total, mutations ${read.late.join(',') || 'none'}`);
+          }
+        } else if (current) {
           if (read.page.length !== 1 || read.page[0] !== 'mount') fail(A.mount, where, `${key}: the page made ${String(read.page.length)} commits after the command (${read.page.join(', ') || 'none'}), wanted ONE, of the phase mount`);
           if (read.late.length > 0) fail(A.mount, where, `${key}: ${read.late.map(String).join(', ')} changed after the rows were in, with the seed the host's own`);
         } else if (read.page.join(',') !== 'mount,update' || read.late.some((id) => id !== 'gamma')) {

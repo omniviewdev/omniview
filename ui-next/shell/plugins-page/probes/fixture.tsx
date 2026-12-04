@@ -355,8 +355,19 @@ const SAMPLE_REVIEWS: readonly Review[] = [
   { id: 'r3', rating: 5, title: 'Works with our larger projects', body: 'The list stays responsive with a lot of resources on screen.', created_at: '2026-09-21T12:00:00Z' },
 ];
 const representative = params.get('marketplace') === '1';
+const pendingCatalog = params.get('catalog') === 'pending'
+  ? new Promise<void>((resolve) => {
+    Reflect.set(window, '__resolveCatalog', resolve);
+  })
+  : undefined;
 const marketplace: Marketplace = {
-  catalog: async () => representative ? SAMPLE_CATALOG : [],
+  catalog: async () => {
+    if (pendingCatalog !== undefined) {
+      await pendingCatalog;
+    }
+
+    return representative ? SAMPLE_CATALOG : [];
+  },
   releases: async () => ({ versions: representative ? [SAMPLE_RELEASE] : [], effectiveChannel: 'stable', more: false }),
   channels: async () => [],
   readme: async () => representative ? SAMPLE_README : '',
@@ -388,8 +399,9 @@ Reflect.set(window, '__commits', commits);
 Reflect.set(window, '__pageCommits', pageCommits);
 
 const queryClient = createQueryClient();
-// This probe isolates inventory work with a warm catalog. Cold registry reads are tested separately.
-queryClient.setQueryData(catalogKey, representative ? SAMPLE_CATALOG : []);
+if (pendingCatalog === undefined) {
+  queryClient.setQueryData(catalogKey, representative ? SAMPLE_CATALOG : []);
+}
 
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>

@@ -17,7 +17,7 @@ import { catalogEntry, harness, inventoryEntry, marketplaceFixture, publishedRel
 import type { Marketplace, ReleaseHistory } from './core/catalog';
 import type { InventoryEntry } from './core/types';
 import type * as Hooks from './hooks';
-import { watchMarketplaceCache } from './marketplace';
+import { catalogKey, watchMarketplaceCache } from './marketplace';
 import { createPluginsPage, PLUGINS_ROUTE, type PluginsPageDeps } from './PluginsPage';
 
 // The Plugins page as the window draws it: over the page's real model, the real tab model it is a tab of, the host's real notices store, and the invented inventory and window of `core/testing.ts`. What is under test is
@@ -67,6 +67,7 @@ type Options = {
   /** Hears every commit of the page. */
   readonly onRender?: ProfilerOnRenderCallback;
   readonly marketplace?: Marketplace;
+  readonly cachedCatalog?: Awaited<ReturnType<Marketplace['catalog']>>;
   readonly windowCache?: boolean;
   readonly local?: PluginsPageDeps['local'];
   readonly readInstalledReadme?: PluginsPageDeps['readInstalledReadme'];
@@ -127,6 +128,10 @@ async function mount(plugins: readonly InventoryEntry[], options: Options = {}):
   const notices = makeNotices({}, manualClock());
   const bindings = { store: notices.store, announcer: createNoticesAnnouncer() };
   const client = new QueryClient();
+  if (options.cachedCatalog !== undefined) {
+    client.setQueryData(catalogKey, options.cachedCatalog);
+  }
+
   if (options.windowCache === true) {
     watchMarketplaceCache(client, h.events.source);
   }
@@ -1270,10 +1275,10 @@ describe('what the page listens to', () => {
 describe('what a change costs', () => {
   const many = Array.from({ length: 200 }, (_, index) => inventoryEntry(`p${String(index).padStart(3, '0')}`));
 
-  it('draws 200 plugins, the list and the detail, in one commit when the window already holds the inventory', async () => {
+  it('draws 200 plugins, the list and the detail, in one commit with settled inventory and catalog', async () => {
     const onRender = vi.fn();
 
-    await mount(many, { entries: [], seeded: true, onRender });
+    await mount(many, { entries: [], seeded: true, cachedCatalog: [], onRender });
 
     expect(rows()).toHaveLength(200);
     expect(detail()).toHaveAccessibleName('P000');
@@ -1281,8 +1286,29 @@ describe('what a change costs', () => {
     expect(onRender.mock.calls[0]?.[1]).toBe('mount');
   });
 
+  it('draws the settled inventory while a cold catalog is pending, and only the catalog controls change on its answer', async () => {
+    const onRender = vi.fn<ProfilerOnRenderCallback>();
+    const { promise, resolve } = Promise.withResolvers<Awaited<ReturnType<Marketplace['catalog']>>>();
+    const catalog = vi.fn<Marketplace['catalog']>(async () => promise);
+    const { h } = await mount(many, { entries: [], seeded: true, onRender, marketplace: marketplaceFixture({ catalog }) });
+
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(rows()).toHaveLength(200);
+    expect(detail()).toHaveAccessibleName('P000');
+    expect(screen.getByRole('radio', { name: 'Marketplace' })).toBeInTheDocument();
+    expect(onRender.mock.calls.map(([, phase]) => phase)).toEqual(['mount']);
+    const inventoryReads = h.read.mock.calls.length;
+
+    resolve([catalogEntry('external')]);
+    expect(await screen.findByRole('radio', { name: 'Marketplace 1' })).toBeInTheDocument();
+    expect(onRender.mock.calls.map(([, phase]) => phase)).toEqual(['mount', 'update']);
+    expect(h.read).toHaveBeenCalledTimes(inventoryReads);
+    expect(rows()).toHaveLength(200);
+    expect(detail()).toHaveAccessibleName('P000');
+  });
+
   it('renders the row of the plugin one state change is about, and neither the list nor another row', async () => {
-    const { h } = await mount(many, { entries: [], seeded: true });
+    const { h } = await mount(many, { entries: [], seeded: true, cachedCatalog: [] });
     reads.list = 0;
     reads.rows.clear();
 
