@@ -77,6 +77,9 @@ func (s *ServiceWrapper) NativeQuery(ctx context.Context, pluginID string, encod
 	}
 	return s.Ctrl.NativeQuery(s.realmContext(ctx), pluginID, request)
 }
+func (s *ServiceWrapper) QueryOnce(ctx context.Context, pluginID string, encoded string) (FiniteQueryResult, error) {
+	return s.Ctrl.QueryOnce(s.realmContext(ctx), pluginID, encoded)
+}
 func (s *ServiceWrapper) Mutate(ctx context.Context, pluginID string, encoded string) (resourcev2.Record, error) {
 	var request resourcev2.MutationRequest
 	if err := transportjson.Decode(encoded, &request, pluginID); err != nil {

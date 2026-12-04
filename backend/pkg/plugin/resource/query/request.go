@@ -77,10 +77,47 @@ type Delivery struct {
 	AllowPartial *bool   `json:"allowPartial,omitempty"`
 }
 
-const maxRequestBytes = 65536
+const (
+	maxRequestBytes  = 65536
+	maxRequestValues = 4096
+	maxDeclarations  = 128
+)
+
+const (
+	kindBool      = "bool"
+	kindString    = "string"
+	kindInt64     = "int64"
+	kindUint64    = "uint64"
+	kindDouble    = "double"
+	kindTimestamp = "timestamp"
+	kindList      = "list"
+	kindMap       = "map"
+	kindNull      = "null"
+	kindNullable  = "nullable"
+	typeToken     = "type"
+	resourceRoot  = "resource"
+	segmentIndex  = "index"
+	orderFirst    = "first"
+	stateAbsent   = "absent"
+	valueToken    = "value"
+)
 
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-var reservedNames = map[string]bool{"resource": true, "true": true, "false": true, "null": true, "in": true, "as": true, "break": true, "const": true, "continue": true, "else": true, "for": true, "function": true, "if": true, "import": true, "let": true, "loop": true, "package": true, "namespace": true, "return": true, "var": true, "void": true, "while": true, "int": true, "uint": true, "double": true, "bool": true, "string": true, "bytes": true, "list": true, "map": true, "null_type": true, "type": true, "dyn": true, "google": true}
+
+func validParameterName(name string) bool {
+	return parameterName.MatchString(name) && !reservedName(name)
+}
+
+func reservedName(name string) bool {
+	switch name {
+	case resourceRoot, "true", "false", kindNull, "in", "as", "break", "const", "continue", "else",
+		"for", "function", "if", "import", "let", "loop", "package", "namespace", "return", "var", "void", "while",
+		"int", "uint", kindDouble, kindBool, kindString, "bytes", kindList, kindMap, "null_type", typeToken, "dyn", "google":
+		return true
+	default:
+		return false
+	}
+}
 
 func invalid(message string) error { return resourcev2.NewError("INVALID_REQUEST", message) }
 func limit(message string) error   { return resourcev2.NewError("RESOURCE_LIMIT", message) }
@@ -92,6 +129,9 @@ func Decode(data []byte) (QuerySpec, error) {
 		return q, limit("query request exceeds byte limit")
 	}
 	if err := resourcev2.ValidateJSON(data); err != nil {
+		return q, err
+	}
+	if err := validateRequestValueCount(data); err != nil {
 		return q, err
 	}
 	if err := validateRequestShape(data); err != nil {
@@ -110,6 +150,55 @@ func Decode(data []byte) (QuerySpec, error) {
 	}
 	return q, nil
 }
+
+// SDK validation already proved syntax and bounded nesting. Count values
+// before decoding the request shape, without allocating a second JSON tree.
+func validateRequestValueCount(data []byte) error {
+	var stack [resourcev2.MaxValueDepth + 1]bool
+	arrays := stack[:0]
+	values := 1 // The root, even for an empty object or array.
+	quoted := false
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if quoted {
+			switch c {
+			case '\\':
+				i++
+			case '"':
+				quoted = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			quoted = true
+		case ':':
+			values++
+		case '{':
+			arrays = append(arrays, false)
+		case '[':
+			arrays = append(arrays, true)
+			next := i + 1
+			for data[next] <= ' ' {
+				next++
+			}
+			if data[next] != ']' {
+				values++
+			}
+		case '}', ']':
+			arrays = arrays[:len(arrays)-1]
+		case ',':
+			if arrays[len(arrays)-1] {
+				values++
+			}
+		}
+		if values > maxRequestValues {
+			return limit("query request exceeds JSON value limit")
+		}
+	}
+	return nil
+}
+
 func (q QuerySpec) validate() error {
 	if q.Version != "omniview.query.v1" || len(q.Targets) == 0 || q.Declarations == nil || q.Bindings == nil || q.Projection == nil || q.Order == nil {
 		return invalid("invalid query version or missing fields")
@@ -124,14 +213,14 @@ func (q QuerySpec) validate() error {
 			return err
 		}
 	}
-	if len(q.Declarations) > 128 {
+	if len(q.Declarations) > maxDeclarations {
 		return limit("too many declarations")
 	}
 	if len(q.Declarations) != len(q.Bindings) {
 		return invalid("bindings must match declarations")
 	}
 	for name, typ := range q.Declarations {
-		if !parameterName.MatchString(name) || reservedNames[name] {
+		if !validParameterName(name) {
 			return invalid("invalid parameter name")
 		}
 		v, ok := q.Bindings[name]
@@ -172,7 +261,7 @@ func (q QuerySpec) validate() error {
 		}
 	}
 	for _, o := range q.Order {
-		if o.Direction != "asc" && o.Direction != "desc" || o.Missing != "first" && o.Missing != "last" || o.Null != "first" && o.Null != "last" {
+		if o.Direction != "asc" && o.Direction != "desc" || o.Missing != orderFirst && o.Missing != "last" || o.Null != orderFirst && o.Null != "last" {
 			return invalid("invalid order")
 		}
 		if err := validatePath(o.Path); err != nil {
@@ -187,11 +276,11 @@ func (q QuerySpec) validate() error {
 // query and a draft being authored share these rules, so a name accepted while
 // authoring is a name the query accepts.
 func ValidateDeclarations(declarations map[string]BindingType) error {
-	if len(declarations) > 128 {
+	if len(declarations) > maxDeclarations {
 		return limit("too many declarations")
 	}
 	for name, typ := range declarations {
-		if !parameterName.MatchString(name) || reservedNames[name] {
+		if !validParameterName(name) {
 			return invalid("invalid parameter name")
 		}
 		if err := validateType(typ, 0); err != nil {
@@ -213,7 +302,7 @@ func validatePath(p DocumentFieldPath) error {
 			if s.Name == nil || s.Index != nil {
 				return invalid("invalid member segment")
 			}
-		case "index":
+		case segmentIndex:
 			if s.Index == nil || s.Name != nil {
 				return invalid("invalid index segment")
 			}
@@ -231,20 +320,20 @@ func checkBinding(t BindingType, v resourcev2.Value, depth int) error {
 		return err
 	}
 	switch t.Kind {
-	case "bool", "string", "int64", "uint64", "double", "timestamp":
+	case kindBool, kindString, kindInt64, kindUint64, kindDouble, kindTimestamp:
 		if t.Element != nil || t.Value != nil || v.Kind != t.Kind {
 			return invalid("binding type mismatch")
 		}
-	case "nullable":
+	case kindNullable:
 		if t.Value == nil || t.Element != nil {
 			return invalid("invalid nullable type")
 		}
-		if v.Kind == "null" {
+		if v.Kind == kindNull {
 			return validateType(*t.Value, depth+1)
 		}
 		return checkBinding(*t.Value, v, depth+1)
-	case "list":
-		if t.Element == nil || t.Value != nil || v.Kind != "list" {
+	case kindList:
+		if t.Element == nil || t.Value != nil || v.Kind != kindList {
 			return invalid("binding type mismatch")
 		}
 		if err := validateType(*t.Element, depth+1); err != nil {
@@ -255,8 +344,8 @@ func checkBinding(t BindingType, v resourcev2.Value, depth int) error {
 				return err
 			}
 		}
-	case "map":
-		if t.Value == nil || t.Element != nil || v.Kind != "map" {
+	case kindMap:
+		if t.Value == nil || t.Element != nil || v.Kind != kindMap {
 			return invalid("binding type mismatch")
 		}
 		if err := validateType(*t.Value, depth+1); err != nil {
@@ -277,16 +366,16 @@ func validateType(t BindingType, depth int) error {
 		return limit("binding type too deep")
 	}
 	switch t.Kind {
-	case "bool", "string", "int64", "uint64", "double", "timestamp":
+	case kindBool, kindString, kindInt64, kindUint64, kindDouble, kindTimestamp:
 		if t.Element != nil || t.Value != nil {
 			return invalid("invalid scalar type")
 		}
-	case "list":
+	case kindList:
 		if t.Element == nil || t.Value != nil {
 			return invalid("invalid list type")
 		}
 		return validateType(*t.Element, depth+1)
-	case "map", "nullable":
+	case kindMap, kindNullable:
 		if t.Value == nil || t.Element != nil {
 			return invalid("invalid nested type")
 		}

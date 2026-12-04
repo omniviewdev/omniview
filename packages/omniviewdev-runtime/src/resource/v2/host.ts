@@ -1,7 +1,8 @@
-import type { AccessRoute, Count, EnumerateRequest, GetRequest, NativeQueryRequest, QueryScope, ReadTarget, Record as ResourceRecord, ResourceReference, ScopeEntry, SourcePage } from './domain';
+import type { AccessRoute, Count, EnumerateRequest, GetRequest, NativeQueryRequest, QueryScope, ReadTarget, Record as ResourceRecord, Representation, ResourceReference, ScopeEntry, SourcePage } from './domain';
 import type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState } from '../../types/source';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import type { AppError } from '../../errors/types';
+import type { ProjectedValue } from './query-lease';
 
 /** Keys come from the host. Neither routes nor display fields mint identity. */
 export interface HostRecord {
@@ -12,6 +13,30 @@ export interface HostRecord {
   route: AccessRoute;
 }
 export interface HostSourcePage { records: readonly HostRecord[]; sourcePage: Omit<SourcePage, 'records'> }
+export interface FiniteQueryResult {
+  rows: readonly {
+    key: string;
+    targetId: string;
+    reference: ResourceReference;
+    representation: Representation;
+    schemaRevision: string;
+    sourceRevision?: string;
+    values: Readonly<{ [projectionId: string]: ProjectedValue }>;
+  }[];
+  count: { kind: 'exact'; value: string };
+  /** More matches exist; this finite window has no continuation. */
+  truncated: boolean;
+  source: {
+    epoch: string;
+    attempt: string;
+    revision: string;
+    coverage: 'complete';
+    consistency: 'pointInTime';
+    continuity: 'notApplicable';
+    limitations: readonly string[];
+    observedAt: string;
+  };
+}
 /** Client cache overlay; sourcePage remains immutable native acquisition metadata. */
 export interface ResourceView extends HostSourcePage {
   view?: {

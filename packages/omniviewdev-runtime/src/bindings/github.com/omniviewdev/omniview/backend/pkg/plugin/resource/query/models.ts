@@ -5,6 +5,10 @@
 // @ts-ignore: Unused imports
 import { Create as $Create } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as resourcev2$0 from "../../../../../../plugin-sdk/pkg/resource/v2/models.js";
+
 export class BindingType {
     "kind": string;
     "element"?: BindingType | null;
@@ -33,6 +37,31 @@ export class BindingType {
             $$parsedSource["value"] = $$createField2_0($$parsedSource["value"]);
         }
         return new BindingType($$parsedSource as Partial<BindingType>);
+    }
+}
+
+/**
+ * ProjectedValue distinguishes an absent path from a reachable null.
+ */
+export class ProjectedValue {
+    "state": string;
+    "value"?: resourcev2$0.Value | null;
+
+    /** Creates a new ProjectedValue instance. */
+    constructor($$source: Partial<ProjectedValue> = {}) {
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ProjectedValue instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ProjectedValue {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new ProjectedValue($$parsedSource as Partial<ProjectedValue>);
     }
 }
 

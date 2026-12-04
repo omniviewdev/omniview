@@ -31,11 +31,13 @@ import type {
   TargetEditorSchemaResult,
 } from './schema';
 import type { CompletionRequest, CompletionResponse } from './authoring';
+import type { QuerySpec } from './query';
 import type { AppError } from '../../errors/types';
 import type {
   ConnectionProfile,
   ConnectionProfileCredentials,
   ConnectionProfileResult,
+  FiniteQueryResult,
   HostConnectionState,
   HostEnumerateRequest,
   HostGetRequest,
@@ -104,6 +106,8 @@ export const NativeQuery = (pluginID: string, request: HostNativeQueryRequest) =
     invoke<HostSourcePage>('NativeQuery', pluginID, encodeRequestJSON(request, [pluginID])),
     request.request.target.type,
   );
+export const QueryOnce = (pluginID: string, request: QuerySpec) =>
+  invoke<FiniteQueryResult>('QueryOnce', pluginID, encodeRequestJSON(request, [pluginID]));
 export const Mutate = (pluginID: string, request: MutationRequest) =>
   observeResourceCall(
     'mutate',

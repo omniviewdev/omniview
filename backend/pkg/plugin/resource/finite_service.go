@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -66,8 +67,9 @@ type HostNativeQueryRequest struct {
 }
 
 type finiteState struct {
-	mu          sync.Mutex
-	authorities map[string]*AuthorityResolver
+	mu            sync.Mutex
+	authorities   map[string]*AuthorityResolver
+	activeQueries atomic.Int32
 }
 
 func (c *controller) getLifecycle(ctx context.Context, pluginID string) (resourcev2.ConnectionLifecycle, error) {
@@ -269,12 +271,17 @@ func rowIdentity(generationID, owner, targetID string, target resourcev2.ReadTar
 	if err != nil {
 		return "", "", err
 	}
-	membership, err := json.Marshal([]any{generationID, owner, targetID, target.Route, target.Representation, addressKey, reference.Incarnation})
+	key, err := rowMembershipKey(generationID, owner, targetID, target, addressKey, reference.Incarnation)
+	return key, addressKey, err
+}
+
+func rowMembershipKey(generationID, owner, targetID string, target resourcev2.ReadTarget, addressKey string, incarnation *string) (string, error) {
+	membership, err := json.Marshal([]any{generationID, owner, targetID, target.Route, target.Representation, addressKey, incarnation})
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	digest := sha256.Sum256(membership)
-	return "row:" + hex.EncodeToString(digest[:]), addressKey, nil
+	return "row:" + hex.EncodeToString(digest[:]), nil
 }
 
 func envelopeRecord(generationID, owner, targetID string, target resourcev2.ReadTarget, record resourcev2.Record) (HostRecord, error) {

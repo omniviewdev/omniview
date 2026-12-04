@@ -25,6 +25,7 @@ type Service interface {
 	Get(ctx context.Context, pluginID string, request HostGetRequest) (HostRecord, error)
 	Enumerate(ctx context.Context, pluginID string, request HostEnumerateRequest) (HostSourcePage, error)
 	NativeQuery(ctx context.Context, pluginID string, request HostNativeQueryRequest) (HostSourcePage, error)
+	QueryOnce(ctx context.Context, pluginID string, encoded string) (FiniteQueryResult, error)
 	Mutate(ctx context.Context, pluginID string, request resourcev2.MutationRequest) (resourcev2.Record, error)
 	Action(ctx context.Context, pluginID string, request resourcev2.ActionRequest) (resourcev2.Value, error)
 

@@ -128,7 +128,7 @@ func validatePathShape(raw json.RawMessage) error {
 		switch kind {
 		case "member":
 			_, err = objectFields(raw, []string{"kind", "name"}, nil)
-		case "index":
+		case segmentIndex:
 			_, err = objectFields(raw, []string{"kind", "index"}, nil)
 		default:
 			return invalid("invalid path kind")
@@ -167,16 +167,16 @@ func validateTypeShape(raw json.RawMessage, depth int) error {
 	var m map[string]json.RawMessage
 	var err error
 	switch discr.Kind {
-	case "bool", "string", "int64", "uint64", "double", "timestamp":
+	case kindBool, kindString, kindInt64, kindUint64, kindDouble, kindTimestamp:
 		_, err = objectFields(raw, []string{"kind"}, nil)
 		return err
-	case "list":
+	case kindList:
 		m, err = objectFields(raw, []string{"kind", "element"}, nil)
 		if err != nil {
 			return err
 		}
 		return validateTypeShape(m["element"], depth+1)
-	case "map", "nullable":
+	case kindMap, kindNullable:
 		m, err = objectFields(raw, []string{"kind", "value"}, nil)
 		if err != nil {
 			return err
