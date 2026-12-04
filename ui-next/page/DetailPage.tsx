@@ -33,6 +33,7 @@ import { useRefreshFeedback } from './useRefreshFeedback';
 /** The host can add admitted choices to one detail strip. The owner keeps its own selection and panel. */
 export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'selected' | 'onSelect'> & {
   readonly overview: Extract<DetailTabContent, { kind: 'overview' }> | undefined;
+  readonly fill: boolean;
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
 };
 
@@ -196,6 +197,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const model = deriveDetailModel(definition, params, source, { tab: chosen });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
+  const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
 
   // A read that failed while the object stays on screen is said in the header's slot, where the page's other acknowledgements go, with the plugin's Retry; it moves nothing below it. It is put
   // away with Dismiss until the failure is another one or has gone: state adjusted while rendering, as React documents for state that follows what it is given.
@@ -250,11 +252,11 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         />
       </div>
       {renderStrip ? renderStrip({
-        ...strip, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        ...strip, fill, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
         panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
       }) : <>
         <Tabs {...strip} />
-        <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
+        <TabPanel id={id} selected={model.selected} data-detail-tab-fill={fill ? '' : undefined}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
       </>}
       <span className={styles.live} role="status">
         {feedback.announcement}

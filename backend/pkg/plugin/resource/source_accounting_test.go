@@ -266,7 +266,7 @@ func TestSourceMemberLedgerRetainsSnapshotUntilRelease(t *testing.T) {
 	member, _, err := makeTestSourceMember(accountingObservation(), maxSourceSessionBytes)
 	require.NoError(t, err)
 	var ledger sourceMemberLedger
-	require.True(t, ledger.reserve(member.size))
+	require.True(t, ledger.reserveMembers(member.size, 1))
 	member.attachReserved(&ledger)
 	member.retain()  // A lazy view snapshot holds the old blob.
 	member.release() // Membership is replaced.
@@ -287,7 +287,7 @@ func TestSourceViewSnapshotKeepsRemovedMemberCharged(t *testing.T) {
 			require.NoError(t, err)
 			member, key, err := makeTestSourceMember(observation, maxSourceSessionBytes)
 			require.NoError(t, err)
-			require.True(t, s.memberLedger.reserve(member.size))
+			require.True(t, s.memberLedger.reserveMembers(member.size, 1))
 			member.attachReserved(&s.memberLedger)
 			s.members = map[string]sourceMember{key: member}
 			s.memberBytes = member.size
@@ -512,7 +512,7 @@ func TestSourceChangesInvalidSecondLeavesMembershipAndAccountingUntouched(t *tes
 	require.NoError(t, err)
 	member, key, err := makeTestSourceMember(original, maxSourceSessionBytes)
 	require.NoError(t, err)
-	require.True(t, s.memberLedger.reserve(member.size))
+	require.True(t, s.memberLedger.reserveMembers(member.size, 1))
 	member.attachReserved(&s.memberLedger)
 	s.members = map[string]sourceMember{key: member}
 	s.memberBytes = member.size

@@ -96,6 +96,146 @@ func TestResolveEditorSchemaReturnsOnlyDemandedCoherentBundle(t *testing.T) {
 	assert.Len(t, requests, 1)
 }
 
+func TestResolveTargetEditorSchemaRejectsAcquisitionRetiredBeforeRead(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctx := testInvocationContext()
+	request := targetedSchemaRequest("conn-1", "available")
+	catalog, err := schemaTestCatalog()(ctx, resource.CatalogRequest{Route: request.Route})
+	require.NoError(t, err)
+	calls := 0
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return catalog, nil },
+		ResolveSchemaFunc: func(ctx context.Context, request resource.SchemaRequest) (resource.SchemaBinding, error) {
+			calls++
+			return schemaTestResolver(editorTestDocument)(ctx, request)
+		},
+	})
+	read := ResolveTargetRequest{Route: request.Route, Type: request.Type}
+	old, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	pin := TargetEditorSchemaRequest{Request: request, Provider: old.Target.Provider, Authority: old.Target.Authority, CatalogRevision: old.CatalogRevision}
+	first, err := ctrl.ResolveTargetEditorSchema(ctx, "p1", pin)
+	require.NoError(t, err)
+	require.NotNil(t, first.Document)
+	pin.KnownObservation = first.Observation
+	cached, err := ctrl.ResolveTargetEditorSchema(ctx, "p1", pin)
+	require.NoError(t, err)
+	require.True(t, cached.Unchanged)
+	require.Nil(t, cached.Document)
+	require.Equal(t, 1, calls)
+
+	// Publish a replacement backing without a connection status event. Its
+	// resource type and representation deliberately match the retired target.
+	catalog.Revision, err = resource.BindCatalogRevision(bindingTestEpoch(t), "replacement")
+	require.NoError(t, err)
+	_, err = ctrl.ResolveTarget(ctx, "p1", read)
+	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
+	current, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	_, err = ctrl.ResolveTargetEditorSchema(ctx, "p1", pin)
+	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
+	require.Equal(t, 1, calls, "the retired target never reached the new provider schema")
+
+	pin.Authority, pin.CatalogRevision = current.Target.Authority, current.CatalogRevision
+	replacement, err := ctrl.ResolveTargetEditorSchema(ctx, "p1", pin)
+	require.NoError(t, err)
+	require.False(t, replacement.Unchanged)
+	require.NotNil(t, replacement.Document)
+	require.Equal(t, 2, calls)
+}
+
+func TestSchemaDeliveryRejectsAuthorityReplacedAfterReadmission(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctx := testInvocationContext()
+	epoch := bindingTestEpoch(t)
+	catalog := bindingTestCatalog(t, epoch, "initial", "backingA")
+	replacement := bindingTestCatalog(t, epoch, "replacement", "backingB")
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return catalog, nil },
+		ResolveSchemaFunc: func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
+			return inlineSchemaBinding(editorTestDocument), nil
+		},
+	})
+	read := bindingTestRequest()
+	initial, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	request := targetedSchemaRequest(read.Route.Connection, read.Type)
+	pin := TargetEditorSchemaRequest{Request: request, Provider: initial.Target.Provider, Authority: initial.Target.Authority, CatalogRevision: initial.CatalogRevision}
+	pinned := context.WithValue(ctx, targetEditorSchemaKey{}, pin)
+	pinned, err = ctrl.admit(pinned, "resource.ResolveEditorSchema", schemaInvocationTarget("p1", request))
+	require.NoError(t, err)
+	provider, generation, session, cleanup, err := ctrl.operationGeneration(pinned, "p1", request.Route)
+	require.NoError(t, err)
+	defer cleanup()
+	session, admitted, err := ctrl.admitSchemaTarget(session, "p1", provider, generation, request)
+	require.NoError(t, err)
+	resolution, err := admitted.entry.Resolve(session, schemaBindingSource(provider), schemaDocumentSource(provider, request.Route))
+	require.NoError(t, err)
+	session, current, err := ctrl.admitSchemaTarget(session, "p1", provider, generation, request)
+	require.NoError(t, err)
+	require.Equal(t, admitted, current)
+
+	// Place the replacement between successful readmission and the final fence.
+	catalog = replacement
+	fresh, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	require.NotEqual(t, initial.Target.Authority, fresh.Target.Authority)
+	require.NoError(t, ctrl.currentGeneration(session, "p1", generation))
+	require.NoError(t, admitted.entry.Current(resolution.Observation))
+	err = ctrl.checkSchemaDelivery(session, "p1", generation, request.Route, admitted, resolution.Observation)
+	require.Equal(t, "RESET_REQUIRED", resource.ErrorCode(err))
+}
+
+func TestResolveEditorSchemaDoesNotRebindAuthorityDuringResolution(t *testing.T) {
+	const replacementDocument = `{"type":"object","properties":{"replacement":{"type":"boolean"}}}`
+	ctrl, _ := newTestControllerWithEmitter(t)
+	ctx := testInvocationContext()
+	epoch := bindingTestEpoch(t)
+	initial := bindingTestCatalog(t, epoch, "initial", "backingA")
+	replacement := bindingTestCatalog(t, epoch, "replacement", "backingB")
+	catalog := initial
+	read := bindingTestRequest()
+	request := targetedSchemaRequest(read.Route.Connection, read.Type)
+	calls := 0
+	var replaced ResolvedTarget
+	registerMockPlugin(ctrl, "p1", &mockProvider{
+		CatalogFunc: func(context.Context, resource.CatalogRequest) (resource.Catalog, error) { return catalog, nil },
+		ResolveSchemaFunc: func(context.Context, resource.SchemaRequest) (resource.SchemaBinding, error) {
+			calls++
+			if calls > 1 {
+				return inlineSchemaBinding(replacementDocument), nil
+			}
+			// Restore the original catalog before readmission. Its shape is unchanged,
+			// but observing it again must issue a fresh authority.
+			catalog = replacement
+			var err error
+			replaced, err = ctrl.ResolveTarget(ctx, "p1", read)
+			catalog = initial
+			return inlineSchemaBinding(editorTestDocument), err
+		},
+	})
+	old, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	out, err := ctrl.ResolveEditorSchema(ctx, "p1", request)
+	require.NotEmpty(t, replaced.Target.Authority)
+	require.NotEqual(t, old.Target.Authority, replaced.Target.Authority)
+	require.Equal(t, "RESET_REQUIRED", requireAppError(t, err).Code)
+	assert.Nil(t, out.Document)
+	assert.Empty(t, out.Observation)
+
+	fresh, err := ctrl.ResolveTarget(ctx, "p1", read)
+	require.NoError(t, err)
+	require.NotEqual(t, old.Target.Authority, fresh.Target.Authority)
+	next, err := ctrl.ResolveTargetEditorSchema(ctx, "p1", TargetEditorSchemaRequest{
+		Request: request, Provider: fresh.Target.Provider, Authority: fresh.Target.Authority, CatalogRevision: fresh.CatalogRevision,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, next.Document)
+	assert.Contains(t, string(next.Document.Schema), `"replacement"`)
+	assert.NotContains(t, string(next.Document.Schema), `"replicas"`)
+	require.Equal(t, 2, calls, "a fresh authority must fetch its own schema")
+}
+
 func TestResolveEditorSchemaReportsOptionalStates(t *testing.T) {
 	ctrl, _ := newTestControllerWithEmitter(t)
 	registerMockPlugin(ctrl, "p1", &mockProvider{CatalogFunc: schemaTestCatalog(), ResolveSchemaFunc: schemaTestResolver(editorTestDocument)})

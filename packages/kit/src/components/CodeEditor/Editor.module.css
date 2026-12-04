@@ -1,0 +1,125 @@
+@layer ov.components {
+  .workspace {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    min-height: 160px;
+    color: var(--ov-fg);
+    background-color: var(--ov-bg-editor);
+  }
+
+  .lane {
+    display: flex;
+    flex: 0 0 40px;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding-inline: var(--ov-spacing-8);
+    border-bottom: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-bg-island);
+  }
+
+  .laneGroup,
+  .optional,
+  .essentials {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .optional[hidden],
+  .laneGroup:empty,
+  .optional:empty,
+  .essentials:empty {
+    display: none;
+  }
+
+  .identity {
+    min-width: 0;
+    margin-inline-end: auto;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .body {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .surface {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .placeholder {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    background-color: var(--ov-bg-editor);
+  }
+
+  .phaseIcon {
+    display: grid;
+    place-items: center;
+    inline-size: 28px;
+    block-size: 28px;
+  }
+
+  .phaseIcon:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 2px;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .phaseIcon > svg[data-ov-editor-loading='true'] {
+    animation: editorLoading 1.2s linear infinite;
+  }
+
+  @keyframes editorLoading {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .phaseIcon > svg[data-ov-editor-loading='true'] {
+      animation: none;
+    }
+  }
+
+  .diagnostics {
+    display: flex;
+    align-items: center;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .statusMessage {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

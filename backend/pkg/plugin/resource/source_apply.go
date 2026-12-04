@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -57,12 +58,29 @@ type sourceMemberAdmission struct {
 	generation string
 }
 
-// sourceMemberLedger charges immutable member blobs until both the source and
-// every in-flight view snapshot release their references.
+// The ledger bounds staged, current, stale and pinned members and their source
+// provenance. Each charge survives until its last owner releases it.
 type sourceMemberLedger struct {
+	itemsPerPopulation int // Zero uses the host limit for each of committed membership and staging.
+
 	mu      sync.Mutex
 	used    int
+	items   int
 	changed chan struct{}
+}
+
+func (l *sourceMemberLedger) populationItemLimit() int {
+	if l.itemsPerPopulation != 0 {
+		return l.itemsPerPopulation
+	}
+	return maxSourceSessionMembers
+}
+
+func (l *sourceMemberLedger) retainedItemLimit() int {
+	// Allow one full committed population and one full staged population.
+	// Delivery pins and pending batches share that allowance.
+	population := l.populationItemLimit()
+	return population + population
 }
 
 func (l *sourceMemberLedger) reserve(size int) bool {
@@ -70,12 +88,21 @@ func (l *sourceMemberLedger) reserve(size int) bool {
 }
 
 func (l *sourceMemberLedger) reserveLimit(size, limit int) bool {
+	return l.reserveWithin(size, 0, limit)
+}
+
+func (l *sourceMemberLedger) reserveMembers(size, items int) bool {
+	return l.reserveWithin(size, items, maxSourceSessionBytes)
+}
+
+func (l *sourceMemberLedger) reserveWithin(size, items, limit int) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if size < 0 || size > limit-l.used {
+	if size < 0 || size > limit-l.used || (items > 0 && items > l.retainedItemLimit()-l.items) {
 		return false
 	}
 	l.used += size
+	l.items += items
 	return true
 }
 
@@ -90,8 +117,13 @@ func (l *sourceMemberLedger) changes() <-chan struct{} {
 }
 
 func (l *sourceMemberLedger) release(size int) {
+	l.releaseMembers(size, 0)
+}
+
+func (l *sourceMemberLedger) releaseMembers(size, items int) {
 	l.mu.Lock()
 	l.used -= size
+	l.items -= items
 	if size > 0 && l.changed != nil {
 		close(l.changed)
 		l.changed = nil
@@ -118,37 +150,119 @@ func (l *sourceTransientLedger) whenAvailable(size int) <-chan struct{} {
 	return l.changed
 }
 
-type sourceMemberRef struct {
+type sourceRetainedRef struct {
 	mu     sync.Mutex
 	refs   int
 	size   int
 	ledger *sourceMemberLedger
 }
 
+type sourceMemberRef struct {
+	sourceRetainedRef
+	provenance *sourceMemberProvenance
+}
+
+type sourceProvenanceIdentity struct {
+	bindingKey, pluginGeneration, sessionID, generation string
+}
+
+// One immutable source stamp is shared by observations admitted under the same
+// coverage, and by the current population even when it is empty.
+type sourceMemberProvenance struct {
+	sourceProvenanceIdentity
+	coverage  resourcev2.SourceCoverage
+	ownership sourceRetainedRef
+}
+
+func reserveSourceProvenance(ledger *sourceMemberLedger, identity sourceProvenanceIdentity, coverage resourcev2.SourceCoverage) (*sourceMemberProvenance, error) {
+	var stamp sourceMemberProvenance
+	size := int(unsafe.Sizeof(stamp)) + len(identity.bindingKey) + len(identity.pluginGeneration) +
+		len(identity.sessionID) + len(identity.generation) + len(coverage.Enumeration) + len(coverage.Consistency) +
+		len(coverage.Limitations)*int(unsafe.Sizeof(""))
+	for _, limitation := range coverage.Limitations {
+		size += len(limitation)
+	}
+	if !ledger.reserve(size) {
+		return nil, resourcev2.NewError("RESOURCE_LIMIT", "Source provenance exceeds host limits.")
+	}
+	if coverage.Limitations != nil {
+		limitations := make([]string, len(coverage.Limitations))
+		for i, limitation := range coverage.Limitations {
+			limitations[i] = strings.Clone(limitation)
+		}
+		coverage.Limitations = limitations
+	}
+	coverage.Enumeration = strings.Clone(coverage.Enumeration)
+	coverage.Consistency = strings.Clone(coverage.Consistency)
+	return &sourceMemberProvenance{
+		sourceProvenanceIdentity: identity,
+		coverage:                 coverage,
+		ownership:                sourceRetainedRef{mu: sync.Mutex{}, refs: 1, size: size, ledger: ledger},
+	}, nil
+}
+
+func (p *sourceMemberProvenance) matches(coverage resourcev2.SourceCoverage) bool {
+	return p != nil && p.coverage.Enumeration == coverage.Enumeration && p.coverage.Consistency == coverage.Consistency &&
+		(p.coverage.Limitations == nil) == (coverage.Limitations == nil) &&
+		slices.Equal(p.coverage.Limitations, coverage.Limitations)
+}
+
+func (p *sourceMemberProvenance) retain() *sourceMemberProvenance {
+	if p != nil {
+		p.ownership.retain()
+	}
+	return p
+}
+
+func (p *sourceMemberProvenance) release() {
+	if p != nil {
+		p.ownership.release(0)
+	}
+}
+
 // attachReserved consumes an already reserved ledger charge.
 func (m *sourceMember) attachReserved(ledger *sourceMemberLedger) {
-	m.ref = &sourceMemberRef{refs: 1, size: m.size, ledger: ledger}
+	m.ref = &sourceMemberRef{
+		sourceRetainedRef: sourceRetainedRef{mu: sync.Mutex{}, refs: 1, size: m.size, ledger: ledger},
+		provenance:        nil,
+	}
+}
+
+// Stamp the ref before publishing it. Detached graph handles drop this ref;
+// they do not carry the potentially large source coverage independently.
+func (m sourceMember) stamp(provenance *sourceMemberProvenance) {
+	m.ref.provenance = provenance.retain()
+}
+
+func (r *sourceRetainedRef) retain() {
+	r.mu.Lock()
+	r.refs++
+	r.mu.Unlock()
+}
+
+func (r *sourceRetainedRef) release(items int) bool {
+	r.mu.Lock()
+	r.refs--
+	last := r.refs == 0
+	r.mu.Unlock()
+	if last {
+		r.ledger.releaseMembers(r.size, items)
+	}
+	return last
 }
 
 func (m sourceMember) retain() {
-	if m.ref == nil {
-		return
+	if m.ref != nil {
+		m.ref.retain()
 	}
-	m.ref.mu.Lock()
-	m.ref.refs++
-	m.ref.mu.Unlock()
 }
 
 func (m sourceMember) release() {
-	if m.ref == nil {
-		return
-	}
-	m.ref.mu.Lock()
-	m.ref.refs--
-	last := m.ref.refs == 0
-	m.ref.mu.Unlock()
-	if last {
-		m.ref.ledger.release(m.ref.size)
+	if r := m.ref; r != nil && r.release(1) {
+		// A guard can hold the retired ref's identity without owning its data.
+		provenance := r.provenance
+		r.provenance = nil
+		provenance.release()
 	}
 }
 

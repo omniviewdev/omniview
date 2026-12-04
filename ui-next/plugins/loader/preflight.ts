@@ -15,11 +15,3 @@ export function readDependencies(source: string): readonly string[] | undefined 
 
   return [...(match[2] ?? '').matchAll(QUOTED)].map((quoted) => quoted[2] ?? '');
 }
-
-/** A dependency on a file of the same plugin (a chunk): a path, not a name the host serves. */
-const isLocal = (specifier: string): boolean => specifier.startsWith('.') || specifier.startsWith('/') || specifier.includes('://');
-
-/** The bare names `source` imports that `served` does not hold, in the order it imports them. Empty when it registers nothing: the loader decides then. */
-export function unservedImports(source: string, served: readonly string[]): readonly string[] {
-  return (readDependencies(source) ?? []).filter((specifier) => !isLocal(specifier) && !served.includes(specifier));
-}

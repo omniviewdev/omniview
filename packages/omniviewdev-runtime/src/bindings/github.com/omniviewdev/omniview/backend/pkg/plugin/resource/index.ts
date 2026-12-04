@@ -42,5 +42,7 @@ export {
     SchemaFieldsRequest,
     SchemaFieldsResult,
     ScopeValuesChangedPayload,
-    SourcePageMetadata
+    SourcePageMetadata,
+    TargetEditorSchemaRequest,
+    TargetEditorSchemaResult
 } from "./models.js";

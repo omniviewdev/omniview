@@ -267,6 +267,12 @@ export function ResolveTarget(pluginID: string, request: $models.ResolveTargetRe
     });
 }
 
+export function ResolveTargetEditorSchema(pluginID: string, request: $models.TargetEditorSchemaRequest): $CancellablePromise<$models.TargetEditorSchemaResult> {
+    return $Call.ByID(2867750008, pluginID, request).then(($result: any) => {
+        return $$createType38($result);
+    });
+}
+
 export function RetryConnectionSources(pluginID: string, route: resourcev2$0.AccessRoute): $CancellablePromise<void> {
     return $Call.ByID(2909799537, pluginID, route);
 }
@@ -346,3 +352,4 @@ const $$createType34 = $models.ResolvedReference.createFrom;
 const $$createType35 = resourcev2$0.ResolvedRelationship.createFrom;
 const $$createType36 = $Create.Array($$createType35);
 const $$createType37 = $models.ResolvedTarget.createFrom;
+const $$createType38 = $models.TargetEditorSchemaResult.createFrom;

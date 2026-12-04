@@ -97,7 +97,11 @@
 //   - A generation that is not the store's: overwritten with zeros and removed, in either
 //     mode.
 //
-// To reset a store by hand, remove every name it uses.
+// To reset a store, a person asks for Reset (reset.go), which erases every name the store uses, overwriting with zeros each regular
+// file that has one name (a file with another name is only unlinked), in an order that no crash can make an older generation readable
+// by, and then attempts to delete the key that sealed it if the custody keeps its keys under the state root: the result says what
+// became of the key, and a caller checks it before it concludes that the key is gone. It needs no call to the custody to erase the
+// files. By hand, remove every name it uses.
 //
 // Nothing that is a whole generation of the store is overwritten in place before its
 // successor is known to be on the disk or has been read back; a temporary file that a
@@ -118,7 +122,7 @@
 // the lock file before the key is made, and removed once the file is in place. If the
 // write fails, a key that this call made is deleted again, unless a temporary file that
 // names it could still be there: the next Open or change makes that file the store's,
-// and it needs the key. A key that this call did not make is never deleted: a recorded
+// and it needs the key. A key that this call did not make is never deleted by a write: a recorded
 // id with no store file is a first write in progress, never a lost store, and the next
 // first write uses that key. If the process dies, or the key cannot be deleted, the id
 // stays in the lock file for that. The lock file can be written by anyone who can write
@@ -128,6 +132,11 @@
 // nothing recorded (a record that was lost with the power, a lock file that has another
 // name and so is not written to, or one that was removed) is an orphan: it protects
 // nothing, nothing refers to it, and it blocks nothing.
+//
+// A key is deleted by the call that made it, or by a Reset of a state root whose custody keeps its keys under that root
+// (keycustody.PrivateToStateRoot). A custody that keeps its keys elsewhere serves every state root, and every copy of one, and the id
+// that a file names is not authenticated, so Reset deletes no key of such a custody: the key is left. It opens nothing of the files
+// that Reset erased, and it still opens whatever else was sealed under it, a copy of those files in another root or a backup among them.
 //
 // # Secrets
 //

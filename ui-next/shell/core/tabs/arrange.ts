@@ -113,14 +113,14 @@ export function setPageState(state: TabsState, id: TabId, value: unknown): Step<
   return { state: withTab(state, changeTab(tab, { pageState })), result: true };
 }
 
-/** The page holds a draft that closing or leaving would discard (ch16 S27). Clearing it may let the cap evict the tab. */
+/** A draft makes a preview permanent. Clearing the draft may let the cap evict its page. */
 export function setUnsaved(state: TabsState, id: TabId, unsaved: boolean): Step<boolean> {
   const tab = state.tabs[id];
   if (!tab || tab.flags.unsaved === unsaved) {
     return { state, result: false };
   }
 
-  return { state: applyKeepAlive(withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, unsaved }) }))), result: true };
+  return { state: applyKeepAlive(withTab(state, changeTab(tab, { flags: flagsOf({ ...tab.flags, unsaved, preview: !unsaved && tab.flags.preview }) }))), result: true };
 }
 
 /** An operation started here ended badly while the tab was not on screen (ch16 S22). An outcome that ends while the tab is on screen sets nothing. */

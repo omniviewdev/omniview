@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -54,6 +55,18 @@ type HostSourceStatus struct {
 	Count      resourcev2.Count                   `json:"count"`
 	Error      *resourcev2.ResourceOperationError `json:"error,omitempty"`
 }
+
+// The coordinator stores immutable source coverage. Consumers get their own
+// mutable envelope and slice, without copying the immutable strings.
+func (s HostSourceStatus) copyCoverage() HostSourceStatus {
+	if s.Coverage != nil {
+		coverage := *s.Coverage
+		coverage.Limitations = slices.Clone(coverage.Limitations)
+		s.Coverage = &coverage
+	}
+	return s
+}
+
 type HostRecordRemoval struct {
 	Key        string `json:"key"`
 	AddressKey string `json:"addressKey"`
@@ -75,6 +88,9 @@ type HostSourceViewEvent struct {
 
 	// Aligned with Records or Upserts. These native receipts are never part of the resource.
 	MemberRevisions []string `json:"memberRevisions,omitempty"`
+
+	// ViewSyncFailed marks a host delivery failure, not a provider status.
+	ViewSyncFailed bool `json:"viewSyncFailed,omitempty"`
 }
 type HostSourceStates struct {
 	Route resourcev2.AccessRoute      `json:"route"`
@@ -178,8 +194,8 @@ func (sc *sourceCoordinator) emitSourceState(s *sourceSession) {
 	if hadPrevious && reflect.DeepEqual(previous, status) {
 		return
 	}
-	event := HostSourceStateEvent{PluginID: key.pluginID, Route: key.route, Type: key.kind, Status: status}
 	if emitter := sc.ctrl.emitter; emitter != nil {
+		event := HostSourceStateEvent{PluginID: key.pluginID, Route: key.route, Type: key.kind, Status: status.copyCoverage()}
 		emitter.Emit(key.pluginID+"/"+key.route.Connection+"/source/STATE", event)
 		emitter.Emit(EventSourceState, event)
 	}
@@ -829,10 +845,10 @@ func (c *controller) GetSourceStates(
 		s.mu.Lock()
 		status := s.status
 		resourceType := s.target.Type
-		s.mu.Unlock()
 		if old, ok := out.Types[resourceType]; !ok || sourceStateRank(status.State) > sourceStateRank(old.State) || (sourceStateRank(status.State) == sourceStateRank(old.State) && preferred[resourceType] == s) {
-			out.Types[resourceType] = status
+			out.Types[resourceType] = status.copyCoverage()
 		}
+		s.mu.Unlock()
 	}
 	return out, ctx.Err()
 }

@@ -59,3 +59,14 @@ func hasOneName(file *os.File) bool {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	return ok && stat.Nlink == 1
 }
+
+// hasOneNameAt is hasOneName for a name that no mode lets the caller open: it asks the directory entry, without following a link. It
+// says no when it cannot tell.
+func hasOneNameAt(directory *os.Root, name string) bool {
+	info, err := directory.Lstat(name)
+	if err != nil {
+		return false
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Nlink == 1
+}

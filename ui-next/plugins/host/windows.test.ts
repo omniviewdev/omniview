@@ -184,12 +184,12 @@ describe('how: window in a native window', () => {
     expect(warn).toHaveBeenCalled();
   });
 
-  it('asks first when the singleton has unsaved changes, and opens nothing', () => {
+  it('does not open another window for a singleton with an unsaved draft', () => {
     const { h, service, tabs } = world();
     const settings = h.open(hostPage('settings'), { how: 'new' });
     h.store.setUnsaved(settings, true);
 
-    expect(tabs.open(hostPage('settings'), { how: 'window' })).toEqual({ status: 'confirm', action: 'close', tabs: [settings] });
+    expect(tabs.open(hostPage('settings'), { how: 'window' })).toMatchObject({ status: 'refused' });
     expect(service.open).not.toHaveBeenCalled();
   });
 });
@@ -372,14 +372,14 @@ describe('moving a tab to a new window', () => {
     expect(warn).toHaveBeenCalled();
   });
 
-  it('asks first when the tab has unsaved changes, and opens nothing', () => {
+  it('does not transfer a tab with a local draft, even when a caller passes a confirmation', () => {
     const { h, id, service, tabs } = moving();
     h.store.setUnsaved(id, true);
 
-    expect(tabs.windows?.moveToNew(id)).toEqual({ status: 'confirm', action: 'close', tabs: [id] });
+    expect(tabs.windows?.moveToNew(id)).toMatchObject({ status: 'refused' });
+    expect(tabs.windows?.moveToNew(id, { confirmed: true })).toMatchObject({ status: 'refused' });
     expect(service.open).not.toHaveBeenCalled();
-    expect(tabs.windows?.moveToNew(id, { confirmed: true })).toEqual({ status: 'done' });
-    expect(service.open).toHaveBeenCalledTimes(1);
+    expect(h.store.getSnapshot().tabs[id]?.flags.unsaved).toBe(true);
   });
 });
 

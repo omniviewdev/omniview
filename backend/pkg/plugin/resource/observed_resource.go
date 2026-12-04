@@ -53,10 +53,11 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 		return nil, nil, err
 	}
 	defer cleanup()
-	ctx, catalog, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, route, reference.Address.Type, &reference)
+	ctx, admission, err := c.admitAncillaryCatalog(ctx, pluginID, provider, generation, route, reference.Address.Type, &reference)
 	if err != nil {
 		return nil, nil, err
 	}
+	catalog := admission.catalog
 	var descriptor resourcev2.ResourceType
 	for _, candidate := range catalog.Types {
 		if candidate.Type == reference.Address.Type {
@@ -184,11 +185,10 @@ func (c *controller) readObservedResource(ctx context.Context, operation, plugin
 					return nil, nil, err
 				}
 				defer session.transientLedger.release(member.transient)
-				_, snapshot, err := c.observeSchemaSnapshot(ctx, pluginID, generation, route, catalog)
-				if err != nil {
-					return nil, nil, err
-				}
-				entry, err = snapshot.Target(resourcev2.SchemaRequest{Route: route, Type: reference.Address.Type, Target: resourcev2.SchemaTarget{Representation: &binding.Representation}})
+				entry, err = c.bindSchemaTarget(ctx, pluginID, generation, resourcev2.SchemaRequest{
+					Route: route, Type: reference.Address.Type,
+					Target: resourcev2.SchemaTarget{Representation: &binding.Representation, Auxiliary: nil},
+				}, admission)
 				if err != nil {
 					return nil, nil, err
 				}

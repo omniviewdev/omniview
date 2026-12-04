@@ -1,6 +1,7 @@
+import type * as Runtime from '@omniviewdev/runtime/ui/v1';
 import { BundleTimeoutError, DevServerError, IncompatibleBundleError } from './failure';
-import { unservedImports } from './preflight';
-import { registerShared } from './shared';
+import { readDependencies } from './preflight';
+import { registerShared, sharedId, SHARED_V1, UI_RUNTIME_V1 } from './shared';
 import { SHARED_SPECIFIERS_V1 } from './specifiers';
 import { systemJs } from './systemjs';
 
@@ -10,7 +11,7 @@ import { systemJs } from './systemjs';
 //
 // Development: a plugin linked to its source tree is served by its own Vite dev server, whose Omniview preset (packages/omniviewdev-vite-plugin,
 // src/extensions/dev.ts) builds the page in watch mode, as a development-mode build (it imports `react/jsx-dev-runtime`, which `shared.ts` serves), and answers it
-// at `/__omniview/page/v1/`. That bundle goes through the same SystemJS, the same shared registry and the same refusal of other imports as an installed one: a plugin
+// at `/__omniview/page/v1/`. That bundle uses SystemJS with the same host module instances and import policy as an installed one: a plugin
 // in development is held to the same rules as one that is installed, and an edit of its source reaches the window as a new generation (backend/pkg/plugin/extension_dev.go).
 
 /** What the old shell allows an import (ui/features/plugins/core/types.ts: `importTimeoutMs`). */
@@ -29,19 +30,61 @@ const devRoot = (devOrigin: string): string => `${devOrigin}/__omniview/page/v1/
 /** The URL of the bundle a dev server builds of a plugin's page. */
 export const devEntryUrl = (devOrigin: string): string => `${devRoot(devOrigin)}assets/entry.js`;
 
-/** Where each plugin in development was last imported from. The loader fetches the files of a bundle from here and under `/_/plugins/`, and from nowhere else. */
-const devRoots = new Map<string, string>();
-
-function isDevFile(url: string): boolean {
-  return [...devRoots.values()].some((prefix) => url.startsWith(prefix));
-}
-
-type SystemHooks = {
-  shouldFetch: (url: string) => boolean;
-  fetch: (url: string, init?: RequestInit) => Promise<Response>;
+type Registration = [dependencies: string[], declare: System.DeclareFn, metadata?: unknown[]];
+type PageRegistry = typeof systemJs & {
+  instantiate: (url: string, parent?: string, metadata?: unknown) => Registration | undefined | Promise<Registration | undefined>;
+  getRegister: (url: string) => Registration | undefined;
 };
 
-let configured = false;
+type PageLoad = {
+  readonly prefix: string;
+  readonly registry: PageRegistry;
+  readonly stop: AbortController;
+  readonly unlink: (() => void) | undefined;
+};
+
+const pageLoads = new Map<string, PageLoad>();
+const sharedModules = new Set(SHARED_SPECIFIERS_V1.map(sharedId));
+
+/** Relays a live source; the load or request removes the listener when it ends. */
+function forwardAbort(source: AbortSignal, target: AbortController): () => void {
+  const abort = () => {
+    target.abort(source.reason);
+  };
+
+  source.addEventListener('abort', abort, { once: true });
+  return () => {
+    source.removeEventListener('abort', abort);
+  };
+}
+
+async function ownerRuntime(pluginID: string, signal: AbortSignal): Promise<typeof Runtime> {
+  const runtime = await SHARED_V1[UI_RUNTIME_V1]() as typeof Runtime;
+  signal.throwIfAborted();
+  const resolveResourceSchema: typeof Runtime.resolveResourceSchema = async ({ pluginID: requested, target, representation, signal: requestSignal }) => {
+    signal.throwIfAborted();
+    if (requested !== pluginID) {
+      throw Object.assign(new Error('A page can resolve schemas only for its own plugin.'), { code: 'FORBIDDEN', title: 'Access denied' });
+    }
+
+    if (requestSignal === undefined) {
+      return runtime.resolveResourceSchema({ pluginID, target, representation, signal });
+    }
+
+    requestSignal.throwIfAborted();
+    const stop = new AbortController();
+    const unlinkOwner = forwardAbort(signal, stop);
+    const unlinkRequest = forwardAbort(requestSignal, stop);
+    try {
+      return await runtime.resolveResourceSchema({ pluginID, target, representation, signal: stop.signal });
+    } finally {
+      unlinkOwner();
+      unlinkRequest();
+    }
+  };
+
+  return Object.freeze({ ...runtime, resolveResourceSchema });
+}
 
 /**
  * What a dev server says when it has no page to give: a failed build carries its sentence, as `{ error }` (the page's or the extension files'), and anything else is the status it answered.
@@ -67,104 +110,137 @@ async function devServerRefusal(response: Response): Promise<DevServerError> {
   return new DevServerError(`The plugin's dev server answered ${String(response.status)} ${response.statusText}.`);
 }
 
-/**
- * Registers the shared names and routes every plugin file through `fetch`, where the host reads what a bundle imports before it evaluates it.
- * SystemJS loads a file with a script tag unless `shouldFetch` says to fetch it; fetched, it is evaluated only after this returns it.
- */
-function configure(): void {
-  if (configured) {
-    return;
-  }
+/** One registry per load. Neither cached modules nor a pending fetch can be handed to a different owner or generation. */
+function pageRegistry(pluginID: string, prefix: string, signal: AbortSignal): PageRegistry {
+  const Constructor = systemJs.constructor as new () => PageRegistry;
+  const registry = new Constructor();
+  registerShared(registry, ownerRuntime.bind(undefined, pluginID, signal));
+  const instantiate = registry.instantiate.bind(registry);
+  const development = !prefix.startsWith(root(pluginID));
+  registry.instantiate = async (url, parent, metadata) => {
+    signal.throwIfAborted();
+    if (sharedModules.has(url)) {
+      return instantiate(url, parent, metadata);
+    }
 
-  configured = true;
-  registerShared(systemJs);
-  const hooks = systemJs as unknown as SystemHooks;
-  const plugins = `${origin()}/_/plugins/`;
-  hooks.shouldFetch = (url) => url.startsWith(plugins) || isDevFile(url);
-  hooks.fetch = async (url, init) => {
-    const response = await fetch(url, init);
+    const asset = new URL(url);
+    if (!asset.href.startsWith(prefix)) {
+      throw new IncompatibleBundleError(['an asset outside this plugin']);
+    }
+
+    const response = await fetch(asset.href, { credentials: 'same-origin', redirect: 'error', signal });
+    signal.throwIfAborted();
     if (!response.ok) {
-      if (isDevFile(url)) {
+      if (development) {
         throw await devServerRefusal(response);
       }
 
-      return response;
+      throw new Error(`${String(response.status)} ${response.statusText}, loading ${asset.href}`);
     }
 
-    const unserved = unservedImports(await response.clone().text(), SHARED_SPECIFIERS_V1);
+    const contentType = response.headers.get('content-type');
+    if (!contentType || !/^(text|application)\/(x-)?javascript(;|$)/.test(contentType)) {
+      throw new Error(`Unknown Content-Type "${contentType}", loading ${asset.href}`);
+    }
+
+    const source = await response.text();
+    signal.throwIfAborted();
+    const unserved = (readDependencies(source) ?? []).filter(dependency => {
+      try {
+        const resolved = registry.resolve(dependency, asset.href);
+        return !sharedModules.has(resolved) && !new URL(resolved).href.startsWith(prefix);
+      } catch {
+        return true;
+      }
+    });
     if (unserved.length > 0) {
       throw new IncompatibleBundleError(unserved);
     }
 
-    return response;
+    // Register against this load, not the global System used by SystemJS's default indirect eval.
+    new Function('System', source.includes('//# sourceURL=') ? source : `${source}\n//# sourceURL=${asset.href}`)(registry);
+    return registry.getRegister(url);
   };
+
+  return registry;
 }
 
-/** A promise that rejects when the time is up, and the way to stop its clock. */
-function deadline(milliseconds: number): { readonly expired: Promise<never>; readonly cancel: () => void } {
-  let cancel = (): void => undefined;
-  const expired = new Promise<never>((_resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new BundleTimeoutError(milliseconds));
-    }, milliseconds);
-    cancel = () => {
-      clearTimeout(timer);
-    };
+async function within<Value>(work: Promise<Value>, milliseconds: number, signal: AbortSignal): Promise<Value> {
+  let rejectCancelled!: (reason: unknown) => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    rejectCancelled = reject;
   });
-  return { expired, cancel };
+  const abort = () => {
+    rejectCancelled(signal.reason);
+  };
+
+  signal.addEventListener('abort', abort, { once: true });
+  if (signal.aborted) {
+    abort();
+  }
+
+  const timer = setTimeout(() => {
+    rejectCancelled(new BundleTimeoutError(milliseconds));
+  }, milliseconds);
+  try {
+    return await Promise.race([work, cancelled]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', abort);
+  }
 }
 
-async function within<Value>(work: Promise<Value>, milliseconds: number): Promise<Value> {
-  const { expired, cancel } = deadline(milliseconds);
+async function loadPage(pluginID: string, prefix: string, url: string, timeoutMs: number, pluginSignal?: AbortSignal): Promise<unknown> {
+  pluginSignal?.throwIfAborted();
+  let page = pageLoads.get(pluginID);
+  if (page?.prefix !== prefix || page.stop.signal.aborted) {
+    if (page) {
+      clearBundle(pluginID);
+    }
+
+    const stop = new AbortController();
+    const registry = pageRegistry(pluginID, prefix, stop.signal);
+    page = { prefix, stop, registry, unlink: pluginSignal && forwardAbort(pluginSignal, stop) };
+    pageLoads.set(pluginID, page);
+  }
+
+  const { signal } = page.stop;
   try {
-    return await Promise.race([work, expired]);
-  } finally {
-    cancel();
+    const result = await within(page.registry.import(url), timeoutMs, signal);
+    signal.throwIfAborted();
+    return result;
+  } catch (error) {
+    if (pageLoads.get(pluginID) === page) {
+      clearBundle(pluginID);
+    }
+
+    throw error;
   }
 }
 
 /** Fetches, links and evaluates a plugin's bundle and answers its exports. Rejects with the loader's own errors or whatever the bundle threw. */
-export async function importBundle(id: string, timeoutMs: number = IMPORT_TIMEOUT_MS): Promise<unknown> {
-  configure();
-  return within(systemJs.import(entryUrl(id)), timeoutMs);
+export async function importBundle(id: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
+  return loadPage(id, root(id), entryUrl(id), timeoutMs, signal);
 }
 
 /**
  * `importBundle` for a plugin linked to its source tree: the bundle its dev server builds, fetched from `devOrigin`, where the host leased that dev server
  * (`DevServerState.viteURL`). Anything but a loopback address and a port is refused, so a dev server is the one place outside `/_/plugins/` a bundle is read from.
  */
-export async function importDevBundle(id: string, devOrigin: string, timeoutMs: number = IMPORT_TIMEOUT_MS): Promise<unknown> {
+export async function importDevBundle(id: string, devOrigin: string, timeoutMs: number = IMPORT_TIMEOUT_MS, signal?: AbortSignal): Promise<unknown> {
   if (!DEV_ORIGIN.test(devOrigin)) {
     throw new DevServerError('The plugin\'s dev server is not a server of this machine.');
   }
 
-  configure();
-  const previous = devRoots.get(id);
-  if (previous !== undefined && previous !== devRoot(devOrigin)) {
-    dropModules(previous);
-  }
-
-  devRoots.set(id, devRoot(devOrigin));
-  return within(systemJs.import(devEntryUrl(devOrigin)), timeoutMs);
+  return loadPage(id, devRoot(devOrigin), devEntryUrl(devOrigin), timeoutMs, signal);
 }
 
-function dropModules(prefix: string): void {
-  for (const [url] of [...systemJs.entries()]) {
-    if (url.startsWith(prefix)) {
-      systemJs.delete(url);
-    }
-  }
-}
-
-/**
- * Drops every module of a plugin from the registry: its entry and each chunk, whether it was imported from its install or from its dev server. Chunk names are
- * stable across versions, so a chunk that survived an upgrade would be linked to the new entry's imports (docs/ui-next/optimisations.md HSH-11; the old shell does
- * the same, adapters/clearPlugin.ts).
- */
+/** Withdraws this generation, its owner runtime, and its entire module registry. */
 export function clearBundle(id: string): void {
-  dropModules(root(id));
-  const development = devRoots.get(id);
-  if (development !== undefined) {
-    dropModules(development);
+  const page = pageLoads.get(id);
+  if (page) {
+    pageLoads.delete(id);
+    page.unlink?.();
+    page.stop.abort();
   }
 }

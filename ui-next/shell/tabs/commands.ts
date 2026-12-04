@@ -73,6 +73,7 @@ export function tabCommands({ tabs, platform, native, onNewTab }: Deps, id: TabI
   const others = state.order.length > 1 ? undefined : 'There is no other tab.';
   const { windows } = tabs;
   const elsewhere = windows?.others() ?? [];
+  const moveUnavailable = none ?? (tab?.flags.unsaved ? 'Discard the local draft before moving this tab.' : undefined);
   return {
     'new-right': {
       title: 'New tab to the right',
@@ -91,11 +92,11 @@ export function tabCommands({ tabs, platform, native, onNewTab }: Deps, id: TabI
     'close-right': closing('right'),
     'close-left': closing('left'),
     'close-unpinned': closing('unpinned'),
-    'move-new': { title: 'Move to new window', icon: 'external-link', unavailable: none, run: () => (windows === undefined || tab === undefined ? { status: 'noop' } : windows.moveToNew(tab.id)) },
+    'move-new': { title: 'Move to new window', icon: 'external-link', unavailable: moveUnavailable, run: () => (windows === undefined || tab === undefined ? { status: 'noop' } : windows.moveToNew(tab.id)) },
     'move-to': {
       title: 'Move to window',
       icon: 'external-link',
-      unavailable: none ?? (elsewhere.length === 0 ? 'There is no other window' : undefined),
+      unavailable: moveUnavailable ?? (elsewhere.length === 0 ? 'There is no other window' : undefined),
       choices: elsewhere.map(({ name, label }) => ({ id: name, title: label })),
       run: (name) => (windows === undefined || tab === undefined || name === undefined ? { status: 'noop' } : windows.moveTo(name, tab.id)),
     },

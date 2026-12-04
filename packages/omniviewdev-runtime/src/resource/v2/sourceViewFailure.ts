@@ -1,0 +1,69 @@
+import { parseAppError } from '../../errors/parseAppError';
+import type { AppError } from '../../errors/types';
+import type { HostSourceStatus } from './host';
+import type { SourceViewSnapshot } from './sourceView';
+
+export const unknownSourceCount = { kind: 'unknown' } as const;
+export const sourceSyncFailure = 'sourceViewSyncFailed';
+type AccessCode = 'FORBIDDEN' | 'UNAUTHORIZED';
+
+function accessCode(code?: string): AccessCode | undefined {
+  switch (code) {
+    case 'UNAUTHORIZED': return code;
+    case 'FORBIDDEN':
+    case 'PERMISSION_DENIED':
+    case 'GRANT_DENIED':
+    case 'DELEGATION_NOT_ACTIVE': return 'FORBIDDEN';
+  }
+}
+
+function accessProblem(code: AccessCode): AppError & { code: AccessCode } {
+  return {
+    ...parseAppError({ code, title: '', message: '' }),
+    code,
+    detail: code === 'UNAUTHORIZED' ? 'Sign in again to read this source.' : 'You do not have permission to read this source.',
+  };
+}
+
+/** The open command admits a new read. A denial of sync or refresh does not imply this refusal. */
+export class SourceReadAdmissionDenied extends Error {
+  constructor(readonly cause: AppError) {
+    super(cause.detail);
+  }
+}
+
+export function openSourceDenial(reason: unknown): SourceReadAdmissionDenied | undefined {
+  const problem = parseAppError(reason);
+  const code = accessCode(problem.code) ?? (problem.status === 401 ? 'UNAUTHORIZED' : problem.status === 403 ? 'FORBIDDEN' : undefined);
+  if (code) return new SourceReadAdmissionDenied(accessProblem(code));
+}
+
+export interface SourceMembershipFailure {
+  readonly kind: 'access' | 'sync';
+  readonly error: Error;
+  readonly statusError: NonNullable<HostSourceStatus['error']>;
+}
+
+export function membershipFailureFromStatus(status?: HostSourceStatus, viewSyncFailed = false): SourceMembershipFailure | undefined {
+  if ((status?.state !== 'failed' && status?.state !== 'closed') || !status.error) return;
+  const code = accessCode(status.error.code);
+  if (code) {
+    const problem = accessProblem(code);
+    return {
+      kind: 'access',
+      error: Object.assign(new Error(problem.detail), { cause: problem }),
+      statusError: { code, title: problem.title, message: problem.detail },
+    };
+  }
+  if (viewSyncFailed) {
+    return { kind: 'sync', error: Object.assign(new Error(status.error.message), { cause: status.error }), statusError: status.error };
+  }
+}
+
+// The accepted boundary owns the evidence of retirement. Status-only updates and retries
+// cannot erase it, even if they arrive before a new observer receives the snapshot.
+export const retiredSourceSnapshots = new WeakMap<SourceViewSnapshot, SourceMembershipFailure>();
+
+export function sourceMembershipFailure(snapshot: SourceViewSnapshot): SourceMembershipFailure | undefined {
+  return retiredSourceSnapshots.get(snapshot) ?? membershipFailureFromStatus(snapshot.status);
+}

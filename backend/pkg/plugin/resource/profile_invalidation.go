@@ -107,12 +107,22 @@ func (c *controller) invalidateSourceRoutesWithRecoveryLocked(pluginID string, c
 // Caller holds pluginsMu.RLock across its final mutation/delivery fence.
 // This read never issues authority, performs provider IO, or normalizes identity.
 func (c *controller) referenceCurrentLocked(pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) bool {
+	address := reference.Address
+	return c.authorityCurrentLocked(pluginID, route, address.Provider, address.Type, address.Authority)
+}
+
+func (c *controller) authorityCurrentLocked(pluginID string, route resourcev2.AccessRoute, provider, typ, authority string) bool {
 	generation := c.plugins[pluginID]
 	if generation == nil || generation.sourceChanging[route.Connection] {
 		return false
 	}
 	c.finite.mu.Lock()
 	defer c.finite.mu.Unlock()
+	return c.authorityMatchesLocked(pluginID, route, provider, typ, authority)
+}
+
+// Caller holds finite.mu while reading or committing work for this binding.
+func (c *controller) authorityMatchesLocked(pluginID string, route resourcev2.AccessRoute, provider, typ, authority string) bool {
 	resolver := c.finite.authorities[pluginID]
-	return resolver != nil && resolver.Matches(pluginID, route.Connection, reference.Address.Provider, reference.Address.Type, reference.Address.Authority)
+	return resolver != nil && resolver.Matches(pluginID, route.Connection, provider, typ, authority)
 }

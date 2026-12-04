@@ -48,6 +48,7 @@ import { commandOf, providersOf, runCommand } from './paletteProviders';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
 import { DEFAULT_RAIL_ICON, failedOf, inRailOrder, railOf } from './rail';
+import type { TabNavigation } from './useViewNavigation';
 
 type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
 
@@ -69,6 +70,7 @@ type Ready = Extract<PluginEntry, { readonly phase: 'ready' }>;
 export type HostPaletteDeps = {
   /** The tab model: places open through it, its tabs are listed, and the tab commands run on it. */
   readonly tabs: TabsStore;
+  readonly tabNavigation?: Pick<TabNavigation, 'answered'> | undefined;
   /** The installed plugins and the state each is in. */
   readonly plugins: PluginSource;
   /** What the tab model asks the host: a route's words and whether it can open, and a plugin's home. */
@@ -398,12 +400,9 @@ function tabsOf({ tabs, plugins, frames, names }: HostPaletteDeps, only: string 
 }
 
 /** What a tab operation answers, as far as a command reads it. */
-type TabAnswer = { readonly status: 'done' | 'noop' } | { readonly status: 'confirm' } | { readonly status: 'refused'; readonly message: string };
+type TabAnswer = { readonly status: 'done' | 'noop' | 'window' } | { readonly status: 'confirm' } | { readonly status: 'refused'; readonly message: string };
 
-/**
- * What a tab operation came to, as a command says it. A refusal is a refusal with the reason the tab model gave. `confirm` is one too: the model asks to be told the user chose to discard
- * what is unsaved, and the palette has no way to ask, so the tab stays and the user is told why.
- */
+/** A refusal is reported with the tab model's reason. Without a UI question, a dirty tab is left alone. */
 function outcomeOf(answer: TabAnswer): PaletteCommandOutcome {
   if (answer.status === 'refused') {
     return { ok: false, reason: answer.message };
@@ -422,7 +421,7 @@ type HostCommand = {
   readonly shortcut?: string;
   /** Why it cannot run now. Absent: it can. */
   readonly unavailable?: string;
-  readonly run: () => PaletteCommandOutcome;
+  readonly run: () => PaletteCommandOutcome | Promise<PaletteCommandOutcome>;
 };
 
 /**
@@ -430,7 +429,7 @@ type HostCommand = {
  * Close window (only on a Mac, and only when the app can close its window: elsewhere the main window hides and nothing brings it back, decision A17). The palette lists them and the runner looks them
  * up here, so what it runs is what it checked a moment before.
  */
-function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots }: HostPaletteDeps): HostCommand[] {
+function commandsOf({ tabs, tabNavigation, panel, platform, onCloseWindow, openSettings, filterButton, terminalScreenReader, terminalAccessibleView, newTerminal, terminalPanes, slots }: HostPaletteDeps): HostCommand[] {
   // The app's own window gets the chords the shell binds natively; a browser tab keeps those for itself, and the shell's Control Option chords are what work there.
   const native = onCloseWindow !== undefined;
   const tabRows = tabCommands({ tabs, platform, native }, tabs.getSnapshot().active);
@@ -441,7 +440,11 @@ function commandsOf({ tabs, panel, platform, onCloseWindow, openSettings, filter
     icon: tabRows[id].icon,
     shortcut: tabRows[id].shortcut,
     unavailable: tabRows[id].unavailable,
-    run: () => outcomeOf(tabRows[id].run()),
+    run: (): PaletteCommandOutcome | Promise<PaletteCommandOutcome> => {
+      const result = tabRows[id].run();
+      const answered = result.status === 'confirm' ? tabNavigation?.answered(result) : undefined;
+      return answered ? answered.then(applied => applied === undefined ? { keepOpen: true } : outcomeOf(applied)) : outcomeOf(result);
+    },
   }));
   const add = filterButton?.();
   if (add !== undefined) {
@@ -711,7 +714,8 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
         return { ok: false, reason: 'This command is not available.' };
       }
 
-      return deps.connections.actions.goOrSwitch(target, connection).then((result): PaletteCommandOutcome => (result.ok ? true : { ok: false, reason: result.reason }));
+      return deps.connections.actions.goOrSwitch(target, connection).then((result): PaletteCommandOutcome =>
+        result.ok ? true : result.cancelled ? { keepOpen: true } : { ok: false, reason: result.reason });
     }
 
     // A command a plugin's row names, by the id the plugin and the command make together: the plugin may have left since the row was listed.
@@ -728,12 +732,24 @@ export function createHostPalette(deps: HostPaletteDeps): HostPalette {
   const store = createPaletteStore({
     // What the tab model made of the open (the route with the connection the tab was given) is what is remembered, whichever tab it opened, so a place is remembered as it was reached and not as its row named it.
     open: (destination, options) => {
-      const result = tabs.open(destination, options);
-      if (result.status === 'done') {
-        const route = tabs.getSnapshot().tabs[result.id]?.location.route;
+      const remember = (id: string) => {
+        const route = tabs.getSnapshot().tabs[id]?.location.route;
         if (route !== undefined && route.kind !== 'extension-view') {
           store.record({ route, kind: 'page' });
         }
+      };
+
+      const result = tabs.open(destination, options);
+      if (result.status === 'done') {
+        remember(result.id);
+      }
+
+      if (result.status === 'confirm') {
+        void deps.tabNavigation?.answered(result)?.then(applied => {
+          if (applied?.status === 'done' && 'id' in applied) {
+            remember(applied.id);
+          }
+        });
       }
 
       return result;

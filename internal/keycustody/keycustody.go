@@ -46,6 +46,16 @@ const (
 	KindMacOSKeychain Kind = "macos-keychain"
 )
 
+// PrivateToStateRoot reports whether a custody of this kind keeps its keys inside the state root of the instance that uses it, so that
+// a key that it holds is the key of that state root's store and of no other. [DevelopmentFile] does: its key files are in the root.
+// The keystores of the operating system keep a user's keys for the user, and one of them serves every state root that the user has,
+// and every copy of one, so a key that it holds may be the key of another store: the answer is false for them, and for every kind
+// that is not known to be private, present or future. A custody that is added is shared until this says that it is not. The answer
+// holds for a custody that is made over the state root that its store is opened on, as the application makes it, in one place; a
+// custody made over another root than its store's is a wiring error that a kind cannot reveal. What destroys a key on the strength of
+// a file that sits in a state root (credentialstore.Store.Reset) asks this first.
+func PrivateToStateRoot(kind Kind) bool { return kind == KindDevelopmentFile }
+
 const (
 	// KeySize is the size of every key, in bytes.
 	KeySize = 32

@@ -155,6 +155,17 @@ func TestEvaluateRuntimeAllowsAndCanonicalizesBoundCalls(t *testing.T) {
 	})
 }
 
+func TestAuditGatewayKeepsAcquiredTargetSchemaLocal(t *testing.T) {
+	policy := defaultPolicy(t)
+	const resource = pluginPkg + "/resource.ServiceWrapper."
+	for _, call := range []func(string, string) string{callByName, callByID} {
+		require.True(t, policy.EvaluateRuntime(post(call(resource+"ResolveEditorSchema", "[]"))).Allowed)
+		verdict := policy.EvaluateRuntime(post(call(resource+"ResolveTargetEditorSchema", "[]")))
+		require.Equal(t, ReasonMethodDenied, verdict.Reason)
+		require.Nil(t, verdict.Forward)
+	}
+}
+
 func TestValidCallIDPrefix(t *testing.T) {
 	valid := []string{"s1/", "s1:", "s1.", "a-b_C9/", "A/", strings.Repeat("a", maxCallIDPrefixBytes-1) + "/"}
 	for _, prefix := range valid {

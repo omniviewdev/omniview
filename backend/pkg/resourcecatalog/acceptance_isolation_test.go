@@ -112,7 +112,7 @@ func TestAcceptanceIdenticalTypeIsolationAcrossScopeAndRevision(t *testing.T) {
 		p07RequireAdmitted(t, tc.result.Schema, `{"`+tc.marker+`":"v"}`, p07Complete)
 		request := resourcev2.SchemaRequest{Route: resourcev2.AccessRoute{Connection: tc.fixture.key.Connection},
 			Type: "instance", Target: tc.fixture.entry.Target}
-		owned, err := tc.fixture.snapshot.Target(request)
+		owned, err := tc.fixture.snapshot.Target(request, "")
 		if err != nil || owned != tc.fixture.entry {
 			t.Fatalf("%s exact target = %v, %v", tc.name, owned, err)
 		}
@@ -129,8 +129,8 @@ func TestAcceptanceIdenticalTypeIsolationAcrossScopeAndRevision(t *testing.T) {
 			if other.fixture.key.Connection != tc.fixture.key.Connection {
 				foreign := request
 				foreign.Route.Connection = other.fixture.key.Connection
-				_, err := tc.fixture.snapshot.Target(foreign)
-				p07RequireResetRequired(t, err, tc.name+": foreign route")
+				_, foreignErr := tc.fixture.snapshot.Target(foreign, "")
+				p07RequireResetRequired(t, foreignErr, tc.name+": foreign route")
 			}
 		}
 	}
@@ -207,7 +207,7 @@ func TestAcceptanceIdenticalTypeIsolationAcrossScopeAndRevision(t *testing.T) {
 		p07RequireResetRequired(t, err, tc.name+": retired target")
 		p07RequireResetRequired(t, previous.entry.Current(previousResult.Observation), tc.name+": stale observation")
 		_, err = previous.snapshot.Target(resourcev2.SchemaRequest{
-			Route: resourcev2.AccessRoute{Connection: previous.key.Connection}, Type: "instance", Target: previous.entry.Target})
+			Route: resourcev2.AccessRoute{Connection: previous.key.Connection}, Type: "instance", Target: previous.entry.Target}, "")
 		p07RequireResetRequired(t, err, tc.name+": old exact target")
 		replaced := resolveEntry(next)
 		p07RequireMarker(t, replaced.Schema, tc.marker)
@@ -307,7 +307,7 @@ func TestAcceptanceSameReferenceOnTwoConnectionsIsFetchedIndependently(t *testin
 		t.Fatalf("fetches = %d, want one per connection", started.Load())
 	}
 	_, err := snapshots[0].Target(resourcev2.SchemaRequest{Route: resourcev2.AccessRoute{Connection: connections[1].name},
-		Type: "instance", Target: entries[1].Target})
+		Type: "instance", Target: entries[1].Target}, "")
 	p07RequireResetRequired(t, err, "another connection's exact target")
 	if stats := catalog.Stats(); stats.Documents != 2 || stats.Entries != 2 {
 		t.Fatalf("stats = %+v", stats)
@@ -361,7 +361,7 @@ func TestAcceptanceConcurrentReplacementNeverServesAnotherScopesSchema(t *testin
 				representation := descriptor.Types[0].Representations[0]
 				entry, err := snapshot.Target(resourcev2.SchemaRequest{
 					Route: resourcev2.AccessRoute{Connection: routeKey.Connection}, Type: "instance",
-					Target: resourcev2.SchemaTarget{Representation: &representation}})
+					Target: resourcev2.SchemaTarget{Representation: &representation}}, "")
 				if err != nil {
 					if resourcev2.ErrorCode(err) != "RESET_REQUIRED" {
 						fail("slot %d revision %d: unexpected target error %v", slot, revision, err)
@@ -514,7 +514,7 @@ func TestAcceptanceSupportRefreshPreservesInflightTargetButFormatChangeCancels(t
 	}
 	p07RequireResetRequired(t, entry.Current(""), "retired target observation")
 	_, err = next.Target(resourcev2.SchemaRequest{Route: resourcev2.AccessRoute{Connection: key.Connection},
-		Type: typ.Type, Target: entry.Target})
+		Type: typ.Type, Target: entry.Target}, "")
 	p07RequireResetRequired(t, err, "retired exact format")
 
 	current, err := next.Entry("instance", "native")

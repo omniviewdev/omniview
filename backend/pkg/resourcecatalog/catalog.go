@@ -66,6 +66,7 @@ type Snapshot struct {
 type documentKey struct {
 	reference resourcev2.SchemaDocumentReference
 	dialect   string
+	authority string
 }
 
 type documentAssociation struct {
@@ -88,6 +89,7 @@ type Entry struct {
 	Descriptor                                   resourcev2.ResourceType
 	Target                                       resourcev2.SchemaTarget
 	snapshot                                     *Snapshot
+	authority                                    string
 	active                                       bool
 	flight                                       *resolutionFlight
 	outcome                                      *resolutionOutcome
@@ -158,8 +160,7 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 				if e != nil {
 					c.retireEntryLocked(e)
 				}
-				e = &Entry{Type: typ.Type, Representation: representation.ID, RepresentationRevision: representation.Revision,
-					Descriptor: descriptor, Target: resourcev2.SchemaTarget{Representation: new(representation)}, snapshot: s, active: true}
+				e = s.newEntry(descriptor, resourcev2.SchemaTarget{Representation: new(representation), Auxiliary: nil}, "")
 			}
 			next[id] = e
 		}
@@ -337,9 +338,19 @@ func (s *Snapshot) Entries() []*Entry {
 	return out
 }
 
-// Target admits exactly one current representation or exact auxiliary resource.
-// Principal, authority and grant admission belong to the host boundary before this call.
-func (s *Snapshot) Target(request resourcev2.SchemaRequest) (*Entry, error) {
+func (s *Snapshot) newEntry(descriptor resourcev2.ResourceType, target resourcev2.SchemaTarget, authority string) *Entry {
+	e := new(Entry)
+	e.Type, e.Descriptor, e.Target = descriptor.Type, descriptor, target
+	if representation := target.Representation; representation != nil {
+		e.Representation, e.RepresentationRevision = representation.ID, representation.Revision
+	}
+	e.snapshot, e.authority, e.active = s, authority, true
+	return e
+}
+
+// Target selects exactly one representation or auxiliary resource for the
+// host-admitted authority. Changing authority retires the previous target owner.
+func (s *Snapshot) Target(request resourcev2.SchemaRequest, authority string) (*Entry, error) {
 	if err := resourcev2.ValidateSchemaRequest(request); err != nil {
 		return nil, err
 	}
@@ -350,15 +361,37 @@ func (s *Snapshot) Target(request resourcev2.SchemaRequest) (*Entry, error) {
 		return nil, resetRequired()
 	}
 	if representation := request.Target.Representation; representation != nil {
-		e := s.entries[[2]string{request.Type, representation.ID}]
-		if e == nil {
-			return nil, resourcev2.NewError(codeNotFound, "Resource type or representation is not in the route catalog.")
-		}
-		if e.RepresentationRevision != representation.Revision {
-			return nil, resetRequired()
-		}
+		return s.representationTargetLocked(request.Type, *representation, authority)
+	}
+	return s.auxiliaryTargetLocked(request, authority)
+}
+
+func (s *Snapshot) representationTargetLocked(resourceType string, representation resourcev2.Representation, authority string) (*Entry, error) {
+	id := [2]string{resourceType, representation.ID}
+	e := s.entries[id]
+	if e == nil {
+		return nil, resourcev2.NewError(codeNotFound, "Resource type or representation is not in the route catalog.")
+	}
+	if e.RepresentationRevision != representation.Revision {
+		return nil, resetRequired()
+	}
+	if e.authority == authority {
 		return e, nil
 	}
+	c := s.catalog
+	c.retireEntryLocked(e)
+	for key, auxiliary := range s.aux {
+		if auxiliary.Type == resourceType && auxiliary.authority != authority {
+			c.retireEntryLocked(auxiliary)
+			delete(s.aux, key)
+		}
+	}
+	e = s.newEntry(e.Descriptor, e.Target, authority)
+	s.entries[id] = e
+	return e, nil
+}
+
+func (s *Snapshot) auxiliaryTargetLocked(request resourcev2.SchemaRequest, authority string) (*Entry, error) {
 	descriptor, ok := s.descriptors[request.Type]
 	if !ok {
 		return nil, resourcev2.NewError(codeNotFound, "Resource type is not in the route catalog.")
@@ -367,6 +400,9 @@ func (s *Snapshot) Target(request resourcev2.SchemaRequest) (*Entry, error) {
 		return nil, err
 	}
 	auxiliary := *request.Target.Auxiliary
+	if auxiliary.Reference.Address.Authority != authority {
+		return nil, resetRequired()
+	}
 	auxiliary.Reference.Address.Scope = slices.Clone(auxiliary.Reference.Address.Scope)
 	slices.SortFunc(auxiliary.Reference.Address.Scope, func(a, b resourcev2.ScopeEntry) int {
 		if a.Dimension < b.Dimension {
@@ -382,15 +418,16 @@ func (s *Snapshot) Target(request resourcev2.SchemaRequest) (*Entry, error) {
 	if e := s.aux[id]; e != nil {
 		return e, nil
 	}
-	// A new source revision replaces only the same auxiliary resource/key owner.
+	// Retire auxiliary owners from the previous authority and superseded revisions
+	// of this exact resource/key.
 	for key, e := range s.aux {
-		a, b := e.Target.Auxiliary, &auxiliary
-		if a.Key == b.Key && reflect.DeepEqual(a.Reference, b.Reference) {
-			c.retireEntryLocked(e)
+		a := e.Target.Auxiliary
+		if e.Type == request.Type && (e.authority != authority || (a.Key == auxiliary.Key && reflect.DeepEqual(a.Reference, auxiliary.Reference))) {
+			s.catalog.retireEntryLocked(e)
 			delete(s.aux, key)
 		}
 	}
-	if len(s.aux) >= c.policy.MaxRetainedDocuments {
+	if len(s.aux) >= s.catalog.policy.MaxRetainedDocuments {
 		return nil, pressure("schema target capacity is exhausted")
 	}
 	if auxiliary.SourceRevision != nil {
@@ -399,7 +436,7 @@ func (s *Snapshot) Target(request resourcev2.SchemaRequest) (*Entry, error) {
 	if auxiliary.Reference.Incarnation != nil {
 		auxiliary.Reference.Incarnation = new(*auxiliary.Reference.Incarnation)
 	}
-	e := &Entry{Type: request.Type, Descriptor: descriptor, Target: resourcev2.SchemaTarget{Auxiliary: &auxiliary}, snapshot: s, active: true}
+	e := s.newEntry(descriptor, resourcev2.SchemaTarget{Representation: nil, Auxiliary: &auxiliary}, authority)
 	s.aux[id] = e
 	return e, nil
 }
@@ -530,7 +567,7 @@ func (e *Entry) resolve(ctx context.Context, resolve BindingSource, fetch Docume
 	case schemaStateUnavailable:
 		return result, unavailableBinding(binding)
 	case schemaStateAvailable:
-		result.Schema, err = e.snapshot.acquireBinding(ctx, binding, fetch)
+		result.Schema, err = e.acquireBinding(ctx, binding, fetch)
 		if result.Schema != nil && len(binding.Document) > 0 {
 			result.Binding.Document = result.Schema.Document.RawJSON()
 		}
@@ -581,7 +618,7 @@ func unavailableBinding(b resourcev2.SchemaBinding) error {
 	return &bindingUnavailableError{resourcev2.NewError(code, "Schema is unavailable for this target.")}
 }
 
-func (s *Snapshot) acquireBinding(ctx context.Context, b resourcev2.SchemaBinding, fetch DocumentSource) (*Schema, error) {
+func (e *Entry) acquireBinding(ctx context.Context, b resourcev2.SchemaBinding, fetch DocumentSource) (*Schema, error) {
 	if ctx.Err() != nil {
 		return nil, contextError(ctx)
 	}
@@ -589,6 +626,7 @@ func (s *Snapshot) acquireBinding(ctx context.Context, b resourcev2.SchemaBindin
 	if err != nil {
 		return nil, err
 	}
+	s := e.snapshot
 	var d *Document
 	if len(b.Document) > 0 {
 		d, err = s.catalog.store.acquire(b.Dialect, b.Document, s.catalog.policy)
@@ -597,7 +635,7 @@ func (s *Snapshot) acquireBinding(ctx context.Context, b resourcev2.SchemaBindin
 	} else if fetch == nil {
 		return nil, resourcev2.NewError(codeUnsupported, "provider does not serve schema documents")
 	} else {
-		d, err = s.fetchDocument(ctx, *b.DocumentRef, b.Dialect, fetch)
+		d, err = s.fetchDocument(ctx, documentKey{reference: *b.DocumentRef, dialect: b.Dialect, authority: e.authority}, fetch)
 	}
 	if err != nil {
 		return nil, err
@@ -634,14 +672,13 @@ func resolveRoot(d *Document, rules dialectRules, root string) (NodeID, bool) {
 	return d.Lookup(pointer)
 }
 
-// fetchDocument retains only normalized content. Successful exact-ref/dialect
-// associations reuse the existing store; no parallel raw document cache exists.
-func (s *Snapshot) fetchDocument(ctx context.Context, ref resourcev2.SchemaDocumentReference, dialect string, fetch DocumentSource) (*Document, error) {
+// fetchDocument coalesces exact references only within the admitted authority.
+// The store shares immutable content, not observations or provider work.
+func (s *Snapshot) fetchDocument(ctx context.Context, key documentKey, fetch DocumentSource) (*Document, error) {
 	if ctx.Err() != nil {
 		return nil, contextError(ctx)
 	}
 	c := s.catalog
-	key := documentKey{ref, dialect}
 	c.mu.Lock()
 	if s.retired {
 		c.mu.Unlock()
@@ -659,51 +696,7 @@ func (s *Snapshot) fetchDocument(ctx context.Context, ref resourcev2.SchemaDocum
 		workCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 		flight = &documentFetch{done: make(chan struct{}), cancel: cancel}
 		s.fetches[key] = flight
-		go func() {
-			var raw resourcev2.SchemaDocument
-			var err error
-			if workCtx.Err() != nil {
-				err = contextError(workCtx)
-			} else {
-				raw, err = fetch(workCtx, ref)
-			}
-			var document *Document
-			if err == nil && raw.Reference != ref {
-				err = invalidf("schema document reference does not match binding")
-			}
-			if err == nil && raw.Dialect != dialect {
-				err = invalidf("schema document dialect does not match binding")
-			}
-			if err == nil && workCtx.Err() != nil {
-				err = contextError(workCtx)
-			}
-			if err == nil {
-				document, err = c.store.acquire(dialect, raw.Document, c.policy)
-			}
-			c.mu.Lock()
-			if s.retired || s.fetches[key] != flight || flight.waiters == 0 || workCtx.Err() != nil {
-				if document != nil {
-					c.store.release(document)
-				}
-				document, err = nil, resetRequired()
-			} else if err == nil {
-				if len(s.documents) >= c.policy.MaxRetainedDocuments {
-					var oldest documentKey
-					var observed time.Time
-					for k, a := range s.documents {
-						if observed.IsZero() || a.observed.Before(observed) {
-							oldest, observed = k, a.observed
-						}
-					}
-					delete(s.documents, oldest)
-				}
-				s.documents[key] = documentAssociation{digest: document.Digest, observed: time.Now()}
-			}
-			flight.document, flight.err = document, err
-			close(flight.done)
-			c.mu.Unlock()
-			cancel()
-		}()
+		go s.runDocumentFetch(workCtx, key, flight, fetch)
 	}
 	flight.waiters++
 	c.mu.Unlock()
@@ -733,4 +726,56 @@ func (s *Snapshot) fetchDocument(ctx context.Context, ref resourcev2.SchemaDocum
 		return nil, contextError(ctx)
 	}
 	return document, err
+}
+
+func (s *Snapshot) runDocumentFetch(ctx context.Context, key documentKey, flight *documentFetch, fetch DocumentSource) {
+	defer flight.cancel()
+	document, err := s.acquireDocument(ctx, key, fetch)
+	c := s.catalog
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s.retired || s.fetches[key] != flight || flight.waiters == 0 || ctx.Err() != nil {
+		if document != nil {
+			c.store.release(document)
+		}
+		document, err = nil, resetRequired()
+	} else if err == nil {
+		s.rememberDocumentLocked(key, document.Digest)
+	}
+	flight.document, flight.err = document, err
+	close(flight.done)
+}
+
+func (s *Snapshot) acquireDocument(ctx context.Context, key documentKey, fetch DocumentSource) (*Document, error) {
+	if ctx.Err() != nil {
+		return nil, contextError(ctx)
+	}
+	raw, err := fetch(ctx, key.reference)
+	if err != nil {
+		return nil, err
+	}
+	if raw.Reference != key.reference {
+		return nil, invalidf("schema document reference does not match binding")
+	}
+	if raw.Dialect != key.dialect {
+		return nil, invalidf("schema document dialect does not match binding")
+	}
+	if ctx.Err() != nil {
+		return nil, contextError(ctx)
+	}
+	return s.catalog.store.acquire(key.dialect, raw.Document, s.catalog.policy)
+}
+
+func (s *Snapshot) rememberDocumentLocked(key documentKey, digest [32]byte) {
+	if len(s.documents) >= s.catalog.policy.MaxRetainedDocuments {
+		var oldest documentKey
+		var observed time.Time
+		for k, association := range s.documents {
+			if observed.IsZero() || association.observed.Before(observed) {
+				oldest, observed = k, association.observed
+			}
+		}
+		delete(s.documents, oldest)
+	}
+	s.documents[key] = documentAssociation{digest: digest, observed: time.Now()}
 }

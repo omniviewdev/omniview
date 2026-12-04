@@ -277,13 +277,13 @@ func (s *ExtensionReadService) read(ctx context.Context, owner string, req exten
 	if !ok {
 		return unavailableRead()
 	}
-	ctx, catalog, err := s.ctrl.admitAncillaryCatalog(ctx, owner, provider, gen, route, root.Address.Type, &root)
+	ctx, catalogAdmission, err := s.ctrl.admitAncillaryCatalog(ctx, owner, provider, gen, route, root.Address.Type, &root)
 	if err != nil {
 		return unavailableRead()
 	}
 	admission := relatedReadAdmission{service: s, owner: owner, generation: gen, binding: &req.Binding, contract: &contract, guard: guard}
 	request := extensionread.Request{Operation: contract.Operation, Root: root, Route: route, Sources: nil}
-	result, proof := admission.collect(ctx, reader, catalog, &request)
+	result, proof := admission.collect(ctx, reader, catalogAdmission.catalog, &request)
 	return admission.disclose(ctx, result, proof)
 }
 

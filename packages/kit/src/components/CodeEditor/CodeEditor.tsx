@@ -1,0 +1,35 @@
+import { useContext } from 'react';
+import { EditorWorkspace, EditorWorkspaceContext, type EditorViewOption } from '../EditorWorkspace/EditorWorkspace';
+import type { CodeEditorProps } from './editorState';
+import { EditorPlaceholder } from './EditorStatus';
+import { useEditorSurface } from './useEditorSurface';
+import styles from './Editor.module.css';
+
+const sourceView: readonly EditorViewOption[] = [{ value: 'source', label: 'Source' }];
+
+function SourceSurface({ input: props }: { readonly input: CodeEditorProps }) {
+  const { container, phase } = useEditorSurface('source', props, (runtime, node, scope, notify) =>
+    runtime.createSource(node, scope, notify), props.autoFocus);
+  return (
+    <div className={styles.surface}>
+      <div ref={container} className={styles.viewport} aria-busy={phase === 'loading'} data-ov-editor-input="" data-ov-selectable="" />
+      <EditorPlaceholder phase={phase} kind="editor" />
+    </div>
+  );
+}
+
+/** A lazily loaded source editor. Share its workspace with a mounted comparison or form to switch views without losing undo. */
+export const CodeEditor = Object.assign(
+  function CodeEditor(props: CodeEditorProps) {
+    const workspace = useContext(EditorWorkspaceContext);
+    return workspace ? <SourceSurface input={props} /> : (
+      <EditorWorkspace view="source" views={sourceView} onViewChange={() => undefined} identity={props.accessibleLabel}>
+        <SourceSurface input={props} />
+      </EditorWorkspace>
+    );
+  },
+  {
+    /** Lets a plugin detect presentation support when the running host supplied this component. */
+    supportsPresentation: true as const,
+  },
+);

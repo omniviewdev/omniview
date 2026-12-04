@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import ts from 'typescript';
 
 export type SourceFile = { name: string; code: string };
@@ -77,6 +77,7 @@ export function exampleSources(inputs: readonly Input[], kit: string): ExampleSo
     }).filter(({ identifier }) => exportName === undefined || identifier === exportName);
     if (!examples.length) throw new Error(`No source examples for ${group}${exportName ? `.${exportName}` : ''}`);
 
+    const root = path.startsWith(`${kit}${sep}`) ? kit : dirname(path);
     return examples.map(({ statement, identifier }) => {
       const imports = new Set<ts.Declaration>();
       const statements = new Set<ts.Statement>();
@@ -112,7 +113,10 @@ export function exampleSources(inputs: readonly Input[], kit: string): ExampleSo
         if (specifier === '@omniviewdev/kit' || specifier === '@omniviewdev/kit/styles.css' || specifier === 'react') return specifier;
         const resolved = resolve(dirname(from), specifier);
         if (specifier.startsWith('.') && resolved === publicLogTypes) return '@omniviewdev/kit';
-        if (!/^\.\/[\w.-]+$/.test(specifier)) throw new Error(`Unsupported dependency ${specifier} in ${from}`);
+        const local = relative(root, resolved);
+        if (!/^(?:\.\/|(?:\.\.\/)+)(?:[\w-]+\/)*[\w.-]+$/.test(specifier) || local === '..' || local.startsWith(`..${sep}`)) {
+          throw new Error(`Unsupported dependency ${specifier} in ${from}`);
+        }
         const target = [resolved, `${resolved}.ts`, `${resolved}.tsx`].find((file) => /\.(?:ts|tsx|css)$/.test(file) && existsSync(file));
         if (!target) throw new Error(`Unresolved local dependency ${specifier} in ${from}`);
         if (target === path) throw new Error(`Example cannot import its own source module: ${from}`);
@@ -136,7 +140,7 @@ export function exampleSources(inputs: readonly Input[], kit: string): ExampleSo
             for (const { start, end, code } of replacements.reverse()) file.code = file.code.slice(0, start) + code + file.code.slice(end);
           }
         }
-        return specifier;
+        return `./${basename(specifier)}`;
       }
 
       const importLines = ast.statements.flatMap((item) => {
