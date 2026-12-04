@@ -1,4 +1,4 @@
-import type { AccessRoute, Count, EnumerateRequest, GetRequest, NativeQueryRequest, QueryScope, ReadTarget, Record as ResourceRecord, Representation, ResourceReference, ScopeEntry, SourcePage } from './domain';
+import type { AccessRoute, Count, EnumerateRequest, GetRequest, NativeQueryRequest, QueryScope, ReadTarget, Record as ResourceRecord, Representation, ResourceReference, ScopeEntry, SourcePage, Value } from './domain';
 import type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState } from '../../types/source';
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import type { AppError } from '../../errors/types';
@@ -26,6 +26,14 @@ export interface FiniteQueryResult {
   count: { kind: 'exact'; value: string };
   /** More matches exist; this finite window has no continuation. */
   truncated: boolean;
+  /** Exact counts over this same snapshot, before the facet's own selection. */
+  facet?: {
+    id: string;
+    buckets: readonly { value: Value; count: string }[];
+    missingCount: string;
+    nullCount: string;
+    otherCount: string;
+  };
   source: {
     epoch: string;
     attempt: string;

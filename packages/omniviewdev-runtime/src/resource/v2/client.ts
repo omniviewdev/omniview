@@ -202,7 +202,10 @@ export const AttachStreamAction = (handleID: string) =>
 export const CancelStreamAction = (handleID: string) =>
   invoke<void>('CancelStreamAction', handleID);
 
-export const OpenSourceView = (pluginID: string, request: HostSourceViewRequest) =>
+export const OpenSourceView = (
+  pluginID: string,
+  request: HostSourceViewRequest & ({ retainOnly?: false } | { retainOnly: true; updates: 'none' }),
+) =>
   invoke<HostSourceViewOpened>('OpenSourceView', pluginID, request);
 export const SyncSourceView = (pluginID: string, viewID: string) =>
   invoke<void>('SyncSourceView', pluginID, viewID);

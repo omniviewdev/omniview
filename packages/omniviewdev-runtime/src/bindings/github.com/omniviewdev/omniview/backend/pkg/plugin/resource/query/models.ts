@@ -40,6 +40,76 @@ export class BindingType {
     }
 }
 
+export class FiniteFacetBucket {
+    "value": resourcev2$0.Value;
+    "count": string;
+
+    /** Creates a new FiniteFacetBucket instance. */
+    constructor($$source: Partial<FiniteFacetBucket> = {}) {
+        if (!("value" in $$source)) {
+            this["value"] = null;
+        }
+        if (!("count" in $$source)) {
+            this["count"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FiniteFacetBucket instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FiniteFacetBucket {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FiniteFacetBucket($$parsedSource as Partial<FiniteFacetBucket>);
+    }
+}
+
+/**
+ * FiniteFacetResult counts the base query before applying the facet selection.
+ * Every base match contributes to one declared bucket, Missing, Null or Other.
+ */
+export class FiniteFacetResult {
+    "id": string;
+    "buckets": FiniteFacetBucket[];
+    "missingCount": string;
+    "nullCount": string;
+    "otherCount": string;
+
+    /** Creates a new FiniteFacetResult instance. */
+    constructor($$source: Partial<FiniteFacetResult> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("buckets" in $$source)) {
+            this["buckets"] = [];
+        }
+        if (!("missingCount" in $$source)) {
+            this["missingCount"] = "";
+        }
+        if (!("nullCount" in $$source)) {
+            this["nullCount"] = "";
+        }
+        if (!("otherCount" in $$source)) {
+            this["otherCount"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FiniteFacetResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FiniteFacetResult {
+        const $$createField1_0 = $$createType3;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("buckets" in $$parsedSource) {
+            $$parsedSource["buckets"] = $$createField1_0($$parsedSource["buckets"]);
+        }
+        return new FiniteFacetResult($$parsedSource as Partial<FiniteFacetResult>);
+    }
+}
+
 /**
  * ProjectedValue distinguishes an absent path from a reachable null.
  */
@@ -68,3 +138,5 @@ export class ProjectedValue {
 // Private type creation functions
 const $$createType0 = BindingType.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
+const $$createType2 = FiniteFacetBucket.createFrom;
+const $$createType3 = $Create.Array($$createType2);

@@ -3,5 +3,7 @@
 
 export {
     BindingType,
+    FiniteFacetBucket,
+    FiniteFacetResult,
     ProjectedValue
 } from "./models.js";
