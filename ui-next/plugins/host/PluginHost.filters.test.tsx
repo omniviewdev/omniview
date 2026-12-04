@@ -147,6 +147,29 @@ describe('a filter list under contributionV1', () => {
     expect(screen.queryByRole('link', { name: 'alpha' })).toBeNull();
   });
 
+  it('withholds a malformed provider descriptor without breaking the live list', async () => {
+    const { page } = filtered();
+    const offered: FilterListPageV1<Widget> = {
+      ...page,
+      definition: { ...page.definition, filters: {
+        ...page.definition.filters, pinned: ['class'],
+        fields: [...page.definition.filters.fields, {
+          id: 'class', label: 'Class', kind: 'provider-choice', options: [{ value: 'active', label: 'Active' }],
+        }],
+      } },
+      usePage: (context) => {
+        const view = page.usePage(context);
+        return { ...view, source: { ...view.source, providerQuery: null as unknown as ListFilterSource<Widget>['providerQuery'] } };
+      },
+    };
+    const { user } = mount(entry(offered, 'new'));
+    await user.click(screen.getByRole('button', { name: 'Class', exact: true }));
+    const editor = within(screen.getByRole('group', { name: 'Class values' }));
+    expect(editor.getByRole('status')).toHaveTextContent('Snapshot scope is not available.');
+    expect(editor.getByRole('checkbox', { name: 'Active' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'alpha' })).toBeVisible();
+  });
+
   it.each(['Node', 'text'] as const)('blocks same-tab rollback with saved %s until the user clears it', async (kind) => {
     const old = { ...base, usePage: vi.fn(base.usePage) };
     const { user, replace } = mount(entry(filtered().page, 'new'));

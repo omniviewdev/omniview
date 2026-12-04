@@ -527,7 +527,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const snapshotStatus = inSnapshot ? (
     <div className={styles.snapshot} data-ov-part="snapshot-provenance">
       <p role="status">{snapshot?.kind === 'ready'
-        ? `${snapshotLabel} snapshot · ${observedScope} · observed ${snapshotTime(snapshot.observedAt)} · Resource address order. Not live.`
+        ? `${snapshotLabel} snapshot · ${observedScope} · observed ${snapshotTime(snapshot.observedAt)} · Resource address order. Not live. Live filters and sort do not apply.`
         : `${snapshotLabel} snapshot${observedScope === undefined ? '' : ` · ${observedScope}`}. Not live.`}</p>
       <Button size="compact" variant="ghost" onClick={(event) => {
         event.currentTarget.closest('[data-ov-block="toolbar"]')?.querySelector<HTMLButtonElement>('[data-ov-part="add-filter"]')?.focus();

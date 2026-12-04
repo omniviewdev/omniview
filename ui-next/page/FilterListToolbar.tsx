@@ -280,7 +280,7 @@ function SnapshotEditor({ field, snapshot }: {
           return (
             <div key={value} className={styles.counted} data-ov-part="filter-option">
               <label className={styles.option}>
-                <input type="checkbox" checked={checked} disabled={!checked && (unavailable || (counts !== undefined && count === undefined))}
+                <input type="checkbox" checked={checked} disabled={unavailable || (!checked && counts !== undefined && count === undefined)}
                   aria-describedby={count === undefined ? undefined : optionId} onChange={() => {
                     onSelect(checked ? selected.filter(item => item !== value) : [...selected, value]);
                   }} />
@@ -689,9 +689,10 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
   });
   const snapshotField = snapshot?.field;
   const snapshotValues = snapshot?.selected;
+  const liveClauses = localEnabled ? applied.clauses : EMPTY;
   const byField = useMemo(() => {
     const clauses = new Map<string, Clause[]>();
-    for (const clause of applied.clauses) {
+    for (const clause of liveClauses) {
       const fieldClauses = clauses.get(clause.field);
       if (fieldClauses === undefined) {
         clauses.set(clause.field, [clause]);
@@ -705,7 +706,7 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
     }
 
     return clauses;
-  }, [applied.clauses, snapshotField, snapshotValues]);
+  }, [liveClauses, snapshotField, snapshotValues]);
   const reportRevocation = useReportPreviewRevocation(props);
   const appliedOrder = useMemo(() => byField.size === 0 ? EMPTY : [...byField.keys()], [byField]);
   const faulted = faultReason !== undefined;

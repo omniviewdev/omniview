@@ -732,17 +732,21 @@ async function phase(page, _engine, scope) {
   const namespace = process.env.PHASE_NAMESPACE;
   if (!namespace) throw new Error('Set PHASE_NAMESPACE to the isolated namespace used by this probe.');
   const kubeconfig = process.env.KUBECONFIG_PATH ?? '/tmp/ov-1a6-env/kubeconfig';
-  const { items } = JSON.parse(await kubectl(kubeconfig, ['get', 'pods', '-n', namespace, '-o', 'json']));
+  const oracle = await kubectl(kubeconfig, ['get', 'pods', '-n', namespace, '-o',
+    'jsonpath={range .items[*]}{.metadata.name}{"\\t"}{.status.phase}{"\\n"}{end}']);
+  const items = oracle.trimEnd().split('\n').filter(Boolean).map((line) => {
+    const [name, phase] = line.split('\t');
+    return { name, phase };
+  }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   if (!items.length) throw new Error(`No Pods in namespace ${namespace}.`);
   const phases = ['Pending', 'Running', 'Succeeded', 'Failed', 'Unknown'];
-  const rowsFor = (choices) => items.filter((pod) => choices.includes(pod.status?.phase))
-    .map((pod) => ({ name: pod.metadata.name, phase: pod.status.phase }))
-    .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const rowsFor = (choices) => items.filter((pod) => choices.includes(pod.phase));
   const initial = phases.find((value) => rowsFor([value]).length > 0);
   if (!initial) throw new Error('Fixture has no Pods in the declared phase domain.');
   const other = phases.find((value) => value !== initial);
 
   const calls = [];
+  const readRequests = [];
   const observe = (request) => {
     if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/wails/runtime')) return;
     const call = request.postDataJSON()?.args;
@@ -752,7 +756,10 @@ async function phase(page, _engine, scope) {
       calls.push({ method });
     } else if (method === 'QueryOnce') {
       const spec = JSON.parse(call.args[1]);
-      if (spec.facet?.id === 'phase') calls.push({ method, holder: spec.sourceViewId, selected: spec.facet.selected, size: spec.delivery.pageSize });
+      if (spec.facet?.id === 'phase') {
+        readRequests.push(request);
+        calls.push({ method, holder: spec.sourceViewId, selected: spec.facet.selected, size: spec.delivery.pageSize });
+      }
     } else if (method === 'RefreshSourceView' || method === 'CloseSourceView') {
       calls.push({ method, holder: call.args?.[1] });
     }
@@ -760,11 +767,20 @@ async function phase(page, _engine, scope) {
   page.on('request', observe);
   try {
     await fresh(page);
-    await page.getByRole('button', { name: /^Namespaces:/ }).click();
-    const scopeSearch = page.getByRole('combobox', { name: 'Namespaces' });
-    await scopeSearch.fill(namespace);
-    await page.getByRole('option', { name: namespace, exact: true }).click();
-    await scopeSearch.press('Escape');
+    const face = page.getByRole('button', { name: /^Namespaces:/ });
+    const chosen = page.getByRole('button', { name: `Namespaces: ${namespace}`, exact: true });
+    if (!await chosen.isVisible()) {
+      await face.click();
+      const scopeSearch = page.getByRole('combobox', { name: 'Namespaces' });
+      const list = page.getByRole('listbox', { name: 'Namespaces' });
+      const all = list.getByRole('option', { name: 'All namespaces', exact: true });
+      if (await all.getAttribute('aria-selected') !== 'true') await all.click();
+      if (!await scopeSearch.isVisible()) await face.click();
+      await scopeSearch.fill(namespace);
+      await list.getByRole('option').filter({ has: page.getByText(namespace, { exact: true }) }).click({ timeout: 5000 });
+      if (await scopeSearch.isVisible()) await scopeSearch.press('Escape');
+      await chosen.waitFor({ timeout: 5000 });
+    }
     await fresh(page);
 
     const field = filterRow(page).locator('[data-ov-filter-field=phase]');
@@ -789,21 +805,28 @@ async function phase(page, _engine, scope) {
     check(scope, 'preview keeps the ordinary live table', await page.locator('tbody [data-testid=pod-name]').count() > 0);
 
     const region = page.locator('[data-ov-snapshot]');
-    const shown = (choices) => rowsFor(choices).slice(0, 64);
     const sample = async (label, choices, click) => {
-      const start = performance.now();
-      await click();
-      await region.waitFor();
-      const expected = shown(choices);
-      const total = rowsFor(choices).length;
+      const matching = rowsFor(choices);
+      const total = matching.length;
+      const expected = matching.slice(0, 64);
       const count = expected.length === total ? `${total.toLocaleString('en-US')} ${total === 1 ? 'Pod' : 'Pods'}`
         : `${expected.length} of ${total.toLocaleString('en-US')} Pods`;
+      const start = performance.now();
+      await click();
+      await region.waitFor({ timeout: 7000 });
       const at = await waitFooter(page, count, 2500);
       const elapsed = performance.now() - start;
       check(scope, `${label}: bounded snapshot count`, at !== null, { expected: count, actual: await footerText(page) });
-      const actual = await region.locator('tbody tr').evaluateAll(trs => trs.map(tr => [...tr.cells].map(td => td.textContent?.trim())));
-      check(scope, `${label}: mounted rows are the canonical page in order`, actual.length > 0 &&
-        JSON.stringify(actual) === JSON.stringify(expected.slice(0, actual.length).map(({ name, phase: value }) => [name, namespace, value])), { mounted: actual.length, expected: expected.length });
+      const actual = await region.locator('tbody tr[aria-rowindex]').evaluateAll(trs => trs.map(tr => ({
+        index: Number(tr.getAttribute('aria-rowindex')) - 2, cells: [...tr.cells].map(td => td.textContent?.trim()),
+      })));
+      const mismatch = actual.find(({ index, cells }, i) => {
+        const wanted = expected[index];
+        return (i > 0 && actual[i - 1].index + 1 !== index) || wanted === undefined ||
+          JSON.stringify(cells) !== JSON.stringify([wanted.name, namespace, wanted.phase]);
+      });
+      check(scope, `${label}: mounted rows are the canonical page in order`, actual.length > 0 && mismatch === undefined,
+        { mounted: actual.length, expected: expected.length, mismatch });
       check(scope, `${label}: logical rows bounded at 64`, Number(await region.locator('table').getAttribute('aria-rowcount')) === expected.length + 1);
       return elapsed;
     };
@@ -827,12 +850,16 @@ async function phase(page, _engine, scope) {
       if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/wails/runtime')) return false;
       const call = request.postDataJSON()?.args;
       return call?.methodName?.endsWith('.CloseSourceView') && call.args?.[1] === holder;
-    });
+    }, { timeout: 5000 });
     await page.getByRole('button', { name: 'Return to live list' }).click();
     await closed;
     await page.locator('tbody [data-testid=pod-name]').first().waitFor();
     check(scope, 'return restores the live list and retires the holder', await region.count() === 0);
     info(scope, 'Phase interaction wall times (ms)', { countsMs, firstMs, toggleMs, refreshed });
+    info(scope, 'Phase QueryOnce HTTP body bytes', await Promise.all(readRequests.map(async (request) => {
+      const sizes = await request.sizes();
+      return { request: sizes.requestBodySize, response: sizes.responseBodySize };
+    })));
   } finally {
     page.off('request', observe);
   }

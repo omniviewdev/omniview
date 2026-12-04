@@ -2026,6 +2026,33 @@ describe('the scoped snapshot facet', () => {
     expect(screen.getByText('2 of 70 Items')).toBeVisible();
   });
 
+  it('restores saved live criteria on return, not on the active independent snapshot', async () => {
+    const { provider } = snapshotProvider(async () => reply);
+    const memory: PageMemory = {
+      read: () => ({ listFilters: {
+        contextKey: JSON.stringify([null, 'items/east']), version: 1, text: 'beta',
+        clauses: [{ field: 'state', values: ['pending'] }],
+      } }),
+      write: vi.fn(),
+    };
+    const draw = (publication: ListFilterSource<Item>) => (
+      <ListPage kind="filter-list" definition={definition} source={publication} provider={provider} memory={memory} />
+    );
+    const { rerender } = render(draw(source({ received: 'none' }, [])));
+    await act(async () => fireEvent.click(facet('class')));
+    await act(async () => fireEvent.click(option('Class', 'A')));
+
+    rerender(draw(source()));
+    expect(facet('class')).toHaveAccessibleName(/Class\s+A/);
+    expect(facet('state')).toHaveAccessibleName('State');
+    expect(screen.getByText('2 of 70 Items')).toBeVisible();
+    press('Return to live list');
+    expect(facet('state')).toHaveAccessibleName(/State\s+Pending/);
+    expect(search()).toHaveValue('beta');
+    expect(names()).toEqual(['beta/core']);
+    expect(memory.write).not.toHaveBeenCalled();
+  });
+
   it('closes and forgets a pending snapshot when the document is hidden', async () => {
     const pending = Promise.withResolvers<typeof reply>();
     const read = vi.fn<SnapshotReader['read']>().mockResolvedValue(reply).mockReturnValueOnce(pending.promise);
