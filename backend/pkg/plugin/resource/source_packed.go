@@ -87,16 +87,18 @@ func takePackedSourceField(wire []byte) (packedSourceField, []byte, error) {
 	var field packedSourceField
 	field.tag = protowire.EncodeTag(number, kind)
 	var n, size int
-	switch {
-	case kind == protowire.BytesType:
+	switch kind {
+	case protowire.BytesType:
 		field.data, n = protowire.ConsumeBytes(wire)
 		size = protowire.SizeBytes(len(field.data))
-	case kind == protowire.VarintType:
+	case protowire.VarintType:
 		field.bits, n = protowire.ConsumeVarint(wire)
 		size = protowire.SizeVarint(field.bits)
-	case kind == protowire.Fixed64Type:
+	case protowire.Fixed64Type:
 		field.bits, n = protowire.ConsumeFixed64(wire)
 		size = protowire.SizeFixed64()
+	case protowire.Fixed32Type, protowire.StartGroupType, protowire.EndGroupType:
+		fallthrough // These types are outside the packed Value schema.
 	default:
 		return packedSourceField{}, nil, invalidPackedSource()
 	}
