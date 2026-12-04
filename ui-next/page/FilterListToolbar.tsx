@@ -3,6 +3,7 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from '
 import type { ListFilterCatalog, ListFilterField, ListFilterSource } from './definition';
 import styles from './FilterListToolbar.module.css';
 import { EMPTY_LIST_FILTER, listFilterValueLabel, startListFilterOptions, type AppliedListFilter, type CompiledListFilter, type ListFilterOptions } from './listFilters';
+import { snapshotTime, type SnapshotRead } from './providerSnapshot';
 import { useFilterSuggestionFocus } from './useFilterSuggestionFocus';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
 
@@ -32,6 +33,19 @@ export type FilterListToolbarProps<TRow> = {
   readonly pin: (ids: readonly string[]) => string | undefined;
   /** The list has nothing to apply yet (it is loading): the lane is drawn and takes a draft, which is applied when the rows arrive. */
   readonly pending?: boolean | undefined;
+  readonly localEnabled?: boolean | undefined;
+  readonly snapshot?: SnapshotFacet | undefined;
+};
+
+type SnapshotFacet = {
+  readonly field: string;
+  readonly selected: readonly string[];
+  readonly scopeLabel: string | undefined;
+  readonly blocked: string | undefined;
+  readonly view: SnapshotRead | undefined;
+  readonly onDemand: (open: boolean) => void;
+  readonly onSelect: (values: readonly string[]) => void;
+  readonly retry: () => void;
 };
 
 type Clause = AppliedListFilter['clauses'][number];
@@ -102,7 +116,7 @@ function selectionReader<TRow>(
 
   const values: Array<Extract<ListFilterBarRule, { readonly op: 'anyOf' }>['values'][number]> = [];
   for (const value of first.values) {
-    if (field.kind === 'choice') {
+    if (field.kind === 'choice' || field.kind === 'provider-choice') {
       const option = field.options.find((candidate) => candidate.value === value);
       if (option === undefined) {
         return () => ({ withheld: 1 });
@@ -205,11 +219,88 @@ function Problem({ message }: { readonly message: string | undefined }) {
 
 function OptionCount({ id, count, partial }: {
   readonly id: string;
-  readonly count: number | undefined;
+  readonly count: number | string | undefined;
   readonly partial: boolean | undefined;
 }) {
   return count === undefined ? null : (
     <span className={styles.count} id={id} data-ov-part="option-count" aria-hidden="true"><Count value={count} />{partial ? ' loaded' : null}</span>
+  );
+}
+
+/** Provider choices never go through a row reader or the local hint scanner. */
+function SnapshotEditor({ field, snapshot }: {
+  readonly field: Extract<ListFilterField<never>, { kind: 'provider-choice' }>;
+  readonly snapshot: SnapshotFacet;
+}) {
+  const { selected, blocked, view, scopeLabel, onDemand, onSelect, retry } = snapshot;
+  const id = useId();
+  useLayoutEffect(() => {
+    if (blocked === undefined) {
+      onDemand(true);
+      return () => {
+        onDemand(false);
+      };
+    }
+  }, [blocked, onDemand]);
+
+  const counts = blocked === undefined && view?.kind === 'ready' ? view : undefined;
+  let total: string | undefined;
+  if (counts !== undefined) {
+    let base = BigInt(counts.missingCount) + BigInt(counts.nullCount) + BigInt(counts.otherCount);
+    for (const count of counts.buckets.values()) {
+      base += BigInt(count);
+    }
+
+    total = String(base);
+  }
+
+  const failure = view?.kind === 'failed' ? view : undefined;
+  const status = blocked ?? failure?.message ?? (counts === undefined
+    ? 'Reading scoped snapshot…'
+    : `Snapshot counts · ${scopeLabel} · observed ${snapshotTime(counts.observedAt)}`);
+  const unavailable = blocked !== undefined || (failure !== undefined && !failure.retryable);
+  return (
+    <div className={styles.editor} role="group" aria-label={`${field.label} values`}>
+      <p className={styles.status}>Choose values to open a snapshot, not a live filter.</p>
+      <p role="status" className={styles.status}>{status}</p>
+      <div className={styles.options}>
+        <div className={styles.counted} data-ov-part="filter-option">
+          <button type="button" className={styles.option} aria-pressed={selected.length === 0}
+            aria-describedby={total === undefined ? undefined : id} onClick={() => {
+              onSelect(EMPTY);
+            }}>
+            <span data-ov-part="option-label">{`Any ${field.label.toLowerCase()}`}</span>
+          </button>
+          <OptionCount id={id} count={total} partial={false} />
+        </div>
+        {field.options.map(({ value, label, visual, description }, index) => {
+          const checked = selected.includes(value);
+          const count = counts?.buckets.get(value);
+          const optionId = `${id}-${index}`;
+          return (
+            <div key={value} className={styles.counted} data-ov-part="filter-option">
+              <label className={styles.option}>
+                <input type="checkbox" checked={checked} disabled={!checked && (unavailable || (counts !== undefined && count === undefined))}
+                  aria-describedby={count === undefined ? undefined : optionId} onChange={() => {
+                    onSelect(checked ? selected.filter(item => item !== value) : [...selected, value]);
+                  }} />
+                <span className={styles.optionText}>
+                  <span className={styles.label} data-ov-part="option-label"><FacetLabel visual={visual}>{label}</FacetLabel></span>
+                  {description === undefined ? null : <span className={styles.description} aria-hidden="true">{description}</span>}
+                </span>
+              </label>
+              <OptionCount id={optionId} count={count} partial={false} />
+            </div>
+          );
+        })}
+      </div>
+      {counts !== undefined && (counts.missingCount !== '0' || counts.nullCount !== '0' || counts.otherCount !== '0') ? (
+        <p className={styles.status}>{`Outside these choices: ${counts.missingCount} missing, ${counts.nullCount} null, ${counts.otherCount} other.`}</p>
+      ) : null}
+      {selected.length === 0 && blocked === undefined && failure?.retryable === true ? (
+        <Button size="compact" variant="ghost" onClick={retry}>Retry snapshot counts</Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -559,17 +650,18 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
 
 /** Drafts live below the collection so typing, opening and browsing cannot rerender its table. */
 export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
-  const { title, catalog, applied, commit, pinned, pin, faultReason } = props;
+  const { title, catalog, applied, commit, pinned, pin, faultReason, localEnabled = true, snapshot } = props;
   const pending = props.pending === true;
   const typed = useRef(false);
-  const wasPending = useRef(pending);
+  const paused = pending || !localEnabled;
+  const wasPaused = useRef(paused);
   const [searchProblem, setSearchProblem] = useState<string>();
   const [pinProblem, setPinProblem] = useState<string>();
   const [changeProblem, setChangeProblem] = useState<string>();
   const search = useSearchDraft(SEARCH_DELAY_MS, {
     initial: applied.text,
     accept: (text) => {
-      if (pending) {
+      if (paused) {
         return false;
       }
 
@@ -581,9 +673,9 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
   // What was typed while the list loaded is applied when it can be; a saved search the person did not touch is put in the field. Every transition out of pending is seen, whichever way the toolbar came to it. The draft hook is told
   // what the list really applies first, and applies the draft through its own path, so a later clear is a change like any other.
   useLayoutEffect(() => {
-    const left = wasPending.current && !pending;
-    wasPending.current = pending;
-    if (!left) {
+    const resumed = wasPaused.current && !paused;
+    wasPaused.current = paused;
+    if (!resumed) {
       return;
     }
 
@@ -595,6 +687,8 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
       search.adopt(applied.text);
     }
   });
+  const snapshotField = snapshot?.field;
+  const snapshotValues = snapshot?.selected;
   const byField = useMemo(() => {
     const clauses = new Map<string, Clause[]>();
     for (const clause of applied.clauses) {
@@ -606,14 +700,18 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
       }
     }
 
+    if (snapshotField !== undefined && snapshotValues !== undefined && snapshotValues.length !== 0) {
+      clauses.set(snapshotField, [{ field: snapshotField, values: snapshotValues }]);
+    }
+
     return clauses;
-  }, [applied.clauses]);
+  }, [applied.clauses, snapshotField, snapshotValues]);
   const reportRevocation = useReportPreviewRevocation(props);
   const appliedOrder = useMemo(() => byField.size === 0 ? EMPTY : [...byField.keys()], [byField]);
   const faulted = faultReason !== undefined;
   const fields = useMemo(() => catalog.fields.map((entry): ListFilterBarField => {
     const { id, label, aliases, visual, description } = entry;
-    return { id, label, aliases, visual, description, readSelection: selectionReader(entry, byField.get(id) ?? EMPTY, faulted, reportRevocation) };
+    return { id, label, aliases, visual, description, readSelection: selectionReader(entry, byField.get(id) ?? EMPTY, faulted && entry.kind !== 'provider-choice', reportRevocation) };
   }), [catalog, byField, faulted, reportRevocation]);
 
   const changeSlot: ChangeSlot = (before, after) => {
@@ -642,7 +740,7 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
     <>
       <ListFilterBar
         label={`Search and filter ${title}`}
-        search={<SearchField label={`Search ${title}`} value={search.draft} invalid={searchProblem !== undefined} onValueChange={(value) => {
+        search={!localEnabled && !pending ? null : <SearchField label={`Search ${title}`} value={search.draft} invalid={searchProblem !== undefined} onValueChange={(value) => {
           typed.current = true;
           if (value === applied.text) {
             setSearchProblem(undefined);
@@ -650,6 +748,7 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
 
           search.change(value);
         }} onSubmit={search.flush} />}
+        pending={snapshot !== undefined && snapshot.blocked === undefined ? false : undefined}
         fields={fields}
         pinned={pinned}
         appliedOrder={appliedOrder}
@@ -664,6 +763,14 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
             return null;
           }
 
+          if (field.kind === 'provider-choice') {
+            return snapshot?.field === id ? <SnapshotEditor field={field} snapshot={snapshot} /> : null;
+          }
+
+          if (!localEnabled) {
+            return <Problem message="Live filters are unavailable here. Use the live list to edit them." />;
+          }
+
           const clauses = byField.get(id) ?? EMPTY;
           if (field.kind === 'keyed') {
             return <KeyedEditor context={props} field={field} slots={clauses} changeSlot={changeSlot} />;
@@ -674,9 +781,19 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
             onChange={(values) => changeSlot(clause, values.length === 0 ? undefined : { field: id, values })} />;
         }}
         onRemoveField={(id) => {
+          if (id === snapshotField) {
+            snapshot?.onSelect(EMPTY);
+            return;
+          }
+
           setChangeProblem(commit({ ...applied, clauses: applied.clauses.filter(({ field }) => field !== id) }));
         }}
         onClear={() => {
+          if (snapshotValues !== undefined && snapshotValues.length !== 0) {
+            snapshot?.onSelect(EMPTY);
+            return;
+          }
+
           const problem = commit(EMPTY_LIST_FILTER);
           setChangeProblem(problem);
           if (problem === undefined) {

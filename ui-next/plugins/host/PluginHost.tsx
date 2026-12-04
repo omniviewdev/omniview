@@ -113,6 +113,7 @@ import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
 import { usePageMemory, type TabPageMemory } from './pageMemory';
+import { listProviderAccess } from './listProviderAccess';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
@@ -1093,6 +1094,8 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       </ListWithMenus>
     </>
   );
+  const providerQuery = page.kind === 'filter-list' ? ownData(source, 'providerQuery') : undefined;
+  const provider = useMemo(() => listProviderAccess(entry.id, readIn ?? connection, providerQuery), [entry.id, readIn, connection, providerQuery]);
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
     frames.publish(routeKey(route), frame);
@@ -1104,7 +1107,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     }
 
     return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
-      selection={selectionOptions} withMenus={withMenus} />;
+      selection={selectionOptions} withMenus={withMenus} provider={provider} />;
   }
 
   return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} />;

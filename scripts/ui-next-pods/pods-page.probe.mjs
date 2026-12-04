@@ -6,7 +6,8 @@
 //   KUBECONFIG_PATH=<file>    kubeconfig for the test cluster
 //   AXE=<path to axe.min.js>  optional override for the kit's installed axe-core
 //   ENGINES=webkit,chromium   VIEWPORTS=1440x900,1280x800   (defaults: both of each)
-//   SECTIONS=keyboard,structured,names,axe,counts,shift   (default: all)
+//   SECTIONS=keyboard,structured,names,axe,counts,shift   (default: these six)
+//   SECTIONS=phase PHASE_NAMESPACE=<name>   isolated namespace with Pods and admitted Phase projection
 //   REPORT=<file>             write every assertion, focus order, axe result and sample table as JSON
 //
 // One line per assertion: PASS|FAIL [engine viewport] name -- measured value. INFO lines are measurements with no bar. Exit code 1 on any FAIL.
@@ -94,13 +95,15 @@ async function keyboard(page, engine, s) {
   // Only the row's own stops count here. Column headings and identity links remain reachable in the table.
   const fieldControl = page.getByRole('searchbox', { name: 'Search Pods' });
   await fieldControl.focus();
+  const stops = ['searchbox:Search Pods', 'button:Add filter', 'button:State'];
+  if (await filterRow(page).locator('[data-ov-filter-field=phase]').isVisible()) stops.push('button:Phase');
+  stops.push('button:Node', 'button:Labels', 'button:Annotations');
   const forward = [await active(page)];
-  for (let i = 0; i < 5; i += 1) forward.push(await press(page, engine));
+  for (let i = 1; i < stops.length; i += 1) forward.push(await press(page, engine));
   const backward = [];
-  for (let i = 0; i < 5; i += 1) backward.push(await press(page, engine, true));
+  for (let i = 1; i < stops.length; i += 1) backward.push(await press(page, engine, true));
   report.focusOrder[s] = { forward: orderOf(forward), backward: orderOf(backward) };
-  const stops = ['searchbox:Search Pods', 'button:Add filter', 'button:State', 'button:Node', 'button:Labels', 'button:Annotations'];
-  check(s, 'Tab reaches Filter before the four pinned fields', JSON.stringify(forward.map(stopKey)) === JSON.stringify(stops), orderOf(forward));
+  check(s, 'Tab reaches Filter before the pinned fields', JSON.stringify(forward.map(stopKey)) === JSON.stringify(stops), orderOf(forward));
   check(s, 'Shift+Tab visits the same controls in reverse', JSON.stringify(backward.map(stopKey)) === JSON.stringify(stops.slice(0, -1).reverse()), orderOf(backward));
   check(s, 'table rows and cells are not tab stops', await page.locator('tbody tr[tabindex="0"], tbody td[tabindex="0"]').count() === 0);
 
@@ -725,8 +728,118 @@ async function structured(page, _engine, scope) {
   }
 }
 
+async function phase(page, _engine, scope) {
+  const namespace = process.env.PHASE_NAMESPACE;
+  if (!namespace) throw new Error('Set PHASE_NAMESPACE to the isolated namespace used by this probe.');
+  const kubeconfig = process.env.KUBECONFIG_PATH ?? '/tmp/ov-1a6-env/kubeconfig';
+  const { items } = JSON.parse(await kubectl(kubeconfig, ['get', 'pods', '-n', namespace, '-o', 'json']));
+  if (!items.length) throw new Error(`No Pods in namespace ${namespace}.`);
+  const phases = ['Pending', 'Running', 'Succeeded', 'Failed', 'Unknown'];
+  const rowsFor = (choices) => items.filter((pod) => choices.includes(pod.status?.phase))
+    .map((pod) => ({ name: pod.metadata.name, phase: pod.status.phase }))
+    .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const initial = phases.find((value) => rowsFor([value]).length > 0);
+  if (!initial) throw new Error('Fixture has no Pods in the declared phase domain.');
+  const other = phases.find((value) => value !== initial);
+
+  const calls = [];
+  const observe = (request) => {
+    if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/wails/runtime')) return;
+    const call = request.postDataJSON()?.args;
+    if (typeof call?.methodName !== 'string') return;
+    const method = call.methodName.split('.').at(-1);
+    if (method === 'OpenSourceView' && call.args?.[1]?.retainOnly === true) {
+      calls.push({ method });
+    } else if (method === 'QueryOnce') {
+      const spec = JSON.parse(call.args[1]);
+      if (spec.facet?.id === 'phase') calls.push({ method, holder: spec.sourceViewId, selected: spec.facet.selected, size: spec.delivery.pageSize });
+    } else if (method === 'RefreshSourceView' || method === 'CloseSourceView') {
+      calls.push({ method, holder: call.args?.[1] });
+    }
+  };
+  page.on('request', observe);
+  try {
+    await fresh(page);
+    await page.getByRole('button', { name: /^Namespaces:/ }).click();
+    const scopeSearch = page.getByRole('combobox', { name: 'Namespaces' });
+    await scopeSearch.fill(namespace);
+    await page.getByRole('option', { name: namespace, exact: true }).click();
+    await scopeSearch.press('Escape');
+    await fresh(page);
+
+    const field = filterRow(page).locator('[data-ov-filter-field=phase]');
+    const picker = page.getByRole('dialog', { name: 'Filter fields' });
+    const values = picker.getByRole('group', { name: 'Phase values' });
+    const choice = (value) => values.getByRole('checkbox', { name: value, exact: true });
+    check(scope, 'no provider facet read while the picker is closed', calls.every(({ method }) => method !== 'OpenSourceView' && method !== 'QueryOnce'), calls);
+    const cold = performance.now();
+    if (await field.isVisible()) {
+      await field.click();
+    } else {
+      await filterRow(page).getByRole('button', { name: 'Add filter' }).click();
+      await picker.getByRole('button', { name: 'Phase', exact: true }).click();
+    }
+
+    await values.getByText(/^Snapshot counts/).waitFor({ timeout: 15_000 });
+    const countsMs = performance.now() - cold;
+    for (const value of phases) {
+      const got = await choice(value).locator('xpath=../..').locator('[data-ov-part=option-count]').textContent();
+      check(scope, `${value} count matches raw status.phase in scope`, got === String(rowsFor([value]).length), got);
+    }
+    check(scope, 'preview keeps the ordinary live table', await page.locator('tbody [data-testid=pod-name]').count() > 0);
+
+    const region = page.locator('[data-ov-snapshot]');
+    const shown = (choices) => rowsFor(choices).slice(0, 64);
+    const sample = async (label, choices, click) => {
+      const start = performance.now();
+      await click();
+      await region.waitFor();
+      const expected = shown(choices);
+      const total = rowsFor(choices).length;
+      const count = expected.length === total ? `${total.toLocaleString('en-US')} ${total === 1 ? 'Pod' : 'Pods'}`
+        : `${expected.length} of ${total.toLocaleString('en-US')} Pods`;
+      const at = await waitFooter(page, count, 2500);
+      const elapsed = performance.now() - start;
+      check(scope, `${label}: bounded snapshot count`, at !== null, { expected: count, actual: await footerText(page) });
+      const actual = await region.locator('tbody tr').evaluateAll(trs => trs.map(tr => [...tr.cells].map(td => td.textContent?.trim())));
+      check(scope, `${label}: mounted rows are the canonical page in order`, actual.length > 0 &&
+        JSON.stringify(actual) === JSON.stringify(expected.slice(0, actual.length).map(({ name, phase: value }) => [name, namespace, value])), { mounted: actual.length, expected: expected.length });
+      check(scope, `${label}: logical rows bounded at 64`, Number(await region.locator('table').getAttribute('aria-rowcount')) === expected.length + 1);
+      return elapsed;
+    };
+    const firstMs = await sample('First choice', [initial], () => choice(initial).check());
+    const toggleMs = await sample('Two choices', [initial, other], () => choice(other).check());
+    const provenance = await page.locator('[data-ov-part=snapshot-provenance]').innerText();
+    check(scope, 'snapshot identifies scope, observation and nonlive mode', provenance.includes(namespace) && provenance.includes('observed') && provenance.includes('Not live.'), provenance);
+    const queries = calls.filter(({ method }) => method === 'QueryOnce');
+    const holder = queries[0]?.holder;
+    const selections = [[], [initial], [initial, other]];
+    check(scope, 'picker and toggles reuse one held source and only bounded replies', typeof holder === 'string' &&
+      calls.filter(({ method }) => method === 'OpenSourceView').length === 1 &&
+      queries.length === 3 && queries.every((query, index) => query.holder === holder && query.size <= 64 &&
+        JSON.stringify(query.selected.map(({ value }) => value)) === JSON.stringify(selections[index])), calls);
+    await picker.getByRole('button', { name: 'Close filter fields' }).click();
+    const refresh = page.getByRole('button', { name: 'Refresh Pods', exact: true });
+    const refreshed = await sample('Explicit refresh', [initial, other], () => refresh.click());
+    await page.waitForFunction(() => window.__p.pane()?.querySelector('[data-ov-slot]')?.textContent?.includes('Updated'));
+    check(scope, 'Refresh targets the held snapshot', calls.some((call) => call.method === 'RefreshSourceView' && call.holder === holder), calls);
+    const closed = page.waitForRequest((request) => {
+      if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/wails/runtime')) return false;
+      const call = request.postDataJSON()?.args;
+      return call?.methodName?.endsWith('.CloseSourceView') && call.args?.[1] === holder;
+    });
+    await page.getByRole('button', { name: 'Return to live list' }).click();
+    await closed;
+    await page.locator('tbody [data-testid=pod-name]').first().waitFor();
+    check(scope, 'return restores the live list and retires the holder', await region.count() === 0);
+    info(scope, 'Phase interaction wall times (ms)', { countsMs, firstMs, toggleMs, refreshed });
+  } finally {
+    page.off('request', observe);
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
-const runners = { keyboard, structured, names, axe: axeSection, counts, shift };
+const runners = { keyboard, structured, names, axe: axeSection, counts, shift, phase };
 const errors = [];
 for (const engineName of engineNames) {
   const browser = await ENGINES[engineName].launch();

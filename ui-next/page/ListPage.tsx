@@ -1,5 +1,5 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
-import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableColumn, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
 import { LIMITS } from '../shell/core/tabs/types';
@@ -10,6 +10,7 @@ import styles from './ListPage.module.css';
 import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './offered';
+import { snapshotTime, useListProviderSnapshot, type ListProviderAccess, type SnapshotRow } from './providerSnapshot';
 import { refreshReason } from './refresh';
 import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
@@ -117,6 +118,8 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
   readonly kind: 'filter-list';
   readonly definition: ListFilterDefinition<TRow>;
   readonly source: ListFilterSource<TRow>;
+  /** Host execution of the independently admitted provider facet. */
+  readonly provider?: ListProviderAccess | undefined;
   /** The host's owner/page identity, independent of the source's acquisition context. */
   readonly ownerKey?: string | undefined;
   /** Host-only: retain the legacy scope through tab remounts without serializing a migration. */
@@ -134,6 +137,17 @@ const NO_ROWS: readonly never[] = [];
 const NO_PINS: readonly string[] = [];
 type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status' | 'withoutCount'>;
 const HIDDEN_COUNT: Footer = { shown: 0, total: { kind: 'unknown' }, withoutCount: true };
+const snapshotRowKey = (row: SnapshotRow) => row.key;
+type SnapshotTable = NonNullable<DataViewProps<SnapshotRow>['table']>;
+type SnapshotSelection = { readonly contextKey: string; readonly values: readonly string[] } | 'retired';
+
+function snapshotColumns(qualifier: string, label: string): ReadonlyArray<DataTableColumn<SnapshotRow>> {
+  return [
+    { id: 'name', header: 'Name', fit: 'id', width: 160, text: row => row.name, cell: row => row.name },
+    { id: 'qualifier', header: qualifier, fit: 'flex', width: 120, text: row => row.qualifier, cell: row => row.qualifier },
+    { id: 'value', header: label, fit: 'fixed', width: 128, text: row => row.value, cell: row => row.value },
+  ];
+}
 
 /** Both list kinds share the header, table, sort, scroll, menus and selection. Only their view controls differ. */
 export function ListPage<TRow>(props: ListPageProps<TRow>) {
@@ -202,7 +216,7 @@ function LegacyList<TRow>({ definition, source, memory, ...shell }: LegacyListPr
   );
 }
 
-function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, ...shell }: FilterListProps<TRow>) {
+function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFilterScope, memory, provider, ...shell }: FilterListProps<TRow>) {
   const [opened] = useState(() => memory?.read());
   const [remembered, setRemembered] = useState(opened);
   const [customPins, setCustomPins] = useState<readonly string[] | undefined>(() => {
@@ -250,6 +264,47 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     : legacy && legacyScope !== undefined && legacyScope !== scope ? 'context' : undefined);
   const query = restored?.kind === 'ready' && (!legacy || legacyScope === scope) ? restored.query : undefined;
   const clauses = query?.clauses;
+  const facet = catalog.fields.find(field => field.kind === 'provider-choice');
+  const adapter = facet !== undefined && provider?.field === facet.id ? provider : undefined;
+  const available = adapter !== undefined && 'reader' in adapter ? adapter : undefined;
+  const providerScope = available?.contextKey;
+  const toolbarScope = scope ?? providerScope;
+  const pickerKey = useMemo(() => providerScope === undefined ? undefined : JSON.stringify([toolbarScope, providerScope]), [providerScope, toolbarScope]);
+  const [openedPicker, setOpenedPicker] = useState<string>();
+  const setPickerOpen = useCallback((open: boolean) => {
+    setOpenedPicker(previous => open ? pickerKey : previous === pickerKey ? undefined : previous);
+  }, [pickerKey]);
+  const [snapshotSelection, setSnapshotSelection] = useState<SnapshotSelection>();
+  const inSnapshot = snapshotSelection !== undefined;
+  const acceptedSelection = snapshotSelection !== undefined && snapshotSelection !== 'retired' && snapshotSelection.contextKey === providerScope
+    ? snapshotSelection : undefined;
+  if (snapshotSelection !== undefined && snapshotSelection !== 'retired' && acceptedSelection === undefined) {
+    setSnapshotSelection('retired');
+  }
+
+  const snapshotValues = acceptedSelection?.values ?? NO_ROWS;
+  const localActive = query !== undefined && (normalizeSearch(query.text) !== '' || query.clauses.length !== 0);
+  const snapshotBlocked = snapshotSelection === 'retired' || (inSnapshot && acceptedSelection === undefined)
+    ? 'The snapshot scope changed. Return to the live list before choosing another snapshot.'
+    : available === undefined ? adapter !== undefined && 'unavailable' in adapter ? adapter.unavailable : 'Snapshot scope is not available.'
+      : localActive && !inSnapshot ? 'Clear live search and filters before opening a snapshot.' : undefined;
+  const pickerOpen = pickerKey !== undefined && openedPicker === pickerKey;
+  const { view: snapshot, ask: askSnapshot } = useListProviderSnapshot(available, snapshotValues, snapshotBlocked === undefined && (inSnapshot || pickerOpen));
+  const qualifier = available?.qualifierLabel ?? 'Scope';
+  const snapshotLabel = facet?.label ?? 'Filter';
+  const projection = useMemo(() => inSnapshot ? snapshotColumns(qualifier, snapshotLabel) : undefined, [inSnapshot, qualifier, snapshotLabel]);
+  const selectSnapshot = (values: readonly string[]) => {
+    if (values.length === 0) {
+      setSnapshotSelection(undefined);
+    } else if (providerScope !== undefined && snapshotBlocked === undefined) {
+      setSnapshotSelection({ contextKey: providerScope, values });
+    }
+  };
+
+  const retrySnapshot = () => {
+    void askSnapshot(false);
+  };
+
   const selectable = shell.selection !== undefined;
   const appliedFilter = useMemo(() => !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses), [selectable, clauses]);
   const plan = useMemo(() => query === undefined ? undefined : compileListFilter(definition, query), [definition, query]);
@@ -263,7 +318,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
 
   const toolbarKey = toolbarSeat.n;
   // Matching revalidates the accepted plan's key policy on each publication before reading rows.
-  const match = useMemo(() => plan === undefined ? undefined : matchListFilter(publication, plan), [publication, plan]);
+  const match = useMemo(() => query === undefined || plan === undefined || inSnapshot ? undefined : matchListFilter(publication, plan), [publication, plan, query, inSnapshot]);
   const [hintFault, setHintFault] = useState<ListFilterHintFault<TRow>>();
   const activeHintFault = hintFault?.source === publication && hintFault.plan === plan ? hintFault : undefined;
   if (hintFault !== undefined && activeHintFault === undefined) {
@@ -338,6 +393,10 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
 
   // Read at the point of a write to preserve sort, scroll and other members changed since mount.
   const commit = scope === undefined ? undefined : (next: AppliedListFilter) => {
+    if (inSnapshot) {
+      return 'Return to the live list to change its filters.';
+    }
+
     const current = memory === undefined ? remembered : memory.read();
     const result = prepareListFilterMemory(current, catalog, scope, next);
     if (result.kind === 'rejected' && result.reason === 'invalid') {
@@ -353,7 +412,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     }
 
     const current = memory === undefined ? remembered : memory.read();
-    if (scope === undefined || !verifyAuthority(current, scope)) {
+    if (scope === undefined ? providerScope === undefined : !verifyAuthority(current, scope)) {
       return 'Some saved filters are no longer available.';
     }
 
@@ -377,7 +436,18 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   let state: DataViewState;
   let footer: Footer | undefined;
   const failure = source.state.kind === 'failed' ? source.state : undefined;
-  if (access === 'denied') {
+  if (inSnapshot) {
+    if (snapshotBlocked !== undefined || snapshot?.kind === 'failed') {
+      state = { kind: 'error', title: `${snapshotLabel} snapshot unavailable`, message: snapshotBlocked ?? (snapshot?.kind === 'failed' ? snapshot.message : undefined),
+        onRetry: snapshotBlocked === undefined && snapshot?.kind === 'failed' && snapshot.retryable ? retrySnapshot : undefined };
+    } else if (snapshot?.kind !== 'ready') {
+      state = { kind: 'loading' };
+    } else {
+      state = snapshot.rows.length === 0 ? { kind: 'no-match', title: `No ${definition.title} match this snapshot filter` } : { kind: 'ready' };
+      footer = { shown: snapshot.rows.length, total: { kind: 'exact', value: snapshot.count },
+        status: snapshot.truncated ? { text: `First ${snapshot.rows.length} matches` } : undefined };
+    }
+  } else if (access === 'denied') {
     state = { kind: 'error', title: `Access to ${definition.title} denied`, message: failure?.message };
   } else if ((access === 'unavailable' && source.state.kind !== 'loading') || ((received === 'none' || (access === 'stale' && rows.length === 0)) && failure !== undefined)) {
     // Rows that are not there leave the failure as the page's body, and a stale source with none and no failure is only loading: its rows are on their way, and a page that has some keeps them (below).
@@ -437,6 +507,34 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
     ? { label: `${definition.title} may be out of date. Showing the last results received. Refresh to update.` }
     : undefined;
+  const localTools = scope !== undefined && query !== undefined && commit !== undefined && !keyRevoked && refusal === undefined;
+  const pending = !inSnapshot && scope === undefined && state.kind === 'loading';
+  const snapshotTools = facet !== undefined && (adapter !== undefined || inSnapshot);
+  const toolbarVisible = pending || localTools || snapshotTools;
+  const snapshotRows = snapshot?.kind === 'ready' ? snapshot.rows : NO_ROWS;
+  const snapshotTable = useMemo<SnapshotTable | undefined>(() => projection === undefined ? undefined : {
+    'data-ov-snapshot': '',
+    rows: snapshotRows,
+    getRowKey: snapshotRowKey,
+    columns: projection,
+    rowsAreImmutable: true,
+  }, [projection, snapshotRows]);
+  const snapshotRefresh = inSnapshot ? {
+    scope: acceptedSelection === undefined ? null : JSON.stringify([providerScope, snapshotValues]),
+    run: () => askSnapshot(true),
+  } : undefined;
+  const observedScope = acceptedSelection === undefined ? undefined : available?.scopeLabel;
+  const snapshotStatus = inSnapshot ? (
+    <div className={styles.snapshot} data-ov-part="snapshot-provenance">
+      <p role="status">{snapshot?.kind === 'ready'
+        ? `${snapshotLabel} snapshot · ${observedScope} · observed ${snapshotTime(snapshot.observedAt)} · Resource address order. Not live.`
+        : `${snapshotLabel} snapshot${observedScope === undefined ? '' : ` · ${observedScope}`}. Not live.`}</p>
+      <Button size="compact" variant="ghost" onClick={(event) => {
+        event.currentTarget.closest('[data-ov-block="toolbar"]')?.querySelector<HTMLButtonElement>('[data-ov-part="add-filter"]')?.focus();
+        selectSnapshot(NO_ROWS);
+      }}>Return to live list</Button>
+    </div>
+  ) : undefined;
   return (
     <ListLayout
       {...shell}
@@ -457,14 +555,25 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       appliedFilter={appliedFilter}
       verifyFilter={scope === undefined || actionRows === undefined || (!selectable && shell.withMenus === undefined) ? undefined
         : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
-      refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
-        : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
-      toolbar={refusal !== undefined || keyRevoked || (scope !== undefined && (query === undefined || plan === undefined || commit === undefined)) || (scope === undefined && state.kind !== 'loading') ? undefined : (
-        // One toolbar from the first frame: while the list loads it holds the lane with nothing to apply yet (the kit gives it its pending state from the view), and the same element, with its focus and draft, goes on when the rows arrive.
-        <FilterListToolbar key={toolbarKey} contextKey={scope ?? PENDING_SCOPE} title={definition.title} catalog={catalog} publication={scope === undefined ? PENDING_PUBLICATION : publication}
-          applied={query ?? EMPTY_LIST_FILTER} plan={plan ?? pendingPlan} faultReason={faultReason} pending={scope === undefined}
-          onActiveHintFault={setHintFault} commit={commit ?? NO_COMMIT} pinned={pinned} pin={pin} />
-      )}
+      snapshotTable={snapshotTable}
+      snapshotRefresh={snapshotRefresh}
+      refreshAvailability={inSnapshot ? (snapshotBlocked !== undefined || (snapshot?.kind === 'failed' && !snapshot.retryable) ? 'blocked' : 'allowed')
+        : access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
+          : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
+      toolbar={toolbarVisible || snapshotStatus !== undefined ? (
+        <>
+          {!toolbarVisible ? null : (
+            // Keep the first-frame toolbar, draft, and focus when the live rows arrive.
+            <FilterListToolbar key={toolbarKey} contextKey={scope ?? PENDING_SCOPE} title={definition.title} catalog={catalog}
+              publication={scope === undefined ? PENDING_PUBLICATION : publication} applied={query ?? EMPTY_LIST_FILTER} plan={plan ?? pendingPlan}
+              faultReason={faultReason} pending={pending} onActiveHintFault={setHintFault} commit={commit ?? NO_COMMIT} pinned={pinned} pin={pin}
+              localEnabled={localTools && !inSnapshot}
+              snapshot={facet === undefined ? undefined : { field: facet.id, selected: snapshotValues, scopeLabel: available?.scopeLabel,
+                blocked: snapshotBlocked, view: snapshot, onDemand: setPickerOpen, onSelect: selectSnapshot, retry: retrySnapshot }} />
+          )}
+          {snapshotStatus}
+        </>
+      ) : undefined}
     />
   );
 }
@@ -494,6 +603,7 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly stale?: PageHeaderProps['stale'];
   readonly footer?: Footer | undefined;
   readonly compact?: boolean;
+  readonly snapshotTable?: SnapshotTable | undefined;
 };
 
 /** Do not mount a plugin list hook to recover from saved state that its definition cannot apply. */
@@ -509,22 +619,23 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     readonly refreshAvailability?: 'allowed' | 'unavailable' | 'denied' | 'blocked';
     /** The reply the page draws is stale, with rows kept or none (an empty state, a skeleton, a failure): Refresh is how the person asks again, and only their own refresh under way holds it, whatever the source reports (`refreshing`, loading). */
     readonly staleReply?: boolean;
+    readonly snapshotRefresh?: { readonly scope: string | null; readonly run: () => Promise<void> } | undefined;
   };
 
-function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, verifyFilter, actionRows, withMenus, ...collection }: ListLayoutProps<TRow>) {
+function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, snapshotRefresh, verifyFilter, actionRows, withMenus, ...collection }: ListLayoutProps<TRow>) {
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(definition.columns, opened));
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
   const kept = collection.stale !== undefined;
-  const asks = kept || staleReply;
+  const asks = snapshotRefresh === undefined && (kept || staleReply);
   const availability = collection.compact === true ? (actionRows === undefined && !kept ? 'suspended' : 'readable') : undefined;
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   const sort = sortInForce(definition.columns, chosenSort, definition.defaultSort);
   const feedback = useRefreshFeedback({
-    title: definition.title, refresh: source.refresh,
+    title: definition.title, refresh: snapshotRefresh?.run ?? source.refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
-    failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended' || asks,
-    scope: refreshAvailability === 'denied' ? null : scope,
+    failed: collection.state.kind === 'error' || (snapshotRefresh === undefined && (source.state.kind === 'failed' || availability === 'suspended' || asks)),
+    scope: snapshotRefresh !== undefined ? snapshotRefresh.scope : refreshAvailability === 'denied' ? null : scope,
     acknowledge: definition.refreshNotice !== 'none',
   });
   const failedRefresh = feedback.operation?.state === 'failed';
@@ -532,7 +643,8 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
   // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh. A list whose reply is stale can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds
   // the command, so that being stale, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it.
   const disabledReason = refreshAvailability === 'denied' ? 'Access denied'
-    : (asks ? refreshReason(feedback.felt, false) : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
+    : (asks ? refreshReason(feedback.felt, false) : refreshReason(feedback.felt || (snapshotRefresh === undefined && source.refreshing),
+      (snapshotRefresh === undefined && source.state.kind === 'loading') || (collection.compact === true && collection.state.kind === 'loading')))
       ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
   const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability === 'unavailable' && (feedback.felt || failedRefresh));
   const staleSaid = useStaleAnnouncement(collection.stale);
@@ -595,7 +707,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, onRowActivate, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, snapshotTable, extendRowMenu, extendMenu, tableData, onRowActivate, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -768,38 +880,38 @@ function ListCollection<TRow>({
     };
   }, menuScope);
 
-  return (
-    <DataView<TRow>
-      label={definition.title}
-      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={menuScope} operation={operation} stale={stale} />}
-      quickFilters={quickFilters}
-      toolbar={toolbarContent}
-      toolbarLayout={compact ? 'compact' : undefined}
-      table={{
-        ...tableData,
-        rows,
-        getRowKey,
-        columns: definition.columns,
-        lines: definition.lines,
-        rowGlyph: definition.rowGlyph,
-        sort,
-        onSortChange,
-        rowsAreImmutable: true,
-        onRowActivate: onRowActivate === undefined ? undefined : (row) => {
-          onRowActivate(row);
-        },
-        selection,
-        rowMenu: (heldReason === undefined
-          ? actionRows !== undefined && (definition.rowMenu !== undefined || extendRowMenu !== undefined || (ready && rowItems !== undefined))
-          : definition.rowMenu !== undefined) ? rowMenu : undefined,
-      }}
-      footer={{
-        ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
-        status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
-      }}
-      hideFooter={footer === undefined}
-      state={state}
-    />
+  const view = {
+    label: definition.title,
+    header: <PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={menuScope} operation={operation} stale={stale} />,
+    quickFilters,
+    toolbar: toolbarContent,
+    toolbarLayout: compact ? 'compact' as const : undefined,
+    footer: {
+      ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
+      status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
+    },
+    hideFooter: footer === undefined,
+    state,
+  };
+  return snapshotTable !== undefined ? <DataView<SnapshotRow> {...view} table={snapshotTable} /> : (
+    <DataView<TRow> {...view} table={{
+      ...tableData,
+      rows,
+      getRowKey,
+      columns: definition.columns,
+      lines: definition.lines,
+      rowGlyph: definition.rowGlyph,
+      sort,
+      onSortChange,
+      rowsAreImmutable: true,
+      onRowActivate: onRowActivate === undefined ? undefined : (row) => {
+        onRowActivate(row);
+      },
+      selection,
+      rowMenu: (heldReason === undefined
+        ? actionRows !== undefined && (definition.rowMenu !== undefined || extendRowMenu !== undefined || (ready && rowItems !== undefined))
+        : definition.rowMenu !== undefined) ? rowMenu : undefined,
+    }} />
   );
 }
 

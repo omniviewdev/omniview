@@ -17,7 +17,7 @@ const EMPTY: readonly never[] = Object.freeze([]);
 type FilterInput<TRow> = Pick<ListFilterSource<TRow>, 'rows' | 'filtering'>;
 type ChoiceField<TRow> = Extract<ListFilterField<TRow>, { readonly kind: 'choice' }>;
 type KeyedField<TRow> = Extract<ListFilterField<TRow>, { readonly kind: 'keyed' }>;
-type ScalarField<TRow> = Exclude<ListFilterField<TRow>, KeyedField<TRow>>;
+type ScalarField<TRow> = Extract<ListFilterField<TRow>, { readonly kind: 'choice' | 'string' }>;
 type KeyMode = ReturnType<KeyedField<never>['keyMode']>;
 type KeyOperator = 'exists' | 'absent' | 'oneOf';
 
@@ -36,7 +36,7 @@ export const EMPTY_LIST_FILTER: AppliedListFilter = Object.freeze({ version: 1, 
 
 /** Display an exact operand without changing what the filter matches. */
 export function listFilterValueLabel<TRow>(field: ListFilterField<TRow>, value: string): string {
-  if (field.kind === 'choice') {
+  if (field.kind === 'choice' || field.kind === 'provider-choice') {
     return field.options.find(option => option.value === value)?.label ?? value;
   }
 
@@ -159,12 +159,14 @@ export function isListFilterCatalog(value: unknown): boolean {
   }
 
   const domains = new Map<string, ReadonlySet<string> | 'string' | 'keyed'>();
+  let providerField: string | undefined;
   for (const field of value.fields) {
     if (!isPlainObject(field) || !hasDataMember(field, 'kind')) {
       return false;
     }
 
-    const members = field.kind === 'string' ? ['suggest'] : field.kind === 'choice' ? ['options'] :
+    const provider = field.kind === 'provider-choice';
+    const members = field.kind === 'string' ? ['suggest'] : field.kind === 'choice' || provider ? ['options'] :
       field.kind === 'keyed' ? ['keys', 'keyMode'] : undefined;
     if (members === undefined) {
       return false;
@@ -175,13 +177,25 @@ export function isListFilterCatalog(value: unknown): boolean {
       members.push('aliases');
     }
 
-    if (!hasFacetMembers(field, 'id', 'label', 'kind', 'read', ...members) ||
-        !isText(field.id) || !isText(field.label) || typeof field.read !== 'function' || domains.has(field.id)) {
+    if (!provider) {
+      members.push('read');
+    }
+
+    if (!hasFacetMembers(field, 'id', 'label', 'kind', ...members) ||
+        !isText(field.id) || !isText(field.label) || (!provider && typeof field.read !== 'function') || domains.has(field.id)) {
       return false;
     }
 
     if (hasAliases && (!isDataArray(field.aliases) || !field.aliases.every(isText))) {
       return false;
+    }
+
+    if (provider) {
+      if (providerField !== undefined) {
+        return false;
+      }
+
+      providerField = field.id;
     }
 
     if (field.kind === 'keyed') {
@@ -251,7 +265,7 @@ export function isListFilterCatalog(value: unknown): boolean {
       }
 
       const domain = domains.get(mapping.field);
-      if (domain === undefined || domain === 'keyed' || (domain !== 'string' && !domain.has(mapping.value))) {
+      if (domain === undefined || mapping.field === providerField || domain === 'keyed' || (domain !== 'string' && !domain.has(mapping.value))) {
         return false;
       }
     }
@@ -309,7 +323,7 @@ function queryShapeProblem<TRow>(query: Record<string, unknown>, catalog: ListFi
     }
 
     const field = catalog.fields.find(field => field.id === clause.field);
-    if (field === undefined) {
+    if (field === undefined || field.kind === 'provider-choice') {
       return 'invalid';
     }
 
@@ -584,7 +598,7 @@ export function compileListFilter<TRow>(definition: ListFilterDefinition<TRow>, 
       continue;
     }
 
-    if (field.kind === 'keyed') {
+    if (field.kind === 'keyed' || field.kind === 'provider-choice') {
       return { definition, text, clauses: EMPTY, fault: { fault: field.id } };
     }
 
@@ -805,7 +819,7 @@ function hintOperandBudget(field: string, contextKey: string, keyNames: boolean,
 
 /** Scan one open field or key. Abort on close or replacement of any request input. */
 export function startListFilterOptions<TRow>({ source, plan, contextKey, field, key, draft, signal, onResult }: OptionsRequest<TRow>): void {
-  if (field == null || signal.aborted || !isReadable(source.filtering) || !plan.definition.filters.fields.includes(field)) {
+  if (field == null || field.kind === 'provider-choice' || signal.aborted || !isReadable(source.filtering) || !plan.definition.filters.fields.includes(field)) {
     return;
   }
 

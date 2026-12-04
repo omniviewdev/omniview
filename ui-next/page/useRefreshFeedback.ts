@@ -75,6 +75,8 @@ export function useRefreshFeedback({ title, refresh, failed, scope, acknowledge 
     asked.current = false;
     clearTimeout(timer.current);
     clearTimeout(limit.current);
+    // Hiding an Activity also retires this acknowledgement, even if its scope is unchanged on return.
+    setPhase('idle');
   }, [scopeInForce]);
 
   const ask = () => {
