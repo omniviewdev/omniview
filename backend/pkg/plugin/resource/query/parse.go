@@ -26,6 +26,15 @@ const (
 	maxPredicateDepth       = 64
 )
 
+const (
+	builderState   = "state"
+	builderAll     = "all"
+	builderAny     = "any"
+	builderNot     = "not"
+	builderExists  = "exists"
+	builderLiteral = "literal"
+)
+
 var parserOnce sync.Once
 var parserEnv *cel.Env
 var parserInitErr error
@@ -110,6 +119,11 @@ type builderPath struct {
 	Root     json.RawMessage   `json:"root"`
 	Segments DocumentFieldPath `json:"segments"`
 }
+
+type builderElementRoot struct {
+	Element string `json:"element"`
+}
+
 type builderCondition struct {
 	Kind  string          `json:"kind"`
 	Path  builderPath     `json:"path"`
@@ -142,14 +156,12 @@ func validateBuilderPath(p *builderPath, scope map[string]bool) error {
 	}
 	var root string
 	if json.Unmarshal(p.Root, &root) == nil {
-		if root != "resource" {
+		if root != resourceRoot {
 			return invalid("invalid builder root")
 		}
 		return nil
 	}
-	var ref struct {
-		Element string `json:"element"`
-	}
+	var ref builderElementRoot
 	if strictDecode(p.Root, &ref) != nil || !scope[ref.Element] {
 		return invalid("unknown builder element")
 	}
@@ -165,16 +177,16 @@ func validateBuilderNode(raw json.RawMessage, decl map[string]BindingType, scope
 	}
 	var required, optional []string
 	switch n.Kind {
-	case "state":
+	case builderState:
 		required = []string{"kind", "path", "state"}
-	case "value":
+	case valueToken:
 		required = []string{"kind", "path", "op", "operand"}
 		optional = []string{"when"}
-	case "all", "any":
+	case builderAll, builderAny:
 		required = []string{"kind", "children"}
-	case "not":
+	case builderNot:
 		required = []string{"kind", "child"}
-	case "exists":
+	case builderExists:
 		required = []string{"kind", "path", "element", "child"}
 		optional = []string{"when"}
 	default:
@@ -204,12 +216,12 @@ func validateBuilderNode(raw json.RawMessage, decl map[string]BindingType, scope
 			}
 		}
 	}
-	if n.Kind == "value" {
+	if n.Kind == valueToken {
 		var operand map[string]json.RawMessage
 		switch n.Operand.Kind {
 		case "parameter":
 			operand, err = objectFields(fields["operand"], []string{"kind", "name"}, nil)
-		case "literal":
+		case builderLiteral:
 			operand, err = objectFields(fields["operand"], []string{"kind", "type", "value"}, nil)
 		default:
 			return invalid("invalid operand")
@@ -217,22 +229,22 @@ func validateBuilderNode(raw json.RawMessage, decl map[string]BindingType, scope
 		if err != nil {
 			return err
 		}
-		if n.Operand.Kind == "literal" {
+		if n.Operand.Kind == builderLiteral {
 			if err = validateTypeShape(operand["type"], 0); err != nil {
 				return err
 			}
 		}
 	}
 	switch n.Kind {
-	case "state":
-		if n.State != "absent" && n.State != "present" && n.State != "null" && n.State != "nonNull" {
+	case builderState:
+		if n.State != stateAbsent && n.State != "present" && n.State != kindNull && n.State != "nonNull" {
 			return invalid("invalid builder state")
 		}
 		if n.Op != "" || n.Operand != nil || n.When != nil || n.Children != nil || n.Child != nil || n.Element != "" {
 			return invalid("invalid state fields")
 		}
 		return validateBuilderPath(n.Path, scope)
-	case "value":
+	case valueToken:
 		if n.Op != "equal" && n.Op != "notEqualPresent" || n.Operand == nil || n.State != "" || n.Children != nil || n.Child != nil || n.Element != "" {
 			return invalid("invalid value node")
 		}
@@ -248,7 +260,7 @@ func validateBuilderNode(raw json.RawMessage, decl map[string]BindingType, scope
 			if _, ok := decl[o.Name]; !ok {
 				return invalid("unknown parameter")
 			}
-		case "literal":
+		case builderLiteral:
 			if o.Name != "" || o.Type == nil || o.Value == nil {
 				return invalid("invalid literal operand")
 			}
@@ -258,7 +270,7 @@ func validateBuilderNode(raw json.RawMessage, decl map[string]BindingType, scope
 		default:
 			return invalid("invalid operand")
 		}
-	case "all", "any":
+	case builderAll, builderAny:
 		if len(n.Children) == 0 || n.Path != nil || n.State != "" || n.Op != "" || n.Operand != nil || n.When != nil || n.Child != nil || n.Element != "" {
 			return invalid("invalid builder group")
 		}
@@ -268,13 +280,13 @@ func validateBuilderNode(raw json.RawMessage, decl map[string]BindingType, scope
 			}
 		}
 		return nil
-	case "not":
+	case builderNot:
 		if len(n.Child) == 0 || n.Path != nil || n.State != "" || n.Op != "" || n.Operand != nil || n.When != nil || n.Children != nil || n.Element != "" {
 			return invalid("invalid negation")
 		}
 		return validateBuilderNode(n.Child, decl, scope, depth+1)
-	case "exists":
-		if n.Path == nil || len(n.Child) == 0 || !parameterName.MatchString(n.Element) || reservedNames[n.Element] || scope[n.Element] || n.State != "" || n.Op != "" || n.Operand != nil || n.Children != nil {
+	case builderExists:
+		if n.Path == nil || len(n.Child) == 0 || !validParameterName(n.Element) || scope[n.Element] || n.State != "" || n.Op != "" || n.Operand != nil || n.Children != nil {
 			return invalid("invalid exists node")
 		}
 		if _, ok := decl[n.Element]; ok {
@@ -303,7 +315,7 @@ func validateBuilderNode(raw json.RawMessage, decl map[string]BindingType, scope
 			return invalid("invalid discriminator")
 		}
 	}
-	if n.Kind == "exists" {
+	if n.Kind == builderExists {
 		next := make(map[string]bool, len(scope)+1)
 		for k, v := range scope {
 			next[k] = v

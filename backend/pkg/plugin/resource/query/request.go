@@ -83,8 +83,41 @@ const (
 	maxDeclarations  = 128
 )
 
+const (
+	kindBool      = "bool"
+	kindString    = "string"
+	kindInt64     = "int64"
+	kindUint64    = "uint64"
+	kindDouble    = "double"
+	kindTimestamp = "timestamp"
+	kindList      = "list"
+	kindMap       = "map"
+	kindNull      = "null"
+	kindNullable  = "nullable"
+	typeToken     = "type"
+	resourceRoot  = "resource"
+	segmentIndex  = "index"
+	orderFirst    = "first"
+	stateAbsent   = "absent"
+	valueToken    = "value"
+)
+
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-var reservedNames = map[string]bool{"resource": true, "true": true, "false": true, "null": true, "in": true, "as": true, "break": true, "const": true, "continue": true, "else": true, "for": true, "function": true, "if": true, "import": true, "let": true, "loop": true, "package": true, "namespace": true, "return": true, "var": true, "void": true, "while": true, "int": true, "uint": true, "double": true, "bool": true, "string": true, "bytes": true, "list": true, "map": true, "null_type": true, "type": true, "dyn": true, "google": true}
+
+func validParameterName(name string) bool {
+	return parameterName.MatchString(name) && !reservedName(name)
+}
+
+func reservedName(name string) bool {
+	switch name {
+	case resourceRoot, "true", "false", kindNull, "in", "as", "break", "const", "continue", "else",
+		"for", "function", "if", "import", "let", "loop", "package", "namespace", "return", "var", "void", "while",
+		"int", "uint", kindDouble, kindBool, kindString, "bytes", kindList, kindMap, "null_type", typeToken, "dyn", "google":
+		return true
+	default:
+		return false
+	}
+}
 
 func invalid(message string) error { return resourcev2.NewError("INVALID_REQUEST", message) }
 func limit(message string) error   { return resourcev2.NewError("RESOURCE_LIMIT", message) }
@@ -187,7 +220,7 @@ func (q QuerySpec) validate() error {
 		return invalid("bindings must match declarations")
 	}
 	for name, typ := range q.Declarations {
-		if !parameterName.MatchString(name) || reservedNames[name] {
+		if !validParameterName(name) {
 			return invalid("invalid parameter name")
 		}
 		v, ok := q.Bindings[name]
@@ -228,7 +261,7 @@ func (q QuerySpec) validate() error {
 		}
 	}
 	for _, o := range q.Order {
-		if o.Direction != "asc" && o.Direction != "desc" || o.Missing != "first" && o.Missing != "last" || o.Null != "first" && o.Null != "last" {
+		if o.Direction != "asc" && o.Direction != "desc" || o.Missing != orderFirst && o.Missing != "last" || o.Null != orderFirst && o.Null != "last" {
 			return invalid("invalid order")
 		}
 		if err := validatePath(o.Path); err != nil {
@@ -247,7 +280,7 @@ func ValidateDeclarations(declarations map[string]BindingType) error {
 		return limit("too many declarations")
 	}
 	for name, typ := range declarations {
-		if !parameterName.MatchString(name) || reservedNames[name] {
+		if !validParameterName(name) {
 			return invalid("invalid parameter name")
 		}
 		if err := validateType(typ, 0); err != nil {
@@ -269,7 +302,7 @@ func validatePath(p DocumentFieldPath) error {
 			if s.Name == nil || s.Index != nil {
 				return invalid("invalid member segment")
 			}
-		case "index":
+		case segmentIndex:
 			if s.Index == nil || s.Name != nil {
 				return invalid("invalid index segment")
 			}
@@ -287,20 +320,20 @@ func checkBinding(t BindingType, v resourcev2.Value, depth int) error {
 		return err
 	}
 	switch t.Kind {
-	case "bool", "string", "int64", "uint64", "double", "timestamp":
+	case kindBool, kindString, kindInt64, kindUint64, kindDouble, kindTimestamp:
 		if t.Element != nil || t.Value != nil || v.Kind != t.Kind {
 			return invalid("binding type mismatch")
 		}
-	case "nullable":
+	case kindNullable:
 		if t.Value == nil || t.Element != nil {
 			return invalid("invalid nullable type")
 		}
-		if v.Kind == "null" {
+		if v.Kind == kindNull {
 			return validateType(*t.Value, depth+1)
 		}
 		return checkBinding(*t.Value, v, depth+1)
-	case "list":
-		if t.Element == nil || t.Value != nil || v.Kind != "list" {
+	case kindList:
+		if t.Element == nil || t.Value != nil || v.Kind != kindList {
 			return invalid("binding type mismatch")
 		}
 		if err := validateType(*t.Element, depth+1); err != nil {
@@ -311,8 +344,8 @@ func checkBinding(t BindingType, v resourcev2.Value, depth int) error {
 				return err
 			}
 		}
-	case "map":
-		if t.Value == nil || t.Element != nil || v.Kind != "map" {
+	case kindMap:
+		if t.Value == nil || t.Element != nil || v.Kind != kindMap {
 			return invalid("binding type mismatch")
 		}
 		if err := validateType(*t.Value, depth+1); err != nil {
@@ -333,16 +366,16 @@ func validateType(t BindingType, depth int) error {
 		return limit("binding type too deep")
 	}
 	switch t.Kind {
-	case "bool", "string", "int64", "uint64", "double", "timestamp":
+	case kindBool, kindString, kindInt64, kindUint64, kindDouble, kindTimestamp:
 		if t.Element != nil || t.Value != nil {
 			return invalid("invalid scalar type")
 		}
-	case "list":
+	case kindList:
 		if t.Element == nil || t.Value != nil {
 			return invalid("invalid list type")
 		}
 		return validateType(*t.Element, depth+1)
-	case "map", "nullable":
+	case kindMap, kindNullable:
 		if t.Value == nil || t.Element != nil {
 			return invalid("invalid nested type")
 		}

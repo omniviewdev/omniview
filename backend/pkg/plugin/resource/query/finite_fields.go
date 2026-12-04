@@ -5,9 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // Compiled paths own their segments and never retain caller-editable pointers.
@@ -22,10 +21,10 @@ type finitePath []finiteStep
 func compileFinitePath(p DocumentFieldPath) finitePath {
 	steps := make(finitePath, len(p))
 	for i, s := range p {
-		if s.Kind == "index" {
-			steps[i] = finiteStep{index: *s.Index, indexed: true}
+		if s.Kind == segmentIndex {
+			steps[i].index, steps[i].indexed = *s.Index, true
 		} else {
-			steps[i] = finiteStep{member: *s.Name}
+			steps[i].member = *s.Name
 		}
 	}
 	return steps
@@ -34,16 +33,17 @@ func compileFinitePath(p DocumentFieldPath) finitePath {
 // lookup uses only paths whose traversals have been proved by the schema.
 // A null ancestor cannot be traversed, but a null leaf is present.
 func (p finitePath) lookup(body resourcev2.Value) (resourcev2.Value, bool) {
+	var missing resourcev2.Value
 	for _, step := range p {
 		if step.indexed {
 			if uint64(step.index) >= uint64(len(body.List)) {
-				return resourcev2.Value{}, false
+				return missing, false
 			}
 			body = body.List[step.index]
 		} else {
 			child, present := body.Map[step.member]
 			if !present {
-				return resourcev2.Value{}, false
+				return missing, false
 			}
 			body = child
 		}
@@ -117,7 +117,7 @@ func (t finiteText) matches(body resourcev2.Value) bool {
 		return true
 	}
 	for _, path := range t.paths {
-		if v, present := path.lookup(body); present && v.Kind == "string" && strings.Contains(v.String, t.term) {
+		if v, present := path.lookup(body); present && v.Kind == kindString && strings.Contains(v.String, t.term) {
 			return true
 		}
 	}
@@ -130,56 +130,87 @@ func (p *FinitePlan) compileFields(spec QuerySpec, schema *resourcecatalog.Schem
 		return limit("finite query exceeds field count limit")
 	}
 	if spec.Text != nil {
-		p.text.term = spec.Text.Term
-		for _, field := range spec.Text.Fields {
-			path := compileFinitePath(field)
-			if slices.ContainsFunc(p.text.paths, func(other finitePath) bool { return slices.Equal(path, other) }) {
-				continue
-			}
-			n, err := path.shape(schema)
-			if err != nil {
-				return err
-			}
-			if n.Types == 0 || n.Types&^(resourcecatalog.TypeNull|resourcecatalog.TypeString) != 0 || n.Format == "date-time" {
-				return unsupported("finite text requires schema-proven string fields")
-			}
-			p.text.paths = append(p.text.paths, path)
+		if err := p.text.compile(spec.Text, schema); err != nil {
+			return err
 		}
 	}
-	const number = resourcecatalog.TypeInteger | resourcecatalog.TypeNumber
-	const scalar = resourcecatalog.TypeNull | resourcecatalog.TypeBoolean | resourcecatalog.TypeString | number
 	for _, field := range spec.Projection {
-		path := compileFinitePath(field.Path)
-		if len(path) == 0 {
-			return unsupported("finite projection does not disclose whole resource bodies")
-		}
-		n, err := path.shape(schema)
+		selection, err := compileProjection(field, schema)
 		if err != nil {
 			return err
 		}
-		if n.Types == 0 || n.Types&^scalar != 0 {
-			return unsupported("finite projection requires schema-proven scalar fields")
-		}
-		p.projection = append(p.projection, finiteProjection{id: field.ID, path: path})
+		p.projection = append(p.projection, selection)
 	}
 	for _, term := range spec.Order {
-		path := compileFinitePath(term.Path)
+		order, err := compileOrder(term, schema)
+		if err != nil {
+			return err
+		}
+		p.order = append(p.order, order)
+	}
+	return nil
+}
+
+func (t *finiteText) compile(text *TextConstraint, schema *resourcecatalog.Schema) error {
+	t.term = text.Term
+	for _, field := range text.Fields {
+		path := compileFinitePath(field)
+		if slices.ContainsFunc(t.paths, func(other finitePath) bool { return slices.Equal(path, other) }) {
+			continue
+		}
 		n, err := path.shape(schema)
 		if err != nil {
 			return err
 		}
-		kind := n.Types &^ resourcecatalog.TypeNull
-		if n.Types == 0 || kind != resourcecatalog.TypeString && kind&^number != 0 {
-			return unsupported("finite ordering requires a string, timestamp or numeric domain")
+		if n.Types == 0 || n.Types&^(resourcecatalog.TypeNull|resourcecatalog.TypeString) != 0 || n.Format == "date-time" {
+			return unsupported("finite text requires schema-proven string fields")
 		}
-		o := finiteOrder{path: path, desc: term.Direction == "desc", missingRank: 2, nullRank: 1}
-		if term.Missing == "first" {
-			o.missingRank = -2
-		}
-		if term.Null == "first" {
-			o.nullRank = -1
-		}
-		p.order = append(p.order, o)
+		t.paths = append(t.paths, path)
 	}
 	return nil
+}
+
+const scalarNumbers = resourcecatalog.TypeInteger | resourcecatalog.TypeNumber
+
+func compileProjection(field Projection, schema *resourcecatalog.Schema) (finiteProjection, error) {
+	var selection finiteProjection
+	path := compileFinitePath(field.Path)
+	if len(path) == 0 {
+		return selection, unsupported("finite projection does not disclose whole resource bodies")
+	}
+	n, err := path.shape(schema)
+	if err != nil {
+		return selection, err
+	}
+	const scalar = resourcecatalog.TypeNull | resourcecatalog.TypeBoolean | resourcecatalog.TypeString | scalarNumbers
+	if n.Types == 0 || n.Types&^scalar != 0 {
+		return selection, unsupported("finite projection requires schema-proven scalar fields")
+	}
+	return finiteProjection{id: field.ID, path: path}, nil
+}
+
+const (
+	nullRank = iota + 1
+	missingRank
+)
+
+func compileOrder(term OrderTerm, schema *resourcecatalog.Schema) (finiteOrder, error) {
+	var order finiteOrder
+	path := compileFinitePath(term.Path)
+	n, err := path.shape(schema)
+	if err != nil {
+		return order, err
+	}
+	kind := n.Types &^ resourcecatalog.TypeNull
+	if n.Types == 0 || kind != resourcecatalog.TypeString && kind&^scalarNumbers != 0 {
+		return order, unsupported("finite ordering requires a string, timestamp or numeric domain")
+	}
+	order = finiteOrder{path: path, desc: term.Direction == "desc", missingRank: missingRank, nullRank: nullRank}
+	if term.Missing == orderFirst {
+		order.missingRank = -missingRank
+	}
+	if term.Null == orderFirst {
+		order.nullRank = -nullRank
+	}
+	return order, nil
 }

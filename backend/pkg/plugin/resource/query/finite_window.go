@@ -9,14 +9,16 @@ import (
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 // This caps retained projection payload per candidate. The host separately
 // bounds full JSON encoding, including escaping, identity, and provenance.
 const maxProjectionPayloadBytes = 65536
+
+const heapArity = 2
 
 // ProjectedValue distinguishes an absent path from a reachable null.
 type ProjectedValue struct {
@@ -53,8 +55,13 @@ const (
 	orderTimestamp
 )
 
+type orderValue interface {
+	ref.Val
+	traits.Comparer
+}
+
 type orderKey struct {
-	value ref.Val
+	value orderValue
 	rank  int8
 }
 
@@ -65,7 +72,11 @@ type windowEntry struct {
 }
 
 // NewWindow starts a fresh count and bounded top-k window for this plan.
-func (p *FinitePlan) NewWindow() *FiniteWindow { return &FiniteWindow{plan: p} }
+func (p *FinitePlan) NewWindow() *FiniteWindow {
+	window := new(FiniteWindow)
+	window.plan = p
+	return window
+}
 
 // Add takes one owned record from the frozen scan, after full schema and
 // document coverage admission, regardless of whether the record will match.
@@ -88,42 +99,20 @@ func (w *FiniteWindow) add(ctx context.Context, addressKey string, record resour
 		return limit("finite query exceeds row scan limit")
 	}
 	w.visited++
-	match, err := w.match(ctx, record.Body)
-	if err != nil {
-		return err
+	match, matchErr := w.match(ctx, record.Body)
+	if matchErr != nil {
+		return matchErr
 	}
-	if err := ctx.Err(); err != nil {
-		return contextError(err)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return contextError(ctxErr)
 	}
 	if !match {
 		return nil
 	}
-	entry := windowEntry{row: FiniteRow{AddressKey: addressKey, Reference: record.Reference, SourceRevision: record.SourceRevision}}
-	for i, term := range w.plan.order {
-		v, present := term.path.lookup(record.Body)
-		switch {
-		case !present:
-			entry.keys[i].rank = term.missingRank
-		case v.Kind == "null":
-			entry.keys[i].rank = term.nullRank
-		default:
-			kind := orderNumber
-			switch v.Kind {
-			case "string":
-				kind = orderString
-			case "timestamp":
-				kind = orderTimestamp
-			}
-			if w.kinds[i] != 0 && w.kinds[i] != kind {
-				return unsupported("finite order cannot mix timestamps and strings")
-			}
-			w.kinds[i] = kind
-			native, err := celtypes.ToCEL(v)
-			if err != nil {
-				return err
-			}
-			entry.keys[i].value = native
-		}
+	var entry windowEntry
+	entry.row = FiniteRow{AddressKey: addressKey, Reference: record.Reference, SourceRevision: record.SourceRevision, Values: nil}
+	if err := w.readOrderKeys(&entry, record.Body); err != nil {
+		return err
 	}
 	w.count++
 	if len(w.top) == w.plan.pageSize && w.compare(&entry, &w.top[0]) >= 0 {
@@ -134,6 +123,41 @@ func (w *FiniteWindow) add(ctx context.Context, addressKey string, record resour
 	}
 	w.project(&entry, record.Body)
 	w.retain(entry)
+	return nil
+}
+
+func (w *FiniteWindow) readOrderKeys(entry *windowEntry, body resourcev2.Value) error {
+	for i, term := range w.plan.order {
+		v, present := term.path.lookup(body)
+		switch {
+		case !present:
+			entry.keys[i].rank = term.missingRank
+			continue
+		case v.Kind == kindNull:
+			entry.keys[i].rank = term.nullRank
+			continue
+		}
+		kind := orderNumber
+		switch v.Kind {
+		case kindString:
+			kind = orderString
+		case kindTimestamp:
+			kind = orderTimestamp
+		}
+		if w.kinds[i] != 0 && w.kinds[i] != kind {
+			return unsupported("finite order cannot mix timestamps and strings")
+		}
+		w.kinds[i] = kind
+		native, err := celtypes.ToCEL(v)
+		if err != nil {
+			return err
+		}
+		key, ok := native.(orderValue)
+		if !ok {
+			return invalid("order value is not comparable")
+		}
+		entry.keys[i].value = key
+	}
 	return nil
 }
 
@@ -149,11 +173,11 @@ func (w *FiniteWindow) project(entry *windowEntry, body resourcev2.Value) {
 		}
 		switch {
 		case !present:
-			values[selection.id] = ProjectedValue{State: "absent"}
-		case v.Kind == "null":
-			values[selection.id] = ProjectedValue{State: "null"}
+			values[selection.id] = ProjectedValue{State: stateAbsent, Value: nil}
+		case v.Kind == kindNull:
+			values[selection.id] = ProjectedValue{State: kindNull, Value: nil}
 		default:
-			values[selection.id] = ProjectedValue{State: "value", Value: &v}
+			values[selection.id] = ProjectedValue{State: valueToken, Value: &v}
 		}
 	}
 	entry.row.Values = values
@@ -168,7 +192,11 @@ func (w *FiniteWindow) compare(a, b *windowEntry) int {
 		if ka.rank == 0 {
 			// Admitted keys share an order domain. CEL's pinned comparer handles
 			// mixed exact integers and binary64 without a lossy cast.
-			c := int(ka.value.(traits.Comparer).Compare(kb.value).(types.Int))
+			order, ok := ka.value.Compare(kb.value).(types.Int)
+			if !ok {
+				panic("incompatible admitted order values")
+			}
+			c := int(order)
 			if c != 0 {
 				if term.desc {
 					return -c
@@ -197,7 +225,7 @@ func (w *FiniteWindow) retain(entry windowEntry) {
 		i := len(w.top)
 		w.top = append(w.top, entry)
 		for i > 0 {
-			parent := (i - 1) / 2
+			parent := (i - 1) / heapArity
 			if w.compare(&w.top[parent], &entry) >= 0 {
 				break
 			}
@@ -208,7 +236,7 @@ func (w *FiniteWindow) retain(entry windowEntry) {
 		return
 	}
 	i := 0
-	for child := 1; child < len(w.top); child = 2*i + 1 {
+	for child := 1; child < len(w.top); child = heapArity*i + 1 {
 		if right := child + 1; right < len(w.top) && w.compare(&w.top[child], &w.top[right]) < 0 {
 			child = right
 		}

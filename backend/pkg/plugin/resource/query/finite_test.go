@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const finiteTestSchema = `{
@@ -372,9 +372,9 @@ func TestFiniteNativeNumericAndDynamicResultErrors(t *testing.T) {
 		{"resource.description", map[string]resourcev2.Value{"description": {Kind: "null"}}},
 		{"resource.description == null", map[string]resourcev2.Value{}},
 	} {
-		w := f.plan(t, finiteRequest(t, celPredicate(tc.source))).NewWindow()
-		finiteErrorCode(t, "INVALID_REQUEST", addFinite(t, w, f.row(t, "bad", tc.body)))
-		rows, count, err := w.Result(t.Context())
+		failing := f.plan(t, finiteRequest(t, celPredicate(tc.source))).NewWindow()
+		finiteErrorCode(t, "INVALID_REQUEST", addFinite(t, failing, f.row(t, "bad", tc.body)))
+		rows, count, err := failing.Result(t.Context())
 		finiteErrorCode(t, "INVALID_REQUEST", err)
 		require.Nil(t, rows)
 		require.Zero(t, count)

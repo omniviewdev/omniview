@@ -11,10 +11,10 @@ import (
 	"cel.dev/cel-go/common/types"
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/interpreter"
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog/celtypes"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 const (
@@ -64,112 +64,132 @@ func CompileFinite(ctx context.Context, spec QuerySpec, snapshotRevision string,
 	if err != nil {
 		return nil, err
 	}
-	plan := &FinitePlan{pageSize: int(spec.Delivery.PageSize)}
-	if err := plan.compileFields(spec, schema); err != nil {
-		return nil, err
+	plan := new(FinitePlan)
+	plan.pageSize = int(spec.Delivery.PageSize)
+	if fieldsErr := plan.compileFields(spec, schema); fieldsErr != nil {
+		return nil, fieldsErr
 	}
+	if buildErr := plan.compilePredicate(ctx, spec, schema, parsed, decls.Options); buildErr != nil {
+		return nil, buildErr
+	}
+	return plan, nil
+}
+
+func (p *FinitePlan) compilePredicate(ctx context.Context, spec QuerySpec, schema *resourcecatalog.Schema, parsed ParsedPredicate, options []cel.EnvOption) error {
 	var lowered string
 	var literals []finiteLiteral
 	if parsed.Builder != nil {
-		lowered, literals, err = lowerFiniteBuilder(parsed.Builder, schema, spec.Declarations)
-		if err != nil {
-			return nil, err
+		var lowerErr error
+		lowered, literals, lowerErr = lowerFiniteBuilder(parsed.Builder, schema, spec.Declarations)
+		if lowerErr != nil {
+			return lowerErr
 		}
 	}
 	if len(spec.Declarations)+len(literals) > maxDeclarations {
-		return nil, limit("too many declarations after Builder lowering")
+		return limit("too many declarations after Builder lowering")
 	}
-
-	options := decls.Options
-	if len(spec.Bindings)+len(literals) > 0 {
-		plan.bindings = make(map[string]ref.Val, len(spec.Bindings)+len(literals))
-	}
-	addBinding := func(name string, typ BindingType, value resourcev2.Value) error {
-		if err := ctx.Err(); err != nil {
-			return contextError(err)
-		}
-		native, err := celtypes.ToCEL(value)
-		if err != nil {
-			return err
-		}
-		options = append(options, cel.Variable(name, bindingCELType(typ)))
-		plan.bindings[name] = native
-		return nil
-	}
-	for name, typ := range spec.Declarations {
-		if err := addBinding(name, typ, spec.Bindings[name]); err != nil {
-			return nil, err
-		}
-	}
-	for _, literal := range literals {
-		if err := addBinding(literal.name, literal.typ, literal.value); err != nil {
-			return nil, err
-		}
+	options, err := p.bindingOptions(ctx, options, spec, literals)
+	if err != nil {
+		return err
 	}
 	base, err := predicateParser()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	env, err := base.Extend(options...)
 	if err != nil {
-		return nil, resourcev2.NewError("INTERNAL", "predicate environment initialization failed")
+		return resourcev2.NewError("INTERNAL", "predicate environment initialization failed")
 	}
 	ast := parsed.CEL
 	if ast == nil {
 		var issues *cel.Issues
 		ast, issues = env.Parse(lowered)
 		if issues.Err() != nil {
-			return nil, invalid("lowered Builder predicate could not be parsed")
+			return invalid("lowered Builder predicate could not be parsed")
 		}
 	}
-	if err := admitFiniteAST(ast, plan.bindings); err != nil {
-		return nil, err
+	return p.planProgram(ctx, env, ast)
+}
+
+func (p *FinitePlan) bindingOptions(ctx context.Context, options []cel.EnvOption, spec QuerySpec, literals []finiteLiteral) ([]cel.EnvOption, error) {
+	if count := len(spec.Bindings) + len(literals); count != 0 {
+		p.bindings = make(map[string]ref.Val, count)
+	}
+	addBinding := func(name string, typ BindingType, value resourcev2.Value) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return contextError(ctxErr)
+		}
+		native, convertErr := celtypes.ToCEL(value)
+		if convertErr != nil {
+			return convertErr
+		}
+		options = append(options, cel.Variable(name, bindingCELType(typ)))
+		p.bindings[name] = native
+		return nil
+	}
+	for name, typ := range spec.Declarations {
+		if bindErr := addBinding(name, typ, spec.Bindings[name]); bindErr != nil {
+			return nil, bindErr
+		}
+	}
+	for _, literal := range literals {
+		if bindErr := addBinding(literal.name, literal.typ, literal.value); bindErr != nil {
+			return nil, bindErr
+		}
+	}
+	return options, nil
+}
+
+func (p *FinitePlan) planProgram(ctx context.Context, env *cel.Env, ast *cel.Ast) error {
+	if err := admitFiniteAST(ast, p.bindings); err != nil {
+		return err
 	}
 	checked, issues := env.Check(ast)
-	if err := ctx.Err(); err != nil {
-		return nil, contextError(err)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return contextError(ctxErr)
 	}
 	if issues.Err() != nil {
-		return nil, invalid("predicate does not type-check against the admitted schema and declarations")
+		return invalid("predicate does not type-check against the admitted schema and declarations")
 	}
 	if checked.OutputType() != cel.BoolType && checked.OutputType() != cel.DynType {
-		return nil, invalid("predicate must have a Boolean result")
+		return invalid("predicate must have a Boolean result")
 	}
 	if err := admitFiniteRegex(checked); err != nil {
-		return nil, err
+		return err
 	}
-	plan.program, err = env.Program(checked,
+	program, programErr := env.Program(checked,
 		cel.EvalOptions(cel.OptOptimize, cel.OptTrackCost), cel.CostLimit(maxPredicateCost),
 		cel.MemoryLimit(maxPredicateMemory), cel.InterruptCheckFrequency(1),
 	)
-	if errCtx := ctx.Err(); errCtx != nil {
-		return nil, contextError(errCtx)
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return contextError(ctxErr)
 	}
-	if err != nil {
-		return nil, invalid("predicate program rejected")
+	if programErr != nil {
+		return invalid("predicate program rejected")
 	}
-	return plan, nil
+	p.program = program
+	return nil
 }
 
 // bindingCELType consumes already admitted host declarations. Nullable values
 // stay dynamically checked without weakening typed value admission.
 func bindingCELType(t BindingType) *cel.Type {
 	switch t.Kind {
-	case "bool":
+	case kindBool:
 		return cel.BoolType
-	case "string":
+	case kindString:
 		return cel.StringType
-	case "int64":
+	case kindInt64:
 		return cel.IntType
-	case "uint64":
+	case kindUint64:
 		return cel.UintType
-	case "double":
+	case kindDouble:
 		return cel.DoubleType
-	case "timestamp":
+	case kindTimestamp:
 		return cel.TimestampType
-	case "list":
+	case kindList:
 		return cel.ListType(bindingCELType(*t.Element))
-	case "map":
+	case kindMap:
 		return cel.MapType(cel.StringType, bindingCELType(*t.Value))
 	default: // nullable
 		return cel.DynType
@@ -180,7 +200,7 @@ func admitFiniteAST(ast *cel.Ast, bindings map[string]ref.Val) error {
 	if celast.ExceedsDepth(ast.NativeRep(), maxPredicateDepth) {
 		return limit("predicate AST exceeds depth limit")
 	}
-	gate := predicateGate{bindings: bindings}
+	gate := predicateGate{bindings: bindings, nodes: 0, shadowed: false}
 	celast.PreOrderVisit(ast.NativeRep().Expr(), &gate)
 	if gate.nodes > maxPredicateNodes {
 		return limit("predicate AST exceeds node limit")
@@ -202,7 +222,7 @@ func (g *predicateGate) VisitExpr(expr celast.Expr) {
 	if expr.Kind() == celast.ComprehensionKind {
 		name := expr.AsComprehension().IterVar()
 		_, bound := g.bindings[name]
-		g.shadowed = g.shadowed || bound || reservedNames[name]
+		g.shadowed = g.shadowed || bound || reservedName(name)
 	}
 }
 
@@ -242,7 +262,8 @@ func admitFiniteRegex(ast *cel.Ast) error {
 			return
 		}
 		// Fail and match instructions are independent of the parsed pattern.
-		work := 2 + regexPlanWork(re, min(maxRegexPatternWork, remaining)-2)
+		const terminalInstructions = 2
+		work := terminalInstructions + regexPlanWork(re, min(maxRegexPatternWork, remaining)-terminalInstructions)
 		if work > maxRegexPatternWork || work > remaining {
 			admissionErr = limit("predicate regex exceeds planning limit")
 			return
@@ -256,7 +277,8 @@ func admitFiniteRegex(ast *cel.Ast) error {
 // simplifying or compiling the tree. Captures need two instructions; alternate
 // branches and bounded repeats can introduce splits in addition to child work.
 func regexPlanWork(re *syntax.Regexp, remaining int) int {
-	work := 2 + len(re.Rune) + len(re.Sub)
+	const instructionsPerNode = 2
+	work := instructionsPerNode + len(re.Rune) + len(re.Sub)
 	if work > remaining {
 		return remaining + 1
 	}
@@ -284,7 +306,7 @@ type finiteActivation struct {
 }
 
 func (a *finiteActivation) ResolveName(name string) (any, bool) {
-	if name != "resource" {
+	if name != resourceRoot {
 		v, present := a.bindings[name]
 		return v, present
 	}
@@ -300,7 +322,7 @@ func (w *FiniteWindow) match(ctx context.Context, body resourcev2.Value) (bool, 
 	if !w.plan.text.matches(body) {
 		return false, nil
 	}
-	inputs := finiteActivation{bindings: w.plan.bindings, body: body}
+	inputs := finiteActivation{bindings: w.plan.bindings, body: body, resource: nil, err: nil}
 	value, details, err := w.plan.program.ContextEval(ctx, &inputs)
 	if errCtx := ctx.Err(); errCtx != nil {
 		return false, contextError(errCtx)

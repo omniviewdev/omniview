@@ -77,6 +77,7 @@ func (s finiteFixtureSlowCloseStream) Close() {
 }
 
 type finiteQueryFixture struct {
+	ctrl    *controller
 	wrapper ServiceWrapper
 	ctx     context.Context
 	spec    query.QuerySpec
@@ -160,7 +161,7 @@ func newFiniteQueryFixture(t *testing.T, schema string, modify func(context.Cont
 	})
 	require.NoError(t, err)
 	score := query.DocumentFieldPath{{Kind: "member", Name: new("score")}}
-	return finiteQueryFixture{wrapper: wrapper, ctx: ctx, pages: calls, spec: query.QuerySpec{
+	return finiteQueryFixture{ctrl: ctrl, wrapper: wrapper, ctx: ctx, pages: calls, spec: query.QuerySpec{
 		Version: "omniview.query.v1",
 		Targets: []query.Target{{
 			TargetID: resolved.TargetID, Provider: resolved.Target.Provider, Authority: resolved.Target.Authority,
@@ -273,8 +274,7 @@ func TestQueryOnceRejectsUnissuedAndRevokedReadGrants(t *testing.T) {
 	require.Equal(t, FiniteQueryResult{}, result)
 	require.Zero(t, fixture.pages.Load())
 
-	ctrl := fixture.wrapper.Ctrl.(*controller)
-	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(p invocation.Principal, operation string, target invocation.Target) error {
 		if p.Origin() != invocation.TrustedUI || operation == "resource.Enumerate" && (revoked.Load() || target.Connection != "fixture-route") {
 			return errors.New("private grant refusal")
 		}
@@ -296,7 +296,7 @@ func TestQueryOnceRevokedReadDoesNotRevealLateInvalidRow(t *testing.T) {
 		}
 		return nil
 	})
-	fixture.wrapper.Ctrl.(*controller).boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
 		if operation == "resource.Enumerate" && revoked.Load() {
 			return errors.New("private grant refusal")
 		}
@@ -314,7 +314,7 @@ func TestQueryOnceReadRevokedDuringSchemaDoesNotAcquire(t *testing.T) {
 	fixture := newFiniteQueryFixture(t, finiteFixtureSchema, nil, finiteFixtureHooks{beforeResolve: func() {
 		revoked.Store(true)
 	}})
-	fixture.wrapper.Ctrl.(*controller).boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
 		if operation == "resource.Enumerate" && revoked.Load() {
 			return errors.New("private grant refusal")
 		}
@@ -420,7 +420,7 @@ func TestQueryOnceRefusesSnapshotRefreshedDuringDelivery(t *testing.T) {
 		return nil
 	})
 	viewID, refreshResult := make(chan string, 1), make(chan error, 1)
-	fixture.wrapper.Ctrl.(*controller).boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
 		if operation == "resource.Enumerate" && delivering.Load() && refreshed.CompareAndSwap(false, true) {
 			refreshResult <- fixture.wrapper.RefreshSourceView(fixture.ctx, finiteFixturePlugin, <-viewID)
 		}
@@ -461,8 +461,8 @@ func TestQueryOnceRefusesSnapshotRefreshedDuringDelivery(t *testing.T) {
 		require.Equal(t, "RESET_REQUIRED", requireAppError(t, o.err).Code)
 		require.Equal(t, FiniteQueryResult{}, o.result)
 		select {
-		case err := <-refreshResult:
-			require.NoError(t, err)
+		case refreshErr := <-refreshResult:
+			require.NoError(t, refreshErr)
 		default:
 			t.Fatal("snapshot was not refreshed during delivery")
 		}
@@ -481,7 +481,7 @@ func TestQueryOnceConcurrencyBudgetIncludesDecodeFailures(t *testing.T) {
 		}
 	}()
 	var allow atomic.Bool
-	fixture.wrapper.Ctrl.(*controller).boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
+	fixture.ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
 		if operation == finiteQueryOperation && !allow.Load() {
 			entered <- struct{}{}
 			<-release
@@ -513,16 +513,16 @@ func TestQueryOnceConcurrencyBudgetIncludesDecodeFailures(t *testing.T) {
 	close(release)
 	for range maxFiniteQueries {
 		select {
-		case err := <-completed:
-			require.Equal(t, "FORBIDDEN", requireAppError(t, err).Code)
+		case callErr := <-completed:
+			require.Equal(t, "FORBIDDEN", requireAppError(t, callErr).Code)
 		case <-watchdog.C:
 			t.Fatal("denied queries did not release their slots")
 		}
 	}
 	allow.Store(true)
 	for range maxFiniteQueries {
-		_, err := fixture.wrapper.QueryOnce(fixture.ctx, finiteFixturePlugin, "{")
-		require.Equal(t, "INVALID_REQUEST", requireAppError(t, err).Code)
+		_, decodeErr := fixture.wrapper.QueryOnce(fixture.ctx, finiteFixturePlugin, "{")
+		require.Equal(t, "INVALID_REQUEST", requireAppError(t, decodeErr).Code)
 	}
 	result, err = fixture.call(t)
 	require.NoError(t, err)

@@ -5,9 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 type finiteLiteral struct {
@@ -33,7 +32,8 @@ type builderLowerer struct {
 }
 
 func lowerFiniteBuilder(builder *BuilderDocument, schema *resourcecatalog.Schema, decls map[string]BindingType) (string, []finiteLiteral, error) {
-	lower := builderLowerer{document: schema.Document, root: schema.Root, decls: decls}
+	var lower builderLowerer
+	lower.document, lower.root, lower.decls = schema.Document, schema.Root, decls
 	if err := lower.node(builder.Root); err != nil {
 		return "", nil, err
 	}
@@ -81,9 +81,9 @@ func (b *builderLowerer) node(raw json.RawMessage) error {
 		return unsupported("finite Builder does not prove discriminator branches")
 	}
 	switch n.Kind {
-	case "all", "any":
+	case builderAll, builderAny:
 		op := " && "
-		if n.Kind == "any" {
+		if n.Kind == builderAny {
 			op = " || "
 		}
 		b.emit("(")
@@ -96,7 +96,7 @@ func (b *builderLowerer) node(raw json.RawMessage) error {
 			}
 		}
 		b.emit(")")
-	case "not":
+	case builderNot:
 		b.emit("!(")
 		if err := b.node(n.Child); err != nil {
 			return err
@@ -109,7 +109,7 @@ func (b *builderLowerer) node(raw json.RawMessage) error {
 }
 
 func (b *builderLowerer) clause(n builderNode) error {
-	if n.State == "absent" {
+	if n.State == stateAbsent {
 		b.emit("!")
 	}
 	b.emit("(")
@@ -121,59 +121,74 @@ func (b *builderLowerer) clause(n builderNode) error {
 	// null. Only a nonzero type set can prove null is excluded.
 	nullable := shape.Types == 0 || shape.Types&resourcecatalog.TypeNull != 0
 	switch n.Kind {
-	case "state":
-		switch n.State {
-		case "present", "absent":
-			b.emit("true")
-		case "null":
-			if nullable {
-				b.emit(path, " == null")
-			} else {
-				b.emit("false")
-			}
-		case "nonNull":
-			if nullable {
-				b.emit(path, " != null")
-			} else {
-				b.emit("true")
-			}
+	case builderState:
+		b.emitState(path, n.State, nullable)
+	case valueToken:
+		b.emitComparison(path, n, shape.Types, nullable)
+	case builderExists:
+		if listErr := b.emitExists(path, n, shape, nullable); listErr != nil {
+			return listErr
 		}
-	case "value":
-		if shape.Types == resourcecatalog.TypeNull {
+	}
+	b.emit(")")
+	return b.err
+}
+
+func (b *builderLowerer) emitState(path, state string, nullable bool) {
+	switch state {
+	case "present", stateAbsent:
+		b.emit("true")
+	case kindNull:
+		if nullable {
+			b.emit(path, " == null")
+		} else {
 			b.emit("false")
-			break
 		}
+	case "nonNull":
 		if nullable {
-			b.emit(path, " != null && ")
+			b.emit(path, " != null")
+		} else {
+			b.emit("true")
 		}
-		operand := n.Operand.Name
-		if n.Operand.Kind == "literal" {
-			operand = b.literal(*n.Operand.Type, *n.Operand.Value)
-		}
-		op := " == "
-		if n.Op == "notEqualPresent" {
-			op = " != "
-		}
-		b.emit(path, op, operand)
-	case "exists":
-		if shape.Types&^resourcecatalog.TypeNull != resourcecatalog.TypeArray || shape.Items == 0 {
-			return unsupported("finite Builder exists requires a schema-declared list item")
-		}
-		if nullable {
-			b.emit(path, " != null && ")
-		}
-		if b.scope == nil {
-			b.scope = make(map[string]builderRoot)
-		}
-		element := b.freshName()
-		b.scope[n.Element] = builderRoot{element, shape.Items}
-		b.emit(path, ".exists(", element, ", ")
-		err := b.node(n.Child)
-		delete(b.scope, n.Element)
-		if err != nil {
-			return err
-		}
-		b.emit(")")
+	}
+}
+
+func (b *builderLowerer) emitComparison(path string, n builderNode, kind resourcecatalog.TypeSet, nullable bool) {
+	if kind == resourcecatalog.TypeNull {
+		b.emit("false")
+		return
+	}
+	if nullable {
+		b.emit(path, " != null && ")
+	}
+	operand := n.Operand.Name
+	if n.Operand.Kind == builderLiteral {
+		operand = b.literal(*n.Operand.Type, *n.Operand.Value)
+	}
+	op := " == "
+	if n.Op == "notEqualPresent" {
+		op = " != "
+	}
+	b.emit(path, op, operand)
+}
+
+func (b *builderLowerer) emitExists(path string, n builderNode, shape *resourcecatalog.Node, nullable bool) error {
+	if shape.Types&^resourcecatalog.TypeNull != resourcecatalog.TypeArray || shape.Items == 0 {
+		return unsupported("finite Builder exists requires a schema-declared list item")
+	}
+	if nullable {
+		b.emit(path, " != null && ")
+	}
+	if b.scope == nil {
+		b.scope = make(map[string]builderRoot)
+	}
+	element := b.freshName()
+	b.scope[n.Element] = builderRoot{element, shape.Items}
+	b.emit(path, ".exists(", element, ", ")
+	childErr := b.node(n.Child)
+	delete(b.scope, n.Element)
+	if childErr != nil {
+		return childErr
 	}
 	b.emit(")")
 	return b.err
@@ -182,8 +197,8 @@ func (b *builderLowerer) clause(n builderNode) error {
 // guardPath emits reachability checks before each access. CEL boolean guards
 // keep absent and null ancestors distinct from a reachable null terminal.
 func (b *builderLowerer) guardPath(p builderPath) (string, *resourcecatalog.Node, error) {
-	root := builderRoot{"resource", b.root}
-	var element struct{ Element string }
+	root := builderRoot{resourceRoot, b.root}
+	var element builderElementRoot
 	if json.Unmarshal(p.Root, &element) == nil {
 		root = b.scope[element.Element]
 	}
@@ -220,7 +235,11 @@ func (b *builderLowerer) guardPath(p builderPath) (string, *resourcecatalog.Node
 			if shape.Types == resourcecatalog.TypeObject && (len(shape.Properties) != 0 || shape.Additional == resourcecatalog.AdditionalForbidden) {
 				return "", nil, unsupported("finite Builder cannot index a quoted member of a typed object")
 			}
-			key := b.literal(BindingType{Kind: "string"}, resourcev2.Value{Kind: "string", String: step.member})
+			var typ BindingType
+			typ.Kind = kindString
+			var value resourcev2.Value
+			value.Kind, value.String = kindString, step.member
+			key := b.literal(typ, value)
 			b.emit(key, " in ", path, " && ")
 			path += "[" + key + "]"
 		}
@@ -231,7 +250,7 @@ func (b *builderLowerer) guardPath(p builderPath) (string, *resourcecatalog.Node
 
 func builderSelectName(name string) bool {
 	switch name {
-	case "true", "false", "null", "in":
+	case "true", "false", kindNull, "in":
 		return false
 	default:
 		return parameterName.MatchString(name)
