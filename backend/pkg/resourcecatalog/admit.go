@@ -58,13 +58,12 @@ func Admit(ctx context.Context, schema *Schema, value resourcev2.Value, coverage
 		ctx:      ctx,
 		policy:   policy,
 		coverage: coverage,
-		path:     make([]pathSegment, 0, 32),
 	}
-	if err := a.walkValue(&value, 0); err != nil {
+	if err := a.walkValue(&value); err != nil {
 		return Admission{}, err
 	}
 	if err := resourcev2.ValidateValue(value); err != nil {
-		return Admission{}, structuralError(value, err)
+		return Admission{}, structuralError(&value, err)
 	}
 	if schema == nil {
 		return Admission{Validation: ValidationNone}, nil
@@ -102,13 +101,30 @@ type admitter struct {
 	// branchDepth > 0 while evaluating an anyOf/oneOf branch; mismatches
 	// then return errBranchMismatch instead of a rendered error.
 	branchDepth int
-	path        []pathSegment
+	// Reserve one extra segment for charging an over-depth child and for
+	// checking an omitted item below a list at the depth limit.
+	path        [resourcev2.MaxValueDepth + 1]pathSegment
+	pathLen     int
 	unavailable []string
+}
+
+func (a *admitter) pushProperty(name string) {
+	a.path[a.pathLen] = pathSegment{name: name, index: 0, isIndex: false}
+	a.pathLen++
+}
+
+func (a *admitter) pushIndex(index int) {
+	a.path[a.pathLen] = pathSegment{name: "", index: index, isIndex: true}
+	a.pathLen++
+}
+
+func (a *admitter) pop() {
+	a.pathLen--
 }
 
 func (a *admitter) pointer() string {
 	var b strings.Builder
-	for _, s := range a.path {
+	for _, s := range a.path[:a.pathLen] {
 		b.WriteByte('/')
 		if s.isIndex {
 			b.WriteString(strconv.Itoa(s.index))
@@ -123,20 +139,12 @@ func (a *admitter) childPointer(name string) string {
 	return childPointer(a.pointer(), name)
 }
 
-// here renders the current value pointer lazily, only when an error message
-// is formatted.
-func (a *admitter) here() currentPointer { return currentPointer{a} }
-
-type currentPointer struct{ a *admitter }
-
-func (p currentPointer) String() string { return p.a.pointer() }
-
-// mismatch reports that the current value contradicts the schema.
-func (a *admitter) mismatch(format string, args ...any) error {
+// mismatch reports a schema contradiction without rendering discarded branch errors.
+func (a *admitter) mismatch(render func() error) error {
 	if a.branchDepth > 0 {
 		return errBranchMismatch
 	}
-	return invalidf(format, args...)
+	return render()
 }
 
 func (a *admitter) charge() error {
@@ -158,28 +166,32 @@ func (a *admitter) chargeBranch() error     { return a.charge() }
 
 // walkValue accounts for structural validation, including unconstrained children.
 // The SDK's depth bound also prevents unbounded recursion before validation.
-func (a *admitter) walkValue(v *resourcev2.Value, depth int) error {
+func (a *admitter) walkValue(v *resourcev2.Value) error {
 	if err := a.chargeValue(); err != nil {
 		return err
 	}
-	if depth > resourcev2.MaxValueDepth {
+	if a.pathLen > resourcev2.MaxValueDepth {
 		return resourcev2.NewError(codeResourceLimit, "resource value at \"\" exceeds value complexity limit")
 	}
 	switch v.Kind {
 	case "list":
 		for i := range v.List {
-			a.path = append(a.path, pathSegment{index: i, isIndex: true})
-			err := a.walkValue(&v.List[i], depth+1)
-			a.path = a.path[:len(a.path)-1]
+			a.pushIndex(i)
+			err := a.walkValue(&v.List[i])
+			a.pop()
 			if err != nil {
 				return err
 			}
 		}
 	case "map":
-		for name, value := range v.Map {
-			a.path = append(a.path, pathSegment{name: name})
-			err := a.walkValue(&value, depth+1)
-			a.path = a.path[:len(a.path)-1]
+		// Reuse one addressable slot; a map value declared by range would
+		// escape on each recursive call.
+		var name string
+		var value resourcev2.Value
+		for name, value = range v.Map {
+			a.pushProperty(name)
+			err := a.walkValue(&value)
+			a.pop()
 			if err != nil {
 				return err
 			}
@@ -199,7 +211,9 @@ func (a *admitter) evaluate(id NodeID, v *resourcev2.Value) error {
 		}
 	}
 	if n.Types != 0 && !typeAdmits(n.Types, n.Format, v) {
-		return a.mismatch("value at %q has kind %s, schema at %q allows %s", a.here(), v.Kind, n.Pointer, allowedTypes(n.Types))
+		return a.mismatch(func() error {
+			return invalidf("value at %q has kind %s, schema at %q allows %s", a.pointer(), v.Kind, n.Pointer, allowedTypes(n.Types))
+		})
 	}
 	if n.Const != nil {
 		outcome, err := a.compareConstraint(n.Const, v)
@@ -207,7 +221,9 @@ func (a *admitter) evaluate(id NodeID, v *resourcev2.Value) error {
 			return err
 		}
 		if outcome == branchMismatch {
-			return a.mismatch("value at %q does not equal the const of schema at %q", a.here(), n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("value at %q does not equal the const of schema at %q", a.pointer(), n.Pointer)
+			})
 		}
 		if outcome == branchIndeterminate {
 			a.unavailable = append(a.unavailable, a.pointer())
@@ -227,7 +243,9 @@ func (a *admitter) evaluate(id NodeID, v *resourcev2.Value) error {
 			uncertain = uncertain || outcome == branchIndeterminate
 		}
 		if !matched && !uncertain {
-			return a.mismatch("value at %q is not one of the enum values of schema at %q", a.here(), n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("value at %q is not one of the enum values of schema at %q", a.pointer(), n.Pointer)
+			})
 		}
 		if !matched {
 			a.unavailable = append(a.unavailable, a.pointer())
@@ -335,8 +353,11 @@ func (a *admitter) valuesEqual(x, y *resourcev2.Value) (bool, error) {
 		if len(x.Map) != len(y.Map) {
 			return false, nil
 		}
-		for k, xv := range x.Map {
-			yv, ok := y.Map[k]
+		var k string
+		var xv, yv resourcev2.Value
+		for k, xv = range x.Map {
+			var ok bool
+			yv, ok = y.Map[k]
 			if !ok {
 				return false, nil
 			}
@@ -410,17 +431,23 @@ func (a *admitter) numeric(n *Node, v *resourcev2.Value) error {
 	if n.Minimum != nil {
 		c := x.Cmp(n.Minimum)
 		if c < 0 || (c == 0 && n.ExclusiveMinimum) {
-			return a.mismatch("value at %q is below the minimum of schema at %q", a.here(), n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("value at %q is below the minimum of schema at %q", a.pointer(), n.Pointer)
+			})
 		}
 	}
 	if n.Maximum != nil {
 		c := x.Cmp(n.Maximum)
 		if c > 0 || (c == 0 && n.ExclusiveMaximum) {
-			return a.mismatch("value at %q is above the maximum of schema at %q", a.here(), n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("value at %q is above the maximum of schema at %q", a.pointer(), n.Pointer)
+			})
 		}
 	}
 	if n.MultipleOf != nil && !x.Quo(x, n.MultipleOf).IsInt() {
-		return a.mismatch("value at %q is not a multiple of multipleOf of schema at %q", a.here(), n.Pointer)
+		return a.mismatch(func() error {
+			return invalidf("value at %q is not a multiple of multipleOf of schema at %q", a.pointer(), n.Pointer)
+		})
 	}
 	return nil
 }
@@ -429,27 +456,37 @@ func (a *admitter) text(n *Node, s string) error {
 	if n.MinLength != nil || n.MaxLength != nil {
 		length := utf8.RuneCountInString(s)
 		if n.MinLength != nil && length < int(*n.MinLength) {
-			return a.mismatch("value at %q is shorter than minLength %d of schema at %q", a.here(), *n.MinLength, n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("value at %q is shorter than minLength %d of schema at %q", a.pointer(), *n.MinLength, n.Pointer)
+			})
 		}
 		if n.MaxLength != nil && length > int(*n.MaxLength) {
-			return a.mismatch("value at %q is longer than maxLength %d of schema at %q", a.here(), *n.MaxLength, n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("value at %q is longer than maxLength %d of schema at %q", a.pointer(), *n.MaxLength, n.Pointer)
+			})
 		}
 	}
 	if n.Pattern != nil && !n.Pattern.MatchString(s) {
-		return a.mismatch("value at %q does not match the pattern of schema at %q", a.here(), n.Pointer)
+		return a.mismatch(func() error {
+			return invalidf("value at %q does not match the pattern of schema at %q", a.pointer(), n.Pointer)
+		})
 	}
 	return nil
 }
 
 func (a *admitter) list(n *Node, items []resourcev2.Value) error {
 	if n.MinItems != nil && len(items) < int(*n.MinItems) {
-		if !a.affected(a.pointer()) {
-			return a.mismatch("value at %q has fewer than minItems %d of schema at %q", a.here(), *n.MinItems, n.Pointer)
+		if a.coverage.Kind == completeCoverageKind || !a.affected(a.pointer()) {
+			return a.mismatch(func() error {
+				return invalidf("value at %q has fewer than minItems %d of schema at %q", a.pointer(), *n.MinItems, n.Pointer)
+			})
 		}
 		a.unavailable = append(a.unavailable, a.pointer())
 	}
 	if n.MaxItems != nil && len(items) > int(*n.MaxItems) {
-		return a.mismatch("value at %q has more than maxItems %d of schema at %q", a.here(), *n.MaxItems, n.Pointer)
+		return a.mismatch(func() error {
+			return invalidf("value at %q has more than maxItems %d of schema at %q", a.pointer(), *n.MaxItems, n.Pointer)
+		})
 	}
 	if n.UniqueItems {
 		// The comparison's root costs the pair unit; descendants cost
@@ -461,7 +498,9 @@ func (a *admitter) list(n *Node, items []resourcev2.Value) error {
 					return err
 				}
 				if equal {
-					return a.mismatch("value at %q repeats item %d at %d, schema at %q requires unique items", a.here(), i, j, n.Pointer)
+					return a.mismatch(func() error {
+						return invalidf("value at %q repeats item %d at %d, schema at %q requires unique items", a.pointer(), i, j, n.Pointer)
+					})
 				}
 			}
 		}
@@ -473,12 +512,12 @@ func (a *admitter) list(n *Node, items []resourcev2.Value) error {
 		return nil
 	}
 	for i := range items {
-		a.path = append(a.path, pathSegment{index: i, isIndex: true})
+		a.pushIndex(i)
 		err := a.chargeValue()
 		if err == nil {
 			err = a.evaluate(n.Items, &items[i])
 		}
-		a.path = a.path[:len(a.path)-1]
+		a.pop()
 		if err != nil {
 			return err
 		}
@@ -510,14 +549,17 @@ func (a *admitter) markUnavailableList(n *Node) error {
 
 func (a *admitter) object(n *Node, fields map[string]resourcev2.Value) error {
 	if n.MinProperties != nil && len(fields) < int(*n.MinProperties) {
-		if !a.affected(a.pointer()) {
-			return a.mismatch(
-				"value at %q has fewer than minProperties %d of schema at %q", a.here(), *n.MinProperties, n.Pointer)
+		if a.coverage.Kind == completeCoverageKind || !a.affected(a.pointer()) {
+			return a.mismatch(func() error {
+				return invalidf("value at %q has fewer than minProperties %d of schema at %q", a.pointer(), *n.MinProperties, n.Pointer)
+			})
 		}
 		a.unavailable = append(a.unavailable, a.pointer())
 	}
 	if n.MaxProperties != nil && len(fields) > int(*n.MaxProperties) {
-		return a.mismatch("value at %q has more than maxProperties %d of schema at %q", a.here(), *n.MaxProperties, n.Pointer)
+		return a.mismatch(func() error {
+			return invalidf("value at %q has more than maxProperties %d of schema at %q", a.pointer(), *n.MaxProperties, n.Pointer)
+		})
 	}
 	for _, name := range n.Required {
 		if _, ok := fields[name]; !ok {
@@ -671,7 +713,9 @@ func (a *admitter) undeclared(n *Node, fields map[string]resourcev2.Value) error
 	slices.Sort(names)
 	for _, name := range names {
 		if n.Additional == AdditionalForbidden {
-			return a.mismatch("property at %q is not allowed by closed schema at %q", a.childPointer(name), n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("property at %q is not allowed by closed schema at %q", a.childPointer(name), n.Pointer)
+			})
 		}
 		value := fields[name]
 		if err := a.field(name, n.AdditionalOf, &value); err != nil {
@@ -682,12 +726,12 @@ func (a *admitter) undeclared(n *Node, fields map[string]resourcev2.Value) error
 }
 
 func (a *admitter) field(name string, id NodeID, value *resourcev2.Value) error {
-	a.path = append(a.path, pathSegment{name: name})
+	a.pushProperty(name)
 	err := a.chargeValue()
 	if err == nil {
 		err = a.evaluate(id, value)
 	}
-	a.path = a.path[:len(a.path)-1]
+	a.pop()
 	return err
 }
 
@@ -699,7 +743,9 @@ func (a *admitter) missingRequired(name string) error {
 		a.unavailable = append(a.unavailable, missing)
 		return nil
 	}
-	return a.mismatch("required property at %q is missing", missing)
+	return a.mismatch(func() error {
+		return invalidf("required property at %q is missing", missing)
+	})
 }
 
 // limited reports whether coverage declares pointer omissible: no listed
@@ -736,7 +782,8 @@ func (a *admitter) affected(pointer string) bool {
 // compareConstraint compares a schema literal with the observed value. Missing
 // members can make equality uncertain, but present contradictions remain final.
 func (a *admitter) compareConstraint(expected, observed *resourcev2.Value) (branchOutcome, error) {
-	if expected.Kind != observed.Kind || (observed.Kind != "map" && observed.Kind != "list") || !a.affected(a.pointer()) {
+	if expected.Kind != observed.Kind || (observed.Kind != "map" && observed.Kind != "list") ||
+		a.coverage.Kind == completeCoverageKind || !a.affected(a.pointer()) {
 		equal, err := a.valuesEqual(expected, observed)
 		if err != nil {
 			return branchMismatch, err
@@ -775,9 +822,9 @@ func (a *admitter) compareListConstraint(expected, observed []resourcev2.Value, 
 		matched := false
 		// Leave enough expected elements for the remaining observations.
 		for next <= len(expected)-(len(observed)-i) {
-			a.path = append(a.path, pathSegment{name: "", index: i, isIndex: true})
+			a.pushIndex(i)
 			outcome, err := a.compareConstraint(&expected[next], &observed[i])
-			a.path = a.path[:len(a.path)-1]
+			a.pop()
 			next++
 			if err != nil {
 				return branchMismatch, err
@@ -804,9 +851,9 @@ func (a *admitter) compareLocallyLimitedList(expected, observed []resourcev2.Val
 	reachable := make([]bool, len(observed)+1)
 	reachable[0] = true
 	for index := range expected {
-		a.path = append(a.path, pathSegment{name: "", index: index, isIndex: true})
+		a.pushIndex(index)
 		omittable := a.limited(a.pointer())
-		a.path = a.path[:len(a.path)-1]
+		a.pop()
 		possible := false
 		for count := min(index+1, len(observed)); count >= 0; count-- {
 			if err := a.charge(); err != nil {
@@ -815,9 +862,9 @@ func (a *admitter) compareLocallyLimitedList(expected, observed []resourcev2.Val
 			canMatch := count > 0 && reachable[count-1]
 			reachable[count] = omittable && reachable[count]
 			if canMatch {
-				a.path = append(a.path, pathSegment{name: "", index: count - 1, isIndex: true})
+				a.pushIndex(count - 1)
 				outcome, err := a.compareConstraint(&expected[index], &observed[count-1])
-				a.path = a.path[:len(a.path)-1]
+				a.pop()
 				if err != nil {
 					return branchMismatch, err
 				}
@@ -846,9 +893,9 @@ func (a *admitter) compareMapConstraint(
 			}
 			return branchMismatch, nil
 		}
-		a.path = append(a.path, pathSegment{name: key, index: 0, isIndex: false})
+		a.pushProperty(key)
 		outcome, err := a.compareConstraint(&want, &value)
-		a.path = a.path[:len(a.path)-1]
+		a.pop()
 		if err != nil || outcome == branchMismatch {
 			return branchMismatch, err
 		}
@@ -924,7 +971,9 @@ func (a *admitter) combinators(n *Node, v *resourcev2.Value) error {
 			uncertain = uncertain || outcome == branchIndeterminate
 		}
 		if !matched && !uncertain {
-			return a.mismatch("value at %q matches no anyOf branch of schema at %q", a.here(), n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("value at %q matches no anyOf branch of schema at %q", a.pointer(), n.Pointer)
+			})
 		}
 	}
 	if len(n.OneOf) > 0 {
@@ -938,13 +987,17 @@ func (a *admitter) combinators(n *Node, v *resourcev2.Value) error {
 				uncertain++
 			} else if outcome == branchMatch {
 				if matched {
-					return a.mismatch("value matches more than one oneOf branch at %q of schema at %q", a.here(), n.Pointer)
+					return a.mismatch(func() error {
+						return invalidf("value matches more than one oneOf branch at %q of schema at %q", a.pointer(), n.Pointer)
+					})
 				}
 				matched = true
 			}
 		}
 		if !matched && uncertain == 0 {
-			return a.mismatch("value at %q matches no oneOf branch of schema at %q", a.here(), n.Pointer)
+			return a.mismatch(func() error {
+				return invalidf("value at %q matches no oneOf branch of schema at %q", a.pointer(), n.Pointer)
+			})
 		}
 		if uncertain > 1 || (matched && uncertain > 0) {
 			a.unavailable = append(a.unavailable, a.pointer())
@@ -993,9 +1046,9 @@ func admissionContextError(ctx context.Context) error {
 
 // structuralError locates the first structurally invalid value so the error
 // names its RFC6901 pointer. Tree-wide budget failures name the root.
-func structuralError(root resourcev2.Value, cause error) error {
+func structuralError(root *resourcev2.Value, cause error) error {
 	code := resourcev2.ErrorCode(cause)
-	pointer, detail, found := findInvalidValue(&root, "")
+	pointer, detail, found := findInvalidValue(root, "")
 	if !found {
 		pointer, detail = "", structuralDetail(cause)
 	}
@@ -1017,12 +1070,13 @@ func findInvalidValue(v *resourcev2.Value, pointer string) (string, string, bool
 			names = append(names, name)
 		}
 		slices.Sort(names)
+		var value resourcev2.Value
 		for _, name := range names {
 			child := childPointer(pointer, name)
 			if err := resourcev2.ValidateValue(resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{name: {Kind: "null"}}}); err != nil {
 				return child, "invalid property name", true
 			}
-			value := v.Map[name]
+			value = v.Map[name]
 			if p, detail, found := findInvalidValue(&value, child); found {
 				return p, detail, true
 			}
