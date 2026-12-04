@@ -77,7 +77,11 @@ type Delivery struct {
 	AllowPartial *bool   `json:"allowPartial,omitempty"`
 }
 
-const maxRequestBytes = 65536
+const (
+	maxRequestBytes  = 65536
+	maxRequestValues = 4096
+	maxDeclarations  = 128
+)
 
 var parameterName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 var reservedNames = map[string]bool{"resource": true, "true": true, "false": true, "null": true, "in": true, "as": true, "break": true, "const": true, "continue": true, "else": true, "for": true, "function": true, "if": true, "import": true, "let": true, "loop": true, "package": true, "namespace": true, "return": true, "var": true, "void": true, "while": true, "int": true, "uint": true, "double": true, "bool": true, "string": true, "bytes": true, "list": true, "map": true, "null_type": true, "type": true, "dyn": true, "google": true}
@@ -92,6 +96,9 @@ func Decode(data []byte) (QuerySpec, error) {
 		return q, limit("query request exceeds byte limit")
 	}
 	if err := resourcev2.ValidateJSON(data); err != nil {
+		return q, err
+	}
+	if err := validateRequestValueCount(data); err != nil {
 		return q, err
 	}
 	if err := validateRequestShape(data); err != nil {
@@ -110,6 +117,55 @@ func Decode(data []byte) (QuerySpec, error) {
 	}
 	return q, nil
 }
+
+// SDK validation already proved syntax and bounded nesting. Count values
+// before decoding the request shape, without allocating a second JSON tree.
+func validateRequestValueCount(data []byte) error {
+	var stack [resourcev2.MaxValueDepth + 1]bool
+	arrays := stack[:0]
+	values := 1 // The root, even for an empty object or array.
+	quoted := false
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if quoted {
+			switch c {
+			case '\\':
+				i++
+			case '"':
+				quoted = false
+			}
+			continue
+		}
+		switch c {
+		case '"':
+			quoted = true
+		case ':':
+			values++
+		case '{':
+			arrays = append(arrays, false)
+		case '[':
+			arrays = append(arrays, true)
+			next := i + 1
+			for data[next] <= ' ' {
+				next++
+			}
+			if data[next] != ']' {
+				values++
+			}
+		case '}', ']':
+			arrays = arrays[:len(arrays)-1]
+		case ',':
+			if arrays[len(arrays)-1] {
+				values++
+			}
+		}
+		if values > maxRequestValues {
+			return limit("query request exceeds JSON value limit")
+		}
+	}
+	return nil
+}
+
 func (q QuerySpec) validate() error {
 	if q.Version != "omniview.query.v1" || len(q.Targets) == 0 || q.Declarations == nil || q.Bindings == nil || q.Projection == nil || q.Order == nil {
 		return invalid("invalid query version or missing fields")
@@ -124,7 +180,7 @@ func (q QuerySpec) validate() error {
 			return err
 		}
 	}
-	if len(q.Declarations) > 128 {
+	if len(q.Declarations) > maxDeclarations {
 		return limit("too many declarations")
 	}
 	if len(q.Declarations) != len(q.Bindings) {
@@ -187,7 +243,7 @@ func (q QuerySpec) validate() error {
 // query and a draft being authored share these rules, so a name accepted while
 // authoring is a name the query accepts.
 func ValidateDeclarations(declarations map[string]BindingType) error {
-	if len(declarations) > 128 {
+	if len(declarations) > maxDeclarations {
 		return limit("too many declarations")
 	}
 	for name, typ := range declarations {

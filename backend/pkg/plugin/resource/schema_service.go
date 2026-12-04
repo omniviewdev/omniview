@@ -207,6 +207,10 @@ func (c *controller) finishSchemaTarget(ctx context.Context, operation, pluginID
 func (c *controller) checkSchemaDelivery(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, admitted schemaTargetAdmission, observation string) error {
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
+	return c.checkSchemaDeliveryLocked(ctx, pluginID, generation, route, admitted, observation)
+}
+
+func (c *controller) checkSchemaDeliveryLocked(ctx context.Context, pluginID string, generation *pluginState, route resourcev2.AccessRoute, admitted schemaTargetAdmission, observation string) error {
 	if err := c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
 		return err
 	}

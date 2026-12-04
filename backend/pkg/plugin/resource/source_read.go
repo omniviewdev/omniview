@@ -86,6 +86,7 @@ type sourceReadWatermark struct {
 
 type sourceReadCoverage struct {
 	state, consistency, continuity string
+	attempt                        string
 	limitations                    []string
 }
 
@@ -107,8 +108,8 @@ type sourceReadRow struct {
 	stale       bool
 }
 
-// Only the graph adapter and the existing point-read authority path borrow
-// internal handles. Consumer-facing rows materialize just one owned observation.
+// Trusted native readers can inspect immutable handles before materialization.
+// Consumer-facing rows materialize just one owned observation.
 type sourceReadMember struct {
 	member sourceMember
 	stale  bool
@@ -386,6 +387,7 @@ func (x *sourceReadSnapshot) coverage() sourceReadCoverage {
 			c.state = readCoveragePartial
 		}
 		c.consistency = coverage.Consistency
+		c.attempt = x.coverageRef.generation
 		c.limitations = slices.Clone(coverage.Limitations)
 	}
 	return c

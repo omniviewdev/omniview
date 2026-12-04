@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SchemaDocumentRequest, SchemaRequest } from './domain';
 import type { HostGetRequest } from './host';
+import type { QuerySpec } from './query';
 
 const transport = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('@wailsio/runtime', () => ({
@@ -8,7 +9,7 @@ vi.mock('@wailsio/runtime', () => ({
   Create: { Any: (value: unknown) => value, Nullable: (fn: unknown) => fn, Map: (_key: unknown, fn: unknown) => fn, Array: (fn: unknown) => fn },
 }));
 vi.mock('../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/servicewrapper', () => ({}));
-import { Catalog, Get, GetSchemaDocument, GetSchemaFields, ResolveEditorSchema, ResolveSchema } from './client';
+import { Catalog, Get, GetSchemaDocument, GetSchemaFields, QueryOnce, ResolveEditorSchema, ResolveSchema } from './client';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
 
 const request: SchemaRequest = {
@@ -63,6 +64,28 @@ describe('target-qualified schema Wails calls', () => {
       [`${service}.Catalog`, 'provider', refresh],
     ]);
   });
+});
+
+it('rejects a lossy query binding before making a resource call', () => {
+  const spec: QuerySpec = {
+    version: 'omniview.query.v1',
+    targets: [{
+      targetId: 't', provider: 'native', authority: 'admitted', type: 'opaque/type',
+      accessRoute: { connection: 'route/雪' }, representation: { id: 'native', revision: 'r1' }, scope: [],
+    }],
+    predicate: { language: 'cel', profile: 'omniview.resource-predicate.v1', source: 'resource.number == limit' },
+    declarations: { limit: { kind: 'int64' } },
+    bindings: { limit: { kind: 'int64', value: '9007199254740993' } },
+    projection: [], order: [], delivery: { mode: 'once', pageSize: 1 },
+  };
+  const pending = Object.assign(Promise.resolve({}), { cancel: vi.fn() });
+  transport.call.mockReturnValue(pending);
+  expect(QueryOnce('plugin', spec)).toBe(pending);
+  expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.QueryOnce`, 'plugin', JSON.stringify(spec));
+  transport.call.mockClear();
+  const invalid = { ...spec, bindings: { limit: { kind: 'int64', value: BigInt('9007199254740993') } } };
+  expect(() => QueryOnce('plugin', invalid as unknown as QuerySpec)).toThrow(TypeError);
+  expect(transport.call).not.toHaveBeenCalled();
 });
 
 describe('resource client spans', () => {

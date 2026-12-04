@@ -21,13 +21,18 @@ type BuilderDocument struct {
 	Root    json.RawMessage `json:"root"`
 }
 
+const (
+	maxPredicateSourceBytes = 16384
+	maxPredicateDepth       = 64
+)
+
 var parserOnce sync.Once
 var parserEnv *cel.Env
 var parserInitErr error
 
 func predicateParser() (*cel.Env, error) {
 	parserOnce.Do(func() {
-		parserEnv, parserInitErr = cel.NewEnv(cel.CrossTypeNumericComparisons(true), cel.ParserRecursionLimit(64), cel.ParserExpressionSizeLimit(16384))
+		parserEnv, parserInitErr = cel.NewEnv(cel.CrossTypeNumericComparisons(true), cel.ParserRecursionLimit(maxPredicateDepth), cel.ParserExpressionSizeLimit(maxPredicateSourceBytes))
 	})
 	if parserInitErr != nil {
 		return nil, resourcev2.NewError("INTERNAL", "predicate parser initialization failed")
@@ -52,7 +57,7 @@ func Parse(ctx context.Context, q QuerySpec) (ParsedPredicate, error) {
 		if p.Profile != "omniview.resource-predicate.v1" || p.Version != "" || p.Document != nil || p.Source == "" {
 			return ParsedPredicate{}, invalid("invalid CEL predicate")
 		}
-		if len(p.Source) > 16384 {
+		if len(p.Source) > maxPredicateSourceBytes {
 			return ParsedPredicate{}, limit("predicate source too large")
 		}
 		env, err := predicateParser()
@@ -91,9 +96,9 @@ func Parse(ctx context.Context, q QuerySpec) (ParsedPredicate, error) {
 }
 func contextError(err error) error {
 	if err == context.DeadlineExceeded {
-		return resourcev2.NewError("TIMEOUT", "query parsing deadline exceeded")
+		return resourcev2.NewError("TIMEOUT", "query deadline exceeded")
 	}
-	return resourcev2.NewError("CANCELLED", "query parsing cancelled")
+	return resourcev2.NewError("CANCELLED", "query cancelled")
 }
 func strictDecode(data []byte, out any) error {
 	d := json.NewDecoder(bytes.NewReader(data))

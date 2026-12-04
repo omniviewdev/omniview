@@ -238,6 +238,7 @@
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.Mutate", "decision": "deny", "reason": "mutates a remote resource"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.NativeQuery", "decision": "deny", "reason": "provider-defined query run against the remote system; read-only is only the plugin's promise (Q4)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.OpenSourceView", "decision": "allow", "reason": "in-memory source-view session that feeds resource tables; starts a provider watch, persists nothing (Q3)"},
+    {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.QueryOnce", "decision": "deny", "reason": "renderer-only finite resource query; no automation grant for predicate evaluation over resource bodies"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.RefreshConnectionMetadata", "decision": "allow", "reason": "refreshes metadata of an already-active connection and never connects implicitly; user-approved (Q2)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.RefreshSourceView", "decision": "allow", "reason": "in-memory source-view session that feeds resource tables; starts a provider watch, persists nothing (Q3)"},
     {"fqn": "github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper.RemoveConnection", "decision": "deny", "reason": "writes or removes connection profiles and credentials"},
