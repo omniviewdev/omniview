@@ -3,7 +3,10 @@ package resource
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/resourcecatalog"
@@ -84,7 +87,10 @@ func TestObservedProjectionUsesSchemaCacheWithoutResourceGet(t *testing.T) {
 	require.Equal(t, "pod", body.Map["name"].String)
 	require.Equal(t, "east", body.Map["profile"].Map["zone"].String)
 	require.Len(t, body.Map, 2, "only approved leaves leave the observation reader")
-	require.NoError(t, guard(testInvocationContext()))
+	require.True(t, session.transientLedger.reserve(maxSourceTransientBytes))
+	err = guard(testInvocationContext())
+	session.transientLedger.release(maxSourceTransientBytes)
+	require.NoError(t, err, "unchanged delivery does not need body decode scratch")
 	body.Map["name"] = resourcev2.Value{Kind: "string", String: "caller mutation"}
 	paths[0] = "/opaque"
 	again, _, err := ctrl.ReadObservedResource(testInvocationContext(), "p1", session.target.Route, record.Reference, []string{"/name"})
@@ -115,18 +121,68 @@ func TestObservedProjectionGuardFencesEqualBodyReplacement(t *testing.T) {
 	identity, err := ctrl.GuardObservedReference(testInvocationContext(), "metric.Query", "p1", session.target.Route, record.Reference)
 	require.NoError(t, err)
 	replaceObservedProjection(t, session, record)
-	require.Error(t, guard(testInvocationContext()), "wire/member replacement retires projection even with identical values")
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(guard(testInvocationContext())), "wire/member replacement retires projection even with identical values")
 	require.NoError(t, identity(testInvocationContext()), "identity-only reads allow same-incarnation body updates")
 	session.generation = "replacement-generation"
 	require.Error(t, identity(testInvocationContext()))
 	require.Zero(t, *gets)
 }
 
+func TestObservedProjectionGuardUsesRefreshedSchema(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		schema string
+		code   string
+	}{
+		{name: "still public", schema: observedProjectionSchema, code: "RESET_REQUIRED"},
+		{name: "private ancestor", schema: strings.Replace(observedProjectionSchema, `"profile":{"type":"object"`, `"profile":{"type":"object","x-sensitive":true`, 1), code: "FORBIDDEN"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctrl, provider, session, record, _, gets := observedProjectionFixture(t)
+				paths := []string{"/profile/zone"}
+				body, guard, err := ctrl.ReadObservedResource(testInvocationContext(), "p1", session.target.Route, record.Reference, paths)
+				require.NoError(t, err)
+				require.Equal(t, "east", body.Map["profile"].Map["zone"].String)
+				paths[0] = "/name" // Must not retarget the guard after the schema changes.
+				resolves := 0
+				provider.ResolveSchemaFunc = func(context.Context, resourcev2.SchemaRequest) (resourcev2.SchemaBinding, error) {
+					resolves++
+					revision := "schema-2"
+					return resourcev2.SchemaBinding{State: "available", Revision: &revision, Dialect: resourcev2.DialectJSONSchema202012, Document: []byte(test.schema)}, nil
+				}
+				time.Sleep(resourcecatalog.Freshness)
+				require.True(t, session.transientLedger.reserve(maxSourceTransientBytes))
+				err = guard(testInvocationContext())
+				session.transientLedger.release(maxSourceTransientBytes)
+				require.Equal(t, "RESOURCE_LIMIT", resourcev2.ErrorCode(err), "changed schema cannot reuse old projection under decode pressure")
+				require.Zero(t, resolves, "decode pressure must not trigger a stale schema refresh")
+				require.Equal(t, test.code, resourcev2.ErrorCode(guard(testInvocationContext())))
+				require.Equal(t, 1, resolves, "a stale schema must refresh when decode scratch is available")
+				require.Zero(t, *gets)
+			})
+		})
+	}
+}
+
+func TestObservedProjectionGuardReselectsPreferredSource(t *testing.T) {
+	ctrl, _, first, record, _, gets := observedProjectionFixture(t)
+	_, guard, err := ctrl.ReadObservedResource(testInvocationContext(), "p1", first.target.Route, record.Reference, []string{"/name"})
+	require.NoError(t, err)
+
+	preferred := addObservedProjectionSource(t, ctrl, first, "first-source", record)
+	require.Equal(t, "UNAVAILABLE", resourcev2.ErrorCode(guard(testInvocationContext())), "a newly preferred source cannot validate an older receipt")
+	record.Body = resourcev2.Value{Kind: "map", Map: map[string]resourcev2.Value{"other": {Kind: "string", String: "value"}}}
+	replaceObservedProjection(t, preferred, record)
+	require.Equal(t, "NOT_FOUND", resourcev2.ErrorCode(guard(testInvocationContext())), "projection failure on the preferred source takes precedence")
+	require.Zero(t, *gets)
+}
+
 func TestObservedProjectionGuardReauthorizesOwnerAndPolicy(t *testing.T) {
 	ctrl, _, session, record, _, gets := observedProjectionFixture(t)
 	deny := false
-	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, _ invocation.Target) error {
-		if deny && operation == "resource.Get" {
+	ctrl.boundary = invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, operation string, target invocation.Target) error {
+		if deny && operation == "resource.Get" && target.Scope["query-scope"] != "" {
 			return errors.New("policy changed")
 		}
 		return nil
@@ -137,8 +193,9 @@ func TestObservedProjectionGuardReauthorizesOwnerAndPolicy(t *testing.T) {
 	require.Error(t, guard(foreign))
 	_, _, err = ctrl.ReadObservedResource(foreign, "p1", session.target.Route, record.Reference, []string{"/name"})
 	require.Error(t, err)
+	require.NoError(t, guard(testInvocationContext()))
 	deny = true
-	require.Error(t, guard(testInvocationContext()))
+	require.Error(t, guard(testInvocationContext()), "unchanged projection still needs access to the catalog-derived scope")
 	identity, err := ctrl.GuardObservedReference(testInvocationContext(), "metric.Query", "p1", session.target.Route, record.Reference)
 	require.NoError(t, err, "native identity must not require resource.Get permission")
 	require.NoError(t, identity(testInvocationContext()))
@@ -243,12 +300,12 @@ func TestObservedProjectionFollowsSchemaRefsWithoutLosingPrivacyAnnotations(t *t
 	}
 }
 
-func TestObservedIdentityRejectsConflictingRetainedSourceIncarnations(t *testing.T) {
-	ctrl, _, first, record, _, gets := observedProjectionFixture(t)
+func addObservedProjectionSource(t *testing.T, ctrl *controller, first *sourceSession, key string, record resourcev2.Record) *sourceSession {
+	t.Helper()
 	second := &sourceSession{
-		coordinator: ctrl.sources, key: "observed-other", pluginID: first.pluginID, owner: first.owner,
+		coordinator: ctrl.sources, key: key, pluginID: first.pluginID, owner: first.owner,
 		target: first.target, pluginGeneration: first.pluginGeneration, ctx: first.ctx,
-		mode: first.mode, generation: "other-source-generation",
+		mode: first.mode, generation: key,
 		members: map[string]sourceMember{}, staging: map[string]sourceMember{}, views: map[string]*sourceView{},
 	}
 	ctrl.sources.sessions[second.key] = second
@@ -258,15 +315,20 @@ func TestObservedIdentityRejectsConflictingRetainedSourceIncarnations(t *testing
 		}
 		delete(ctrl.sources.sessions, second.key)
 	})
-	replacement := record
-	incarnation := "uid-other"
-	replacement.Reference.Incarnation = &incarnation
-	_, err := second.applyLocked(resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(replacement)}}}})
+	_, err := second.applyLocked(resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: []resourcev2.SourceObservation{{Record: resourcev2.CompactSourceRecord(record)}}}})
 	require.NoError(t, err)
 	_, err = second.applyLocked(sourceBoundary(resourcev2.EnumerationExhausted))
 	require.NoError(t, err)
+	return second
+}
+
+func TestObservedIdentityRejectsConflictingRetainedSourceIncarnations(t *testing.T) {
+	ctrl, _, first, replacement, _, gets := observedProjectionFixture(t)
+	incarnation := "uid-other"
+	replacement.Reference.Incarnation = &incarnation
+	addObservedProjectionSource(t, ctrl, first, "observed-other", replacement)
 	guard, err := ctrl.GuardObservedReference(testInvocationContext(), "metric.Query", "p1", first.target.Route, replacement.Reference)
-	require.Error(t, err, "source-key order cannot establish which conflicting retained incarnation is current")
+	require.Equal(t, "RESET_REQUIRED", resourcev2.ErrorCode(err), "source-key order cannot establish which conflicting retained incarnation is current")
 	require.Nil(t, guard)
 	require.Zero(t, *gets)
 }
