@@ -6,6 +6,19 @@
     display: contents;
   }
 
+  .snapshot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .snapshot p {
+    margin: 0;
+  }
+
   /* The page's polite announcements: in the page and read, never drawn. It takes no room and holds no focus. */
   .live {
     position: absolute;

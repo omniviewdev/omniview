@@ -24,6 +24,7 @@ export type {
   ListFilterField,
   ListFilterSource,
   ListPageDefinition,
+  ListProviderQuery,
   ListQuickFilter,
   ListQuickFilters,
   ListSource,

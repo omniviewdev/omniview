@@ -1,4 +1,5 @@
 import type { ChipTone, DataTableColumn, DataTableSort, FacetVisual, IconName, KindTileTone, MenuItem, PageHeaderCommands } from '@omniviewdev/kit';
+import type { ReadTarget } from '@omniviewdev/runtime/ui/v1';
 
 // What a list page is, and what feeds it. Plain data and one function per question, so a plugin states its page as a value and the host draws
 // it (slice 1a plan 2.4: the shape of the mock's definition record). The page is a pure function of `(definition, source)`: the source is a
@@ -35,6 +36,7 @@ export type ListFilterField<TRow> = ListFilterLabel & {
   readonly aliases?: readonly string[];
 } & (
   | { readonly kind: 'choice'; readonly options: ReadonlyArray<ListFilterLabel & { readonly value: string }>; readonly read: (row: TRow) => string | undefined | null }
+  | { readonly kind: 'provider-choice'; readonly options: ReadonlyArray<ListFilterLabel & { readonly value: string }> }
   | { readonly kind: 'string'; readonly suggest: 'observed'; readonly read: (row: TRow) => string | undefined | null }
   | {
     readonly kind: 'keyed';
@@ -155,8 +157,25 @@ export type ListSource<TRow> = {
   readonly refresh: () => Promise<void>;
 };
 
+/** One owner-declared facet backed by an independently admitted finite snapshot, never by the live table's rows. */
+export type ListProviderQuery = { readonly field: string } & (
+  | { readonly unavailable: string }
+  | {
+    /** Current snapshot acquisition authority, independent of a live-list receipt. Changes on scope, generation or admission changes. */
+    readonly contextKey: string;
+    readonly target: ReadTarget;
+    readonly representationRevision: string;
+    /** Literal member names of a schema-declared facet. */
+    readonly path: readonly string[];
+    readonly scopeLabel: string;
+    readonly qualifierLabel: string;
+    readonly qualifierDimension: string;
+  }
+);
+
 /** A structured list's scoped rows and the evidence for reading and counting them. */
 export type ListFilterSource<TRow> = ListSource<TRow> & {
+  readonly providerQuery?: ListProviderQuery | undefined;
   readonly filtering: {
     /** Opaque identity of the authorized target and catalog, stable through page-to-snapshot handoff. */
     readonly contextKey: string;
