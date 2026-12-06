@@ -116,12 +116,17 @@ func asAppError(t *testing.T, err error) *apperror.AppError {
 
 // Every refusal of the API is told as an apperror with its own stable code, a title, and a sentence that ends the way a sentence does
 // and holds no placeholder, whichever of the errors of the API carries the reason, and however it was wrapped on the way. No sentence
-// tells a person to do what nothing does: the host has no reset of the credential store and no restore of it, and nothing for the
-// data folder, so none tells a person to reset, restore, back up or fix the store, or to touch the folder. A store that is damaged is
-// told as one whose credentials cannot be used on this installation until it is repaired, which asks nothing of the person, and the
-// report of the change lists the states that have no way out yet. A plugin that is not running with credential support may be one that
-// is stopped and one whose version declares none, and starting it helps only the first: no sentence tells a person to start it.
+// tells a person to do what nothing does: the host has no restore of the credential store and nothing for the data folder, so none
+// tells a person to restore, back up or fix the store, or to touch the folder. Where it has a way out the sentence says it, and exactly
+// the states that a reset ends tell a person to reset the store (TestExactlyTheStatesThatOnlyAResetEndsTellAPersonToResetTheStore).
+// A plugin that is not running with credential support may be one that is stopped and one whose version declares none, and starting
+// it helps only the first: no sentence tells a person to start it.
 func TestEveryReasonIsToldWithItsOwnCodeAndASentence(t *testing.T) {
+	// Only the sentences of the states that a reset ends may name it: no other refusal tells a person to reset the store.
+	mayNameTheReset := map[string]bool{
+		"CREDENTIAL_KEY_MISSING": true, "CREDENTIAL_KEYCHAIN_MISMATCH": true, "CREDENTIAL_STORE_DAMAGED": true,
+		"CREDENTIAL_STORE_UNSUPPORTED_VERSION": true, "CREDENTIAL_ERASURE_OWED": true, "CREDENTIAL_ERASURE_LIST_UNREADABLE": true,
+	}
 	codes := map[string]string{}
 	remember := func(code, reason string) {
 		t.Helper()
@@ -143,6 +148,9 @@ func TestEveryReasonIsToldWithItsOwnCodeAndASentence(t *testing.T) {
 		require.NotContains(t, app.Detail, "%", "no placeholder is left in %s", want.code)
 		require.Equal(t, field, app.Instance, "the instance of %s is the field that it names", want.code)
 		for _, word := range []string{"reset", "restore", "data folder", "fix the", "back up", "backup", "start the plugin"} {
+			if word == "reset" && mayNameTheReset[want.code] {
+				continue
+			}
 			require.NotContains(t, strings.ToLower(app.Detail), word, "the sentence of %s tells a person to do what does not always help", want.code)
 		}
 		require.ErrorIs(t, app, err, "the failure is still there for a caller of the host")

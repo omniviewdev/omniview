@@ -50,8 +50,8 @@ import (
 //     that is not the form above for whatever reason: damaged, cut short, with something after it, of another version,
 //     naming an owner twice or out of order): the list is unreadable. What is owed is then unknown, and unknown is not
 //     the same as nothing. It fails closed in the direction of erasing: no owner's records can be read or written
-//     (ErrOwedListUnreadable), and no uninstall that owes an erasure completes, until the file is readable again or a
-//     person removes it, the way a person resets the store. The host never replaces, repairs or removes it.
+//     (ErrOwedListUnreadable), and no uninstall that owes an erasure completes, until the file is readable again or the store is
+//     reset (CredentialService.ResetCredentialStore), which erases it with the store's files. The host never replaces or repairs it.
 //
 // The list is written the way the plugin inventory is: a temporary file, flushed, renamed over the list, and the directory
 // flushed. A change of it is done only when the directory is flushed: if that fails, the next use of the list flushes it
@@ -76,15 +76,15 @@ import (
 //
 //   - Such a writer can delete the file, or write another list. The obligation is then lost, and a plugin installed again
 //     under an ID that was on the list reads the records the old plugin left, as soon as the store can be read. A person
-//     who removes the file of a list that cannot be read, which is the way out that is given for it, does this knowingly:
-//     it is how a damaged list is given up.
+//     who removes the file of a list that cannot be read does this knowingly: it is how a damaged list is given up. The way
+//     out that the host gives for it is the reset of the store, which erases every record with the list.
 //   - An ID leaves the list when the store has no record to erase, and a store with no file has none. A store file that
 //     a person moves out of the state root, and puts back after the ID has left the list, brings the old records back to
 //     the same ID. Closing that takes tying an entry to the identity of the store it was owed over, which the store does
 //     not offer.
 //
-// Both need a writer of the state root, who can also read the store file and delete the key. The reset of a store, when
-// there is one, deletes the list with the store's files.
+// Both need a writer of the state root, who can also read the store file and delete the key. The reset of the store (credential_reset.go)
+// erases the list with the store's files, last, so that an owner is on the list for as long as the file that holds its records is.
 const (
 	// owedFile is the name of the list, in the state root.
 	owedFile = "credentials.owed"
@@ -143,6 +143,9 @@ var (
 
 	errOwedNotWritten = errors.New("plugin: the erasure owed for the plugin's credential records could not be recorded")
 	errStoreNotReady  = errors.New("plugin: the credential store cannot be read now")
+	// errOwedErasedByReset is the answer of record to an erasure that was decided over a store that a reset has erased since: nothing is
+	// owed, and nothing was put on the list. It is no failure of the uninstall or of the rollback that asked.
+	errOwedErasedByReset = errors.New("plugin: a reset of the credential store erased what the erasure was owed over")
 )
 
 // owedList is the list of owners whose credential records are owed an erasure. It does no locking: the holder,
@@ -394,11 +397,14 @@ func (l *owedList) sync() error {
 // installation could not erase, or whose candidate could not be stopped. settleOwed leaves what it could not settle on the
 // list and says what went wrong, which is not that the store cannot be read; settleOwner says that with errStoreNotReady.
 // Either answers a list that cannot be relied on with ErrOwedListUnreadable. record answers nil only when the owner is on the
-// list on the disk.
+// list on the disk, and errOwedErasedByReset when a reset of the store has erased what the erasure was owed over since resetCount
+// was read (recordSince; record reads it itself): the owner is then not put on the list.
 type owedSettler interface {
 	settleOwed(ctx context.Context) error
 	settleOwner(ctx context.Context, pluginID string) error
+	resetCount() uint64
 	record(pluginID string) error
+	recordSince(pluginID string, since uint64) error
 }
 
 // settleOwedAtStart settles the erasures that earlier uninstalls left owed, with the budget of the start's pass over the
@@ -455,20 +461,31 @@ func (pm *pluginManager) settleOwedBeforeInstall(ctx context.Context, pluginID s
 // (a store that could not be had, a custody that did not answer, an erase that failed, a context that ended) has the erasure
 // recorded as owed instead, and settleOwedBeforeInstall and OwnerView hold every installation of the ID back from the records
 // until the store has erased them. An erasure that cannot be recorded either, and the error of an observer that keeps no list,
-// are the error that ends the rollback as one that requires recovery, which keeps the ID from being installed.
+// are the error that ends the rollback as one that requires recovery, which keeps the ID from being installed. A reset of the store
+// that has erased the store and the list since the observer was asked has erased what the erasure was owed over: it is not recorded
+// (recordSince), and the rollback goes on.
 func (pm *pluginManager) eraseFailedInstall(ctx context.Context, pluginID string) error {
 	var errs []error
 	for _, observer := range pm.uninstallObservers {
+		settler, owes := observer.(owedSettler)
+		var resets uint64
+		if owes {
+			// Before the observer looks at the store: a reset that has run by the time the erasure is recorded ran after that look.
+			resets = settler.resetCount()
+		}
 		err := observer.OnPluginUninstalled(ctx, pluginID)
 		if err == nil {
 			continue
 		}
-		settler, ok := observer.(owedSettler)
-		if !ok {
+		if !owes {
 			errs = append(errs, err)
 			continue
 		}
-		if recordErr := settler.record(pluginID); recordErr != nil {
+		recordErr := settler.recordSince(pluginID, resets)
+		if errors.Is(recordErr, errOwedErasedByReset) {
+			continue // A reset erased the store, and everything of the plugin's in it: nothing is owed, and nothing is left to settle.
+		}
+		if recordErr != nil {
 			errs = append(errs, err, recordErr)
 			continue
 		}
@@ -482,9 +499,10 @@ func (pm *pluginManager) eraseFailedInstall(ctx context.Context, pluginID string
 // ID is held as requiring recovery, which a person ends by hand. Nothing else answers for the plugin's records then. Without a
 // record on the list the installation that follows the recovery is served what was entered while the first one loaded; with it,
 // settleOwedBeforeInstall erases them first, before any installation of the ID, archive or development link, and OwnerView
-// refuses them until then. The list needs neither the store nor the process. It answers nil when the erasure is owed, or when no
-// observer keeps a list, and otherwise the error of the list that could not record it, which is the state that this leaves: the
-// plugin's records in the store, neither erased nor owed.
+// refuses them until then. The list needs neither the store nor the process. It answers nil when the erasure is owed, when no
+// observer keeps a list, and when a reset of the store has erased the store and the list since the stop failed (nothing is owed any
+// more: the plugin's bind is retired, and what it wrote went with the reset), and otherwise the error of the list that could not record
+// it, which is the state that this leaves: the plugin's records in the store, neither erased nor owed.
 func (pm *pluginManager) oweFailedInstall(ctx context.Context, pluginID string, cause error) error {
 	var errs []error
 	recorded := false
@@ -493,7 +511,11 @@ func (pm *pluginManager) oweFailedInstall(ctx context.Context, pluginID string, 
 		if !ok {
 			continue
 		}
-		if err := settler.record(pluginID); err != nil {
+		err := settler.record(pluginID)
+		if errors.Is(err, errOwedErasedByReset) {
+			continue // A reset erased the store since the stop failed, and the plugin's bind is retired: nothing can be owed any more.
+		}
+		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -537,8 +559,10 @@ func (pm *pluginManager) settleInterruptedInstall(recovery *archiveRecovery) {
 func (c *CredentialRecords) settleOwed(ctx context.Context) error {
 	// Not a person's request: it never prompts, and what cannot be erased now stays owed (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if err := c.mu.enter(ctx); err != nil {
+		return err
+	}
+	defer c.mu.leave()
 	owners, err := c.owed.read()
 	if err != nil || len(owners) == 0 {
 		return err
@@ -564,8 +588,10 @@ func (c *CredentialRecords) settleOwed(ctx context.Context) error {
 func (c *CredentialRecords) settleOwner(ctx context.Context, owner string) error {
 	// Not a person's request: it never prompts, and an install goes on with the erasure left owed (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if err := c.mu.enter(ctx); err != nil {
+		return err
+	}
+	defer c.mu.leave()
 	owners, err := c.owed.read()
 	if err != nil || !slices.Contains(owners, owner) {
 		return err
@@ -599,8 +625,10 @@ func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore,
 // for this attempt: the one the host holds while it can be used, else one opened now, so that a store that became
 // readable since an uninstall settles here before the first access.
 func (c *CredentialRecords) settled(ctx context.Context, owner string) (recordStore, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if err := c.mu.enter(ctx); err != nil {
+		return nil, err
+	}
+	defer c.mu.leave()
 	owners, err := c.owed.read()
 	if err != nil {
 		return nil, err

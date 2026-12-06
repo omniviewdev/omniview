@@ -8,6 +8,7 @@ import (
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
+	"github.com/omniviewdev/omniview/internal/keycustody"
 )
 
 // CredentialService is what the frontend reaches of the credential broker: the Wails service through which a user keeps the
@@ -27,6 +28,8 @@ import (
 //     what is.
 //  4. SetCredentialBinding and ClearCredentialBinding bind a connection's slot to a credential, and say when the connection takes
 //     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone.
+//  5. ResetCredentialStore erases every stored credential and binding of every plugin on this installation, the way out of a store
+//     that cannot be used for a reason that only a person ends. It must be asked for by name.
 //
 // Events (credential_service_events.go) say when to read again.
 //
@@ -34,7 +37,7 @@ import (
 // CreateCredential is refused with the code of that, and nothing is written to the disk by any of it.
 //
 // What the service is not: a surface for the plugins (they read their credentials as leases, through the registry that the bind
-// serves), and a way to reset the store (nothing here removes a store that cannot be read).
+// serves).
 //
 // Wails binds every exported method of this type, and the audit allowlist (internal/auditgate/policy.json) classifies each: the ones
 // that take material or change what a connection authenticates with are denied to a remote audit browser.
@@ -94,7 +97,7 @@ func (s *CredentialService) ListCredentials(ctx context.Context, pluginID string
 	infos, err := stored.List(ctx, pluginID)
 	s.refreshStatus(ctx)
 	if err != nil {
-		return nil, frontendError(err)
+		return nil, s.failure(err)
 	}
 	return infos, nil
 }
@@ -116,7 +119,7 @@ func (s *CredentialService) CreateCredential(
 	id, err := stored.Create(ctx, pluginID, NewCredential{Type: request.Type, Label: request.Label, Material: material})
 	s.refreshStatus(ctx)
 	if !made(err) {
-		return CredentialInfo{}, frontendError(err)
+		return CredentialInfo{}, s.failure(err)
 	}
 	now := time.Now().UTC()
 	return s.readBack(ctx, stored, pluginID, id, CredentialInfo{
@@ -142,7 +145,7 @@ func (s *CredentialService) ReplaceCredentialMaterial(
 	revision, err := stored.Replace(ctx, pluginID, id, values)
 	s.refreshStatus(ctx)
 	if !made(err) {
-		return CredentialInfo{}, frontendError(err)
+		return CredentialInfo{}, s.failure(err)
 	}
 	known.ID, known.Plugin, known.Updated, known.Revision, known.Status = id, pluginID, time.Now().UTC(), revision, CredentialReady
 	return s.readBack(ctx, stored, pluginID, id, known), nil
@@ -160,7 +163,7 @@ func (s *CredentialService) RenameCredential(ctx context.Context, pluginID, cred
 	err = stored.Rename(ctx, pluginID, id, label)
 	s.refreshStatus(ctx)
 	if !made(err) {
-		return CredentialInfo{}, frontendError(err)
+		return CredentialInfo{}, s.failure(err)
 	}
 	known.ID, known.Plugin, known.Label, known.Updated = id, pluginID, label, time.Now().UTC()
 	return s.readBack(ctx, stored, pluginID, id, known), nil
@@ -177,9 +180,49 @@ func (s *CredentialService) DeleteCredential(ctx context.Context, pluginID, cred
 	err = stored.Delete(ctx, pluginID, credentialhost.CredentialID(credentialID))
 	s.refreshStatus(ctx)
 	if !made(err) {
-		return frontendError(err)
+		return s.failure(err)
 	}
 	return nil
+}
+
+// ResetCredentialStore erases every stored credential and every binding of every plugin on this installation, with the files that the
+// host keeps beside the store, and leaves the credential store as a first run finds it. It is the way out of a store that cannot be
+// used for a reason that only a person ends (the key is gone from the keychain, the file is damaged, was made by another kind of
+// keychain or by a newer version, the list of erasures owed cannot be read), and a way to start again from one that works; it needs no
+// answer of the keychain, and a keychain that is locked or fails is no obstacle to it. erase must be CredentialStoreEraseEverything,
+// which names what is erased: anything else is refused with CREDENTIAL_RESET_NOT_CONFIRMED, and nothing is erased.
+//
+// Nothing is stopped. A connection that runs on a stored credential keeps what its plugin holds and the set that was attached to it;
+// once the reset has finished, its plugin's next lease of the credential finds it not configured, and the next start of the connection
+// finds nothing bound to it: bind credentials that are entered again. A reset that failed may have left the store file, and a store that
+// can be read again can still supply what it holds until the reset is made again. The credential and binding lists of the windows are
+// stale from the moment it begins, and every window is told (EventCredentialStoreReset) once it has begun, whether it finished or not.
+// The answer is the status of the store as GetCredentialStoreStatus says it afterwards, which is told too when it moved: a Go caller gets
+// it with the error of a reset that failed, and a Wails binding rejects its promise with the error alone, so a window that needs the
+// status after a failed reset reads GetCredentialStoreStatus. The empty status that comes with CREDENTIAL_RESET_NOT_CONFIRMED observes
+// nothing of the store. A build with no keychain has nothing to enter
+// credentials into afterwards: the reset erases what a store file or a list made elsewhere left there, and the status stays that there
+// is no keychain; the sentences that offer the reset in such a build say that it cannot store credentials.
+//
+// A reset that failed is told as the store's own failures are (CREDENTIAL_STORE_IO for a failure of the file system, the caller's own
+// error when it gave up), and is made again, which finishes it. What a failure leaves is in credential_reset.go: the files that the
+// store erased are gone, oldest first, the list of erasures owed stays until the store's files are gone, and what the host held in
+// memory is forgotten. It is the one call of this service that erases what the user did not choose one by one, so a person who is
+// offered it must be told what it erases.
+func (s *CredentialService) ResetCredentialStore(ctx context.Context, erase CredentialStoreErasure) (CredentialStoreStatus, error) {
+	if erase != CredentialStoreEraseEverything {
+		return CredentialStoreStatus{Usable: false, Reason: "", Recovery: ""}, frontendError(ErrCredentialResetNotConfirmed)
+	}
+	began, err := s.manager.ResetCredentialStore(ctx)
+	if began {
+		s.emitter.Emit(EventCredentialStoreReset)
+	}
+	status, ok := s.refreshStatus(ctx)
+	if !ok {
+		// The caller gave up before the host could tell: what it is given says nothing of the store, as the status does for it.
+		status = CredentialStoreStatus{Usable: false, Reason: StoredReasonUnavailable, Recovery: StoreRecoveryRetry}
+	}
+	return status, s.failure(err)
 }
 
 // ListCredentialBindings lists the bindings of the plugin, or of one of its connections when connectionID is not empty, by connection
@@ -195,7 +238,7 @@ func (s *CredentialService) ListCredentialBindings(ctx context.Context, pluginID
 	}
 	s.refreshStatus(ctx)
 	if err != nil {
-		return nil, frontendError(err)
+		return nil, s.failure(err)
 	}
 	views := make([]CredentialBindingView, 0, len(listed))
 	for _, binding := range listed {
@@ -289,7 +332,7 @@ func (s *CredentialService) bound(
 		s.emitter.Emit(EventCredentialBindingChanged, change)
 	}
 	if err != nil && !errors.Is(err, ErrCredentialCommitIncomplete) {
-		return result, frontendError(err)
+		return result, s.failure(err)
 	}
 	return result, nil
 }
@@ -318,6 +361,13 @@ func (s *CredentialService) stored() (*StoredCredentials, error) {
 		return stored, nil
 	}
 	return nil, frontendError(&CredentialsUnavailableError{Reason: StoredReasonUnavailable})
+}
+
+// failure is the error that the frontend is given for a failure of the API, in the words of the host's keychain: a build that has none
+// keeps no credential after a reset, and its sentences say that, and not that credentials can be entered again (frontendErrorFor).
+func (s *CredentialService) failure(err error) error {
+	stored := s.manager.StoredCredentials()
+	return frontendErrorFor(err, stored == nil || stored.records.custody != keycustody.KindUnavailable)
 }
 
 // readBack is what the store says of the credential just after a change of it that was made, or, when it cannot say (the store was

@@ -19,7 +19,7 @@ import (
 //
 // The codes, by the class that the type says:
 //
-//	omniview:validation (422)                      the credential, the label, a field, a binding or an argument is not valid
+//	omniview:validation (422)                      the credential, the label, a field, a binding, an argument or a reset that was not asked for by name is not valid
 //	omniview:resource/not-found (404)              the plugin has no such credential
 //	omniview:plugin/not-loaded (404)               the plugin is not running with credential support (stopped, or its version declares none)
 //	omniview:resource/limit (429)                  the store holds as many records as it can
@@ -69,8 +69,13 @@ func storeWords(code, detail string) credentialText {
 }
 
 // storedReasonWords is the words of every reason of a CredentialInvalidError and of a CredentialsUnavailableError, one row for each
-// StoredReason there is. A reason is told by its own row, whichever of the two errors carries it.
-func storedReasonWords() map[StoredReason]credentialText {
+// StoredReason there is, for an installation that has a keychain. A reason is told by its own row, whichever of the two errors carries it.
+func storedReasonWords() map[StoredReason]credentialText { return storedReasonWordsFor(true) }
+
+// storedReasonWordsFor is storedReasonWords for an installation that has a keychain, or has none: a build with no keychain
+// (keycustody.KindUnavailable) keeps no credential whatever is erased, so the sentences of the states that only a reset ends say what the
+// reset erases and that the build cannot store credentials, and not that they can be entered again.
+func storedReasonWordsFor(keychain bool) map[StoredReason]credentialText {
 	fieldLimit := fmt.Sprintf("Omniview keeps at most %d KiB of one field. Shorten it.", maxMaterialFieldBytes/kibibyte)
 	return map[StoredReason]credentialText{
 		StoredReasonType: invalidWords("CREDENTIAL_TYPE_INVALID", "Credential type not accepted",
@@ -96,21 +101,20 @@ func storedReasonWords() map[StoredReason]credentialText {
 			"Omniview has no keychain to protect credentials with right now, so they cannot be read or saved."),
 		StoredReasonKeyMissing: storeWords("CREDENTIAL_KEY_MISSING",
 			"The key that protects the stored credentials is missing from the keychain, so the stored credentials "+
-				"cannot be used on this installation until the store is repaired."),
+				"cannot be used on this installation. "+resetWays(keychain)),
 		StoredReasonKindMismatch: storeWords("CREDENTIAL_KEYCHAIN_MISMATCH",
 			"The credential store was made with another kind of keychain than this installation uses, so the stored "+
-				"credentials cannot be used on this installation until the store is repaired."),
+				"credentials cannot be used on this installation. "+resetWays(keychain)),
 		StoredReasonDamaged: storeWords("CREDENTIAL_STORE_DAMAGED",
-			"The credential store file is damaged, so the stored credentials cannot be used on this installation "+
-				"until the store is repaired."),
+			"The credential store file is damaged, so the stored credentials cannot be used on this installation. "+resetWays(keychain)),
 		StoredReasonUnsupportedVersion: storeWords("CREDENTIAL_STORE_UNSUPPORTED_VERSION",
-			"The credential store was written by a newer version of Omniview and cannot be read by this one. Update Omniview."),
+			"The credential store was written by a newer version of Omniview and cannot be read by this one. "+updateOrReset(keychain)),
 		StoredReasonErasureOwed: storeWords("CREDENTIAL_ERASURE_OWED",
 			"The credentials of an earlier installation of this plugin are not erased yet, and that cannot finish "+
-				"until the credential store can be read."),
+				"until the credential store can be read. "+resetWays(keychain)),
 		StoredReasonOwedListUnreadable: storeWords("CREDENTIAL_ERASURE_LIST_UNREADABLE",
 			"Omniview cannot read the list of credentials that are still to be erased after plugin uninstalls, so no "+
-				"plugin's credentials can be read or saved until it can."),
+				"plugin's credentials can be read or saved until it can. "+resetWays(keychain)),
 		StoredReasonRecordUnreadable: credentialText{
 			kind: apperror.TypeCredentialStoreUnavailable, status: http.StatusFailedDependency, code: "CREDENTIAL_RECORD_UNREADABLE",
 			title:  "Credential unreadable",
@@ -123,6 +127,33 @@ func storedReasonWords() map[StoredReason]credentialText {
 		StoredReasonUnavailable: storeWords("CREDENTIAL_STORE_UNAVAILABLE",
 			"The credential store cannot be used right now. Try again; if it keeps failing, restart Omniview."),
 	}
+}
+
+// resetErases is what the reset does to what is stored, as the sentences that offer it say it.
+const resetErases = "erases every stored credential and binding of every plugin on this installation"
+
+// resetWithoutKeychain is what a sentence that offers the reset says of what comes after it in a build that has no keychain: none
+// of what was erased can be entered again, because this build cannot keep a credential.
+const resetWithoutKeychain = ", but this build has no keychain, so it cannot store credentials."
+
+// resetWays is what the sentence of each state that only a reset ends adds to it: what the reset erases, and what a person can do
+// after it, which is to enter credentials again where the installation has a keychain to keep them in and nothing where it has none.
+// It promises nothing more: the reset erases the stored credentials and bindings, and does not recover them or repair a keychain, and
+// it does not give a build a keychain that it has not.
+func resetWays(keychain bool) string {
+	if keychain {
+		return "Resetting the credential store " + resetErases + ", and you can then enter them again."
+	}
+	return "Resetting the credential store " + resetErases + resetWithoutKeychain
+}
+
+// updateOrReset is the sentence of a store that a newer version wrote: an update may read it, and the reset erases it, with what
+// resetWays says of what comes after.
+func updateOrReset(keychain bool) string {
+	if keychain {
+		return "Update Omniview, or reset the credential store, which " + resetErases + " so that you can enter them again."
+	}
+	return "Update Omniview, or reset the credential store, which " + resetErases + resetWithoutKeychain
 }
 
 // bindingReasonWords is the words of every reason of a CredentialBindingError, one row for each BindingReason there is.
@@ -140,8 +171,8 @@ func bindingReasonWords() map[BindingReason]credentialText {
 }
 
 // otherWords is the words of a refusal that is not one of a reason: the credential that the plugin does not have, the plugin that has
-// no bind, a store that holds as many records as it can, a choice of when a binding applies that is not one, a deadline, and the
-// failure that none of them is, which is told in words that say nothing of it.
+// no bind, a store that holds as many records as it can, a choice of when a binding applies that is not one, a reset of the store that
+// was not asked for by name, a deadline, and the failure that none of them is, which is told in words that say nothing of it.
 func otherWords(code string) credentialText {
 	switch code {
 	case "CREDENTIAL_NOT_FOUND":
@@ -164,6 +195,10 @@ func otherWords(code string) credentialText {
 		}
 	case "CREDENTIAL_BINDING_APPLY_INVALID":
 		return invalidWords(code, "Apply mode not valid", "Choose whether the change applies now or at the connection's next start.", "")
+	case "CREDENTIAL_RESET_NOT_CONFIRMED":
+		return invalidWords(code, "Reset not confirmed",
+			"Resetting the credential store erases every stored credential and binding of every plugin, so it must be asked for by "+
+				"name. Nothing was erased.", "")
 	case "CREDENTIAL_TIMEOUT":
 		return credentialText{
 			kind: apperror.TypeResourceTimeout, status: http.StatusRequestTimeout, code: code, title: "Timed out",
@@ -189,10 +224,14 @@ func credentialAppError(cause error, text credentialText, field string) *apperro
 	return app
 }
 
-// frontendError is the error that the frontend is given for a failure of the credential API: a typed apperror.AppError for each
-// refusal that the API has, and for the caller's own context, and one that says nothing of the failure for any other. It is nil for
-// no failure. The API's own text is never in it.
-func frontendError(err error) error {
+// frontendError is the error that the frontend is given for a failure of the credential API on an installation that has a keychain: a
+// typed apperror.AppError for each refusal that the API has, and for the caller's own context, and one that says nothing of the failure
+// for any other. It is nil for no failure. The API's own text is never in it. The words of a build with no keychain are
+// frontendErrorFor's.
+func frontendError(err error) error { return frontendErrorFor(err, true) }
+
+// frontendErrorFor is frontendError for an installation that has a keychain, or has none (see storedReasonWordsFor).
+func frontendErrorFor(err error, keychain bool) error {
 	if err == nil {
 		return nil
 	}
@@ -205,11 +244,11 @@ func frontendError(err error) error {
 	case errors.Is(err, context.DeadlineExceeded):
 		return credentialAppError(err, otherWords("CREDENTIAL_TIMEOUT"), "")
 	case errors.As(err, &invalid):
-		if text, ok := storedReasonWords()[invalid.Reason]; ok {
+		if text, ok := storedReasonWordsFor(keychain)[invalid.Reason]; ok {
 			return credentialAppError(err, text, invalid.Field)
 		}
 	case errors.As(err, &unavailable):
-		if text, ok := storedReasonWords()[unavailable.Reason]; ok {
+		if text, ok := storedReasonWordsFor(keychain)[unavailable.Reason]; ok {
 			return credentialAppError(err, text, "")
 		}
 	case errors.As(err, &binding):
@@ -222,6 +261,8 @@ func frontendError(err error) error {
 		return credentialAppError(err, otherWords("CREDENTIAL_PLUGIN_NOT_BOUND"), "")
 	case errors.Is(err, ErrCredentialLimit):
 		return credentialAppError(err, otherWords("CREDENTIAL_STORE_FULL"), "")
+	case errors.Is(err, ErrCredentialResetNotConfirmed):
+		return credentialAppError(err, otherWords("CREDENTIAL_RESET_NOT_CONFIRMED"), "")
 	}
 	return credentialAppError(err, otherWords(""), "")
 }

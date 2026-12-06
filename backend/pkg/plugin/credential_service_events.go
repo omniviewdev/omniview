@@ -18,6 +18,10 @@ const (
 	// what the service last said of it. The host learns of a change when it uses the store (and when a window asks), so a store that
 	// becomes usable or unusable between two uses is told at the next one.
 	EventCredentialStoreStatusChanged = "credential/store_status_changed" //nolint:gosec // G101: the name of an event, not a credential.
+	// EventCredentialStoreReset is told when a reset of the credential store began, whether it finished or not: every stored credential
+	// and binding of every plugin may be gone, and every list that a window holds of them is stale. It carries nothing; a window reads
+	// the lists and the status again through the service.
+	EventCredentialStoreReset = "credential/store_reset" //nolint:gosec // G101: the name of an event, not a credential.
 )
 
 // CredentialChangeKind says what was done to a stored credential.

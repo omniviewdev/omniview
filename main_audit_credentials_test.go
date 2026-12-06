@@ -33,6 +33,7 @@ func credentialClasses() map[string]auditgate.Decision {
 		"DeleteCredential":          auditgate.Deny,
 		"SetCredentialBinding":      auditgate.Deny,
 		"ClearCredentialBinding":    auditgate.Deny,
+		"ResetCredentialStore":      auditgate.Deny,
 		"GetCredentialDeclarations": auditgate.Allow,
 		"ListCredentials":           auditgate.Allow,
 		"ListCredentialBindings":    auditgate.Allow,
@@ -126,7 +127,10 @@ func TestTheGateRefusesACallThatTakesMaterialAndRecordsNothingOfIt(t *testing.T)
 func TestTheCredentialEventsAreClassifiedExactly(t *testing.T) {
 	policy, err := auditgate.Default()
 	require.NoError(t, err)
-	want := map[string]bool{plugin.EventCredentialChanged: false, plugin.EventCredentialBindingChanged: false, plugin.EventCredentialStoreStatusChanged: false}
+	want := map[string]bool{
+		plugin.EventCredentialChanged: false, plugin.EventCredentialBindingChanged: false, plugin.EventCredentialStoreStatusChanged: false,
+		plugin.EventCredentialStoreReset: false,
+	}
 	for _, rule := range policy.EventRules() {
 		if _, ok := want[rule.Name]; ok {
 			require.Equal(t, auditgate.MatchExact, rule.Match, rule.Name)

@@ -395,3 +395,79 @@ func TestAResetWhoseContextEndsAsAnOverwriteBeginsWritesNothingAndTheRepeatFinis
 	assert.Equal(t, long, string(left), "and not a byte of it was overwritten once the context had ended")
 	requireErased(t, store, h.f.dir, "the repeat")
 }
+
+// A panic while the turn to repair a lock name is held gives the turn back: a turn that stayed taken would keep every later repair of the
+// process waiting for ever.
+func TestAPanicWhileTheTurnToRepairALockNameIsHeldGivesTheTurnBack(t *testing.T) {
+	f := newFixtureIn(t, flushModes()[0])
+	f.put(firstPut())
+	blockLockName(t, f.dir)
+	store, err := open(context.Background(), f.root, f.custody, f.clock.Now, func(step string) error {
+		if step == stepResetUnlink {
+			panic("a fault that panics inside the turn")
+		}
+		return nil
+	}, f.options()...)
+	require.NoError(t, err)
+
+	require.Panics(t, func() { _, _ = store.Reset(context.Background()) })
+
+	select {
+	case repairing <- struct{}{}:
+		giveRepairTurn()
+	default:
+		require.FailNow(t, "the turn to repair a lock name is still taken after the panic")
+	}
+}
+
+// A store file that is not whole (cut short, over the size bound) and whose header names a key of the custody's kind was sealed by that
+// key all the same: the key is not deleted, because nothing authenticates the id, and the answer says that it may be left, as it does for
+// a file that its owner cannot read. A header that is cut before the id is whole names no key.
+func TestAStoreFileThatIsNotWholeButWhoseHeaderNamesAKeyAnswersThatAKeyMayBeLeft(t *testing.T) {
+	cutAfterTheID := func(h *resetHistory) int { return bytes.Index(h.bytes[3], []byte(h.key)) + len(h.key) }
+	cases := []struct {
+		name string
+		make func(h *resetHistory) []byte
+		over bool
+		want ResetKey
+	}{
+		{"cut right after the key id", func(h *resetHistory) []byte { return h.bytes[3][:cutAfterTheID(h)] }, false, ResetKeyKept},
+		{"cut half way through its records", func(h *resetHistory) []byte { return h.bytes[3][:len(h.bytes[3])/2] }, false, ResetKeyKept},
+		{"over the size bound", func(h *resetHistory) []byte { return h.bytes[3] }, true, ResetKeyKept},
+		{"cut before the key id is whole", func(h *resetHistory) []byte { return h.bytes[3][:cutAfterTheID(h)-1] }, false, ResetKeyNone},
+		{"a header that is not one", func(*resetHistory) []byte { return []byte("this is not a credential store, and holds no key") }, false, ResetKeyNone},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newResetHistory(t, flushModes()[0])
+			if c.over {
+				h.f.maxFile = len(h.bytes[3]) - 1
+			}
+			store := h.f.open(nil)
+			clearDirectory(t, h.f.dir)
+			require.NoError(t, os.WriteFile(h.f.storePath(), c.make(h), 0o600))
+
+			result, err := store.Reset(context.Background())
+
+			require.NoError(t, err)
+			assert.Equal(t, c.want, result.Key)
+			assert.Contains(t, h.f.custody.keyIDs(), h.key, "a key that no whole file names is not deleted")
+			assert.Empty(t, fileNames(t, h.f.dir))
+		})
+	}
+	t.Run("a custody that keeps its keys elsewhere", func(t *testing.T) {
+		roots := newSharedRoots(t)
+		store := roots.a.open(nil)
+		data := roots.a.storeBytes()
+		key := roots.a.image().header.keyID
+		require.NoError(t, os.WriteFile(roots.a.storePath(), data[:bytes.Index(data, []byte(key))+len(key)], 0o600))
+
+		result, err := store.Reset(context.Background())
+
+		require.NoError(t, err)
+		assert.Equal(t, ResetKeyShared, result.Key)
+		_, _, deleted := roots.custody.counts()
+		assert.Zero(t, deleted, "the custody was not asked to delete a key")
+		roots.requireTheOtherStoreStillOpens(t, "after the reset of the first")
+	})
+}
