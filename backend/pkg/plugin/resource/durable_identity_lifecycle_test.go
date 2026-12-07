@@ -5,9 +5,10 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
-	"github.com/stretchr/testify/require"
 )
 
 // durableLifecycleFixture is the authority lifecycle fixture whose catalog also
@@ -23,7 +24,7 @@ func newDurableLifecycleFixture(t *testing.T, store func(string) (*appstate.Scop
 	f := &durableLifecycleFixture{authorityLifecycleFixture: newAuthorityLifecycleFixture(t, store)}
 	f.environment.Store(environment)
 	f.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-		catalog := bindingTestCatalog(t, f.epoch.Load().(string), "native", lifecycleClusterFact)
+		catalog := bindingTestCatalog(t, f.currentEpoch(), "native", lifecycleClusterFact)
 		catalog.Types[0].Environment, _ = f.environment.Load().([]resourcev2.EnvironmentIdentity)
 		return catalog, nil
 	}
@@ -40,8 +41,8 @@ func (f *durableLifecycleFixture) durable(reference ResolvedReference) DurableId
 		if descriptor.Type != reference.Reference.Address.Type {
 			continue
 		}
-		identity, ok, err := durableIdentity(lifecyclePlugin, descriptor, reference.Reference)
-		require.NoError(f.t, err)
+		identity, ok, identityErr := durableIdentity(lifecyclePlugin, descriptor, reference.Reference)
+		require.NoError(f.t, identityErr)
 		require.True(f.t, ok)
 		return identity
 	}
@@ -66,8 +67,8 @@ func TestDurableIdentityOutlivesTheAuthorityLifecycle(t *testing.T) {
 		t.Helper()
 		again := on.durable(reference)
 		require.True(t, identity.SameObject(again), step)
-		againKey, err := again.ObjectKey()
-		require.NoError(t, err)
+		againKey, keyErr := again.ObjectKey()
+		require.NoError(t, keyErr)
 		require.Equal(t, keys, againKey, step)
 	}
 	retired := func(old ResolvedReference) {

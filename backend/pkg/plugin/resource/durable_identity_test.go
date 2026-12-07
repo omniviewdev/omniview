@@ -5,8 +5,9 @@ import (
 	"testing"
 	"time"
 
-	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/stretchr/testify/require"
+
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
 func hostFingerprint(scheme, id string, exclusive bool) resourcev2.EnvironmentIdentity {
@@ -189,8 +190,8 @@ func TestSourceSessionCarriesDurableIdentityToCommittedMembers(t *testing.T) {
 				require.Equal(t, "pod-uid-1", *identity.Reference.Incarnation)
 				_, err = identity.ObjectKey()
 				require.NoError(t, err)
-				keys, err := identity.FingerprintKeys()
-				require.NoError(t, err)
+				keys, keysErr := identity.FingerprintKeys()
+				require.NoError(t, keysErr)
 				require.Len(t, keys, 2)
 			}
 		}

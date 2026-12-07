@@ -6,10 +6,11 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/internal/appstate"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
-	"github.com/stretchr/testify/require"
 )
 
 const (
@@ -31,6 +32,14 @@ type authorityLifecycleFixture struct {
 	epoch    atomic.Value
 }
 
+// currentEpoch is the catalog binding epoch of the native client that is running now.
+func (f *authorityLifecycleFixture) currentEpoch() string {
+	f.t.Helper()
+	epoch, ok := f.epoch.Load().(string)
+	require.True(f.t, ok, "the fixture stores its epoch as a string")
+	return epoch
+}
+
 // newAuthorityLifecycleFixture builds a controller and a plugin. A non-nil store
 // makes the controller reuse that persisted plugin state, as a restarted host does.
 func newAuthorityLifecycleFixture(t *testing.T, store func(string) (*appstate.ScopedRoot, error)) *authorityLifecycleFixture {
@@ -44,7 +53,7 @@ func newAuthorityLifecycleFixture(t *testing.T, store func(string) (*appstate.Sc
 	connection := types.Connection{ID: lifecycleRoute, Name: lifecycleRoute, Data: map[string]any{"endpoint": "A"}}
 	f.provider = connectionOverlayTestProvider(connection)
 	f.provider.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
-		return bindingTestCatalog(t, f.epoch.Load().(string), "native", lifecycleClusterFact), nil
+		return bindingTestCatalog(t, f.currentEpoch(), "native", lifecycleClusterFact), nil
 	}
 	f.provider.StartConnectionFunc = func(context.Context, string) (types.ConnectionStatus, error) {
 		f.rotateNativeClient()
