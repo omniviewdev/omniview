@@ -17,7 +17,7 @@ import { CardsLoadingBody, EmptyBody, ErrorBody, LoadingBody } from './states';
  * - `loading`: the first load: a skeleton with the final column count (eight blocks for cards), after 250 ms.
  * - `empty`: nothing to list: the table's header (cards have none) and one line, "No <label>", with its hint and the one action that leads out of it, when there is one.
  * - `no-match`: a search or a filter hid every item: the header, one line, "No <label> match", and the count says how many there were.
- * - `error`: a failure that left nothing to show: one notice in place of the body, with one Retry when `onRetry` is given. No footer: the mock draws none, and the pane keeps the 12 px a footer-less pane keeps at its bottom.
+ * - `error`: a failure that left nothing to show: one notice in place of the body, with one Retry when `onRetry` is given. No footer: the mock draws none, and the pane keeps the 12 px a footer-less pane keeps at its bottom, unless the caller holds a selection, which keeps its footer (and so its count and Clear selection).
  *
  * The full family of collection states (refreshing, stale, partial, failure beside rows) is step 1a.8.
  */
@@ -45,7 +45,7 @@ export type DataViewProps<TRow> = {
   readonly toolbarLayout?: 'compact' | undefined;
   /** The filters in force, as removable chips with a clear command, on a line of their own under the strip and the toolbar. */
   readonly applied?: DataViewApplied | undefined;
-  /** The footer: the collection's one count, and nothing else unless it has something ambient to say (the width note, the state of the data). Not drawn while `state` is a failure with no rows. */
+  /** The footer: the collection's one count, and nothing else unless it has something ambient to say (the width note, the state of the data). Not drawn while `state` is a failure with no rows, nor while `hideFooter` is set, unless `footer.selection` holds rows. */
   readonly footer: CollectionFooterProps;
   /** Withhold the footer while the collection cannot report a count. */
   readonly hideFooter?: boolean | undefined;
@@ -136,7 +136,9 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
   const hasHeader = header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
   // The skeleton and the notice have no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state.
   const region = table === undefined || state.kind === 'loading' || state.kind === 'error';
-  const footless = state.kind === 'error' || hideFooter === true;
+  // A selection the caller still holds keeps the footer, in any state: it is where the selection is counted and cleared, and the failure notice is not a reason to leave it holding rows nobody can see.
+  const holding = footer.selection !== undefined && footer.selection.count > 0;
+  const footless = (state.kind === 'error' || hideFooter === true) && !holding;
 
   return (
     <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined}>

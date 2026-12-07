@@ -30,7 +30,7 @@ export const Selected = () => (
 
 /**
  * The selection has commands: row-size buttons at the end of the lane, so the 33 px lane stays as tall as it is without a selection. With nothing selected the
- * same lane is the count alone, and the table above it keeps its height. In a lane narrower than 560 px the commands are one "Actions" menu (this example, in a narrow frame, shows it).
+ * same lane is the count alone, and the table above it keeps its height. When the lane cannot hold them beside the count and Clear selection they are one "Actions" menu (this example, in a narrow frame, shows it).
  */
 export const SelectedWithActions = () => (
   <div className={styles.frame}>
@@ -44,7 +44,29 @@ export const SelectedWithActions = () => (
   </div>
 );
 
-/** The commands share the trailing cluster with the notes: the width note, the state of the data, then the commands at the very end. A note that does not fit is cut with an ellipsis and keeps its tip. */
+/** Four commands: the lane holds them as buttons only as far as they fit, however wide it is, and then they are one "Actions" menu. At about 700 px these four are already a menu. */
+export const SelectedWithManyActions = () => (
+  <div className={styles.frame}>
+    <CollectionFooter
+      shown={535}
+      total={{ kind: 'exact', value: 535 }}
+      noun="item"
+      plural="items"
+      selection={{
+        count: 4,
+        onClear: () => undefined,
+        actions: [
+          COPY,
+          { id: 'inspect', label: 'Inspect selected', icon: 'eye', onSelect: () => undefined },
+          { id: 'restart', label: 'Restart selected', icon: 'undo', onSelect: () => undefined },
+          DELETE,
+        ],
+      }}
+    />
+  </div>
+);
+
+/** The commands share the trailing cluster with the notes: the width note, the state of the data, then the commands at the very end. While rows are selected the width note gives way to the state of the data, which says why a command is unavailable. A note that does not fit is cut with an ellipsis and keeps its tip. */
 export const SelectedWithActionsAndStatus = () => (
   <div className={styles.frame}>
     <CollectionFooter

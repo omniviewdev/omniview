@@ -716,7 +716,7 @@ function ListCollection<TRow>({
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
         status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
       }}
-      hideFooter={footer === undefined && !(enabled && selected.count > 0)}
+      hideFooter={footer === undefined}
       state={state}
     />
   );

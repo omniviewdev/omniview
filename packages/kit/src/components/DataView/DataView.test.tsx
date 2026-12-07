@@ -606,6 +606,23 @@ describe('DataView, a failure with no rows (design 15 5.8, 17 K18)', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
+  it('keeps its footer for a selection the caller still holds, so that it can be counted and cleared, and loses it with the selection', () => {
+    const onClear = vi.fn();
+    const failed = { kind: 'error', message: 'The server did not answer.' } as const;
+    const { container, rerender } = render(view({ state: failed, footer: { ...FOOTER, selection: { count: 2, onClear } } }));
+    const footer = container.querySelector<HTMLElement>('[data-ov-part="footer"]');
+    expect(footer).not.toBeNull();
+    expect(within(footer!).getByText('2 selected')).toBeTruthy();
+    expect(root(container).hasAttribute('data-ov-footless')).toBe(false);
+    fireEvent.click(within(footer!).getByRole('button', { name: 'Clear selection' }));
+    expect(onClear).toHaveBeenCalledOnce();
+    rerender(view({ state: failed, footer: { ...FOOTER, selection: { count: 0, onClear } } }));
+    expect(container.querySelector('[data-ov-part="footer"]')).toBeNull();
+    expect(root(container).hasAttribute('data-ov-footless')).toBe(true);
+    rerender(view({ hideFooter: true, footer: { ...FOOTER, withoutCount: true, selection: { count: 1, onClear } } }));
+    expect(container.querySelector('[data-ov-part="footer"]')?.textContent).toContain('1 selected');
+  });
+
   it('says it once and draws no footer: a failure that leaves no rows has no count to carry (the mock draws none)', () => {
     const { container } = render(view({ state: { kind: 'error', message: 'The server did not answer.', onRetry: vi.fn() } }));
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);

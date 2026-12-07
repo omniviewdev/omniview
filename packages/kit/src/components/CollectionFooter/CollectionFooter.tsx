@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type FocusEvent, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button, type ButtonTone } from '../Button';
 import { widthOf, useMeasure } from '../DataTable/useMeasure';
@@ -29,7 +29,7 @@ export type CollectionFooterSelection = {
   readonly onClear: (event: MouseEvent<HTMLButtonElement>) => void;
   /**
    * The commands for the selected items, at the end of the lane, drawn only while `count` is above zero. They are row-size buttons, which are as tall as the lane's line with its
-   * padding, so that choosing a row does not make the footer taller. In a lane narrower than 560 px they become one "Actions" menu, so the lane never wraps.
+   * padding, so that choosing a row does not make the footer taller. When the lane cannot hold the count, Clear selection and the commands side by side (however many there are), the commands become one "Actions" menu, so the lane never wraps and none is cut off.
    */
   readonly actions?: readonly CollectionFooterAction[] | undefined;
   /**
@@ -58,10 +58,10 @@ export type CollectionFooterProps = {
   readonly status?: { readonly text: string; readonly busy?: boolean | undefined } | undefined;
 } & DataAttributes;
 
-/** The width under which the commands of a selection are one menu: the count, Clear selection and two commands need about 570 px. */
-const NARROW = 560;
 /** Before the lane has a size (before layout, and in a test without one) it is taken as wide. */
 const WIDE = 10_000;
+/** The lane has to be this much wider than the commands were when they last overflowed before they are drawn as buttons again, so that a lane at the edge does not flip between the two. */
+const SLACK = 8;
 
 /** The note's tip: which columns, and where to get them. */
 function hiddenTip(names: readonly string[]): string {
@@ -89,14 +89,26 @@ function itemsOf(actions: readonly CollectionFooterAction[]): readonly MenuItem[
  * line. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function CollectionFooter({ shown, total, noun, plural, withoutCount, selection, hiddenColumns, status, ...rest }: CollectionFooterProps) {
-  const hidden = hiddenColumns === undefined || hiddenColumns.names.length === 0 ? undefined : hiddenColumns.names;
-  const ambient = status === undefined || status.text.trim() === '' ? undefined : status;
   const chosen = selection !== undefined && selection.count > 0 ? selection : undefined;
+  // What the selection's lane has to say comes before the width note: the commands and the reason one is unavailable are needed, the note is also in the Columns chooser.
+  const hidden = chosen !== undefined || hiddenColumns === undefined || hiddenColumns.names.length === 0 ? undefined : hiddenColumns.names;
+  const ambient = status === undefined || status.text.trim() === '' ? undefined : status;
   const actions = chosen?.actions === undefined || chosen.actions.length === 0 ? undefined : chosen.actions;
 
   const lane = useRef<HTMLDivElement>(null);
   const width = useMeasure(lane, widthOf, WIDE);
   const menu = useMenu(() => itemsOf(actions ?? []));
+
+  // The commands are buttons while they fit. When the lane overflows with them, it remembers how wide they needed to be (for this set of commands), and draws one menu until the lane is that wide again.
+  const set = actions === undefined ? '' : actions.map((action) => `${action.id}\u0000${action.label}`).join('\u0001');
+  const [needed, setNeeded] = useState<{ readonly set: string; readonly width: number } | undefined>(undefined);
+  const collapsed = actions !== undefined && needed?.set === set && width < needed.width + SLACK;
+  useLayoutEffect(() => {
+    const element = lane.current;
+    if (element !== null && actions !== undefined && !collapsed && element.scrollWidth > element.clientWidth) {
+      setNeeded({ set, width: element.scrollWidth });
+    }
+  }, [width, set, collapsed, actions]);
 
   // Where the focus is: on one of the selection's controls, which the end of the selection takes away with it.
   const held = useRef(false);
@@ -161,7 +173,7 @@ export function CollectionFooter({ shown, total, noun, plural, withoutCount, sel
           )}
           {actions === undefined ? null : (
             <span className={styles.actions} role="group" aria-label="Selection actions" data-ov-part="selection-actions" data-ov-selection="">
-              {width < NARROW ? (
+              {collapsed ? (
                 <Button size="row" chevron data-ov-menu-label="Selection actions" {...menuTrigger(menu)}>Actions</Button>
               ) : actions.map((action) => (
                 <Button key={action.id} size="row" icon={action.icon} tone={action.tone} busy={action.busy} disabledReason={action.disabledReason} data-ov-tip={action.disabledReason} onClick={action.onSelect}>{action.label}</Button>

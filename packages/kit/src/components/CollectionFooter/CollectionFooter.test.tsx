@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MenuHost } from '../Menu';
 import type { ComponentType, MouseEvent, ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -10,9 +10,20 @@ import { CollectionFooter, type CollectionFooterProps } from './CollectionFooter
 import * as examples from './CollectionFooter.examples';
 
 // jsdom lays nothing out: a lane that holds a selection has the width a test gives it, and any other element has none.
+// What a lane's content needs is the width of what is drawn in it: the count and Clear selection, and 120 px for each command button (a menu button takes 90).
 const laneWidth = { current: 0 };
+const lanes = (element: HTMLElement) => element.hasAttribute('data-ov-selecting');
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
-  return this.hasAttribute('data-ov-selecting') ? laneWidth.current : 0;
+  return lanes(this) ? laneWidth.current : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true, get: function get(this: HTMLElement) {
+  if (!lanes(this)) {
+    return 0;
+  }
+
+  const buttons = this.querySelectorAll('[data-ov-part="selection-actions"] > button');
+  const menu = this.querySelector('[data-ov-part="selection-actions"] > button[aria-haspopup]') !== null;
+  return Math.max(laneWidth.current, 250 + (menu ? 90 : buttons.length * 120));
 } });
 
 const count = (props: Partial<CollectionCountProps> = {}) => (
@@ -183,7 +194,7 @@ describe('CollectionFooter', () => {
       const group = screen.getByRole('group', { name: 'Selection actions' });
       expect([...group.children].map((child) => child.textContent)).toEqual(['Copy names', 'Delete selected']);
       const end = group.closest('[data-ov-cluster="end"]');
-      expect([...(end?.children ?? [])].map((child) => child.textContent)).toEqual(['1 column hidden at this width', 'Refreshing…', 'Copy namesDelete selected']);
+      expect([...(end?.children ?? [])].map((child) => child.textContent)).toEqual(['Refreshing…', 'Copy namesDelete selected']);
       expect(group.closest('[role="status"]')).toBeNull();
       expect(container.querySelectorAll('[data-ov-cluster="end"]')).toHaveLength(1);
     });
@@ -226,13 +237,16 @@ describe('CollectionFooter', () => {
       expect(blocked).not.toHaveBeenCalled();
     });
 
-    describe('in a lane narrower than 560 px', () => {
+    describe('in a lane that cannot hold them', () => {
+      const many = (n: number) => Array.from({ length: n }, (_, index) => ({ id: `a${String(index)}`, label: `Command ${String(index)}`, onSelect: () => undefined }));
+      const lane = (n: number) => <MenuHost menus={{}}>{footer({ selection: { count: 1, onClear: () => undefined, actions: many(n) } })}</MenuHost>;
+
       afterEach(() => {
         laneWidth.current = 0;
       });
 
       it('are one Actions menu: the lane keeps its one line, and each command is an item with its reason', () => {
-        laneWidth.current = 480;
+        laneWidth.current = 400;
         const onSelect = vi.fn();
         render(
           <MenuHost menus={{}}>
@@ -259,15 +273,65 @@ describe('CollectionFooter', () => {
         expect(onSelect).toHaveBeenCalledOnce();
       });
 
-      it('are buttons again as soon as the lane is wide enough', () => {
-        laneWidth.current = 559;
-        const { unmount } = render(<MenuHost menus={{}}>{footer({ selection: { count: 1, onClear: () => undefined, actions } })}</MenuHost>);
-        expect(screen.queryByRole('button', { name: 'Copy names' })).toBeNull();
+      it('go by what fits, not by a width: two commands are buttons at 700 px, four are a menu', () => {
+        laneWidth.current = 700;
+        const { unmount } = render(lane(2));
+        expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['Clear selection', 'Command 0', 'Command 1']);
         unmount();
-        laneWidth.current = 560;
-        render(<MenuHost menus={{}}>{footer({ selection: { count: 1, onClear: () => undefined, actions } })}</MenuHost>);
-        expect(screen.getByRole('button', { name: 'Copy names' })).toBeTruthy();
-        expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull();
+        render(lane(4));
+        expect(screen.queryByRole('button', { name: 'Command 0' })).toBeNull();
+        expect(screen.getByRole('button', { name: 'Actions' })).toBeTruthy();
+      });
+
+      it('are buttons again once the lane is a little wider than they needed, and at that width only: a lane at the edge does not flip', () => {
+        const watchers = new Set<() => void>();
+        vi.stubGlobal('ResizeObserver', vi.fn(function observer(callback: () => void) {
+          return {
+            observe: () => {
+              watchers.add(callback);
+            },
+            disconnect: () => {
+              watchers.delete(callback);
+            },
+          };
+        }));
+        const resize = (width: number) => {
+          act(() => {
+            laneWidth.current = width;
+            for (const watcher of watchers) {
+              watcher();
+            }
+          });
+        };
+
+        try {
+          laneWidth.current = 600;
+          render(lane(4));
+          expect(screen.getByRole('button', { name: 'Actions' })).toBeTruthy();
+          // They needed 730 px (250 and four times 120), and 8 px more are asked before they come back.
+          resize(735);
+          expect(screen.getByRole('button', { name: 'Actions' })).toBeTruthy();
+          resize(738);
+          expect(screen.getByRole('button', { name: 'Command 0' })).toBeTruthy();
+          expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull();
+          // One threshold both ways, so the lane does not flip at the edge: the same 738 px that brought the buttons back takes them away.
+          resize(731);
+          expect(screen.getByRole('button', { name: 'Actions' })).toBeTruthy();
+          resize(740);
+          expect(screen.getByRole('button', { name: 'Command 0' })).toBeTruthy();
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      });
+
+      it('are measured again when the commands change: three more need more room', () => {
+        laneWidth.current = 700;
+        const { rerender } = render(lane(2));
+        expect(screen.getByRole('button', { name: 'Command 0' })).toBeTruthy();
+        rerender(lane(5));
+        expect(screen.getByRole('button', { name: 'Actions' })).toBeTruthy();
+        rerender(lane(2));
+        expect(screen.getByRole('button', { name: 'Command 0' })).toBeTruthy();
       });
     });
   });
@@ -329,6 +393,14 @@ describe('CollectionFooter', () => {
     });
   });
 
+  it('leaves out the width note while rows are selected, so that the state of the data keeps the room', () => {
+    const { rerender } = render(footer({ hiddenColumns: { names: ['Node'] }, status: { text: 'Some selected rows are hidden.' }, selection: { count: 2, onClear: () => undefined } }));
+    expect(screen.queryByText(/hidden at this width/)).toBeNull();
+    expect(screen.getByText('Some selected rows are hidden.')).toBeTruthy();
+    rerender(footer({ hiddenColumns: { names: ['Node'] }, status: { text: 'Some selected rows are hidden.' }, selection: { count: 0, onClear: () => undefined } }));
+    expect(screen.getByText('1 column hidden at this width')).toBeTruthy();
+  });
+
   describe('the status of the data (the mock\'s `status`)', () => {
     it('says "Refreshing…" or "Updated just now" at the end of the lane, after the width note, and is not a live region', () => {
       render(footer({ hiddenColumns: { names: ['Node'] }, status: { text: 'Refreshing…', busy: true } }));
@@ -387,7 +459,7 @@ describe('the examples of CollectionFooter', () => {
 
   it('has an example for every wording of the count and for each ambient item', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Default', 'Estimated', 'Filtered', 'HiddenColumns', 'Loaded', 'LoadedAndFiltered', 'Refreshing', 'Selected', 'SelectedWithActions', 'SelectedWithActionsAndStatus', 'SelectedWithoutCount', 'StatusWithHiddenColumns', 'Updated'].sort(),
+      ['Default', 'Estimated', 'Filtered', 'HiddenColumns', 'Loaded', 'LoadedAndFiltered', 'Refreshing', 'Selected', 'SelectedWithActions', 'SelectedWithActionsAndStatus', 'SelectedWithManyActions', 'SelectedWithoutCount', 'StatusWithHiddenColumns', 'Updated'].sort(),
     );
   });
 
