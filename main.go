@@ -84,6 +84,9 @@ const (
 
 	appName = "Omniview"
 
+	// developmentKind is the Kind of a development instance's descriptor (instance.ResolveEnvironment).
+	developmentKind = "development"
+
 	// serverModePort is the port used when built with -tags server.
 	serverModePort = 34115
 	// serverModeHost is the host the application server binds to unless WAILS_SERVER_HOST says another.
@@ -275,14 +278,15 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 //
 //nolint:funlen // main function is expected to be long
 func main() {
-	// The profiling controls are host-only and removed from the environment first, so neither a terminal's shell nor a child process inherits them.
+	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it. The first statement of main (main_launch_environment_test.go).
+	shellenv.RememberLaunchEnvironment()
+	// The profiling controls are host-only and leave the environment next, before anything can start a child, so neither the login shell nor a plugin inherits them. The record above keeps
+	// them, and a terminal's shell never gets them from it: OMNIVIEW_* is host-private (shellenv.HostPrivate).
 	perfControls, err := instance.ConsumeWKPerfEnvironment()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot consume wkperf controls: %v\n", err)
 		os.Exit(1)
 	}
-	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it.
-	shellenv.RememberLaunchEnvironment()
 	updater.HandleHelperMode()
 	if handled, exit := hostruntime.HandleNativeProfileRemoval(os.Args[1:]); handled {
 		os.Exit(exit)
@@ -303,7 +307,7 @@ func main() {
 		os.Exit(1)
 	}
 	perf.Mark("host.profile.resolved")
-	inspectorRequested := profile.Descriptor.Kind == "development" && perfControls.InspectorEndpointPath != ""
+	inspectorRequested := profile.Descriptor.Kind == developmentKind && perfControls.InspectorEndpointPath != ""
 	var releaseProfile func() error
 	if profile.Descriptor.Kind == "production" {
 		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
@@ -524,7 +528,18 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	diagnosticsIdentity := appdiagnostics.Identity{InstanceID: profile.Descriptor.InstanceID, Generation: profile.Descriptor.Generation, Version: version.Version, Revision: version.GitCommit, SourceState: appdiagnostics.SourceState(), BuildDate: version.BuildDate, ConfigID: fmt.Sprintf("application-v1:metrics=%t:traces=%t:profiling=%t", telemetryCfg.Metrics, telemetryCfg.Traces, telemetryCfg.Profiling)}
+	// What diagnostics.New is given, which fills in SessionID and ConfigScope; the profiling trace records exactly this.
+	diagnosticsIdentity := appdiagnostics.Identity{
+		InstanceID:  profile.Descriptor.InstanceID,
+		Version:     version.Version,
+		Revision:    version.GitCommit,
+		ConfigID:    fmt.Sprintf("application-v1:metrics=%t:traces=%t:profiling=%t", telemetryCfg.Metrics, telemetryCfg.Traces, telemetryCfg.Profiling),
+		SessionID:   "",
+		Generation:  profile.Descriptor.Generation,
+		SourceState: appdiagnostics.SourceState(),
+		BuildDate:   version.BuildDate,
+		ConfigScope: "",
+	}
 	perf.MarkDetail("host.diagnostics.identity", diagnosticsIdentity)
 	applicationDiagnostics, err := appdiagnostics.New(appdiagnostics.Options{
 		Directory: filepath.Join(profile.Descriptor.StateRoot, "diagnostics", "captures"),
@@ -1025,7 +1040,7 @@ func main() {
 	mainWindow := window.NewWebviewWindow(app, mainWindowOptions)
 	perf.Mark("host.window.new.return")
 	if perf != nil {
-		if profile.Descriptor.Kind == "development" {
+		if profile.Descriptor.Kind == developmentKind {
 			stopSampling := startWKPerfProcessSampling(mainWindow, perf)
 			defer stopSampling()
 			app.OnShutdown(stopSampling)

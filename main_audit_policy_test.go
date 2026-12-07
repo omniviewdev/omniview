@@ -19,6 +19,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/omniviewdev/omniview/internal/auditgate"
+	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 // These tests keep the audit gateway allowlist (internal/auditgate/policy.json)
@@ -31,6 +32,15 @@ func auditPolicy(t testing.TB) *auditgate.Policy {
 	policy, err := auditgate.Default()
 	require.NoError(t, err)
 	return policy
+}
+
+// profilingServicePrefix starts the name of every method of the opt-in profiling binding (internal/wkperf.Service). Only a build with the wkperf tag binds them: the type of every other build has no
+// methods, so its rows in policy.json name no bound method there, and the committed bindings, which are generated without the tag, hold no call to it.
+const profilingServicePrefix = "github.com/omniviewdev/omniview/internal/wkperf.Service."
+
+// profilingBindingBuilt says whether this build binds the profiling service's methods.
+func profilingBindingBuilt() bool {
+	return reflect.TypeFor[*wkperf.Service]().NumMethod() > 0
 }
 
 // reflectedFQNs lists every bound method of boundServiceTypes under the names
@@ -67,11 +77,19 @@ func TestEveryBoundMethodIsClassified(t *testing.T) {
 		"bound methods missing from internal/auditgate/policy.json: "+
 			"classify each as allow or deny (docs/development-audit-gateway.md)")
 
+	// A build with the profiling tag classifies its methods by these rows, and only that build can tell they are missing: a build without it keeps them, and does not call them stale.
+	for _, method := range []string{"Echo", "Record"} {
+		_, ok := policy.Method(profilingServicePrefix + method)
+		require.True(t, ok, "policy.json has no row for the profiling binding's %s: the build with the wkperf tag cannot start", method)
+	}
+
+	profiling := profilingBindingBuilt()
 	var stale []string
 	for _, rule := range policy.Methods() {
-		if _, ok := reflected[rule.FQN]; !ok {
-			stale = append(stale, rule.FQN)
+		if _, ok := reflected[rule.FQN]; ok || (!profiling && strings.HasPrefix(rule.FQN, profilingServicePrefix)) {
+			continue
 		}
+		stale = append(stale, rule.FQN)
 	}
 	require.Empty(t, stale, "policy.json rows without a bound method: remove or rename them")
 }
@@ -155,7 +173,7 @@ func TestPolicyMatchesGeneratedBindings(t *testing.T) {
 	computed := make(map[uint32]string)
 	for _, fqn := range reflectedFQNs(t) {
 		// The profiling binding exists only in a build with the wkperf tag, and the committed bindings are generated without it: the page calls it by name.
-		if strings.HasPrefix(fqn, "github.com/omniviewdev/omniview/internal/wkperf.") {
+		if strings.HasPrefix(fqn, profilingServicePrefix) {
 			continue
 		}
 		computed[auditgate.MethodID(fqn)] = fqn

@@ -10,6 +10,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
+// wkperfInspectorUnsupported limits the warning to once per process.
+//
+//nolint:gochecknoglobals // Process-wide state of a once-only warning.
 var wkperfInspectorUnsupported sync.Once
 
 func startWKPerfInspector(_ *application.WebviewWindow, _ string, _ bool) {

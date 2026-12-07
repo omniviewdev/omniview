@@ -3,8 +3,9 @@
 package main
 
 import (
-	"github.com/omniviewdev/omniview/internal/wkperf"
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 func registerWKPerfPresentation(*application.App, *application.WebviewWindow, *wkperf.Recorder) {}

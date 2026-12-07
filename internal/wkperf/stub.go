@@ -26,7 +26,7 @@ func Start(tracePath, readyPath string) (*Recorder, error) {
 	if tracePath != "" || readyPath != "" {
 		fmt.Fprintln(os.Stderr, "wkperf: ignored, this build has no profiling support (build with the wkperf tag: task build:wkperf)")
 	}
-	return nil, nil
+	return nil, nil //nolint:nilnil // The nil Recorder is the disabled one: every method of it does nothing.
 }
 
 // Mark does nothing.
