@@ -370,13 +370,13 @@ describe('the filter list through the real toolbar and table', () => {
   it('draws the search lane, the filters and the table header at once while the list loads, and the lane takes text once the rows are here', () => {
     const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
     expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
-    expect((search() as HTMLInputElement).readOnly).toBe(true);
+    expect(search().getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
     rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
-    expect((search() as HTMLInputElement).readOnly).toBe(false);
+    expect(search().hasAttribute('aria-busy')).toBe(false);
     expect(screen.getByRole('button', { name: 'Add filter' }).hasAttribute('aria-disabled')).toBe(false);
     expect(names()).toHaveLength(5);
   });
@@ -399,6 +399,47 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.getByRole('group', { name: 'Row selection' })).toBeInTheDocument();
     rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
     expect(screen.queryByRole('button', { name: 'Delete selected' })).toBeNull();
+  });
+
+  it('keeps one toolbar from the first frame: its focus and what was typed while the list loaded survive, and the text is applied when the rows arrive', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    const input = search();
+    input.focus();
+    fireEvent.change(input, { target: { value: 'beta' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(document.activeElement).toBe(input);
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    expect(search()).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input).toHaveValue('beta');
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+  });
+
+  it('keeps the header and the selection column the page offered while its rows load or are read again, so no column moves when they arrive', () => {
+    const hint = [{ id: 'delete', label: 'Delete selected', icon: 'trash' as const, tone: 'danger' as const }];
+    const heads = () => screen.getAllByRole('columnheader').map((head) => head.getAttribute('data-ov-kind') ?? head.textContent);
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} selectionHint={hint} />);
+    const loadingHeads = heads();
+    expect(loadingHeads[0]).toBe('select');
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} selectionHint={hint} retained />);
+    expect(heads()).toEqual(loadingHeads);
+    expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
+  });
+
+  it('offers no row menu and no page command on the rows of an earlier read', () => {
+    const rowMenu = () => [{ id: 'open', label: 'Open it', onSelect: () => undefined }];
+    const definition: ListFilterDefinition<Item> = { ...DEFINITION, rowMenu, commands: { primary: { id: 'make', label: 'Make an item', onSelect: () => undefined } } } as ListFilterDefinition<Item>;
+    const { rerender } = render(<ListPage kind="filter-list" definition={definition} source={source()} />);
+    expect(screen.getByRole('button', { name: 'Make an item' })).toBeInTheDocument();
+    expect(document.querySelector('tbody tr[aria-haspopup], tbody tr[data-ov-menu]')).not.toBeNull();
+    rerender(<ListPage kind="filter-list" definition={definition} source={{ ...source(), refreshing: true }} retained />);
+    expect(screen.queryByRole('button', { name: 'Make an item' })).toBeNull();
+    expect(document.querySelector('tbody tr[aria-haspopup], tbody tr[data-ov-menu]')).toBeNull();
   });
 
   it('says it is refreshing in the footer, beside the rows it keeps, while a retained list is read again', () => {
@@ -508,7 +549,7 @@ describe('the filter list through the real toolbar and table', () => {
     const pending = source({ received: 'none', enumeration: 'unknown', contextKey: 'pending' });
     rerender(<ListPage kind="filter-list" definition={definition} source={pending} />);
     expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
-    expect(screen.getByRole('searchbox')).toHaveProperty('readOnly', true);
+    expect(screen.getByRole('searchbox')).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('searchbox')).toHaveValue('');
     expect(screen.getAllByRole('row')).toHaveLength(1);
 

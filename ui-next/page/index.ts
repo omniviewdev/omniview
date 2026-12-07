@@ -2,7 +2,8 @@
 export { ListPage } from './ListPage';
 export type { ListPageProps } from './ListPage';
 export type { PageMemory } from './memory';
-export { forgetRetained, MAX_RETAINED_LISTS, MAX_RETAINED_ROWS, retainedStats, useRetainedSource } from './retained';
+export { forgetOtherGenerations, forgetRetained, MAX_RETAINED_LISTS, MAX_RETAINED_ROWS, recallOffered, rememberOffered, retainedStats, useRetainedSource } from './retained';
+export type { OfferedAction } from './retained';
 export type { ListFilterCatalog, ListFilterDefinition, ListFilterField, ListFilterSource, ListPageDefinition, ListQuickFilter, ListQuickFilters, ListSource, ListSourceState, MenuOutlet, RowDetail } from './definition';
 export {
   EMPTY_LIST_FILTER,

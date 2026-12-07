@@ -36,7 +36,6 @@ export * from './components/KindTile';
 export * from './components/Link';
 export * from './components/ListFilterBar';
 export * from './components/ListRows';
-export * from './components/LoadingRegion';
 export * from './components/LogView';
 export * from './components/Markdown';
 export * from './components/Menu';

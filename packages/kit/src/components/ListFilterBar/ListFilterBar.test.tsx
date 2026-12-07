@@ -1016,3 +1016,25 @@ describe('a pending bar', () => {
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 });
+
+it('is pending inside a DataView that is loading, with no prop, and opens its panel once the rows are here', () => {
+  mockFacetLane(300);
+  const view = (state: 'loading' | 'ready') => (
+    <DataView
+      label="Items"
+      toolbar={<ListFilterBar label="Search and filter items" search={<SearchField label="Search items" value="" onValueChange={() => undefined} />} fields={FIELDS} pinned={PINS} onPinnedChange={() => undefined} renderEditor={() => <div>editor</div>} onRemoveField={() => undefined} onClear={() => undefined} />}
+      table={{ rows: [], getRowKey: () => '', columns: [] }}
+      footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
+      state={{ kind: state }}
+    />
+  );
+  const { rerender } = render(view('loading'));
+  const add = screen.getByRole('button', { name: 'Add filter' });
+  expect(add.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(add);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  rerender(view('ready'));
+  expect(screen.getByRole('button', { name: 'Add filter' })).toBe(add);
+  fireEvent.click(add);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+});

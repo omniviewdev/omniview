@@ -435,7 +435,7 @@ describe('commands at the end of the row (LH7)', () => {
 
 describe('loading', () => {
   it('keeps the header as it will be and draws eight placeholder rows, as tall as rows, when there are no rows yet', () => {
-    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} onSortChange={() => undefined} loading />);
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} onSortChange={() => undefined} pending />);
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Name', 'Group', 'Count', 'Note']);
     expect(screen.getByRole('button', { name: 'Name' })).toBeTruthy();
     expect(container.querySelectorAll('tbody [data-ov-placeholder]')).toHaveLength(8);
@@ -444,7 +444,7 @@ describe('loading', () => {
   });
 
   it('gives the placeholder rows the cells and the row class of real rows, so the table keeps its height', () => {
-    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} loading />);
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} pending />);
     const row = defined<Element>(container.querySelector('tbody [data-ov-placeholder]') ?? undefined, 'placeholder row');
     expect(row.tagName).toBe('TR');
     expect(row.children).toHaveLength(columns.length);
@@ -452,7 +452,7 @@ describe('loading', () => {
   });
 
   it('keeps the rows it has while loading: a refresh draws no placeholder', () => {
-    const { container } = render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} loading />);
+    const { container } = render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} pending />);
     expect(container.querySelector('[data-ov-placeholder]')).toBeNull();
     expect(names()).toEqual(['item-0', 'item-1', 'item-2']);
     expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('aria-busy')).toBe(false);
@@ -466,12 +466,21 @@ describe('loading', () => {
 
   it('draws a placeholder cell for the selection column and no bar in a column that only holds commands', () => {
     const hidden: ReadonlyArray<DataTableColumn<Item>> = [...columns.slice(0, 1), { id: 'menu', header: 'Actions', hideHeader: true, fit: 'fixed', width: 40, cell: () => null }];
-    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={hidden} selection={{ selected: new Set(), onToggle: () => undefined, label: (row) => row.name }} loading />);
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={hidden} selection={{ selected: new Set(), onToggle: () => undefined, label: (row) => row.name }} pending />);
     const row = defined<HTMLElement>(container.querySelector<HTMLElement>('tbody [data-ov-placeholder]') ?? undefined, 'placeholder row');
     expect(row.children).toHaveLength(3);
     expect(row.children[0]?.getAttribute('data-ov-kind')).toBe('select');
     expect(row.children[0]?.children).toHaveLength(0);
     expect(row.children[1]?.children).toHaveLength(1);
     expect(row.children[2]?.children).toHaveLength(0);
+  });
+});
+
+describe('rows that lead with a glyph', () => {
+  it('marks a table with a column that declares a lead, so its rows keep the height of the tile', () => {
+    const { rerender } = render(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns} />);
+    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-glyph')).toBe(true);
+    rerender(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns.map(({ lead: _lead, ...rest }) => rest)} />);
+    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-glyph')).toBe(false);
   });
 });

@@ -221,7 +221,7 @@ describe('a plugin\'s list through the host: the sort a person chose is the tab\
     expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);
 
     set([loading()]);
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getAllByRole('row')).toHaveLength(1);
     set([ready()]);
     expect(marks()).toEqual(['none', 'ascending']);
     expect(rowNames()).toEqual(['gamma', 'beta', 'alpha']);

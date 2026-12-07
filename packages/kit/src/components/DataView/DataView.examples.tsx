@@ -210,7 +210,7 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
         ) : undefined
       }
     >
-      <SearchField label="Search items" value={draft} onValueChange={setDraft} pending={state.kind === 'loading'} />
+      <SearchField label="Search items" value={draft} onValueChange={setDraft} />
       {initialGroups === undefined ? null : <ValuePicker label="Group" options={GROUP_OPTIONS} value={groups} onValueChange={setGroups} allOption="All groups" />}
       {filtered && !applied ? (
         <Button

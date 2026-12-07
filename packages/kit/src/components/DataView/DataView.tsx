@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { PendingContext } from '../../shared/pending';
 import { CardGrid, type CardGridContent } from '../CardGrid';
 import { CollectionFooter, type CollectionFooterProps } from '../CollectionFooter';
 import { DataTable, type DataTableProps } from '../DataTable';
@@ -77,7 +78,7 @@ type TableOfProps<TRow> = {
 };
 
 /** The table with the view's name, taking each prop of the caller's explicitly (a part's props are closed: only its `data-*` pass on, to the table's region). */
-function TableOf<TRow>({ label, table, rows, loading }: TableOfProps<TRow> & { readonly loading?: boolean }) {
+function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { readonly pending?: boolean }) {
   return (
     <DataTable<TRow>
       {...dataAttributes(table)}
@@ -93,7 +94,7 @@ function TableOf<TRow>({ label, table, rows, loading }: TableOfProps<TRow> & { r
       rowsAreImmutable={table.rowsAreImmutable}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
-      loading={loading}
+      pending={pending}
     />
   );
 }
@@ -157,7 +158,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           )}
           {toolbar === undefined || toolbar === null ? null : (
             <div className={toolbarLayout === 'compact' ? styles.compactToolbar : styles.toolbar} data-ov-block="toolbar">
-              {toolbar}
+              <PendingContext value={state.kind === 'loading'}>{toolbar}</PendingContext>
             </div>
           )}
           {inForce === undefined ? null : <AppliedFilters items={inForce.items} onClear={inForce.onClear} clearLabel={inForce.clearLabel} leave={leave} />}
@@ -168,7 +169,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           table === undefined ? <CardsOf label={label} cards={cards} /> : <TableOf label={label} table={table} rows={table.rows} />
         ) : null}
         {state.kind === 'loading' ? (
-          table === undefined ? <CardsLoadingBody label={label} /> : <TableOf label={label} table={table} rows={NO_ROWS} loading />
+          table === undefined ? <CardsLoadingBody label={label} /> : <TableOf label={label} table={table} rows={NO_ROWS} pending />
         ) : null}
         {state.kind === 'error' ? <ErrorBody title={state.title ?? `Couldn't load ${label}`} message={state.message} onRetry={state.onRetry} action={state.action} /> : null}
         {state.kind === 'empty' || state.kind === 'no-match' ? (

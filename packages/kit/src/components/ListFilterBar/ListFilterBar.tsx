@@ -1,5 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import commandStyles from '../../shared/command.module.css';
+import { usePending } from '../../shared/pending';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import type { FacetVisual } from '../FacetLabel';
 import { Icon } from '../Icon';
@@ -47,7 +48,7 @@ export type ListFilterBarProps = {
   readonly panelMessage?: string | undefined;
   /**
    * The fields cannot be filtered on yet (the collection is loading): the bar keeps its lane, its Filter command and its pinned fields where they will be, and none of them opens a panel or changes a filter.
-   * They say they are unavailable (`aria-disabled`) and stay Tab stops. The caller shows the search in its own pending state.
+   * They say they are unavailable (`aria-disabled`) and stay Tab stops. Absent, the bar takes it from the `DataView` it sits in.
    */
   readonly pending?: boolean | undefined;
 } & DataAttributes;
@@ -589,7 +590,8 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
 export function ListFilterBar(props: ListFilterBarProps) {
   'use no memo';
   // Re-render the triggers so each guarded selection read sees the current policy.
-  const { label, search, fields, primary, pinned, onPinnedChange, appliedOrder, renderEditor, onRemoveField, onClear, panelMessage, pending: unavailable = false } = props;
+  const { label, search, fields, primary, pinned, onPinnedChange, appliedOrder, renderEditor, onRemoveField, onClear, panelMessage, pending: ownPending } = props;
+  const unavailable = usePending(ownPending);
   const root = useRef<HTMLDivElement>(null);
   const literal = useRef<HTMLDivElement>(null);
   const facets = useRef<HTMLDivElement>(null);

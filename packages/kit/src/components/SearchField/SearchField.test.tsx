@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState, type ComponentType } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { DataView } from '../DataView';
 import { SearchField, type SearchFieldProps } from './SearchField';
 import * as examples from './SearchField.examples';
 
@@ -220,25 +221,36 @@ describe('SearchField', () => {
 });
 
 describe('a pending SearchField', () => {
-  it('keeps its place and the focus, takes no text, and says it is busy', () => {
+  it('keeps its place and takes the focus and text as always, says it is busy, and is drawn unavailable', () => {
     const onValueChange = vi.fn();
-    render(field({ pending: true, onValueChange }));
-    const input = screen.getByRole('searchbox', { name: 'Search items' });
+    const { container } = render(field({ pending: true, onValueChange }));
+    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search items' });
     expect(input.getAttribute('aria-busy')).toBe('true');
-    expect((input as HTMLInputElement).readOnly).toBe(true);
+    expect(input.readOnly).toBe(false);
     expect(input.tabIndex).toBe(0);
+    expect(container.firstElementChild?.hasAttribute('data-ov-pending')).toBe(true);
     input.focus();
+    fireEvent.change(input, { target: { value: 'abc' } });
     expect(document.activeElement).toBe(input);
+    expect(onValueChange).toHaveBeenCalledWith('abc');
   });
 
-  it('shows no clear button, and is an editable field again when it stops being pending', () => {
-    const { rerender } = render(field({ pending: true, value: 'abc' }));
-    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
-    rerender(field({ value: 'abc' }));
-    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search items' });
-    expect(input.readOnly).toBe(false);
+  it('takes pending from the DataView it sits in, and stops being pending when its rows arrive', () => {
+    const view = (state: 'loading' | 'ready') => (
+      <DataView
+        label="Items"
+        toolbar={field()}
+        table={{ rows: [], getRowKey: () => '', columns: [] }}
+        footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
+        state={{ kind: state }}
+      />
+    );
+    const { rerender } = render(view('loading'));
+    const input = screen.getByRole('searchbox', { name: 'Search items' });
+    expect(input.getAttribute('aria-busy')).toBe('true');
+    rerender(view('ready'));
+    expect(screen.getByRole('searchbox', { name: 'Search items' })).toBe(input);
     expect(input.hasAttribute('aria-busy')).toBe(false);
-    expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
   });
 });
 

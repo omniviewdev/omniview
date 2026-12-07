@@ -368,7 +368,7 @@ export type DataTableProps<TRow> = {
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
-    readonly loading?: boolean | undefined;
+    readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -1264,21 +1264,6 @@ export function LoadingBody(input: {
     readonly label: string;
     readonly columns: number;
 }): JSX.Element;
-
-// @public
-export function LoadingRegion(input: LoadingRegionProps): JSX.Element;
-
-// @public (undocumented)
-export type LoadingRegionProps = {
-    readonly label: string;
-    readonly state: LoadingRegionState;
-    readonly lines?: number | undefined;
-    readonly placeholder?: ReactNode;
-    readonly children?: ReactNode;
-} & DataAttributes;
-
-// @public
-export type LoadingRegionState = 'loading' | 'refreshing' | 'ready';
 
 // @public
 export type LogFeed = {

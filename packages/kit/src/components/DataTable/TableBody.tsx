@@ -24,7 +24,7 @@ type BodyProps<TRow> = {
   readonly menu: string | undefined;
   /** The count of cell slots: the columns, and the selection column when there is one. */
   readonly span: number;
-  /** Draw placeholder rows in place of rows (`DataTableProps.loading`). */
+  /** Draw placeholder rows in place of rows (`DataTableProps.pending`). */
   readonly placeholder: boolean;
   /** The table's one click handler. */
   readonly onClick: MouseEventHandler<HTMLTableSectionElement>;

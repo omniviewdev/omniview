@@ -1,19 +1,34 @@
-import { useEffect, useMemo } from 'react';
+import { useDeferredValue, useEffect, useMemo } from 'react';
 import type { ListSource } from './definition';
+import type { ListSelectionAction } from './selection';
 
-// Stale-while-revalidate for list pages: a person who comes back to a list sees the rows of the last read at once, with the page saying it is refreshing, and the new read replaces them.
-// The cache is the host's, so every plugin gets it without writing anything: the rows are what the plugin's own source published and are never changed. It lives in memory only (nothing
-// is stored or sent) and is bounded in entries and in rows. It holds one connection's entries at a time: a list read in another connection drops the others, so rows of one cluster are never
-// shown for another and a connection the person left holds no memory.
+// Stale-while-revalidate for list pages: a person who comes back to a list sees the rows of the last read after the first paint, with the page saying it is refreshing, and the new read replaces them.
+// The cache is the host's, so every plugin gets it without writing anything. It holds the rows a source published, whether they are the whole set, and the evidence they were read under (never the source, which
+// would keep the plugin's hook alive); the row objects are the plugin's and are never copied or changed. It lives in memory only (nothing is stored or sent), is bounded in lists and rows, holds one plugin
+// generation's lists in one connection at a time, and is fenced by that generation: a plugin that reloads leaves nothing of its old rows to show.
 
 /** Most lists kept. */
 export const MAX_RETAINED_LISTS = 12;
 /** Most rows kept in all lists together; the oldest lists go first. */
 export const MAX_RETAINED_ROWS = 20_000;
 
-type Held = { readonly group: string; readonly source: ListSource<unknown> };
+/** What a page offered on its rows the last time it was ready: the selection actions, as the toolbar and the table's selection column draw them. */
+export type OfferedAction = Pick<ListSelectionAction<unknown>, 'id' | 'label' | 'icon' | 'tone'>;
+
+type Evidence = { readonly contextKey: string; readonly access: string; readonly received: string; readonly enumeration: string };
+type Filtering = Partial<{ readonly filtering: Evidence }>;
+type Held = {
+  readonly group: string;
+  readonly plugin: string;
+  readonly generation: string;
+  readonly rows: readonly unknown[];
+  readonly complete: boolean;
+  readonly filtering: Evidence | undefined;
+};
 
 const held = new Map<string, Held>();
+/** What each list offered, kept apart from its rows: a list with no rows still remembers whether its page offers selection. */
+const offered = new Map<string, readonly OfferedAction[]>();
 let rowsHeld = 0;
 
 /** The lists kept now, for tests and the performance harness. */
@@ -21,28 +36,59 @@ export function retainedStats(): { readonly lists: number; readonly rows: number
   return { lists: held.size, rows: rowsHeld };
 }
 
-/** Forgets every kept list, or the ones of a group. */
+function drop(key: string): void {
+  const entry = held.get(key);
+  if (entry !== undefined) {
+    rowsHeld -= entry.rows.length;
+    held.delete(key);
+  }
+}
+
+/** Forgets every kept list, or the ones of a group (a plugin generation in a connection). */
 export function forgetRetained(group?: string): void {
   for (const [key, entry] of held) {
     if (group === undefined || entry.group === group) {
-      rowsHeld -= entry.source.rows.length;
-      held.delete(key);
+      drop(key);
+    }
+  }
+
+  if (group === undefined) {
+    offered.clear();
+  }
+}
+
+/** Forgets what a plugin kept under any generation but the one that runs now: its old rows were built by code that is gone. */
+export function forgetOtherGenerations(plugin: string, generation: string): void {
+  for (const [key, entry] of held) {
+    if (entry.plugin === plugin && entry.generation !== generation) {
+      drop(key);
     }
   }
 }
 
-function keep(group: string, key: string, source: ListSource<unknown>): void {
-  const previous = held.get(key);
-  if (previous !== undefined) {
-    rowsHeld -= previous.source.rows.length;
-    held.delete(key);
+/** What the page of this list offered on its rows when it was last ready. */
+export function recallOffered(key: string | undefined): readonly OfferedAction[] | undefined {
+  return key === undefined ? undefined : offered.get(key);
+}
+
+export function rememberOffered(key: string, actions: readonly OfferedAction[]): void {
+  if (!offered.has(key) && offered.size >= MAX_RETAINED_LISTS * 4) {
+    offered.delete(offered.keys().next().value as string);
   }
 
-  // Lists of another connection are dropped: the group is the plugin and the connection the lists are read in.
+  offered.delete(key);
+  offered.set(key, actions);
+}
+
+type Scope = { readonly plugin: string; readonly generation: string; readonly connection: string };
+
+function keep(scope: Scope, key: string, source: ListSource<unknown>): void {
+  const group = JSON.stringify([scope.plugin, scope.generation, scope.connection]);
+  drop(key);
+  // Lists of another connection or generation are dropped: one connection's rows are never held beside another's.
   for (const [other, entry] of held) {
     if (entry.group !== group) {
-      rowsHeld -= entry.source.rows.length;
-      held.delete(other);
+      drop(other);
     }
   }
 
@@ -50,50 +96,81 @@ function keep(group: string, key: string, source: ListSource<unknown>): void {
     return;
   }
 
-  held.set(key, { group, source });
+  const { filtering } = source as Filtering;
+  held.set(key, {
+    group, plugin: scope.plugin, generation: scope.generation, rows: source.rows, complete: source.complete,
+    filtering: filtering === undefined ? undefined : { contextKey: filtering.contextKey, access: filtering.access, received: filtering.received, enumeration: filtering.enumeration },
+  });
   rowsHeld += source.rows.length;
   for (const [oldest, entry] of held) {
     if (held.size <= MAX_RETAINED_LISTS && rowsHeld <= MAX_RETAINED_ROWS) {
       break;
     }
 
-    rowsHeld -= entry.source.rows.length;
+    rowsHeld -= entry.rows.length;
     held.delete(oldest);
   }
 }
 
-/** A source with rows that are the plugin's and have been read to the end of what it said: the only kind worth keeping. */
+/** A source that was ready, with rows, and (for a filter list) authorised: the only kind worth keeping. */
 function worthKeeping(source: ListSource<unknown>): boolean {
   if (source.state.kind !== 'ready' || source.refreshing || source.rows.length === 0) {
     return false;
   }
 
-  const { filtering } = source as Partial<{ readonly filtering: { readonly access: string; readonly received: string } }>;
+  const { filtering } = source as Filtering;
   return filtering === undefined || (filtering.access === 'readable' && filtering.received !== 'none');
 }
 
-function waiting(source: ListSource<unknown>): boolean {
-  return source.state.kind === 'loading';
+/**
+ * Whether the plugin's present evidence lets an earlier read be shown: a list with no evidence, or one whose access is neither unavailable nor denied and whose context is the one that is still being
+ * resolved (`pending`) or the one the rows were read under. Anything else is the plugin saying the earlier rows are not the current authority's.
+ */
+function mayShow(source: ListSource<unknown>, earlier: Held): boolean {
+  const { filtering } = source as Filtering;
+  if (filtering === undefined) {
+    return earlier.filtering === undefined;
+  }
+
+  return filtering.access !== 'unavailable' && filtering.access !== 'denied'
+    && (filtering.contextKey === 'pending' || filtering.contextKey === earlier.filtering?.contextKey);
 }
 
+export type Retained<TSource> = {
+  /** What the page draws. */
+  readonly source: TSource;
+  /** The rows are those of an earlier read: the page offers nothing on them. */
+  readonly retained: boolean;
+};
+
 /**
- * The source the page draws. While the plugin's source is loading with nothing to show and the list was read before in the same connection, it is the rows of that read, ready and refreshing
- * (the page shows them, and says "Refreshing…", and offers no action on them); once the source has anything of its own, it is that. `group` names what a connection's lists have in common (the plugin and the
- * connection); `key` names the list (its page, the connection and the choice of scope). With no key nothing is kept: a page that has no stable identity cannot be kept.
+ * The source the page draws. The first commit of a visit is always the plugin's own source (the chrome and the placeholder rows, no heavier than a first visit); once that is on screen the earlier rows replace the
+ * placeholders in a transition, so the cache never makes the first paint later. They are shown only while the plugin's source is loading and its evidence allows it (`mayShow`), ready and refreshing; once the source
+ * has anything of its own, it is that. `scope` names the plugin generation and connection the lists are read in; `key` names the list. With no scope or key nothing is kept.
  */
-export function useRetainedSource<TSource extends ListSource<unknown>>(group: string | undefined, key: string | undefined, source: TSource): TSource {
-  const loading = waiting(source);
+export function useRetainedSource<TSource extends ListSource<unknown>>(scope: Scope | undefined, key: string | undefined, source: TSource): Retained<TSource> {
+  const loading = source.state.kind === 'loading';
   const earlier = useMemo(() => {
     const entry = loading && key !== undefined ? held.get(key) : undefined;
-    return (entry?.group === group ? entry?.source : undefined) as TSource | undefined;
-  }, [loading, key, group]);
+    return entry !== undefined && scope !== undefined && entry.group === JSON.stringify([scope.plugin, scope.generation, scope.connection]) && mayShow(source, entry) ? entry : undefined;
+  // `source` is read for its evidence only when the plugin's loading state changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, key, scope?.plugin, scope?.generation, (source as Filtering).filtering?.access, (source as Filtering).filtering?.contextKey]);
   const { refresh } = source;
-  const stale = useMemo(() => earlier === undefined ? undefined : { ...earlier, state: { kind: 'ready' as const }, refreshing: true, refresh }, [earlier, refresh]);
-  const keepable = group !== undefined && key !== undefined && worthKeeping(source);
+  const stale = useMemo(() => earlier === undefined ? undefined : {
+    ...source, rows: earlier.rows, complete: earlier.complete, state: { kind: 'ready' as const }, refreshing: true, refresh,
+    ...(earlier.filtering === undefined ? {} : { filtering: earlier.filtering }),
+  } as TSource,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [earlier, refresh]);
+  // `null` is a value, so this renders null first (the plugin's own source) and the earlier rows in a following transition; `undefined` would mean no initial value.
+  const later = useDeferredValue<TSource | null>(stale ?? null, null);
+  const keepable = scope !== undefined && key !== undefined && worthKeeping(source);
   useEffect(() => {
     if (keepable) {
-      keep(group, key, source);
+      keep(scope, key, source);
     }
-  }, [keepable, group, key, source]);
-  return stale ?? source;
+  }, [keepable, scope, key, source]);
+  const shown = loading && later !== null ? later : undefined;
+  return { source: shown ?? source, retained: shown !== undefined };
 }

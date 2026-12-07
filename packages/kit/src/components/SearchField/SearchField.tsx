@@ -1,5 +1,6 @@
 import { useId, useRef, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { usePending } from '../../shared/pending';
 import { Icon } from '../Icon';
 import styles from './SearchField.module.css';
 
@@ -23,8 +24,8 @@ export type SearchFieldProps = {
   /** The text cannot be searched for (a malformed pattern): the field and its count take the error colour. */
   readonly invalid?: boolean | undefined;
   /**
-   * The field is in its place but has nothing to search yet (the collection is loading): it keeps its box, takes the focus and accepts no text, and
-   * says it is busy. The field does not move when it becomes searchable.
+   * The collection has nothing to search yet (it is loading): the field keeps its place and takes the focus and text as always, drawn in the unavailable colours and marked busy. What is typed is the caller's to apply
+   * when the collection can be searched. Absent, the field takes it from the `DataView` it sits in.
    */
   readonly pending?: boolean | undefined;
 } & DataAttributes;
@@ -35,7 +36,8 @@ export type SearchFieldProps = {
  * submits it. It is one tab stop: the clear button is for the pointer, Escape is the keyboard's way. Props are closed: no `className`,
  * no `style`, no `title`; `data-*` passes through to the input.
  */
-export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, pending, ...rest }: SearchFieldProps) {
+export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, pending: ownPending, ...rest }: SearchFieldProps) {
+  const pending = usePending(ownPending);
   const input = useRef<HTMLInputElement>(null);
   const laneId = useId();
   const counted = count !== undefined;
@@ -57,7 +59,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   };
 
   return (
-    <div className={styles.root} data-ov-counted={counted ? 'true' : undefined}>
+    <div className={styles.root} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined}>
       <Icon name="search" />
       <input
         {...dataAttributes(rest)}
@@ -66,8 +68,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         type="search"
         aria-label={label}
         aria-invalid={invalid === true ? 'true' : undefined}
-        aria-busy={pending === true ? 'true' : undefined}
-        readOnly={pending === true}
+        aria-busy={pending ? 'true' : undefined}
         aria-describedby={counted ? laneId : undefined}
         placeholder={placeholder ?? label}
         autoComplete="off"
@@ -84,7 +85,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
           {count}
         </span>
       ) : null}
-      {value === '' || pending === true ? null : (
+      {value === '' ? null : (
         <button
           type="button"
           className={styles.clear}

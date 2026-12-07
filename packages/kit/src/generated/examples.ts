@@ -34,7 +34,6 @@ import * as kindTileModule from '../components/KindTile/KindTile.examples';
 import * as linkModule from '../components/Link/Link.examples';
 import * as listFilterBarModule from '../components/ListFilterBar/ListFilterBar.examples';
 import * as listRowsModule from '../components/ListRows/ListRows.examples';
-import * as loadingRegionModule from '../components/LoadingRegion/LoadingRegion.examples';
 import * as logViewModule from '../components/LogView/LogView.examples';
 import * as logViewParityModule from '../components/LogView/LogView.parity.examples';
 import * as markdownModule from '../components/Markdown/Markdown.examples';
@@ -108,7 +107,6 @@ export const partExamples = {
   Link: linkModule,
   ListFilterBar: listFilterBarModule,
   ListRows: listRowsModule,
-  LoadingRegion: loadingRegionModule,
   LogView: logViewModule,
   LogViewParity: logViewParityModule,
   Markdown: markdownModule,
