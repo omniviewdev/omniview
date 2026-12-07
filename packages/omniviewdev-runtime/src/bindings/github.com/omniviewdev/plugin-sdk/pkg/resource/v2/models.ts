@@ -831,6 +831,16 @@ export enum Feature {
      * them never receives fields its strict admission would refuse.
      */
     FeatureDerivedFacts = "derivedFacts",
+
+    /**
+     * FeatureEnvironmentIdentity is announced by a host that reads environment
+     * fingerprints: ResourceType.Environment. A plugin sends them only on calls
+     * that announce it, so a host that predates them never receives a field its
+     * strict admission would refuse. A host built on an SDK that has them announces
+     * it with every call, and a plugin built on one that does not ignores the
+     * announcement.
+     */
+    FeatureEnvironmentIdentity = "environmentIdentity",
 };
 
 /**
