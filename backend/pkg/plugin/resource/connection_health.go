@@ -48,6 +48,8 @@ type healthEntry struct {
 
 // healthMonitor is the entries and the clock they run on. Its zero value works.
 type healthMonitor struct {
+	// pub orders the events of changes (taken before mu, never while holding connsMu).
+	pub     sync.Mutex
 	mu      sync.Mutex
 	entries map[healthKey]*healthEntry
 	seq     uint64
@@ -221,6 +223,12 @@ func healthFindingOf(status types.ConnectionStatus, err error) healthFinding {
 		if errors.Is(err, context.Canceled) || isConnectionError(err) {
 			return healthFinding{verdict: healthSkip, code: ""}
 		}
+		switch resource.ErrorCode(err) {
+		case unauthorizedCode:
+			return healthFinding{healthDown, unauthorizedCode}
+		case errorCodeForbidden:
+			return healthFinding{healthDown, errorCodeForbidden}
+		}
 		return healthFinding{healthDown, sourceReadUnavailableCode}
 	}
 	switch status.Status { //nolint:exhaustive // every other status is a failed check, said by the default.
@@ -252,7 +260,14 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 		return
 	}
 	if !c.connectionStarted(key.plugin, key.connection) {
-		c.healthUntrack(key.plugin, key.connection)
+		m.mu.Lock()
+		if m.entries[key] == entry {
+			if entry.stop != nil {
+				entry.stop()
+			}
+			delete(m.entries, key)
+		}
+		m.mu.Unlock()
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), healthProbeTimeout)
@@ -262,22 +277,37 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	if err == nil {
 		status, err = provider.CheckConnection(ctx, key.connection)
 	}
-	c.healthObserve(key, token, healthFindingOf(status, err))
+	c.healthObserve(key, token, nil, healthFindingOf(status, err))
 }
 
-// healthObserveCheck is a check a window asked for, counted as one sample of the entry it belongs to.
-func (c *controller) healthObserveCheck(pluginID, connectionID string, status types.ConnectionStatus, err error) {
-	c.healthObserve(healthKey{pluginID, connectionID}, 0, healthFindingOf(status, err))
+// healthEntryOf is the entry a window's check belongs to, taken before the check runs: a stop and a start while it runs make
+// another entry, and the check's answer says nothing of that one.
+func (c *controller) healthEntryOf(pluginID, connectionID string) *healthEntry {
+	m := &c.health
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.entries[healthKey{pluginID, connectionID}]
+}
+
+// healthObserveCheck is a check a window asked for, counted as one sample of the entry it was asked of.
+func (c *controller) healthObserveCheck(pluginID, connectionID string, asked *healthEntry, status types.ConnectionStatus, err error) {
+	if asked == nil {
+		return
+	}
+	c.healthObserve(healthKey{pluginID, connectionID}, 0, asked, healthFindingOf(status, err))
 }
 
 // healthObserve takes one finding. token is the timer's, which a later schedule makes stale; 0 is a sample from a window's check.
 //
 //nolint:gocognit // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
-func (c *controller) healthObserve(key healthKey, token uint64, finding healthFinding) {
+func (c *controller) healthObserve(key healthKey, token uint64, asked *healthEntry, finding healthFinding) {
 	m := &c.health
+	// Changes and their events are published in the order they were made: the next sample waits until this one's event is out.
+	m.pub.Lock()
+	defer m.pub.Unlock()
 	m.mu.Lock()
 	entry := m.entries[key]
-	if entry == nil || (token != 0 && entry.token != token) {
+	if entry == nil || (token != 0 && entry.token != token) || (token == 0 && entry != asked) {
 		m.mu.Unlock()
 		return
 	}

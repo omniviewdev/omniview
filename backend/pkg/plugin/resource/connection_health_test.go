@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	resource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
@@ -268,7 +269,9 @@ func TestHealthStartingALostConnectionKeepsTheLossAndChecksSoon(t *testing.T) {
 	h.timers.fire(t)
 	require.Equal(t, types.ConnectionStatusFailed, h.state("c1").Readiness)
 
-	require.NoError(t, h.startErr("c1")) // joins the live client; the server is still down
+	status, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1") // joins the live client; the server is still down
+	require.NoError(t, err)
+	require.Equal(t, types.ConnectionStatusFailed, status.Status, "the answer does not say connected either")
 	require.Equal(t, types.ConnectionStatusFailed, h.state("c1").Readiness)
 	require.Equal(t, "FAILED", h.lastEvent().Status, "no CONNECTED is announced")
 	require.Equal(t, healthRetryFirst, h.timers.live()[0].d)
@@ -322,5 +325,28 @@ func TestHealthCostIsOneCheckEvery30SecondsForEachStartedConnectionWhateverTheNu
 }
 
 func (h *healthHarness) healthObserveSample() {
-	h.ctrl.healthObserveCheck(failurePlugin, "c1", types.ConnectionStatus{Status: types.ConnectionStatusError}, nil)
+	h.ctrl.healthObserveCheck(failurePlugin, "c1", h.ctrl.healthEntryOf(failurePlugin, "c1"), types.ConnectionStatus{Status: types.ConnectionStatusError}, nil)
+}
+
+func TestHealthAnAuthorizationFailureKeepsItsClass(t *testing.T) {
+	h := newHealthHarness(t)
+	h.mu.Lock()
+	h.answer = func(context.Context) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{}, resource.NewError("FORBIDDEN", "no")
+	}
+	h.mu.Unlock()
+	h.timers.fire(t)
+	h.timers.fire(t)
+	require.Equal(t, 403, h.state("c1").ReadinessError.Status)
+}
+
+func TestHealthASampleFromAnOlderEntryIsIgnored(t *testing.T) {
+	h := newHealthHarness(t)
+	old := h.ctrl.healthEntryOf(failurePlugin, "c1")
+	require.NoError(t, h.stopErr("c1"))
+	require.NoError(t, h.startErr("c1"))
+	for range 3 {
+		h.ctrl.healthObserveCheck(failurePlugin, "c1", old, types.ConnectionStatus{Status: types.ConnectionStatusError}, nil)
+	}
+	h.requireReads("c1", types.ConnectionStatusConnected)
 }

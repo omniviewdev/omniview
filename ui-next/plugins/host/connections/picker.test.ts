@@ -33,7 +33,8 @@ describe('the picker of the connection face', () => {
     const [option] = pickerOf(input({ connections: [lost] }))?.options ?? [];
 
     expect(option.state).toEqual({ role: 'error', word: 'Not responding' });
-    expect(option.reason).toMatch(/^Since \d{1,2}:32(?: [AP]M)? \u00b7 The connection was refused\.$/);
+    const since = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' }).format(lost.since);
+    expect(option.reason).toBe(`Since ${since} \u00b7 The connection was refused.`);
   });
 
   it('says the plugin\'s secondary text of a connection, and none for a connection the plugin gave none', () => {

@@ -33,3 +33,9 @@ A connection whose start failed (FAILED with a 503 reason) is not started again 
 ## NOT verified
 
 macOS and Windows; a server that blackholes packets live.
+
+## Log
+
+- 2026-12-07: probes first in the UI, then moved to the host monitor after review; start of a lost connection keeps the loss; window samples are fenced to the entry they asked and events are ordered.
+- 2026-12-07: PR https://github.com/omniviewdev/omniview/pull/958. Go `TestHealth*` (race), host and runtime vitest, tsc and eslint pass; native WebKit loss, focus-first path and recovery seen live. CI: see the PR.
+- Open: a failed discovery clears the list and with it the monitor entries (`pruneStartFailuresLocked`), so a preserved started client is not watched until its next start; ticket filed.

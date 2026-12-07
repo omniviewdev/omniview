@@ -68,6 +68,28 @@ describe('a face whose choice is not in a good state', () => {
   });
 });
 
+describe('a face whose choice is in an informational state', () => {
+  it('says nothing: a scope value that is Available or Chosen is not a problem, and the live region stays mounted and empty', () => {
+    const info = { ...control, picker: { ...picker, current: 'k1', options: [{ id: 'k1', label: 'north', state: { role: 'info' as const, word: 'Chosen' } }] } };
+    render(<ScopeLane label="Acme scope" faces={[info]} />);
+    const button = screen.getByRole('button', { name: 'Connection: north' });
+
+    expect(button.querySelector('[data-shell-part="scopeFaceState"]')).toBeNull();
+    expect(button.querySelector('[data-shell-part="scopeFaceLive"]')).toBeEmptyDOMElement();
+  });
+
+  it('announces a change to a state that is a problem through a polite live region that was mounted before', () => {
+    const state = (role: 'healthy' | 'error', word: string) => ({ ...control, picker: { ...picker, current: 'k1', options: [{ id: 'k1', label: 'north', state: { role, word } }] } });
+    const { rerender } = render(<ScopeLane label="Acme scope" faces={[state('healthy', 'Connected')]} />);
+    const live = document.querySelector('[data-shell-part="scopeFaceLive"]');
+    expect(live).toHaveAttribute('aria-live', 'polite');
+
+    rerender(<ScopeLane label="Acme scope" faces={[state('error', 'Not responding')]} />);
+    expect(document.querySelector('[data-shell-part="scopeFaceLive"]')).toBe(live);
+    expect(live).toHaveTextContent('north: Not responding');
+  });
+});
+
 describe('a face with a picker', () => {
   it('is one native button that is a Tab stop, named by what it is and its value, with a popup it names and says is closed', () => {
     render(<ScopeLane label="Acme scope" faces={[control]} />);

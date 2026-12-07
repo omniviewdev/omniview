@@ -758,6 +758,8 @@ func (c *controller) startConnection(
 		// The start joined the live client and asked nothing of the server: the loss stands until a check says otherwise.
 		lost.Name = connName
 		c.emitConnectionStatus(*lost)
+		// The answer says so too: a window that takes the returned status as the state must not turn the connection green.
+		conn.Status = types.ConnectionStatusFailed
 	} else {
 		c.emitConnectionStatus(ConnectionStatusPayload{
 			PluginID:     pluginID,
@@ -868,8 +870,9 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 		return types.ConnectionStatus{}, err
 	}
 
+	asked := c.healthEntryOf(pluginID, connectionID)
 	status, err := provider.CheckConnection(ctx, connectionID)
-	c.healthObserveCheck(pluginID, connectionID, status, err)
+	c.healthObserveCheck(pluginID, connectionID, asked, status, err)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(
