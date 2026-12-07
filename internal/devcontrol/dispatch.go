@@ -204,7 +204,64 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 			return bad()
 		}
 		return s.getOperation(ctx, r, p, r.Operation == "operation.wait")
+	case "credentials.status", "credentials.declarations", "credentials.list", "credentials.bindings", "credentials.create", "credentials.replace", "credentials.rename", "credentials.delete", "credentials.bind", "credentials.unbind", "credentials.reset":
+		return s.dispatchCredentials(ctx, r)
 	default:
 		return s.result(r, nil, devcontract.Fail(2, "unknown_operation", ""))
 	}
+}
+
+// dispatchCredentials serves the credential operations. A read answers at once, and a change is an accepted operation that runs for the life
+// of the host, as every other change of control does, so that a caller that gives up does not leave one half made. The parameters are held
+// to the schema of their operation and to nothing else: what a plugin, a credential, a label, a slot or an apply mode must be is for the
+// credential service to say, in its own words.
+func (s *Server) dispatchCredentials(ctx context.Context, r devcontract.Request) devcontract.Response {
+	credentials := s.adapters.Credentials
+	if credentials == nil {
+		return s.result(r, nil, ErrCredentialsUnavailable)
+	}
+	switch r.Operation {
+	case "credentials.status":
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.StoreStatus(ctx) })
+	case "credentials.declarations":
+		return credentialRead(s, r, func(p CredentialPluginParams) (any, error) { return credentials.Declarations(ctx, p) })
+	case "credentials.list":
+		return credentialRead(s, r, func(p CredentialPluginParams) (any, error) { return credentials.List(ctx, p) })
+	case "credentials.bindings":
+		return credentialRead(s, r, func(p CredentialBindingsParams) (any, error) { return credentials.Bindings(ctx, p) })
+	case "credentials.create":
+		return credentialChange(s, r, credentials.Create)
+	case "credentials.replace":
+		return credentialChange(s, r, credentials.Replace)
+	case "credentials.rename":
+		return credentialChange(s, r, credentials.Rename)
+	case "credentials.delete":
+		return credentialChange(s, r, credentials.Delete)
+	case "credentials.bind":
+		return credentialChange(s, r, credentials.Bind)
+	case "credentials.unbind":
+		return credentialChange(s, r, credentials.Unbind)
+	case "credentials.reset":
+		return credentialChange(s, r, credentials.Reset)
+	}
+	return s.result(r, nil, devcontract.Fail(credentialInvalidExit, "unknown_operation", ""))
+}
+
+// credentialRead answers a read of the credential service with what run answers for the parameters of the request.
+func credentialRead[P any](s *Server, r devcontract.Request, run func(P) (any, error)) devcontract.Response {
+	var p P
+	if strictParams(r.Params, &p) != nil {
+		return s.result(r, nil, invalidParams())
+	}
+	value, err := run(p)
+	return s.result(r, value, err)
+}
+
+// credentialChange accepts a change of the credential service as an operation, which run makes with the parameters of the request.
+func credentialChange[P any](s *Server, r devcontract.Request, run func(context.Context, P) (any, error)) devcontract.Response {
+	var p P
+	if strictParams(r.Params, &p) != nil {
+		return s.result(r, nil, invalidParams())
+	}
+	return s.accept(r, func(ctx context.Context) (any, error) { return run(ctx, p) })
 }

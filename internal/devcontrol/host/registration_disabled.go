@@ -23,6 +23,7 @@ func Register(
 	_ *devserver.DevServerManager,
 	_ *settingsservice.Service,
 	_ devcontrol.Extensions,
+	_ *plugin.CredentialService,
 ) (func(), error) {
 	return nil, nil
 }

@@ -920,7 +920,7 @@ func main() {
 	runtimeReady, err := controlhost.Register(
 		app, profile,
 		appService.GetInstanceInfo, appService.updateInstanceInfo,
-		pluginManager, devServerManager, coreSettings, extensionDiagnostics,
+		pluginManager, devServerManager, coreSettings, extensionDiagnostics, credentialService,
 	)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot register development control: %v\n", err)

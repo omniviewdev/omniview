@@ -2,7 +2,7 @@
 
 `omniview-dev` manages isolated development workspaces and controls their running
 hosts. Workspace commands own builds, links, and supervised services; instance,
-plugin, settings, and operation commands use the authenticated host API.
+plugin, settings, credentials, and operation commands use the authenticated host API.
 Marketplace publisher CLI commands are unchanged; `plugin list` here means plugins
 installed in the selected instance.
 
@@ -612,7 +612,8 @@ as `historicalError` and `historicalFailedStage`. Those fields describe history,
 not an instruction to recover again.
 
 Workspace commands print human diagnostics by default; `--json` returns structured
-errors and results. Control API commands retain their JSON response envelopes.
+errors and results. Control API commands retain their JSON response envelopes,
+except `credentials`, which prints for people unless `--json` asks for the envelope.
 
 `workspace inspect` reports independent process, build, dependency, served-source,
 readiness, HMR, and source-reload observations. Instance repository
@@ -647,7 +648,7 @@ filesystem observations, not provenance for the response bytes.
 For control API commands, flags may appear before or after the single positional
 ID/path, following the command group and action. `--id ID` can replace positional
 IDs; `--path PATH` can replace positional paths. Control results are JSON, even
-without `--json`.
+without `--json`, except those of the `credentials` commands (below).
 
 | Command | Arguments | Meaning |
 | --- | --- | --- |
@@ -751,6 +752,112 @@ returns an error, not an empty inventory. Agent access is JSON through the
 existing CLI; it does not require a separate MCP server. The CLI exposes no
 extension recovery, reload, or quarantine mutation.
 
+## Credentials in a development instance
+
+The `credentials` commands enter, inspect and bind the credentials that a
+plugin's connections authenticate with, without the UI. They call the host's
+credential service, the one the UI calls: the validation, the error codes and
+sentences, and the events that refresh an open window are the same, and so is
+what the service keeps. A development instance keeps its key in a private file of
+its state root, not in the platform keychain.
+
+They reach the host as every control command does: through the authenticated
+control endpoint of the selected workspace, with the same target selection
+(`--workspace`, `--root`), discovery and identity checks. Only a development
+instance has that endpoint. A release or production instance publishes none, the
+CLI has no production fallback and refuses an instance whose descriptor is not a
+development one, and a host that finds a profile that is not a development one
+starts no control service. The route is neither the MCP relay nor the audit
+gateway: the relay has no credential tool, the gateway keeps denying credential
+writes to a remote audit browser, and neither can reach the control endpoint,
+which needs the instance's private bearer token. Credential writes still need
+that token, as installing a plugin does.
+
+| Command | Arguments | Meaning |
+| --- | --- | --- |
+| `credentials status` | none | Whether a credential can be stored now, and why not |
+| `credentials declarations` | `--plugin ID` | The credential types the plugin accepts, with their fields, and the slots of its connections |
+| `credentials list` | `--plugin ID` | Stored credentials: ID, type, label, status, revision, time of the last change |
+| `credentials create` | `--plugin ID --type TYPE --label LABEL --material-file FILE` | Store a credential |
+| `credentials replace` | `--plugin ID --credential ID --material-file FILE` | Replace its material; a connection that runs on it reads the replacement without a restart |
+| `credentials rename` | `--plugin ID --credential ID --label LABEL` | Give it another label |
+| `credentials delete` | `--plugin ID --credential ID` | Delete it; this does not revoke it at the service that issued it |
+| `credentials bindings` | `--plugin ID [--connection ID]` | The bindings of the plugin, or of one connection; a binding whose credential is gone is shown as dangling |
+| `credentials bind` | `--plugin ID --connection ID --slot SLOT --credential ID --apply now\|next-start` | Bind a credential to a slot of a connection |
+| `credentials unbind` | `--plugin ID --connection ID --slot SLOT --apply now\|next-start` | Bind the slot to nothing |
+| `credentials reset` | `--erase NAME --yes` | Erase every stored credential and binding of every plugin |
+
+A list shows metadata only. The material of a credential is never returned.
+
+**Material.** `create` and `replace` read the material, the text of each field of
+the credential type, as one JSON object from the file named by `--material-file`,
+or from standard input when that is `-`:
+
+```sh
+TOKEN_COMMAND | jq -Rsc '{token: rtrimstr("\n")}' | "$DEV" credentials create --workspace W \
+  --plugin PLUGIN --type TYPE --label LABEL --material-file -
+```
+
+No flag, positional argument or environment variable takes it, so it is in neither
+the arguments nor the environment of `omniview-dev`, and a flag that tries to take
+it does not exist. How the standard input is supplied is up to the caller: a secret
+typed into a shell command (a `printf` of the JSON, for one) is kept by the shell's
+history. Pipe it from the command that prints it (`TOKEN_COMMAND` above stands for
+one, and `jq` wraps its output as the JSON object), read it with echo off, or keep
+it in a file that only you can read and remove the file once it is stored. It is
+never printed, logged or returned, by the CLI or by the host's route.
+A file that is not one JSON object of text values is refused without quoting
+what it holds, and the file's path is not quoted either. Read at most 1 MiB. Run
+`credentials declarations` for the type IDs, the field names and the slots of a
+plugin. A plugin that is not running with credential support has none, and says so.
+
+**Results.** The default output is for people; `--json` prints the response
+envelope that the other control commands print, with the answer in `result`.
+A refusal is printed as its code and its sentence, as the service gives them
+(`CREDENTIAL_TYPE_INVALID: This plugin does not accept that kind of credential. ...`),
+and exits with the class of the code: 2 when what was asked is not valid
+(including a reset that was not confirmed), 3 for a credential that does not
+exist or a plugin that is not running with credential support, 5 for a store that
+cannot be used (a locked keychain, a damaged file, and so on), 7 for a deadline.
+These commands wait for a change to finish, which is the point of them; add
+`--wait=false` to get the accepted operation back at once, as the other control
+mutations do, and `operation wait ID` for its end.
+
+`bind` and `unbind` print what became of the connection: `unchanged` (it was as
+asked already), `next-start` (saved; the connection takes it when it is next
+started, which is also the answer of `--apply now` for a connection that was not
+running), or `restarted`. The binding is saved whatever the restart comes to: a
+restart that failed is printed with its code and sentence, and the command
+still exits 0.
+
+**Reset.** `credentials reset` is the way out of a store that cannot be used for a
+reason that only a person ends, and a way to start again. It cannot be undone, so
+it is confirmed twice: `--erase every-stored-credential-and-binding-of-every-plugin`
+is the name that the service requires of every caller (anything else is refused with
+`CREDENTIAL_RESET_NOT_CONFIRMED`, and nothing is erased), and `--yes` is the
+command's own confirmation, a flag because the CLI never prompts. Nothing is
+stopped: a connection that runs on a stored credential keeps what its plugin holds,
+and finds nothing bound at its next start.
+
+```sh
+"$DEV" credentials status --workspace W
+"$DEV" credentials declarations --workspace W --plugin PLUGIN
+"$DEV" credentials create --workspace W --plugin PLUGIN --type TYPE --label LABEL \
+  --material-file ./material.json --json   # result.id is the credential ID
+"$DEV" credentials bind --workspace W --plugin PLUGIN --connection CONNECTION \
+  --slot SLOT --credential CREDENTIAL --apply now
+"$DEV" credentials replace --workspace W --plugin PLUGIN --credential CREDENTIAL \
+  --material-file ./rotated.json
+"$DEV" credentials unbind --workspace W --plugin PLUGIN --connection CONNECTION \
+  --slot SLOT --apply now
+```
+
+A plugin may keep a credential capability behind its own development switch, set
+in the environment of the command that starts the workspace: the host and every
+plugin process inherit the environment of `workspace up` or `workspace restart`,
+less the host-private variables the supervisor and the host strip, so the switch
+has to be on that command, not on a plugin restart.
+
 ## Operations, output and errors
 
 Mutations return `accepted` plus an operation ID by default. Add `--wait` to wait
@@ -765,7 +872,8 @@ build is not reported as ready; repair source and use the canonical retained
 watcher/rebuild path. UI-only plugins have backend not-applicable state rather
 than a fabricated connected backend.
 
-Stdout contains one JSON response/error. By default `plugin dev logs` writes only
+Stdout contains one JSON response/error (the `credentials` commands print it only
+with `--json`). By default `plugin dev logs` writes only
 redacted log metadata to stderr; stdout contains the response envelope and
 `{nextCursor,truncated,count}` metadata. Arbitrary plugin/build output has no
 authoritative sensitivity schema, so messages are not revealed by default.

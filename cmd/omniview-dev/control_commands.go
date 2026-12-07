@@ -27,6 +27,12 @@ func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 		ctx, cancel = context.WithTimeout(ctx, command.timeout)
 		defer cancel()
 	}
+	jsonRequested, _ := cmd.Flags().GetBool("json")
+	// A command that answers for people prints no JSON on standard output, not even for a refusal.
+	human := command.answer != nil && !jsonRequested
+	if human {
+		out = io.Discard
+	}
 	fail := func(err error) error {
 		var typed *devcontract.Error
 		if !errors.As(err, &typed) {
@@ -61,6 +67,9 @@ func executeControlCommand(cmd *cobra.Command, command controlCommand) error {
 	}
 	if err != nil && (response.Status == "" || response.Error == nil) {
 		return fail(err)
+	}
+	if human {
+		return command.answer(cmd, response)
 	}
 	if response.Error != nil && response.OperationID != "" && response.Error.Details["diagnosticsOperationID"] == response.OperationID {
 		// Bind retrieval to the resolved manifest, not the caller's later cwd.
@@ -116,6 +125,8 @@ type controlCommand struct {
 	unsafeOutput     bool
 	includeSensitive bool
 	timeout          time.Duration
+	// answer, when set, prints the response for a person and returns the exit status; --json asks for the response envelope instead.
+	answer func(*cobra.Command, devcontract.Response) error
 }
 
 func addControlCommands(root *cobra.Command, in io.Reader) {
@@ -129,6 +140,8 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 		root.AddCommand(group)
 		groups[name] = group
 	}
+	groups[credentialsGroup] = &cobra.Command{Use: credentialsGroup, Short: "Manage credentials in a development instance"}
+	root.AddCommand(groups[credentialsGroup])
 	dev := &cobra.Command{Use: "dev", Short: "Manage plugin development"}
 	groups["plugin"].AddCommand(dev)
 	for _, operation := range []string{
@@ -136,6 +149,8 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 		"plugin.dev.link", "plugin.dev.unlink", "plugin.dev.start", "plugin.dev.stop", "plugin.dev.restart", "plugin.dev.status", "plugin.dev.rebuild", "plugin.dev.logs",
 		"settings.schema", "settings.get", "settings.set", "settings.set-many", "operation.get", "operation.wait",
 		"extensions.windows", "extensions.inspect", "extensions.lookup",
+		credentialsStatus, credentialsDeclarations, credentialsList, credentialsCreate, credentialsReplace, credentialsRename, credentialsDelete,
+		credentialsBindings, credentialsBind, credentialsUnbind, credentialsReset,
 	} {
 		command := &controlCommand{operation: operation}
 		parts := strings.Split(operation, ".")
@@ -162,12 +177,19 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 				"MANIFEST is an absolute workspace manifest path or directory. " +
 				"Ordinary desktop-profile admission is a separate policy."
 		}
+		if parts[0] == credentialsGroup {
+			describeCredentialCommand(leaf, operation)
+		}
 		flags := leaf.Flags()
 		flags.StringVar(&command.workspace, "workspace", "", "explicit workspace name, UUID, manifest or directory")
 		flags.StringVar(&command.root, "root", "", "registered repository collection root for workspace names")
-		flags.Bool("json", false, "suppress human diagnostics; stdout is always JSON")
+		jsonUsage, waitDefault := "suppress human diagnostics; stdout is always JSON", false
+		if parts[0] == credentialsGroup {
+			jsonUsage, waitDefault = "print the JSON response envelope instead of the human answer", true
+		}
+		flags.Bool("json", false, jsonUsage)
 		if parts[0] != "extensions" {
-			flags.BoolVar(&command.wait, "wait", false, "wait for accepted mutation completion")
+			flags.BoolVar(&command.wait, "wait", waitDefault, "wait for accepted mutation completion")
 		}
 		flags.DurationVar(&command.timeout, "timeout", 30*time.Second, "maximum wait; timeout does not cancel mutation")
 		if parts[0] == "extensions" {
@@ -183,6 +205,8 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 			prepare = bindExtensionControlCommand(command, flags)
 		case "operation":
 			prepare = bindOperationControlCommand(command, flags)
+		case credentialsGroup:
+			prepare = bindCredentialControlCommand(command, flags, in)
 		default:
 			prepare = func(args []string) error {
 				if len(args) != 0 && command.workspace != "" && command.workspace != args[0] {
