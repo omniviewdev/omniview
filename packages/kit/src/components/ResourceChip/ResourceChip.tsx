@@ -28,6 +28,8 @@ export type ResourceChipProps = {
   readonly mono?: boolean | undefined;
   /** How many trailing characters of the name stay whole when it is cut (`MiddleEllipsis`). */
   readonly tail?: number | undefined;
+  /** Where a name longer than the room gives way: in the middle (default), so its end stays whole, which is right for an identifier; or at its end, for a phrase, whose end is not what tells it apart. */
+  readonly cut?: 'end' | 'middle' | undefined;
   /** More than the kind and the name, in words ("Audience vault"). The tip always says the whole name: a tip that leaves it out gets it in front. */
   readonly tip?: string | undefined;
 } & DataAttributes;
@@ -43,7 +45,7 @@ const says = (whole: string, part: string): boolean => whole.toLowerCase().inclu
  * the start of the tip, never the glyph alone. The glyph is the one a person chose for the type or the thing (`type`, `visual`), else `icon`. The chip is exactly a line of text high (the border is inside the line), so several of them sit in
  * one cell of a 24 px row. Props are closed: no `className`, no `style`; `data-*` passes through, to the chip.
  */
-export function ResourceChip({ children, kind, icon, type, visual, to, mono, tail, tip: said, ...rest }: ResourceChipProps) {
+export function ResourceChip({ children, kind, icon, type, visual, to, mono, tail, cut, tip: said, ...rest }: ResourceChipProps) {
   const resolved = useResolvedVisual(visual, type);
   const glyph = resolved?.icon !== undefined && isGlyph(resolved.icon) ? resolved.icon : icon;
   const named = kind === undefined ? undefined : `${kind} ${children}`;
@@ -51,7 +53,7 @@ export function ResourceChip({ children, kind, icon, type, visual, to, mono, tai
   const face = (
     <span {...dataAttributes(rest)} className={styles.root} data-ov-part="resource-chip" data-ov-linked={to === undefined ? undefined : 'true'}>
       {kind === undefined ? null : <span className={hidden.root}>{`${kind} `}</span>}
-      <Chip size="small" tone="neutral" icon={glyph} mono={mono} cut="middle" tail={tail} tip={whole}>
+      <Chip size="small" tone="neutral" icon={glyph} mono={mono} cut={cut ?? 'middle'} tail={tail} tip={whole}>
         {children}
       </Chip>
     </span>

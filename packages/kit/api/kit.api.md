@@ -1987,6 +1987,7 @@ export type ResourceChipProps = {
     readonly to?: LinkTarget | undefined;
     readonly mono?: boolean | undefined;
     readonly tail?: number | undefined;
+    readonly cut?: 'end' | 'middle' | undefined;
     readonly tip?: string | undefined;
 } & DataAttributes;
 

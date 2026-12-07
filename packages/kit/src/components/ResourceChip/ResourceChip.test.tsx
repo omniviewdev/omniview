@@ -123,6 +123,19 @@ describe('as a link', () => {
   });
 });
 
+describe('the cut', () => {
+  it('is in the middle of a name by default, so its end stays whole', () => {
+    const { container } = render(<ResourceChip>orders-credentials-for-the-worker-7x5nx</ResourceChip>);
+    expect(container.querySelector('[data-ov-shape="split"]')).not.toBeNull();
+  });
+
+  it('is at the end of a phrase, which has no distinguishing end to keep', () => {
+    const { container } = render(<ResourceChip cut="end">Service account token for the worker</ResourceChip>);
+    expect(container.querySelector('[data-ov-shape="split"]')).toBeNull();
+    expect(container.textContent).toBe('Service account token for the worker');
+  });
+});
+
 describe('the glyph', () => {
   const lock: IconName = 'lock';
   const drawn = (element: Element | null) => element?.querySelector('svg')?.outerHTML;

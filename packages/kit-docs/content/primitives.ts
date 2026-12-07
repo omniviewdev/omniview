@@ -101,7 +101,7 @@ export const entries = {
       'Pass the name as text, the kind in words as kind (read before the name and the start of the tip, so the kind is never the glyph alone) and the kind’s glyph as icon. type and visual are the keys of the window’s visual store: a glyph a person chose for the type or the thing wins over icon.',
       'With to (a page of the plugin and its parameters) the chip is a link made of Link and needs a LinkProvider; without it the chip is plain text, so a reference with no page goes nowhere and looks it. A link underlines its name while the pointer is on it.',
       'Chips are for things that have an identity of their own. A fact (a size, a medium, a path) is a run of muted text, not a chip. Several chips in one cell of a table row go in a ChipRow, which keeps each at its width and says the ones that do not fit.',
-      'Set mono for an identifier or a path and tail for how many trailing characters stay whole when it is cut. Pass tip for more than the kind and the name: the tip always starts with the whole name.',
+      'Set mono for an identifier or a path and tail for how many trailing characters stay whole when it is cut; set cut="end" for a phrase, whose end is not what tells it apart. Pass tip for more than the kind and the name: the tip always starts with the whole name.',
     ],
   },
   Stack: {
