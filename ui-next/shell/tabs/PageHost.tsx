@@ -42,6 +42,11 @@ const scrollersLike = (root: Element, tag: string, role: string, label: string, 
   [...root.querySelectorAll(tag)].filter((element) => (element.getAttribute('role') ?? '') === role && (element.getAttribute('aria-label') ?? '') === label && viewOf(element) === view);
 
 function remember(root: Element, element: Element, memory: Map<string, Remembered>): void {
+  // A scroller with nothing to scroll holds no offset: shown again before its content is there, it reports the start, which is not where the person left it.
+  if (element.clientHeight > 0 && element.scrollHeight <= element.clientHeight && element.scrollWidth <= element.clientWidth) {
+    return;
+  }
+
   const role = element.getAttribute('role') ?? '';
   const label = element.getAttribute('aria-label') ?? '';
   const view = viewOf(element);

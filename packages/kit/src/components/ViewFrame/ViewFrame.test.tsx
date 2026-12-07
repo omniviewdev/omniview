@@ -73,6 +73,53 @@ describe('ViewFrame offsets', () => {
   });
 });
 
+describe('ViewFrame content that arrives late', () => {
+  type Callback = () => void;
+  const callbacks: Callback[] = [];
+
+  afterEach(() => {
+    callbacks.length = 0;
+    vi.unstubAllGlobals();
+  });
+
+  it('ignores the scroll event of a body with nothing to scroll, and puts the offset back once the content can reach it', () => {
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: Callback) {
+        callbacks.push(callback); 
+      }
+
+      observe() { /* the callback is driven by the test */ }
+      disconnect() { /* unused */ }
+    });
+    const { rerender } = render(<ViewFrame label="Items" resetKey="a">x</ViewFrame>);
+    const body = screen.getByRole('region', { name: 'Items' });
+    let content = 1000;
+    let top = 0;
+    Object.defineProperties(body, {
+      clientHeight: { configurable: true, get: () => 100 },
+      scrollHeight: { configurable: true, get: () => content },
+      scrollTop: { configurable: true, get: () => top, set: (value: number) => {
+        top = Math.max(0, Math.min(value, content - 100)); 
+      } },
+    });
+    body.scrollTop = 120;
+    fireEvent.scroll(body);
+    rerender(<ViewFrame label="Items" resetKey="b">y</ViewFrame>);
+    // Back to a, whose content has not arrived: a body with nothing to scroll reports the start, and that is not where a was left.
+    content = 100;
+    rerender(<ViewFrame label="Items" resetKey="a">x</ViewFrame>);
+    fireEvent.scroll(body);
+    expect(top).toBe(0);
+    content = 1000;
+    act(() => {
+      for (const callback of callbacks) {
+        callback(); 
+      } 
+    });
+    expect(top).toBe(120);
+  });
+});
+
 describe('ViewFrame edge', () => {
   type Callback = (entries: Array<{ isIntersecting: boolean }>) => void;
   const watched: Array<{ callback: Callback; root: Element | null | undefined; target: Element | undefined; disconnected: boolean }> = [];

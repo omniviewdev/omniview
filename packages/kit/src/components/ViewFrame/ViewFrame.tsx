@@ -38,11 +38,48 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
     if (shown.current !== resetKey) {
       shown.current = resetKey;
       const at = resetKey === undefined ? undefined : left.current.get(resetKey);
-      if (body.current !== null) {
-        body.current.scrollTop = at?.top ?? 0;
-        body.current.scrollLeft = at?.left ?? 0;
+      const element = body.current;
+      if (element !== null) {
+        element.scrollTop = at?.top ?? 0;
+        element.scrollLeft = at?.left ?? 0;
+        // The view's content can arrive after the view (a section that renders later): the offset is put back once the body can reach it, unless the person has scrolled in the meantime.
+        if (at !== undefined && at.top > 0 && element.scrollTop < at.top && typeof ResizeObserver !== 'undefined') {
+          let put = element.scrollTop;
+          const sized = new ResizeObserver(() => {
+            if (element.scrollTop !== put) {
+              sized.disconnect();
+              return;
+            }
+
+            element.scrollTop = at.top;
+            put = element.scrollTop;
+            if (put >= at.top) {
+              sized.disconnect();
+            }
+          });
+          const watch = () => {
+            for (const child of element.children) {
+              sized.observe(child);
+            }
+          };
+
+          watch();
+          const changed = new MutationObserver(watch);
+          changed.observe(element, { childList: true });
+          const stop = setTimeout(() => {
+            sized.disconnect();
+            changed.disconnect();
+          }, 5000);
+          return () => {
+            clearTimeout(stop);
+            sized.disconnect();
+            changed.disconnect();
+          };
+        }
       }
     }
+
+    return undefined;
   }, [resetKey]);
 
   // The edge under the chrome follows a sentinel at the start of the body: when it leaves the body's view the body is scrolled. An observer, not a scroll listener, so a scroll costs nothing here.
@@ -90,7 +127,8 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
         aria-label={label}
         tabIndex={focusable && fill !== true ? 0 : undefined}
         onScroll={(event) => {
-          if (shown.current !== undefined) {
+          // A body with nothing to scroll (the view's content has not arrived, or the view was just shown) holds no offset: its start is not where the person left the view.
+          if (shown.current !== undefined && !(event.currentTarget.clientHeight > 0 && event.currentTarget.scrollHeight <= event.currentTarget.clientHeight)) {
             left.current.set(shown.current, { top: event.currentTarget.scrollTop, left: event.currentTarget.scrollLeft });
           }
         }}
