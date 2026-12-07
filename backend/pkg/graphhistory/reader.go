@@ -1,0 +1,395 @@
+package graphhistory
+
+import (
+	"context"
+	"encoding/json"
+)
+
+// Hard bounds of the reads. The host holds a request to them before it asks the implementation, which holds itself to
+// them too, and every result says when a bound cut it.
+const (
+	// DefaultHistoryVersions is the page size of a history that leaves Limit at zero.
+	DefaultHistoryVersions = 50
+	// MaxHistoryVersions is the most versions one page of a history holds.
+	MaxHistoryVersions = 500
+	// MaxNeighbourhoodDepth is the deepest a neighbourhood goes, in each direction.
+	MaxNeighbourhoodDepth = 5
+	// MaxNeighbourhoodNodes is the most nodes a neighbourhood holds, the root included. A neighbourhood that leaves
+	// MaxNodes at zero gets this many.
+	MaxNeighbourhoodNodes = 250
+	// MaxRelationshipFilters is the most relationships a neighbourhood may be limited to.
+	MaxRelationshipFilters = 64
+	// DefaultChangeEntries is the page size of changes that leaves Limit at zero.
+	DefaultChangeEntries = 200
+	// MaxChangeEntries is the most entries one page of changes holds, nodes and links together.
+	MaxChangeEntries = 1000
+	// MaxCursorBytes is the longest cursor.
+	MaxCursorBytes = 1024
+	// MaxUnobserved is the most populations a [Coverage] lists as not observed.
+	MaxUnobserved = 100
+	// MaxCoverageGaps is the most gaps one population of a coverage result lists.
+	MaxCoverageGaps = 200
+	// MaxCatalogEntries is the most entries each list of a catalog holds.
+	MaxCatalogEntries = 1000
+	// MaxStatementBytes is the longest statement text.
+	MaxStatementBytes = 16 << 10
+	// MaxStatementParamsBytes is the longest encoding of the parameters of a statement.
+	MaxStatementParamsBytes = 16 << 10
+	// MaxStatementRows is the most rows a statement returns. A statement that leaves MaxRows at zero gets 1000.
+	MaxStatementRows = 10_000
+)
+
+// Reader answers the reads of the history. Every call carries a context with a deadline, and returns when it ends.
+//
+// Every read but Info carries an allow list: the populations the caller may read, computed by the host from the caller's
+// permissions at the time of the call. An implementation reads nothing outside it. A resource, an edge or a
+// coverage entry that belongs to a population the list leaves out does not exist for the read: it is not returned, not
+// counted, not expanded through and not named in a result, and a root it leaves out is [ErrNotFound], as is a resource that never
+// was recorded, so that the two cannot be told apart. An empty list admits nothing and is [ErrInvalid]; see
+// [ValidateAllow].
+//
+// A read at an instant, or over a window, that reaches before the history start is not an error: it returns what the
+// history holds from its start on, with [Coverage.BeforeHistoryStart] set, or an empty result when the instant itself
+// lies before it. A read never takes what was not observed for what did not change: [Coverage] says which populations
+// were not observed and when.
+type Reader interface {
+	// Info says whether the history can be served, and how large it is. It is the one call that needs no allow list, and
+	// it never returns [ErrUnavailable]: an unavailable backend answers with Available false and a Reason.
+	Info(ctx context.Context) (Info, error)
+	// History returns the versions of one resource, newest first, a page at a time.
+	History(ctx context.Context, query HistoryQuery) (HistoryResult, error)
+	// Neighbourhood returns the resources around one resource, in both directions, as of an instant or now.
+	Neighbourhood(ctx context.Context, query NeighbourhoodQuery) (NeighbourhoodResult, error)
+	// Changes returns what changed in a window, for one resource, a type or a whole environment, as slim entries.
+	Changes(ctx context.Context, query ChangesQuery) (ChangesResult, error)
+	// Coverage returns, for each population of an environment, since when it has been observed and when it was not,
+	// within a window.
+	Coverage(ctx context.Context, query CoverageQuery) (CoverageResult, error)
+	// Statement runs one bounded, read-only statement and returns its result as an opaque, versioned envelope.
+	Statement(ctx context.Context, query StatementQuery) (StatementResult, error)
+	// Catalog lists the types, relationships and label keys the allowed populations hold, with counts.
+	Catalog(ctx context.Context, query CatalogQuery) (CatalogResult, error)
+}
+
+// Coverage tells how far to trust a result. A result that lacks what a person expects can be empty because nothing
+// was there, or because nobody was looking: this is how the two are told apart.
+type Coverage struct {
+	// Partial is true when the answer depends on populations that were not observed at the instant of the read, or
+	// throughout its window.
+	Partial bool `json:"partial"`
+	// Unobserved lists those populations, once each, at most MaxUnobserved of them, and only populations of the
+	// allow list.
+	Unobserved []Population `json:"unobserved"`
+	// UnobservedTotal is the number of populations not observed, before the cap on Unobserved. It is zero exactly when
+	// Partial is false.
+	UnobservedTotal int `json:"unobservedTotal"`
+	// HistoryStart is the earliest instant the history answers for the environments the read touched. It is
+	// set whenever it is known, and always when BeforeHistoryStart is.
+	HistoryStart Instant `json:"historyStart"`
+	// BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the
+	// answer covers only the part from HistoryStart on. It is never true of a result that is complete.
+	BeforeHistoryStart bool `json:"beforeHistoryStart"`
+}
+
+// Cause is a bound that cut a result.
+type Cause string
+
+// The bounds that cut a result. A result cut by several reports all of them.
+const (
+	// CauseDepth means a resource at the deepest level has a link to a resource the result lacks.
+	CauseDepth Cause = "depth"
+	// CauseNodes means the cap on nodes withheld a node.
+	CauseNodes Cause = "nodes"
+	// CauseEdges means the cap on links withheld a link.
+	CauseEdges Cause = "edges"
+	// CauseFanOut means a resource had more links in a direction than the implementation follows.
+	CauseFanOut Cause = "fanOut"
+	// CauseRows means the cap on rows or entries of the page was reached.
+	CauseRows Cause = "rows"
+	// CauseScan means the bound on the work of the read ended it before the answer was complete.
+	CauseScan Cause = "scan"
+)
+
+// Truncation says whether a bound cut a result, and which. A result that is not truncated is the complete answer.
+type Truncation struct {
+	// Truncated is true exactly when Causes is not empty.
+	Truncated bool `json:"truncated"`
+	// Causes lists every bound that withheld something, and no other.
+	Causes []Cause `json:"causes"`
+}
+
+// Cut returns the truncation by the given causes: not truncated when there are none.
+func Cut(causes ...Cause) Truncation {
+	return Truncation{Truncated: len(causes) > 0, Causes: append([]Cause{}, causes...)}
+}
+
+// EndReason says why a version ended. A version that is still current has none.
+type EndReason string
+
+// The reasons a version ends.
+const (
+	// EndChanged means a newer version replaced it.
+	EndChanged EndReason = "changed"
+	// EndRemoved means the source reported the resource gone.
+	EndRemoved EndReason = "removed"
+	// EndRecreated means the same name came back as another object, with another incarnation.
+	EndRecreated EndReason = "recreated"
+	// EndAbsent means an exhaustive listing no longer named it.
+	EndAbsent EndReason = "absent"
+)
+
+// HistoryQuery asks for the versions of one resource.
+type HistoryQuery struct {
+	Node Ref `json:"node"`
+	// From is the earliest instant of the window, inclusive. Empty puts no lower bound: the history reaches back to its
+	// start.
+	From Instant `json:"from"`
+	// To is the end of the window, exclusive. Empty means now.
+	To Instant `json:"to"`
+	// Limit is the number of versions of a page: DefaultHistoryVersions when zero, at most MaxHistoryVersions.
+	Limit int `json:"limit"`
+	// Cursor continues a result: the Next of the page before it. It is opaque to the host.
+	Cursor string `json:"cursor"`
+	// Allow is what the caller may read.
+	Allow []Population `json:"allow"`
+}
+
+// HistoryResult is a page of the versions of one resource.
+type HistoryResult struct {
+	// Versions are newest first.
+	Versions []Version `json:"versions"`
+	// Next is the cursor of the next page, empty when this is the last.
+	Next       string     `json:"next"`
+	Coverage   Coverage   `json:"coverage"`
+	Truncation Truncation `json:"truncation"`
+}
+
+// Version is one state of a resource, over the interval in which it was current.
+type Version struct {
+	// From is the instant the version began.
+	From Instant `json:"from"`
+	// To is the instant it ended, empty while it is current.
+	To Instant `json:"to"`
+	// Incarnation is the plugin's identifier of the object, empty when none was given.
+	Incarnation string `json:"incarnation"`
+	// Labels are the labels of the version.
+	Labels map[string]string `json:"labels"`
+	// Attributes is the recorded projection of the version, a JSON object, or empty for none.
+	Attributes json.RawMessage `json:"attributes"`
+	// EndReason says why the version ended, and is empty while it is current.
+	EndReason EndReason `json:"endReason"`
+	// SourceRevision is the plugin's revision of the version, evidence only.
+	SourceRevision string `json:"sourceRevision"`
+	// EventTime is the plugin's own time for the change that began the version, evidence only. It never bounds or orders
+	// versions, and is empty when the plugin gave none.
+	EventTime Instant `json:"eventTime"`
+	// EndEventTime is the plugin's time for the removal that ended the version, evidence only.
+	EndEventTime Instant `json:"endEventTime"`
+}
+
+// NeighbourhoodQuery asks for the resources around one resource.
+type NeighbourhoodQuery struct {
+	Root Ref `json:"root"`
+	// At is the instant to read, and now when empty.
+	At Instant `json:"at"`
+	// Up is how far to follow the edges that point at the root, and Down the edges that start at it, as the edges were
+	// stored: at most MaxNeighbourhoodDepth each. The host's table of relationships says which end of a relationship is
+	// "up".
+	Up   int `json:"up"`
+	Down int `json:"down"`
+	// Relationships limits the edges followed to these stored relationships. Empty follows every relationship.
+	Relationships []string `json:"relationships"`
+	// MaxNodes is the most nodes the result holds, the root included. Zero takes MaxNeighbourhoodNodes, and a larger
+	// value is lowered to it.
+	MaxNodes int `json:"maxNodes"`
+	// Allow is what the caller may read. A link is returned only when both of its ends are in the list.
+	Allow []Population `json:"allow"`
+}
+
+// NodeState says how a resource of a neighbourhood stands now, compared with the instant that was read.
+type NodeState string
+
+// The states of a node.
+const (
+	// NodeLive means the resource exists now, as the object it was at the instant that was read.
+	NodeLive NodeState = "live"
+	// NodeHistorical means the resource existed at the instant that was read and the name exists now as another object:
+	// its state is from the past, and a live view of the name shows something else.
+	NodeHistorical NodeState = "historical"
+	// NodeRemoved means the resource existed at the instant that was read and does not exist now.
+	NodeRemoved NodeState = "removed"
+)
+
+// Node is one resource of a neighbourhood.
+type Node struct {
+	Ref Ref `json:"ref"`
+	// Depth is the distance from the root: zero for the root, negative for the nodes up, positive for the nodes down.
+	Depth int `json:"depth"`
+	// State says how the resource stands now.
+	State NodeState `json:"state"`
+	// Incarnation is the plugin's identifier of the object at the instant that was read, empty when none was given.
+	Incarnation string `json:"incarnation"`
+}
+
+// Link is an edge as the history returns it, in the orientation it was stored.
+type Link struct {
+	Source Ref `json:"source"`
+	Target Ref `json:"target"`
+	// Relationship is the name the edge was stored under, unchanged from [Edge.Relationship].
+	Relationship string `json:"relationship"`
+	Label        string `json:"label"`
+	// From is the instant the edge began, and To the instant it ended, empty while it is current.
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+}
+
+// NeighbourhoodResult is the resources around a root and the links between them.
+type NeighbourhoodResult struct {
+	// Nodes holds the root first, then the others in the order of their distance. Every link has both of its ends
+	// among the nodes.
+	Nodes      []Node     `json:"nodes"`
+	Links      []Link     `json:"links"`
+	Coverage   Coverage   `json:"coverage"`
+	Truncation Truncation `json:"truncation"`
+}
+
+// ChangesQuery asks what changed in a window.
+type ChangesQuery struct {
+	// Scope says where to look. The environment is required. A type narrows it to one type, and a name, with the type and
+	// the scope, to one resource. An empty scope key with a type means every scope of the type.
+	Scope Ref `json:"scope"`
+	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+	// Limit is the page size, nodes and links together: DefaultChangeEntries when zero, at most MaxChangeEntries.
+	Limit int `json:"limit"`
+	// Cursor continues a result: the Next of the page before it.
+	Cursor string `json:"cursor"`
+	// Allow is what the caller may read.
+	Allow []Population `json:"allow"`
+}
+
+// ChangeKind says what happened to a resource or a link.
+type ChangeKind string
+
+// The kinds of change.
+const (
+	// ChangeAdded means it began to exist in the window.
+	ChangeAdded ChangeKind = "added"
+	// ChangeRemoved means it stopped existing in the window.
+	ChangeRemoved ChangeKind = "removed"
+	// ChangeModified means a resource changed in the window: its labels or attributes differ.
+	ChangeModified ChangeKind = "modified"
+)
+
+// NodeChange is a change of one resource, slim: it carries no labels and no attributes. A history of the resource
+// holds them.
+type NodeChange struct {
+	Kind ChangeKind `json:"kind"`
+	At   Instant    `json:"at"`
+	Ref  Ref        `json:"ref"`
+	// Incarnation is the plugin's identifier of the object after the change, and before it for a removal.
+	Incarnation string `json:"incarnation"`
+}
+
+// LinkChange is a change of one link.
+type LinkChange struct {
+	Kind ChangeKind `json:"kind"`
+	At   Instant    `json:"at"`
+	Link Link       `json:"link"`
+}
+
+// ChangesResult is a page of changes in order of time.
+type ChangesResult struct {
+	Nodes []NodeChange `json:"nodes"`
+	Links []LinkChange `json:"links"`
+	// Next is the cursor of the next page, empty when this is the last.
+	Next       string     `json:"next"`
+	Coverage   Coverage   `json:"coverage"`
+	Truncation Truncation `json:"truncation"`
+}
+
+// CoverageQuery asks since when, and when not, the populations of an environment were observed.
+type CoverageQuery struct {
+	Environment Environment `json:"environment"`
+	// Type limits the answer to one type. Empty means every type the allow list admits.
+	Type string `json:"type"`
+	// From and To are the window to look for gaps in. Empty To means now, and empty From the start of the history.
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+	// Allow is what the caller may read.
+	Allow []Population `json:"allow"`
+}
+
+// Gap is an interval in which a population was not observed.
+type Gap struct {
+	From Instant `json:"from"`
+	To   Instant `json:"to"`
+}
+
+// PopulationCoverage is how well one population was observed.
+type PopulationCoverage struct {
+	Population Population `json:"population"`
+	// ObservedSince is the instant observation of the population began and has gone on since, empty when it is not
+	// observed now.
+	ObservedSince Instant `json:"observedSince"`
+	// Gaps are the intervals of the window in which the population was not observed, oldest first, at most
+	// MaxCoverageGaps. When more exist the result is truncated by CauseRows.
+	Gaps []Gap `json:"gaps"`
+}
+
+// CoverageResult is the coverage of the populations of an environment.
+type CoverageResult struct {
+	Populations []PopulationCoverage `json:"populations"`
+	Coverage    Coverage             `json:"coverage"`
+	Truncation  Truncation           `json:"truncation"`
+}
+
+// StatementQuery asks for one statement to be run.
+type StatementQuery struct {
+	// Text is the statement, at most MaxStatementBytes bytes. It is read-only: a statement that writes is [ErrInvalid].
+	Text string `json:"text"`
+	// Params are the parameters of the statement, a JSON object of at most MaxStatementParamsBytes bytes, opaque to
+	// the host. Empty means none.
+	Params json.RawMessage `json:"params"`
+	// Explain asks for the plan of the statement instead of its rows.
+	Explain bool `json:"explain"`
+	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
+	MaxRows int `json:"maxRows"`
+	// Allow is what the caller may read. The statement reads nothing outside it.
+	Allow []Population `json:"allow"`
+}
+
+// StatementResult is the result of a statement.
+type StatementResult struct {
+	// EnvelopeVersion is the version of the envelope. The user interface that reads it rejects a version it does not
+	// know, and the host passes it on without looking.
+	EnvelopeVersion int `json:"envelopeVersion"`
+	// Envelope is the JSON document of the result. Its own meta carries the coverage and the truncation of the
+	// statement, in the implementation's own words. The host does not read it.
+	Envelope json.RawMessage `json:"envelope"`
+}
+
+// CatalogQuery asks what the allowed populations hold.
+type CatalogQuery struct {
+	// Allow is what the caller may read. The catalog counts nothing outside it.
+	Allow []Population `json:"allow"`
+}
+
+// CatalogEntry is a name with how many times it occurs.
+type CatalogEntry struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// CatalogResult lists what the allowed populations hold now, for completion and filters.
+type CatalogResult struct {
+	// Types are the resource types, with the number of resources of each.
+	Types []CatalogEntry `json:"types"`
+	// Relationships are the stored relationships, with the number of live edges of each.
+	Relationships []CatalogEntry `json:"relationships"`
+	// LabelKeys are the label keys, with the number of resources that hold each.
+	LabelKeys  []CatalogEntry `json:"labelKeys"`
+	Coverage   Coverage       `json:"coverage"`
+	Truncation Truncation     `json:"truncation"`
+}

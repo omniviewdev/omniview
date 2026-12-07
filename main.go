@@ -24,6 +24,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/menus"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
@@ -139,6 +140,7 @@ func boundServiceTypes() []any {
 		(*resource.ServiceWrapper)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphService)(nil),
+		(*resource.GraphHistoryService)(nil),
 		(*derived.ResourceVisuals)(nil),
 		(*exec.ServiceWrapper)(nil),
 		(*networker.ServiceWrapper)(nil),
@@ -603,6 +605,29 @@ func main() {
 	// A nil realm keeps the agent principal from ctx at the boundary.
 	relayGraph := resource.NewGraphService(resourceController, nil, resourceBoundary)
 
+	// graph-history: remove at publication
+	// The graph history of this build: the one a build that includes it provides, and for every other build the backend
+	// that says it is not here. It creates nothing on disk until it records; the service closes it at shutdown.
+	graphHistoryBackend, graphHistoryErr := graphhistory.Open(graphhistory.Config{
+		Directory: func() (string, error) {
+			const (
+				statePath        = "graph-history"
+				statePermissions = 0o700
+			)
+			if mkdirErr := stateDir.RootDir().MkdirAll(statePath, statePermissions); mkdirErr != nil {
+				return "", mkdirErr
+			}
+			return stateDir.RootDir().ResolvePath(statePath), nil
+		},
+		Options: graphhistory.Options{Now: nil},
+		Logger:  log.Named("graph-history"),
+	})
+	if graphHistoryErr != nil {
+		// Class only: the text of a file error names a path.
+		log.Errorw(context.Background(), "graph history unavailable", "errorClass", telemetryutil.ErrorClass(graphHistoryErr))
+	}
+	graphHistory := resource.NewGraphHistoryService(resourceController.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend, log.Named("graph-history"))
+
 	settingsController := settings.NewController(log, settingsStore)
 	coreSettings.AttachPlugins(settingsController)
 	settingsController.OnConnectionSettingsChange(coreSettings.ConnectionChanged)
@@ -870,6 +895,7 @@ func main() {
 		application.NewService(&resource.ServiceWrapper{Ctrl: resourceController, Realm: resourceUIRealm}),
 		application.NewService(extensionReads),
 		application.NewService(graphService),
+		application.NewService(graphHistory),
 		application.NewService(resourceVisuals),
 		application.NewService(&exec.ServiceWrapper{Ctrl: execController, Realm: resourceUIRealm}),
 		application.NewService(&networker.ServiceWrapper{Ctrl: networkerController, Realm: resourceUIRealm}),

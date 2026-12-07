@@ -1,0 +1,66 @@
+package graphhistory
+
+import "context"
+
+// NewUnavailable returns a backend that serves nothing and says why. Its Info answers with Available false and the
+// reason, every read and every maintenance call returns an error that matches [ErrUnavailable], and its sink
+// discards what it is given and returns the same error. The host uses it when a history cannot be opened, so that every
+// caller meets one typed answer and none meets a nil.
+func NewUnavailable(reason Reason) Backend { return unavailable{reason: reason} }
+
+type unavailable struct{ reason Reason }
+
+var _ Backend = unavailable{reason: ""}
+
+func (u unavailable) err() error { return Unavailable(u.reason) }
+
+func (u unavailable) Info(context.Context) (Info, error) {
+	var info Info
+	info.Reason = u.reason
+	info.Horizons = []Horizon{}
+	info.Settings = []Setting{}
+	return info, nil
+}
+
+func (u unavailable) History(context.Context, HistoryQuery) (HistoryResult, error) {
+	return HistoryResult{}, u.err()
+}
+
+func (u unavailable) Neighbourhood(context.Context, NeighbourhoodQuery) (NeighbourhoodResult, error) {
+	return NeighbourhoodResult{}, u.err()
+}
+
+func (u unavailable) Changes(context.Context, ChangesQuery) (ChangesResult, error) {
+	return ChangesResult{}, u.err()
+}
+
+func (u unavailable) Coverage(context.Context, CoverageQuery) (CoverageResult, error) {
+	return CoverageResult{}, u.err()
+}
+
+func (u unavailable) Statement(context.Context, StatementQuery) (StatementResult, error) {
+	return StatementResult{}, u.err()
+}
+
+func (u unavailable) Catalog(context.Context, CatalogQuery) (CatalogResult, error) {
+	return CatalogResult{}, u.err()
+}
+
+func (u unavailable) EnsureEnvironment(context.Context, EnvironmentSpec) (Environment, error) {
+	return "", u.err()
+}
+func (u unavailable) BeginSnapshot(Population) error              { return u.err() }
+func (u unavailable) SnapshotPart(Population, []Upsert) error     { return u.err() }
+func (u unavailable) EndSnapshot(Population, bool) error          { return u.err() }
+func (u unavailable) Update(Population, []Upsert, []Remove) error { return u.err() }
+func (u unavailable) Reset(Population, ResetReason) error         { return u.err() }
+func (u unavailable) Flush(context.Context) error                 { return nil }
+func (u unavailable) Resume(context.Context) error                { return nil }
+func (u unavailable) Close(context.Context) error                 { return nil }
+func (u unavailable) SetEventHandler(func(Event))                 {}
+
+func (u unavailable) Usage(context.Context) (Usage, error) { return Usage{}, u.err() }
+func (u unavailable) Expire(context.Context, ExpireRequest) (ExpireResult, error) {
+	return ExpireResult{}, u.err()
+}
+func (u unavailable) Compact(context.Context) error { return u.err() }
