@@ -261,16 +261,54 @@ func TestHealthTheEntryGoesWhenTheConnectionLeavesTheList(t *testing.T) {
 	require.Empty(t, h.timers.live())
 }
 
-func TestHealthRestartingAConnectionForgetsTheLoss(t *testing.T) {
+func TestHealthStartingALostConnectionKeepsTheLossAndChecksSoon(t *testing.T) {
 	h := newHealthHarness(t)
 	h.refused()
 	h.timers.fire(t)
 	h.timers.fire(t)
 	require.Equal(t, types.ConnectionStatusFailed, h.state("c1").Readiness)
+
+	require.NoError(t, h.startErr("c1")) // joins the live client; the server is still down
+	require.Equal(t, types.ConnectionStatusFailed, h.state("c1").Readiness)
+	require.Equal(t, "FAILED", h.lastEvent().Status, "no CONNECTED is announced")
+	require.Equal(t, healthRetryFirst, h.timers.live()[0].d)
+
 	h.healthy()
-	require.NoError(t, h.startErr("c1"))
+	h.timers.fire(t)
 	h.requireReads("c1", types.ConnectionStatusConnected)
+	require.Equal(t, "CONNECTED", h.lastEvent().Status)
+}
+
+func TestHealthAWindowCheckDuringAProbeDoesNotStartASecondProbe(t *testing.T) {
+	h := newHealthHarness(t)
+	var inner sync.WaitGroup
+	release := make(chan struct{})
+	var concurrent, peak int32
+	var cmu sync.Mutex
+	h.mu.Lock()
+	h.answer = func(context.Context) (types.ConnectionStatus, error) {
+		cmu.Lock()
+		concurrent++
+		peak = max(peak, concurrent)
+		cmu.Unlock()
+		<-release
+		cmu.Lock()
+		concurrent--
+		cmu.Unlock()
+		return types.ConnectionStatus{Status: types.ConnectionStatusError}, nil
+	}
+	h.mu.Unlock()
+	live := h.timers.live()
+	live[0].cancelled = true
+	inner.Add(1)
+	go func() { defer inner.Done(); live[0].f() }()
+	require.Eventually(t, func() bool { cmu.Lock(); defer cmu.Unlock(); return concurrent == 1 }, time.Second, time.Millisecond)
+	h.healthObserveSample()
+	require.Empty(t, h.timers.live(), "the window's sample leaves the timing to the probe in flight")
+	close(release)
+	inner.Wait()
 	require.Len(t, h.timers.live(), 1)
+	require.EqualValues(t, 1, peak)
 }
 
 func TestHealthCostIsOneCheckEvery30SecondsForEachStartedConnectionWhateverTheNumberOfWindows(t *testing.T) {
@@ -281,4 +319,8 @@ func TestHealthCostIsOneCheckEvery30SecondsForEachStartedConnectionWhateverTheNu
 	require.Len(t, h.timers.live(), 1)
 	h.timers.fire(t)
 	require.Equal(t, 1, h.checks)
+}
+
+func (h *healthHarness) healthObserveSample() {
+	h.ctrl.healthObserveCheck(failurePlugin, "c1", types.ConnectionStatus{Status: types.ConnectionStatusError}, nil)
 }

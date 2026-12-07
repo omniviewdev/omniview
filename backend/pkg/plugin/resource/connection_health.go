@@ -42,6 +42,8 @@ type healthEntry struct {
 	failures int
 	lost     *apperror.AppError
 	since    time.Time
+	// inFlight is set while a timer's check is running: a window's sample then changes the counts and leaves the timing to that check.
+	inFlight bool
 }
 
 // healthMonitor is the entries and the clock they run on. Its zero value works.
@@ -86,15 +88,24 @@ func (c *controller) healthArm(key healthKey, entry *healthEntry) {
 	if entry.stop != nil {
 		entry.stop()
 	}
+	c.healthArmAfter(key, entry, healthWait(entry.failures))
+}
+
+func (c *controller) healthArmAfter(key healthKey, entry *healthEntry, wait time.Duration) {
+	if entry.stop != nil {
+		entry.stop()
+	}
 	m := &c.health
 	m.seq++
 	token := m.seq
 	entry.token = token
-	entry.stop = m.schedule(healthWait(entry.failures), func() { c.healthProbe(key, token) })
+	entry.stop = m.schedule(wait, func() { c.healthProbe(key, token) })
 }
 
-// healthTrack starts watching a connection that a start has just connected, with no memory of an earlier loss.
-func (c *controller) healthTrack(pluginID, connectionID string) {
+// healthTrack starts watching a connection that a start has just connected. A start joins the plugin's live client and asks
+// nothing of the server, so it proves nothing: a loss the entry holds stays, and the answer says so (the payload to announce
+// instead of CONNECTED), and a check follows after healthRetryFirst. Only a healthy check ends a loss.
+func (c *controller) healthTrack(pluginID, connectionID string) *ConnectionStatusPayload {
 	key := healthKey{pluginID, connectionID}
 	m := &c.health
 	m.mu.Lock()
@@ -107,8 +118,21 @@ func (c *controller) healthTrack(pluginID, connectionID string) {
 		entry = &healthEntry{stop: nil, token: 0, failures: 0, lost: nil, since: time.Time{}}
 		m.entries[key] = entry
 	}
-	entry.failures, entry.lost, entry.since = 0, nil, time.Time{}
+	if entry.failures > 0 || entry.lost != nil {
+		if !entry.inFlight {
+			entry.failures = max(entry.failures, 1)
+			c.healthArmAfter(key, entry, healthRetryFirst)
+		}
+		if entry.lost != nil {
+			since := entry.since
+			return &ConnectionStatusPayload{
+				PluginID: pluginID, ConnectionID: connectionID, Status: string(types.ConnectionStatusFailed), Name: "", Error: entry.lost, Since: &since,
+			}
+		}
+		return nil
+	}
 	c.healthArm(key, entry)
+	return nil
 }
 
 // healthUntrack stops watching a connection: it was stopped, its start failed, or it is gone.
@@ -220,6 +244,9 @@ func (c *controller) healthProbe(key healthKey, token uint64) {
 	m.mu.Lock()
 	entry := m.entries[key]
 	current := entry != nil && entry.token == token
+	if current {
+		entry.inFlight = true
+	}
 	m.mu.Unlock()
 	if !current {
 		return
@@ -252,10 +279,19 @@ func (c *controller) healthObserve(key healthKey, token uint64, finding healthFi
 		m.mu.Unlock()
 		return
 	}
+	if token != 0 {
+		entry.inFlight = false
+	}
+	sample := token == 0 && entry.inFlight
+	arm := func() {
+		if !sample {
+			c.healthArm(key, entry)
+		}
+	}
 	var announce *ConnectionStatusPayload
 	switch finding.verdict {
 	case healthSkip:
-		c.healthArm(key, entry)
+		arm()
 	case healthOK:
 		// A loss, or failures a window's check saw that never became one, ends here: every window is told, because one may be
 		// showing the failure its own check found.
@@ -263,7 +299,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, finding healthFi
 			entry.failures, entry.lost, entry.since = 0, nil, time.Time{}
 			announce = &ConnectionStatusPayload{PluginID: key.plugin, ConnectionID: key.connection, Status: string(types.ConnectionStatusConnected), Name: "", Error: nil, Since: nil}
 		}
-		c.healthArm(key, entry)
+		arm()
 	case healthDown:
 		entry.failures++
 		if entry.failures >= healthFailuresShown {
@@ -280,7 +316,7 @@ func (c *controller) healthObserve(key healthKey, token uint64, finding healthFi
 				}
 			}
 		}
-		c.healthArm(key, entry)
+		arm()
 	}
 	m.mu.Unlock()
 	if announce != nil {

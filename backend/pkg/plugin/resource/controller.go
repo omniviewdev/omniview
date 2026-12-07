@@ -748,18 +748,26 @@ func (c *controller) startConnection(
 	// registered), which are not failures, record nothing and are published as they always were. The
 	// connection then reads as its provider reports it, as it does after every start that answers.
 	c.forgetStartFailure(pluginID, connectionID)
+	var lost *ConnectionStatusPayload
 	if conn.Status == types.ConnectionStatusConnected {
-		c.healthTrack(pluginID, connectionID)
+		lost = c.healthTrack(pluginID, connectionID)
 	} else {
 		c.healthUntrack(pluginID, connectionID)
 	}
-	c.emitConnectionStatus(ConnectionStatusPayload{
-		PluginID:     pluginID,
-		ConnectionID: connectionID,
-		Status:       string(conn.Status),
-		Name:         connName,
-		Error:        nil,
-	})
+	if lost != nil {
+		// The start joined the live client and asked nothing of the server: the loss stands until a check says otherwise.
+		lost.Name = connName
+		c.emitConnectionStatus(*lost)
+	} else {
+		c.emitConnectionStatus(ConnectionStatusPayload{
+			PluginID:     pluginID,
+			ConnectionID: connectionID,
+			Status:       string(conn.Status),
+			Name:         connName,
+			Error:        nil,
+			Since:        nil,
+		})
+	}
 	if conn.Status == types.ConnectionStatusConnected {
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 		// A scope watch the plugin refused for want of a started connection opens again now.

@@ -26,7 +26,7 @@ export type PickerInput = {
 
 const TITLE = 'Connections';
 
-const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 /** Why a connection is in the state it is, and for a connection that stopped answering, since when, first so that the clipped row still says it ("Since 14:32 · The source is unavailable."). */
 export function reasonOf(connection: HostConnection): string | undefined {
