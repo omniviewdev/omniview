@@ -12,7 +12,7 @@ import type { AccessRoute, ResourceReference, ScopeEntry } from './domain';
 export type GraphHistoryInstant = string;
 
 /** Why the history cannot be served. A window chooses its words from this set, never from text. */
-export type GraphHistoryReason = 'file' | GraphHistoryBuildReason;
+export type GraphHistoryReason = 'off' | 'file' | GraphHistoryBuildReason;
 
 // graph-history: remove at publication
 /** This build of the host does not include a graph history. */
@@ -39,6 +39,31 @@ export type GraphHistoryInfo = {
   /** The earliest instant any recorded history reaches back to, empty when nothing is recorded. */
   readonly historyStart: GraphHistoryInstant;
   readonly settings: readonly GraphHistorySetting[];
+  /** How many steps around a resource a graph view shows to begin with: the person's setting, from 1 to 5. Zero when the history is not available. */
+  readonly neighbourhoodDepth: number;
+  /** What the host records of the connection the request names, when recording is on for it. */
+  readonly recording?: GraphHistoryRecording;
+};
+
+/** What the host does with one type of a connection: it follows it, or it says why not. */
+export type GraphHistoryTypeState = 'recording' | 'starting' | 'interrupted' | 'stopped' | 'noEnvironment' | 'overLimit' | 'unsupportedScope';
+
+export type GraphHistoryRecordedType = {
+  readonly type: string;
+  readonly state: GraphHistoryTypeState;
+  /** True when what is recorded of the type can never be complete: its members are listed scope by scope as they are met, so a scope never listed is a gap that cannot be ruled out. It is recorded, but nothing says that nothing else existed. */
+  readonly partial: boolean;
+};
+
+/** What the host records of one connection whose recording is on, and what it leaves out. */
+export type GraphHistoryRecording = {
+  /** False while the connection is not connected: nothing is observed then. */
+  readonly connected: boolean;
+  /** True when the history has named the environment of the connection, which every read needs. */
+  readonly environment: boolean;
+  readonly types: readonly GraphHistoryRecordedType[];
+  /** The relationship types the plugin declares of which the host records no edge: selectors, and ones the plugin resolves itself. */
+  readonly unrecordedRelationships: readonly string[];
 };
 
 /** What a call is about: a plugin, one of its connections and, for a call about one resource, the resource. */
@@ -66,7 +91,12 @@ export type GraphHistoryNeighbourhoodRequest = {
   readonly target: GraphHistoryTarget;
   /** Empty means now. */
   readonly at?: GraphHistoryInstant;
-  /** At most 5 in each direction. */
+  /**
+   * How far to follow the edges around the resource, at most 5 each. Each edge is followed in the sense of its
+   * relationship, which reads from one resource to another whichever end the history stores it on: `down` follows it
+   * from the resource it reads from to the one it reads to, and `up` the other way. From a pod, `up` reaches the
+   * resources that own it and `down` the node it runs on; from a deployment, `down` reaches the pods it owns.
+   */
   readonly up?: number;
   readonly down?: number;
   /** At most 64 relationships. Empty means all. */
@@ -86,7 +116,7 @@ export type GraphHistoryNeighbourhoodRequest = {
 export type GraphHistoryChangesRequest = {
   /** The connection and the resource. The resource is required. */
   readonly target: GraphHistoryTarget;
-  /** How far to follow the edges that point at the resource, and the edges that start at it. At most 5 each; zero and zero is the resource alone. */
+  /** How far to follow the edges around the resource, as a neighbourhood follows them: each edge in the sense of its relationship (see `GraphHistoryNeighbourhoodRequest`). At most 5 each; zero and zero is the resource alone. */
   readonly up?: number;
   readonly down?: number;
   /** At most 64 relationships. Empty means all. */
@@ -172,7 +202,7 @@ export type GraphHistoryNodeState = 'live' | 'historical' | 'removed';
 
 export type GraphHistoryNode = {
   readonly resource: GraphHistoryResource;
-  /** Steps from the root. Negative upstream, positive downstream. */
+  /** Edges from the root, followed in the sense of their relationships: negative for the nodes reached by `up`, positive for the ones reached by `down`. */
   readonly depth: number;
   readonly state: GraphHistoryNodeState;
 };

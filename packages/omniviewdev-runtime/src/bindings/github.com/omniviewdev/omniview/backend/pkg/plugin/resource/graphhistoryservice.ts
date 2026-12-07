@@ -47,6 +47,15 @@ export function Changes(request: $models.GraphHistoryChangesRequest): $Cancellab
 }
 
 /**
+ * Compact gives the space of deleted history back to the operating system. It holds the writers of the history off for as
+ * long as it takes and needs free disk of up to twice the size of the file, so it is done when a person asks, and the
+ * activity list shows it while it runs.
+ */
+export function Compact(): $CancellablePromise<void> {
+    return $Call.ByID(931473381);
+}
+
+/**
  * Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
  * been observed and when it was not within a window, so that a view never draws what nobody saw as what did not
  * change. A population that is named must be one the caller may read, and its answer is held to what was named.
@@ -68,9 +77,9 @@ export function History(request: $models.GraphHistoryRequest): $CancellablePromi
 }
 
 /**
- * Info says whether the history can be read, and why not when it cannot. A request that names a connection has that
- * connection admitted first and gets the start of its history; one that names none asks about the history as a whole.
- * An unavailable history is an answer and never an error, so a window can ask before it shows anything.
+ * Info says whether the history can be read, and why not when it cannot. A request that names a connection also asks
+ * whether recording is on for it; one that names none asks about the history as a whole. An unavailable history is an
+ * answer and never an error, so a window can ask before it shows anything.
  */
 export function Info(request: $models.GraphHistoryInfoRequest): $CancellablePromise<$models.GraphHistoryInfo> {
     return $Call.ByID(1506179548, request).then(($result: any) => {

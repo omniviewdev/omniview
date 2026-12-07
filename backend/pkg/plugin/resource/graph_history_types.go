@@ -18,7 +18,7 @@ type GraphHistoryTarget struct {
 }
 
 // GraphHistoryInfoRequest asks whether the history can be served. A request that names no plugin and no connection asks
-// about the history as a whole, and one that names a connection has that connection admitted and reads its history start.
+// about the history as a whole, and one that names a connection also asks whether recording is on for it.
 type GraphHistoryInfoRequest struct {
 	PluginID string                 `json:"pluginID"`
 	Route    resourcev2.AccessRoute `json:"route"`
@@ -39,7 +39,58 @@ type GraphHistoryInfo struct {
 	HistoryStart graphhistory.Instant `json:"historyStart"`
 	// Settings lists what the implementation runs with, for a person to read.
 	Settings []graphhistory.Setting `json:"settings"`
+	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
+	NeighbourhoodDepth int `json:"neighbourhoodDepth"`
+	// Recording says what the host records of the connection the request names, when recording is on for it.
+	Recording *GraphHistoryRecording `json:"recording,omitempty"`
 }
+
+// GraphHistoryRecording says what the host records of one connection whose recording is on, and what it leaves out.
+type GraphHistoryRecording struct {
+	// Connected is false while the connection is not connected: nothing is observed then, and what was recorded before is
+	// not read.
+	Connected bool `json:"connected"`
+	// Environment is true when the history has named the environment of the connection, which every read needs.
+	Environment bool `json:"environment"`
+	// Types says, for each type the host decided about, whether it records it, and why not when it does not.
+	Types []GraphHistoryRecordedType `json:"types"`
+	// UnrecordedRelationships lists the relationship types the plugin declares of which the host records no edge: the ones
+	// that select by labels, and the ones the plugin leaves to its own resolution.
+	UnrecordedRelationships []string `json:"unrecordedRelationships"`
+}
+
+// GraphHistoryRecordedType is what the host does with one type.
+type GraphHistoryRecordedType struct {
+	Type  string                `json:"type"`
+	State GraphHistoryTypeState `json:"state"`
+	// Partial is true when what the host records of the type can never be complete: the plugin lists the members of the
+	// type as they are met, scope by scope, so a scope that was never listed is a gap that cannot be ruled out. The type is
+	// recorded, and its history says what was seen and never that nothing else existed.
+	Partial bool `json:"partial"`
+}
+
+// GraphHistoryTypeState says what the host does with a type of a connection: it follows it, or it says why not.
+type GraphHistoryTypeState string
+
+// What a type is in.
+const (
+	// GraphHistoryTypeRecording means the host follows the type and what it wrote is current.
+	GraphHistoryTypeRecording GraphHistoryTypeState = "recording"
+	// GraphHistoryTypeStarting means the host has not listed the type yet.
+	GraphHistoryTypeStarting GraphHistoryTypeState = "starting"
+	// GraphHistoryTypeInterrupted means the host lost its place or was refused, and lists the type again after a wait.
+	GraphHistoryTypeInterrupted GraphHistoryTypeState = "interrupted"
+	// GraphHistoryTypeStopped means the host can no longer read the type, and records nothing of it until it can.
+	GraphHistoryTypeStopped GraphHistoryTypeState = "stopped"
+	// GraphHistoryTypeNoEnvironment means the type declares no strong environment fingerprint that the history can hold, so
+	// what it holds has no identity that outlives the connection.
+	GraphHistoryTypeNoEnvironment GraphHistoryTypeState = "noEnvironment"
+	// GraphHistoryTypeOverLimit means more types qualified than the host records for one connection.
+	GraphHistoryTypeOverLimit GraphHistoryTypeState = "overLimit"
+	// GraphHistoryTypeUnsupportedScope means the type has no single list of its members that the host can name by scope, or
+	// its name or its scope is one the history cannot hold.
+	GraphHistoryTypeUnsupportedScope GraphHistoryTypeState = "unsupportedScope"
+)
 
 // GraphHistoryRequest asks for the versions of one resource, newest first.
 type GraphHistoryRequest struct {
@@ -61,8 +112,10 @@ type GraphHistoryNeighbourhoodRequest struct {
 	Target GraphHistoryTarget `json:"target"`
 	// At is the instant to read, and now when empty.
 	At graphhistory.Instant `json:"at"`
-	// Up and Down are how far to follow the edges that point at the resource and the edges that start at it, from zero to
-	// five.
+	// Up and Down are how far to follow the edges around the resource, from zero to five. Each edge is followed in the
+	// sense of its relationship, which reads from one resource to another whichever end the history stores it on: Down
+	// follows it from the resource it reads from to the one it reads to, and Up the other way. From a pod, Up reaches the
+	// resources that own it and Down the node it runs on; from a deployment, Down reaches the pods it owns.
 	Up   int `json:"up"`
 	Down int `json:"down"`
 	// Relationships limits the edges followed. Empty follows every relationship.
@@ -83,13 +136,15 @@ type GraphHistoryResource struct {
 // GraphHistoryNode is one resource of a neighbourhood.
 type GraphHistoryNode struct {
 	Resource GraphHistoryResource `json:"resource"`
-	// Depth is the distance from the resource that was asked about: zero for it, negative above it, positive below it.
+	// Depth is the distance from the resource that was asked about, in edges followed in the sense of their relationships:
+	// zero for it, negative for the resources reached by Up, positive for the ones reached by Down.
 	Depth int `json:"depth"`
 	// State says whether the resource exists now. A view offers a live link only to a resource that is live.
 	State graphhistory.NodeState `json:"state"`
 }
 
-// GraphHistoryEdge is a relationship between two nodes of a neighbourhood, as it was recorded.
+// GraphHistoryEdge is a relationship between two nodes of a neighbourhood, as it was recorded. It reads from Source to
+// Target in the sense Type has, whichever end the history stored it on: for "owns", Source is the owner.
 type GraphHistoryEdge struct {
 	// Source and Target are positions in Nodes.
 	Source int `json:"source"`
@@ -120,8 +175,9 @@ type GraphHistoryNeighbourhood struct {
 type GraphHistoryChangesRequest struct {
 	// Target names the connection and the resource. The resource is required.
 	Target GraphHistoryTarget `json:"target"`
-	// Up and Down are how far to follow the edges that point at the resource and the edges that start at it, from zero to
-	// five. Zero and zero is the resource alone.
+	// Up and Down are how far to follow the edges around the resource, from zero to five, as a neighbourhood follows
+	// them: each edge in the sense of its relationship (see GraphHistoryNeighbourhoodRequest). Zero and zero is the
+	// resource alone.
 	Up   int `json:"up"`
 	Down int `json:"down"`
 	// Relationships limits the edges followed. Empty follows every relationship.
@@ -142,7 +198,8 @@ type GraphHistoryNodeChange struct {
 	Resource GraphHistoryResource    `json:"resource"`
 }
 
-// GraphHistoryEdgeChange is a change of one relationship.
+// GraphHistoryEdgeChange is a change of one relationship. Like [GraphHistoryEdge], it reads from Source to Target in the
+// sense Type has.
 type GraphHistoryEdgeChange struct {
 	Kind   graphhistory.ChangeKind `json:"kind"`
 	At     graphhistory.Instant    `json:"at"`

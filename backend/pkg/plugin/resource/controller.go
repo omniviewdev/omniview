@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -216,6 +217,9 @@ type controller struct {
 	// owners and releases its entities name observed.
 	visuals      *derived.Engine
 	visualDemand *visualDemand
+	// graphIngest records what the host observes of the connections whose history a person turned on (graph_ingest.go). It is
+	// empty until the host installs it, and every hook on it is safe to call then.
+	graphIngest atomic.Pointer[GraphIngest]
 }
 
 // compile-time assertions.
@@ -479,6 +483,8 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
 	c.actions.stopPlugin(pluginID)
+	// What the ingest wrote of the plugin's connections is reset as stopped, before the plugin's sources are invalidated.
+	c.graphIngest.Load().pluginStopped(pluginID)
 
 	// Cancel watch goroutines.
 	c.pluginsMu.RLock()
@@ -754,6 +760,8 @@ func (c *controller) startConnection(
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 		// A scope watch the plugin refused for want of a started connection opens again now.
 		c.scopeWatches.connectionReady(pluginID, connectionID)
+		// What is recorded of the connection is decided now that it is connected.
+		c.graphIngest.Load().connectionReady(pluginID, connectionID)
 	}
 
 	return c.displayedStatus(pluginID, conn), nil
@@ -808,6 +816,8 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 func (c *controller) stopNative(
 	ctx context.Context, provider resource.ConnectionLifecycle, pluginID, connectionID string,
 ) (types.Connection, error) {
+	// What the ingest wrote of the connection is reset as stopped before its sources close, so that the history says why.
+	c.graphIngest.Load().connectionStopped(pluginID, connectionID)
 	c.sources.closeConnectionInterests(pluginID, connectionID)
 
 	conn, err := provider.StopConnection(ctx, connectionID)

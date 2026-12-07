@@ -61,3 +61,12 @@ func Open(config Config) (Backend, error) {
 	}
 	return backend, nil
 }
+
+// graph-history: remove at publication
+// InBuild reports whether this build provides a graph history: it is false exactly when [Open] says [ReasonNotInBuild].
+// The host asks before it has a logger to open the history with, to leave out what a build without one cannot draw.
+func InBuild() bool {
+	provided.mu.Lock()
+	defer provided.mu.Unlock()
+	return provided.open != nil
+}

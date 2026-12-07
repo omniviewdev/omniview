@@ -1,0 +1,243 @@
+package resource
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// ingestClock is the time the ingest waits on, so that a test can step it.
+type ingestClock interface {
+	After(delay time.Duration) <-chan time.Time
+}
+
+type ingestSystemClock struct{}
+
+func (ingestSystemClock) After(delay time.Duration) <-chan time.Time { return time.After(delay) }
+
+type ingestConnectionKey struct {
+	pluginID   string
+	connection string
+}
+
+// GraphIngest records what the host observes of the connections whose history a person turned on: it holds a standing
+// interest in the types of such a connection that take part in a recorded relationship, follows each through the source
+// sessions the host already keeps, and hands what it sees to the history's sink. It is the only caller of the sink's
+// frames, and a unit of the history, a type of an environment in a scope, has one writer: the source that follows it.
+//
+// It owns its interests. They are not the connection interests of the source coordinator, which belong to a plugin's
+// own policy, and they end when the connection stops, recording is turned off for it, the host can no longer read the
+// type, or the host shuts down.
+//
+// A GraphIngest is not a Wails service: nothing a window can call is on it.
+type GraphIngest struct {
+	ctrl     *controller
+	sink     graphhistory.Sink
+	settings GraphHistorySettings
+	log      logging.Logger
+	clock    ingestClock
+	ctx      context.Context
+	cancel   context.CancelFunc
+	work     sync.WaitGroup
+	// noRoom is set while the history is stopped for want of disk: the service lets it record again once it has freed some.
+	noRoom atomic.Bool
+
+	// mu guards the fields below and nothing else: it is a leaf lock, never held across a call into the controller, the
+	// sink or a source.
+	mu          sync.Mutex
+	stopped     bool
+	connections map[ingestConnectionKey]*ingestConnection
+}
+
+// NewGraphIngest returns the ingest of the controller's connections, recording into sink what settings turns on. The
+// controller must be the host's own; it is told of the ingest so that the lifecycle of a connection reaches it.
+func NewGraphIngest(ctrl Controller, sink graphhistory.Sink, settings GraphHistorySettings, log logging.Logger) *GraphIngest {
+	implementation, _ := ctrl.(*controller)
+	ingest := newGraphIngest(implementation, sink, settings, log, ingestSystemClock{})
+	if implementation != nil {
+		implementation.graphIngest.Store(ingest)
+	}
+	return ingest
+}
+
+func newGraphIngest(ctrl *controller, sink graphhistory.Sink, settings GraphHistorySettings, log logging.Logger, clock ingestClock) *GraphIngest {
+	ctx, cancel := context.WithCancel(context.Background())
+	ingest := &GraphIngest{
+		ctrl: ctrl, sink: sink, settings: settings, log: log, clock: clock, ctx: ctx, cancel: cancel,
+		work: sync.WaitGroup{}, noRoom: atomic.Bool{}, mu: sync.Mutex{}, stopped: false, connections: make(map[ingestConnectionKey]*ingestConnection),
+	}
+	sink.SetEventHandler(ingest.onSinkEvent)
+	return ingest
+}
+
+// connectionReady says that a connection is connected: what is recorded of it is decided from now on.
+func (g *GraphIngest) connectionReady(pluginID, connection string) {
+	if g == nil || g.ctrl == nil {
+		return
+	}
+	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
+	g.mu.Lock()
+	if g.stopped {
+		g.mu.Unlock()
+		return
+	}
+	held := g.connections[key]
+	if held == nil {
+		held = g.newConnection(key)
+		g.connections[key] = held
+		g.work.Add(1)
+		go held.run()
+	}
+	g.mu.Unlock()
+	held.wake()
+}
+
+// connectionStopped says that a connection is no longer connected: what the ingest holds of it ends, and the units it
+// wrote are reset as stopped, before the sources of the connection are closed.
+func (g *GraphIngest) connectionStopped(pluginID, connection string) {
+	if g == nil {
+		return
+	}
+	key := ingestConnectionKey{pluginID: pluginID, connection: connection}
+	g.mu.Lock()
+	held := g.connections[key]
+	delete(g.connections, key)
+	g.mu.Unlock()
+	if held != nil {
+		held.cancel()
+	}
+}
+
+// pluginStopped says that a plugin is gone, and with it every connection it had.
+func (g *GraphIngest) pluginStopped(pluginID string) {
+	if g == nil {
+		return
+	}
+	var gone []*ingestConnection
+	g.mu.Lock()
+	for key, held := range g.connections {
+		if key.pluginID == pluginID {
+			gone = append(gone, held)
+			delete(g.connections, key)
+		}
+	}
+	g.mu.Unlock()
+	for _, held := range gone {
+		held.cancel()
+	}
+}
+
+// catalogObserved says that a source session read the catalog of a connection. A revision other than the one the
+// ingest planned from makes it plan again.
+func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRoute, revision string) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	held := g.connections[ingestConnectionKey{pluginID: pluginID, connection: route.Connection}]
+	g.mu.Unlock()
+	if held != nil && held.revisionChanged(revision) {
+		held.wake()
+	}
+}
+
+// SettingsChanged says that the person's settings changed: every connection decides again what it records.
+func (g *GraphIngest) SettingsChanged() {
+	if g == nil {
+		return
+	}
+	for _, held := range g.held() {
+		held.wake()
+	}
+}
+
+// held returns the connections the ingest tracks.
+func (g *GraphIngest) held() []*ingestConnection {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	all := make([]*ingestConnection, 0, len(g.connections))
+	for _, held := range g.connections {
+		all = append(all, held)
+	}
+	return all
+}
+
+// Shutdown ends every interest and resets every unit, then returns when the work of the ingest has ended or ctx is
+// done. The sink is not closed: it belongs to whoever opened it.
+func (g *GraphIngest) Shutdown(ctx context.Context) error {
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	g.stopped = true
+	g.mu.Unlock()
+	g.cancel()
+	done := make(chan struct{})
+	go func() {
+		g.work.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// fail ends the ingest for good: the history can no longer be used.
+func (g *GraphIngest) fail(err error) {
+	g.mu.Lock()
+	already := g.stopped
+	g.stopped = true
+	g.mu.Unlock()
+	if !already {
+		g.log.Errorw(context.Background(), "graph history stopped recording", "errorClass", telemetryutil.ErrorClass(err))
+	}
+	g.cancel()
+}
+
+// onSinkEvent hears of what the sink acts on, from the sink's own goroutines. It starts nothing and waits for nothing.
+func (g *GraphIngest) onSinkEvent(event graphhistory.Event) {
+	switch event.Kind {
+	case graphhistory.EventRelist:
+		if event.Relist == graphhistory.RelistUnknownEnvironment {
+			for _, held := range g.held() {
+				held.forgetEnvironments()
+			}
+		}
+		g.each(func(source *ingestSource) {
+			if source.covers(event.Population) {
+				source.relistSoon()
+			}
+		})
+	case graphhistory.EventResumed:
+		g.noRoom.Store(false)
+		g.each((*ingestSource).relistSoon)
+	case graphhistory.EventFailed:
+		g.fail(event.Err)
+	case graphhistory.EventStopped:
+		g.noRoom.Store(true)
+		g.log.Warnw(context.Background(), "graph history is stopped for want of disk space", "errorClass", telemetryutil.ErrorClass(event.Err))
+	}
+}
+
+// each calls visit on every source the ingest holds.
+func (g *GraphIngest) each(visit func(*ingestSource)) {
+	for _, held := range g.held() {
+		for _, source := range held.running() {
+			visit(source)
+		}
+	}
+}
+
+// stoppedForRoom reports whether the history is stopped for want of disk space.
+func (g *GraphIngest) stoppedForRoom() bool {
+	return g != nil && g.noRoom.Load()
+}

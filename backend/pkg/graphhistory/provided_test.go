@@ -56,6 +56,21 @@ func TestOpenWithoutAProviderIsTheBackendThatIsNotInThisBuild(t *testing.T) {
 }
 
 // graph-history: remove at publication
+func TestInBuildSaysWhetherAnOpenerWasProvided(t *testing.T) {
+	withoutProvider(t)
+	assert.False(t, InBuild(), "no opener: Open says the history is not in this build")
+
+	Provide(func(Config) (Backend, error) { return recordingBackend{Backend: NewUnavailable(ReasonFile)}, nil })
+
+	assert.True(t, InBuild())
+	backend, err := Open(Config{Directory: nil, Options: Options{Now: nil}, Logger: nil})
+	require.NoError(t, err)
+	info, err := backend.Info(context.Background())
+	require.NoError(t, err)
+	assert.True(t, info.Available, "a provided opener is what Open serves")
+}
+
+// graph-history: remove at publication
 func TestOpenGivesTheProvidedOpenerTheConfigurationAsItIs(t *testing.T) {
 	withoutProvider(t)
 	now := time.Date(2026, time.December, 7, 9, 0, 0, 0, time.UTC)

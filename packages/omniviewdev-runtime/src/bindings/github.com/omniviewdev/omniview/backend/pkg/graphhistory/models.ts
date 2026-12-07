@@ -602,9 +602,14 @@ export enum Reason {
     $zero = "",
 
     /**
-     * The reason that belongs to a running host. One more reason exists only while the history is not built into every
+     * The reasons that belong to a running host. One more reason exists only while the history is not built into every
      * host; it is declared with the registry that needs it.
      *
+     * ReasonOff means recording is off for the connection a call is about: the person has not turned it on.
+     */
+    ReasonOff = "off",
+
+    /**
      * ReasonFile means the history file cannot be used: it could not be opened, it is damaged, it has a layout this host
      * does not read, or the disk is unusable. The detail goes to the host's log, as a class and never as text.
      */

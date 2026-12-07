@@ -1,0 +1,316 @@
+package resource
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// graphIngestPlanRetry is how long a connection waits before it plans again after it could not.
+const graphIngestPlanRetry = 10 * time.Second
+
+var errIngestCatalogIncomplete = errors.New("the catalog of the connection is not complete")
+
+// ingestConnection is the ingest's work for one connected connection. One goroutine decides, whenever something
+// changed, what is recorded of it: whether recording is on, which types of its catalog take part in a recorded
+// relationship, and which of them the ingest already follows. Everything it does it does without a lock, and its
+// decisions never run twice at once.
+type ingestConnection struct {
+	ingest *GraphIngest
+	key    ingestConnectionKey
+	ctx    context.Context
+	cancel context.CancelFunc
+	poke   chan struct{}
+
+	// mu guards the fields below: it is a leaf lock.
+	mu       sync.Mutex
+	revision string
+	sources  map[string]*ingestSource
+	// environments holds the handle the sink answered for each environment spec of the connection, so that the sink is
+	// asked once and not at every decision.
+	environments map[string]graphhistory.Environment
+	// retired holds, for each type, the origins of declarations that were dropped since it was last recorded, so that the
+	// edges of those declarations close.
+	retired map[string][]string
+	// plan and handles are what the connection decided last: the types it records, why it records no other, and the
+	// environment the history named for each. They say what a read may reach and what Info tells a window.
+	plan    ingestPlan
+	handles map[string]graphhistory.Environment
+}
+
+// newConnection prepares the work for a connection. The caller starts it.
+func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
+	ctx, cancel := context.WithCancel(g.ctx)
+	return &ingestConnection{
+		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "",
+		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
+		plan: ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil}, handles: nil,
+	}
+}
+
+// wake asks the connection to decide again. It never waits.
+func (c *ingestConnection) wake() {
+	select {
+	case c.poke <- struct{}{}:
+	default:
+	}
+}
+
+func (c *ingestConnection) revisionChanged(revision string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.revision != "" && c.revision != revision
+}
+
+// forgetEnvironments drops the handles the sink gave, so that they are asked for again.
+func (c *ingestConnection) forgetEnvironments() {
+	c.mu.Lock()
+	clear(c.environments)
+	c.mu.Unlock()
+	c.wake()
+}
+
+// running returns the sources the connection holds.
+func (c *ingestConnection) running() []*ingestSource {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	sources := make([]*ingestSource, 0, len(c.sources))
+	for _, source := range c.sources {
+		sources = append(sources, source)
+	}
+	return sources
+}
+
+func (c *ingestConnection) run() {
+	defer c.ingest.work.Done()
+	defer c.stopAll(graphhistory.ResetStopped)
+	for {
+		retry := c.reconcile()
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.poke:
+		case <-retry:
+		}
+	}
+}
+
+// reconcile brings what the ingest follows of the connection in line with what should be recorded of it now. It returns
+// a channel that fires when it should be tried again, or nil.
+func (c *ingestConnection) reconcile() <-chan time.Time {
+	g := c.ingest
+	if !g.settings.Enabled(c.key.pluginID, c.key.connection) {
+		c.stopAll(graphhistory.ResetStopped)
+		return nil
+	}
+	route := resourcev2.AccessRoute{Connection: c.key.connection}
+	plan, err := g.loadPlan(c.ctx, c.key.pluginID, route)
+	if err != nil {
+		return c.retryLater("graph history could not plan a connection", err)
+	}
+	environments, err := c.ensureEnvironments(plan)
+	if err != nil {
+		return c.retryLater("graph history could not name an environment", err)
+	}
+	c.sync(plan, environments)
+	return nil
+}
+
+// retryLater logs why a decision could not be made and says when to try again. A history that is gone ends the ingest.
+func (c *ingestConnection) retryLater(message string, err error) <-chan time.Time {
+	g := c.ingest
+	switch {
+	case c.ctx.Err() != nil:
+		return nil
+	case errors.Is(err, graphhistory.ErrClosed) || errors.Is(err, graphhistory.ErrUnavailable):
+		g.fail(err)
+		return nil
+	}
+	g.log.Warnw(c.ctx, message, "pluginID", c.key.pluginID, "connectionID", c.key.connection, "errorClass", telemetryutil.ErrorClass(err))
+	return g.clock.After(graphIngestPlanRetry)
+}
+
+// loadPlan reads the catalog of a connection and the relationships its plugin declares, and decides what to record.
+func (g *GraphIngest) loadPlan(ctx context.Context, pluginID string, route resourcev2.AccessRoute) (ingestPlan, error) {
+	var none ingestPlan
+	c := g.ctrl
+	ctx = invocation.HostContext(ctx)
+	admission, catalog, err := c.routeCatalog(ctx, pluginID, route)
+	if err != nil {
+		return none, err
+	}
+	if catalog.Coverage.Kind != readCoverageComplete {
+		return none, errIngestCatalogIncomplete
+	}
+	provider, generation, work, cleanup, err := c.operationGenerationExpected(ctx, pluginID, route, &admission)
+	if err != nil {
+		return none, err
+	}
+	defer cleanup()
+	features, err := c.providerFeatures(work, pluginID, provider)
+	if err != nil {
+		return none, err
+	}
+	declared := make(map[string][]resourcev2.RelationshipDescriptor, len(catalog.Types))
+	if relations, ok := provider.(resourcev2.RelationshipProvider); ok && features.Has(resourcev2.FeatureRelationships) {
+		for _, descriptor := range catalog.Types {
+			admitted, admitErr := c.admit(work, "resource.GetRelationships", invocation.Target{Provider: pluginID, Connection: route.Connection, ResourceType: descriptor.Type, Object: "", Action: "", Scope: nil})
+			if admitErr != nil {
+				return none, admitErr
+			}
+			declarations, relationsErr := relations.GetRelationships(resourcev2.WithCatalogRevision(admitted, catalog.Revision), route, descriptor.Type)
+			if relationsErr != nil {
+				return none, relationsErr
+			}
+			if len(declarations) <= resourcev2.MaxRelationshipTargets {
+				declared[descriptor.Type] = declarations
+			}
+		}
+	}
+	if currentErr := c.currentGeneration(work, pluginID, generation); currentErr != nil {
+		return none, currentErr
+	}
+	return planIngest(catalog, declared, maxGraphIngestTypes), nil
+}
+
+// ingestEnvironment is one environment of a connection: the fingerprints its types declare, and the handle the sink
+// gave for them.
+type ingestEnvironment struct {
+	fingerprints []resourcev2.EnvironmentIdentity
+	handle       graphhistory.Environment
+}
+
+// ensureEnvironments names the environments of the types of the plan to the sink, once for each: types that declare the
+// same environment share one. It answers the handle of each type.
+func (c *ingestConnection) ensureEnvironments(plan ingestPlan) (map[string]graphhistory.Environment, error) {
+	var groups []*ingestEnvironment
+	member := make(map[string]*ingestEnvironment, len(plan.types))
+	for _, t := range plan.types {
+		var joined *ingestEnvironment
+		for _, group := range groups {
+			if resourcev2.SameEnvironment(group.fingerprints, t.environment) {
+				joined = group
+				break
+			}
+		}
+		if joined == nil {
+			joined = &ingestEnvironment{fingerprints: nil, handle: ""}
+			groups = append(groups, joined)
+		}
+		joined.fingerprints = append(joined.fingerprints, t.environment...)
+		member[t.typ] = joined
+	}
+	for _, group := range groups {
+		spec := c.environmentSpec(group.fingerprints)
+		if err := spec.Validate(); err != nil {
+			return nil, err
+		}
+		key := fmt.Sprint(spec)
+		c.mu.Lock()
+		handle, known := c.environments[key]
+		c.mu.Unlock()
+		if !known {
+			var err error
+			if handle, err = c.ingest.sink.EnsureEnvironment(c.ctx, spec); err != nil {
+				return nil, err
+			}
+			c.mu.Lock()
+			c.environments[key] = handle
+			c.mu.Unlock()
+		}
+		group.handle = handle
+	}
+	handles := make(map[string]graphhistory.Environment, len(member))
+	for typ, group := range member {
+		handles[typ] = group.handle
+	}
+	return handles, nil
+}
+
+// environmentSpec names an environment to the sink by the fingerprints its types declare (see [ingestFingerprints]). Its
+// display name is the one the person gave the connection, as much of it as the history holds.
+func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentIdentity) graphhistory.EnvironmentSpec {
+	name := c.ingest.ctrl.displayedName(c.key.pluginID, c.key.connection, c.key.connection)
+	return graphhistory.EnvironmentSpec{Fingerprints: ingestFingerprints(c.key.pluginID, identities), DisplayName: clampText(name, graphhistory.MaxNameBytes)}
+}
+
+// sync starts a source for each type of the plan that has none, and ends the sources of types that left the plan or
+// whose plan changed. A type that is replaced is ended before its successor begins, so that a unit has one writer.
+func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
+	c.mu.Lock()
+	c.revision = plan.revision
+	c.plan, c.handles = plan, environments
+	held := make(map[string]*ingestSource, len(c.sources))
+	for typ, source := range c.sources {
+		held[typ] = source
+	}
+	c.mu.Unlock()
+	wanted := make(map[string]ingestType, len(plan.types))
+	for _, t := range plan.types {
+		wanted[t.typ] = t
+	}
+	for typ, source := range held {
+		next, keep := wanted[typ]
+		if keep && source.alive() && source.sameAs(next, environments[typ]) {
+			delete(wanted, typ)
+			continue
+		}
+		source.stop(graphhistory.ResetBindingChanged)
+		c.mu.Lock()
+		delete(c.sources, typ)
+		c.retired[typ] = ingestRetired(c.retired[typ], source, next, keep)
+		c.mu.Unlock()
+	}
+	for typ, t := range wanted {
+		if c.ctx.Err() != nil {
+			return
+		}
+		c.mu.Lock()
+		retired := c.retired[typ]
+		c.mu.Unlock()
+		source := newIngestSource(c, t, environments[typ], plan.revision, retired)
+		c.mu.Lock()
+		c.sources[typ] = source
+		c.mu.Unlock()
+		c.ingest.work.Add(1)
+		go source.run()
+	}
+}
+
+// ingestRetired returns the origins a type still claims after its source ended: the ones it claimed and the ones of an
+// earlier source, less those the next plan of the type declares again.
+func ingestRetired(earlier []string, ended *ingestSource, next ingestType, keep bool) []string {
+	retired := append(slices.Clone(earlier), ended.origins...)
+	if keep {
+		now := next.origins()
+		retired = slices.DeleteFunc(retired, func(origin string) bool { return slices.Contains(now, origin) })
+	}
+	slices.Sort(retired)
+	retired = slices.Compact(retired)
+	return retired[:min(len(retired), maxGraphIngestOrigins)]
+}
+
+// stopAll ends every source of the connection and waits for them to reset what they wrote.
+func (c *ingestConnection) stopAll(reason graphhistory.ResetReason) {
+	for _, source := range c.running() {
+		source.stop(reason)
+	}
+	c.mu.Lock()
+	clear(c.sources)
+	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil}, nil
+	c.mu.Unlock()
+}
+
+// sameAs reports whether the source follows the type as the plan describes it now.
+func (s *ingestSource) sameAs(next ingestType, environment graphhistory.Environment) bool {
+	return s.env == environment && reflect.DeepEqual(s.typ, next)
+}

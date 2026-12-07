@@ -51,3 +51,7 @@ export function Statement(request: GraphHistoryStatementRequest): CancellablePro
 export function Catalog(request: GraphHistoryCatalogRequest): CancellablePromise<GraphHistoryCatalog> {
   return Call.ByName(`${service}.Catalog`, request);
 }
+/** Gives the space of deleted history back to the disk. It holds recording off for as long as it takes and needs up to twice the size of the history free, so it is called only when a person asks. */
+export function Compact(): CancellablePromise<void> {
+  return Call.ByName(`${service}.Compact`);
+}

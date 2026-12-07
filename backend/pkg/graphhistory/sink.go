@@ -87,7 +87,8 @@ type Fingerprint struct {
 	Exclusive bool `json:"exclusive"`
 }
 
-// Upsert states the current projection of one resource.
+// Upsert states the current projection of one resource. The host holds it to the bounds of this package before it sends
+// it, and [Upsert.Validate] says whether it is within them.
 type Upsert struct {
 	// Scope is the scope key of the resource. It is set when the population has an empty scope, which covers every scope
 	// of its type, and it equals the population's scope otherwise.
@@ -96,10 +97,11 @@ type Upsert struct {
 	// Incarnation is the plugin's identifier of the object behind the name, empty when it makes no claim. A new one over
 	// a live resource ends that resource and begins another; an empty one never does.
 	Incarnation string `json:"incarnation"`
-	// Labels are the labels of the resource, at most 256 of them. The sink drops what the bounds of the history refuse.
+	// Labels are the labels of the resource: at most MaxLabels of them, each with a key, and a key and a value of at most
+	// MaxNameBytes bytes.
 	Labels map[string]string `json:"labels"`
-	// Attributes is the projection of the resource the host chose to record: a JSON object, or empty for none. It is
-	// never a body, and it carries no secret.
+	// Attributes is the projection of the resource the host chose to record: a JSON object of at most MaxAttributesBytes
+	// bytes nested at most MaxAttributesDepth deep, or empty for none. It is never a body, and it carries no secret.
 	Attributes json.RawMessage `json:"attributes"`
 	// SourceRevision is the plugin's revision of this state, kept as evidence.
 	SourceRevision string `json:"sourceRevision"`
@@ -119,7 +121,13 @@ type Edge struct {
 	// Relationship is the name under which the edge is stored. The host's table of relationships chose it, and a
 	// read returns it unchanged, so that the host can say the relationship as a source declared it.
 	Relationship string `json:"relationship"`
-	// Label is the words a person reads for the edge.
+	// Inverse says that Relationship reads from Target to the resource that holds the edge, against the direction the
+	// edge is stored in. The host stores each relationship in one direction whichever end a source declared it from:
+	// "owns" is held by the owned resource, which is the one a source declares it from, and it reads from the owner.
+	// A read returns the flag as [Link.Inverse], and the Up and Down of a read cross the edge in the sense it reads in,
+	// not the direction it is stored in: see [NeighbourhoodQuery.Up].
+	Inverse bool `json:"inverse"`
+	// Label is the words a person reads for the edge: at most MaxEdgeLabelBytes bytes.
 	Label string `json:"label"`
 	// Target is the resource at the other end, possibly in another environment of the host.
 	Target Ref `json:"target"`
