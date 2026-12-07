@@ -119,14 +119,25 @@ func reportValue(value string) bool {
 	return true
 }
 
-// identify takes the provider's report from the first output of a shell. Protected by controller.mu.
-func (o *shellOutput) identify(data []byte) []byte {
+// identify takes the provider's report from the first output of a shell, which is the replay and then the frames, in that order. It returns the output
+// without the report, and false (with the output unchanged) while the output may be a report of which the rest has not come: the caller holds it until
+// more comes, or until the shell ends (end), when it is output as it is. Protected by controller.mu.
+func (o *shellOutput) identify(data []byte, end bool) ([]byte, bool) {
 	if o.examined || len(data) == 0 {
-		return data
+		return data, true
+	}
+	if !end && partialShellReport(data) {
+		return data, false
 	}
 	o.examined = true
 	o.shell, data = takeShellReport(data)
-	return data
+	return data, true
+}
+
+// partialShellReport says that data may be the start of a report: it starts as one does, has no terminator, and is under the limit.
+func partialShellReport(data []byte) bool {
+	n := min(len(data), len(shellReportPrefix))
+	return string(data[:n]) == shellReportPrefix[:n] && len(data) < shellReportLimit && bytes.IndexByte(data, '\a') < 0
 }
 
 // takeShell is the identity the window has not been given yet. Protected by controller.mu.
@@ -136,15 +147,4 @@ func (o *shellOutput) takeShell() *ResourceShellIdentity {
 	}
 	o.shellSent = true
 	return o.shell
-}
-
-// identifyReplay takes the provider's report from the replay of a shell's first attach. The replay comes before any frame, so it is read even when a
-// frame that raced the attach was read first. Protected by controller.mu.
-func (o *shellOutput) identifyReplay(replay []byte) []byte {
-	o.examined = true
-	shell, rest := takeShellReport(replay)
-	if shell != nil {
-		o.shell = shell
-	}
-	return rest
 }

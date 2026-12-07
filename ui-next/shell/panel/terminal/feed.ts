@@ -169,7 +169,7 @@ export type TerminalFeedSnapshot = {
   /** The program the session runs, as its producer names it (`zsh`), when it says. It names the tab, and the card's shell. */
   readonly program?: string | undefined;
   /**
-   * How the shell of a session inside a resource was chosen, as its provider reported it: the file its path resolves to when that is another program (`busybox` behind `sh`), and the shells tried before it that the
+   * How the shell of a session inside a resource was chosen, as its provider reported it: the name of the program its path resolves to when that is another one (`busybox` behind `sh`), and the shells tried before it that the
    * resource does not have, in order. Absent when the producer did not say (the host's own terminals, a provider that does not report).
    */
   readonly shellChoice?: { readonly target?: string | undefined; readonly missing: readonly string[] } | undefined;

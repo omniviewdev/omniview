@@ -263,7 +263,12 @@ func (c *controller) attachResourceProcess(pc *sdktypes.PluginContext, s *resour
 		c.mu.Lock()
 		s.output.produced = true
 		s.output.reason = nil // an error frame that came before the host had the replay was taken for the end of a shell that wrote nothing
-		replay = s.output.identifyReplay(replay)
+		// The replay is the start of the output. A report that it holds only part of goes back before the frames that came after it, and the reads wait for the rest.
+		var ready bool
+		if replay, ready = s.output.identify(replay, false); !ready {
+			s.output.pending = append(slices.Clone(replay), s.output.pending...)
+			replay = []byte{}
+		}
 		c.mu.Unlock()
 	}
 	// Attach also succeeds against the SDK's retained output after process exit. Prove the process independently.

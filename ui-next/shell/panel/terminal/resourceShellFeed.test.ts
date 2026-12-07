@@ -94,8 +94,8 @@ describe('native resource shell feed', () => {
 describe('the shell a resource shell runs', () => {
   it('is the one the attachment reports, and an ended session still says it', async () => {
     const { service, frames, open, attach } = transport(); const { feed, ready } = open();
-    attach({ name: 'sh', path: '/bin/sh', target: '/usr/bin/dash', missing: ['bash', 'zsh', 'ash'] }); await ready;
-    expect(feed.getSnapshot()).toMatchObject({ state: 'running', program: 'sh', shellChoice: { target: '/usr/bin/dash', missing: ['bash', 'zsh', 'ash'] } });
+    attach({ name: 'sh', path: '/bin/sh', target: `/${'nested/'.repeat(10)}usr/bin/dash`, missing: ['bash', 'zsh', 'ash'] }); await ready;
+    expect(feed.getSnapshot()).toMatchObject({ state: 'running', program: 'sh', shellChoice: { target: 'dash', missing: ['bash', 'zsh', 'ash'] } });
     frames[0].resolve({ state: 'ended', data: '' });
     await service.read.mock.results[0].value;
     expect(feed.getSnapshot()).toMatchObject({ state: 'ended', program: 'sh' });

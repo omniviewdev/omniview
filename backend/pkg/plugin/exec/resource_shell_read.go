@@ -120,8 +120,11 @@ func (c *controller) readResourceShell(ctx context.Context, owner shellOwner, id
 		if c.resourceShells[id] != s {
 			return shellRead(nil, shellDetached), nil
 		}
+		// The output is read for the provider's report in the order the window gets it, the replay first: a report that has not all come yet waits for the rest.
+		data, final := s.output.pending, s.output.final
+		data, ready := s.output.identify(data, final != "")
 		shell := s.output.takeShell()
-		if data, final := s.output.pending, s.output.final; data != nil || final != "" || shell != nil {
+		if ready && (data != nil || final != "" || shell != nil) {
 			s.output.pending = nil
 			if final == "" {
 				frame := shellRead(data, shellRunning)
@@ -205,13 +208,10 @@ func (c *controller) dispatchResourceOutput(output execProviderOutput, id string
 	switch output.Signal {
 	case sdkexec.StreamSignalNone:
 		if s.output.accepting {
-			data := s.output.identify(output.Data)
 			s.output.produced = s.output.produced || len(output.Data) > 0
-			if !s.output.enqueue(data) {
+			if !s.output.enqueue(output.Data) {
 				overflow = true
 				c.finishResourceShellLocked(s, shellFailed)
-			} else if s.output.shell != nil && !s.output.shellSent {
-				s.output.notify()
 			}
 		}
 	case sdkexec.StreamSignalError:

@@ -86,7 +86,8 @@ function shellWords(shell: ResourceShellIdentity | null | undefined): Pick<Termi
     return {};
   }
 
-  const target = word(shell?.target);
+  // The name of the program behind the shell's path: taken from the end of the path before the text gate cuts it, so a long path still names it.
+  const target = word(typeof shell?.target === 'string' ? shell.target.split('/').at(-1) : undefined);
   const missing = (Array.isArray(shell?.missing) ? shell.missing : []).slice(0, MAX_MISSING).map(word).filter((name) => name !== '');
   return { program, shellChoice: { ...(target === '' ? {} : { target }), missing } };
 }

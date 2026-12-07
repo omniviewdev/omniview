@@ -1,11 +1,14 @@
 package exec
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	sdkexec "github.com/omniviewdev/plugin-sdk/pkg/v1/exec"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
@@ -87,6 +90,37 @@ func TestAResourceShellGivesTheProviderTheRemoteShellsAndTheWindowTheShellItRepo
 		frame, err = s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
 		require.NoError(t, err)
 		assert.Equal(t, "/ # ", string(frame.Data))
+		assert.Nil(t, frame.Shell)
+	})
+
+	t.Run("split across two frames", func(t *testing.T) {
+		s := newShellTest(t)
+		s.p.replay = []byte{}
+		a := s.launch()
+		s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport[:20]))
+		early, cancel := context.WithTimeout(s.ctx, 50*time.Millisecond)
+		defer cancel()
+		_, err := s.w.ReadResourceShell(early, s.id, a.Attachment)
+		require.ErrorIs(t, err, context.DeadlineExceeded, "the start of a report is held until the rest comes")
+
+		s.frame(endedFixturePlugin, aStdoutFrame(s.p.session.ID, busyboxReport[20:]+"/ # "))
+		frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
+		require.NoError(t, err)
+		assert.Equal(t, "/ # ", string(frame.Data))
+		require.NotNil(t, frame.Shell)
+		assert.Equal(t, "ash", frame.Shell.Name)
+	})
+
+	t.Run("in a frame that came while the attach replayed other output", func(t *testing.T) {
+		s := newShellTest(t)
+		s.p.replay = []byte("$ ")
+		s.p.attachHook = func(answer *sdkexec.Session) { s.frame(endedFixturePlugin, aStdoutFrame(answer.ID, busyboxReport)) }
+		a := s.launch()
+		assert.Equal(t, "$ ", string(a.Replay))
+		assert.Nil(t, a.Shell)
+		frame, err := s.w.ReadResourceShell(s.ctx, s.id, a.Attachment)
+		require.NoError(t, err)
+		assert.Equal(t, busyboxReport, string(frame.Data), "output after the replay is not the start of the output")
 		assert.Nil(t, frame.Shell)
 	})
 

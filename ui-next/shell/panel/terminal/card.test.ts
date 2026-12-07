@@ -27,11 +27,11 @@ describe('the card of a terminal session', () => {
   });
 
   it('says, for a shell inside a resource, the program behind its name and the shells the resource does not have', () => {
-    expect(terminalCardOf(record({ state: 'running', program: 'sh', shellChoice: { target: '/bin/busybox', missing: ['bash', 'zsh'] } })).facts).toEqual([
+    expect(terminalCardOf(record({ state: 'running', program: 'sh', shellChoice: { target: 'busybox', missing: ['bash', 'zsh'] } })).facts).toEqual([
       ['Shell', 'sh (busybox)'],
       ['Not found', 'bash, zsh'],
     ]);
-    expect(terminalCardOf(record({ state: 'running', program: 'bash', shellChoice: { target: '/usr/bin/bash', missing: [] } })).facts).toEqual([['Shell', 'bash']]);
+    expect(terminalCardOf(record({ state: 'running', program: 'bash', shellChoice: { target: 'bash', missing: [] } })).facts).toEqual([['Shell', 'bash']]);
   });
 
   it('says how the process ended when the producer says so, and just that it ended when it does not: one card for both', () => {
