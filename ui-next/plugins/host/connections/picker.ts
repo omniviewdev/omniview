@@ -28,13 +28,13 @@ const TITLE = 'Connections';
 
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
-/** Why a connection is in the state it is, and for a connection that stopped answering, since when ("The server did not answer. Since 14:32."). */
+/** Why a connection is in the state it is, and for a connection that stopped answering, since when, first so that the clipped row still says it ("Since 14:32 · The source is unavailable."). */
 export function reasonOf(connection: HostConnection): string | undefined {
   if (connection.since === undefined || connection.reason === undefined) {
     return connection.reason;
   }
 
-  return `${connection.reason} Since ${clock.format(connection.since)}.`;
+  return `Since ${clock.format(connection.since)} \u00b7 ${connection.reason}`;
 }
 
 /**

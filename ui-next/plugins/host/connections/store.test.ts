@@ -6,7 +6,6 @@ import { unusedVerbs } from '../homeTesting';
 import { createConnectionsStore, type ConnectionsStore, type ConnectionsStoreOptions, type Hold } from './store';
 import type { ConnectOutcome, ConnectionState } from './types';
 import { DETAIL_MAX } from './words';
-import { HEALTHY_MS, LOST_MS, PROBE_TIMEOUT_MS, RETRY_MS } from './store';
 
 // The connection store (store.ts) over a fake host: every call it makes is a promise the test settles, so the order in which the host answers is the test's. No runtime, no host, no timers except where a test says so.
 
@@ -1129,266 +1128,28 @@ describe('reload', () => {
   });
 });
 
-describe('health', () => {
-  /** A world whose probes run when the test says so: the probe timers it holds, the answers `check` was given, and a clock the test sets. */
-  function watched(overrides: { visible?: () => boolean } = {}) {
-    const wake: Timer[] = [];
-    const asked: Array<Deferred<StartStatus> & { readonly plugin: string; readonly key: string }> = [];
-    const clock = { at: 1_000 };
-    const world = build(
-      {
-        probeSchedule: (run, ms) => {
-          const timer: Timer = { run, ms, isCancelled: false };
-          wake.push(timer);
-          return () => {
-            timer.isCancelled = true;
-          };
-        },
-        now: () => clock.at,
-        ...overrides,
-      },
-      {
-        check: async (plugin, key) => {
-          const call = { ...deferred<StartStatus>(), plugin, key };
-          asked.push(call);
-          return call.promise;
-        },
-      },
-    );
-    /** The timers that are still to run. */
-    const pending = (): Timer[] => wake.filter((timer) => !timer.isCancelled);
-    /** Runs the one probe timer that is pending (the one with the probe's wait, not a probe's own timeout). */
-    const fire = async (ms: number): Promise<void> => {
-      const timer = pending().find((candidate) => candidate.ms === ms);
-      if (timer === undefined) {
-        throw new Error(`no probe is waiting ${String(ms)} ms: ${JSON.stringify(pending().map((candidate) => candidate.ms))}`);
-      }
+describe('a loss of health the host found', () => {
+  it('lists a started connection the host says is not answering as not responding, with the host\'s line and when it was found, and as connected again when the host says so', async () => {
+    const world = build();
+    const found = '2026-12-07T14:32:10Z';
+    await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), readinessSince: found }] });
 
-      timer.isCancelled = true;
-      timer.run();
-      await flush();
-    };
-
-    return { ...world, wake, asked, clock, pending, fire };
-  }
-
-  /** Attaches the store and answers its first read with `answer`. */
-  async function attached(world: ReturnType<typeof watched>, answer: Answer): Promise<void> {
-    world.store.attach();
-    world.reads[0].resolve(answer);
-    await flush();
-  }
-
-  const MAIN: Answer = { acme: [record('main', 'Main')] };
-  const refused: StartStatus = { status: 'ERROR', error: 'Connection Refused', details: 'The connection was refused. Please check the host and try again.' };
-
-  it('probes a connection that is connected after a wait, and keeps it connected while the probe says it is healthy', async () => {
-    const world = watched();
-    await attached(world, MAIN);
-    expect(world.asked).toHaveLength(0);
-
-    await world.fire(HEALTHY_MS);
-    expect(world.asked).toEqual([expect.objectContaining({ plugin: 'acme', key: 'main' })]);
-    world.asked[0].resolve({ status: 'CONNECTED' });
-    await flush();
-
-    expect(stateOf(world, 'acme', 'main')).toBe('connected');
-    expect(world.pending().map((timer) => timer.ms)).toEqual([HEALTHY_MS]);
-  });
-
-  it('shows nothing after one probe that failed, and retries soon', async () => {
-    const world = watched();
-    await attached(world, MAIN);
-    const before = world.store.getSnapshot();
-
-    await world.fire(HEALTHY_MS);
-    world.asked[0].resolve(refused);
-    await flush();
-
-    expect(world.store.getSnapshot()).toBe(before);
-    expect(world.pending().map((timer) => timer.ms)).toEqual([RETRY_MS]);
-  });
-
-  it('shows a connection as not responding after a second failure in a row, with the line the plugin gave and when it was found', async () => {
-    const world = watched();
-    await attached(world, MAIN);
-    await world.fire(HEALTHY_MS);
-    world.asked[0].resolve(refused);
-    await flush();
-
-    world.clock.at = 50_000;
-    await world.fire(RETRY_MS);
-    world.asked[1].resolve(refused);
-    await flush();
-
-    expect(connection(world, 'acme', 'main')).toMatchObject({
-      state: 'unreachable',
-      reason: 'The connection was refused. Please check the host and try again.',
-      since: 50_000,
-    });
-  });
-
-  it('waits longer after each failure, up to a limit, and keeps the time it was first found', async () => {
-    const world = watched();
-    await attached(world, MAIN);
-    await world.fire(HEALTHY_MS);
-    const waits: number[] = [];
-    for (let index = 0; index < 6; index += 1) {
-      world.clock.at += 1_000;
-      world.asked[index].resolve(refused);
-      await flush();
-      const [next] = world.pending();
-      waits.push(next.ms);
-      await world.fire(next.ms);
-    }
-
-    expect(waits).toEqual([RETRY_MS, 2 * RETRY_MS, 4 * RETRY_MS, 8 * RETRY_MS, LOST_MS, LOST_MS]);
-    expect(connection(world, 'acme', 'main')?.since).toBe(3_000);
-  });
-
-  it('shows the connection connected again, by itself, at the first probe that finds it healthy', async () => {
-    const world = watched();
-    await attached(world, MAIN);
-    await world.fire(HEALTHY_MS);
-    world.asked[0].resolve(refused);
-    await flush();
-    await world.fire(RETRY_MS);
-    world.asked[1].resolve(refused);
-    await flush();
-    expect(stateOf(world, 'acme', 'main')).toBe('unreachable');
-
-    await world.fire(2 * RETRY_MS);
-    world.asked[2].resolve({ status: 'CONNECTED' });
-    await flush();
-
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connected', reason: undefined });
-    expect(connection(world, 'acme', 'main')).not.toHaveProperty('since');
-    expect(world.pending().map((timer) => timer.ms)).toEqual([HEALTHY_MS]);
-  });
-
-  it('says the class of what the probe found: a sign-in, or no access', async () => {
-    const world = watched();
-    await attached(world, { acme: [record('a', 'A'), record('b', 'B')] });
-    await world.fire(HEALTHY_MS);
-    await world.fire(HEALTHY_MS);
-    expect(world.asked.map((call) => call.key)).toEqual(['a', 'b']);
-    for (let round = 0; round < 2; round += 1) {
-      world.asked[0].resolve({ status: 'UNAUTHORIZED' });
-      world.asked[1].resolve({ status: 'FORBIDDEN', error: 'Forbidden' });
-      await flush();
-      if (round === 0) {
-        for (const wait of [RETRY_MS, RETRY_MS]) {
-          await world.fire(wait);
-        }
-
-        world.asked.splice(0, 2);
-        world.asked.splice(2);
-      }
-    }
-
-    expect([stateOf(world, 'acme', 'a'), stateOf(world, 'acme', 'b')]).toEqual(['unauthorized', 'forbidden']);
-  });
-
-  it('takes a probe that throws, and one that never answers, as not healthy', async () => {
-    const world = watched();
-    await attached(world, MAIN);
-    await world.fire(HEALTHY_MS);
-    world.asked[0].reject(wails(NOT_RESPONDING));
-    await flush();
-    await world.fire(RETRY_MS);
-    // The second probe never answers: its own timeout speaks for it.
-    await world.fire(PROBE_TIMEOUT_MS);
-
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable', reason: 'The server did not answer.' });
-  });
-
-  it('asks nothing of a connection that is not connected, nor of one whose start or verb is running', async () => {
-    const world = watched();
-    await attached(world, { acme: [record('off', 'Off', 'DISCONNECTED'), record('bad', 'Bad', 'FAILED'), record('main', 'Main')] });
-    expect(world.pending().map((timer) => timer.ms)).toEqual([HEALTHY_MS]);
-
-    const held = world.store.hold('acme', 'main', 'checking');
-    expect(held.ok).toBe(true);
-    await world.fire(HEALTHY_MS);
-    expect(world.asked).toHaveLength(0);
-    expect(world.pending().map((timer) => timer.ms)).toEqual([HEALTHY_MS]);
-  });
-
-  it('asks nothing while the window is hidden, and goes on waiting', async () => {
-    let shown = false;
-    const world = watched({ visible: () => shown });
-    await attached(world, MAIN);
-
-    await world.fire(HEALTHY_MS);
-    expect(world.asked).toHaveLength(0);
-    shown = true;
-    await world.fire(HEALTHY_MS);
-    expect(world.asked).toHaveLength(1);
-  });
-
-  it('forgets what it found when the connection is no longer connected, and stops its timers when it is undone', async () => {
-    const world = watched();
-    const detach = world.store.attach();
-    world.reads[0].resolve(MAIN);
-    await flush();
-    await world.fire(HEALTHY_MS);
-    world.asked[0].resolve(refused);
-    await flush();
-    await world.fire(RETRY_MS);
-    world.asked[1].resolve(refused);
-    await flush();
-    expect(stateOf(world, 'acme', 'main')).toBe('unreachable');
-
-    const read = world.store.refresh();
-    world.reads[1].resolve({ acme: [record('main', 'Main', 'DISCONNECTED')] });
-    await read;
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'disconnected' });
-    expect(connection(world, 'acme', 'main')).not.toHaveProperty('since');
-    expect(world.pending()).toHaveLength(0);
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable', reason: 'The server refused the connection.', since: Date.parse(found) });
 
     const again = world.store.refresh();
-    world.reads[2].resolve(MAIN);
+    world.reads[1].resolve({ acme: [record('main', 'Main')] });
     await again;
-    expect(stateOf(world, 'acme', 'main')).toBe('connected');
-    expect(world.pending()).toHaveLength(1);
-    detach();
-    expect(world.pending()).toHaveLength(0);
-  });
-
-  it('shows a connection connected after a start that worked, whatever the probes found before it', async () => {
-    const world = watched();
-    await attached(world, MAIN);
-    await world.fire(HEALTHY_MS);
-    world.asked[0].resolve(refused);
-    await flush();
-    await world.fire(RETRY_MS);
-    world.asked[1].resolve(refused);
-    await flush();
-    expect(stateOf(world, 'acme', 'main')).toBe('unreachable');
-
-    const start = world.store.connect('acme', 'main');
-    expect(stateOf(world, 'acme', 'main')).toBe('connecting');
-    world.starts[0].resolve({ status: 'CONNECTED' });
-    await flush();
-    world.reads[1].resolve(MAIN);
-    await start;
-
     expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connected' });
     expect(connection(world, 'acme', 'main')).not.toHaveProperty('since');
   });
 
-  it('asks twice a minute of a healthy connection and no more', async () => {
-    const world = watched();
-    await attached(world, MAIN);
-    for (let minute = 0; minute < 3; minute += 1) {
-      await world.fire(HEALTHY_MS);
-      world.asked[world.asked.length - 1].resolve({ status: 'CONNECTED' });
-      await flush();
-      await world.fire(HEALTHY_MS);
-      world.asked[world.asked.length - 1].resolve({ status: 'CONNECTED' });
-      await flush();
-    }
+  it('asks nothing of the host on its own: the only reads are the ones events and verbs ask for', async () => {
+    const world = build();
+    world.store.attach();
+    world.reads[0].resolve({ acme: [record('main', 'Main')] });
+    await flush();
 
-    expect(world.asked).toHaveLength(6);
+    expect(world.reads).toHaveLength(1);
+    expect(world.timers).toHaveLength(0);
   });
 });

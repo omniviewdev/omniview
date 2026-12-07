@@ -30,7 +30,7 @@ export type HostConnection = {
   readonly state: ConnectionState;
   /** Why the last start failed, in one line the host made safe to show. Absent unless the state is a failure the host saw. */
   readonly reason: string | undefined;
-  /** When this window found the connection no longer healthy (milliseconds since the epoch): set only while the state is a loss of health the window's own probe found (`store.ts`, HEALTH), never for a failed start. */
+  /** When the host found the started connection no longer answering (milliseconds since the epoch): present only while the host's list says so (`readinessSince`), never for a failed start. */
   readonly since?: number | undefined;
   /** What this window is doing to it now (`connecting` while a start of this window runs, else the verb that holds it). Absent when it is doing nothing: while it is set, no other verb runs on the connection. */
   readonly busy?: ConnectionBusy | undefined;

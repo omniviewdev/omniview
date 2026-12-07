@@ -7,23 +7,29 @@
 
 ## Cause
 
-The host's readiness (`GetConnectionStatus`, SDK `ConnectionReadinessProvider`) reports only what the plugin registered and never probes the network, so a connection stays CONNECTED after its server goes away. Nothing asked again: the runtime's readiness store (`connectionReadiness.ts`) checked once per mount and on window focus, and the host's connection store (`ui-next/plugins/host/connections/store.ts`) only re-read the host's list.
+The host's readiness (`GetConnectionStatus`, SDK `ConnectionReadinessProvider`) reports only what the plugin registered and never probes the network, so a connection stayed CONNECTED after its server went away. Nothing asked again.
 
 ## Change
 
-- Runtime `connectionReadiness.ts`: while a page uses a connection that is connected, it is probed with `CheckConnection` every 30 s; a probe that fails twice in a row publishes what it found (`error`, `unauthorized`, `forbidden`, with the plugin's line); a lost connection is probed with 5 s, 10 s, 20 s, 40 s, 60 s waits until it answers. No probe while the window is hidden, the plugin is unavailable, or an operation runs.
-- Host `connections/store.ts`: the same rule for every connection the host lists as connected (the window's chrome: the scope lane's picker, Home, the palette). The state becomes `unreachable` ("Not responding", role `error`) or the class of the answer, with `reason` and `since`.
-- Shell `ScopeLane.tsx`: the connection face shows the kit's `Status` for a state that is not healthy, with the reason in its tip. A healthy state shows nothing extra.
+- Host Go, `backend/pkg/plugin/resource/connection_health.go`: one monitor entry for each started connection (not for each window or page). It calls the plugin's `CheckConnection` every 30 s with a 10 s deadline, one call at a time. The second failed check in a row marks the connection lost: `connectionState` then reports FAILED with the public error (503 "Source unavailable", or 401/403) and `readinessSince`, and the existing `connection/status` event is sent with that error and `since`. A lost connection is checked after 5, 10, 20, 40, then every 60 s; the first healthy check sends CONNECTED. A check a window asks for counts as one more sample. A stop, a failed start, a removed connection and an unloaded plugin remove the entry.
+- Windows only consume the event and the list: the host store reads `readinessSince`; the runtime readiness store already maps the event. No UI polling.
+- Shell `ScopeLane.tsx`: the connection face shows the kit's `Status` for a state that is not healthy, with the reason in its tip; the picker row leads with "Since HH:MM".
+
+Cost: 2 `CheckConnection` calls a minute for each started connection, whatever the number of windows. Detection latency, worst case, from the moment the server stops: refused, 30 s + about 0 s + 5 s = 35 s; packets dropped, 30 s + 10 s deadline + 5 s + 10 s = 55 s.
+
+## Not done: a start that failed because the server was down
+
+A connection whose start failed (FAILED with a 503 reason) is not started again by itself: the host has no client for it, so there is nothing to check, and starting it again on a timer would create clients and credentials prompts the person did not ask for. It recovers with a click on the connection or Retry. Ticket filed under the epic.
 
 ## Backend catalog
 
-- TANGENTIAL, `backend/pkg/plugin/resource/controller.go:975` (`connectionState`) and `plugin-sdk/pkg/resource/v2/domain.go:497` (`ConnectionReadinessProvider`): readiness never probes health, so every window and the runtime probe on their own (two probe streams for a connection a page shows: the runtime's and the host store's). A host-side monitor (one probe per connection, with this backoff, sent as the existing `connection/status` event with a state) would remove the polling from the UI. Interim: the two probes in the UI.
-- TANGENTIAL, `plugin-sdk/pkg/types/connection.go:289` (`ConnectionStatusCode`): no code for "server does not answer"; the Kubernetes plugin returns `ERROR` for a refused connection or a timeout (`connection_provider.go`, `checkConnection`), so the UI treats any unclassified probe failure as unreachable.
+- TANGENTIAL, `omniview-plugin-kubernetes/pkg/plugin/resource/connection_provider.go` (`checkConnection`): the check is one `GET /apis`. A plugin that sees watch or informer errors could report loss sooner than the 30 s interval; the host monitor has no input for that yet.
+- TANGENTIAL, `plugin-sdk/pkg/types/connection.go:289` (`ConnectionStatusCode`): no code for "server does not answer"; the Kubernetes plugin answers `ERROR`, so every unclassified failed check is read as unavailable.
 
 ## Dev tools
 
-- `.local/proxy.sh start|stop` (in the workspace): a socat proxy to the real API server, the stand-in for a stopped cluster; kubeconfig `.local/load-lab.json` points at it.
+- `.local/proxy.sh start|stop` (in the workspace): a socat proxy to the real API server, the stand-in for a stopped cluster; kubeconfig `.local/load-lab.json` points at it. `iptables`-style packet drop was not available, so the dropped-packet latency is from the deadline arithmetic and the Go test, not measured live.
 
 ## NOT verified
 
-macOS and Windows; a server that blackholes packets (the probe timeout path is covered by unit tests only); more than one window.
+macOS and Windows; a server that blackholes packets live.

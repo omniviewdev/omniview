@@ -137,6 +137,7 @@ func (c *controller) keepStartFailure(pluginID, connectionID string, failure *ap
 			c.startFailures[pluginID] = make(map[string]*apperror.AppError)
 		}
 		c.startFailures[pluginID][connectionID] = failure
+		c.healthUntrack(pluginID, connectionID)
 		if listed[i].Name != "" {
 			return listed[i].Name
 		}
@@ -166,6 +167,7 @@ func (c *controller) forgetStartFailure(pluginID, connectionID string) {
 // pruneStartFailuresLocked drops the failure of every connection of the plugin that is not in its
 // list any more. The caller holds connsMu and has just written c.connections[pluginID].
 func (c *controller) pruneStartFailuresLocked(pluginID string) {
+	c.healthPruneLocked(pluginID)
 	failures := c.startFailures[pluginID]
 	if len(failures) == 0 {
 		return

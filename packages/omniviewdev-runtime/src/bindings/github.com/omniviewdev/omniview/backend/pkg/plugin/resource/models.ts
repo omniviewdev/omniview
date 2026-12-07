@@ -253,6 +253,11 @@ export class ConnectionState {
     "readinessError"?: apperror$0.AppError | null;
 
     /**
+     * When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
+     */
+    "readinessSince"?: any;
+
+    /**
      * Per-resource source states (resource key → source state).
      */
     "resources": { [_ in string]?: string };
@@ -308,8 +313,8 @@ export class ConnectionState {
     static createFrom($$source: any = {}): ConnectionState {
         const $$createField0_0 = $$createType6;
         const $$createField3_0 = $$createType1;
-        const $$createField4_0 = $$createType9;
-        const $$createField5_0 = $$createType11;
+        const $$createField5_0 = $$createType9;
+        const $$createField6_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connection" in $$parsedSource) {
             $$parsedSource["connection"] = $$createField0_0($$parsedSource["connection"]);
@@ -318,10 +323,10 @@ export class ConnectionState {
             $$parsedSource["readinessError"] = $$createField3_0($$parsedSource["readinessError"]);
         }
         if ("resources" in $$parsedSource) {
-            $$parsedSource["resources"] = $$createField4_0($$parsedSource["resources"]);
+            $$parsedSource["resources"] = $$createField5_0($$parsedSource["resources"]);
         }
         if ("resourceCounts" in $$parsedSource) {
-            $$parsedSource["resourceCounts"] = $$createField5_0($$parsedSource["resourceCounts"]);
+            $$parsedSource["resourceCounts"] = $$createField6_0($$parsedSource["resourceCounts"]);
         }
         return new ConnectionState($$parsedSource as Partial<ConnectionState>);
     }
@@ -346,6 +351,11 @@ export class ConnectionStatusPayload {
      * the status's class alone: the status's own text is never in it.
      */
     "error"?: apperror$0.AppError | null;
+
+    /**
+     * Since is when the host found a started connection no longer answering (connection_health.go); set only on that event.
+     */
+    "since"?: string | null;
 
     /** Creates a new ConnectionStatusPayload instance. */
     constructor($$source: Partial<ConnectionStatusPayload> = {}) {

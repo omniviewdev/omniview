@@ -88,9 +88,9 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
       >
         <Inside face={face} />
         {state === undefined ? null : (
-          <span className={styles.state} data-shell-part="scopeFaceState">
-            <Status role={state.role}>{state.word}</Status>
-          </span>
+          <Status role={state.role} data-shell-part="scopeFaceState">
+            {state.word}
+          </Status>
         )}
         <span className={styles.chevron}>
           <Icon name="chevron-down" size={12} />

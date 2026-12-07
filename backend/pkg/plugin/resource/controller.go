@@ -62,6 +62,8 @@ type ConnectionStatusPayload struct {
 	// the like), which keeps the status the provider answered. For such a status it is the error of
 	// the status's class alone: the status's own text is never in it.
 	Error *apperror.AppError `json:"error,omitempty"`
+	// Since is when the host found a started connection no longer answering (connection_health.go); set only on that event.
+	Since *time.Time `json:"since,omitempty"`
 }
 
 func init() {
@@ -171,6 +173,9 @@ type controller struct {
 	// or it leaves the list. It is guarded by connsMu and bounded by the lists. See
 	// connection_start_failures.go.
 	startFailures map[string]map[string]*apperror.AppError
+
+	// health watches the connections that are started (connection_health.go).
+	health healthMonitor
 
 	// calls registers connection starts and stops. They run their plugin calls
 	// without profilesMu; see beginConnectionCall.
@@ -743,6 +748,11 @@ func (c *controller) startConnection(
 	// registered), which are not failures, record nothing and are published as they always were. The
 	// connection then reads as its provider reports it, as it does after every start that answers.
 	c.forgetStartFailure(pluginID, connectionID)
+	if conn.Status == types.ConnectionStatusConnected {
+		c.healthTrack(pluginID, connectionID)
+	} else {
+		c.healthUntrack(pluginID, connectionID)
+	}
 	c.emitConnectionStatus(ConnectionStatusPayload{
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
@@ -822,6 +832,7 @@ func (c *controller) stopNative(
 	c.connsMu.Unlock()
 
 	c.forgetStartFailure(pluginID, connectionID)
+	c.healthUntrack(pluginID, connectionID)
 	c.emitConnectionStatus(ConnectionStatusPayload{
 		PluginID:     pluginID,
 		ConnectionID: connectionID,
@@ -850,6 +861,7 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 	}
 
 	status, err := provider.CheckConnection(ctx, connectionID)
+	c.healthObserveCheck(pluginID, connectionID, status, err)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
 		c.logger.Errorw(
@@ -988,6 +1000,7 @@ func (c *controller) connectionState(ctx context.Context, pluginID string, conn 
 		}
 		if retErr == nil {
 			c.withStartFailure(pluginID, &state)
+			c.withHealth(pluginID, &state)
 		}
 	}()
 	state = ConnectionState{
