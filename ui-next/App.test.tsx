@@ -4,14 +4,19 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from './App';
 
-// The whole screen, with the page of parts under the controls drawn for real. The tests that are only about the controls and the theme engine are in
-// `App.appearance.test.tsx`, which draws the App without that page: the page is 5,500 nodes, and every lookup in it is dear (docs/ui-next/status/FM2a-fix.md).
+// The whole screen, with the page of parts under the controls drawn for real, but with one part on it: the page takes `?part=<Name>` to show only that part (its probes use it). The page of every part is
+// 31,000 elements, in which every lookup is dear, and on a slow runner these tests ran at their 5 s; `PartsPage.test.tsx` draws the whole page once and holds it to what it claims (every example captioned,
+// nothing written on the document root). The tests that are only about the controls and the theme engine are in `App.appearance.test.tsx` (docs/ui-next/status/FM2a-fix.md).
 
 const root = document.documentElement;
-const renderApp = () => render(<MenuHost><App /></MenuHost>);
+const renderApp = () => {
+  window.history.replaceState(null, '', '/?part=Button');
+  return render(<MenuHost><App /></MenuHost>);
+};
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, '', '/');
 });
 
 describe('ui-next App', () => {
