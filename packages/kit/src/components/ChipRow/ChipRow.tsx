@@ -166,7 +166,7 @@ export function ChipRow({ items, ...rest }: ChipRowProps) {
           className={styles.more}
           aria-label={`${hidden.length} more: ${labels.join(', ')}`}
           {...dataAttributes(attributes)}
-          {...dataAttributes('data-ov-card-binding' in attributes ? { 'data-ov-card-arrow': 'down' } : tip(labels.join('\n')))}
+          {...dataAttributes('data-ov-card-binding' in attributes ? { 'data-ov-card-arrow': 'down', 'data-ov-card-enter': '' } : tip(labels.join('\n')))}
         >
           <Chip size="small" tone="neutral">{`+${hidden.length}`}</Chip>
         </button>

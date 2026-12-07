@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MenuHost } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeNotices } from '../core/notices/testing';
 import { createPanelStore, type PanelStore } from '../core/panel';
@@ -444,6 +445,33 @@ describe('the strip as a tablist', () => {
     for (const wrapper of wrappers) {
       expect(wrapper.getAttribute('role') === 'tab' || (wrapper.getAttribute('role') === null && !wrapper.hasAttribute('tabindex'))).toBe(true);
       expect(wrapper.querySelectorAll('[role="tab"]')).toHaveLength(wrapper.getAttribute('role') === 'tab' ? 0 : 1);
+    }
+  });
+});
+
+describe('a session tab with the session cards mounted: Enter and Space are the tab\'s own', () => {
+  // The shell mounts the one hover host with its panel, and a session tab asks for its card with the Down arrow. Enter and Space select the tab, as they do any button; a card that took them would leave the tab where it was.
+  const tabs = (): HTMLElement[] => [...document.querySelectorAll<HTMLElement>('[data-shell-part="sessionTab"] [role="tab"]')];
+  const selected = (): string[] => tabs().filter((one) => one.getAttribute('aria-selected') === 'true').map((one) => one.getAttribute('aria-label') ?? '');
+  const focus = (target: HTMLElement) => {
+    act(() => {
+      target.focus();
+    });
+  };
+
+  it.each([
+    ['Enter', '{Enter}'],
+    ['Space', ' '],
+  ])('selects the focused tab with %s', async (_name, keys) => {
+    const user = userEvent.setup();
+    mount([session('zsh'), session('bash'), session('fish')]);
+    const [initial] = selected();
+    // Each target is not the tab that is selected when its key is pressed, so a press that does nothing shows.
+    const order = [...['zsh', 'bash', 'fish'].filter((name) => name !== initial), ...(initial === undefined ? [] : [initial])];
+    for (const name of order) {
+      focus(screen.getByRole('tab', { name }));
+      await user.keyboard(keys);
+      expect(selected()).toEqual([name]);
     }
   });
 });

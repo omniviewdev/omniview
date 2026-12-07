@@ -69,6 +69,7 @@ describe('a row that does not fit', () => {
     const more = screen.getByRole('button');
     expect(more.hasAttribute('data-ov-card-binding')).toBe(true);
     expect(more.getAttribute('data-ov-card-arrow')).toBe('down');
+    expect(more.hasAttribute('data-ov-card-enter')).toBe(true);
     expect(more.hasAttribute('data-ov-tip')).toBe(false);
   });
 
