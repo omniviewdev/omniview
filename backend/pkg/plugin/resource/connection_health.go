@@ -115,7 +115,7 @@ func (c *controller) healthTrack(pluginID, connectionID string) *ConnectionStatu
 	}
 	entry := m.entries[key]
 	if entry == nil {
-		entry = &healthEntry{stop: nil, token: 0, failures: 0, lost: nil, since: time.Time{}}
+		entry = &healthEntry{stop: nil, token: 0, failures: 0, lost: nil, since: time.Time{}, inFlight: false}
 		m.entries[key] = entry
 	}
 	if entry.failures > 0 || entry.lost != nil {
@@ -271,6 +271,8 @@ func (c *controller) healthObserveCheck(pluginID, connectionID string, status ty
 }
 
 // healthObserve takes one finding. token is the timer's, which a later schedule makes stale; 0 is a sample from a window's check.
+//
+//nolint:gocognit // one switch over the verdicts, with the in-flight rule; splitting it would scatter the lock.
 func (c *controller) healthObserve(key healthKey, token uint64, finding healthFinding) {
 	m := &c.health
 	m.mu.Lock()
