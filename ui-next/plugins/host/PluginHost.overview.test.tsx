@@ -236,10 +236,10 @@ describe('the overview page of a route', () => {
     expect(selectedTab()).toHaveAccessibleName('Overview, north');
   });
 
-  it('is a document: the page scrolls, header and body together, as a detail page does, and not a pane', () => {
+  it('is a pane, as a detail page is: the header and the strip stay and the tab\'s panel scrolls', () => {
     mount({ link: at(KEY) });
 
-    expect(document.querySelector('[data-page-slot]')).toHaveAttribute('data-layout', 'document');
+    expect(document.querySelector('[data-page-slot]')).toHaveAttribute('data-layout', 'pane');
   });
 
   it('keeps the sidebar\'s overview entry current, as the plugin\'s home and as an entry of its sidebar', () => {

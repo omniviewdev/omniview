@@ -1,0 +1,65 @@
+@layer ov.components {
+  /* The frame of a large view: chrome rows as tall as they are, then the one scroll region, which takes what is left. It fills its parent and shrinks inside it, so a
+     parent that is a flex column or a grid with a definite height needs nothing else. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    block-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  .chrome {
+    flex: none;
+    min-inline-size: 0;
+  }
+
+  /* The 12 px under a page header belong to the view that holds it (the header has no margin of its own); the frame's header row keeps them, so every view has the same rhythm. */
+  .header {
+    flex: none;
+    min-inline-size: 0;
+    padding-block-end: var(--ov-spacing-12);
+  }
+
+  /* The one scroll region. The lane of its scrollbar is always reserved, so content never shifts when a tab is longer than the viewport; the scroll does not chain to the page. */
+  .body {
+    flex: 1 1 0;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow-x: auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  /* The pane gives a page no bottom inset (a data view's footer is its own), so a scrolling body keeps the 12 px under its last line, inside the scroll region. */
+  .body:not([data-ov-fill]) {
+    padding-block-end: var(--ov-spacing-12);
+  }
+
+  .body:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* A body that owns no scrolling: its child fills it and decides what scrolls inside it. */
+  .body[data-ov-fill] {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    scrollbar-gutter: auto;
+  }
+
+  .body[data-ov-fill] > * {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+    overflow: auto;
+  }
+
+  .body[data-ov-fill] > * > * {
+    flex-shrink: 0;
+  }
+}

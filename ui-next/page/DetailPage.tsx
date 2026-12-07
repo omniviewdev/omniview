@@ -18,6 +18,7 @@ import {
   type PageHeaderProps,
   type PageOperation,
   type TabsProps,
+  ViewFrame,
 } from '@omniviewdev/kit';
 import { useId, useState, type ReactNode } from 'react';
 import styles from './DetailPage.module.css';
@@ -34,6 +35,8 @@ import { useRefreshFeedback } from './useRefreshFeedback';
 export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'selected' | 'onSelect'> & {
   readonly overview: Extract<DetailTabContent, { kind: 'overview' }> | undefined;
   readonly fill: boolean;
+  /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
+  readonly header: ReactNode;
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
 };
 
@@ -238,26 +241,31 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
     },
   };
 
+  const header = (
+    <div className={styles.top} data-detail-part="header">
+      <PageHeader
+        title={model.heading}
+        tile={model.visual === undefined ? definition.tile : { ...definition.tile, visual: model.visual }}
+        state={model.state}
+        facts={model.facts}
+        commands={commands}
+        extendMenu={extendMenu}
+        operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
+      />
+    </div>
+  );
+
+  // The header and the strip are the frame's fixed chrome; the tab's panel is its one scroll region (or, for a tab that owns its scrolling, its whole body).
   return (
     <>
-      <div className={styles.top} data-detail-part="header">
-        <PageHeader
-          title={model.heading}
-          tile={model.visual === undefined ? definition.tile : { ...definition.tile, visual: model.visual }}
-          state={model.state}
-          facts={model.facts}
-          commands={commands}
-          extendMenu={extendMenu}
-          operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
-        />
-      </div>
       {renderStrip ? renderStrip({
-        ...strip, fill, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        ...strip, header, fill, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
         panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
-      }) : <>
-        <Tabs {...strip} />
-        <TabPanel id={id} selected={model.selected} data-detail-tab-fill={fill ? '' : undefined}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
-      </>}
+      }) : (
+        <ViewFrame header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
+          <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
+        </ViewFrame>
+      )}
       <span className={styles.live} role="status">
         {feedback.announcement}
       </span>

@@ -1,4 +1,4 @@
-import { TabPanel, Tabs, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
+import { TabPanel, Tabs, ViewFrame, type MenuItem, type PageHeaderProps, type TabsItem } from '@omniviewdev/kit';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
 import { useCallback, useContext, useLayoutEffect, useMemo, useState } from 'react';
 import type { OwnerDetailStrip } from '../../page/DetailPage';
@@ -195,7 +195,7 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
 
   const selectedId = selected?.id ?? strip.selected;
   return <DetailFocus id={strip.id} selected={selectedId}>
-    <Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
+    <ViewFrame header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
       const peer = faces.find(face => face.id === id);
       if (peer && point && scope) {
         if (scope.current() && scope.authority.eligible(point.placement).includes(peer.binding) && scope.current()) {
@@ -205,11 +205,12 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
         choose(undefined);
         strip.onSelect(id);
       }
-    }} />
-    <TabPanel id={strip.id} selected={selectedId} data-detail-tab-fill={!selected && strip.fill ? '' : undefined} data-extension-slot={selected ? undefined : overview?.requests.map(request => request.point).join(' ')}>
-      {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
-        root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') as ExtensionRootV1 | undefined : undefined} />
-        : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
-    </TabPanel>
+    }} />}>
+      <TabPanel id={strip.id} selected={selectedId} data-extension-slot={selected ? undefined : overview?.requests.map(request => request.point).join(' ')}>
+        {selected && point ? <ExtensionView key={`${point.placement.generation}/${selected.binding.generation}`} placement={point.placement} binding={selected.binding}
+          root={selected.binding.read ? ownData(host.source.view, 'extensionRoot') as ExtensionRootV1 | undefined : undefined} />
+          : strip.panel(scope && overview && <OverviewOutlets key={strip.selected} scope={scope} overview={overview} strip={strip} />)}
+      </TabPanel>
+    </ViewFrame>
   </DetailFocus>;
 }

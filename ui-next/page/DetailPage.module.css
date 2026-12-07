@@ -3,7 +3,6 @@
 @layer ov.shell {
   .top {
     min-width: 0;
-    padding-block-end: var(--ov-spacing-12);
   }
 
   /* The Overview with an aside: a main column that takes two shares and an aside that takes one, side by side from 992 px of page width (680 + 12 + 300) and stacked below it. */

@@ -23,25 +23,6 @@
     padding: var(--ov-spacing-12);
   }
 
-  /* Fill only an opted-in detail panel. Keep the header and strip in their usual flow. */
-  .content:has(> [data-detail-tab-fill]) {
-    display: flex;
-    flex-direction: column;
-    block-size: 100%;
-  }
-
-  .content > [data-detail-tab-fill] {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    min-block-size: 0;
-    overflow: auto;
-  }
-
-  .content > [data-detail-tab-fill] > * {
-    flex-shrink: 0;
-  }
-
   /* In pane layout the page owns scrolling and fills the island. Its footer supplies its own bottom inset. */
   .page[data-layout='pane'] {
     display: flex;

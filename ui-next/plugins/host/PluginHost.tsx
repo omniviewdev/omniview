@@ -639,8 +639,8 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     plugin: { name: contribution.plugin.name },
     ...holding,
     rail: railData,
-    // A detail page is a document: the page scrolls, header and body together (ch16 S15), and so is an overview page, which draws the same anatomy for a scope, and a custom page unless it says it owns its scrolling (`layout`). A list owns its own scrolling.
-    layout: page?.kind === 'detail' || page?.kind === 'overview' ? 'document' : page?.kind === 'custom' ? (page.layout ?? 'document') : 'pane',
+    // A detail page and an overview page (which draws the same anatomy for a scope) are panes: their header and strip are the frame's fixed chrome and the active tab's panel is its one scroll region (`ViewFrame`). A custom page is a document unless it says it owns its scrolling (`layout`). A list owns its own scrolling.
+    layout: page?.kind === 'custom' ? (page.layout ?? 'document') : 'pane',
     sidebar,
     scope: lane,
     ...(page?.kind === 'custom' && inspector !== undefined ? { inspector } : {}),
