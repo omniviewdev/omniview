@@ -62,7 +62,8 @@ import (
 // records, their ids, owners and kinds, and the length of their ciphertexts. Owner
 // and kind are in the clear because the seals bind them and because List filters on
 // them without opening a record. Meta, Secret and Updated are only in the sealed
-// payload.
+// payload. UnauthenticatedIndex lists the ids, owners and kinds for a store whose key is
+// not available, and says in its own documentation what that is worth.
 //
 // What the format does not prevent. Someone who can write the file but does not have
 // the key can delete it, and can put back an older file that was valid: the tag does

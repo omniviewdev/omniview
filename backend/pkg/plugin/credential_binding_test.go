@@ -616,12 +616,12 @@ func TestAStoreThatCannotBeReadFailsTheStartOfABoundConnectionClosedAndNotThatOf
 	require.Equal(t, []string{api}, f.attached(bindingPluginA)[3].slots)
 }
 
-// A host that starts with a store file that it cannot read cannot say which connections of a plugin are bound, and does not guess:
-// every start of the plugin's connections is refused, with the class of a credential store that cannot be read and nothing attached,
-// the connection that is bound and the one that may be as well, for a plugin that falls back to what it finds itself would run on that
-// as a connection that is connected. The plugin's bindings are read at the first start after the store can be read, and the bound
-// connection is then attached what it is bound to.
-func TestAHostThatStartsWithAStoreFileItCannotReadRefusesEveryStartOfThePluginsConnectionsUntilItCan(t *testing.T) {
+// A host that starts with a store file whose key it does not have cannot read the bindings of a plugin's connections, and does not guess: the
+// start of a connection that is bound is refused, with the class of a credential store that cannot be read and nothing attached, for a plugin
+// that falls back to what it finds itself would run on that as a connection that is connected. What the file says in the clear tells which are
+// bound, and a connection that it has no record of bindings for is started (credential_binding_index_test.go). The plugin's bindings are read at
+// the first start after the store can be read, and the bound connection is then attached what it is bound to.
+func TestAHostThatStartsWithAStoreFileItCannotReadRefusesTheStartOfABoundConnectionUntilItCan(t *testing.T) {
 	f := newBindingFixture(t)
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
 	token := f.createToken(bindingPluginA, "secret-a")
@@ -633,9 +633,9 @@ func TestAHostThatStartsWithAStoreFileItCannotReadRefusesEveryStartOfThePluginsC
 	require.Equal(t, credentialstore.LockedKeyMissing, f.held.State())
 
 	require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, bound, 0), "a start of the bound connection is refused")
-	require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, unbound, 0),
-		"and so is one that the host cannot say is not bound: it is not attached the empty set")
-	require.Empty(t, f.attached(bindingPluginA), "nothing was attached")
+	require.NoError(t, f.attach(bindingPluginA, unbound, 0), "and one that the file has no record of bindings for is started")
+	require.Len(t, f.attached(bindingPluginA), 1, "nothing was attached for the bound connection")
+	require.Empty(t, f.attached(bindingPluginA)[0].slots, "and the one that was started is attached the empty set, which is nothing")
 	require.False(t, f.pm.BindsCredentialSources(bindingPluginA, bound), "and nothing is known of what is bound")
 	_, err := f.pm.CredentialBindings(t.Context(), bindingPluginA, "")
 	require.Equal(t, StoredReasonKeyMissing, unavailableOf(t, err))
@@ -643,10 +643,10 @@ func TestAHostThatStartsWithAStoreFileItCannotReadRefusesEveryStartOfThePluginsC
 	f.custody = restore()
 	f.held = f.open(t.Context())
 	require.NoError(t, f.attach(bindingPluginA, bound, 1))
-	require.Equal(t, []string{api}, f.attached(bindingPluginA)[0].slots, "the first start after the store can be read is attached what it was bound to")
+	require.Equal(t, []string{api}, f.attached(bindingPluginA)[1].slots, "the first start after the store can be read is attached what it was bound to")
 	require.True(t, f.pm.BindsCredentialSources(bindingPluginA, bound))
-	require.NoError(t, f.attach(bindingPluginA, unbound, 0), "and a connection that is bound to nothing is attached the empty set")
-	require.Empty(t, f.attached(bindingPluginA)[1].slots)
+	require.NoError(t, f.attach(bindingPluginA, unbound, 0), "and a connection that is bound to nothing is attached the empty set, which it was attached already")
+	require.Empty(t, f.attached(bindingPluginA)[0].slots)
 }
 
 func TestTheBindingsOfAConnectionThatWasRemovedAreCleanedAndThoseOfOthersAreNot(t *testing.T) {

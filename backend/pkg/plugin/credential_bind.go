@@ -225,6 +225,13 @@ type credentialBinds struct {
 	// they keep, and a connection is in it only once they have its removal written down, so that a settlement that covers the hint covers
 	// the removal. It is guarded by mu.
 	owing map[string]map[string]struct{}
+	// provisional is, for each plugin, the connections whose start was decided from the clear index of a credential store that could not
+	// be opened with its key: the file lists no record of bindings for them (credential_binding.go). It is not the table. It says nothing
+	// of what a connection is bound to, it does not mark the plugin's bindings as read (read), and the only thing that asks it is the attach
+	// of the start that was decided, which is refused for a connection that the host does not know (AttachCredentialSources). Nothing of
+	// the removals owed or of the owners that hold a record is derived from it, and every start decides again. It is dropped when the
+	// plugin's bindings are read, when they are dropped, and when the store is reset. It is guarded by mu.
+	provisional map[string]map[string]struct{}
 }
 
 func (b *credentialBinds) bindTimeout() time.Duration {

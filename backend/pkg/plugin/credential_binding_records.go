@@ -37,6 +37,12 @@ import (
 // and the store holds nothing for a host that never bound one: the first binding makes the store file, as the first credential
 // does.
 //
+// What the store file says of a record in the clear (credentialstore, format.go): its id, its owner and its kind. So anyone who has the file
+// sees, for each record of bindings, the plugin and a digest, and the number of them; and anyone who has the ID of a connection can make the
+// digest of the plugin and the connection (bindingRecordID) and see whether a record of that connection's bindings is there, which is how a
+// start is decided while the key is not available (credential_binding.go, startWithoutTheKey). The connection's ID is not in the clear, and
+// neither are the slots and the credentials that it is bound to: they are in the secret, which only the key opens.
+//
 // What is read. A plugin's records are read once for each run of the host, all of them, before the first start of one of its
 // connections asks what the connection is bound to and before the first change of one (readBindings), and are kept in the table that
 // a start reads (credentialBinds.desired). A start never makes the read: the controller asks for it before it registers the start
@@ -44,8 +50,10 @@ import (
 // registration. What a read could not tell is not guessed at. A record that the host holds and cannot read (another layout, a damaged
 // secret, or the record of another connection than its id says) is remembered by its id, which is a function of the plugin and the
 // connection, and the start of that connection is refused; a store that cannot be read is an error, and every start of the plugin's
-// connections is refused. A store with no file has nothing bound, and is read as such; and so is a plugin whose erasure is owed, for
-// what the records hold is the previous installation's, and the door refuses it.
+// connections is refused, but for a store whose key is not available: there each start is decided for its connection from the clear index
+// of the file, which is provisional and installs nothing in the table (credential_binding.go, startWithoutTheKey). A store with no file has
+// nothing bound, and is read as such; and so is a plugin whose erasure is owed, for what the records hold is the previous installation's, and
+// the door refuses it.
 
 const (
 	// bindingFormat is the layout of a record, in its meta and in its secret.
@@ -58,6 +66,8 @@ const (
 	// The prefix holds a character that the id of a credential (26 letters and digits) never has, so that the two never meet.
 	bindingIDPrefix = "bind-"
 	bindingIDBytes  = 24
+	// bindingIDDigits is the number of hexadecimal digits that follow the prefix.
+	bindingIDDigits = 2 * bindingIDBytes
 	// bindingIDDomain is hashed in front of the plugin and the connection, so that the digest means this and nothing else.
 	bindingIDDomain = "omniview-credential-binding"
 	// maxBindingConnectionBytes is the longest connection ID that a bind remembers a revision for (credentialhost's limit).
@@ -76,6 +86,20 @@ func validBindingConnection(connection string) bool {
 func bindingRecordID(pluginID, connectionID string) string {
 	sum := sha256.Sum256([]byte(bindingIDDomain + "\x00" + pluginID + "\x00" + connectionID))
 	return bindingIDPrefix + hex.EncodeToString(sum[:bindingIDBytes])
+}
+
+// bindingRecordIDShaped says whether the id has the shape of one that bindingRecordID makes: the prefix, and then as many digits of lower case
+// hexadecimal as the digest has. It says nothing of whose it is, which only the plugin and the connection tell.
+func bindingRecordIDShaped(id string) bool {
+	if len(id) != len(bindingIDPrefix)+bindingIDDigits || id[:len(bindingIDPrefix)] != bindingIDPrefix {
+		return false
+	}
+	for i := len(bindingIDPrefix); i < len(id); i++ {
+		if c := id[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // encodeBindingSecret is the secret of the record of a connection that is bound to slots, which must hold at least one and at
@@ -286,6 +310,45 @@ func (b *credentialBinds) knownLocked(pluginID, connectionID string) bool {
 	return read && !b.unreadableLocked(pluginID, connectionID)
 }
 
+// attachableLocked says whether the attach of the start of the plugin's connection may be made: the table holds what the connection is bound
+// to (knownLocked), or the start decided, from the clear index of a store that could not be opened with its key, that the connection has no
+// record of bindings (provisional), which only the plugin's bindings not being read allows: a grant is not made once they are, and is dropped by
+// the read. Caller holds mu.
+func (b *credentialBinds) attachableLocked(pluginID, connectionID string) bool {
+	_, granted := b.provisional[pluginID][connectionID]
+	return granted || b.knownLocked(pluginID, connectionID)
+}
+
+// grantProvisional says that the start of the plugin's connection was decided from the clear index of a store that could not be opened with its
+// key, which lists no record of bindings for it: its attach is made with the empty set, and the next start decides again. The marks are the ones
+// that were taken before the index was read (marks): it grants nothing, and answers false, once the plugin's bindings were read, or the table
+// was changed or dropped, or the store was reset, since, which the table says and the index no longer does.
+func (b *credentialBinds) grantProvisional(pluginID, connectionID string, dropped, changed uint64) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if _, read := b.read[pluginID]; read || b.dropped[pluginID]+b.reset != dropped || b.changed[pluginID] != changed {
+		return false
+	}
+	if b.provisional == nil {
+		b.provisional = make(map[string]map[string]struct{})
+	}
+	if b.provisional[pluginID] == nil {
+		b.provisional[pluginID] = make(map[string]struct{})
+	}
+	b.provisional[pluginID][connectionID] = struct{}{}
+	return true
+}
+
+// revokeProvisional takes back what grantProvisional granted for the plugin's connection: a start that is decided otherwise leaves none.
+func (b *credentialBinds) revokeProvisional(pluginID, connectionID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.provisional[pluginID], connectionID)
+	if len(b.provisional[pluginID]) == 0 {
+		delete(b.provisional, pluginID)
+	}
+}
+
 // holdsNoRecord says whether the table is known to hold no record of the plugin's connection: the plugin's records were read, the
 // connection is bound to nothing in them, and none of its records is one that could not be read.
 func (b *credentialBinds) holdsNoRecord(pluginID, connectionID string) bool {
@@ -389,7 +452,8 @@ func (b *credentialBinds) movedLocked(pluginID string, dropped bool) {
 }
 
 // install makes the table hold what the records held when a read of them began, if that is still what the table's marks say it was.
-// It answers false when the table was changed or dropped meanwhile, which a read that is not repeated would put back over.
+// It answers false when the table was changed or dropped meanwhile, which a read that is not repeated would put back over. What the starts
+// of the plugin's connections decided from the clear index of a store that could not be opened (provisional) is no longer asked once it holds.
 func (b *credentialBinds) install(
 	pluginID string, loaded map[string]map[string]credentialhost.CredentialID, unreadable map[string]bindingRecord, dropped, changed uint64,
 ) bool {
@@ -410,6 +474,7 @@ func (b *credentialBinds) install(
 		b.read = make(map[string]map[string]bindingRecord)
 	}
 	b.read[pluginID] = unreadable
+	delete(b.provisional, pluginID)
 	return true
 }
 
@@ -430,13 +495,15 @@ func (b *credentialBinds) apply(pluginID, connectionID string, slots map[string]
 }
 
 // drop forgets what the table holds of the plugin, and that it was read: its records were erased, and a plugin installed again
-// under the ID reads its own, and none of what the one before it bound. What was owed a removal goes with the records.
+// under the ID reads its own, and none of what the one before it bound. What was owed a removal goes with the records, and so does what the
+// starts of its connections decided from the clear index of a store that could not be opened (provisional).
 func (b *credentialBinds) drop(pluginID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.desired, pluginID)
 	delete(b.read, pluginID)
 	delete(b.owing, pluginID)
+	delete(b.provisional, pluginID)
 	b.movedLocked(pluginID, true)
 }
 
@@ -444,7 +511,8 @@ func (b *credentialBinds) drop(pluginID string) {
 // and the next start of a connection reads the plugin's records again, of which there are none. It counts as a drop of every plugin's
 // table for the reads and the changes that began before it (marks), so that none of them puts back what it saw or lands on a record
 // that is gone. What a connection holds, which the plugin acknowledged, is not the table's and stays. The removals that were owed in this
-// run are gone with the records, and so is what the host remembered of them.
+// run are gone with the records, and so is what the host remembered of them, and what its starts decided from the clear index of a store
+// that could not be opened.
 func (b *credentialBinds) dropAll() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -452,6 +520,7 @@ func (b *credentialBinds) dropAll() {
 	b.desired = nil
 	b.read = nil
 	b.owing = nil
+	b.provisional = nil
 }
 
 // readBindings reads the plugin's records of bindings into the table, all of them, unless that was done: the controller asks for it

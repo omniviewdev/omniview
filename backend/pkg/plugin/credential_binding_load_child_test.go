@@ -101,32 +101,40 @@ func TestAStartOfABoundConnectionThatTheHostDoesNotListIsAttachedItsSetAllTheSam
 
 // The plugin that goes on without a source (it falls back to what it finds itself) is connected, whatever the host attached or did
 // not. For such a plugin the user's binding is protected only by the host never starting its connection because it could not find out
-// what it is bound to: not with the store file that cannot be read, not with an owed list that cannot, and not with the record of the
-// connection itself that cannot, which refuses that connection and no other.
+// what it is bound to: not with a store file that cannot be read for another reason than its key (a key that is not available is told by
+// the clear index of the file, which lists the connection that is bound and not the others: credential_binding_index_child_test.go), not
+// with an owed list that cannot, and not with the record of the connection itself that cannot, which refuses that connection and no other.
 func TestAConnectionOfAPluginThatFallsBackIsNeverStartedBecauseTheHostCouldNotFindOutWhatItIsBoundTo(t *testing.T) {
 	c := newLoadedBindingChain(t, true)
 	id := c.enter("secret-1")
 	c.set("conn-1", id)
-	refused := func(host *bindingChain, row string) {
+	var created []string // The clients that the plugin made, which each host wrote down after the others.
+	refused := func(host *bindingChain, row string, keyIsGone bool) {
 		t.Helper()
-		for _, connection := range []string{"conn-1", "conn-3"} {
-			requireCode(t, "CREDENTIAL_STORE_UNREADABLE", host.start(connection))
+		requireCode(t, "CREDENTIAL_STORE_UNREADABLE", host.start("conn-1"))
+		if keyIsGone {
+			require.NoError(t, host.start("conn-3"), "%s: the connection that the file has no record of bindings for is started", row)
+			created = append(created, "conn-3=ambient")
+			require.Len(t, host.observer.attaches(), 1, "%s: and is attached a set, which is the empty one", row)
+			require.Empty(t, host.observer.attaches()[0].slots, "%s", row)
+		} else {
+			requireCode(t, "CREDENTIAL_STORE_UNREADABLE", host.start("conn-3"))
+			require.Empty(t, host.observer.attaches(), "%s: and was attached nothing", row)
 		}
-		require.Empty(t, host.plugin(), "%s: the plugin made no client, for either connection", row)
-		require.Empty(t, host.observer.attaches(), "%s: and was attached nothing", row)
+		require.Equal(t, created, host.plugin(), "%s: the plugin made no client for the connection that is bound", row)
 	}
 
 	host := c
 	for _, row := range unreadableStoreRows() {
 		custody, restore := row.damage(t, c.cf)
 		host = host.restartWith(custody)
-		refused(host, row.name)
+		refused(host, row.name, keyIsUnavailable(row.want))
 		restore()
 	}
 	list := filepath.Join(c.cf.svc.Root(), owedFile)
 	require.NoError(t, os.WriteFile(list, []byte("this is not a list"), 0o600))
 	host = host.restart()
-	refused(host, "the list of owed erasures cannot be read")
+	refused(host, "the list of owed erasures cannot be read", false)
 	require.NoError(t, os.Remove(list))
 
 	view, err := host.records.OwnerView(t.Context(), credentialPluginID)
@@ -142,7 +150,7 @@ func TestAConnectionOfAPluginThatFallsBackIsNeverStartedBecauseTheHostCouldNotFi
 	require.NoError(t, healthy.start("conn-3"))
 	require.Equal(t, "ok:1:"+digestOf("secret-1"), healthy.check("conn-1"), "the connection whose record can be read runs on its source")
 	require.Equal(t, "ambient", healthy.check("conn-3"), "a connection that is bound to nothing runs as it always did")
-	require.Equal(t, []string{"conn-1=ok", "conn-3=ambient"}, healthy.plugin(), "and the one whose record cannot be read has no client")
+	require.Equal(t, append(created, "conn-1=ok", "conn-3=ambient"), healthy.plugin(), "and the one whose record cannot be read has no client")
 }
 
 // Where the host has no store file at all, which is every host that has not stored a credential and so every host today, nothing can

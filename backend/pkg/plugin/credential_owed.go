@@ -762,6 +762,78 @@ func (c *CredentialRecords) settled(ctx context.Context, owner string, bindings 
 	return store, nil
 }
 
+// clearIndexLists says whether the file of the credential store, which cannot be opened with its key now, lists a record under the id: the one
+// thing that the host asks of what the file says without its key (credentialstore.Store.UnauthenticatedIndex), and an answer that nothing
+// authenticates (see startWithoutTheKey for what may be decided from it). It is a read that changes nothing, of the store that this attempt has, as
+// the reads of an owner's records are: it settles no erasure and makes no removal. The index itself never asks the key custody; the store for the
+// attempt is the one that storeFor gives, which for a held store that is locked is one opened again, and that asks the custody under the caller's
+// context, which for a start does not wait for a person (LoadCredentialBindings), so it never prompts. It takes the entries of every owner and looks
+// at the id alone, so that an entry of another owner or kind under it is a record that is there all the same. An index that has an entry that is not
+// well formed is not taken for the store's, and is an error (indexTrusted).
+func (c *CredentialRecords) clearIndexLists(ctx context.Context, id string) (bool, error) {
+	if err := c.mu.enter(ctx); err != nil {
+		return false, err
+	}
+	defer c.mu.leave()
+	store, err := c.storeFor(ctx)
+	if err != nil {
+		return false, err
+	}
+	entries, err := store.UnauthenticatedIndex(ctx, "", "")
+	if err != nil {
+		return false, err
+	}
+	if !indexTrusted(entries) {
+		return false, errIndexUntrusted
+	}
+	return slices.ContainsFunc(entries, func(entry credentialstore.IndexEntry) bool { return entry.ID == id }), nil
+}
+
+// errIndexUntrusted is the answer for a clear index that has an entry which the host's store could not have made.
+var errIndexUntrusted = errors.New("plugin: the clear index of the credential store has an entry that is not well formed")
+
+// indexTrusted says whether the clear index of a store that could not be opened with its key can be taken for the store's: every entry is well formed
+// for its kind, its owner is a name that a plugin has, and the ids are in strictly ascending order, which is that no id is listed twice. The id of a
+// record of bindings is one that the host makes itself, so it has exactly the shape of bindingRecordID, and damage to it that leaves a character that is
+// not of that shape is found. What cannot be found is damage that leaves a well formed id: the digits are those of a digest that only the connection's
+// own ID reproduces, and a flipped bit of a hexadecimal digit can leave another (startWithoutTheKey says what is accepted of that). It is the host's
+// check of what the store lists: the store says what the file says and holds no opinion on the ids of the records that the host makes.
+func indexTrusted(entries []credentialstore.IndexEntry) bool {
+	for i := range entries {
+		entry := &entries[i]
+		if i > 0 && entries[i-1].ID >= entry.ID {
+			return false
+		}
+		if !indexOwnerValid(entry.Owner) {
+			return false
+		}
+		switch entry.Kind {
+		case credentialstore.KindBinding:
+			if !bindingRecordIDShaped(entry.ID) {
+				return false
+			}
+		case credentialstore.KindCredential:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// indexOwnerValid says whether the owner is a name that a plugin's ID is: of the characters that the store allows an owner, and no longer than it allows.
+func indexOwnerValid(owner string) bool {
+	if owner == "" || len(owner) > credentialstore.MaxOwnerBytes {
+		return false
+	}
+	for i := range len(owner) {
+		c := owner[i]
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
 // OwnerView returns the credential store as one owner's plugin sees it, once what an uninstall of the plugin left owed
 // has been erased. It is the one function that hands records to code that acts for a plugin: every read and every write of
 // an owner's records goes through it, and it refuses (ErrErasureOwed, ErrOwedListUnreadable) where it cannot settle first.
