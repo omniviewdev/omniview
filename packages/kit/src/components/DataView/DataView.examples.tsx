@@ -180,12 +180,10 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
       onClear: () => {
         setChecked(new Set());
       },
-      actions: (
-        <>
-          <Button size="row" icon="copy">Copy names</Button>
-          <Button size="row" icon="trash" tone="danger">Delete selected</Button>
-        </>
-      ),
+      actions: [
+        { id: 'copy', label: 'Copy names', icon: 'copy', onSelect: () => undefined },
+        { id: 'delete', label: 'Delete selected', icon: 'trash', tone: 'danger', onSelect: () => undefined },
+      ],
     },
   };
   const selection: DataTableSelection<Item> | undefined = initialChecked === undefined ? undefined : {
@@ -363,7 +361,7 @@ export const AppliedFilters = () => <Pane initialGroups={['checkout']} initialSe
 
 /** The same filters in force with no toolbar: the chips are the only controls of the header, so when the last is taken off, or Clear filters is used, the focus goes to the rows' region and not to the page. */
 /** Rows are chosen: the footer carries "N selected", Clear selection and the commands at its end. The toolbar keeps its one line, and the footer keeps its height, so the table does not move when the first row is chosen. */
-export const SelectedRows = () => <Pane initialChecked={['item-0', 'item-1', 'item-4']} />;
+export const SelectedRows = () => <Pane initialChecked={['item-1', 'item-5', 'item-9']} />;
 
 export const AppliedFiltersNoToolbar = () => <Pane initialGroups={['checkout']} initialSearch="api" applied toolbarless />;
 

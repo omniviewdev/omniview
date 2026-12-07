@@ -1,7 +1,8 @@
 @layer ov.components {
-  /* The footer of a collection (design 13 G1 to G5): one flex lane of 12/16 muted tabular text. Its block padding is 8 px above and below the
-     16 px line (the lane's minimum height, 33 px, is the 1 px separator and 32 px), and its inline inset is 12 px, owned once here, so the text
-     starts on the table's first-cell rail. It is the last lane of its pane: the pane adds nothing beneath it. */
+  /* The footer of a collection (design 13 G1 to G5): one flex lane of 12/16 muted tabular text. Its block padding is 4 px above and below the
+     16 px line, and the lane's minimum height is 33 px: the 1 px separator and 32 px, which is also what a 24 px row-size command needs with that
+     padding. Its inline inset is 12 px, owned once here, so the text starts on the table's first-cell rail. It is the last lane of its pane: the
+     pane adds nothing beneath it. */
   .root {
     display: flex;
     box-sizing: border-box;
@@ -38,12 +39,56 @@
     margin-inline-start: auto;
   }
 
+  /* A lane that holds a selection is one line at any width, so choosing a row never makes the table shorter: the notes give way first (they cut
+     their text with an ellipsis), and the count, Clear selection and the commands keep their size. */
+  .root[data-ov-selecting] {
+    flex-wrap: nowrap;
+  }
+
+  .root[data-ov-selecting] > .start {
+    flex: none;
+  }
+
+  /* The selection's count is what the commands act on: the default text colour, where the count of the collection is muted. */
+  .selected {
+    color: var(--ov-fg);
+  }
+
+  /* The count and, with a selection, Clear selection after it. Clear selection is a ghost command with an 8 px inset, so a 4 px gap puts its text 12 px from the count, the lane's rhythm. */
+  .start {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  /* Clear selection: a quiet ghost command in the lane's own size and colour. */
+  .clear {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .clear > button {
+    --_fg: var(--ov-fg-muted);
+
+    font-size: var(--ov-fs-12);
+  }
+
+  .clear > button:hover {
+    --_fg: var(--ov-fg);
+  }
+
   /* The selection's commands: row-size buttons (24 px), the height of the lane's line and padding, so the lane keeps its 33 px. They sit at the very end, closer together than the notes. */
   .actions {
     display: inline-flex;
     align-items: center;
+    flex: none;
     gap: var(--ov-spacing-8);
     min-width: 0;
+  }
+
+  .actions > button {
+    font-size: var(--ov-fs-12);
   }
 
   .count {

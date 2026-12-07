@@ -1,4 +1,5 @@
-import { Button, CollectionFooter } from '@omniviewdev/kit';
+import { CollectionFooter, type CollectionFooterAction } from '@omniviewdev/kit';
+import styles from './CollectionFooter.examples.module.css';
 
 // The footer sits at the bottom of a pane, so each example is the lane alone, at the width of the page it would close.
 
@@ -17,49 +18,59 @@ export const LoadedAndFiltered = () => <CollectionFooter shown={50} total={{ kin
 /** A source that can only estimate its size says so. */
 export const Estimated = () => <CollectionFooter shown={120} total={{ kind: 'estimate', value: 120 }} noun="item" plural="items" />;
 
-/** The selection follows the count in the same cluster, 12 px apart, and "Clear selection" follows it. Nothing else is drawn for a selection that has no commands. */
+const COPY: CollectionFooterAction = { id: 'copy', label: 'Copy names', icon: 'copy', onSelect: () => undefined };
+const DELETE: CollectionFooterAction = { id: 'delete', label: 'Delete selected', icon: 'trash', tone: 'danger', onSelect: () => undefined };
+
+/** The selection follows the count in the same cluster, 12 px apart, in the default text colour where the count is muted, and "Clear selection" follows it, quieter. Nothing else is drawn for a selection that has no commands. */
 export const Selected = () => (
-  <CollectionFooter shown={89} total={{ kind: 'exact', value: 89 }} noun="item" plural="items" selection={{ count: 3, onClear: () => undefined }} />
+  <div className={styles.frame}>
+    <CollectionFooter shown={89} total={{ kind: 'exact', value: 89 }} noun="item" plural="items" selection={{ count: 3, onClear: () => undefined }} />
+  </div>
 );
 
 /**
  * The selection has commands: row-size buttons at the end of the lane, so the 33 px lane stays as tall as it is without a selection. With nothing selected the
- * same lane is the count alone, and the table above it keeps its height.
+ * same lane is the count alone, and the table above it keeps its height. In a lane narrower than 560 px the commands are one "Actions" menu (this example, in a narrow frame, shows it).
  */
 export const SelectedWithActions = () => (
-  <CollectionFooter
-    shown={535}
-    total={{ kind: 'exact', value: 535 }}
-    noun="item"
-    plural="items"
-    selection={{
-      count: 4,
-      onClear: () => undefined,
-      actions: (
-        <>
-          <Button size="row" icon="copy">Copy names</Button>
-          <Button size="row" icon="trash" tone="danger">Delete selected</Button>
-        </>
-      ),
-    }}
-  />
+  <div className={styles.frame}>
+    <CollectionFooter
+      shown={535}
+      total={{ kind: 'exact', value: 535 }}
+      noun="item"
+      plural="items"
+      selection={{ count: 4, onClear: () => undefined, actions: [COPY, DELETE] }}
+    />
+  </div>
 );
 
-/** The commands share the trailing cluster with the notes: the width note, the state of the data, then the commands at the very end. */
+/** The commands share the trailing cluster with the notes: the width note, the state of the data, then the commands at the very end. A note that does not fit is cut with an ellipsis and keeps its tip. */
 export const SelectedWithActionsAndStatus = () => (
-  <CollectionFooter
-    shown={535}
-    total={{ kind: 'exact', value: 535 }}
-    noun="item"
-    plural="items"
-    hiddenColumns={{ names: ['Node', 'Address'] }}
-    status={{ text: 'Refreshing…', busy: true }}
-    selection={{
-      count: 4,
-      onClear: () => undefined,
-      actions: <Button size="row" icon="trash" tone="danger">Delete selected</Button>,
-    }}
-  />
+  <div className={styles.frame}>
+    <CollectionFooter
+      shown={535}
+      total={{ kind: 'exact', value: 535 }}
+      noun="item"
+      plural="items"
+      hiddenColumns={{ names: ['Node', 'Address'] }}
+      status={{ text: 'Some selected rows are hidden, changed, or unavailable.' }}
+      selection={{ count: 4, onClear: () => undefined, actions: [{ ...DELETE, disabledReason: 'Select rows again to delete them.' }] }}
+    />
+  </div>
+);
+
+/** The collection has no count to report yet, but a selection is held: the lane carries the selection alone. */
+export const SelectedWithoutCount = () => (
+  <div className={styles.frame}>
+    <CollectionFooter
+      shown={0}
+      total={{ kind: 'unknown' }}
+      noun="item"
+      plural="items"
+      withoutCount
+      selection={{ count: 2, onClear: () => undefined, actions: [COPY] }}
+    />
+  </div>
 );
 
 /** The width dropped two columns the person did not choose: one muted note, and its tip names them. */

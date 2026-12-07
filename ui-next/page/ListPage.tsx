@@ -10,7 +10,7 @@ import styles from './ListPage.module.css';
 import { clearListFilterMemory, compileListFilter, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
 import { refreshReason } from './refresh';
-import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type ListSelectionState } from './selection';
+import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
@@ -62,39 +62,12 @@ function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['t
   }
 }
 
-type SelectionButtonProps<TRow> = {
-  readonly action: ListSelectionAction<TRow>;
-  readonly reason: string | undefined;
-  readonly takeBatch: ListSelectionState<TRow>['batch'];
-  readonly captureReason: string | undefined;
-  readonly selected: ListSelectionState<TRow>;
-  readonly subscribe: ListSelectionOptions<TRow>['subscribe'];
-};
-
 const noSubscription = () => () => undefined;
 
-function SelectionButton<TRow>({ action, reason, captureReason, selected, takeBatch, subscribe }: SelectionButtonProps<TRow>) {
-  const limit = action.limit;
-  const disabled = reason ?? action.disabledReason ?? (limit !== undefined && selected.count > limit.max ? limit.reason : captureReason);
-  const check = disabled === undefined ? action.blocked : undefined;
-  const blocked = useSyncExternalStore(check === undefined ? noSubscription : subscribe ?? noSubscription, () => check !== undefined && selected.hasBlocked(action.id, check.includes));
-  const unavailable = disabled ?? (blocked ? check?.reason : undefined);
-  return (
-    <Button
-      size="row"
-      icon={action.icon}
-      tone={action.tone}
-      busy={action.busy}
-      disabledReason={unavailable}
-      data-ov-tip={unavailable}
-      onClick={() => {
-        const batch = takeBatch();
-        if (batch !== undefined) {
-          action.onSelect(batch);
-        }
-      }}
-    >{action.label}</Button>
-  );
+/** Where the focus goes when a selection that held it ends: the toolbar's search, else the list's own region. */
+function focusList(from: Element) {
+  const view = from.closest('[data-ov-view]');
+  (view?.querySelector<HTMLElement>('[data-ov-block="toolbar"] input[type="search"]') ?? view?.querySelector<HTMLElement>('[role="region"]'))?.focus({ preventScroll: true });
 }
 
 type SelectionAuthority = {
@@ -145,8 +118,8 @@ export type ListPageProps<TRow> = LegacyListProps<TRow> | FilterListProps<TRow>;
 const NO_ITEMS: readonly MenuItem[] = [];
 const NO_ROWS: readonly never[] = [];
 const NO_PINS: readonly string[] = [];
-type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status'>;
-const HIDDEN_COUNT: Footer = { shown: 0, total: { kind: 'unknown' } };
+type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status' | 'withoutCount'>;
+const HIDDEN_COUNT: Footer = { shown: 0, total: { kind: 'unknown' }, withoutCount: true };
 
 /** Both list kinds share the header, table, sort, scroll, menus and selection. Only their view controls differ. */
 export function ListPage<TRow>(props: ListPageProps<TRow>) {
@@ -633,15 +606,33 @@ function ListCollection<TRow>({
       },
     },
   } : undefined;
-  const selectionFooter = !enabled || selected.count === 0 ? undefined : {
-    count: selected.checked.size,
+  // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
+  const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
+    ?? (action.limit !== undefined && selected.count > action.limit.max ? action.limit.reason : capture?.action === action.id ? selected.captureReason : undefined);
+  const blocked = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined ? '' : options.actions.map(action => (
+    action.blocked !== undefined && disabledOf(action) === undefined && selected.hasBlocked(action.id, action.blocked.includes) ? '1' : '0'
+  )).join(''));
+  const selectionFooter = !enabled ? undefined : {
+    count: selected.count,
     onClear: (event: MouseEvent<HTMLButtonElement>) => {
-      event.currentTarget.closest('[data-ov-view]')?.querySelector<HTMLInputElement>('[data-ov-block="toolbar"] input[type="search"]')?.focus({ preventScroll: true });
+      focusList(event.currentTarget);
       selected.clear();
     },
-    actions: options.actions.map(action => (
-      <SelectionButton key={action.id} action={action} reason={selectionReason} captureReason={capture?.action === action.id ? selected.captureReason : undefined} selected={selected} takeBatch={takeBatch} subscribe={options.subscribe} />
-    )),
+    onFocusLost: focusList,
+    actions: selected.count === 0 ? undefined : options.actions.map((action, index) => ({
+      id: action.id,
+      label: action.label,
+      icon: action.icon,
+      tone: action.tone,
+      busy: action.busy,
+      disabledReason: disabledOf(action) ?? (blocked[index] === '1' ? action.blocked?.reason : undefined),
+      onSelect: () => {
+        const batch = takeBatch();
+        if (batch !== undefined) {
+          action.onSelect(batch);
+        }
+      },
+    })),
   };
   const toolbarContent = compact === true || toolbar === undefined ? toolbar : (
     <WorkspaceToolbar label={`Search and filter ${definition.title}`}>{toolbar}</WorkspaceToolbar>
@@ -725,7 +716,7 @@ function ListCollection<TRow>({
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
         status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
       }}
-      hideFooter={footer === undefined}
+      hideFooter={footer === undefined && !(enabled && selected.count > 0)}
       state={state}
     />
   );

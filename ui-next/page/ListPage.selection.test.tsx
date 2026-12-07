@@ -263,7 +263,8 @@ describe('ListPage: selected rows', () => {
     fireEvent.click(all());
     rerender(page(selection, { rows: [BETA, GAMMA] }));
     expect(all()).toBeChecked();
-    expect(screen.getByText('2 selected')).toBeVisible();
+    // The count is the batch's, which still holds the row that went away: the reason beside it says so.
+    expect(screen.getByText('3 selected')).toBeVisible();
     expect(inspect()).toHaveAccessibleDescription(unavailable);
     fireEvent.click(inspect());
     expect(onSelect).not.toHaveBeenCalled();
@@ -273,6 +274,23 @@ describe('ListPage: selected rows', () => {
     fireEvent.click(all());
     fireEvent.click(inspect());
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rows: [BETA, GAMMA] }));
+  });
+
+  it('sends the focus to the search when the selection ends under a focused command, and leaves a focus that went elsewhere alone', () => {
+    const selection = { actions: [inspectAction(vi.fn())], getRowIdentity };
+    const { rerender } = render(page({ ...selection, scope: 'north' }));
+    fireEvent.click(checkbox('alpha'));
+    inspect().focus();
+    expect(inspect()).toHaveFocus();
+    rerender(page({ ...selection, scope: 'south' }));
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).not.toBeInTheDocument();
+    expect(search()).toHaveFocus();
+
+    fireEvent.click(checkbox('alpha'));
+    inspect().focus();
+    checkbox('beta').focus();
+    rerender(page({ ...selection, scope: 'north' }));
+    expect(checkbox('beta')).toHaveFocus();
   });
 
   it('keeps a bounded action disabled instead of truncating the selected batch for it', () => {

@@ -179,6 +179,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           total={footer.total}
           noun={footer.noun}
           plural={footer.plural}
+          withoutCount={footer.withoutCount}
           selection={footer.selection}
           hiddenColumns={footer.hiddenColumns}
           status={footer.status}

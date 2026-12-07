@@ -1,8 +1,25 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { useLayoutEffect, useRef, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { Button } from '../Button';
+import { Button, type ButtonTone } from '../Button';
+import { widthOf, useMeasure } from '../DataTable/useMeasure';
+import type { IconName } from '../Icon';
+import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { CollectionCount, grouped, type CollectionCountProps } from './CollectionCount';
 import styles from './CollectionFooter.module.css';
+
+/** One command for the selected items. */
+export type CollectionFooterAction = {
+  /** Stable and unique among the commands. */
+  readonly id: string;
+  /** A verb in sentence case: the button's text, and the item's text in the menu the commands move into when the lane is narrow. */
+  readonly label: string;
+  readonly icon?: IconName | undefined;
+  readonly tone?: ButtonTone | undefined;
+  readonly busy?: boolean | undefined;
+  /** Why the command is unavailable. The button stays focusable and says so; in the menu the item is unavailable with this as its tip. */
+  readonly disabledReason?: string | undefined;
+  readonly onSelect: () => void;
+};
 
 /** The rows the person has chosen, and what to do with them. */
 export type CollectionFooterSelection = {
@@ -11,10 +28,15 @@ export type CollectionFooterSelection = {
   /** "Clear selection" was pressed. The button leaves the lane with the selection, so the caller moves the focus. */
   readonly onClear: (event: MouseEvent<HTMLButtonElement>) => void;
   /**
-   * The commands for the selected items, at the end of the lane: `Button`s of size `row`, which are as tall as the lane's line with its padding, so that choosing a row does not
-   * make the footer taller. Drawn only while `count` is above zero.
+   * The commands for the selected items, at the end of the lane, drawn only while `count` is above zero. They are row-size buttons, which are as tall as the lane's line with its
+   * padding, so that choosing a row does not make the footer taller. In a lane narrower than 560 px they become one "Actions" menu, so the lane never wraps.
    */
-  readonly actions?: ReactNode;
+  readonly actions?: readonly CollectionFooterAction[] | undefined;
+  /**
+   * The selection ended (the count fell to zero) while the focus was on one of its controls, which left with it, and nothing took the focus: the caller says where it goes. It is not
+   * called for "Clear selection", which the caller already answered with `onClear`. It receives the footer, to find the collection it closes.
+   */
+  readonly onFocusLost?: ((footer: HTMLElement) => void) | undefined;
 };
 
 export type CollectionFooterProps = {
@@ -23,16 +45,23 @@ export type CollectionFooterProps = {
   readonly total: CollectionCountProps['total'];
   readonly noun: string;
   readonly plural: string;
+  /** The collection has no count to report (it cannot yet): the lane carries the selection and what is ambient, and no count. */
+  readonly withoutCount?: boolean | undefined;
   /** The selection of the collection: its count and, while there is one, its commands. */
   readonly selection?: CollectionFooterSelection | undefined;
   /** Columns the width dropped, not the person's choice: one muted note, named in its tip. The Columns chooser lists them as available. */
   readonly hiddenColumns?: { readonly names: readonly string[] } | undefined;
   /**
    * The ambient state of the data ("Refreshing…", "Updated just now"): one muted item at the end of the lane, after the hidden-columns note. It is not a
-   * live region, because the page's own operation slot announces the work, so it is said once. `busy` marks the work under way (`aria-busy`).
+   * live region, because the page's own operation slot announces the work, so it is said once. `busy` marks the work under way (`aria-busy`). Its text is also its tip, for when the lane cuts it short.
    */
   readonly status?: { readonly text: string; readonly busy?: boolean | undefined } | undefined;
 } & DataAttributes;
+
+/** The width under which the commands of a selection are one menu: the count, Clear selection and two commands need about 570 px. */
+const NARROW = 560;
+/** Before the lane has a size (before layout, and in a test without one) it is taken as wide. */
+const WIDE = 10_000;
 
 /** The note's tip: which columns, and where to get them. */
 function hiddenTip(names: readonly string[]): string {
@@ -40,27 +69,84 @@ function hiddenTip(names: readonly string[]): string {
   return `${names.join(', ')} ${many ? 'fit' : 'fits'} a wider list. Choose ${many ? 'them' : 'it'} in Columns.`;
 }
 
+function itemsOf(actions: readonly CollectionFooterAction[]): readonly MenuItem[] {
+  return actions.map((action) => ({
+    kind: 'action',
+    id: action.id,
+    label: action.label,
+    icon: action.icon,
+    destructive: action.tone === 'danger' ? true : undefined,
+    disabled: action.disabledReason,
+    onSelect: action.onSelect,
+  }));
+}
+
 /**
  * The footer of a collection (design 13 G1 to G5, N1, FT1): one flex lane, 12/16 muted tabular text, the count and the selection in its
  * leading cluster, which is a live region, and ambient status and the selection's commands in the trailing one. A healthy collection prints the count and nothing
  * else: no provenance, no legend, no sentence. It is the last lane of its pane, 33 px high with its separator, and its text starts on
- * the table's first-cell rail. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * the table's first-cell rail. A selection adds "N selected", "Clear selection" and its commands to the same lane, which keeps its height and, while it holds a selection, its one
+ * line. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function CollectionFooter({ shown, total, noun, plural, selection, hiddenColumns, status, ...rest }: CollectionFooterProps) {
+export function CollectionFooter({ shown, total, noun, plural, withoutCount, selection, hiddenColumns, status, ...rest }: CollectionFooterProps) {
   const hidden = hiddenColumns === undefined || hiddenColumns.names.length === 0 ? undefined : hiddenColumns.names;
   const ambient = status === undefined || status.text.trim() === '' ? undefined : status;
   const chosen = selection !== undefined && selection.count > 0 ? selection : undefined;
-  const actions = chosen?.actions === undefined || chosen.actions === null || chosen.actions === false ? undefined : chosen.actions;
+  const actions = chosen?.actions === undefined || chosen.actions.length === 0 ? undefined : chosen.actions;
+
+  const lane = useRef<HTMLDivElement>(null);
+  const width = useMeasure(lane, widthOf, WIDE);
+  const menu = useMenu(() => itemsOf(actions ?? []));
+
+  // Where the focus is: on one of the selection's controls, which the end of the selection takes away with it.
+  const held = useRef(false);
+  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
+    held.current = (event.target as Element).closest('[data-ov-selection]') !== null;
+  };
+
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (event.relatedTarget !== null) {
+      held.current = false;
+      return;
+    }
+
+    // A blur with nowhere to go is a click on nothing, or the control leaving the page with the selection: only the first lets go of the hold.
+    const target = event.target as Element;
+    queueMicrotask(() => {
+      if (target.isConnected) {
+        held.current = false;
+      }
+    });
+  };
+
+  const none = chosen === undefined;
+  const lost = selection?.onFocusLost;
+  useLayoutEffect(() => {
+    if (!none) {
+      return;
+    }
+
+    const had = held.current;
+    held.current = false;
+    const active = document.activeElement;
+    if (had && lane.current !== null && (active === null || active === document.body)) {
+      lost?.(lane.current);
+    }
+  }, [none, lost]);
 
   return (
-    <div {...dataAttributes(rest)} className={styles.root}>
-      <span className={styles.cluster} data-ov-cluster="lead" role="status">
-        <CollectionCount shown={shown} total={total} noun={noun} plural={plural} />
-        {chosen === undefined ? null : <span>{`${grouped(chosen.count)} selected`}</span>}
+    <div {...dataAttributes(rest)} ref={lane} className={styles.root} data-ov-selecting={chosen === undefined ? undefined : ''} onFocus={onFocus} onBlur={onBlur}>
+      <span className={styles.start}>
+        <span className={styles.cluster} data-ov-cluster="lead" role="status">
+          {withoutCount === true ? null : <CollectionCount shown={shown} total={total} noun={noun} plural={plural} />}
+          {chosen === undefined ? null : <span className={styles.selected}>{`${grouped(chosen.count)} selected`}</span>}
+        </span>
+        {chosen === undefined ? null : (
+          <span className={styles.clear} data-ov-selection="">
+            <Button variant="ghost" size="row" onClick={chosen.onClear}>Clear selection</Button>
+          </span>
+        )}
       </span>
-      {chosen === undefined ? null : (
-        <Button variant="ghost" size="row" onClick={chosen.onClear}>Clear selection</Button>
-      )}
       {hidden === undefined && ambient === undefined && actions === undefined ? null : (
         <span className={styles.cluster} data-ov-cluster="end">
           {hidden === undefined ? null : (
@@ -69,13 +155,17 @@ export function CollectionFooter({ shown, total, noun, plural, selection, hidden
             </span>
           )}
           {ambient === undefined ? null : (
-            <span className={styles.note} data-ov-part="status" aria-busy={ambient.busy === true ? 'true' : undefined}>
+            <span className={styles.note} data-ov-part="status" data-ov-tip={ambient.text} aria-busy={ambient.busy === true ? 'true' : undefined}>
               {ambient.text}
             </span>
           )}
           {actions === undefined ? null : (
-            <span className={styles.actions} role="group" aria-label="Selection actions" data-ov-part="selection-actions">
-              {actions}
+            <span className={styles.actions} role="group" aria-label="Selection actions" data-ov-part="selection-actions" data-ov-selection="">
+              {width < NARROW ? (
+                <Button size="row" chevron data-ov-menu-label="Selection actions" {...menuTrigger(menu)}>Actions</Button>
+              ) : actions.map((action) => (
+                <Button key={action.id} size="row" icon={action.icon} tone={action.tone} busy={action.busy} disabledReason={action.disabledReason} data-ov-tip={action.disabledReason} onClick={action.onSelect}>{action.label}</Button>
+              ))}
             </span>
           )}
         </span>

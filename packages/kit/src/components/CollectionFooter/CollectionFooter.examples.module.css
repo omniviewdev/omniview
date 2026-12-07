@@ -1,0 +1,10 @@
+/* The frame an example of a selection stands in: the width of the page that holds it, and no more. A lane with a selection is one line at any width, so a frame narrower than its
+   content (the gallery's cells are about 220 px) cuts it short and never lets it run into its neighbour. This is a consumer's own CSS Module, which is how a consumer lays a part out
+   (the kit's parts have no `className`). */
+@layer ov.plugin {
+  .frame {
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+  }
+}
