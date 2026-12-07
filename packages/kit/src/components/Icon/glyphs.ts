@@ -251,8 +251,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   'filter-x': { box: 24, layers: [{ d: 'M13.013 3H2l8 9.46V19l4 2v-8.54l.9-1.055M22 3l-5 5M17 3l5 5', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide flask-conical (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuFlaskConical. */
   'flask-conical': { box: 24, layers: [{ d: 'M10 2v7.527a2 2 0 0 1-.211 .896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2M8.5 2h7M7 16h10', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
-  /* Int UI nodes/folder_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolder. The body's fill is a literal of the artwork. */
-  folder: { box: 16, layers: [{ d: 'M8.106 4.346L8.253 4.5H8.467H13C13.828 4.5 14.5 5.172 14.5 6V12.133C14.5 12.953 13.932 13.5 13.367 13.5H2.633C2.068 13.5 1.5 12.953 1.5 12.133V3.867C1.5 3.047 2.068 2.5 2.633 2.5H6.122C6.258 2.5 6.388 2.556 6.483 2.654L8.106 4.346Z', fill: '#43454A', stroke: 'ink' }] },
+  /* Int UI nodes/folder_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolder. Drawn as an outline in the ink colour: the artwork's body fill is the literal #43454A of a dark theme, which is a solid dark shape on a light one. */
+  folder: { box: 16, layers: [{ d: 'M8.106 4.346L8.253 4.5H8.467H13C13.828 4.5 14.5 5.172 14.5 6V12.133C14.5 12.953 13.932 13.5 13.367 13.5H2.633C2.068 13.5 1.5 12.953 1.5 12.133V3.867C1.5 3.047 2.068 2.5 2.633 2.5H6.122C6.258 2.5 6.388 2.556 6.483 2.654L8.106 4.346Z', stroke: 'ink' }] },
   /* Int UI actions/newFolder_dark.svg. Copyright 2000-2023 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolderPlus. The plus (the info blue of the mock, a role here) is redrawn with arcs for its quarter circles, 130 bytes where the mock's cubic curves are 370; the body's fill is a literal of the artwork. */
   'folder-plus': {
     box: 16,

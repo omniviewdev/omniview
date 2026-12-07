@@ -175,7 +175,22 @@ export function Chip(input: ChipProps): JSX.Element;
 export type ChipProps = StaticChip | ToggleChip | RemovableChip;
 
 // @public
-export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted';
+export function ChipRow(input: ChipRowProps): JSX.Element;
+
+// @public
+export type ChipRowItem = {
+    readonly key: string;
+    readonly node: ReactNode;
+    readonly label: string;
+};
+
+// @public (undocumented)
+export type ChipRowProps = {
+    readonly items: readonly ChipRowItem[];
+} & DataAttributes;
+
+// @public
+export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted' | 'neutral';
 
 // @public
 export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
@@ -378,6 +393,7 @@ export type DataTableProps<TRow> = {
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
+    readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
 
 // @public
@@ -1577,6 +1593,7 @@ export function MiddleEllipsis(input: MiddleEllipsisProps): JSX.Element;
 export type MiddleEllipsisProps = {
     readonly children: string;
     readonly tail?: number | undefined;
+    readonly path?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -1963,10 +1980,14 @@ export function ResourceChip(input: ResourceChipProps): JSX.Element;
 // @public (undocumented)
 export type ResourceChipProps = {
     readonly children: string;
+    readonly kind?: string | undefined;
     readonly icon?: IconName | undefined;
+    readonly type?: string | undefined;
+    readonly visual?: string | undefined;
     readonly to?: LinkTarget | undefined;
     readonly mono?: boolean | undefined;
     readonly tail?: number | undefined;
+    readonly tip?: string | undefined;
 } & DataAttributes;
 
 // Warning: (ae-forgotten-export) The symbol "Glyph" needs to be exported by the entry point index.d.ts

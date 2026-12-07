@@ -1,0 +1,24 @@
+/* The boxes the examples sit in, narrower or wider than the chips they hold. A fact is muted text beside the chips. */
+@layer ov.components {
+  .wide {
+    width: 480px;
+    max-width: 100%;
+  }
+
+  .narrow {
+    width: 240px;
+    max-width: 100%;
+  }
+
+  .tight {
+    width: 120px;
+    max-width: 100%;
+  }
+
+  .fact {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+}

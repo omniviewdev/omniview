@@ -34,6 +34,11 @@ export function LinkProvider({ handler, children }: LinkProviderProps): ReactEle
   return <LinkContext.Provider value={handler}>{children}</LinkContext.Provider>;
 }
 
+/** The handler of the nearest `LinkProvider`, or null. Kit-internal (not exported from the package): a part that draws links in the window's one popup, which is outside the provider's tree, hands the handler on. */
+export function useLinkHandler(): LinkHandler | null {
+  return useContext(LinkContext);
+}
+
 export type LinkProps = {
   readonly to: LinkTarget;
   readonly children: ReactNode;

@@ -11,6 +11,7 @@ export * from './components/CardGrid';
 export * from './components/ChangeList';
 export * from './components/Checkbox';
 export * from './components/Chip';
+export * from './components/ChipRow';
 export * from './components/CodeEditor';
 export * from './components/CollectionFooter';
 export * from './components/ConfirmDialog';

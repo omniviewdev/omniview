@@ -1,11 +1,13 @@
 import {
   AccessChip,
+  ChipRow,
   DataTable,
   KindLabel,
   LinkProvider,
   ResourceChip,
   Stack,
   type AccessMode,
+  type ChipRowItem,
   type DataTableColumn,
   type IconName,
   type LinkHandler,
@@ -21,20 +23,24 @@ const hrefOf = (target: LinkTarget) => {
 // A handler that goes nowhere: the examples are about the look of the chip.
 const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 
-/** A reference to a thing that has no page of its own: its kind's glyph and its name, as text. */
-export const Static = () => <ResourceChip icon="key-round">orders-credentials</ResourceChip>;
+/** A reference to a thing that has no page of its own: its kind's glyph and its name, as text. The kind is said to a screen reader and in the tip: hover it. */
+export const Static = () => (
+  <ResourceChip kind="Secret" icon="key-round">
+    orders-credentials
+  </ResourceChip>
+);
 
-/** A reference to a thing that has a page: the name in the link colour, a link with the address and the clicks of a `Link`. Hover, Tab to it, or click it. */
+/** A reference to a thing that has a page: the name in the link colour, a link with the address and the clicks of a `Link`, and the name underlined while the pointer is on it. Hover, Tab to it, or click it. */
 export const Linked = () => (
   <LinkProvider handler={QUIET}>
-    <ResourceChip icon="key-round" to={{ page: 'secrets', params: { name: 'orders-credentials' } }}>
+    <ResourceChip kind="Secret" icon="key-round" to={{ page: 'secrets', params: { name: 'orders-credentials' } }}>
       orders-credentials
     </ResourceChip>
   </LinkProvider>
 );
 
-/** No glyph: a chip that only names. */
-export const WithoutGlyph = () => <ResourceChip>orders-credentials</ResourceChip>;
+/** No glyph: a chip that only names, where the column beside it already says the kind. */
+export const WithoutGlyph = () => <ResourceChip kind="Secret">orders-credentials</ResourceChip>;
 
 /** A path or an identifier in the code face. */
 export const Mono = () => (
@@ -43,13 +49,11 @@ export const Mono = () => (
   </ResourceChip>
 );
 
-/** A tip for what the chip is, from `tip()`: the glyph alone does not say it. Hover it. */
+/** A short name with the words of the tip: the chip says "Token" and the tip says what it is. The tip always starts with the whole name. */
 export const WithTip = () => (
-  <LinkProvider handler={QUIET}>
-    <ResourceChip icon="database" to={{ page: 'claims', params: { name: 'orders-data' } }} data-ov-tip="Claim orders-data">
-      orders-data
-    </ResourceChip>
-  </LinkProvider>
+  <ResourceChip kind="Service account" icon="shield-check" tip="Audience vault">
+    Token
+  </ResourceChip>
 );
 
 /** A box narrower than the name: the start gives way with an ellipsis and the end stays whole, in a link as in text. */
@@ -57,7 +61,7 @@ export const Narrow = () => (
   <div className={styles.narrow}>
     <LinkProvider handler={QUIET}>
       <Stack gap={4} align="start">
-        <ResourceChip icon="key-round" tail={8} to={{ page: 'secrets', params: { name: 'orders-credentials-for-the-reconciliation-worker-7x5nx' } }}>
+        <ResourceChip kind="Secret" icon="key-round" tail={8} to={{ page: 'secrets', params: { name: 'orders-credentials-for-the-reconciliation-worker-7x5nx' } }}>
           orders-credentials-for-the-reconciliation-worker-7x5nx
         </ResourceChip>
         <ResourceChip icon="folder" mono tail={12}>
@@ -70,78 +74,56 @@ export const Narrow = () => (
 
 type Row = {
   readonly key: string;
-  readonly name: string;
+  readonly volume: string;
+  /** The first row of a volume says the volume; the rows of its other mounts say only the mount. */
+  readonly first: boolean;
   readonly kind: { readonly icon: IconName; readonly word: string; readonly name: string };
-  readonly source: ReadonlyArray<{ readonly icon: IconName; readonly name: string; readonly to?: LinkTarget; readonly mono?: boolean }>;
+  readonly source: readonly ChipRowItem[];
   readonly path: string;
   readonly access: AccessMode;
 };
 
+const config: ChipRowItem = {
+  key: 'orders-config',
+  label: 'orders-config',
+  node: (
+    <ResourceChip kind="ConfigMap" to={{ page: 'configs', params: { name: 'orders-config' } }}>
+      orders-config
+    </ResourceChip>
+  ),
+};
+const claim: ChipRowItem = { key: 'orders-data', label: 'orders-data', node: <ResourceChip kind="PersistentVolumeClaim">orders-data</ResourceChip> };
+const medium: ChipRowItem = { key: 'medium', label: 'Memory · 64 MiB limit', node: <span className={styles.fact}>Memory · 64 MiB limit</span> };
+
 const ROWS: readonly Row[] = [
-  {
-    key: 'config',
-    name: 'config',
-    kind: { icon: 'file-cog', word: 'ConfigMap', name: 'Configuration map' },
-    source: [{ icon: 'file-cog', name: 'orders-config', to: { page: 'configs', params: { name: 'orders-config' } } }],
-    path: '/etc/orders',
-    access: 'read-only',
-  },
-  {
-    key: 'data',
-    name: 'data',
-    kind: { icon: 'database', word: 'Claim', name: 'Storage claim' },
-    source: [{ icon: 'database', name: 'orders-data', to: { page: 'claims', params: { name: 'orders-data' } } }],
-    path: '/var/lib/orders',
-    access: 'read-write',
-  },
-  {
-    key: 'scratch',
-    name: 'scratch',
-    kind: { icon: 'folder', word: 'Scratch', name: 'Scratch space' },
-    source: [
-      { icon: 'hard-drive', name: 'Node disk' },
-      { icon: 'ruler', name: '64 MiB limit' },
-    ],
-    path: '/tmp/scratch',
-    access: 'read-write',
-  },
+  { key: 'config', volume: 'config', first: true, kind: { icon: 'file-cog', word: 'ConfigMap', name: 'Configuration map' }, source: [config], path: '/etc/orders', access: 'read-only' },
+  { key: 'data#1', volume: 'data', first: true, kind: { icon: 'hard-drive-download', word: 'Claim', name: 'Storage claim' }, source: [claim], path: '/var/lib/orders', access: 'read-write' },
+  { key: 'data#2', volume: 'data', first: false, kind: { icon: 'hard-drive-download', word: 'Claim', name: 'Storage claim' }, source: [], path: '/shared/orders', access: 'read-only' },
+  { key: 'scratch', volume: 'scratch', first: true, kind: { icon: 'folder', word: 'EmptyDir', name: 'Scratch space' }, source: [medium], path: '/tmp/scratch', access: 'read-write' },
 ];
 
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
-  { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name },
+  { id: 'name', header: 'Name', fit: 'id', text: (row) => row.volume, cell: (row) => row.volume },
   {
     id: 'kind',
     header: 'Type',
     fit: 'fixed',
-    width: 128,
-    cell: (row) => (
-      <KindLabel icon={row.kind.icon} name={row.kind.name}>
-        {row.kind.word}
-      </KindLabel>
-    ),
+    width: 120,
+    cell: (row) =>
+      row.first ? (
+        <KindLabel icon={row.kind.icon} name={row.kind.name}>
+          {row.kind.word}
+        </KindLabel>
+      ) : null,
   },
-  {
-    id: 'source',
-    header: 'Source',
-    fit: 'flex',
-    text: (row) => row.source.map((chip) => chip.name).join(' '),
-    cell: (row) => (
-      <Stack direction="row" gap={4}>
-        {row.source.map((chip) => (
-          <ResourceChip key={chip.name} icon={chip.icon} to={chip.to} mono={chip.mono}>
-            {chip.name}
-          </ResourceChip>
-        ))}
-      </Stack>
-    ),
-  },
+  { id: 'source', header: 'Source', fit: 'flex', text: (row) => row.source.map((item) => item.label).join(' '), cell: (row) => (row.first ? <ChipRow items={row.source} /> : null) },
   { id: 'path', header: 'Mounted at', fit: 'flex', text: (row) => [{ text: row.path, font: 'mono' }], cell: (row) => <code>{row.path}</code> },
   { id: 'access', header: 'Access', fit: 'fixed', width: 72, cell: (row) => <AccessChip mode={row.access} /> },
 ];
 
-/** The three chips in the cells of a table: each is as tall as a line of text, so the rows stay 24 px, and a link and a plain chip sit in one cell. */
+/** The parts in the cells of a table: each is as tall as a line of text, so the rows stay 24 px; a volume mounted twice is two rows with a rule above its first; a link and a plain chip sit in one cell. */
 export const InTable = () => (
   <LinkProvider handler={QUIET}>
-    <DataTable label="Volumes" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} rowsAreImmutable />
+    <DataTable label="Volumes" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} groupStart={(row) => row.first} rowsAreImmutable />
   </LinkProvider>
 );

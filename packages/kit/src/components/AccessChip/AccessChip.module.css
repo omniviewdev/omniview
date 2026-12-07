@@ -1,53 +1,24 @@
 @layer ov.components {
-  /* The access chip of the Files tab: a small bordered chip with a two-letter code, 12/16 type, a 1 px edge, the control radius. It is exactly a line of text high (the border
-     is inside the line), so a cell of a 24 px row holds it without growing the row. Read access alone is muted; any write takes the info tone, as `Chip` does. */
+  /* The chip is a `Chip`: this box gives it the text colour (read access alone is muted: the chip's text takes the colour of what it is in) and one width for every mode, so a column of them has
+     one edge. RO is the widest (the lock and the code), and the others are as wide. */
   .root {
-    --_border: var(--ov-info-border);
-    --_bg: var(--ov-info-bg);
-    --_fg: var(--ov-link);
-
-    position: relative;
     display: inline-flex;
     box-sizing: border-box;
-    align-items: center;
-    gap: var(--ov-spacing-4);
     min-width: 0;
     max-width: 100%;
-    height: var(--ov-lh-16);
-    padding: 0 var(--ov-spacing-6);
-    border: 1px solid var(--_border);
-    border-radius: var(--ov-radius-control);
-    background-color: var(--_bg);
-    color: var(--_fg);
-    font-family: var(--ov-font-ui);
-    font-feature-settings: var(--ov-font-features);
-    font-size: var(--ov-fs-12);
-    font-synthesis: none;
-    font-weight: 400;
-    letter-spacing: normal;
-    line-height: var(--ov-lh-16);
     vertical-align: top;
-    white-space: nowrap;
+    color: var(--ov-fg);
   }
 
   .root[data-ov-mode='read-only'] {
-    --_border: var(--ov-border-subtle);
-    --_bg: var(--ov-bg-inline);
-    --_fg: var(--ov-fg-muted);
+    color: var(--ov-fg-muted);
   }
 
-  .root > svg {
-    flex: none;
-  }
-
-  /* The words for assistive technology: out of the flow, 1 px, clipped. The code is the sighted reader's. */
-  .words {
-    position: absolute;
-    inline-size: 1px;
-    block-size: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-    pointer-events: none;
+  /* The chip fills the width and its content sits in the middle of it. */
+  .root > span {
+    flex: 1 1 auto;
+    justify-content: center;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the width of the lock and the code, 47 px, rounded to the one width every mode has */
+    min-width: 48px;
   }
 }

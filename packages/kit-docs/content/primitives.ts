@@ -5,8 +5,8 @@ export const entries = {
     category: 'Primitives',
     summary: 'Show how a file, a mount or a handle is opened as a small bordered chip: RO with a lock, WO or RW.',
     guidance: [
-      'Pass the mode only. The code, the lock, the tone and the words are the part’s: read access alone is muted and drawn with a lock, any write takes the info tone.',
-      'The words (Read only, Write only, Read and write) are what assistive technology reads and what the tip says. The code is for the eye and is hidden from assistive technology.',
+      'Pass the mode only. The code, the lock and the words are the part’s: read access alone is muted and drawn with a lock, and a thing that can be written is in the plain text colour. It is a small Chip with the control edge.',
+      'The words (Read-only, Write-only, Read and write) are what assistive technology reads and what the tip says: the chip is one image named with them. Every mode is one width, so a column of them has one edge.',
       'The chip is as tall as a line of text, so it fits a cell of a 24 px table row. Use it in its own narrow fixed column or after a path, not as a status of the row.',
     ],
   },
@@ -18,6 +18,16 @@ export const entries = {
       'Use onClick for an action. Supply pressed for a toggle so the native button exposes its state through aria-pressed.',
       'Use onRemove instead of onClick for a removable chip. The chip itself remains text, with a separate Remove button named for the chip.',
       'Keep labels short. Chip text can ellipsize, so supply a tooltip yourself if the full label needs to be visible.',
+      'A static chip takes size="small" (16 px, one line of text, for the cells of a 24 px row), an icon, mono, and cut="middle" with a tail for a name whose end tells it apart. tone="neutral" is the control edge with no state, in the text colour of the chip’s context.',
+    ],
+  },
+  ChipRow: {
+    category: 'Primitives',
+    summary: 'A row of chips in one line: each keeps its width, and the ones that do not fit become a +N chip that lists the rest.',
+    guidance: [
+      'Pass items, each with a stable key, the node to draw (a ResourceChip, or a run of text) and its label in words. The row is as tall as a line of text and takes the width of its cell.',
+      'Hover or focus the +N chip and a card lists the items that did not fit, links included; where the window has no hover card the tip lists their labels, and the chip is named with them either way.',
+      'The last item that shows may be cut to about eight characters before the next one goes into the +N chip. Put the items that matter most first.',
     ],
   },
   FacetLabel: {
@@ -42,8 +52,9 @@ export const entries = {
     category: 'Primitives',
     summary: 'The kind of a thing in a cell or a line: a small glyph and one compact word, with the whole name as the tip.',
     guidance: [
-      'Use it for a column of kinds (File, Dir, Pipe) where the word is short and the glyph helps the eye find it. Pass the registry glyph as icon and the compact word as the text.',
-      'Pass name when the word is short for a longer name. It is the tip, which repeats what the label says; the word itself must say the kind, because it is what a screen reader reads.',
+      'Use it for the kind of each row of a column (File, Dir, Pipe; ConfigMap, Secret), where the glyph helps the eye find the row. Use FacetLabel instead for the name of a field or a choice in running text, which is not the kind of a thing.',
+      'Pass the registry glyph as icon and the compact word as the text. The word is muted so the name of the row leads, and it says the kind by itself, because it is what a screen reader reads.',
+      'Pass name when the word is short for a longer name: it is the tip. Without it a word that a narrow cell cuts is shown whole while it is cut.',
       'The label is as tall as a line of text and never wraps, so it fits a cell of a 24 px table row. The word gives way with an ellipsis in a narrow cell; the glyph stays.',
     ],
   },
@@ -61,7 +72,7 @@ export const entries = {
     summary: 'Fits a name in a narrow space while preserving the distinguishing suffix of a long name.',
     guidance: [
       'Place it in a width-constrained cell or row and pass the full name. Names shorter than 13 characters truncate at the end instead.',
-      'Set tail when a known suffix distinguishes similar names. The default keeps a third of a long name, between 6 and 12 characters.',
+      'Set tail when a known suffix distinguishes similar names. The default keeps a third of a long name, between 6 and 12 characters. Set path for a path: its last segments stay whole, from a slash, so a segment is never cut through.',
       'The full name remains available once as real text for assistive technology and copying. TooltipHost can show it when the name is clipped.',
     ],
   },
@@ -87,9 +98,10 @@ export const entries = {
     category: 'Primitives',
     summary: 'A reference to a thing as a small bordered chip: the glyph of its kind and its name, a link when it has a page.',
     guidance: [
-      'Pass the name as text and the kind’s glyph as icon. With to (a page of the plugin and its parameters) the chip is a link made of Link and needs a LinkProvider; without it the chip is plain text, so a reference with no page goes nowhere and looks it.',
-      'Several chips sit in one cell of a table row: each is as tall as a line of text. Lay them out in a row of Stack; each gives way in the middle of its name, keeping the end.',
-      'Set mono for an identifier or a path and tail for how many trailing characters stay whole when it is cut. Add a tip with tip() when the glyph alone does not say what the chip is.',
+      'Pass the name as text, the kind in words as kind (read before the name and the start of the tip, so the kind is never the glyph alone) and the kind’s glyph as icon. type and visual are the keys of the window’s visual store: a glyph a person chose for the type or the thing wins over icon.',
+      'With to (a page of the plugin and its parameters) the chip is a link made of Link and needs a LinkProvider; without it the chip is plain text, so a reference with no page goes nowhere and looks it. A link underlines its name while the pointer is on it.',
+      'Chips are for things that have an identity of their own. A fact (a size, a medium, a path) is a run of muted text, not a chip. Several chips in one cell of a table row go in a ChipRow, which keeps each at its width and says the ones that do not fit.',
+      'Set mono for an identifier or a path and tail for how many trailing characters stay whole when it is cut. Pass tip for more than the kind and the name: the tip always starts with the whole name.',
     ],
   },
   Stack: {
