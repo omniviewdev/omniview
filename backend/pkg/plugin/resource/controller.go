@@ -875,18 +875,28 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 
 }
 
-func (c *controller) LoadConnections(ctx context.Context, pluginID string) (_result []types.Connection, retErr error) {
+func (c *controller) LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error) {
+	return c.loadConnections(ctx, pluginID, false)
+}
+
+// loadConnections is LoadConnections, with the choice of what a failed load does to the list the host holds (see loadConfiguredConnections).
+func (c *controller) loadConnections(ctx context.Context, pluginID string, keepList bool) ([]types.Connection, error) {
+	var retErr error
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.LoadConnections", invocation.Target{Provider: pluginID})
 	if admissionErr != nil {
-		return _result, admissionErr
+		return nil, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
 	ctx, span := tracer.Start(ctx, "resource.LoadConnections")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID))
+	if keepList {
+		ctx = context.WithValue(ctx, keepListKey{}, true)
+	}
 	conns, err := c.loadConfiguredConnections(ctx, pluginID)
 	if err != nil {
+		retErr = err
 		telemetryutil.RecordError(span, err)
 		return nil, err
 	}

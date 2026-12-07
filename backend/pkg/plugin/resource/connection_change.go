@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"reflect"
+	"slices"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -159,8 +160,32 @@ func profileConnectionChanges(current, native []types.Connection, next desiredCo
 	return routes, retire
 }
 
+type keepListKey struct{}
+
+// keepsListOnFailure marks a load whose failure leaves the host's list as it is.
+func keepsListOnFailure(ctx context.Context) bool {
+	keep, _ := ctx.Value(keepListKey{}).(bool)
+	return keep
+}
+
+// emptyConnections is what a failed load does to the list of the generation: the plugin may have changed what it lists.
+func (c *controller) emptyConnections(pluginID string, generation *pluginState) {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if c.plugins[pluginID] != generation {
+		return
+	}
+	c.connsMu.Lock()
+	c.connections[pluginID] = nil
+	c.pruneStartFailuresLocked(pluginID)
+	c.connsMu.Unlock()
+}
+
 // Native discovery may mutate existing configurations. Fence every admitted
 // route before loading, then retire only meaningful changes while still blocked.
+//
+// A load that fails empties the list the host holds, because the plugin may have changed what it lists; a context that keepsListOnFailure
+// leaves the list as it is instead, for a caller that knows the plugin runs on the inventory it had.
 func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID string) (_result []types.Connection, retErr error) {
 	if err := c.lockProfilesQuiescent(ctx, pluginID); err != nil {
 		return nil, err
@@ -168,15 +193,8 @@ func (c *controller) loadConfiguredConnections(ctx context.Context, pluginID str
 	var generation *pluginState
 	var release, addedRelease func()
 	defer func() {
-		if retErr != nil && generation != nil {
-			c.pluginsMu.RLock()
-			if c.plugins[pluginID] == generation {
-				c.connsMu.Lock()
-				c.connections[pluginID] = nil
-				c.pruneStartFailuresLocked(pluginID)
-				c.connsMu.Unlock()
-			}
-			c.pluginsMu.RUnlock()
+		if retErr != nil && generation != nil && !keepsListOnFailure(ctx) {
+			c.emptyConnections(pluginID, generation)
 		}
 		if addedRelease != nil {
 			addedRelease()
@@ -323,12 +341,28 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	// host made, before the new list is published or a connection is started under it. What the sources were attached under is
 	// forgotten only once the routes are retired: a refresh that fails to retire them finds the records again at the next one,
 	// and retires them then.
-	if stale := c.staleCredentialAttachments(pluginID, connections); len(stale) != 0 {
+	stale := c.staleCredentialAttachments(pluginID, connections)
+	if len(stale) != 0 {
 		c.revokeSources(pluginID, stale)
 		if invalidateErr := c.invalidateProfileRoutes(pluginID, stale); invalidateErr != nil {
 			return nil, invalidateErr
 		}
 		c.forgetCredentialAttachments(pluginID, stale)
+	}
+	// A connection the list no longer holds is retired as a load retires it, so
+	// that the watch and a load reach the same state whichever runs first: the routes are retired before the new list is published. The
+	// credential sources of such a connection are the ones the stale attachments above name.
+	if dropped := c.droppedConnections(pluginID, connections, stale); len(dropped) != 0 {
+		// Only the generation that is current retires anything: a listener that was replaced must not touch its successor's routes.
+		c.pluginsMu.RLock()
+		listenerCurrent := c.plugins[pluginID] == generation && generation.ctx.Err() == nil
+		c.pluginsMu.RUnlock()
+		if !listenerCurrent {
+			return nil, resourcev2.NewError("RESET_REQUIRED", "Connection listener generation retired.")
+		}
+		if invalidateErr := c.invalidateProfileRoutes(pluginID, dropped); invalidateErr != nil {
+			return nil, invalidateErr
+		}
 	}
 	if err := c.publishProfileConnections(ctx, pluginID, generation, c.profileNative[pluginID], connections); err != nil {
 		return nil, err
@@ -338,42 +372,31 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	return connections, nil
 }
 
-// RediscoverConnections loads the plugin's connections again, then tells every window and starts the connections that are to start
-// on discovery, as the refresh of a watched source does. A discovery that fails leaves the plugin on the inventory it has, so the
-// host keeps listing what it listed and tells the windows so (a failed load would otherwise empty the host's list while the plugin
-// runs on).
-func (c *controller) RediscoverConnections(ctx context.Context, pluginID string) error {
-	c.pluginsMu.RLock()
-	generation := c.plugins[pluginID]
-	c.pluginsMu.RUnlock()
-	c.connsMu.RLock()
-	retained := make([]types.Connection, len(c.connections[pluginID]))
-	for i, connection := range c.connections[pluginID] {
-		retained[i] = resourcev2.CloneConnection(connection)
+// droppedConnections is, for the caller that holds profilesMu, the connections the host lists that the new list lacks, except the ones
+// already retired. A connection that is still listed under another configuration is left as a refresh always left it.
+func (c *controller) droppedConnections(pluginID string, listed []types.Connection, retired []string) []string {
+	still := make(map[string]bool, len(listed))
+	for i := range listed {
+		still[listed[i].ID] = true
 	}
-	c.connsMu.RUnlock()
+	var dropped []string
+	for _, connection := range c.getConnections(pluginID) {
+		if !still[connection.ID] && !slices.Contains(retired, connection.ID) {
+			dropped = append(dropped, connection.ID)
+		}
+	}
+	return dropped
+}
 
-	if _, err := c.LoadConnections(ctx, pluginID); err != nil {
-		c.restoreRetainedConnections(pluginID, generation, retained)
+// RediscoverConnections loads the plugin's connections again, then tells every window and starts the connections that are to start
+// on discovery, as the refresh of a watched source does. A discovery that fails leaves the host listing what it listed: the plugin
+// runs on the inventory it had, and the windows are told so.
+func (c *controller) RediscoverConnections(ctx context.Context, pluginID string) error {
+	if _, err := c.loadConnections(ctx, pluginID, true); err != nil {
 		c.emitConnectionSync(pluginID)
 		return err
 	}
 	c.emitConnectionSync(pluginID)
 	c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerConnectionDiscovered)
 	return nil
-}
-
-// restoreRetainedConnections puts back the list a failed load emptied, for the plugin generation that held it: the load
-// publishes nothing else when it fails, so only the emptied list needs undoing.
-func (c *controller) restoreRetainedConnections(pluginID string, generation *pluginState, retained []types.Connection) {
-	c.pluginsMu.RLock()
-	defer c.pluginsMu.RUnlock()
-	if generation == nil || c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
-		return
-	}
-	c.connsMu.Lock()
-	defer c.connsMu.Unlock()
-	if len(c.connections[pluginID]) == 0 {
-		c.connections[pluginID] = retained
-	}
 }
