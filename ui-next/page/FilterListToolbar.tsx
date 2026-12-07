@@ -576,15 +576,23 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
       return problem === undefined;
     },
   });
-  // What was typed while the list loaded is applied when it can be; a saved search the person did not touch is put in the field.
+  // What was typed while the list loaded is applied when it can be; a saved search the person did not touch is put in the field. Every transition out of pending is seen, whichever way the toolbar came to it.
   useLayoutEffect(() => {
-    if (wasPending.current && !pending) {
-      wasPending.current = false;
-      if (typed.current) {
-        search.flush();
-      } else if (applied.text !== '') {
-        search.change(applied.text);
+    const left = wasPending.current && !pending;
+    wasPending.current = pending;
+    if (!left) {
+      return;
+    }
+
+    if (typed.current) {
+      // The draft is committed against what is applied now (the draft's own record of it is from before the list loaded), so a text typed and then cleared still clears a saved search.
+      if (search.draft !== applied.text) {
+        setSearchProblem(commit({ ...applied, text: search.draft }));
       }
+
+      typed.current = false;
+    } else if (applied.text !== '') {
+      search.change(applied.text);
     }
   });
   const byField = useMemo(() => {

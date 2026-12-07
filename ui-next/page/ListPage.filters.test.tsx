@@ -411,6 +411,33 @@ describe('the filter list through the real toolbar and table', () => {
     expect(names()).toEqual(['beta/core']);
   });
 
+  it('clears a saved search that was restored under a loading list when the person cleared the field before the rows arrived', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    const input = search();
+    fireEvent.change(input, { target: { value: 'beta' } });
+    fireEvent.change(input, { target: { value: '' } });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(input).toHaveValue('');
+    expect(names()).toHaveLength(5);
+  });
+
+  it('applies a draft typed under a list that was ready, then reloaded, when the same scope returns', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    fireEvent.change(search(), { target: { value: 'beta' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+  });
+
   it('keeps the header and the selection column the page offered while its rows load or are read again, so no column moves when they arrive', () => {
     const hint = [{ id: 'delete', label: 'Delete selected', icon: 'trash' as const, tone: 'danger' as const }];
     const heads = () => screen.getAllByRole('columnheader').map((head) => head.getAttribute('data-ov-kind') ?? head.textContent);

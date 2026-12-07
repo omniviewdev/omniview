@@ -24,8 +24,8 @@ export type SearchFieldProps = {
   /** The text cannot be searched for (a malformed pattern): the field and its count take the error colour. */
   readonly invalid?: boolean | undefined;
   /**
-   * The collection has nothing to search yet (it is loading): the field keeps its place and takes the focus and text as always, drawn in the unavailable colours and marked busy. What is typed is the caller's to apply
-   * when the collection can be searched. Absent, the field takes it from the `DataView` it sits in.
+   * The collection has nothing to search yet (it is loading): the field keeps its place and stays editable, with the edge and the glyph drawn as unavailable and the field marked busy. What is typed is a draft: the caller
+   * applies it when the collection can be searched. Absent, the field takes it from the `DataView` it sits in.
    */
   readonly pending?: boolean | undefined;
 } & DataAttributes;

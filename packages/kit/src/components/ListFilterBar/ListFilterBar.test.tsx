@@ -1038,3 +1038,31 @@ it('is pending inside a DataView that is loading, with no prop, and opens its pa
   fireEvent.click(add);
   expect(screen.getByRole('dialog')).toBeTruthy();
 });
+
+it('dismisses an open panel when the collection starts loading, and removes or clears no filter while it does', () => {
+  mockFacetLane(300);
+  const onRemove = vi.fn();
+  const onClear = vi.fn();
+  const bar = (state: 'loading' | 'ready') => (
+    <DataView
+      label="Items"
+      toolbar={<ListFilterBar label="Search and filter items" search={<SearchField label="Search items" value="" onValueChange={() => undefined} />} fields={[{ ...FIELDS[0]!, readSelection: () => ({ rules: [{ op: 'anyOf', values: [{ label: 'Running' }] }] }) }, ...FIELDS.slice(1)]} pinned={PINS} onPinnedChange={() => undefined} renderEditor={() => <div>editor</div>} onRemoveField={onRemove} onClear={onClear} />}
+      table={{ rows: [], getRowKey: () => '', columns: [] }}
+      footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
+      state={{ kind: state }}
+    />
+  );
+  const { rerender } = render(bar('ready'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  rerender(bar('loading'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const facet = screen.getAllByRole('button').find((button) => button.getAttribute('data-ov-filter-field') === 'state')!;
+  fireEvent.keyDown(facet, { key: 'Delete' });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+  expect(onRemove).not.toHaveBeenCalled();
+  expect(onClear).not.toHaveBeenCalled();
+  rerender(bar('ready'));
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+  expect(onClear).toHaveBeenCalledOnce();
+});

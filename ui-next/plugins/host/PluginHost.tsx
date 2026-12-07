@@ -745,7 +745,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const { frame } = view;
   const source = view.source;
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
-  const listKey = useMemo(() => connection === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', connection, pageId, chosen ?? null]), [entry.id, entry.generation, connection, pageId, chosen]);
+  const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, chosen ?? null]), [entry.id, entry.generation, readIn, pageId, chosen]);
   const { refresh, refreshing, state } = source;
   const { deleteTarget, selectionIdentity } = view;
   const ready = state.kind === 'ready' && !refreshing;

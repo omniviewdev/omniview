@@ -79,7 +79,7 @@ type TableOfProps<TRow> = {
 };
 
 /** The table with the view's name, taking each prop of the caller's explicitly (a part's props are closed: only its `data-*` pass on, to the table's region). */
-function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { readonly pending?: boolean }) {
+function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { readonly pending?: boolean | undefined }) {
   return (
     <DataTable<TRow>
       {...dataAttributes(table)}
@@ -95,7 +95,7 @@ function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { r
       rowsAreImmutable={table.rowsAreImmutable}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
-      pending={pending}
+      pending={pending ?? table.pending}
     />
   );
 }
@@ -170,12 +170,12 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
         </div>
       ) : null}
       <div className={styles.body} data-ov-part="body" role={region ? 'region' : undefined} aria-label={region ? label : undefined} tabIndex={region ? 0 : undefined}>
-        {state.kind === 'ready' ? (
-          table === undefined ? <CardsOf label={label} cards={cards} /> : <TableOf label={label} table={table} rows={table.rows} />
+        {/* The loading and the ready table are one element in one place, so the region, its focus and a sort button survive the arrival of the rows. */}
+        {table !== undefined && (state.kind === 'ready' || state.kind === 'loading') ? (
+          <TableOf label={label} table={table} rows={state.kind === 'loading' ? NO_ROWS : table.rows} pending={state.kind === 'loading' ? true : undefined} />
         ) : null}
-        {state.kind === 'loading' ? (
-          table === undefined ? <CardsLoadingBody label={label} /> : <TableOf label={label} table={table} rows={NO_ROWS} pending />
-        ) : null}
+        {table === undefined && state.kind === 'ready' ? <CardsOf label={label} cards={cards} /> : null}
+        {table === undefined && state.kind === 'loading' ? <CardsLoadingBody label={label} /> : null}
         {state.kind === 'error' ? <ErrorBody title={state.title ?? `Couldn't load ${label}`} message={state.message} onRetry={state.onRetry} action={state.action} /> : null}
         {state.kind === 'empty' || state.kind === 'no-match' ? (
           <CollectionEmpty label={label} state={state} table={table} />
