@@ -1,0 +1,247 @@
+import type { AccessRoute, ResourceReference } from './domain';
+
+// What the host's graph history answers: how the resources of a connection, and the relationships between them, changed
+// over time. Handwritten beside the host's generated transport types, like `graph.ts`, so that a window never imports a
+// generated class. Every request field whose zero value means "the default" is optional.
+
+/**
+ * A point in time as the host sends it: the number of microseconds since 1970-01-01T00:00:00Z in decimal, as a string.
+ * A JavaScript number cannot hold every such count, so none is sent as one. The empty string means "not set": in a
+ * request it takes the field's default (now, or no bound). Read it with `BigInt(instant) / 1000n` for milliseconds.
+ */
+export type GraphHistoryInstant = string;
+
+/** Why the history cannot be served. A window chooses its words from this set, never from text. */
+export type GraphHistoryReason = 'file' | GraphHistoryBuildReason;
+
+// graph-history: remove at publication
+/** This build of the host does not include a graph history. */
+export type GraphHistoryBuildReason = 'notInBuild';
+
+export type GraphHistoryUsage = {
+  readonly fileBytes: number;
+  readonly logBytes: number;
+  readonly usedBytes: number;
+  readonly freeBytes: number;
+  readonly historyStart: GraphHistoryInstant;
+};
+
+export type GraphHistorySetting = { readonly name: string; readonly value: string };
+
+/** What a window learns before it asks for any history. */
+export type GraphHistoryInfo = {
+  /** True when the history can serve the connection that was asked about, or the history as a whole when none was. */
+  readonly available: boolean;
+  /** Why it cannot, when it cannot. */
+  readonly reason?: GraphHistoryReason;
+  readonly version?: string;
+  readonly usage: GraphHistoryUsage;
+  /** The earliest instant any recorded history reaches back to, empty when nothing is recorded. */
+  readonly historyStart: GraphHistoryInstant;
+  readonly settings: readonly GraphHistorySetting[];
+};
+
+/** What a call is about: a plugin, one of its connections and, for a call about one resource, the resource. */
+export type GraphHistoryTarget = {
+  readonly pluginID: string;
+  readonly route: AccessRoute;
+  readonly reference?: ResourceReference;
+};
+
+/** A request that names no plugin and no connection asks about the history as a whole. */
+export type GraphHistoryInfoRequest = { readonly pluginID: string; readonly route: AccessRoute };
+
+/** The versions of one resource, newest first. */
+export type GraphHistoryRequest = {
+  readonly target: GraphHistoryTarget;
+  readonly from?: GraphHistoryInstant;
+  readonly to?: GraphHistoryInstant;
+  /** At most 500. The host's default applies when it is zero. */
+  readonly limit?: number;
+  readonly cursor?: string;
+};
+
+/** The resources around one resource, at one instant. */
+export type GraphHistoryNeighbourhoodRequest = {
+  readonly target: GraphHistoryTarget;
+  /** Empty means now. */
+  readonly at?: GraphHistoryInstant;
+  /** At most 5 in each direction. */
+  readonly up?: number;
+  readonly down?: number;
+  /** At most 64 relationships. Empty means all. */
+  readonly relationships?: readonly string[];
+  /** At most 250, the root included. */
+  readonly maxNodes?: number;
+};
+
+/** What changed in a window, for a connection. */
+export type GraphHistoryChangesRequest = {
+  readonly target: GraphHistoryTarget;
+  /** Limits the answer to one resource type. Empty means every type the caller may read. */
+  readonly type?: string;
+  readonly from?: GraphHistoryInstant;
+  readonly to?: GraphHistoryInstant;
+  /** At most 1000 entries, nodes and edges together. */
+  readonly limit?: number;
+  readonly cursor?: string;
+};
+
+/** Since when, and when not, the populations of a connection were observed. */
+export type GraphHistoryCoverageRequest = {
+  readonly target: GraphHistoryTarget;
+  readonly type?: string;
+  readonly from?: GraphHistoryInstant;
+  readonly to?: GraphHistoryInstant;
+};
+
+/** One read-only statement, run over what the caller may read. */
+export type GraphHistoryStatementRequest = {
+  readonly target: GraphHistoryTarget;
+  /** At most 16 KiB. */
+  readonly text: string;
+  /** A JSON object of at most 16 KiB. */
+  readonly params?: unknown;
+  /** Asks for the plan of the statement instead of its rows. */
+  readonly explain?: boolean;
+  /** At most 10000. 1000 when zero. */
+  readonly maxRows?: number;
+};
+
+/** What the history of a connection holds. */
+export type GraphHistoryCatalogRequest = { readonly target: GraphHistoryTarget };
+
+/** A recorded resource, named the way the host names every resource, with the current authority of its connection. */
+export type GraphHistoryResource = {
+  readonly pluginID: string;
+  readonly route: AccessRoute;
+  readonly reference: ResourceReference;
+};
+
+/** A population: the resources of one type in one scope of one environment. */
+export type GraphHistoryPopulation = { readonly environment: string; readonly type: string; readonly scope: string };
+
+/** Which bound cut an answer. */
+export type GraphHistoryCause = 'depth' | 'nodes' | 'edges' | 'fanOut' | 'rows' | 'scan';
+
+export type GraphHistoryTruncation = { readonly truncated: boolean; readonly causes: readonly GraphHistoryCause[] };
+
+/**
+ * How far to trust an answer. Unknown is never drawn as unchanged: a population that was not observed is named here,
+ * and a read that reaches before the history starts says so instead of failing.
+ */
+export type GraphHistoryCoverage = {
+  readonly partial: boolean;
+  readonly unobserved: readonly GraphHistoryPopulation[];
+  /** How many populations were not observed, when more than `unobserved` lists. */
+  readonly unobservedTotal: number;
+  readonly historyStart: GraphHistoryInstant;
+  readonly beforeHistoryStart: boolean;
+};
+
+/** Whether a resource still exists. A window never offers a live link to a resource that is gone. */
+export type GraphHistoryNodeState = 'live' | 'historical' | 'removed';
+
+export type GraphHistoryNode = {
+  readonly resource: GraphHistoryResource;
+  /** Steps from the root. Negative upstream, positive downstream. */
+  readonly depth: number;
+  readonly state: GraphHistoryNodeState;
+};
+
+/** A relationship between two nodes of a neighbourhood, as it was recorded. `source` and `target` index `nodes`. */
+export type GraphHistoryEdge = {
+  readonly source: number;
+  readonly target: number;
+  readonly type: string;
+  readonly label: string;
+  readonly from: GraphHistoryInstant;
+  readonly to: GraphHistoryInstant;
+};
+
+/** The resources around one resource and the edges between them. The first node is the resource that was asked about. */
+export type GraphHistoryNeighbourhood = {
+  readonly nodes: readonly GraphHistoryNode[];
+  readonly edges: readonly GraphHistoryEdge[];
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+};
+
+export type GraphHistoryChangeKind = 'added' | 'removed' | 'modified';
+
+export type GraphHistoryNodeChange = {
+  readonly kind: GraphHistoryChangeKind;
+  readonly at: GraphHistoryInstant;
+  readonly resource: GraphHistoryResource;
+};
+
+export type GraphHistoryEdgeChange = {
+  readonly kind: GraphHistoryChangeKind;
+  readonly at: GraphHistoryInstant;
+  readonly source: GraphHistoryResource;
+  readonly target: GraphHistoryResource;
+  readonly type: string;
+  readonly label: string;
+};
+
+/** A page of changes in order of time. `next` is the cursor of the next page, empty on the last. */
+export type GraphHistoryChanges = {
+  readonly nodes: readonly GraphHistoryNodeChange[];
+  readonly edges: readonly GraphHistoryEdgeChange[];
+  readonly next: string;
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+};
+
+/** Why a version of a resource ended. A version that is still current has none. */
+export type GraphHistoryEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
+
+export type GraphHistoryVersion = {
+  readonly from: GraphHistoryInstant;
+  /** Empty while the version is current. */
+  readonly to: GraphHistoryInstant;
+  readonly incarnation: string;
+  readonly labels: Readonly<Record<string, string>>;
+  /** The projection the host chose to record: a JSON object, or null for none. Never a body. */
+  readonly attributes: unknown;
+  readonly endReason: GraphHistoryEndReason;
+  readonly sourceRevision: string;
+  readonly eventTime: GraphHistoryInstant;
+  readonly endEventTime: GraphHistoryInstant;
+};
+
+/** A page of the versions of one resource, newest first. */
+export type GraphHistoryVersions = {
+  readonly versions: readonly GraphHistoryVersion[];
+  readonly next: string;
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+};
+
+export type GraphHistoryGap = { readonly from: GraphHistoryInstant; readonly to: GraphHistoryInstant };
+
+export type GraphHistoryPopulationCoverage = {
+  readonly population: GraphHistoryPopulation;
+  /** Empty when the population is not observed now. */
+  readonly observedSince: GraphHistoryInstant;
+  readonly gaps: readonly GraphHistoryGap[];
+};
+
+export type GraphHistoryCoverageResult = {
+  readonly populations: readonly GraphHistoryPopulationCoverage[];
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+};
+
+/** The result of a statement. A window rejects an envelope version it does not know. */
+export type GraphHistoryStatementResult = { readonly envelopeVersion: number; readonly envelope: unknown };
+
+export type GraphHistoryCatalogEntry = { readonly name: string; readonly count: number };
+
+export type GraphHistoryCatalog = {
+  readonly types: readonly GraphHistoryCatalogEntry[];
+  readonly relationships: readonly GraphHistoryCatalogEntry[];
+  readonly labelKeys: readonly GraphHistoryCatalogEntry[];
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+};

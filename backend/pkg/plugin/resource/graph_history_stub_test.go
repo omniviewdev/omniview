@@ -1,0 +1,50 @@
+package resource
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// graph-history: remove at publication
+// TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory is the public build: no history is provided, so Info says
+// the build does not have one and every read says the history is unavailable.
+func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
+	backend, err := graphhistory.Open(graphhistory.Config{Directory: nil, Options: graphhistory.Options{Now: nil}, Logger: nil})
+	require.NoError(t, err)
+	service := NewGraphHistoryService(
+		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, logging.Default(),
+	)
+	ctx := context.Background()
+	connection := GraphHistoryInfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}}
+
+	info, err := service.Info(ctx, connection)
+	require.NoError(t, err)
+	assert.False(t, info.Available)
+	assert.Equal(t, graphhistory.ReasonNotInBuild, info.Reason)
+	global, err := service.Info(ctx, GraphHistoryInfoRequest{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}})
+	require.NoError(t, err)
+	assert.Equal(t, graphhistory.ReasonNotInBuild, global.Reason)
+
+	_, historyErr := service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0")})
+	_, neighbourhoodErr := service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: historyTarget("web-0")})
+	_, changesErr := service.Changes(ctx, GraphHistoryChangesRequest{Target: historyConnection()})
+	_, coverageErr := service.Coverage(ctx, GraphHistoryCoverageRequest{Target: historyConnection()})
+	_, statementErr := service.Statement(ctx, GraphHistoryStatementRequest{Target: historyConnection(), Text: "any statement text"})
+	_, catalogErr := service.Catalog(ctx, GraphHistoryCatalogRequest{Target: historyConnection()})
+	for name, readErr := range map[string]error{
+		"History": historyErr, "Neighbourhood": neighbourhoodErr, "Changes": changesErr,
+		"Coverage": coverageErr, "Statement": statementErr, "Catalog": catalogErr,
+	} {
+		assert.Equal(t, "UNAVAILABLE", codeOf(t, readErr), name)
+	}
+	require.NoError(t, service.ServiceShutdown(), "shutting down a history that is not there is nothing to do")
+}

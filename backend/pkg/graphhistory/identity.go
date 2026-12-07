@@ -1,0 +1,146 @@
+package graphhistory
+
+import (
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// Bounds on what a caller sends. They are the same for every implementation, and the host holds a request to them
+// before it asks one.
+const (
+	// MaxNameBytes is the longest environment handle, resource type, scope key, resource name, label, relationship,
+	// origin or incarnation, in bytes.
+	MaxNameBytes = 512
+	// MaxAllow is the most populations an allow list holds.
+	MaxAllow = 1024
+)
+
+// Environment is an opaque handle to one real target, such as a cluster. The implementation issues it from
+// [Sink.EnsureEnvironment] and recognises it again: the same fingerprints give the same handle in every run. The
+// host keeps the handles of the connections it has ensured and hands them back; it never builds, parses or shows one.
+type Environment string
+
+// ScopeEntry is one identity dimension of a resource, as the host's resource address names it.
+type ScopeEntry struct {
+	Dimension string `json:"dimension"`
+	Value     string `json:"value"`
+}
+
+// Ref names one resource in the recorded history: the environment it lives in, its type, its scope and its name. It
+// carries no authority, no route and no plugin: those belong to a connection, and a recorded resource outlives the
+// connections that observed it.
+type Ref struct {
+	Environment Environment `json:"environment"`
+	// Type is the resource type token of the plugin's catalog.
+	Type string `json:"type"`
+	// Scope is the canonical text of the identity dimensions of the resource, as [ScopeKey] writes it: empty for a
+	// type that has none. It is part of the identity of the resource.
+	Scope string `json:"scope"`
+	// Name is the identifier of the resource inside its type and scope: the ID of its host address.
+	Name string `json:"name"`
+}
+
+// Validate refuses a reference that cannot name a resource: an empty environment, type or name, or text that is too
+// long, not valid UTF-8 or holds a NUL byte.
+func (r Ref) Validate() error {
+	if r.Environment == "" || r.Type == "" || r.Name == "" {
+		return fmt.Errorf("%w: a reference needs an environment, a type and a name", ErrInvalid)
+	}
+	if !validText(string(r.Environment)) || !validText(r.Type) || !validText(r.Scope) || !validText(r.Name) {
+		return fmt.Errorf("%w: a reference holds text that is too long or not valid", ErrInvalid)
+	}
+	return nil
+}
+
+// Population is the unit of observation: one type, in one scope, of one environment.
+type Population struct {
+	Environment Environment `json:"environment"`
+	Type        string      `json:"type"`
+	// Scope is a scope key. In a population the empty scope means every scope of the type, as an observation of the
+	// type that does not name one covers all of them, and in an allow list it admits every scope of the type.
+	Scope string `json:"scope"`
+}
+
+// Validate refuses a population that has no environment or type, or text that is too long or not valid.
+func (p Population) Validate() error {
+	if p.Environment == "" || p.Type == "" {
+		return fmt.Errorf("%w: a population needs an environment and a type", ErrInvalid)
+	}
+	if !validText(string(p.Environment)) || !validText(p.Type) || !validText(p.Scope) {
+		return fmt.Errorf("%w: a population holds text that is too long or not valid", ErrInvalid)
+	}
+	return nil
+}
+
+// Covers reports whether the population holds the resource: the same environment and type, and the same scope or
+// every scope.
+func (p Population) Covers(ref Ref) bool {
+	return p.Environment == ref.Environment && p.Type == ref.Type && (p.Scope == "" || p.Scope == ref.Scope)
+}
+
+// ValidateAllow refuses an allow list that a read may not use. An allow list is what a caller may read, so an
+// empty one admits nothing: it is an error, never "every population", and an implementation that hands the list on to a
+// backend that reads an empty list as unrestricted must refuse it first with this function.
+func ValidateAllow(allow []Population) error {
+	if len(allow) == 0 {
+		return fmt.Errorf("%w: an empty allow list admits nothing", ErrInvalid)
+	}
+	if len(allow) > MaxAllow {
+		return fmt.Errorf("%w: an allow list holds at most %d populations", ErrInvalid, MaxAllow)
+	}
+	for _, population := range allow {
+		if err := population.Validate(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validText(text string) bool {
+	return len(text) <= MaxNameBytes && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+}
+
+// ScopeKey returns the canonical text of the identity dimensions of a resource: the entries in order of dimension,
+// each written dimension=value with both parts escaped as in a URL query, joined by "&". A resource with no
+// dimension has the empty key. The host writes the key of every population and every resource it records, and reads the
+// key of every resource a read returns, so that both sides agree without a catalog. An implementation treats a
+// key as opaque text.
+func ScopeKey(entries []ScopeEntry) string {
+	if len(entries) == 0 {
+		return ""
+	}
+	values := make(url.Values, len(entries))
+	for _, entry := range entries {
+		values.Add(entry.Dimension, entry.Value)
+	}
+	return values.Encode()
+}
+
+// ParseScopeKey returns the entries of a scope key in order of dimension. It refuses text that [ScopeKey] would not
+// have written: a repeated or empty dimension, a bad escape, or entries out of order.
+func ParseScopeKey(key string) ([]ScopeEntry, error) {
+	if key == "" {
+		return nil, nil
+	}
+	values, err := url.ParseQuery(key)
+	if err != nil {
+		return nil, errScopeKey
+	}
+	entries := make([]ScopeEntry, 0, len(values))
+	for dimension, list := range values {
+		if dimension == "" || len(list) != 1 {
+			return nil, errScopeKey
+		}
+		entries = append(entries, ScopeEntry{Dimension: dimension, Value: list[0]})
+	}
+	slices.SortFunc(entries, func(a, b ScopeEntry) int { return strings.Compare(a.Dimension, b.Dimension) })
+	if ScopeKey(entries) != key {
+		return nil, errScopeKey
+	}
+	return entries, nil
+}
+
+var errScopeKey = fmt.Errorf("%w: text is not a scope key", ErrInvalid)

@@ -1,0 +1,205 @@
+package graphhistory
+
+import (
+	"context"
+	"encoding/json"
+)
+
+// Sink takes what the host observes and records it. The host's ingest calls it from the callbacks of its source
+// sessions, often under a lock of its own, so every call that carries frames returns at once: it queues the frame
+// without waiting for a file. An implementation may be a thin adapter over a writer that coalesces changes; the
+// contract does not assume one.
+//
+// The rules a Sink keeps for the host, so that the host need not:
+//
+//   - Frames of one population are recorded in the order they were queued. Populations are independent. Populations
+//     must not overlap: a population with an empty scope covers every scope of its type, so it is not written together
+//     with one that names a scope of the same type.
+//   - The sink stamps each frame with its own clock, never earlier than the frame before it for the population.
+//   - A snapshot is complete only when the host says its enumeration was exhaustive. A complete snapshot closes the
+//     resources of the population that it did not name. A change that arrives while a snapshot is open is recorded at
+//     once and counts as named by it.
+//   - Every path that ends observation of a population ends in [Sink.Reset], which closes its coverage and no fact: the
+//     resources stay as the last state that was seen. A host that dies sends none; the implementation repairs the
+//     coverage a dead run left open when it starts.
+//   - The sink owns the slices, maps and bytes of its arguments from the call on, and may repair them in place: the host
+//     passes values that it does not keep.
+//
+// Every frame call returns nil when the frame is queued. It returns [ErrRelist] when the population must be listed
+// again, [ErrStopped] while recording is stopped, [ErrInvalid] for an argument that no frame can carry, [ErrClosed]
+// after Close and [ErrUnavailable] when nothing is recorded at all.
+type Sink interface {
+	// EnsureEnvironment returns the handle of the environment the spec names, and creates it on first use. It attaches to
+	// the environment every fingerprint of the spec that it lacks. A spec whose strong fingerprints name more than one
+	// environment is [ErrInvalid] and changes nothing. It may wait for a file, so the host calls it once for each
+	// connection, when the connection is ready, and not on a hot path.
+	EnsureEnvironment(ctx context.Context, spec EnvironmentSpec) (Environment, error)
+	// BeginSnapshot says that a listing of the population starts. Changes that arrive before its end are named by it.
+	BeginSnapshot(population Population) error
+	// SnapshotPart adds resources of the listing, in any number of calls of any size: the sink cuts parts that are too
+	// large for one write, and writes them as one run.
+	SnapshotPart(population Population, upserts []Upsert) error
+	// EndSnapshot ends the listing. When complete is true the listing was exhaustive: the resources of the population
+	// that no part named are closed.
+	EndSnapshot(population Population, complete bool) error
+	// Update records the changes a source reported for the population: resources that appeared or changed, and
+	// resources that were removed. A resource is named at most once across the two lists.
+	Update(population Population, upserts []Upsert, removes []Remove) error
+	// Reset says that observation of the population stopped, and why. It is always accepted, also while the population waits
+	// to be listed again, and it ends an open snapshot.
+	Reset(population Population, reason ResetReason) error
+	// Flush writes what is queued and waits for it. It returns the error that stopped recording, if one did.
+	Flush(ctx context.Context) error
+	// Resume ends a stop for want of disk space: the sink sends the batch it held, and the rest. The host calls it when it
+	// has told the person and there is room.
+	Resume(ctx context.Context) error
+	// Close refuses new frames, writes what is queued, resets every population that was written since its last reset,
+	// and releases the files. Called on a [Backend] it ends the backend: every call after it is [ErrClosed]. It may be
+	// called again and returns the same result.
+	Close(ctx context.Context) error
+	// SetEventHandler installs the function that hears of what the host acts on: [Event]. It replaces the one before it and
+	// may be called at any time. The handler is called from goroutines of the sink, never from a frame call, so it
+	// may call the sink; it must return soon. The sink drops events past a bound that only a handler that does not return
+	// can reach, and keeps the state.
+	SetEventHandler(handler func(Event))
+}
+
+// EnvironmentSpec describes a target to [Sink.EnsureEnvironment].
+type EnvironmentSpec struct {
+	// Fingerprints is every fact the host can read about the target itself: at least one, and at least one strong. A
+	// fingerprint never comes from a local path, a profile name, a context name or a credential.
+	Fingerprints []Fingerprint `json:"fingerprints"`
+	// DisplayName labels the environment for people. The implementation keeps the name of the call that created it.
+	DisplayName string `json:"displayName"`
+}
+
+// Fingerprint is one fact about a target that lets the target be recognised again.
+type Fingerprint struct {
+	// Scheme names the kind of fact. The plugin's ID is part of it, so that the facts of two plugins never meet.
+	Scheme string `json:"scheme"`
+	// Value is the fact, compared byte for byte.
+	Value string `json:"value"`
+	// Strong says the fact identifies the target: two specs that share a strong fingerprint name one environment. A
+	// weak fingerprint is a hint that is kept and returned and never decides.
+	Strong bool `json:"strong"`
+	// Exclusive says that an environment has one value of the scheme, so that two environments whose values differ are
+	// different, even when they share another strong fingerprint. It needs Strong.
+	Exclusive bool `json:"exclusive"`
+}
+
+// Upsert states the current projection of one resource.
+type Upsert struct {
+	// Scope is the scope key of the resource. It is set when the population has an empty scope, which covers every scope
+	// of its type, and it equals the population's scope otherwise.
+	Scope string `json:"scope"`
+	Name  string `json:"name"`
+	// Incarnation is the plugin's identifier of the object behind the name, empty when it makes no claim. A new one over
+	// a live resource ends that resource and begins another; an empty one never does.
+	Incarnation string `json:"incarnation"`
+	// Labels are the labels of the resource, at most 256 of them. The sink drops what the bounds of the history refuse.
+	Labels map[string]string `json:"labels"`
+	// Attributes is the projection of the resource the host chose to record: a JSON object, or empty for none. It is
+	// never a body, and it carries no secret.
+	Attributes json.RawMessage `json:"attributes"`
+	// SourceRevision is the plugin's revision of this state, kept as evidence.
+	SourceRevision string `json:"sourceRevision"`
+	// EventTime is the plugin's own time for the change, kept as evidence. It is empty when the plugin gave none.
+	EventTime Instant `json:"eventTime"`
+	// Edges is the complete set of outgoing edges for the origins in EdgeOrigins. A live edge of one of those origins
+	// that is not in Edges is closed.
+	Edges []Edge `json:"edges"`
+	// EdgeOrigins lists every origin this upsert declares from, also an origin that declares no edge now: the edges
+	// of an origin it lists are closed when it names none.
+	EdgeOrigins []string `json:"edgeOrigins"`
+}
+
+// Edge is an outgoing edge of the resource of an [Upsert]. The host has decided which end of a relationship holds
+// it: an edge is stored once, from one resource, whichever end a source declared it from.
+type Edge struct {
+	// Relationship is the name under which the edge is stored. The host's table of relationships chose it, and a
+	// read returns it unchanged, so that the host can say the relationship as a source declared it.
+	Relationship string `json:"relationship"`
+	// Label is the words a person reads for the edge.
+	Label string `json:"label"`
+	// Target is the resource at the other end, possibly in another environment of the host.
+	Target Ref `json:"target"`
+	// Origin identifies the declaration that produced the edge. Two edges of one origin are replaced together.
+	Origin string `json:"origin"`
+}
+
+// Remove states that a resource no longer exists.
+type Remove struct {
+	Scope string `json:"scope"`
+	Name  string `json:"name"`
+	// Incarnation is the plugin's identifier of the object that went. A remove that names a different incarnation than
+	// the live one is ignored: it is about an object that is already gone.
+	Incarnation string `json:"incarnation"`
+	// EventTime is the plugin's own time for the removal, kept as evidence.
+	EventTime Instant `json:"eventTime"`
+}
+
+// ResetReason says why observation of a population stopped. It is kept for diagnostics and changes nothing in
+// the history.
+type ResetReason string
+
+// The reasons a reset names.
+const (
+	// ResetContinuityLost means the source lost its place: the stream broke and what happened meanwhile is unknown.
+	ResetContinuityLost ResetReason = "continuityLost"
+	// ResetOverflow means the source dropped changes it could not hold.
+	ResetOverflow ResetReason = "overflow"
+	// ResetBindingChanged means the connection, its catalog or its authority changed under the source.
+	ResetBindingChanged ResetReason = "bindingChanged"
+	// ResetInvalidated means the source was invalidated by its plugin.
+	ResetInvalidated ResetReason = "invalidated"
+	// ResetAccessLost means the host may no longer read the population.
+	ResetAccessLost ResetReason = "accessLost"
+	// ResetStopped means the host stopped observing on purpose: the connection stopped, or recording was turned off.
+	ResetStopped ResetReason = "stopped"
+)
+
+// Event is something the sink tells the host, from its own goroutines.
+type Event struct {
+	// Kind says what happened.
+	Kind EventKind `json:"kind"`
+	// Population is the population the event is about, for EventRelist.
+	Population Population `json:"population"`
+	// Relist says why a population must be listed again, for EventRelist.
+	Relist RelistReason `json:"relist"`
+	// Err is the cause of EventStopped and EventFailed. The host logs its class and never its text.
+	Err error `json:"-"`
+}
+
+// EventKind says what an [Event] is.
+type EventKind string
+
+// The kinds of event.
+const (
+	// EventRelist means a population must be listed again. The host lists it and queues the listing as a snapshot.
+	EventRelist EventKind = "relist"
+	// EventStopped means recording stopped for want of disk space. The host tells the person, and calls Resume when there is
+	// room.
+	EventStopped EventKind = "stopped"
+	// EventResumed means recording went on after a stop.
+	EventResumed EventKind = "resumed"
+	// EventFailed means the history cannot be used any more and the sink has ended: every call after it is [ErrClosed]
+	// or [ErrUnavailable]. The host closes the backend and the history is unavailable until it is opened again.
+	EventFailed EventKind = "failed"
+)
+
+// RelistReason says why a population must be listed again.
+type RelistReason string
+
+// The reasons to list a population again.
+const (
+	// RelistOverflow means the host queued more than the sink holds for the population, so a frame was refused.
+	RelistOverflow RelistReason = "overflow"
+	// RelistStale means the history already holds a later state of the population than the frame, or has expired the time
+	// of the frame, because of another writer, a clock that went back, or a horizon that moved past it.
+	RelistStale RelistReason = "stale"
+	// RelistRejected means the history refused a frame for good.
+	RelistRejected RelistReason = "rejected"
+	// RelistUnknownEnvironment means the frame named an environment that was never ensured: the host ensures it again and
+	// lists the population.
+	RelistUnknownEnvironment RelistReason = "unknownEnvironment"
+)
