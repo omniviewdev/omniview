@@ -424,7 +424,7 @@ describe('the filter list through the real toolbar and table', () => {
 
   it('offers no row menu and no page command on the rows of an earlier read', () => {
     const rowMenu = () => [{ kind: 'action' as const, id: 'open', label: 'Open it', onSelect: () => undefined }];
-    const definition: ListFilterDefinition<Item> = { ...DEFINITION, rowMenu, commands: { primary: { id: 'make', label: 'Make an item', onSelect: () => undefined } } } as ListFilterDefinition<Item>;
+    const definition = { ...DEFINITION, rowMenu, commands: { primary: { id: 'make', label: 'Make an item', onSelect: () => undefined } } };
     const { rerender } = render(<ListPage kind="filter-list" definition={definition} source={source()} />);
     expect(screen.getByRole('button', { name: 'Make an item' })).toBeInTheDocument();
     expect(document.querySelector('tbody tr[aria-haspopup], tbody tr[data-ov-menu]')).not.toBeNull();
