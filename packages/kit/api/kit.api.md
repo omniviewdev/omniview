@@ -111,6 +111,26 @@ export type ChangeDensityProps = {
 } & DataAttributes;
 
 // @public
+export type ChangeEntry = HistoryChange & {
+    readonly subject: {
+        readonly type: string;
+        readonly name: string;
+    };
+};
+
+// @public
+export function ChangeList(props: ChangeListProps): JSX.Element;
+
+// @public
+export type ChangeListProps = HistoryListFrame & DataAttributes & (ChangeListReadyProps | HistoryListLoading | HistoryListEmpty | HistoryListFailed);
+
+// @public
+export type ChangeListReadyProps = HistoryListReady<ChangeListRow>;
+
+// @public
+export type ChangeListRow = ChangeEntry | HistoryGap | HistoryStart;
+
+// @public
 export function ChangeStepper(input: ChangeStepperProps): JSX.Element;
 
 // @public (undocumented)
@@ -450,6 +470,22 @@ export const DENSITIES: readonly ["comfortable", "compact"];
 export type Density = 'comfortable' | 'compact';
 
 // @public
+export type DiffCell = {
+    readonly kind: 'value';
+    readonly value: DiffValue;
+} | {
+    readonly kind: 'unknown';
+    readonly reason: string;
+};
+
+// @public
+export type DiffCounts = {
+    readonly added: number;
+    readonly removed: number;
+    readonly changed: number;
+};
+
+// @public
 export function DiffEditor(props: DiffEditorProps): JSX.Element;
 
 // @public (undocumented)
@@ -462,6 +498,126 @@ export type DiffEditorProps = {
     readonly onChange?: ((value: string) => void) | undefined;
     readonly schema?: EditorSchema | undefined;
     readonly layout?: 'inline' | 'split' | undefined;
+};
+
+// @public
+export type DiffEnd = {
+    readonly label: string;
+    readonly at?: TimeInstant | undefined;
+    readonly state: 'present' | 'removed' | 'not-observed';
+};
+
+// @public
+export type DiffGroup = DiffRows & {
+    readonly id: string;
+    readonly title: string;
+    readonly counts?: DiffCounts | undefined;
+};
+
+// @public
+export type DiffRecord = Readonly<Record<string, DiffValue>>;
+
+// @public
+export function diffRecords(before: DiffRecord | undefined, after: DiffRecord | undefined, options?: DiffRecordsOptions): DiffRecordsResult;
+
+// @public (undocumented)
+export type DiffRecordsOptions = {
+    readonly limit?: number | undefined;
+    readonly depth?: number | undefined;
+    readonly code?: boolean | undefined;
+};
+
+// @public
+export type DiffRecordsResult = DiffRows & {
+    readonly counts: DiffCounts;
+};
+
+// Warning: (ae-forgotten-export) The symbol "RowBase" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type DiffRow = (RowBase & {
+    readonly status: 'added';
+    readonly after: DiffCell;
+    readonly before?: undefined;
+    readonly nested?: undefined;
+}) | (RowBase & {
+    readonly status: 'removed';
+    readonly before: DiffCell;
+    readonly after?: undefined;
+    readonly nested?: undefined;
+}) | (RowBase & {
+    readonly status: 'changed';
+    readonly before: DiffCell;
+    readonly after: DiffCell;
+    readonly nested?: undefined;
+}) | (RowBase & {
+    readonly status: 'changed';
+    readonly nested: DiffRows;
+    readonly before?: undefined;
+    readonly after?: undefined;
+});
+
+// @public
+export type DiffRows = {
+    readonly rows: readonly DiffRow[];
+    readonly unchanged: DiffUnchanged;
+    readonly omitted?: number | undefined;
+};
+
+// @public
+export type DiffRowStatus = 'added' | 'removed' | 'changed';
+
+// @public
+export type DiffUnchanged = {
+    readonly count: number;
+    readonly items?: readonly DiffUnchangedItem[] | undefined;
+};
+
+// @public
+export type DiffUnchangedItem = {
+    readonly key: string;
+    readonly value?: DiffCell | undefined;
+    readonly code?: boolean | undefined;
+};
+
+// @public
+export type DiffValue = string | number | boolean | null | readonly DiffValue[] | {
+    readonly [key: string]: DiffValue;
+};
+
+// @public
+export function DiffView(props: DiffViewProps): JSX.Element;
+
+// @public
+export type DiffViewFailed = {
+    readonly state: 'failed';
+    readonly message: string;
+    readonly onRetry: () => void;
+};
+
+// @public
+export type DiffViewLoading = {
+    readonly state: 'loading';
+    readonly before: DiffEnd;
+    readonly after: DiffEnd;
+};
+
+// Warning: (ae-forgotten-export) The symbol "DiffViewFrame" needs to be exported by the entry point index.d.ts
+//
+// @public (undocumented)
+export type DiffViewProps = DiffViewFrame & DataAttributes & (DiffViewReady | DiffViewLoading | DiffViewFailed);
+
+// @public
+export type DiffViewReady = {
+    readonly state: 'ready';
+    readonly 'aria-label': string;
+    readonly before: DiffEnd;
+    readonly after: DiffEnd;
+    readonly groups: readonly DiffGroup[];
+    readonly arrangement?: 'auto' | 'stacked' | 'inline' | undefined;
+    readonly showUnchanged?: boolean | undefined;
+    readonly onShowUnchangedChange?: ((show: boolean) => void) | undefined;
+    readonly onShowOmitted?: ((groupId: string) => void) | undefined;
 };
 
 // @public
@@ -680,6 +836,135 @@ export type HandleLabelProps = {
 
 // @public
 export type HandleLabelTone = 'neutral' | 'a' | 'b';
+
+// @public
+export type HistoryAction = {
+    readonly label: string;
+    readonly onSelect: () => void;
+};
+
+// Warning: (ae-forgotten-export) The symbol "KnownTime" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "UnknownTime" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type HistoryChange = (KnownTime | UnknownTime) & {
+    readonly kind: 'change';
+    readonly id: string;
+    readonly change: HistoryChangeKind;
+    readonly detail?: string | undefined;
+    readonly chips?: readonly HistoryChip[] | undefined;
+    readonly visual?: VisualRef | undefined;
+};
+
+// @public
+export type HistoryChangeKind = 'created' | 'first-seen' | 'removed' | 'updated' | 'relationship';
+
+// @public
+export type HistoryChip = {
+    readonly text: string;
+    readonly tone?: HistoryChipTone | undefined;
+};
+
+// @public
+export type HistoryChipTone = 'added' | 'removed' | 'changed' | 'info' | 'muted';
+
+// @public
+export type HistoryCompare = readonly [string | undefined, string | undefined];
+
+// @public
+export type HistoryEmptyReason = 'observed' | 'not-observed' | 'before-start';
+
+// @public
+export type HistoryGap = {
+    readonly kind: 'gap';
+    readonly id: string;
+    readonly span: TimeSpan;
+    readonly reason: string;
+};
+
+// @public
+export function HistoryList(props: HistoryListProps): JSX.Element;
+
+// @public
+export type HistoryListComparing = {
+    readonly compare?: HistoryCompare | undefined;
+    readonly onCompareChange?: ((ends: HistoryCompare) => void) | undefined;
+};
+
+// @public
+export type HistoryListDensity = 'comfortable' | 'dense';
+
+// @public
+export type HistoryListEmpty = {
+    readonly state: 'empty';
+    readonly why: HistoryEmptyReason;
+    readonly title: string;
+    readonly text: string;
+    readonly action?: HistoryAction | undefined;
+};
+
+// @public
+export type HistoryListFailed = {
+    readonly state: 'failed';
+    readonly message: string;
+    readonly onRetry: () => void;
+};
+
+// @public
+export type HistoryListFrame = {
+    readonly 'aria-label': string;
+    readonly zone?: TimeZoneMode | undefined;
+    readonly timeZone?: string | undefined;
+    readonly density?: HistoryListDensity | undefined;
+    readonly noun?: string | undefined;
+    readonly plural?: string | undefined;
+};
+
+// @public
+export type HistoryListLoading = {
+    readonly state: 'loading';
+};
+
+// @public
+export type HistoryListProps = HistoryListFrame & DataAttributes & (HistoryListReadyProps | HistoryListLoading | HistoryListEmpty | HistoryListFailed);
+
+// @public
+export type HistoryListReady<Row> = {
+    readonly state: 'ready';
+    readonly rows: readonly Row[];
+    readonly selectedId?: string | undefined;
+    readonly onSelect?: ((id: string) => void) | undefined;
+    readonly onGapActivate?: ((span: TimeSpan) => void) | undefined;
+    readonly truncated?: HistoryTruncation | undefined;
+    readonly note?: string | undefined;
+};
+
+// @public
+export type HistoryListReadyProps = HistoryListReady<HistoryRow> & HistoryListComparing;
+
+// @public
+export type HistoryRow = HistoryVersion | HistoryGap | HistoryStart;
+
+// @public
+export type HistoryStart = {
+    readonly kind: 'start';
+    readonly id: string;
+    readonly at: TimeInstant;
+    readonly text?: string | undefined;
+};
+
+// @public
+export type HistoryTruncation = {
+    readonly atLeast: number;
+    readonly onLoadMore?: (() => void) | undefined;
+    readonly loadingMore?: boolean | undefined;
+    readonly advice?: HistoryAction | undefined;
+};
+
+// @public
+export type HistoryVersion = HistoryChange & {
+    readonly title: string;
+};
 
 // @public
 export function hoverCard(key: string | undefined, options?: {
