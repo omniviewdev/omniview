@@ -24,6 +24,7 @@ export * from './components/FacetLabel';
 export * from './components/Field';
 export * from './components/FileButton';
 export * from './components/FormActions';
+export * from './components/GraphCanvas';
 export * from './components/HistoryList';
 export * from './components/HoverCard';
 export * from './components/Icon';

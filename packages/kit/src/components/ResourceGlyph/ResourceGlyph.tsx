@@ -74,6 +74,11 @@ export function useResolvedVisual(key: string | undefined, typeKey?: string): Ti
   return useResolved(useContext(VisualSourceContext), key, typeKey);
 }
 
+/** The source of the nearest `VisualSourceProvider`, or none. Kit-internal (not exported from the package): a part that resolves many keys at once (`GraphCanvas`, for its nodes) subscribes to them itself, through this. */
+export function useVisualSource(): VisualSource | undefined {
+  return useContext(VisualSourceContext);
+}
+
 /** Words for comparison: lower case, every run of what is not a letter or a digit one space, padded so a match is whole words. */
 const words = (text: string): string => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
 

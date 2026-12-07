@@ -824,6 +824,478 @@ export type FormCancel = {
 };
 
 // @public
+export function GraphCanvas(props: GraphCanvasProps): JSX.Element;
+
+// Warning: (ae-forgotten-export) The symbol "GraphCanvasShared" needs to be exported by the entry point index.d.ts
+//
+// @public
+export type GraphCanvasProps = (GraphCanvasShared & {
+    readonly state: 'loading';
+}) | (GraphCanvasShared & {
+    readonly state: 'empty';
+    readonly title: string;
+    readonly hint: string;
+}) | (GraphCanvasShared & {
+    readonly state: 'failed';
+    readonly title?: string | undefined;
+    readonly message: string;
+    readonly onRetry: () => void;
+}) | (GraphCanvasShared & GraphCanvasReady);
+
+// @public
+export type GraphCanvasReady = {
+    readonly state: 'ready';
+    readonly nodes: readonly GraphNode[];
+    readonly edges: readonly GraphEdge[];
+    readonly kinds: Readonly<Record<string, GraphKind>>;
+    readonly nouns: GraphNouns;
+    readonly centreId: string;
+    readonly selectedId?: string | undefined;
+    readonly selectedEdgeId?: string | undefined;
+    readonly slots?: readonly GraphSlot[] | undefined;
+    readonly layout?: GraphLayoutKind | undefined;
+    readonly steps?: number | undefined;
+    readonly ringLabels?: Readonly<Record<number, string>> | undefined;
+    readonly legend?: GraphLegend | undefined;
+    readonly view?: GraphView | undefined;
+    readonly viewport?: GraphViewport | undefined;
+    readonly animate?: boolean | undefined;
+    readonly status?: string | undefined;
+    readonly openElsewhere?: {
+        readonly label: string;
+        readonly onOpen: () => void;
+    } | undefined;
+    readonly engine?: GraphEngine | undefined;
+    readonly onSelect: (id: string | undefined) => void;
+    readonly onSelectEdge?: ((id: string | undefined) => void) | undefined;
+    readonly onActivate?: ((id: string) => void) | undefined;
+    readonly onExpand?: ((id: string) => void) | undefined;
+    readonly onViewChange?: ((view: GraphView) => void) | undefined;
+    readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
+    readonly onEngineFailure?: ((reason: string) => void) | undefined;
+};
+
+// @public (undocumented)
+export type GraphConnectionRow = {
+    readonly edge: GraphEdge;
+    readonly direction: 'out' | 'in';
+    readonly other: GraphNode;
+    readonly text: string;
+};
+
+// @public
+export function GraphControls(input: GraphControlsProps): JSX.Element;
+
+// @public (undocumented)
+export type GraphControlsProps = {
+    readonly label: string;
+    readonly zoomInLabel: string;
+    readonly zoomOutLabel: string;
+    readonly fitLabel: string;
+    readonly onZoomIn: () => void;
+    readonly onZoomOut: () => void;
+    readonly onFit: () => void;
+    readonly openElsewhere?: {
+        readonly label: string;
+        readonly onOpen: () => void;
+    } | undefined;
+    readonly compact?: boolean | undefined;
+} & DataAttributes;
+
+// @public
+export function GraphDefs(input: GraphDefsProps): JSX.Element;
+
+// @public (undocumented)
+export type GraphDefsProps = {
+    readonly hatchId: string;
+    readonly masks?: ReadonlyArray<readonly [src: string, id: string]> | undefined;
+};
+
+// @public
+export type GraphEdge = {
+    readonly id: string;
+    readonly from: string;
+    readonly to: string;
+    readonly label?: string | undefined;
+    readonly state: GraphEdgeState;
+    readonly mark?: GraphMark | undefined;
+    readonly dimmed?: boolean | undefined;
+};
+
+// Warning: (ae-forgotten-export) The symbol "EdgeLabel" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const GraphEdgeLabel: MemoExoticComponent<typeof EdgeLabel>;
+
+// Warning: (ae-forgotten-export) The symbol "Edge" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const GraphEdgeShape: MemoExoticComponent<typeof Edge>;
+
+// @public
+export type GraphEdgeState = 'present' | 'removed' | 'last-seen' | 'unavailable';
+
+// @public
+export type GraphEngine = {
+    readonly name: string;
+    readonly input?: 'part' | 'engine' | undefined;
+    mount(host: GraphEngineHost): GraphEngineInstance;
+};
+
+// @public
+export type GraphEngineFrame = {
+    readonly scene: GraphScene;
+    readonly viewport: GraphViewport;
+    readonly size: GraphSize;
+    readonly pixelRatio: number;
+    readonly selectedId: string | undefined;
+    readonly focusedId: string | undefined;
+    readonly focused: boolean;
+    readonly hoveredId: string | undefined;
+    readonly selectedEdgeId: string | undefined;
+    readonly focusedEdgeId: string | undefined;
+    readonly hoveredEdgeId: string | undefined;
+    readonly labels: 'all' | 'emphasised';
+    readonly edgeLabels: boolean;
+    readonly time: GraphTime;
+    readonly palette: GraphPalette;
+};
+
+// @public
+export type GraphEngineHost = {
+    readonly element: HTMLElement;
+    readonly report: GraphEngineReport;
+};
+
+// @public
+export type GraphEngineInstance = {
+    render(frame: GraphEngineFrame): void;
+    destroy(): void;
+};
+
+// @public
+export type GraphEngineReport = {
+    select(id: string | undefined): void;
+    selectEdge(id: string | undefined): void;
+    activate(id: string): void;
+    expand(id: string): void;
+    hover(id: string | undefined): void;
+    viewport(viewport: GraphViewport): void;
+    fail(reason: string): void;
+};
+
+// @public
+export function GraphKey(input: GraphKeyProps): JSX.Element;
+
+// @public (undocumented)
+export type GraphKeyProps = GraphLegend & DataAttributes;
+
+// @public
+export type GraphKind = {
+    readonly label: string;
+    readonly hue: DataColor;
+    readonly glyph: IconName;
+};
+
+// @public
+export type GraphLabelSide = 'left' | 'right' | 'above' | 'below';
+
+// @public
+export type GraphLayoutKind = 'rings' | 'layers';
+
+// @public
+export type GraphLegend = {
+    readonly title: string;
+    readonly entries: readonly GraphLegendEntry[];
+    readonly defaultOpen?: boolean | undefined;
+};
+
+// @public
+export type GraphLegendEntry = {
+    readonly kind: 'node';
+    readonly state: GraphNodeState;
+    readonly mark?: GraphMark | undefined;
+    readonly label: string;
+} | {
+    readonly kind: 'edge';
+    readonly state: GraphEdgeState;
+    readonly mark?: GraphMark | undefined;
+    readonly label: string;
+} | {
+    readonly kind: 'more';
+    readonly label: string;
+    readonly count?: number | undefined;
+};
+
+// @public
+export function GraphList(input: GraphListProps): JSX.Element;
+
+// @public (undocumented)
+export type GraphListProps = {
+    readonly label: string;
+    readonly rows: readonly GraphRow[];
+    readonly kinds: Readonly<Record<string, GraphKind>>;
+    readonly nouns: GraphNouns;
+    readonly selectedId?: string | undefined;
+    readonly selectedEdgeId?: string | undefined;
+    readonly onSelect: (id: string) => void;
+    readonly onSelectEdge?: ((id: string) => void) | undefined;
+    readonly onActivate?: ((id: string) => void) | undefined;
+    readonly onExpand?: ((id: string) => void) | undefined;
+} & DataAttributes;
+
+// @public
+export type GraphMark = 'added' | 'removed' | 'changed';
+
+// @public
+export type GraphNode = {
+    readonly id: string;
+    readonly kind: string;
+    readonly label: string;
+    readonly sublabel?: string | undefined;
+    readonly step: number;
+    readonly state: GraphNodeState;
+    readonly stateLabel?: string | undefined;
+    readonly mark?: GraphMark | undefined;
+    readonly dimmed?: boolean | undefined;
+    readonly hiddenConnections?: number | undefined;
+    readonly live?: boolean | undefined;
+    readonly visual?: VisualRef | undefined;
+};
+
+// Warning: (ae-forgotten-export) The symbol "Shape" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const GraphNodeShape: MemoExoticComponent<typeof Shape>;
+
+// @public (undocumented)
+export type GraphNodeShapeProps = {
+    readonly node: GraphSceneNode;
+    readonly selected?: boolean | undefined;
+    readonly focused?: boolean | undefined;
+    readonly hovered?: boolean | undefined;
+    readonly showLabel?: boolean | undefined;
+    readonly showSublabel?: boolean | undefined;
+    readonly bare?: boolean | undefined;
+    readonly showGlyph?: boolean | undefined;
+    readonly hatchId: string;
+    readonly maskId?: string | undefined;
+    readonly onImageError?: ((src: string) => void) | undefined;
+} & DataAttributes;
+
+// @public
+export type GraphNodeState = 'present' | 'removed' | 'last-seen' | 'unknown' | 'unavailable' | 'group';
+
+// @public
+export type GraphNoun = {
+    readonly noun: string;
+    readonly plural: string;
+};
+
+// @public
+export type GraphNouns = {
+    readonly node: GraphNoun;
+    readonly edge: GraphNoun;
+};
+
+// @public
+export type GraphOverlayAt = 'top' | 'bottom';
+
+// @public
+export type GraphPalette = {
+    readonly background: string;
+    readonly text: string;
+    readonly textMuted: string;
+    readonly textSecondary: string;
+    readonly accent: string;
+    readonly ring: string;
+    readonly edge: string;
+    readonly edgeWeak: string;
+    readonly success: string;
+    readonly error: string;
+    readonly warning: string;
+    readonly successFill: string;
+    readonly errorFill: string;
+    readonly warningFill: string;
+    readonly hues: Readonly<Record<DataColor, {
+        readonly ink: string;
+        readonly tint: string;
+    }>>;
+};
+
+// @public
+export type GraphPoint = {
+    readonly x: number;
+    readonly y: number;
+};
+
+// @public
+export type GraphRect = {
+    readonly x0: number;
+    readonly y0: number;
+    readonly x1: number;
+    readonly y1: number;
+};
+
+// Warning: (ae-forgotten-export) The symbol "Ring" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const GraphRingShape: MemoExoticComponent<typeof Ring>;
+
+// @public (undocumented)
+export type GraphRow = {
+    readonly node: GraphNode;
+    readonly centre: boolean;
+    readonly kind: string;
+    readonly state: string;
+    readonly mark: string | undefined;
+    readonly hidden: number;
+    readonly slots: readonly string[];
+    readonly connections: readonly GraphConnectionRow[];
+};
+
+// @public
+export function graphRows(input: GraphRowsInput): GraphRow[];
+
+// @public (undocumented)
+export type GraphRowsInput = {
+    readonly nodes: readonly GraphNode[];
+    readonly edges: readonly GraphEdge[];
+    readonly kinds: Readonly<Record<string, GraphKind>>;
+    readonly centreId: string;
+    readonly layout?: GraphLayoutKind | undefined;
+    readonly steps?: number | undefined;
+    readonly slots?: readonly GraphSlot[] | undefined;
+};
+
+// @public
+export type GraphScene = {
+    readonly nodes: readonly GraphSceneNode[];
+    readonly edges: readonly GraphSceneEdge[];
+    readonly rings: readonly GraphSceneRing[];
+    readonly slots: readonly GraphSceneSlot[];
+    readonly centreId: string | undefined;
+    readonly bounds: GraphRect;
+};
+
+// @public (undocumented)
+export type GraphSceneEdge = {
+    readonly id: string;
+    readonly from: string;
+    readonly to: string;
+    readonly x1: number;
+    readonly y1: number;
+    readonly x2: number;
+    readonly y2: number;
+    readonly cx: number | undefined;
+    readonly cy: number | undefined;
+    readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
+    readonly label: string | undefined;
+    readonly labelAt: GraphPoint;
+    readonly state: GraphEdgeState;
+    readonly mark: GraphMark | undefined;
+    readonly dimmed: boolean;
+};
+
+// @public
+export type GraphSceneIcon = {
+    readonly glyph: IconName;
+    readonly src: string | undefined;
+    readonly mode: 'mask' | 'image' | undefined;
+    readonly tone: KindTileTone | undefined;
+};
+
+// @public (undocumented)
+export type GraphSceneNode = {
+    readonly id: string;
+    readonly x: number;
+    readonly y: number;
+    readonly radius: number;
+    readonly centre: boolean;
+    readonly label: string;
+    readonly sublabel: string | undefined;
+    readonly labelSide: GraphLabelSide;
+    readonly labelled: boolean;
+    readonly hue: DataColor;
+    readonly state: GraphNodeState;
+    readonly mark: GraphMark | undefined;
+    readonly dimmed: boolean;
+    readonly hiddenConnections: number;
+    readonly icon: GraphSceneIcon;
+};
+
+// @public
+export type GraphSceneRing = {
+    readonly step: number;
+    readonly label: string;
+    readonly cx: number;
+    readonly cy: number;
+    readonly rx: number;
+    readonly ry: number;
+    readonly labelAt: GraphPoint;
+};
+
+// @public
+export type GraphSceneSlot = {
+    readonly id: string;
+    readonly nodeId: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly label: string;
+};
+
+// @public
+export type GraphSize = {
+    readonly width: number;
+    readonly height: number;
+};
+
+// @public
+export type GraphSlot = {
+    readonly id: string;
+    readonly nodeId: string;
+    readonly side: GraphSlotSide;
+    readonly label: string;
+};
+
+// Warning: (ae-forgotten-export) The symbol "Slot" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const GraphSlotShape: MemoExoticComponent<typeof Slot>;
+
+// @public (undocumented)
+export type GraphSlotShapeProps = {
+    readonly slot: GraphSceneSlot;
+} & DataAttributes;
+
+// @public
+export type GraphSlotSide = 'above' | 'below' | 'left' | 'right';
+
+// @public
+export type GraphTime = 'live' | 'past' | 'gap';
+
+// @public
+export type GraphView = 'graph' | 'list';
+
+// @public
+export type GraphViewport = {
+    readonly x: number;
+    readonly y: number;
+    readonly k: number;
+};
+
+// @public
+export function GraphViewToggle(input: GraphViewToggleProps): JSX.Element;
+
+// @public (undocumented)
+export type GraphViewToggleProps = {
+    readonly view: GraphView;
+    readonly onViewChange: (view: GraphView) => void;
+    readonly label: string;
+} & DataAttributes;
+
+// @public
 export function HandleLabel(input: HandleLabelProps): JSX.Element;
 
 // @public (undocumented)

@@ -22,6 +22,7 @@ import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples'
 import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
+import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
 import * as historyListModule from '../components/HistoryList/HistoryList.examples';
 import * as hoverCardModule from '../components/HoverCard/HoverCard.examples';
 import * as iconModule from '../components/Icon/Icon.examples';
@@ -95,6 +96,7 @@ export const partExamples = {
   Field: fieldModule,
   FileButton: fileButtonModule,
   FormActions: formActionsModule,
+  GraphCanvas: graphCanvasModule,
   HistoryList: historyListModule,
   HoverCard: hoverCardModule,
   Icon: iconModule,

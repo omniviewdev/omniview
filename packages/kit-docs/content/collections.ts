@@ -165,4 +165,17 @@ export const entries = {
       'Keep showUnchanged in the caller with onShowUnchangedChange when the choice must persist, and answer onShowOmitted by giving the group more rows.',
     ],
   },
+  GraphCanvas: {
+    category: 'Collections',
+    summary: 'Draw the nodes and connections around one centre, with pan and zoom, a keyboard model, a text alternative, a key, and room for the host’s banners.',
+    guidance: [
+      'Pass nodes, edges, a kinds record (label, hue and glyph for each kind key), nouns (what a node and a connection are called, in lower case, once and for several: “resource”, “resources”), centreId and an accessible label that says what is drawn, how much, around what and when. Keep the arrays stable; the layout is made again only when they change.',
+      'Own the selection, the view and the viewport in the caller: onSelect, onSelectEdge, onViewChange and onViewportChange report what the person did. A node or a connection is selected, not both, and without onSelectEdge connections cannot be picked. steps (default 2) says how many rings to draw; layout is rings or layers, and layers draws no rings.',
+      'Give a node visual (a VisualRef) to draw the glyph or picture the host resolved for it, through the window’s VisualSourceProvider; without one it draws the glyph of its kind.',
+      'Say a state with its words as well as its ring: state, mark and the kinds record feed the text alternative. Pass view="list" (GraphViewToggle, given a label for its group, switches it) for the same nodes and connections as a table; graphRows gives a host those rows.',
+      'Use slots to say that a node has no connections on one side (“No dependants”), and hiddenConnections for the connections that were left out: the “+N” pill asks for them with onExpand.',
+      'Draw banners over the canvas with overlay; the part adds nothing to them. A past or gap time changes the canvas background and border; the banner outside says why. The key (legend) opens by itself only where it would cover no node.',
+      'A host with a very large graph may pass engine, a drawing engine that draws the scene the part makes; the part keeps the layout, selection, focus, keyboard and text alternative, and draws the graph itself when the engine fails.',
+    ],
+  },
 } satisfies Record<string, Guide>;

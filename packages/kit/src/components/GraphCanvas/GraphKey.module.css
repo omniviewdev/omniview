@@ -1,0 +1,50 @@
+@layer ov.components {
+  /* The key: a popup surface with a title and one line for each entry, a drawn sample and its words. */
+  .root {
+    display: grid;
+    box-sizing: border-box;
+    gap: 0;
+    padding: var(--ov-spacing-6) var(--ov-spacing-12) var(--ov-spacing-6) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-bg-popup);
+    box-shadow: var(--ov-shadow-tooltip);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The hatching the samples refer to, in a svg that takes no room. */
+  .defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+  }
+
+  .title {
+    padding-inline-start: var(--ov-spacing-4);
+    font-weight: 600;
+  }
+
+  .list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .entry {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    height: 22px;
+    color: var(--ov-fg-muted);
+  }
+
+  .sample {
+    flex: none;
+    width: 26px;
+    height: 22px;
+  }
+}
