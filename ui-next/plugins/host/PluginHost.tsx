@@ -1,7 +1,7 @@
 import { ErrorBody, LinkProvider, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { DetailPage, headingOf, ListPage, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
+import { DetailPage, headingOf, ListPage, useRetainedSource, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ListStatusPage } from '../../page/ListPage';
 import {
@@ -742,7 +742,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const { bind, ask } = usePageResourceDelete(deletes, plugins, host, readIn);
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, panelHost, chosen, ask]);
   const view = page.usePage(context);
-  const { frame, source } = view;
+  const { frame } = view;
+  // A list read before in this connection draws its last rows at once while the new read runs (retained.ts); every plugin gets it, with nothing to write.
+  const group = useMemo(() => connection === undefined ? undefined : JSON.stringify([entry.id, connection]), [entry.id, connection]);
+  const listKey = useMemo(() => group === undefined ? undefined : JSON.stringify([group, pageId, chosen ?? null]), [group, pageId, chosen]);
+  const source = useRetainedSource(group, listKey, view.source);
   const { refresh, refreshing, state } = source;
   const { deleteTarget, selectionIdentity } = view;
   const ready = state.kind === 'ready' && !refreshing;

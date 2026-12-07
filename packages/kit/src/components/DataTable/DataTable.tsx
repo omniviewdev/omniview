@@ -72,6 +72,7 @@ export function DataTable<TRow>({
   rowsAreImmutable = false,
   maxHeight,
   rowMenu,
+  loading = false,
   ...rest
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
@@ -86,6 +87,7 @@ export function DataTable<TRow>({
   const windowed = useVirtualRows({ count: sorted.length, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP });
 
   const hasSelection = selection !== undefined;
+  const placeholder = loading && sorted.length === 0;
   const canSort = onSortChange !== undefined;
   const fitted = useMemo(() => fitColumns(columns, hasSelection, canSort), [columns, hasSelection, canSort]);
   const first = windowed.items[0];
@@ -162,6 +164,7 @@ export function DataTable<TRow>({
       className={styles.region}
       role="region"
       aria-label={label}
+      aria-busy={placeholder ? 'true' : undefined}
       tabIndex={0}
       data-ov-lines={lines}
       style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
@@ -179,6 +182,7 @@ export function DataTable<TRow>({
       onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
+      {placeholder ? <span className={styles.hidden} role="status" aria-label={`Loading ${label}`} /> : null}
       <table
         className={styles.table}
         style={{
@@ -191,6 +195,7 @@ export function DataTable<TRow>({
         }}
         aria-rowcount={sorted.length + 1}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}
+        data-ov-loading={placeholder ? '' : undefined}
       >
         <colgroup>
           {plan.widths.map((columnWidth, slot) => (
@@ -216,6 +221,7 @@ export function DataTable<TRow>({
           pins={pins}
           menu={rowMenu}
           span={fitted.length}
+          placeholder={placeholder}
           onClick={onBodyClick}
         />
       </table>

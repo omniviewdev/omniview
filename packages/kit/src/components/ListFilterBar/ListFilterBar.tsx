@@ -45,6 +45,11 @@ export type ListFilterBarProps = {
   readonly onClear: () => void;
   /** A refused toolbar action, displayed only in the open panel. */
   readonly panelMessage?: string | undefined;
+  /**
+   * The fields cannot be filtered on yet (the collection is loading): the bar keeps its lane, its Filter command and its pinned fields where they will be, and none of them opens a panel or changes a filter.
+   * They say they are unavailable (`aria-disabled`) and stay Tab stops. The caller shows the search in its own pending state.
+   */
+  readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 const ADD = 'Add filter';
@@ -257,7 +262,8 @@ function usePanelPlacement(
   return placement;
 }
 
-function FacetTrigger({ field, panelId, expanded, refreshSelections, onOpen, onRemove }: {
+function FacetTrigger({ field, panelId, expanded, pending, refreshSelections, onOpen, onRemove }: {
+  readonly pending: boolean;
   readonly field: ListFilterBarField;
   readonly panelId: string | undefined;
   readonly expanded: boolean;
@@ -279,6 +285,7 @@ function FacetTrigger({ field, panelId, expanded, refreshSelections, onOpen, onR
       aria-haspopup="dialog"
       aria-expanded={expanded}
       aria-controls={panelId}
+      aria-disabled={pending ? 'true' : undefined}
       onFocusCapture={recheck}
       onPointerEnter={recheck}
       onClick={(event) => {
@@ -582,7 +589,7 @@ function FilterPanel({ id, add, facets, state, fields, byId, primary, pinned, me
 export function ListFilterBar(props: ListFilterBarProps) {
   'use no memo';
   // Re-render the triggers so each guarded selection read sees the current policy.
-  const { label, search, fields, primary, pinned, onPinnedChange, appliedOrder, renderEditor, onRemoveField, onClear, panelMessage } = props;
+  const { label, search, fields, primary, pinned, onPinnedChange, appliedOrder, renderEditor, onRemoveField, onClear, panelMessage, pending: unavailable = false } = props;
   const root = useRef<HTMLDivElement>(null);
   const literal = useRef<HTMLDivElement>(null);
   const facets = useRef<HTMLDivElement>(null);
@@ -655,6 +662,10 @@ export function ListFilterBar(props: ListFilterBarProps) {
   }, []);
 
   const openFrom = (trigger: HTMLButtonElement, id: string | null, toggle = false) => {
+    if (unavailable) {
+      return;
+    }
+
     opener.current = trigger;
     setPanel((previous) => {
       const expanded = previous?.expanded ?? new Set<string>();
@@ -704,7 +715,12 @@ export function ListFilterBar(props: ListFilterBarProps) {
         aria-haspopup="dialog"
         aria-expanded={panel !== null}
         aria-controls={panel !== null ? panelId : undefined}
+        aria-disabled={unavailable ? 'true' : undefined}
         onClick={(event) => {
+          if (unavailable) {
+            return;
+          }
+
           if (panel === null) {
             openFrom(event.currentTarget, null);
           } else {
@@ -729,6 +745,7 @@ export function ListFilterBar(props: ListFilterBarProps) {
             field={byId.get(id)!}
             panelId={panel !== null ? panelId : undefined}
             expanded={panel?.expanded.has(id) === true}
+            pending={unavailable}
             refreshSelections={refreshSelections}
             onOpen={openFrom}
             onRemove={onRemoveField}

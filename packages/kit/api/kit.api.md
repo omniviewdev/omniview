@@ -367,6 +367,7 @@ export type DataTableProps<TRow> = {
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
+    readonly loading?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -1216,6 +1217,7 @@ export type ListFilterBarProps = {
     readonly onRemoveField: (id: string) => void;
     readonly onClear: () => void;
     readonly panelMessage?: string | undefined;
+    readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -1261,6 +1263,21 @@ export function LoadingBody(input: {
     readonly label: string;
     readonly columns: number;
 }): JSX.Element;
+
+// @public
+export function LoadingRegion(input: LoadingRegionProps): JSX.Element;
+
+// @public (undocumented)
+export type LoadingRegionProps = {
+    readonly label: string;
+    readonly state: LoadingRegionState;
+    readonly lines?: number | undefined;
+    readonly placeholder?: ReactNode;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
+export type LoadingRegionState = 'loading' | 'refreshing' | 'ready';
 
 // @public
 export type LogFeed = {
@@ -1988,6 +2005,7 @@ export type SearchFieldProps = {
     readonly onSubmit?: (() => void) | undefined;
     readonly count?: string | undefined;
     readonly invalid?: boolean | undefined;
+    readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 // @public

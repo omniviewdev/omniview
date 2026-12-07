@@ -259,6 +259,38 @@
     outline-offset: -2px;
   }
 
+  /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
+     appear 250 ms after they mount, so a fast read never flashes them, and at once when the person asked for less motion (the first-load skeleton's rule). */
+  .bar {
+    display: block;
+    width: var(--_w, 60%);
+    height: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .cell[data-ov-align='end'] > .bar {
+    margin-inline-start: auto;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .table[data-ov-loading] > tbody {
+    visibility: hidden;
+    animation: reveal 0s linear 250ms forwards;
+  }
+
+  @keyframes reveal {
+    to {
+      visibility: visible;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .table[data-ov-loading] > tbody {
+      visibility: visible;
+      animation: none;
+    }
+  }
+
   /* The rows above and below the mounted window: one empty cell as tall as the rows it stands for. */
   .spacer > td {
     height: var(--_height, 0);

@@ -7,14 +7,14 @@ import type { FormAction } from '../FormActions';
 import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
 import { AppliedFilters, useHandOn, type DataViewApplied } from './applied';
 import styles from './DataView.module.css';
-import { CardsLoadingBody, EmptyBody, ErrorBody, LoadingBody } from './states';
+import { CardsLoadingBody, EmptyBody, ErrorBody } from './states';
 
 /**
  * What the body of the view shows (plan 1.4). The header, the strip, the toolbar and the footer stay in every state but one: a state changes the result
  * body, not the input frame around it (design 12 section 5). The exception is the failure that leaves no rows, which has no count to carry and draws no footer.
  *
  * - `ready`: the rows, or the cards.
- * - `loading`: the first load: a skeleton with the final column count (eight blocks for cards), after 250 ms.
+ * - `loading`: the first load: the table's own header and eight placeholder rows as tall as real rows (eight blocks for cards), after 250 ms. The table is the region in this state as in every other, so nothing moves when the rows arrive.
  * - `empty`: nothing to list: the table's header (cards have none) and one line, "No <label>", with its hint and the one action that leads out of it, when there is one.
  * - `no-match`: a search or a filter hid every item: the header, one line, "No <label> match", and the count says how many there were.
  * - `error`: a failure that left nothing to show: one notice in place of the body, with one Retry when `onRetry` is given. No footer: the mock draws none, and the pane keeps the 12 px a footer-less pane keeps at its bottom.
@@ -77,7 +77,7 @@ type TableOfProps<TRow> = {
 };
 
 /** The table with the view's name, taking each prop of the caller's explicitly (a part's props are closed: only its `data-*` pass on, to the table's region). */
-function TableOf<TRow>({ label, table, rows }: TableOfProps<TRow>) {
+function TableOf<TRow>({ label, table, rows, loading }: TableOfProps<TRow> & { readonly loading?: boolean }) {
   return (
     <DataTable<TRow>
       {...dataAttributes(table)}
@@ -93,6 +93,7 @@ function TableOf<TRow>({ label, table, rows }: TableOfProps<TRow>) {
       rowsAreImmutable={table.rowsAreImmutable}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
+      loading={loading}
     />
   );
 }
@@ -134,8 +135,8 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
   const leave = useHandOn(root);
   const inForce = applied !== undefined && applied.items.length > 0 ? applied : undefined;
   const hasHeader = header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
-  // The skeleton and the notice have no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state.
-  const region = table === undefined || state.kind === 'loading' || state.kind === 'error';
+  // The notice has no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state, loading included.
+  const region = table === undefined || state.kind === 'error';
   const footless = state.kind === 'error' || hideFooter === true;
 
   return (
@@ -165,7 +166,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           table === undefined ? <CardsOf label={label} cards={cards} /> : <TableOf label={label} table={table} rows={table.rows} />
         ) : null}
         {state.kind === 'loading' ? (
-          table === undefined ? <CardsLoadingBody label={label} /> : <LoadingBody label={label} columns={table.columns.length + (table.selection === undefined ? 0 : 1)} />
+          table === undefined ? <CardsLoadingBody label={label} /> : <TableOf label={label} table={table} rows={NO_ROWS} loading />
         ) : null}
         {state.kind === 'error' ? <ErrorBody title={state.title ?? `Couldn't load ${label}`} message={state.message} onRetry={state.onRetry} action={state.action} /> : null}
         {state.kind === 'empty' || state.kind === 'no-match' ? (

@@ -9,6 +9,7 @@ import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import styles from './ListPage.module.css';
 import { clearListFilterMemory, compileListFilter, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
+import { PendingListToolbar } from './PendingListToolbar';
 import { refreshReason } from './refresh';
 import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type ListSelectionState } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
@@ -377,7 +378,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const failure = source.state.kind === 'failed' ? source.state : undefined;
   if (access === 'denied') {
     state = { kind: 'error', title: `Access to ${definition.title} denied`, message: failure?.message };
-  } else if (access === 'stale') {
+  } else if (access === 'stale' && source.state.kind !== 'loading') {
     state = { kind: 'error', title: `${definition.title} data is stale`, message: failure?.message ?? 'Current results are not available.', onRetry: failure?.retry };
   } else if ((access === 'unavailable' && source.state.kind !== 'loading') || (received === 'none' && failure !== undefined)) {
     state = { kind: 'error', message: failure?.message, onRetry: failure?.retry };
@@ -424,7 +425,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     footer = {
       shown: match.rows.length,
       total: partial || match.unavailable ? { kind: 'unknown', loaded: rows.length } : { kind: 'exact', value: rows.length },
-      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure?.message === undefined ? undefined : { text: failure.message },
+      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure?.message !== undefined ? { text: failure.message } : source.refreshing ? { text: 'Refreshing…', busy: true } : undefined,
     };
   }
 
@@ -449,7 +450,10 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
         : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
       refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
         : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
-      toolbar={scope === undefined || query === undefined || plan === undefined || commit === undefined || keyRevoked || refusal !== undefined ? undefined : (
+      toolbar={scope === undefined || query === undefined || plan === undefined || commit === undefined || keyRevoked || refusal !== undefined ? (
+        // The lane is there from the first frame: while the list is loading it is the same lane with nothing to search yet, so it does not appear (and the table under it does not move) when the rows arrive.
+        state.kind === 'loading' ? <PendingListToolbar title={definition.title} catalog={catalog} pinned={pinned} /> : undefined
+      ) : (
         <FilterListToolbar key={scope} contextKey={scope} title={definition.title} catalog={catalog} publication={publication} applied={query} plan={plan} faultReason={faultReason}
           onActiveHintFault={setHintFault} commit={commit} pinned={pinned} pin={pin} />
       )}

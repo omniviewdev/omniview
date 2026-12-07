@@ -22,6 +22,11 @@ export type SearchFieldProps = {
   readonly count?: string | undefined;
   /** The text cannot be searched for (a malformed pattern): the field and its count take the error colour. */
   readonly invalid?: boolean | undefined;
+  /**
+   * The field is in its place but has nothing to search yet (the collection is loading): it keeps its box, takes the focus and accepts no text, and
+   * says it is busy. The field does not move when it becomes searchable.
+   */
+  readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 /**
@@ -30,7 +35,7 @@ export type SearchFieldProps = {
  * submits it. It is one tab stop: the clear button is for the pointer, Escape is the keyboard's way. Props are closed: no `className`,
  * no `style`, no `title`; `data-*` passes through to the input.
  */
-export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, ...rest }: SearchFieldProps) {
+export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, pending, ...rest }: SearchFieldProps) {
   const input = useRef<HTMLInputElement>(null);
   const laneId = useId();
   const counted = count !== undefined;
@@ -61,6 +66,8 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         type="search"
         aria-label={label}
         aria-invalid={invalid === true ? 'true' : undefined}
+        aria-busy={pending === true ? 'true' : undefined}
+        readOnly={pending === true}
         aria-describedby={counted ? laneId : undefined}
         placeholder={placeholder ?? label}
         autoComplete="off"
@@ -77,7 +84,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
           {count}
         </span>
       ) : null}
-      {value === '' ? null : (
+      {value === '' || pending === true ? null : (
         <button
           type="button"
           className={styles.clear}

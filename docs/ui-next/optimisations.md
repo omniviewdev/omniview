@@ -197,6 +197,7 @@ Each entry is a requirement on slices 1a.2 to 1a.10 with its guard. The IDs `MNR
 | MNR-T14 | No infinite animation at rest (T-29) | G-new `document.getAnimations()` count 0 | 1a.7, 1a.8 |
 | MNR-T15 | Pinned columns stay sticky in fixed-height rows; focus survives a row leaving the window (T-11, T-13) | port the #79 regression and the focus tests; G-new a11y matrix row | 1a.3 |
 | MNR-T16 | The table never reads shell contexts inside rows, and consumes `useResources` and no layer below it (T-09, T-23, T-24, T-25) | lint (plan 1a.2: no `ResourceClient`, no `Call` outside `ui-next/k8s/`); G-new shell-update render test | 1a.2, 1a.7 |
+| MNR-T17 | A table that is loading keeps its header and draws eight placeholder rows of the real row height, mounts no windowed row and no virtualizer item, reveals them after 250 ms (at once under reduced motion) with a finite animation, and draws none over rows it has | `DataTable.test.tsx` "loading"; `DataView.test.tsx` "loading"; `ListPage.filters.test.tsx` | view-loading |
 
 ### 1.6 What does not carry over (OBSOLETE)
 
@@ -1043,6 +1044,7 @@ One entry per requirement, grouped by area. "Rows" names the register rows that 
 | MNR-T14 | No infinite animation at rest | T-29 | 1a.7, 1a.8 |
 | MNR-T15 | Pinned columns stay sticky in fixed rows; focus survives a row leaving the window | T-11, T-13 | 1a.3 |
 | MNR-T16 | Rows never read shell contexts; the table consumes `useResources` and nothing below it | T-09, T-23..T-25 | 1a.2, 1a.7 |
+| MNR-T17 | A loading table keeps its header and draws eight placeholder rows of real height after 250 ms; none over rows it has | T-14 (no infinite animation), T-34 | view-loading |
 
 ### 11.2 Data layer
 
@@ -1058,6 +1060,7 @@ One entry per requirement, grouped by area. "Rows" names the register rows that 
 | MNR-D8 | The shell's `QueryClient` sets `refetchOnWindowFocus: false`; the hooks' own `retry: false` and `gcTime: 0` are not overridden; a per-row consumer uses `useResourceType`, so scrolling issues 0 `Catalog` calls | RTM-09, RTM-11, RTM-14 | G-new: client-defaults unit test; 0 catalog calls over a 5,000-row scroll | 1a.2 |
 | MNR-D9 | Reads never connect; one readiness listener set; no component polls connection or source state on its own | RTM-12, RTM-15 | G-new: N observers of one connection hold one listener set; a synced idle connection has 0 timers from `useSourceStates` | 1a.2, 1a.5 |
 | MNR-D10 | One metric observation per table over mounted rows and visible columns; at most 256 targets; cadence 30 s (15 s for a drawer) through the runtime option; hidden means 0 observations | HGO-21..27, K8G-29..33, T-27 | G-existing: Go `host:backend/pkg/plugin/metric/finite_coordinator_test.go:1173`, `bench/app --metrics hidden`. G-new: 0 observations with the column hidden | 1a.10 |
+| MNR-D11 | The retained list cache (`ui-next/page/retained.ts`) holds at most 12 lists and 20,000 rows, in memory only, for one plugin connection at a time; a list read in another connection drops the others; its rows are the plugin's own objects (never copied or changed); a retained list offers no row action, no delete and no refresh until the new read answers; it adds no query-client entry and leaves `gcTime: 0` alone (MNR-D8) | G-new: `retained.test.tsx` (bounds, group drop, failed or empty reads not kept); `ListPage.filters.test.tsx` (refreshing footer) | view-loading |
 
 ### 11.3 Logs, terminal and the drawer
 

@@ -103,4 +103,9 @@ export type DataTableProps<TRow> = {
    * none for a key that no longer names a row.
    */
   readonly rowMenu?: string | undefined;
+  /**
+   * The rows are on their way and there are none to show yet: the header stays as it will be (the columns, the sort, the selection column), and the body draws static placeholder rows as tall as real rows, so nothing around the table moves when the rows arrive.
+   * The placeholders appear 250 ms after they mount (at once under reduced motion), so a fast read never flashes them. Ignored while `rows` holds rows: a refresh keeps the rows it has.
+   */
+  readonly loading?: boolean | undefined;
 } & DataAttributes;

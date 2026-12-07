@@ -10,6 +10,7 @@ export const entries = {
       'A last column with fit="fixed" and hideHeader is the row\'s commands: when the table scrolls sideways (a narrow page, a quick view beside it) it stays at the end edge and the other columns pass under it.',
       'Own sort and selection in the caller. Use sortKey to make a column sortable, and give each selection checkbox a row-specific name.',
       'Pair onRowActivate with a Link or Button in the row. Row clicks do not add a keyboard tab stop.',
+      'Set loading while the first rows are on their way. The header stays as it will be and eight placeholder rows as tall as real rows fill the body after 250 ms, so nothing around the table moves when the rows arrive. A table that has rows keeps them: loading draws no placeholder over them.',
       'Use DataView when the table needs collection states, filters, and a footer. Use ListRows for short summaries that do not need sortable columns.',
     ],
   },
@@ -18,7 +19,8 @@ export const entries = {
     summary: 'Compose a collection workspace with fixed controls and counts around one scrolling results body.',
     guidance: [
       'Use a plural label such as “Jobs.” It names the scroll region and appears in loading, empty, and failure messages.',
-      'Use loading for the first load, empty when there is nothing to list, and no-match when filters hide everything. Keep the filter reset in the toolbar.',
+      'Use loading for the first load: the header, strip, toolbar, table header and footer stay, and only the rows are placeholders. Render the toolbar in every state (its search with pending) so it does not appear when the rows arrive. When the rows of an earlier read are on screen, keep them in the ready state and say "Refreshing…" in the footer status instead of loading.',
+      'Use empty when there is nothing to list, and no-match when filters hide everything. Keep the filter reset in the toolbar.',
       'Use error when a failure leaves no rows. The view announces the failure as an alert, hides the footer, and offers Retry only when you pass onRetry.',
       'Use DataTable directly when the surrounding view already owns controls, counts, and result states.',
     ],
