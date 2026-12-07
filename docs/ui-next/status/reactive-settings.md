@@ -11,8 +11,8 @@ Owner's symptom: changing the Kubernetes `kubeconfigs` setting did not re-run co
 ## What changed
 
 - SDK (plugin-sdk PR "feat(settings): reactive settings, subscriptions and declared effects"): `Provider.Subscribe`, `settings.Watch`, a debounced ordered notifier, `Setting.Effects`, `EffectConnectionDiscovery`; docs in `docs/reactive-settings.md`.
-- Host: `settings.Reactive` (`Subscribe`, `SubscribeEffect`) on the plugin settings controller. A commit on a running plugin becomes a change set (old and new value of the keys that moved); the values handed to a plugin at start are a baseline and tell nobody. `settingseffects.Wire` runs the effects; `connections.discovery` calls the new `RediscoverConnections`, which loads the connections again, publishes them and emits `<plugin>/connection/sync`. The handlers of a plugin end when it stops.
-- Kubernetes plugin: `kubeconfigs` declares `EffectConnectionDiscovery` and no longer says `RequiresRestart`; the file watch follows the setting.
+- Host: `settings.Reactive` (`Subscribe`, `SubscribeEffect`) on the plugin settings controller. Each run of a plugin is a generation. A commit records the values it persisted, then publishes the difference between the values in effect and the values subscribers last saw, under one lock, so commits that return out of order still end on the final value; a commit of an ended generation records and publishes nothing. The values handed to a plugin at start are a baseline (set before the plugin is marked hydrated) and tell nobody. `settingseffects.Wire` runs the effects; `connections.discovery` calls the new `RediscoverConnections`, which loads the connections again, publishes them and emits `<plugin>/connection/sync`; a failed discovery keeps the retained inventory listed and tells the windows. The handlers of a plugin end, and are awaited, when it stops.
+- Kubernetes plugin: `kubeconfigs` declares `EffectConnectionDiscovery` and no longer says `RequiresRestart`; the file watch subscribes before it reads the setting, follows it, and sends a snapshot when it changes, so a host from before the effect rediscovers too.
 
 ## Backend catalog
 
