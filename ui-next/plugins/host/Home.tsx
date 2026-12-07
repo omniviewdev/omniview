@@ -1,4 +1,4 @@
-import { Button, Icon, KindTile, ResourceGlyph, RovingGroup, SearchField, Status, Text, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { Button, Icon, KindTile, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import { scoreCandidate, wordsOf } from '../../shell/core/palette/match';
@@ -354,15 +354,23 @@ function Side({ recent, groups, menu, state, onOpen, onRetry }: SideProps) {
  */
 export function Home({ entries, recent, groups, connections, empty, menu, announcement, onOpenPlugin, onOpenConnection, onRetry }: HomeProps) {
   return (
+    <ViewFrame
+      label="Home content"
+      bleed
+      header={(
+        <Stack gap={12}>
+          <Text as="h1" variant="heading">
+            Home
+          </Text>
+          {empty ? (
+            <Text as="p" tone="muted">
+              No tabs are open.
+            </Text>
+          ) : null}
+        </Stack>
+      )}
+    >
     <div className={styles.home}>
-      <Text as="h1" variant="heading">
-        Home
-      </Text>
-      {empty ? (
-        <Text as="p" tone="muted">
-          No tabs are open.
-        </Text>
-      ) : null}
       <div className={styles.grid}>
         {entries.length === 0 ? null : (
           <div className={styles.main} data-home-part="main">
@@ -376,5 +384,6 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
         <span key={announcement?.serial}>{announcement?.text}</span>
       </div>
     </div>
+    </ViewFrame>
   );
 }

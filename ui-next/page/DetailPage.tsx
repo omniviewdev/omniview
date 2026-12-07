@@ -36,6 +36,8 @@ import { useScrollMemory } from './useScrollMemory';
 export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'selected' | 'onSelect'> & {
   readonly overview: Extract<DetailTabContent, { kind: 'overview' }> | undefined;
   readonly fill: boolean;
+  /** The name of the frame's scroll region (not the tablist's). */
+  readonly region: string;
   /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
   readonly header: ReactNode;
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
@@ -203,7 +205,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const model = deriveDetailModel(definition, params, source, { tab: chosen });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
-  const regionLabel = `${definition.kind} sections`;
+  const regionLabel = `${definition.kind} content`;
   const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: undefined });
   const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
 
@@ -264,10 +266,10 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   return (
     <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
-        ...strip, header, fill, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
         panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
       }) : (
-        <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
+        <ViewFrame label={regionLabel} bleed header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
           <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
         </ViewFrame>
       )}

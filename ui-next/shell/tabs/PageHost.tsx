@@ -30,25 +30,29 @@ type Slot = { readonly id: TabId; readonly visible: boolean; readonly layout: 'd
 type Position = { readonly top: number; readonly left: number };
 
 /** A scroller inside a page, known by what it is and not by which element it is: a page that draws it anew (a collection that reads its data again) is still the page's scroller. */
-type Remembered = Position & { readonly tag: string; readonly role: string; readonly label: string; readonly ordinal: number };
+type Remembered = Position & { readonly tag: string; readonly role: string; readonly label: string; readonly view: string; readonly ordinal: number };
 
 /** How long after a page comes back its scrollers are looked for again (a collection may take its time to draw its rows). */
 const RESTORE_WINDOW_MS = 10_000;
 
-const scrollersLike = (root: Element, tag: string, role: string, label: string): Element[] =>
-  [...root.querySelectorAll(tag)].filter((element) => (element.getAttribute('role') ?? '') === role && (element.getAttribute('aria-label') ?? '') === label);
+/** What a scroller shows, when it is one element for several views (a view frame's tabs): `data-ov-view`. Each view keeps its own offset, so what one view left is never put back into another. */
+const viewOf = (element: Element): string => element.getAttribute('data-ov-view') ?? '';
+
+const scrollersLike = (root: Element, tag: string, role: string, label: string, view: string): Element[] =>
+  [...root.querySelectorAll(tag)].filter((element) => (element.getAttribute('role') ?? '') === role && (element.getAttribute('aria-label') ?? '') === label && viewOf(element) === view);
 
 function remember(root: Element, element: Element, memory: Map<string, Remembered>): void {
   const role = element.getAttribute('role') ?? '';
   const label = element.getAttribute('aria-label') ?? '';
-  const ordinal = scrollersLike(root, element.tagName, role, label).indexOf(element);
-  memory.set(JSON.stringify([element.tagName, role, label, ordinal]), { tag: element.tagName, role, label, ordinal, top: element.scrollTop, left: element.scrollLeft });
+  const view = viewOf(element);
+  const ordinal = scrollersLike(root, element.tagName, role, label, view).indexOf(element);
+  memory.set(JSON.stringify([element.tagName, role, label, view, ordinal]), { tag: element.tagName, role, label, view, ordinal, top: element.scrollTop, left: element.scrollLeft });
 }
 
 /** Puts back what was left, in each scroller that is at its start: one the user has scrolled since is left alone. */
 function restore(root: Element, memory: ReadonlyMap<string, Remembered>): void {
   for (const saved of memory.values()) {
-    const element = scrollersLike(root, saved.tag, saved.role, saved.label)[saved.ordinal];
+    const element = scrollersLike(root, saved.tag, saved.role, saved.label, saved.view)[saved.ordinal];
     if (element?.scrollTop === 0 && element.scrollLeft === 0 && (saved.top > 0 || saved.left > 0)) {
       element.scrollTop = saved.top;
       element.scrollLeft = saved.left;

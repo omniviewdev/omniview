@@ -176,6 +176,8 @@ describe('the plugins you can open', () => {
     const rows = plugins().getAllByRole('button');
     expect(tabindexes(rows)).toEqual(['0', '-1', '-1']);
 
+    // The page's scroll region is its first stop (a pane scrolls inside it); the content follows.
+    await user.tab();
     await user.tab();
     expect(rows[0]).toHaveFocus();
     await user.keyboard('{ArrowDown}');
@@ -280,6 +282,8 @@ describe('the connections', () => {
     expect(tabindexes(first)).toEqual(['0', '-1']);
     expect(tabindexes(second)).toEqual(['0']);
 
+    // The page's scroll region is its first stop (a pane scrolls inside it); the content follows.
+    await user.tab();
     await user.tab();
     expect(first[0]).toHaveFocus();
     await user.keyboard('{ArrowDown}');
@@ -417,6 +421,8 @@ describe('Recent', () => {
     const items = within(rows).getAllByRole('button');
     expect(tabindexes(items)).toEqual(['0', '-1', '-1']);
 
+    // The page's scroll region is its first stop (a pane scrolls inside it); the content follows.
+    await user.tab();
     await user.tab();
     expect(items[0]).toHaveFocus();
     await user.keyboard('{ArrowDown}');
@@ -531,6 +537,8 @@ describe('while the connections are not known', () => {
     const { onRetry, user } = mount({ entries: [], groups: [], connections: 'failed' });
 
     expect(within(connections()).getByText('Connections could not be read.')).toBeInTheDocument();
+    // The page's scroll region is its first stop (a pane scrolls inside it); the content follows.
+    await user.tab();
     await user.tab();
     expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
     await user.keyboard('{Enter}');

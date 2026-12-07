@@ -36,6 +36,7 @@ describe('ViewFrame', () => {
   it('passes data-* through and draws no chrome rows that were not given', () => {
     const { container } = render(<ViewFrame label="Items" data-testid="frame">x</ViewFrame>);
     expect(screen.getByTestId('frame')).toBe(container.firstElementChild);
+    expect(container.querySelector('[data-ov-part="view-frame-chrome"]')).toBeNull();
     expect(container.querySelector('[data-ov-part="view-frame-header"]')).toBeNull();
     expect(container.querySelector('[data-ov-part="view-frame-tabs"]')).toBeNull();
   });
@@ -55,9 +56,10 @@ describe('ViewFrame', () => {
     expect(screen.getByRole('region', { name: 'Items' }).getAttribute('data-ov-view')).toBe('events');
   });
 
-  it('marks a body that reaches over the parent\'s inline padding', () => {
-    render(<ViewFrame label="Items" bleed>x</ViewFrame>);
+  it('marks a frame that brings its own inline inset', () => {
+    const { container } = render(<ViewFrame label="Items" bleed>x</ViewFrame>);
     expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-bleed')).toBe(true);
+    expect(container.firstElementChild?.hasAttribute('data-ov-bleed')).toBe(true);
   });
 });
 
@@ -99,10 +101,10 @@ describe('ViewFrame edge', () => {
 
   it('watches nothing in a body that does not scroll, and lets go of the sentinel when it unmounts', () => {
     install();
-    const filled = render(<ViewFrame label="Items" fill>x</ViewFrame>);
+    const filled = render(<ViewFrame label="Items" header={<h1>Title</h1>} fill>x</ViewFrame>);
     expect(watched).toHaveLength(0);
     filled.unmount();
-    const scrolling = render(<ViewFrame label="Items">x</ViewFrame>);
+    const scrolling = render(<ViewFrame label="Items" header={<h1>Title</h1>}>x</ViewFrame>);
     scrolling.unmount();
     expect(watched[0]?.disconnected).toBe(true);
   });

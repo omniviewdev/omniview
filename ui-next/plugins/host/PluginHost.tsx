@@ -1,4 +1,4 @@
-import { ErrorBody, LinkProvider, type PageOperation } from '@omniviewdev/kit';
+import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { DetailPage, headingOf, ListPage, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
@@ -613,12 +613,12 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
   }
 
   if (route === undefined || active === undefined) {
-    // No tab, or a tab of a plugin the host does not have (its page says so). With no tab the window is loading, or it is empty: the empty window is a document (the home content), loading is
+    // No tab, or a tab of a plugin the host does not have (its page says so). With no tab the window is loading, or it is empty: the empty window is a pane (the home content in a view frame), loading is
     // a collection state (the kit's loading skeleton). A tab is on its way when a link waits for its plugin, or when the tab on screen is one whose plugin is not known yet: its frame is pending.
     // The empty window has no lane, and no tab is coming for it: only its rail and its sidebar are reserved.
     const empty = route === undefined && !coming && entries.length > 0;
     const pending = route === undefined ? waiting : coming;
-    return { plugin: { name: loading?.name ?? 'Omniview' }, layout: empty ? 'document' : 'pane', ...(pending ? { pending: true as const } : holding), rail: railData, sidebar };
+    return { plugin: { name: loading?.name ?? 'Omniview' }, layout: 'pane', ...(pending ? { pending: true as const } : holding), rail: railData, sidebar };
   }
 
   if (active.phase === 'loading') {
@@ -631,7 +631,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
 
   const { contribution } = active;
   if (route.kind === 'extension-view') {
-    return { plugin: { name: contribution.plugin.name }, ...holding, rail: railData, layout: 'document', sidebar, scope: lane };
+    return { plugin: { name: contribution.plugin.name }, ...holding, rail: railData, layout: 'pane', sidebar, scope: lane };
   }
 
   const page = contribution.pages[pageOf(contribution, route)];
@@ -1341,14 +1341,16 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
         panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
-    <div hidden={entry?.phase !== 'ready'}>
-      {loading ? <PlaceholderPage title={label ?? 'this view'} state={{ kind: 'loading' }} /> : (
-        <ExtensionView surface="sidebar" placement={placement} binding={binding} onBack={tabs.canBack(tabId) ? () => {
-          tabs.back(tabId, { origin: visit });
-        } : undefined} />
-      )}
-    </div>
-    {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
+    <ViewFrame label="View content" bleed>
+      <div hidden={entry?.phase !== 'ready'}>
+        {loading ? <PlaceholderPage title={label ?? 'this view'} state={{ kind: 'loading' }} /> : (
+          <ExtensionView surface="sidebar" placement={placement} binding={binding} onBack={tabs.canBack(tabId) ? () => {
+            tabs.back(tabId, { origin: visit });
+          } : undefined} />
+        )}
+      </div>
+      {entry?.phase === 'ready' ? null : <UnavailableOwner entry={entry} plugin={route.plugin} pluginName={pluginName} inventory={inventory} onRetry={onRetry} onRetryInventory={onRetryInventory} />}
+    </ViewFrame>
   </>;
 }
 

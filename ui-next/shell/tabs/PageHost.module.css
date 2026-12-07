@@ -30,6 +30,11 @@
     overflow: hidden;
   }
 
+  /* A page whose frame brings its own inline inset (the kit's `ViewFrame` with `bleed`) is not padded again: its scroll region, and its scrollbar, reach the island's edge. */
+  .content[data-layout='pane']:has([data-ov-part='view-frame'][data-ov-bleed]) {
+    padding-inline: 0;
+  }
+
   .content[data-layout='pane'] {
     display: flex;
     flex: 1 1 auto;

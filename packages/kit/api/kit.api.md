@@ -3219,15 +3219,16 @@ export type ValuePickerProps = {
 // @public
 export function ViewFrame(input: ViewFrameProps): JSX.Element;
 
-// Warning: (ae-forgotten-export) The symbol "ViewFrameBody" needs to be exported by the entry point index.d.ts
-//
 // @public (undocumented)
 export type ViewFrameProps = {
+    readonly label: string;
     readonly header?: ReactNode;
     readonly fill?: boolean | undefined;
+    readonly tabs?: ReactNode;
     readonly resetKey?: string | undefined;
+    readonly bleed?: boolean | undefined;
     readonly children?: ReactNode;
-} & ViewFrameBody & DataAttributes;
+} & DataAttributes;
 
 // @public
 export type VisualRef = {
