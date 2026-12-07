@@ -1,0 +1,54 @@
+@layer ov.components {
+  /* A reference as a chip: the quiet edge and fill of the mock's chips, 12/16 type, a 6 px side, the control radius. It is exactly a line of text high (the border is inside the line,
+     not added to it), so a cell of a 24 px row holds it and the row does not grow. The glyph keeps the icon role; the name is the plain text colour, and the link colour when the chip
+     goes somewhere. The name is a `MiddleEllipsis`, the one part that shrinks. */
+  .root {
+    --_border: var(--ov-border-subtle);
+    --_bg: var(--ov-bg-inline);
+    --_fg: var(--ov-fg);
+
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+    height: var(--ov-lh-16);
+    padding: 0 var(--ov-spacing-6);
+    border: 1px solid var(--_border);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--_bg);
+    color: var(--_fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    vertical-align: top;
+    white-space: nowrap;
+  }
+
+  .root > svg {
+    flex: none;
+    color: var(--ov-icon);
+  }
+
+  /* An identifier or a path: the code face, at the chip's size. */
+  .root[data-ov-mono='true'] {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
+  }
+
+  .root[data-ov-linked='true'] {
+    --_fg: var(--ov-link);
+  }
+
+  /* The hover is the link's, layered over the fill as a gradient, as a chip that is a button does. The link's own underline does not reach a box that is inline-flex. */
+  a:hover > .root[data-ov-linked='true'] {
+    --_border: var(--ov-border-raised);
+
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+}

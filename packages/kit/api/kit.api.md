@@ -11,6 +11,17 @@ import { ReactElement } from 'react';
 import { ReactNode } from 'react';
 
 // @public
+export function AccessChip(input: AccessChipProps): JSX.Element;
+
+// @public (undocumented)
+export type AccessChipProps = {
+    readonly mode: AccessMode;
+} & DataAttributes;
+
+// @public
+export type AccessMode = 'read-only' | 'write-only' | 'read-write';
+
+// @public
 export type AgeFormatter = (date: Date, now: number) => AgeLabel;
 
 // @public
@@ -1023,7 +1034,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
 
 // @public (undocumented)
 export type IconProps = {
@@ -1124,6 +1135,16 @@ export type KeyValueRow = {
     readonly mono?: boolean | undefined;
     readonly wide?: boolean | undefined;
 };
+
+// @public
+export function KindLabel(input: KindLabelProps): JSX.Element;
+
+// @public (undocumented)
+export type KindLabelProps = {
+    readonly children: string;
+    readonly icon: IconName;
+    readonly name?: string | undefined;
+} & DataAttributes;
 
 // @public
 export function KindTile(input: KindTileProps): JSX.Element;
@@ -1935,6 +1956,18 @@ export type ResourceCardProps = {
 
 // @public
 export type ResourceCardTone = 'warning' | 'error';
+
+// @public
+export function ResourceChip(input: ResourceChipProps): JSX.Element;
+
+// @public (undocumented)
+export type ResourceChipProps = {
+    readonly children: string;
+    readonly icon?: IconName | undefined;
+    readonly to?: LinkTarget | undefined;
+    readonly mono?: boolean | undefined;
+    readonly tail?: number | undefined;
+} & DataAttributes;
 
 // Warning: (ae-forgotten-export) The symbol "Glyph" needs to be exported by the entry point index.d.ts
 //

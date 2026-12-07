@@ -1,6 +1,15 @@
 import type { Guide } from './catalog.ts';
 
 export const entries = {
+  AccessChip: {
+    category: 'Primitives',
+    summary: 'Show how a file, a mount or a handle is opened as a small bordered chip: RO with a lock, WO or RW.',
+    guidance: [
+      'Pass the mode only. The code, the lock, the tone and the words are the part’s: read access alone is muted and drawn with a lock, any write takes the info tone.',
+      'The words (Read only, Write only, Read and write) are what assistive technology reads and what the tip says. The code is for the eye and is hidden from assistive technology.',
+      'The chip is as tall as a line of text, so it fits a cell of a 24 px table row. Use it in its own narrow fixed column or after a path, not as a status of the row.',
+    ],
+  },
   Chip: {
     category: 'Primitives',
     summary: 'A compact label with an optional count and tone. It can be static, actionable, or removable.',
@@ -27,6 +36,15 @@ export const entries = {
       'Use the default 16-pixel glyph beside text, 12 pixels for small details, and 20 pixels for a toolbar button glyph.',
       'Put the accessible name on the surrounding control or in visible text. Icon is hidden from assistive technology and does not receive pointer events.',
       'Registry glyphs use the current text color, fixed artwork colors, or theme colors, depending on the glyph layer.',
+    ],
+  },
+  KindLabel: {
+    category: 'Primitives',
+    summary: 'The kind of a thing in a cell or a line: a small glyph and one compact word, with the whole name as the tip.',
+    guidance: [
+      'Use it for a column of kinds (File, Dir, Pipe) where the word is short and the glyph helps the eye find it. Pass the registry glyph as icon and the compact word as the text.',
+      'Pass name when the word is short for a longer name. It is the tip, which repeats what the label says; the word itself must say the kind, because it is what a screen reader reads.',
+      'The label is as tall as a line of text and never wraps, so it fits a cell of a 24 px table row. The word gives way with an ellipsis in a narrow cell; the glyph stays.',
     ],
   },
   Markdown: {
@@ -63,6 +81,15 @@ export const entries = {
       'Use compact for a list, header for a detail header, summary for an aggregate, and stars for an individual rating.',
       'Pass a real score from 1 to 5. A missing or invalid score is omitted rather than displayed as zero.',
       'Supply the total only when known. The stars are decorative; assistive technology receives the score and tally once, and the display is not a tab stop.',
+    ],
+  },
+  ResourceChip: {
+    category: 'Primitives',
+    summary: 'A reference to a thing as a small bordered chip: the glyph of its kind and its name, a link when it has a page.',
+    guidance: [
+      'Pass the name as text and the kind’s glyph as icon. With to (a page of the plugin and its parameters) the chip is a link made of Link and needs a LinkProvider; without it the chip is plain text, so a reference with no page goes nowhere and looks it.',
+      'Several chips sit in one cell of a table row: each is as tall as a line of text. Lay them out in a row of Stack; each gives way in the middle of its name, keeping the end.',
+      'Set mono for an identifier or a path and tail for how many trailing characters stay whole when it is cut. Add a tip with tip() when the glyph alone does not say what the chip is.',
     ],
   },
   Stack: {
