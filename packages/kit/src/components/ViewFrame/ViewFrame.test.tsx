@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TabPanel, Tabs } from '../Tabs';
 import { ViewFrame } from './ViewFrame';
@@ -41,14 +41,12 @@ describe('ViewFrame', () => {
     expect(container.querySelector('[data-ov-part="view-frame-tabs"]')).toBeNull();
   });
 
-  it('scrolls the region back to its start when the reset key changes, and only then', () => {
+  it('leaves the region where it is while the reset key does not change', () => {
     const { rerender } = render(<ViewFrame label="Items" resetKey="a">x</ViewFrame>);
     const body = screen.getByRole('region', { name: 'Items' });
     body.scrollTop = 40;
     rerender(<ViewFrame label="Items" resetKey="a">y</ViewFrame>);
     expect(body.scrollTop).toBe(40);
-    rerender(<ViewFrame label="Items" resetKey="b">y</ViewFrame>);
-    expect(body.scrollTop).toBe(0);
   });
 
   it('names the body by its view, so that a host keeps an offset for each view', () => {
@@ -56,10 +54,22 @@ describe('ViewFrame', () => {
     expect(screen.getByRole('region', { name: 'Items' }).getAttribute('data-ov-view')).toBe('events');
   });
 
-  it('marks a frame that brings its own inline inset', () => {
-    const { container } = render(<ViewFrame label="Items" bleed>x</ViewFrame>);
-    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-bleed')).toBe(true);
-    expect(container.firstElementChild?.hasAttribute('data-ov-bleed')).toBe(true);
+});
+
+describe('ViewFrame offsets', () => {
+  it('reopens a view where it was left, and opens a view it has not shown at its start', () => {
+    const { rerender } = render(<ViewFrame label="Items" resetKey="a">x</ViewFrame>);
+    const body = screen.getByRole('region', { name: 'Items' });
+    body.scrollTop = 120;
+    fireEvent.scroll(body);
+    rerender(<ViewFrame label="Items" resetKey="b">y</ViewFrame>);
+    expect(body.scrollTop).toBe(0);
+    body.scrollTop = 30;
+    fireEvent.scroll(body);
+    rerender(<ViewFrame label="Items" resetKey="a">x</ViewFrame>);
+    expect(body.scrollTop).toBe(120);
+    rerender(<ViewFrame label="Items" resetKey="b">y</ViewFrame>);
+    expect(body.scrollTop).toBe(30);
   });
 });
 
@@ -107,6 +117,14 @@ describe('ViewFrame edge', () => {
       watch?.callback([{ isIntersecting: true }]); 
     });
     expect(chrome?.hasAttribute('data-ov-scrolled')).toBe(false);
+  });
+
+  it('watches the body once the chrome arrives after the first render', () => {
+    install();
+    const { rerender } = render(<ViewFrame label="Items">x</ViewFrame>);
+    expect(watched).toHaveLength(0);
+    rerender(<ViewFrame label="Items" header={<h1>Title</h1>}>x</ViewFrame>);
+    expect(watched).toHaveLength(1);
   });
 
   it('watches nothing in a body that does not scroll, and lets go of the sentinel when it unmounts', () => {

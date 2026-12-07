@@ -360,6 +360,64 @@ describe('a page whose one scroller shows several views (a view frame\'s tabs)',
   });
 });
 
+describe('a page whose scroller cannot hold the offset when the page comes back', () => {
+  // The page is shown again before its content has its height (a revealed page renders at idle priority): the offset is clamped to the start, and is put back when the content is there.
+  type Observed = { readonly callback: () => void; readonly targets: Element[] };
+  const observers: Observed[] = [];
+
+  function Sections() {
+    return <div role="region" aria-label="Sections" data-testid="body"><div data-testid="content">content</div></div>;
+  }
+
+  afterEach(() => {
+    observers.length = 0;
+    vi.unstubAllGlobals();
+  });
+
+  it('puts the offset back once the content has grown, without a change of the page\'s elements', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      readonly record: Observed;
+      constructor(callback: () => void) { this.record = { callback, targets: [] }; observers.push(this.record); }
+      observe(target: Element) { this.record.targets.push(target); }
+      unobserve() { /* unused */ }
+      disconnect() { this.record.targets.length = 0; }
+    });
+    const h = boot({ home: false });
+    const [one, two] = h.openAll(['alpha', 'beta']);
+    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => (pageName(location.route) === 'alpha' ? <Sections /> : <p>Other</p>)} empty={null} />);
+    await act(async () => {
+      h.store.activate(one ?? '');
+    });
+    const body = screen.getByTestId('body');
+    let content = 1000;
+    let top = 0;
+    Object.defineProperties(body, {
+      clientHeight: { configurable: true, get: () => 100 },
+      scrollHeight: { configurable: true, get: () => content },
+      scrollTop: { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, Math.min(value, content - 100)); } },
+    });
+    body.scrollTop = 120;
+    fireEvent.scroll(body);
+    await act(async () => {
+      h.store.activate(two ?? '');
+    });
+    top = 0;
+    content = 100;
+    await act(async () => {
+      h.store.activate(one ?? '');
+    });
+    expect(top).toBe(0);
+
+    content = 1000;
+    await act(async () => {
+      for (const observer of observers) {
+        observer.callback();
+      }
+    });
+    expect(top).toBe(120);
+  });
+});
+
 describe('a page that draws its scroller anew when it comes back', () => {
   // A collection that reads its data again when its effects resume shows its loading state, and its table is a new element: the offset went with the old one (found on a real cluster).
   function Redrawn() {
