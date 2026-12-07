@@ -21,6 +21,16 @@ export const entries = {
       'Indeterminate progress uses a stripe by default. Set indeterminateMotion to sweep for a moving segment. Both respect reduced motion.',
     ],
   },
+  StaleIndicator: {
+    category: 'Primitives',
+    summary: 'The warning glyph a page shows when its rows may be out of date.',
+    guidance: [
+      'Name what may be out of date and what to do about it in label. The glyph draws no text; label is its accessible name and its tooltip.',
+      'Mount it for as long as the data is out of date. It appears once it has stayed mounted for graceMs (STALE_GRACE_MS by default), so a change that finishes sooner is never seen. Pass graceMs={0} when the caller already knows how long the data has been stale.',
+      'Keep the rows on screen; the indicator never replaces them. It is a Tab stop so a keyboard can show its tip, and the focus passes to the next control when it goes.',
+      'It is not a live region. Say the label once in the page\'s own status when it appears.',
+    ],
+  },
   KeyHint: {
     category: 'Primitives',
     summary: 'Displays a keyboard shortcut in the surrounding typography and color.',
