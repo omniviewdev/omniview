@@ -50,7 +50,7 @@ func reactiveController(t *testing.T) (*controller, *mockSettingsProvider) {
 	}
 	ctrl.hydratePlugin(t.Context(), "p1", mock, ctrl.logger)
 	require.True(t, ctrl.hydrated["p1"])
-	t.Cleanup(func() { ctrl.react.retire("p1", true) })
+	t.Cleanup(func() { ctrl.react.retire("p1") })
 	return ctrl, mock
 }
 
@@ -128,7 +128,7 @@ type gatedProvider struct {
 	hold      map[int]chan struct{}
 }
 
-func (g *gatedProvider) CommitSettings(ctx context.Context, vals map[string]any, persist pkgsettings.PersistFunc) (pkgsettings.CommitResult, error) {
+func (g *gatedProvider) CommitSettings(_ context.Context, vals map[string]any, persist pkgsettings.PersistFunc) (pkgsettings.CommitResult, error) {
 	g.mu.Lock()
 	g.calls++
 	call := g.calls
@@ -167,7 +167,7 @@ func gatedController(t *testing.T) (*controller, *gatedProvider) {
 	}
 	ctrl.hydratePlugin(t.Context(), "p1", g, ctrl.logger)
 	require.True(t, ctrl.hydrated["p1"])
-	t.Cleanup(func() { ctrl.react.retire("p1", true) })
+	t.Cleanup(func() { ctrl.react.retire("p1") })
 	return ctrl, g
 }
 

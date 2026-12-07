@@ -32,13 +32,22 @@ type reaction struct {
 	cancels map[string]func() // by plugin ID
 }
 
-// reactor holds the live subscriptions and the values last in effect per plugin. Its zero value is ready.
+// reactor holds the live subscriptions, and for each running plugin the values last in effect and the values subscribers were
+// last told. Its zero value is ready.
+//
+// A plugin is live from its baseline until it stops. Each live plugin has a generation: a commit that began under one
+// generation records and publishes nothing under another, so the change of a plugin that has stopped never reaches the
+// subscribers of its next run. What is published is the difference between what is in effect and what subscribers last saw,
+// worked out under one lock together with the hand-over, so commits that come back in any order still end on the value in effect.
 type reactor struct {
 	mu        sync.Mutex
+	live      map[string]uint64
 	values    map[string]map[string]any
+	published map[string]map[string]any
 	notifiers map[string]*pkgsettings.Notifier
 	reactions map[uint64]*reaction
 	next      uint64
+	last      uint64
 }
 
 // attachLocked subscribes one reaction on the notifier of one plugin.
@@ -55,9 +64,13 @@ func (r *reactor) attachLocked(n *pkgsettings.Notifier, pluginID string, re *rea
 	re.cancels[pluginID] = cancel
 }
 
+// notifierLocked is the notifier of a live plugin, made when first needed. A plugin that is not live has none.
 func (r *reactor) notifierLocked(pluginID string) *pkgsettings.Notifier {
 	if n, ok := r.notifiers[pluginID]; ok {
 		return n
+	}
+	if _, live := r.live[pluginID]; !live {
+		return nil
 	}
 	if r.notifiers == nil {
 		r.notifiers = make(map[string]*pkgsettings.Notifier)
@@ -95,60 +108,80 @@ func (r *reactor) subscribe(plugin string, match func(string) pkgsettings.Matche
 	}
 }
 
-// record diffs the values a commit persisted against the ones last in effect, and remembers them.
-func (r *reactor) record(pluginID string, normalized map[string]any) pkgsettings.ChangeSet {
+// baseline starts a generation of a plugin with the values it holds, which tell nobody, and answers the generation.
+func (r *reactor) baseline(pluginID string, values map[string]any) uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.values == nil {
+	if r.live == nil {
+		r.live = make(map[string]uint64)
 		r.values = make(map[string]map[string]any)
+		r.published = make(map[string]map[string]any)
 	}
-	known := r.values[pluginID]
-	if known == nil {
-		known = make(map[string]any, len(normalized))
-		r.values[pluginID] = known
-	}
-	moved := pkgsettings.DiffValues(known, normalized)
-	for id, value := range normalized {
-		known[id] = pkgsettings.CloneValue(value)
-	}
-	return moved
+	r.last++
+	r.live[pluginID] = r.last
+	r.values[pluginID] = cloneValues(values)
+	r.published[pluginID] = cloneValues(values)
+	return r.last
 }
 
-// baseline sets the values in effect for a plugin that just started, telling nobody.
-func (r *reactor) baseline(pluginID string, values map[string]any) {
+// generation is the generation a plugin runs under now, or zero when it does not run.
+func (r *reactor) generation(pluginID string) uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.values == nil {
-		r.values = make(map[string]map[string]any)
-	}
-	known := make(map[string]any, len(values))
-	for id, value := range values {
-		known[id] = pkgsettings.CloneValue(value)
-	}
-	r.values[pluginID] = known
+	return r.live[pluginID]
 }
 
-func (r *reactor) publish(pluginID string, set pkgsettings.ChangeSet) {
-	if set.Len() == 0 {
+// record notes the values a commit of the generation persisted as the values in effect.
+func (r *reactor) record(pluginID string, generation uint64, normalized map[string]any) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if generation == 0 || r.live[pluginID] != generation {
 		return
 	}
-	r.mu.Lock()
-	n := r.notifierLocked(pluginID)
-	r.mu.Unlock()
-	n.Publish(set)
+	for id, value := range normalized {
+		r.values[pluginID][id] = pkgsettings.CloneValue(value)
+	}
 }
 
-// retire ends the subscriptions of a plugin that stopped and waits for its running handlers to return. The
-// handlers' contexts end first, so a handler blocked on the plugin is released.
-func (r *reactor) retire(pluginID string, forgetValues bool) {
+// publish tells the subscribers of the generation what moved since they were last told. The hand-over never waits for a
+// handler, so it is made under the lock: publishes of one plugin cannot overtake each other.
+func (r *reactor) publish(pluginID string, generation uint64) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if generation == 0 || r.live[pluginID] != generation {
+		return
+	}
+	moved := pkgsettings.DiffValues(r.published[pluginID], r.values[pluginID])
+	if moved.Len() == 0 {
+		return
+	}
+	for _, id := range moved.Keys() {
+		r.published[pluginID][id] = pkgsettings.CloneValue(r.values[pluginID][id])
+	}
+	if n := r.notifierLocked(pluginID); n != nil {
+		n.Publish(moved)
+	}
+}
+
+func cloneValues(values map[string]any) map[string]any {
+	cloned := make(map[string]any, len(values))
+	for id, value := range values {
+		cloned[id] = pkgsettings.CloneValue(value)
+	}
+	return cloned
+}
+
+// retire ends the generation of a plugin that stopped, and with it the subscriptions: it waits for the running handlers to
+// return, after their contexts end, so a handler blocked on the plugin is released.
+func (r *reactor) retire(pluginID string) {
 	r.mu.Lock()
 	n := r.notifiers[pluginID]
 	delete(r.notifiers, pluginID)
+	delete(r.live, pluginID)
+	delete(r.values, pluginID)
+	delete(r.published, pluginID)
 	for _, re := range r.reactions {
 		delete(re.cancels, pluginID)
-	}
-	if forgetValues {
-		delete(r.values, pluginID)
 	}
 	r.mu.Unlock()
 	if n != nil {

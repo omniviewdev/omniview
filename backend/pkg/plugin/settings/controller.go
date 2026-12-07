@@ -240,7 +240,9 @@ func (c *controller) hydratePlugin(
 		return
 	}
 
-	// 6. Mark as hydrated and cache the schema for fallback use
+	// 6. The values in effect are the reactor's baseline before anything can commit, then the plugin is hydrated
+	// and its schema cached for fallback use.
+	c.react.baseline(pluginID, merged)
 	c.mu.Lock()
 	c.hydrated[pluginID] = true
 	c.schemaCache[pluginID] = schema
@@ -253,7 +255,6 @@ func (c *controller) hydratePlugin(
 	}
 	c.baseline[pluginID] = baseline
 	c.mu.Unlock()
-	c.react.baseline(pluginID, merged)
 	c.notify(pluginID) // for a page that read the plugin as not running while it started
 
 	// 7. Drain pending changes
@@ -369,7 +370,7 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.mu.Unlock()
 	c.notify(pluginID)
 	// No handler runs for a plugin that stopped: running ones are released and awaited.
-	c.react.retire(pluginID, true)
+	c.react.retire(pluginID)
 
 	// Discard any pending changes (plugin is no longer running).
 	c.failPendingChanges(pluginID, errors.New("plugin stopped"))
@@ -398,7 +399,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 
 	// Discard any pending changes
 	c.failPendingChanges(pluginID, errors.New("plugin destroyed"))
-	c.react.retire(pluginID, true)
+	c.react.retire(pluginID)
 
 	c.mu.Lock()
 	delete(c.hydrated, pluginID)
@@ -512,31 +513,19 @@ func (c *controller) commit(
 	if persist == nil {
 		return pkgsettings.CommitResult{}, errors.New("settings persistence unavailable")
 	}
-	// The change is what the persisted values differ by from the ones last in effect. Persistence runs inside
-	// the plugin's own commit, so the commits of one plugin are recorded in the order they apply.
-	var moved pkgsettings.ChangeSet
+	// The change is what the persisted values differ by from the ones subscribers were last told. Persistence runs inside
+	// the plugin's own commit, so values are recorded in the order the plugin applies them.
+	generation := c.react.generation(pluginID)
 	recorded := func(normalized map[string]any) error {
 		if err := persist(normalized); err != nil {
 			return err
 		}
-		moved = c.react.record(pluginID, normalized)
+		c.react.record(pluginID, generation, normalized)
 		return nil
 	}
 	result, err := client.CommitSettings(ctx, values, recorded)
-	if err == nil && result.Committed {
-		c.publishIfRunning(pluginID, moved)
-	}
+	c.react.publish(pluginID, generation)
 	return result, err
-}
-
-// publishIfRunning tells the subscribers of a plugin about a change, unless the plugin stopped meanwhile.
-func (c *controller) publishIfRunning(pluginID string, moved pkgsettings.ChangeSet) {
-	c.mu.RLock()
-	_, running := c.clients[pluginID]
-	c.mu.RUnlock()
-	if running {
-		c.react.publish(pluginID, moved)
-	}
 }
 
 // Snapshot projects saved values through authoritative plugin schema. Unknown

@@ -339,12 +339,41 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 }
 
 // RediscoverConnections loads the plugin's connections again, then tells every window and starts the connections that are to start
-// on discovery, as the refresh of a watched source does.
+// on discovery, as the refresh of a watched source does. A discovery that fails leaves the plugin on the inventory it has, so the
+// host keeps listing what it listed and tells the windows so (a failed load would otherwise empty the host's list while the plugin
+// runs on).
 func (c *controller) RediscoverConnections(ctx context.Context, pluginID string) error {
+	c.pluginsMu.RLock()
+	generation := c.plugins[pluginID]
+	c.pluginsMu.RUnlock()
+	c.connsMu.RLock()
+	retained := make([]types.Connection, len(c.connections[pluginID]))
+	for i, connection := range c.connections[pluginID] {
+		retained[i] = resourcev2.CloneConnection(connection)
+	}
+	c.connsMu.RUnlock()
+
 	if _, err := c.LoadConnections(ctx, pluginID); err != nil {
+		c.restoreRetainedConnections(pluginID, generation, retained)
+		c.emitConnectionSync(pluginID)
 		return err
 	}
 	c.emitConnectionSync(pluginID)
 	c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerConnectionDiscovered)
 	return nil
+}
+
+// restoreRetainedConnections puts back the list a failed load emptied, for the plugin generation that held it: the load
+// publishes nothing else when it fails, so only the emptied list needs undoing.
+func (c *controller) restoreRetainedConnections(pluginID string, generation *pluginState, retained []types.Connection) {
+	c.pluginsMu.RLock()
+	defer c.pluginsMu.RUnlock()
+	if generation == nil || c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
+		return
+	}
+	c.connsMu.Lock()
+	defer c.connsMu.Unlock()
+	if len(c.connections[pluginID]) == 0 {
+		c.connections[pluginID] = retained
+	}
 }
