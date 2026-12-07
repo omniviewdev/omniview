@@ -79,7 +79,7 @@ Build it with `ViewFrame`, not with your own CSS: the min-height chain, the bott
 - A collection page (rows, quick filters, toolbar, footer) is `DataView`, which already keeps its chrome fixed and scrolls the table.
 - The frame fills its parent. In the host, a page that uses it declares `layout: 'pane'`; a page that does not is a document and scrolls whole. The host's pane pads a page by 12 px: pass `bleed` and the frame brings that inset itself (on the chrome and inside the scroll region) while the host's pane drops its own, so an overlay scrollbar sits at the pane's edge and not over the content.
 - `resetKey` scrolls the region to its start when the tab changes, so a tab never opens at the offset of the one before it. It is also written on the region as `data-ov-view`, so a host that remembers offsets keeps one for each tab.
-- While the body is scrolled a 1 px rule shows under the chrome. Its space is always there, so the chrome never changes size.
+- While the body is scrolled a 1 px rule shows at the chrome's bottom edge. It is drawn over the chrome's own air, so nothing changes size or moves.
 
 ## Commands
 

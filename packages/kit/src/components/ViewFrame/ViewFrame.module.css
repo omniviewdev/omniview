@@ -11,15 +11,25 @@
     min-block-size: 0;
   }
 
-  /* The chrome. Its last line is a 1 px edge whose space is always there: transparent while the body is at its start, the subtle border colour while it is scrolled, so that the chrome never changes size. */
+  /* The chrome. Its edge is the last pixel of its own bottom air, drawn over it and out of the flow (a pseudo-element): transparent while the body is at its start, the subtle border colour while it is
+     scrolled, so that the chrome never changes size and the geometry of the page is the mock's. */
   .chrome {
+    position: relative;
     flex: none;
     min-inline-size: 0;
-    border-block-end: 1px solid transparent;
   }
 
-  .chrome[data-ov-scrolled] {
-    border-block-end-color: var(--ov-border-subtle);
+  .chrome::after {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    block-size: 1px;
+    content: '';
+    pointer-events: none;
+  }
+
+  .chrome[data-ov-scrolled]::after {
+    background-color: var(--ov-border-subtle);
   }
 
   /* The 12 px under a page header belong to the view that holds it (the header has no margin of its own); the frame's header row keeps them, so every view has the same rhythm. */

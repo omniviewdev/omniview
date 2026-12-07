@@ -1,4 +1,4 @@
-// Probes the detail page on the fixture (detailCase.tsx: the real Shell in its document layout around the real DetailPage and the kit's parts, invented data), in WebKit and
+// Probes the detail page on the fixture (detailCase.tsx: the real Shell in its pane layout around the real DetailPage and the kit's parts, invented data), in WebKit and
 // Chromium at 1440 x 900 and 1280 x 800 (decision A15), against the design mock's detail page (packages/kit/probes/mock-detail.json, made by mock-detail-measure.mjs from
 // `?page=shell/page-kit-detail&lab=1`).
 //

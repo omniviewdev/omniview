@@ -24,7 +24,7 @@ export type ViewFrameProps = {
 
 /**
  * The frame of a large view: a fixed chrome region (`header`, `tabs`) over ONE scroll region (`children`). The chrome never scrolls away, and its layout does not change when the body's length does or when the
- * tab changes. While the body is scrolled a 1 px rule shows under the chrome (its space is always there, transparent at the top, so nothing moves). The frame fills its parent and shrinks inside it (a pane:
+ * tab changes. While the body is scrolled a 1 px rule shows at the chrome's bottom edge (drawn over its own air, so nothing moves). The frame fills its parent and shrinks inside it (a pane:
  * the host's `layout: 'pane'`, or a flex column with a definite height); the min-height chain is the kit's, so a view never writes it. The scrollbar is always on, so with a classic scrollbar
  * the lane is reserved; where the scrollbar is an overlay, `bleed` puts it at the parent's edge.
  *
