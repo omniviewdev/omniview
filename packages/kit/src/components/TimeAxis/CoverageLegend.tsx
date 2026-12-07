@@ -8,7 +8,7 @@ import { WORDS } from './words';
 /** What a key entry names: each state of the coverage band, the change bars, and the bars of changes found after a gap. */
 export type CoverageLegendEntry = 'observed' | 'partial' | 'not-observed' | 'before-start' | 'changes' | 'undated-changes';
 
-/** The key of the sheet: observed, not observed, before history starts, changes, and changes found after a gap. */
+/** The default key: observed, not observed, before history starts, changes, and changes found after a gap. */
 export const DEFAULT_LEGEND_ENTRIES: readonly CoverageLegendEntry[] = ['observed', 'not-observed', 'before-start', 'changes', 'undated-changes'];
 
 export type CoverageLegendProps = {

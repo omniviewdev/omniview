@@ -1,5 +1,5 @@
 /**
- * Where a handle goes: the keyboard model of the sheet as plain functions over counts of microseconds, and the one rule that keeps a
+ * Where a handle goes: the keyboard model as plain functions over counts of microseconds, and the one rule that keeps a
  * handle out of the places the caller forbade. The instant a handle is moved to is a plain `bigint`; nothing here reads a clock.
  */
 import type { Band } from './coverage';

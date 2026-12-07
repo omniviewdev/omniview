@@ -4,15 +4,11 @@
 import * as avatarModule from '../components/Avatar/Avatar.examples';
 import * as buttonModule from '../components/Button/Button.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
-import * as changeDensityModule from '../components/TimeAxis/ChangeDensity.examples';
-import * as changeStepperModule from '../components/TimeAxis/ChangeStepper.examples';
 import * as checkboxModule from '../components/Checkbox/Checkbox.examples';
 import * as chipModule from '../components/Chip/Chip.examples';
 import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples';
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
 import * as confirmDialogModule from '../components/ConfirmDialog/ConfirmDialog.examples';
-import * as coverageLegendModule from '../components/TimeAxis/CoverageLegend.examples';
-import * as coverageTrackModule from '../components/TimeAxis/CoverageTrack.examples';
 import * as dataTableModule from '../components/DataTable/DataTable.examples';
 import * as dataTableParityModule from '../components/DataTable/DataTable.parity.examples';
 import * as dataViewModule from '../components/DataView/DataView.examples';
@@ -23,9 +19,7 @@ import * as emptyStateModule from '../components/EmptyState/EmptyState.examples'
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
-import * as followLiveModule from '../components/TimeAxis/FollowLive.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
-import * as handleLabelModule from '../components/TimeAxis/HandleLabel.examples';
 import * as hoverCardModule from '../components/HoverCard/HoverCard.examples';
 import * as iconModule from '../components/Icon/Icon.examples';
 import * as iconButtonModule from '../components/IconButton/IconButton.examples';
@@ -49,7 +43,6 @@ import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples'
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
-import * as rangePresetsModule from '../components/TimeAxis/RangePresets.examples';
 import * as ratingModule from '../components/Rating/Rating.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
 import * as resourceGlyphModule from '../components/ResourceGlyph/ResourceGlyph.examples';
@@ -70,30 +63,22 @@ import * as tagListModule from '../components/TagList/TagList.examples';
 import * as textModule from '../components/Text/Text.examples';
 import * as textInputModule from '../components/TextInput/TextInput.examples';
 import * as timeAxisModule from '../components/TimeAxis/TimeAxis.examples';
-import * as timeRangeModule from '../components/TimeAxis/TimeRange.examples';
-import * as timeStripModule from '../components/TimeAxis/TimeStrip.examples';
-import * as timeTicksModule from '../components/TimeAxis/TimeTicks.examples';
 import * as toggleModule from '../components/Toggle/Toggle.examples';
 import * as toolHeaderModule from '../components/ToolHeader/ToolHeader.examples';
 import * as tooltipHostModule from '../components/TooltipHost/TooltipHost.examples';
 import * as valuePickerModule from '../components/ValuePicker/ValuePicker.examples';
 import * as workspaceToolbarModule from '../components/WorkspaceToolbar/WorkspaceToolbar.examples';
-import * as zoneToggleModule from '../components/TimeAxis/ZoneToggle.examples';
 
 /** The examples of every part, keyed by the part's public name and sorted by it. */
 export const partExamples = {
   Avatar: avatarModule,
   Button: buttonModule,
   CardGrid: cardGridModule,
-  ChangeDensity: changeDensityModule,
-  ChangeStepper: changeStepperModule,
   Checkbox: checkboxModule,
   Chip: chipModule,
   CodeEditor: codeEditorModule,
   CollectionFooter: collectionFooterModule,
   ConfirmDialog: confirmDialogModule,
-  CoverageLegend: coverageLegendModule,
-  CoverageTrack: coverageTrackModule,
   DataTable: dataTableModule,
   DataTableParity: dataTableParityModule,
   DataView: dataViewModule,
@@ -104,9 +89,7 @@ export const partExamples = {
   FacetLabel: facetLabelModule,
   Field: fieldModule,
   FileButton: fileButtonModule,
-  FollowLive: followLiveModule,
   FormActions: formActionsModule,
-  HandleLabel: handleLabelModule,
   HoverCard: hoverCardModule,
   Icon: iconModule,
   IconButton: iconButtonModule,
@@ -130,7 +113,6 @@ export const partExamples = {
   PagedPicker: pagedPickerModule,
   ProgressBar: progressBarModule,
   QuickFilters: quickFiltersModule,
-  RangePresets: rangePresetsModule,
   Rating: ratingModule,
   ResourceCard: resourceCardModule,
   ResourceGlyph: resourceGlyphModule,
@@ -151,13 +133,9 @@ export const partExamples = {
   Text: textModule,
   TextInput: textInputModule,
   TimeAxis: timeAxisModule,
-  TimeRange: timeRangeModule,
-  TimeStrip: timeStripModule,
-  TimeTicks: timeTicksModule,
   Toggle: toggleModule,
   ToolHeader: toolHeaderModule,
   TooltipHost: tooltipHostModule,
   ValuePicker: valuePickerModule,
   WorkspaceToolbar: workspaceToolbarModule,
-  ZoneToggle: zoneToggleModule,
 };

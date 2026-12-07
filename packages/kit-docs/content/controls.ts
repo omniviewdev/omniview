@@ -69,6 +69,19 @@ export const entries = {
       'Use readOnly for a fixed value or disabledReason to explain why it cannot change. Both keep the slider focusable.',
     ],
   },
+  TimeAxis: {
+    category,
+    summary: 'Choose a moment on a bounded range, or two to compare, on a strip that shows when changes happened and when nothing was observed. TimeRange chooses a window with two grips on the same strip.',
+    guidance: [
+      'Pass label, range, now and value. Instants are decimal-microsecond strings, as the host’s history client returns them; from a Date, use instantFromDate. The part never reads a clock: now is yours, and a value of "live" follows it.',
+      'Keep value in the caller and set it in onCommit at once, or the handle returns to where it was. A drag is read when the pointer is released and after 300 ms without a move, a key press after 300 ms, and Enter at once; never on every movement. onPreview reports each move before that, and Escape cancels.',
+      'Pass bands for the coverage: observed, partial, not-observed and before-start stretches. A handle may rest in a gap or before the start unless restIn forbids it, and onCommit reports where it rests, with the last known time for a gap. Leave bands out when coverage could not be read: the strip says so and never draws that time as observed.',
+      'Pass density, the changes in each bucket, with bucketMinutes for the width of a bucket, and dated false for changes found after a gap, whose time is unknown. Buckets narrower than two pixels are added up, so thousands of buckets draw as a few paths.',
+      'The arrows move one step and Shift ten, Page Up and Page Down a day, Home and End go to the start of the record and to now, and Alt with the left or right arrow goes to the change before or after (give changeAt).',
+      'Use compareWith for a second handle, busy and loading while a read is in flight, and disabled with a reason and an action when there is nothing to choose. collapsed and onCollapsedChange let a person hide the strip. Pass timeZone, an IANA name, so that local is the zone your screen uses.',
+      'The pieces are exported for other pages: TimeStrip with CoverageTrack, ChangeDensity and TimeTicks draws a read-only timeline, and RangePresets, ZoneToggle, ChangeStepper, FollowLive, CoverageLegend and HandleLabel are the controls the axis is made of.',
+    ],
+  },
   SecretInput: {
     category,
     summary: 'Set or replace a password, key, or token without loading the saved secret into the input.',

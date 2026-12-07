@@ -10,7 +10,7 @@ export type RangePresetOption = {
   readonly label: string;
 };
 
-/** The presets of the sheet: a day, a week, everything there is. */
+/** The default presets: a day, a week, everything there is. */
 export const DEFAULT_RANGE_PRESETS: readonly RangePresetOption[] = [
   { value: '24h', label: '24 h' },
   { value: '7d', label: '7 d' },

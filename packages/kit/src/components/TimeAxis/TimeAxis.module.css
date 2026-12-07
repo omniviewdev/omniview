@@ -326,12 +326,12 @@
     font-weight: 600;
   }
 
-  /* A word for assistive technology that draws nothing (the mock's `.visually-hidden`). */
+  /* A word for assistive technology that draws nothing. */
   .hidden {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
-    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the visually hidden box takes its own pixel back (the mock's rule) */
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the visually hidden box takes its own pixel back */
     margin: -1px;
     padding: 0;
     overflow: hidden;

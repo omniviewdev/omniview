@@ -14,7 +14,7 @@ const at = (n: number) => BigInt(n) * SECOND;
 const key = (name: string, modifiers: Partial<KeyInfo> = {}): KeyInfo => ({ key: name, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, ...modifiers });
 
 describe('moveOfKey', () => {
-  it('maps the sheet’s keys', () => {
+  it('maps each key of the keyboard model to one move', () => {
     expect(moveOfKey(key('ArrowLeft'))).toBe('step-back');
     expect(moveOfKey(key('ArrowRight'))).toBe('step-forward');
     expect(moveOfKey(key('ArrowLeft', { shiftKey: true }))).toBe('ten-back');

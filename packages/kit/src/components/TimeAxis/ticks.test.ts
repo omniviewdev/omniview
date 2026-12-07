@@ -8,7 +8,7 @@ const DAY = 24 * HOUR;
 const plan = (fromMillis: number, toMillis: number, width: number, timeZone: string, compact = false) => planTicks({ fromMillis, toMillis, width, timeZone, compact });
 
 describe('planTicks: days', () => {
-  // Nov 20 21:13 to Dec 7 17:42 UTC, as wide as the sheet's anatomy figure.
+  // Nov 20 21:13 to Dec 7 17:42 UTC: a fortnight and a half, on a strip 1,316 px wide.
   const from = utc(2026, 11, 20, 21, 13);
   const to = utc(2026, 12, 7, 17, 42);
 

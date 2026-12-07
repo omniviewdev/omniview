@@ -2,27 +2,16 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ChangeDensity } from './ChangeDensity';
-import * as changeDensityExamples from './ChangeDensity.examples';
 import { ChangeStepper } from './ChangeStepper';
-import * as changeStepperExamples from './ChangeStepper.examples';
 import { CoverageLegend } from './CoverageLegend';
-import * as coverageLegendExamples from './CoverageLegend.examples';
 import { CoverageTrack } from './CoverageTrack';
-import * as coverageTrackExamples from './CoverageTrack.examples';
 import { FollowLive } from './FollowLive';
-import * as followLiveExamples from './FollowLive.examples';
 import { HandleLabel } from './HandleLabel';
-import * as handleLabelExamples from './HandleLabel.examples';
 import { RangePresets } from './RangePresets';
-import * as rangePresetsExamples from './RangePresets.examples';
-import * as timeAxisExamples from './TimeAxis.examples';
-import * as timeRangeExamples from './TimeRange.examples';
+import * as examples from './TimeAxis.examples';
 import { TimeStrip } from './TimeStrip';
-import * as timeStripExamples from './TimeStrip.examples';
 import { TimeTicks } from './TimeTicks';
-import * as timeTicksExamples from './TimeTicks.examples';
 import { ZoneToggle } from './ZoneToggle';
-import * as zoneToggleExamples from './ZoneToggle.examples';
 
 const DAY = 86_400_000_000n;
 const FROM = BigInt(Date.UTC(2026, 10, 1)) * 1000n;
@@ -168,28 +157,12 @@ describe('the layers of a strip', () => {
 });
 
 describe('the examples', () => {
-  const sets = {
-    ChangeDensity: changeDensityExamples,
-    ChangeStepper: changeStepperExamples,
-    CoverageLegend: coverageLegendExamples,
-    CoverageTrack: coverageTrackExamples,
-    FollowLive: followLiveExamples,
-    HandleLabel: handleLabelExamples,
-    RangePresets: rangePresetsExamples,
-    TimeAxis: timeAxisExamples,
-    TimeRange: timeRangeExamples,
-    TimeStrip: timeStripExamples,
-    TimeTicks: timeTicksExamples,
-    ZoneToggle: zoneToggleExamples,
-  };
-  for (const [part, set] of Object.entries(sets)) {
-    for (const [name, Example] of Object.entries(set)) {
-      it(`renders ${part} example ${name} with no accessibility violation`, async () => {
-        const { container } = render(<Example />);
-        expect(container.firstElementChild).toBeTruthy();
-        const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
-        expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes[0]?.html.slice(0, 120)}`)).toEqual([]);
-      });
-    }
+  for (const [name, Example] of Object.entries(examples)) {
+    it(`renders ${name} with no accessibility violation`, async () => {
+      const { container } = render(<Example />);
+      expect(container.firstElementChild).toBeTruthy();
+      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes[0]?.html.slice(0, 120)}`)).toEqual([]);
+    });
   }
 });
