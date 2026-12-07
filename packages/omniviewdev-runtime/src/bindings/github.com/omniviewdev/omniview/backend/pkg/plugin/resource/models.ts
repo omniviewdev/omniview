@@ -255,7 +255,7 @@ export class ConnectionState {
     /**
      * When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
      */
-    "readinessSince"?: any;
+    "readinessSince"?: string | null;
 
     /**
      * Per-resource source states (resource key → source state).
