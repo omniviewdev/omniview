@@ -68,7 +68,7 @@ const restorable = (root: Element, memory: ReadonlyMap<string, Remembered>): Arr
 function restore(root: Element, memory: ReadonlyMap<string, Remembered>): void {
   for (const [saved, element] of restorable(root, memory)) {
     const last = written.get(element);
-    const untouched = (element.scrollTop === 0 && element.scrollLeft === 0) || (last !== undefined && element.scrollTop === last.top && element.scrollLeft === last.left);
+    const untouched = (element.scrollTop === 0 && element.scrollLeft === 0) || (element.scrollTop === last?.top && element.scrollLeft === last.left);
     if (untouched && (saved.top > element.scrollTop || saved.left > element.scrollLeft)) {
       element.scrollTop = saved.top;
       element.scrollLeft = saved.left;
@@ -100,6 +100,7 @@ function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<st
         }
       }
     };
+
     restore(element, memory);
     watch();
     const observer = new MutationObserver(() => {

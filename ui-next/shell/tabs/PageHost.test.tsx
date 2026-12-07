@@ -377,10 +377,18 @@ describe('a page whose scroller cannot hold the offset when the page comes back'
   it('puts the offset back once the content has grown, without a change of the page\'s elements', async () => {
     vi.stubGlobal('ResizeObserver', class {
       readonly record: Observed;
-      constructor(callback: () => void) { this.record = { callback, targets: [] }; observers.push(this.record); }
-      observe(target: Element) { this.record.targets.push(target); }
+      constructor(callback: () => void) {
+        this.record = { callback, targets: [] }; observers.push(this.record); 
+      }
+
+      observe(target: Element) {
+        this.record.targets.push(target); 
+      }
+
       unobserve() { /* unused */ }
-      disconnect() { this.record.targets.length = 0; }
+      disconnect() {
+        this.record.targets.length = 0; 
+      }
     });
     const h = boot({ home: false });
     const [one, two] = h.openAll(['alpha', 'beta']);
@@ -394,7 +402,9 @@ describe('a page whose scroller cannot hold the offset when the page comes back'
     Object.defineProperties(body, {
       clientHeight: { configurable: true, get: () => 100 },
       scrollHeight: { configurable: true, get: () => content },
-      scrollTop: { configurable: true, get: () => top, set: (value: number) => { top = Math.max(0, Math.min(value, content - 100)); } },
+      scrollTop: { configurable: true, get: () => top, set: (value: number) => {
+        top = Math.max(0, Math.min(value, content - 100)); 
+      } },
     });
     body.scrollTop = 120;
     fireEvent.scroll(body);
