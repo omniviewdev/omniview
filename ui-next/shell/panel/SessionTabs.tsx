@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { platformOf } from '../core/chords';
 import type { SessionId, SessionState, ToolId } from '../core/panel';
 import { useMaybeNotices } from '../notices/context';
+import { SessionGlyph } from '../SubjectGlyph';
 import { useTablist } from '../tablist';
 import { usePanel } from './context';
 import type { PanelNewSessionMenu } from './host';
@@ -108,7 +109,7 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
         }}
       >
         <span className={styles.lead} data-shell-part="sessionLead" data-state={item.state === 'running' ? undefined : item.state}>
-          <Icon name={stateGlyph ?? toolGlyph} />
+          <SessionGlyph icon={stateGlyph ?? toolGlyph} subject={item.subject} />
         </span>
         <span className={styles.sessionLabel} data-shell-part="sessionLabel" dir="auto">
           <span className={styles.sessionTitle}>

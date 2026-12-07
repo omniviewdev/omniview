@@ -73,11 +73,18 @@ func (e *CommitError) Error() string {
 func (e *CommitError) Unwrap() error { return e.cause }
 
 type Migration func(map[string]any) (map[string]any, bool)
+
+// Guard checks a proposed host setting value against the one in effect. It runs
+// under the host commit lock, before the durable write, so a guard can refuse a
+// stale editor (codes.Aborted) or a value only valid relative to the current one.
+type Guard func(current, proposed any) error
 type Options struct {
 	Store      *settingsstore.Store
 	Categories []pkgsettings.Category
 	Migrations map[string]Migration
-	Logger     *zap.SugaredLogger
+	// Guards are keyed by commit id ("category.setting").
+	Guards map[string]Guard
+	Logger *zap.SugaredLogger
 }
 type Diagnostic struct {
 	CategoryID string
@@ -108,6 +115,7 @@ type Service struct {
 	apply        func(string, map[string]any) error
 	changed      func(Scope)
 	appearance   *appearanceProjection
+	guards       map[string]Guard
 }
 
 func prepareCategories(sourceCategories []pkgsettings.Category) ([]pkgsettings.Category, error) {
@@ -147,6 +155,7 @@ func Initialize(opts Options) (*Service, error) {
 	s.provider = pkgsettings.NewProvider(pkgsettings.ProviderOpts{
 		Logger: opts.Logger, PluginSettings: categories, PluginID: "",
 	})
+	s.guards = opts.Guards
 	s.store = opts.Store
 	s.metadata = make(map[string]pkgsettings.Category)
 	s.baseline = make(map[string]any)
@@ -340,6 +349,9 @@ func (s *Service) Commit(scope Scope, values map[string]any) (CommitResult, erro
 	if scope.Kind == hostScopeKind {
 		s.hostCommitMu.Lock()
 		defer s.hostCommitMu.Unlock()
+		if err := s.guard(values); err != nil {
+			return result, err
+		}
 	}
 	s.mu.RLock()
 	p, apply, changed := s.plugins, s.apply, s.changed
@@ -385,6 +397,27 @@ func (s *Service) Commit(scope Scope, values map[string]any) (CommitResult, erro
 		changed(scope)
 	}
 	return result, nil
+}
+
+// guard runs the guard of every proposed host setting that has one, in commit id order.
+func (s *Service) guard(values map[string]any) error {
+	ids := make([]string, 0, len(values))
+	for id := range values {
+		if s.guards[id] != nil {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		setting, err := s.provider.GetSetting(id)
+		if err != nil {
+			return err
+		}
+		if err = s.guards[id](setting.Value, values[id]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Service) applyHostChanges(values map[string]any, apply func(string, map[string]any) error) bool {

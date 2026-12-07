@@ -1,9 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { VisualSourceProvider } from '@omniviewdev/kit';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Profiler } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeVisuals } from '../../shell/testingVisuals';
 import { Home, type HomeConnectionGroup, type HomeConnectionRow, type HomeEntry, type HomeProps } from './Home';
 
 // The Home page on its own (HM1, HM2): plain data in, what was chosen out. jsdom lays nothing out, so the two columns, the ellipsis and the focus ring are the screen's; the things of the layout that are numbers the page is held to are read
@@ -15,7 +18,7 @@ const entry = (id: string, label: string, state?: string): HomeEntry => ({ id, l
 /** A connection of the plugin `acme` unless `over` says another. Its id is the plugin and the key: all Home needs of an id is that it is one string for one record. */
 const connection = (key: string, name: string, over: Partial<HomeConnectionRow> = {}): HomeConnectionRow => {
   const plugin = over.plugin ?? 'acme';
-  return { id: `${plugin}/${key}`, plugin, key, name, icon: 'layers', tone: 'green', role: 'healthy', word: 'Connected', ...over };
+  return { id: `${plugin}/${key}`, plugin, key, name, icon: 'layers', tone: 'green', visual: connectionVisualKey(plugin, key), role: 'healthy', word: 'Connected', ...over };
 };
 
 /** The rows are the plugin's: the group says which, and `named` whether its name stands over them. */
@@ -23,7 +26,7 @@ const group = (plugin: string, label: string, rows: readonly HomeConnectionRow[]
   plugin,
   label,
   named,
-  rows: rows.map((row) => ({ ...row, plugin, id: `${plugin}/${row.key}` })),
+  rows: rows.map((row) => ({ ...row, plugin, id: `${plugin}/${row.key}`, visual: connectionVisualKey(plugin, row.key) })),
 });
 /** One connected connection for each name, its key the name. */
 const named = (...names: readonly string[]): HomeConnectionRow[] => names.map((name) => connection(name, name));
@@ -876,6 +879,59 @@ describe('what the page costs', () => {
     again({ ...props, groups: [plain(many(50).map((row) => watched(row, reads)))] });
 
     expect(reads.size).toBe(50);
+  });
+
+  // The glyph of a row follows the window's visual store (`conn:` key), and is the one thing in a row that listens. A change of one connection's visual draws its glyph: no row's render function runs, and no other glyph is touched.
+  it('draws the glyph of the connection whose visual the store changed, and no row and no other glyph', () => {
+    const reads = new Map<string, number>();
+    const store = fakeVisuals();
+    const props = propsOf({ groups: [plain(many(50).map((row) => watched(row, reads)))] });
+    const onRender = vi.fn();
+    render(
+      <Profiler id="home" onRender={onRender}>
+        <VisualSourceProvider source={store.source}>
+          <Home {...props} />
+        </VisualSourceProvider>
+      </Profiler>,
+    );
+    expect(store.subscribed.mock.calls.map(([key]) => key)).toEqual(many(50).map((row) => connectionVisualKey('acme', row.key)));
+    reads.clear();
+    onRender.mockClear();
+
+    store.set(connectionVisualKey('acme', 'k7'), { src: '/_visuals/bbbb.png' });
+
+    const pictures = rowsOf(document.body).map((row) => row.querySelector('img')?.getAttribute('src') ?? null);
+    expect(pictures.filter((src) => src !== null)).toEqual(['/_visuals/bbbb.png']);
+    expect(pictures[7]).toBe('/_visuals/bbbb.png');
+    expect(reads.size).toBe(0);
+    expect(onRender).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('what the connections are drawn as', () => {
+  const picture = (row: HTMLElement): string | null => row.querySelector('img')?.getAttribute('src') ?? null;
+
+  it('is the plugin\'s glyph where the window\'s visual store has nothing for the connection, and what the store has where it does: its picture, its glyph and its tone', () => {
+    const store = fakeVisuals({
+      [connectionVisualKey('acme', 'b')]: { src: '/_visuals/aaaa.png' },
+      [connectionVisualKey('acme', 'c')]: { icon: 'database', tone: 'orange' },
+    });
+    render(
+      <VisualSourceProvider source={store.source}>
+        <Home {...propsOf({ groups: [group('acme', 'Acme', named('a', 'b', 'c'))] })} />
+      </VisualSourceProvider>,
+    );
+    const rows = rowsOf(document.body);
+    expect(rows.map(picture)).toEqual([null, '/_visuals/aaaa.png', null]);
+    // The tile of a row the store knows nothing of is the plugin's: its colour is the plugin's tone; the store's tone is the tone of the row it names.
+    expect(rows.map((row) => row.querySelector('[data-ov-tone]')?.getAttribute('data-ov-tone'))).toEqual(['green', 'green', 'orange']);
+  });
+
+  it('is the plugin\'s glyph in the plugin\'s tone when the window has no store at all', () => {
+    mount({ groups: [group('acme', 'Acme', named('a'))] });
+    const [only] = rowsOf(document.body);
+    expect(only?.querySelector('img')).toBeNull();
+    expect(only?.querySelector('[data-ov-tone]')?.getAttribute('data-ov-tone')).toBe('green');
   });
 });
 

@@ -12,8 +12,8 @@ const sources = readdirSync(directory)
 
 const imports = (text: string) => [...text.matchAll(/(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+'([^']+)'/g)].map((match) => match[1] ?? '');
 
-/** What the palette model may take from its neighbours in `core`: the tab model's plain data helpers, its route and its modifier rule, and the shell's saver. Nothing from the tree above. */
-const NEIGHBOURS = ['../tabs/json', '../tabs/persist', '../tabs/route', '../tabs/types', '../tabs/disposition', '../saver'];
+/** What the palette model may take from its neighbours in `core`: the tab model's plain data helpers, its route, its subject and its modifier rule, and the shell's saver. Nothing from the tree above. */
+const NEIGHBOURS = ['../tabs/json', '../tabs/persist', '../tabs/route', '../tabs/subject', '../tabs/types', '../tabs/disposition', '../saver'];
 
 describe('the model\'s sources', () => {
   it('import nothing but their own siblings and the plain helpers of core', () => {

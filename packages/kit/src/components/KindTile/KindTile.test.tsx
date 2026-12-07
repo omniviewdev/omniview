@@ -1,8 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render } from '@testing-library/react';
+import { Profiler, type ComponentType, type ReactElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { KindTile, type KindTileProps, type KindTileTone } from './KindTile';
 import * as examples from './KindTile.examples';
@@ -40,6 +40,104 @@ describe('KindTile', () => {
     }
   });
 
+  it('replaces the glyph and tone independently, and retains the kind glyph for an unknown glyph', () => {
+    const { container, rerender } = render(<KindTile icon="box" tone="blue" visual={{ icon: 'layers' }} />);
+    const tile = container.firstElementChild;
+    expect(tile?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('layers');
+    expect(tile?.getAttribute('data-ov-tone')).toBe('blue');
+
+    rerender(<KindTile icon="box" tone="blue" visual={{ icon: 'not-in-registry', tone: 'teal' }} />);
+    expect(tile?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('box');
+    expect(tile?.getAttribute('data-ov-tone')).toBe('teal');
+  });
+
+  it('draws artwork in a fixed box, decoded off the main thread, with no commit on load, and falls back to the glyph when it fails', () => {
+    const commits = vi.fn();
+    const draw = (visual: KindTileProps['visual'], size?: KindTileProps['size']) => (
+      <Profiler id="tile" onRender={commits}><KindTile icon="box" size={size ?? 16} visual={visual} /></Profiler>
+    );
+    const { container, rerender } = render(draw({ src: '/_visuals/a.png', icon: 'layers' }));
+    const tile = container.firstElementChild!;
+    const picture = tile.querySelector('img')!;
+    expect(picture.getAttribute('src')).toBe('/_visuals/a.png');
+    expect(picture.getAttribute('alt')).toBe('');
+    expect(picture.getAttribute('decoding')).toBe('async');
+    expect([picture.width, picture.height]).toEqual([16, 16]);
+    expect(tile.querySelector('svg')).toBeNull();
+
+    commits.mockClear();
+    fireEvent.load(picture);
+    expect(commits).not.toHaveBeenCalled();
+
+    rerender(draw({ src: '/_visuals/a.png', icon: 'layers', tone: 'teal' }));
+    expect(tile.querySelector('img')).toBe(picture);
+
+    rerender(draw({ src: '/_visuals/a.png', icon: 'layers' }, 24));
+    expect([tile.querySelector('img')?.width, tile.querySelector('img')?.height]).toEqual([20, 20]);
+
+    rerender(draw({ src: '/_visuals/broken.png', icon: 'layers' }));
+    fireEvent.error(tile.querySelector('img')!);
+    expect(tile.querySelector('img')).toBeNull();
+    expect(tile.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('layers');
+
+    rerender(draw({ src: '/_visuals/a.png' }));
+    expect(tile.querySelector('img')).not.toBeNull();
+    expect(tile.querySelector('svg')).toBeNull();
+  });
+
+  it('draws a mask image as the tone through the image\'s alpha, and the glyph when the image cannot be loaded', () => {
+    const { container } = render(<KindTile icon="box" tone="blue" visual={{ src: '/_visuals/glyph.png', mode: 'mask' }} />);
+    const tile = container.firstElementChild!;
+    const mask = tile.firstElementChild as HTMLElement;
+    expect(mask.tagName).toBe('SPAN');
+    expect(mask.getAttribute('data-ov-size')).toBe('16');
+    expect(mask.style.getPropertyValue('--_mask')).toBe('url("/_visuals/glyph.png")');
+    expect(tile.querySelector('svg')).toBeNull();
+    // A mask cannot say that its image failed: a hidden image of the same source says it, and draws nothing.
+    const probe = tile.querySelector('img')!;
+    expect(probe.hidden).toBe(true);
+    expect(probe.getAttribute('src')).toBe('/_visuals/glyph.png');
+
+    fireEvent.error(probe);
+    expect(tile.querySelector('span[data-ov-size]')).toBeNull();
+    expect(tile.querySelector('img')).toBeNull();
+    expect(tile.querySelector('svg')).not.toBeNull();
+  });
+
+  it.each([
+    'https://assets.example.test/icon.png', '//assets.example.test/icon.png', 'data:image/png;base64,iVBORw0KGgo=', 'javascript:alert(1)',
+    '/_visuals/a.png")', '/_visuals/a b.png', 'relative.png',
+  ])('never loads an image that is not a path of its own origin (%s)', (src) => {
+    for (const mode of ['image', 'mask'] as const) {
+      const { container, unmount } = render(<KindTile icon="box" visual={{ src, mode, icon: 'layers' }} />);
+      expect(container.querySelector('img')).toBeNull();
+      expect(container.querySelector('[style]')).toBeNull();
+      expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('layers');
+      unmount();
+    }
+  });
+
+  it('puts a badge in the corner: its own art over its fallback, its own tone, and nothing else of the tile changes', () => {
+    const { container, rerender } = render(<KindTile icon="square-terminal" size={16} />);
+    const tile = container.firstElementChild as HTMLElement;
+    const before = [tile.getAttribute('data-ov-size'), tile.getAttribute('data-ov-tone'), tile.querySelector('svg')?.getAttribute('data-ov-glyph')];
+
+    rerender(<KindTile icon="square-terminal" size={16} badge={{ fallback: 'box' }} />);
+    expect(container.firstElementChild).toBe(tile);
+    expect([tile.getAttribute('data-ov-size'), tile.getAttribute('data-ov-tone'), tile.querySelector('svg')?.getAttribute('data-ov-glyph')]).toEqual(before);
+    const badge = tile.lastElementChild as HTMLElement;
+    expect(badge.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('box');
+    expect(badge.getAttribute('data-ov-tone')).toBe('neutral');
+
+    rerender(<KindTile icon="square-terminal" size={16} badge={{ fallback: 'box', icon: 'database', tone: 'teal' }} />);
+    expect(badge.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('database');
+    expect(badge.getAttribute('data-ov-tone')).toBe('teal');
+
+    rerender(<KindTile icon="square-terminal" size={16} badge={{ fallback: 'box', src: '/_visuals/b.png' }} />);
+    expect(badge.querySelector('img')?.getAttribute('src')).toBe('/_visuals/b.png');
+    expect(tile.getAttribute('aria-hidden')).toBe('true');
+  });
+
   it('turns its tone and its size into data attributes for its stylesheet', () => {
     for (const tone of TONES) {
       const { container, unmount } = render(<KindTile icon="box" tone={tone} size={16} />);
@@ -49,10 +147,10 @@ describe('KindTile', () => {
     }
   });
 
-  it('keeps the glyph at 16 px in a 16 px tile as in a 20 px one: the tile gives the box, never the glyph its size', () => {
-    for (const size of [16, 20] as const) {
+  it('keeps the glyph at 16 px in a 16 px tile as in a 20 px one, and at 20 px in a 24 px one: the tile gives the box, the scale the glyph', () => {
+    for (const [size, glyph] of [[16, '16'], [20, '16'], [24, '20']] as const) {
       const { container, unmount } = render(<KindTile icon="box" size={size} />);
-      expect(container.querySelector('svg')?.getAttribute('data-ov-size')).toBe('16');
+      expect(container.querySelector('svg')?.getAttribute('data-ov-size')).toBe(glyph);
       unmount();
     }
   });
@@ -74,7 +172,7 @@ describe('KindTile', () => {
     // @ts-expect-error a tone outside the closed set: any CSS colour is not one
     const unknownTone: KindTileProps = { icon: 'box', tone: 'chartreuse' };
     // @ts-expect-error a size outside the closed set
-    const unknownSize: KindTileProps = { icon: 'box', size: 24 };
+    const unknownSize: KindTileProps = { icon: 'box', size: 32 };
     // @ts-expect-error a kind is not a prop: the caller maps its kinds to glyphs
     const withKind: KindTileProps = { icon: 'box', kind: 'Server' };
     // @ts-expect-error className is not a prop of a kit part
@@ -140,15 +238,30 @@ describe('the KindTile stylesheet', () => {
     expect(Object.keys(rule('.root'))).not.toContain('background');
   });
 
-  it('is 20 px or 16 px square', () => {
+  it('is 24, 20 or 16 px square', () => {
+    expect(rule('.root[data-ov-size=\'24\']')).toEqual({ width: '24px', height: '24px' });
     expect(rule('.root[data-ov-size=\'20\']')).toEqual({ width: '20px', height: '20px' });
     expect(rule('.root[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px' });
   });
 
-  it('colours the glyph by tone: the icon role for neutral, a brand hue of the design for the others', () => {
+  it('lays nothing out that its art or its badge could change: a placed root, a positioned badge, fixed boxes for art', () => {
+    expect(rule('.root').position).toBe('relative');
+    expect(rule('.badge')).toMatchObject({
+      position: 'absolute', 'inset-block-end': '-2px', 'inset-inline-end': '-2px', width: '8px', height: '8px', 'box-sizing': 'content-box',
+      border: '1px solid var(--ov-bg-island)', 'pointer-events': 'none',
+    });
+    expect(rule('.badge > svg[data-ov-size]')).toEqual({ width: '8px', height: '8px' });
+    expect(rule('.mask[data-ov-size=\'16\']')).toEqual({ width: '16px', height: '16px' });
+    expect(rule('.mask[data-ov-size=\'20\']')).toEqual({ width: '20px', height: '20px' });
+    expect(rule('.mask')).toMatchObject({ 'background-color': 'var(--_tone)', 'mask-image': 'var(--_mask, none)', 'mask-size': 'contain' });
+  });
+
+  it('colours the glyph and the badge by tone: the icon role for neutral, a brand hue of the design for the others', () => {
     expect(rule('.root')['--_tone']).toBe('var(--ov-icon)');
+    expect(rule('.badge')['--_tone']).toBe('var(--ov-icon)');
     for (const tone of TONES.filter((entry) => entry !== 'neutral')) {
       expect(rule(`.root[data-ov-tone='${tone}']`), tone).toEqual({ '--_tone': `var(--ov-brand-${tone})` });
+      expect(rule(`.badge[data-ov-tone='${tone}']`), tone).toEqual({ '--_tone': `var(--ov-brand-${tone})` });
     }
   });
 });

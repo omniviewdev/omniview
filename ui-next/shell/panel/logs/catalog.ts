@@ -60,6 +60,8 @@ export type LogSourceRow = {
   readonly kind?: string | undefined;
   /** The source is inside the feed's default rule. */
   readonly default: boolean;
+  /** What the feed gave the source to be drawn by: the keys of the window's visual store (the source's own and its type's). The picker draws it before the label; a line of the log never does. Absent: the source has none. */
+  readonly visual?: { readonly visual?: string | undefined; readonly type?: string | undefined } | undefined;
 };
 
 /** A value of a dimension, with how many sources have it when the feed knows. */

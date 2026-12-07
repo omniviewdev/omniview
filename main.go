@@ -23,6 +23,7 @@ import (
 	extensiondiagnosticshost "github.com/omniviewdev/omniview/backend/extensiondiagnostics/host"
 	"github.com/omniviewdev/omniview/backend/menus"
 	"github.com/omniviewdev/omniview/backend/pkg/activity"
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
@@ -42,6 +43,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/ui"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/utils"
 	settingsservice "github.com/omniviewdev/omniview/backend/pkg/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
 	"github.com/omniviewdev/omniview/backend/window"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	"github.com/omniviewdev/omniview/internal/auditgate"
@@ -137,6 +139,7 @@ func boundServiceTypes() []any {
 		(*resource.ServiceWrapper)(nil),
 		(*resource.ExtensionReadService)(nil),
 		(*resource.GraphService)(nil),
+		(*derived.ResourceVisuals)(nil),
 		(*exec.ServiceWrapper)(nil),
 		(*networker.ServiceWrapper)(nil),
 		(*pluginlogs.ServiceWrapper)(nil),
@@ -432,12 +435,23 @@ func main() {
 		}
 	}
 
+	// Visual images are stored before settings load: the rule migration moves
+	// inline images into the store, and the commit guard checks references.
+	visualAssets, err := visualassets.Open(filepath.Join(stateDir.Root(), "visuals"))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot open visual assets: %v\n", err)
+		os.Exit(1)
+	}
 	coreSettings, err := settingsservice.Initialize(settingsservice.Options{
 		Store:      settingsStore,
 		Categories: coreDefinitions,
 		Migrations: map[string]settingsservice.Migration{
-			coresettings.Appearance.ID: coresettings.MigrateAppearanceValues,
-			coresettings.Terminal.ID:   coresettings.MigrateTerminalValues,
+			coresettings.Appearance.ID:      coresettings.MigrateAppearanceValues,
+			coresettings.Terminal.ID:        coresettings.MigrateTerminalValues,
+			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
+		},
+		Guards: map[string]settingsservice.Guard{
+			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),
 		},
 		Logger: nil,
 	})
@@ -449,6 +463,19 @@ func main() {
 		fmt.Fprintf(os.Stderr, "settings: %s (%s.%s)\n", diagnostic.Message, diagnostic.CategoryID, diagnostic.SettingID)
 	}
 	settingsProvider := coreSettings.Provider()
+	visualArtwork, err := visualassets.NewRemote(visualassets.RemoteOptions{
+		Store: visualAssets, Dir: filepath.Join(stateDir.Root(), "visuals", "remote"),
+		Enabled: func() bool {
+			enabled, _ := settingsProvider.GetBool(coresettings.ResourceVisualsRemoteArtwork)
+			return enabled
+		},
+		Client: nil, // the hardened artwork client
+		Now:    nil, // time.Now
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot open chart icon cache: %v\n", err)
+		os.Exit(1)
+	}
 	telemetryCfg := telemetry.DefaultConfig(version.IsDevelopment()).WithSettings(coreSettings.CategoryValues("telemetry"))
 	diagnosticsSource := ""
 	if profile.Workspace != nil {
@@ -551,8 +578,14 @@ func main() {
 	// Setup the plugin systems
 	mcpAuthority := mcprelay.NewAuthority()
 	resourceBoundary := invocation.NewBoundary(mcpAuthority)
+	// Without a settings store the rules applied are defaults, not the saved ones:
+	// the images saved rules use are then never released.
+	visualEngine := derived.NewEngine(derived.Options{Assets: visualAssets, Artwork: visualArtwork,
+		UnsavedRules: settingsStore == nil, Logger: log.Named("visuals")})
 	resourceController := resource.NewController(log, settingsProvider, stateDir.PluginStore, resourceBoundary)
+	resourceController.SetDerived(visualEngine)
 	resourceUIRealm := invocation.NewWindowRealm(resourceController.RetireSourceOwner, invocation.WithLogger(log.Named("window-realm")))
+	resourceVisuals := derived.NewResourceVisuals(visualEngine, resourceUIRealm, visualAssets)
 	activityService, err := activity.NewService(stateDir.RootDir(), func(topic string, change sdkactivity.Change) {
 		app.Event.Emit(topic, change)
 	})
@@ -584,6 +617,17 @@ func main() {
 
 	dataController := data.NewController(log, stateDir, func(change data.Changed) {
 		app.Event.Emit(data.ChangedEvent, change)
+		if change.Key == derived.FoldersDataKey {
+			visualEngine.ReloadFolders(change.PluginID)
+		}
+	})
+	// Connection folders live in each plugin's data; folder rules read their names.
+	visualEngine.SetFolderSource(func(plugin string) []derived.NamedInput {
+		document, readErr := dataController.Get(plugin, derived.FoldersDataKey)
+		if readErr != nil {
+			return nil
+		}
+		return derived.ParseFolders(document)
 	})
 
 	// Initialize per-plugin log manager for capturing plugin process stderr.
@@ -644,6 +688,7 @@ func main() {
 	// An uninstall releases the plugin's cached store and data roots, so that a
 	// plugin installed again under the same ID gets roots on its new directories.
 	pluginManager.SetPluginStateReleaser(stateDir.ReleasePluginRoots)
+	pluginManager.SetVisualPacks(visualEngine)
 	// The credential store opens with the key custody of this instance, and an uninstall erases the plugin's records
 	// from it as one of its last steps. A store that cannot be opened, or is locked, does not stop the host.
 	wireCredentialStore(context.Background(), pluginManager, profile.Descriptor, stateDir.RootDir(), log)
@@ -751,11 +796,12 @@ func main() {
 		TelemetrySvc:         telemetrySvc,
 		PluginManager:        pluginManager,
 		PluginRegistryClient: pluginRegistryClient,
+		ResourceVisuals:      visualEngine,
 	}
 
-	// Set up plugin asset handler middleware
+	// Set up plugin asset handler middleware; visual images are served under /_visuals/.
 	pluginAssetHandler := NewPluginAssetHandler(log, stateDir.RootDir())
-	pluginAssets = pluginAssetHandler.Middleware(defaultAssets)
+	pluginAssets = visualAssets.Middleware(pluginAssetHandler.Middleware(defaultAssets))
 
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
@@ -791,6 +837,7 @@ func main() {
 		LogsV2:              logsV2Controller,
 		Metrics:             metricController,
 		Graph:               relayGraph,
+		Facts:               visualEngine,
 		ShowConfirmation: func() error {
 			if windowService == nil {
 				return errors.New("Confirmation window is unavailable.")
@@ -823,6 +870,7 @@ func main() {
 		application.NewService(&resource.ServiceWrapper{Ctrl: resourceController, Realm: resourceUIRealm}),
 		application.NewService(extensionReads),
 		application.NewService(graphService),
+		application.NewService(resourceVisuals),
 		application.NewService(&exec.ServiceWrapper{Ctrl: execController, Realm: resourceUIRealm}),
 		application.NewService(&networker.ServiceWrapper{Ctrl: networkerController, Realm: resourceUIRealm}),
 		application.NewService(&pluginlogs.ServiceWrapper{Ctrl: logsController, Realm: resourceUIRealm}),

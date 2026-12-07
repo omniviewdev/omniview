@@ -3,6 +3,7 @@ package mcprelay
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	logsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
 	hostmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
@@ -47,4 +48,11 @@ type ResourceReaders struct {
 	LogsV2  ResourceLogsV2Reader
 	Metrics ResourceMetricsReader
 	Graph   ResourceGraphReader
+	Facts   ResourceFactsReader
+}
+
+// ResourceFactsReader describes what the host derived of the records a read
+// returns, from the derived store alone: it never calls a plugin.
+type ResourceFactsReader interface {
+	Describe([]derived.DescribeInput) []*derived.EntityFacts
 }

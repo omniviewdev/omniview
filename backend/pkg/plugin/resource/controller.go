@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -99,6 +100,8 @@ type Controller interface {
 	GuardExtensionRootRoute(context.Context, string, ExtensionRootProof) (func(context.Context) error, error)
 	ReadObservedResource(context.Context, string, resource.AccessRoute, resource.ResourceReference, []string) (*resource.Value, func(context.Context) error, error)
 	GuardObservedReference(context.Context, string, string, resource.AccessRoute, resource.ResourceReference) (func(context.Context) error, error)
+	// SetDerived installs the derived-metadata store every source session feeds. Native composition only.
+	SetDerived(*derived.Engine)
 }
 
 // pluginState holds per-plugin runtime state.
@@ -209,6 +212,10 @@ type controller struct {
 	schemas *resourcecatalog.Catalog
 	// authoring holds the per-document completion supersession state (P16).
 	authoring authoringState
+	// visuals is the derived-metadata store (nil: none); visualDemand keeps the
+	// owners and releases its entities name observed.
+	visuals      *derived.Engine
+	visualDemand *visualDemand
 }
 
 // compile-time assertions.
@@ -282,6 +289,7 @@ func (c *controller) ServiceShutdown() error {
 	c.actions.stopAll()
 	c.scopeWatches.stopAll()
 	c.lastKnown.shutdown()
+	c.visualDemand.stop()
 	return nil
 }
 

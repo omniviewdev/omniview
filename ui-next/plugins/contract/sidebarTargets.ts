@@ -1,6 +1,7 @@
 import { DATA_COLORS, type DataColor, type StatusRole } from '@omniviewdev/kit';
 import type { ShellRowStatus } from '../../shell';
 import type { SidebarNodeV1 } from './v1';
+import { isVisualKey } from './visualRef';
 
 // What a sidebar leaf opens, which leaf is the page on screen, and what of its row the shell draws (KL5). A node is plugin data, and so is every answer of the sidebar's hook: the host's gate for those answers (`openable`, `admit.ts`), the admission of the
 // skeleton (`checkNodes`), the palette's rows (`host/palette.ts`) and what a press does (`host/PluginHost.tsx`) all read a leaf's members through these functions, so that they cannot disagree about what a leaf is. Nothing here trusts a type or throws: a
@@ -114,8 +115,15 @@ export function dressProblems(node: SidebarNodeV1): readonly string[] {
 /** The node as the shell may draw it: without a `status` or a `tone` that is not valid, which cost the row that member and nothing else (the shell draws only what it can). The node itself when both are fine. */
 export function dressed(node: SidebarNodeV1): SidebarNodeV1 {
   const { status, tone } = node as Fields;
+  const { visual } = node as { readonly visual?: unknown };
   const badStatus = status !== undefined && !validStatus(status);
   const badTone = tone !== undefined && !validTone(tone);
+  // A visual that is no key of the window's store is dropped, as admission refuses one in the static skeleton: the entry keeps its glyph.
+  if (visual !== undefined && !isVisualKey(visual)) {
+    const { visual: _dropped, ...rest } = node;
+    return dressed(rest);
+  }
+
   if (!badStatus && !badTone) {
     return node;
   }

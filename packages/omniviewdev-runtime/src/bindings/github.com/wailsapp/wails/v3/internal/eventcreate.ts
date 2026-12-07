@@ -8,6 +8,9 @@ import { Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as derived$0 from "../../../../omniviewdev/omniview/backend/pkg/derived/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as plugin$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -69,18 +72,19 @@ function configure() {
         "plugin/update_complete": $$createType23,
         "plugin/update_error": $$createType24,
         "plugin/update_started": $$createType23,
-        "resource/connection/metadata": $$createType25,
-        "resource/scope-values/changed": $$createType26,
-        "settings/changed": $$createType27,
-        "settings/state": $$createType28,
-        "source/STATE": $$createType29,
-        "windows/changed": $$createType30,
-        "windows/closed": $$createType31,
-        "windows/drag/begin": $$createType32,
-        "windows/drag/drop": $$createType33,
-        "windows/drag/end": $$createType34,
-        "windows/drag/hover": $$createType33,
-        "windows/drag/leave": $$createType35,
+        "resource-visuals": $$createType25,
+        "resource/connection/metadata": $$createType26,
+        "resource/scope-values/changed": $$createType27,
+        "settings/changed": $$createType28,
+        "settings/state": $$createType29,
+        "source/STATE": $$createType30,
+        "windows/changed": $$createType31,
+        "windows/closed": $$createType32,
+        "windows/drag/begin": $$createType33,
+        "windows/drag/drop": $$createType34,
+        "windows/drag/end": $$createType35,
+        "windows/drag/hover": $$createType34,
+        "windows/drag/leave": $$createType36,
     }));
 }
 
@@ -110,16 +114,17 @@ const $$createType21 = plugin$0.StateWriteErrorPayload.createFrom;
 const $$createType22 = plugin$0.UnloadedPayload.createFrom;
 const $$createType23 = plugin$0.UpdatePayload.createFrom;
 const $$createType24 = plugin$0.UpdateErrorPayload.createFrom;
-const $$createType25 = resource$0.HostConnectionMetadata.createFrom;
-const $$createType26 = resource$0.ScopeValuesChangedPayload.createFrom;
-const $$createType27 = settings$0.Scope.createFrom;
-const $$createType28 = window$0.SettingsState.createFrom;
-const $$createType29 = resource$0.HostSourceStateEvent.createFrom;
-const $$createType30 = window$0.WindowsChangedEvent.createFrom;
-const $$createType31 = window$0.WindowClosedEvent.createFrom;
-const $$createType32 = window$0.DragBeginEvent.createFrom;
-const $$createType33 = window$0.DragPointerEvent.createFrom;
-const $$createType34 = window$0.DragEndEvent.createFrom;
-const $$createType35 = window$0.DragLeaveEvent.createFrom;
+const $$createType25 = derived$0.VisualsEvent.createFrom;
+const $$createType26 = resource$0.HostConnectionMetadata.createFrom;
+const $$createType27 = resource$0.ScopeValuesChangedPayload.createFrom;
+const $$createType28 = settings$0.Scope.createFrom;
+const $$createType29 = window$0.SettingsState.createFrom;
+const $$createType30 = resource$0.HostSourceStateEvent.createFrom;
+const $$createType31 = window$0.WindowsChangedEvent.createFrom;
+const $$createType32 = window$0.WindowClosedEvent.createFrom;
+const $$createType33 = window$0.DragBeginEvent.createFrom;
+const $$createType34 = window$0.DragPointerEvent.createFrom;
+const $$createType35 = window$0.DragEndEvent.createFrom;
+const $$createType36 = window$0.DragLeaveEvent.createFrom;
 
 configure();

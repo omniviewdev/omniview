@@ -165,7 +165,8 @@
     background-color: var(--ov-warning-fg);
   }
 
-  /* ONE 16 px lead slot: the tool's glyph, or the state while the session is not steady. */
+  /* ONE 16 px lead slot: the tool's glyph, or the state while the session is not steady. A session about a resource draws it in the kit's glyph tile (the tool's or the state's glyph, with the resource as a badge on its corner), which has the
+     colour of its own tone: the state's colour and the loader's turn are put on the tile and on its own glyph, never on the badge, which is the resource's. */
   .lead {
     display: grid;
     flex: 0 0 16px;
@@ -175,16 +176,19 @@
     color: var(--ov-icon);
   }
 
-  .lead[data-state='failed'] {
+  .lead[data-state='failed'],
+  .lead[data-state='failed'] > [data-ov-tone] {
     color: var(--ov-error-fg);
   }
 
-  :where(:root:not([data-ov-motion='reduced'])) .lead[data-state='starting'] > svg {
+  :where(:root:not([data-ov-motion='reduced'])) .lead[data-state='starting'] > svg,
+  :where(:root:not([data-ov-motion='reduced'])) .lead[data-state='starting'] > [data-ov-tone] > svg {
     animation: spin 1.2s linear infinite;
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .lead[data-state='starting'] > svg {
+    :where(:root:not([data-ov-motion='normal'])) .lead[data-state='starting'] > svg,
+    :where(:root:not([data-ov-motion='normal'])) .lead[data-state='starting'] > [data-ov-tone] > svg {
       animation: none;
     }
   }

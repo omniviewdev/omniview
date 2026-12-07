@@ -137,6 +137,24 @@ export interface LogSessionOpenRequest {
   readonly sinceTime?: Date | undefined;
   /** Read the previous instance of each source (for a container, the one that exited). */
   readonly previous?: boolean | undefined;
+  /**
+   * What each source is drawn as where it is a control of its own (a chip, a row of the picker; never a line): the keys of the window's visual store for it, made with the visual key helpers (a container is its Pod's
+   * key with `['container', name]`). Called once for a source and again only when its labels change, so a source's object stays the same. Absent: sources carry no visual.
+   */
+  readonly sourceVisual?: ((source: LogSourceVisualInput) => LogSourceVisual | undefined) | undefined;
+}
+
+/** What `sourceVisual` is told of a source. */
+export interface LogSourceVisualInput {
+  readonly id: string;
+  readonly label: string;
+  readonly labels: Readonly<Record<string, string>>;
+}
+
+/** A source's keys in the window's visual store: its own visual, and the type it defaults to. The view draws its own glyph while the store has neither. */
+export interface LogSourceVisual {
+  readonly visual?: string | undefined;
+  readonly type?: string | undefined;
 }
 
 /** How much a session may hold for a reader that reads slowly or not at all. */
@@ -174,6 +192,8 @@ export interface LogSessionSource {
   readonly selected: boolean;
   /** The selection names the source: it stays selected whatever the rules say. */
   readonly pinned: boolean;
+  /** The source's keys in the window's visual store, from the request's `sourceVisual`. Absent: none. */
+  readonly visual?: LogSourceVisual | undefined;
 }
 
 /** The counts of a session, as the plugin says them. A count it does not know is absent, never 0. */

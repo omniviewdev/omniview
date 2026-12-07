@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MenuHost, menuTrigger, useMenu, type MenuAction, type MenuItem } from './index';
+import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 
 const action = (id: string, label: string, onSelect: () => void = () => undefined): MenuAction => ({ kind: 'action', id, label, onSelect });
 const panel = (name?: string) => name === undefined ? screen.getByRole('menu') : screen.getByRole('menu', { name });
@@ -1100,5 +1101,26 @@ describe('delegated MenuHost', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(screen.getByRole('region'));
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Actions B' }));
+  });
+});
+
+describe('an item that names a visual', () => {
+  it('draws the visual the window resolves for it, and its icon while there is none', () => {
+    const values: Readonly<Record<string, { icon: 'database' }>> = { 'res:a#part/one': { icon: 'database' } };
+    const visuals: VisualSource = { get: (key) => values[key], subscribe: () => () => undefined };
+    const items: MenuItem[] = [
+      { kind: 'action', id: 'one', label: 'One', icon: 'box', visual: { visual: 'res:a#part/one' }, onSelect: () => undefined },
+      { kind: 'action', id: 'two', label: 'Two', icon: 'box', visual: { visual: 'res:a#part/two' }, onSelect: () => undefined },
+    ];
+    render(
+      <VisualSourceProvider source={visuals}>
+        <MenuHost menus={{ root: items }}>
+          <button {...menuTrigger('root')}>Actions</button>
+        </MenuHost>
+      </VisualSourceProvider>,
+    );
+    fireEvent.keyDown(screen.getByRole('button'), { key: 'ArrowDown' });
+    expect(item('One').querySelector('[data-ov-menu-icon] svg')?.getAttribute('data-ov-glyph')).toBe('database');
+    expect(item('Two').querySelector('[data-ov-menu-icon] svg')?.getAttribute('data-ov-glyph')).toBe('box');
   });
 });

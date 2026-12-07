@@ -9,6 +9,8 @@
 // (`LogFeedSource.replay`); a source that joins later has its replay shown as one block after a marker row. The host may hide sources (`LogView`'s `hiddenSources`): their lines stay held. A source's hue goes by the first of the
 // feed's `dimensions` that varies across its sources, one hue to each value, and the column says the values of the dimensions that vary; the full label is for the tip and the copy.
 
+import type { VisualRef } from '../shared/visualRef';
+
 /** How serious a line is, as a feed says it. A feed may give none (the backend sets none today): the view then detects one from the text. */
 export type LogFeedLevel = 'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 
@@ -119,6 +121,11 @@ export type LogFeedSource = {
    * taken in, and holds them for the sources that are replaying then; a source that is said to replay after that is not waited for, and a source whose first line comes after the log began has its replay shown as a block.
    */
   readonly replay?: LogFeedSourceReplay | undefined;
+  /**
+   * What a source is drawn as where it is a control of its own: the glyph beside its name in a chip of the strip (`SourceChips`) and in a row of the picker (`PagedPicker`), read from the host's visual store (`ResourceGlyph`). The VIEW never
+   * reads it: a row of the log says the source's words and its hue and nothing else (a glyph in each of thousands of lines would cost every one of them), so it is no part of the source's tag. Absent: the source has none.
+   */
+  readonly visual?: VisualRef | undefined;
 };
 
 /** The status of a feed. The SAME object until something in it changes: it is what `useSyncExternalStore` compares. */

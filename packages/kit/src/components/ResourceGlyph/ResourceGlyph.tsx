@@ -1,0 +1,127 @@
+import { createContext, memo, useCallback, useContext, useSyncExternalStore, type ReactNode } from 'react';
+import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import type { IconName } from '../Icon';
+import { KindTile, type KindTileProps, type KindTileSize, type KindTileTone, type TileVisual } from '../KindTile';
+
+/**
+ * Where resolved visuals come from: the host's store, by key (`res:…`, `type:…`, `conn:…`, `folder:…`). The kit reads it and knows nothing of
+ * how it is filled. `get` answers the same object until the key's visual changes, and `subscribe` calls the listener after it did.
+ */
+export type VisualSource = {
+  get(key: string): TileVisual | undefined;
+  subscribe(key: string, listener: () => void): () => void;
+};
+
+export type VisualSourceProviderProps = {
+  readonly source: VisualSource;
+  readonly children?: ReactNode;
+};
+
+const VisualSourceContext = createContext<VisualSource | undefined>(undefined);
+
+/** Gives every `ResourceGlyph` below it the window's visuals. Without one, a glyph draws its fallback. */
+export function VisualSourceProvider({ source, children }: VisualSourceProviderProps) {
+  return <VisualSourceContext.Provider value={source}>{children}</VisualSourceContext.Provider>;
+}
+
+/** The resource a badge stands for, and the glyph it shows when nothing is resolved for it. */
+export type ResourceGlyphBadge = {
+  readonly visual?: string | undefined;
+  readonly type?: string | undefined;
+  readonly fallback: IconName;
+};
+
+export type ResourceGlyphProps = {
+  /** The object's key: its own visual, when the host resolved one. */
+  readonly visual?: string | undefined;
+  /** The key of its type: the default when the object has none. */
+  readonly type?: string | undefined;
+  /** The glyph when neither key resolves. */
+  readonly fallback: IconName;
+  readonly tone?: KindTileTone | undefined;
+  readonly size?: KindTileSize | undefined;
+  /** The words already beside the glyph (the name, the kind). A resolved identity is announced only when they do not say it. */
+  readonly label?: string | undefined;
+  /** Another object's visual in the corner: the resource a tool's session belongs to. */
+  readonly badge?: ResourceGlyphBadge | undefined;
+} & DataAttributes;
+
+const noop = (): undefined => undefined;
+
+/** The key's visual, else the type's: one subscription for both keys, and a re-render only when either changes. */
+function useResolved(source: VisualSource | undefined, key: string | undefined, typeKey: string | undefined): TileVisual | undefined {
+  const subscribe = useCallback((listener: () => void) => {
+    if (source === undefined) {
+      return noop;
+    }
+
+    const stopOwn = key ? source.subscribe(key, listener) : undefined;
+    const stopType = typeKey ? source.subscribe(typeKey, listener) : undefined;
+    return () => {
+      stopOwn?.();
+      stopType?.();
+    };
+  }, [source, key, typeKey]);
+  const get = useCallback(() => (source === undefined ? undefined : (key ? source.get(key) : undefined) ?? (typeKey ? source.get(typeKey) : undefined)), [source, key, typeKey]);
+  return useSyncExternalStore(subscribe, get, get);
+}
+
+/**
+ * The visual the nearest `VisualSourceProvider` holds for `key`, else for `typeKey`; undefined, with no subscription, where there is none. Kit-internal (not exported from the package): the parts that draw a visual in a face of
+ * their own, as `Avatar` does, read it here, so every part follows a key alike.
+ */
+export function useResolvedVisual(key: string | undefined, typeKey?: string): TileVisual | undefined {
+  return useResolved(useContext(VisualSourceContext), key, typeKey);
+}
+
+/** Words for comparison: lower case, every run of what is not a letter or a digit one space, padded so a match is whole words. */
+const words = (text: string): string => ` ${text.toLowerCase().replaceAll(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+
+function spoken(identity: string | undefined, label: string | undefined): string | undefined {
+  const name = identity?.trim();
+  if (!name) {
+    return undefined;
+  }
+
+  return label !== undefined && words(label).includes(words(name)) ? undefined : name;
+}
+
+function Badged({ source, badge, ...tile }: Omit<KindTileProps, 'badge'> & { readonly source: VisualSource | undefined; readonly badge: ResourceGlyphBadge }) {
+  const resolved = useResolved(source, badge.visual, badge.type);
+  return <KindTile {...dataAttributes(tile)} icon={tile.icon} tone={tile.tone} size={tile.size} visual={tile.visual} visualLabel={tile.visualLabel} badge={{ ...resolved, fallback: badge.fallback }} />;
+}
+
+function Glyph({ visual, type, fallback, tone, size, label, badge, ...rest }: ResourceGlyphProps) {
+  const source = useContext(VisualSourceContext);
+  const resolved = useResolved(source, visual, type);
+  const visualLabel = spoken(resolved?.identity, label);
+  return badge === undefined
+    ? <KindTile {...dataAttributes(rest)} icon={fallback} tone={tone} size={size} visual={resolved} visualLabel={visualLabel} />
+    : <Badged {...dataAttributes(rest)} source={source} icon={fallback} tone={tone} size={size} visual={resolved} visualLabel={visualLabel} badge={badge} />;
+}
+
+function sameProps(previous: ResourceGlyphProps, next: ResourceGlyphProps): boolean {
+  for (const key in next) {
+    if (key !== 'badge' && !Object.is(previous[key as keyof ResourceGlyphProps], next[key as keyof ResourceGlyphProps])) {
+      return false;
+    }
+  }
+
+  for (const key in previous) {
+    if (!(key in next)) {
+      return false;
+    }
+  }
+
+  const before = previous.badge;
+  const after = next.badge;
+  return before === after || (before !== undefined && after !== undefined
+    && before.visual === after.visual && before.type === after.type && before.fallback === after.fallback);
+}
+
+/**
+ * A resource's glyph: the visual the host resolved for `visual`, else the default of `type`, else `fallback`, in a `KindTile`, with another
+ * resource's glyph as a corner badge when `badge` is given. It subscribes to its keys alone, through the nearest `VisualSourceProvider`, and
+ * re-renders only when one of them changes or a prop does (a badge given inline compares by its members). Props are closed; `data-*` passes through.
+ */
+export const ResourceGlyph = memo(Glyph, sameProps);

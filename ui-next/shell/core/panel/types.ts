@@ -2,9 +2,9 @@
 // `shell-regions.js`). The panel is a region of tools; a tool holds sessions (a log stream, a shell); a session belongs to the plugin that opened it, and is a record of what the
 // user is looking at, never a connection. What a session shows (its body) and what its card says are drawn by whoever owns the tool (ui-next/shell/panel/), and are not here.
 
-import type { Json, Route } from '../tabs/types';
+import type { Json, Route, VisualSubject } from '../tabs/types';
 
-export type { Json, Route };
+export type { Json, Route, VisualSubject };
 
 export type ToolId = string;
 export type SessionId = string;
@@ -69,6 +69,8 @@ export type Session = {
   readonly cause: string;
   /** The resource the session belongs to, as a link the card opens through the tab model (SCD1). Absent for a session that belongs to no resource. */
   readonly route?: Route | undefined;
+  /** What the session is about, for its glyph: the resource's keys in the window's visual store, and the glyph to draw until the store says more (`VisualSubject`). The tab and the card draw the tool's glyph with the resource as a badge. Absent for a session that is about no resource. */
+  readonly subject?: VisualSubject | undefined;
   /**
    * Kept across its plugin's unload, in a tool of the host (A21): it stays listed, with its body mounted, while its plugin is off, until the user closes its tab; the lines a person is reading are theirs, and the
    * stream behind it is closed by the host. Whatever state it was in: a session that was running ended with the cause, one that had ended or failed on its own stays as it was. Only `syncPlugins` sets it, once,
@@ -85,6 +87,7 @@ export type SessionInput = {
   readonly title: string;
   readonly scope?: string | undefined;
   readonly route?: unknown;
+  readonly subject?: VisualSubject | undefined;
   /** Where it starts. Default: `starting`. */
   readonly state?: SessionState | undefined;
   readonly cause?: string | undefined;
@@ -207,6 +210,8 @@ export type SessionItem = {
   readonly name: string;
   readonly state: SessionState;
   readonly since: number;
+  /** What the session is about (`Session.subject`): the tab draws the resource as a badge on the tool's glyph. */
+  readonly subject?: VisualSubject | undefined;
 };
 
 /** What a tool tab shows. */
@@ -277,6 +282,7 @@ export type PersistedSession = {
   /** The person named the session: kept, so that the name survives a reload. */
   readonly titlePinned?: true | undefined;
   readonly route?: Route | undefined;
+  readonly subject?: VisualSubject | undefined;
 };
 
 /** What the session saves of the panel: the version first. */

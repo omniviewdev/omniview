@@ -1,9 +1,16 @@
-import { Avatar, Stack, type DataColor } from '@omniviewdev/kit';
+import { Avatar, Stack, VisualSourceProvider, type DataColor, type TileVisual, type VisualSource } from '@omniviewdev/kit';
 
 // A picture prepared locally, as a data URL: a mark twice as wide as it is tall, so a circle crops it and a square shows it whole.
 const WIDE_PICTURE = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 20"><rect width="40" height="20" fill="#7c5ac7"/><circle cx="20" cy="10" r="7" fill="#ffffff"/></svg>',
 )}`;
+
+// A fixed source in place of the host's store: a connection with a glyph and a tone of its own, and one with only a tone.
+const VISUALS: Readonly<Record<string, TileVisual>> = {
+  'conn:acme/prod': { icon: 'database', tone: 'orange' },
+  'conn:acme/staging': { tone: 'green' },
+};
+const source: VisualSource = { get: (key) => VISUALS[key], subscribe: () => () => undefined };
 
 // The two letters that stand for each hue of the data palette.
 const KEYS: ReadonlyArray<readonly [DataColor, string]> = [
@@ -68,3 +75,14 @@ export const PictureInSquare = () => <Avatar name="Connection A" image={WIDE_PIC
 
 /** Decoration by default: the name is beside it, so it is hidden. With a label it is an image that has a name. */
 export const Labelled = () => <Avatar name="Ada Lovelace" label="Ada Lovelace" />;
+
+/** With a `visual` key the box follows the host's store: its glyph (or picture, from the window's own origin) and its tone replace what the box holds, and a key the store knows nothing of leaves the box as it was. */
+export const FromTheStore = () => (
+  <VisualSourceProvider source={source}>
+    <Stack direction="row" gap={8} align="center">
+      <Avatar name="prod" icon="server" shape="square" visual="conn:acme/prod" />
+      <Avatar name="staging" icon="server" shape="square" visual="conn:acme/staging" />
+      <Avatar name="dev" icon="server" shape="square" visual="conn:acme/dev" />
+    </Stack>
+  </VisualSourceProvider>
+);

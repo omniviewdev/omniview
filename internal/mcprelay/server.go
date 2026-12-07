@@ -58,18 +58,20 @@ var _ ConfigStore = (*settingsstore.Store)(nil)
 
 // Options are the relay dependencies.
 type Options struct {
-	Log                 logging.Logger
-	Store               ConfigStore
-	Tools               tools.Controller
-	Connections         resource.Service
-	Version             string
-	Authority           *Authority
-	Boundary            *invocation.Boundary
-	ShowConfirmation    func() error
-	Logs                ResourceLogsReader
-	LogsV2              ResourceLogsV2Reader
-	Metrics             ResourceMetricsReader
-	Graph               ResourceGraphReader
+	Log              logging.Logger
+	Store            ConfigStore
+	Tools            tools.Controller
+	Connections      resource.Service
+	Version          string
+	Authority        *Authority
+	Boundary         *invocation.Boundary
+	ShowConfirmation func() error
+	Logs             ResourceLogsReader
+	LogsV2           ResourceLogsV2Reader
+	Metrics          ResourceMetricsReader
+	Graph            ResourceGraphReader
+	// Facts describes returned records from the derived store (nil: records only).
+	Facts               ResourceFactsReader
 	BorrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 }
 
@@ -88,6 +90,7 @@ type Relay struct {
 	logsV2               ResourceLogsV2Reader
 	metrics              ResourceMetricsReader
 	graph                ResourceGraphReader
+	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	transitionMu         sync.Mutex
 	resyncMu             sync.Mutex
@@ -144,6 +147,7 @@ func New(o Options) *Relay {
 	r.logsV2 = o.LogsV2
 	r.metrics = o.Metrics
 	r.graph = o.Graph
+	r.facts = o.Facts
 	r.borrowedConnections = o.BorrowedConnections
 	r.lifecycleCtx, r.lifecycleCancel = context.WithCancel(context.Background())
 	r.authority.SetAudit(func(event AuditEvent) {
@@ -613,7 +617,7 @@ func (r *Relay) discover(revision uint64) {
 					}
 				}
 			}
-			readers := ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph}
+			readers := ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph, Facts: r.facts}
 			generated, discoveryErr := BuildResourceCatalogWithReaders(discoveryCtx, r.connections, routes, readers)
 			catalog = append(catalog, generated...)
 			if discoveryErr != nil {

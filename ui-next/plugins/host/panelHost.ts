@@ -21,7 +21,10 @@ function descriptorOf(plugin: string, given: unknown): LogTarget {
     id: target.id ?? '',
     title: target.title ?? '',
     scope: target.scope,
-    resource: typeof resource === 'object' && resource !== null ? { label: resource.label, kind: resource.kind, icon: resource.icon, route: resource.route === undefined ? undefined : routeInputOf(plugin, resource.route) } : undefined,
+    resource: typeof resource === 'object' && resource !== null ? {
+      label: resource.label, kind: resource.kind, icon: resource.icon, route: resource.route === undefined ? undefined : routeInputOf(plugin, resource.route),
+      addressKey: resource.addressKey, type: resource.type,
+    } : undefined,
     open: target.open ?? (() => {
       throw new Error('the target has no way to open a stream');
     }),

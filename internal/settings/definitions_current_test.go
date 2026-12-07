@@ -12,6 +12,7 @@ func TestCurrentFlavourDeclaresNoExtensionsCategory(t *testing.T) {
 	for _, isDev := range []bool{false, true} {
 		for _, category := range Definitions(isDev) {
 			require.NotEqual(t, Extensions.ID, category.ID)
+			require.NotEqual(t, ResourceVisuals.ID, category.ID, "the current shell does not draw resource visuals")
 		}
 	}
 }

@@ -69,6 +69,9 @@ function sameRow(a: PagedPickerRow, b: PagedPickerRow): boolean {
     a.state === b.state &&
     a.note === b.note &&
     a.figure === b.figure &&
+    a.visual?.visual === b.visual?.visual &&
+    a.visual?.type === b.visual?.type &&
+    a.visual?.fallback === b.visual?.fallback &&
     keys.length === Object.keys(right).length &&
     keys.every((key) => left[key] === right[key])
   );
@@ -366,6 +369,7 @@ export function PagedPickerPopup({ ref, anchor, popupId, settings, onClose }: Po
           stateQueued={state?.queued === true}
           note={row.note}
           figure={row.figure}
+          visual={row.visual}
           rowId={row.id}
           menu={rowMenu}
         />,

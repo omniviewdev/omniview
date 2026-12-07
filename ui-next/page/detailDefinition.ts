@@ -36,8 +36,8 @@ export type DetailTab = {
 export type DetailPageDefinition = {
   /** The kind of object, spelled as the platform spells it ("Item"): the second part of the tab's title and the word of the page's states. */
   readonly kind: string;
-  /** The tile of the kind, before the heading: it differs by kind (design 13 GL1). */
-  readonly tile: { readonly icon: IconName; readonly tone?: KindTileTone | undefined };
+  /** The tile of the kind, before the heading: it differs by kind (design 13 GL1). `type` is the key of the type's visual (`typeVisualKey`); the glyph and tone are its fallback. */
+  readonly tile: { readonly icon: IconName; readonly tone?: KindTileTone | undefined; readonly type?: string | undefined };
   readonly identity: DetailIdentity;
   /**
    * The list the object is read from: the crumb above it in the back path, and the sidebar entry that stays selected while the object is open. `page` is one of the
@@ -167,6 +167,8 @@ export type DetailTabContent =
 
 /** The object, as the page draws it: the header, the counts of the tabs, and what each tab shows. A function of the object alone. */
 export type DetailView = {
+  /** The key of the authorized object's own visual (`resourceVisualKey(record.addressKey)`). Absent: the type's visual, else the definition's tile. */
+  readonly visual?: string | undefined;
   /** Only on a ready, authorized object: stable across updates, new when a same-named object replaces it. */
   readonly extensionScopeKey?: string | undefined;
   /** Optional native read witness from the same authorized record. Never a view Body prop. */

@@ -1,4 +1,5 @@
 import type { RouteInput } from '../../core/tabs';
+import type { ResourceIdentity } from '../resourceSubject';
 
 // What the Terminal tool of the host reads and is told, in the host's own terms. A terminal session is a feed: a pty (or anything that speaks like one) that the host's registry owns from the moment
 // a target is opened until the session goes. The feed is framework-free and holds no xterm: it holds BYTES (what the process wrote, until the view that draws them asks) and tells the registry what became of
@@ -345,8 +346,8 @@ export type TerminalTarget = {
   readonly retitle?: ((status: TerminalFeedSnapshot) => string | undefined) | undefined;
   /** The muted qualifier after the title, which the tab draws only to tell two sessions of one title apart (TI1). */
   readonly scope?: string | undefined;
-  /** The resource the session belongs to: its display text, the word of the card's button, its glyph and its page. */
-  readonly resource?: { readonly label: string; readonly kind?: string | undefined; readonly icon?: string | undefined; readonly route?: RouteInput | undefined } | undefined;
+  /** The resource the session belongs to: its display text, the word of the card's button, its glyph and its page, and the host's key for it and its type, from which the tab and the card draw it as a badge (`ResourceIdentity`). */
+  readonly resource?: ({ readonly label: string; readonly kind?: string | undefined; readonly icon?: string | undefined; readonly route?: RouteInput | undefined } & ResourceIdentity) | undefined;
   /** Starts the process. Called once, when the session opens. */
   readonly open: () => TerminalFeedHandle;
   /**

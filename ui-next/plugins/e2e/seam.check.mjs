@@ -6624,9 +6624,9 @@ async function standIn(page, answer, scope) {
   return async () => page.unroute('**/wails/runtime', handler);
 }
 
-/** The navigation and Appearance group order. Native terminal discovery remains outside this settings slice, and the list of turned-off extensions is the Extensions page's, not a row to type. */
-const SETTINGS_PAGE_ORDER = ['appearance', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'extensions', 'developer'];
-const SETTINGS_NOT_DRAWN = ['terminal.nativeApplication', 'extensions.disabled'];
+/** The navigation and Appearance group order. Settings with a dedicated editor are not rows to type. */
+const SETTINGS_PAGE_ORDER = ['appearance', 'resourceVisuals', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'extensions', 'developer'];
+const SETTINGS_NOT_DRAWN = ['terminal.nativeApplication', 'extensions.disabled', 'resourceVisuals.configuration'];
 const APPEARANCE_ORDER = ['theme', 'density', 'textSize', 'motion', 'windowMaterial', 'glassStyle', 'chromeOpacity', 'contentOpacity', 'menuOpacity', 'sheetOpacity'];
 const SETTINGS_DRAWN_TYPES = ['toggle', 'integer', 'float', 'password', 'text', 'select'];
 
@@ -6644,14 +6644,14 @@ function settingsRowsOf(snapshot, category) {
     .map(({ id, setting }) => ({ id, label: setting.label === '' ? setting.id : setting.label }));
 }
 
-/** The pages the sheet lists for the host's snapshot: the categories that have a row to draw, the design's order first and the others after them, by label. */
+/** The pages the sheet lists for the host's snapshot, the design's order first and the others after them, by label. */
 function settingsPagesOf(snapshot) {
   const rank = (id) => {
     const index = SETTINGS_PAGE_ORDER.indexOf(id);
     return index === -1 ? SETTINGS_PAGE_ORDER.length : index;
   };
   return Object.entries(snapshot.categories)
-    .filter(([id]) => settingsRowsOf(snapshot, id).length > 0)
+    .filter(([id, entry]) => settingsRowsOf(snapshot, id).length > 0 || (id === 'resourceVisuals' && entry.settings.configuration !== undefined))
     .sort(([a, left], [b, right]) => rank(a) - rank(b) || (left.label || a).localeCompare(right.label || b, 'en'))
     .map(([id, entry]) => ({ id, title: entry.label === '' ? id : entry.label }));
 }

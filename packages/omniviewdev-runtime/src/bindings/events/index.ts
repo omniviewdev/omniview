@@ -229,6 +229,11 @@ export const PluginUpdateError = "plugin/update_error";
 export const PluginUpdateStarted = "plugin/update_started";
 
 /**
+ * Name of the custom event "resource-visuals".
+ */
+export const ResourceVisuals = "resource-visuals";
+
+/**
  * Name of the custom event "resource/connection/metadata".
  */
 export const ResourceConnectionMetadata = "resource/connection/metadata";

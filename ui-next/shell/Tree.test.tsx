@@ -1,8 +1,13 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { VisualSourceProvider } from '@omniviewdev/kit';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTreeMemory } from './core/tree';
 import type { ShellTreeNode } from './registration';
+import { fakeVisuals, type FakeVisuals } from './testingVisuals';
 import { Tree } from './Tree';
 
 // The sidebar's tree on its own, over an invented sidebar: the count slot at the end of an entry's row (what each kind of count draws, what a row that has no number yet holds, how a row is named) and the
@@ -10,6 +15,7 @@ import { Tree } from './Tree';
 
 const entry = (id: string, label: string, count?: ShellTreeNode['count']): ShellTreeNode => ({ id, label, icon: 'box', ...(count === undefined ? {} : { count }) });
 const group = (id: string, label: string, children: readonly ShellTreeNode[]): ShellTreeNode => ({ id, label, icon: 'layers', children });
+const css = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'Tree.module.css'), 'utf8');
 
 type Props = Partial<Parameters<typeof Tree>[0]>;
 
@@ -113,6 +119,76 @@ describe('the badge and the colour of an entry (KL5)', () => {
 
     expect(screen.getByRole('treeitem', { name: 'Alpha' })).toHaveAttribute('data-tone', 'green');
     expect(screen.getByRole('treeitem', { name: 'Beta' })).not.toHaveAttribute('data-tone');
+  });
+});
+
+describe('the glyph of an entry that names a visual key', () => {
+  const draw = (nodes: readonly ShellTreeNode[], visuals: FakeVisuals, props: Props = {}) =>
+    render(
+      <VisualSourceProvider source={visuals.source}>
+        <Tree label="Acme items" nodes={nodes} open={['things']} current={undefined} accent={undefined} onChoose={undefined} {...props} />
+      </VisualSourceProvider>,
+    );
+  const row = (name: string) => screen.getByRole('treeitem', { name });
+  const glyphOf = (name: string) => row(name).querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph');
+  const pictureOf = (name: string) => row(name).querySelector('img')?.getAttribute('src');
+  const toneOf = (name: string) => row(name).querySelector('[data-ov-tone]')?.getAttribute('data-ov-tone');
+
+  it('is what the window\'s store has for the key (a glyph, or a picture) in place of the glyph the entry carries, and the entry\'s own where the store has nothing for the key or the entry names none', () => {
+    const visuals = fakeVisuals({ 'type:acme/things': { icon: 'database' }, 'type:acme/pictures': { src: '/_visuals/pictures.png' } });
+    draw(
+      [
+        group('things', 'Things', [
+          { ...entry('a', 'Alpha'), visual: 'type:acme/things' },
+          { ...entry('b', 'Beta'), visual: 'type:acme/pictures' },
+          { ...entry('c', 'Gamma'), visual: 'type:acme/unknown' },
+          entry('d', 'Delta'),
+        ]),
+      ],
+      visuals,
+    );
+
+    expect(glyphOf('Alpha')).toBe('database');
+    expect(pictureOf('Beta')).toBe('/_visuals/pictures.png');
+    expect(glyphOf('Gamma')).toBe('box');
+    expect(glyphOf('Delta')).toBe('box');
+  });
+
+  it('listens to the keys of the entries that name one, once each, and to nothing for an entry that names none', () => {
+    const visuals = fakeVisuals();
+    draw([group('things', 'Things', [{ ...entry('a', 'Alpha'), visual: 'type:acme/a' }, { ...entry('b', 'Beta'), visual: 'type:acme/b' }, entry('c', 'Gamma')])], visuals);
+
+    expect(visuals.subscribed.mock.calls.map(([key]) => key).sort()).toEqual(['type:acme/a', 'type:acme/b']);
+  });
+
+  it('leaves the colour of the glyph to the row: the tile names no tone of its own unless the store\'s visual does (a pack\'s), and the tree\'s stylesheet has a tile without one take the colour the row gives its glyph', () => {
+    const visuals = fakeVisuals({ 'type:acme/purple': { icon: 'database', tone: 'purple' } });
+    draw(
+      [
+        group('things', 'Things', [
+          { ...entry('a', 'Alpha'), visual: 'type:acme/x', tone: 'amber' },
+          { ...entry('b', 'Beta'), visual: 'type:acme/purple', tone: 'amber' },
+        ]),
+      ],
+      visuals,
+      { accent: 'blue' },
+    );
+
+    expect(row('Alpha')).toHaveAttribute('data-tone', 'amber');
+    expect(toneOf('Alpha')).toBe('neutral');
+    expect(toneOf('Beta')).toBe('purple');
+    expect(css).toMatch(/\.glyph > \[data-ov-tone='neutral'\] \{\s*color: inherit;\s*\}/);
+  });
+
+  it('draws again only the entry whose key the store changed', () => {
+    const visuals = fakeVisuals({ 'type:acme/a': { icon: 'database' } });
+    draw([group('things', 'Things', [{ ...entry('a', 'Alpha'), visual: 'type:acme/a' }, { ...entry('b', 'Beta'), visual: 'type:acme/b' }])], visuals);
+    const beta = row('Beta').querySelector('[data-ov-glyph]');
+
+    visuals.set('type:acme/a', { icon: 'layers' });
+
+    expect(glyphOf('Alpha')).toBe('layers');
+    expect(row('Beta').querySelector('[data-ov-glyph]')).toBe(beta);
   });
 });
 

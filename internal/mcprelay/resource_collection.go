@@ -17,7 +17,7 @@ import (
 // ResourceCollection deliberately retains each source page's claims separately.
 // Returned cardinality is not represented as source cardinality or query coverage.
 type ResourceCollection struct {
-	Records      []resource.HostRecord         `json:"records"`
+	Records      []ResourceRecord              `json:"records"`
 	Target       resourcev2.ReadTarget         `json:"target"`
 	Operation    string                        `json:"operation"`
 	SourcePages  []resource.SourcePageMetadata `json:"sourcePages"`
@@ -95,7 +95,9 @@ func loadResourceCursor(token string, binding [32]byte, observation resource.Obs
 }
 
 func collectResources(ctx context.Context, service resource.Service, tool ToolInfo, args resourceArguments, target resourcev2.ReadTarget) (ResourceCollection, error) {
-	result := ResourceCollection{Records: []resource.HostRecord{}, SourcePages: []resource.SourcePageMetadata{}, Target: target, Operation: tool.Resource.Operation}
+	result := ResourceCollection{Records: []ResourceRecord{}, Target: target, Operation: tool.Resource.Operation, SourcePages: []resource.SourcePageMetadata{},
+		Returned: 0, Truncated: false, Continuation: nil}
+	var records []resource.HostRecord
 	limit := args.Limit
 	if limit == 0 {
 		limit = 200
@@ -127,15 +129,15 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 	}
 	pages := 0
 	for {
-		remaining := int(limit) - len(result.Records)
+		remaining := int(limit) - len(records)
 		if len(state.pending) > remaining {
-			result.Records = append(result.Records, state.pending[:remaining]...)
+			records = append(records, state.pending[:remaining]...)
 			state.pending = state.pending[remaining:]
 			break
 		}
-		result.Records = append(result.Records, state.pending...)
+		records = append(records, state.pending...)
 		state.pending = nil
-		if len(result.Records) == int(limit) || (pages > 0 && state.next == nil) || (args.Cursor != nil && pages == 0 && state.next == nil) {
+		if len(records) == int(limit) || (pages > 0 && state.next == nil) || (args.Cursor != nil && pages == 0 && state.next == nil) {
 			break
 		}
 		if pages == 256 {
@@ -157,6 +159,7 @@ func collectResources(ctx context.Context, service resource.Service, tool ToolIn
 		state.next = page.SourcePage.NextCursor
 		state.metadata = page.SourcePage
 	}
+	result.Records = describeRecords(tool.Resource.Facts, tool.Resource.Descriptor, records)
 	result.Returned = len(result.Records)
 	result.Truncated = len(state.pending) > 0 || state.next != nil
 	if result.Truncated {

@@ -33,6 +33,11 @@ export type ShellTreeNode = {
   readonly label: string;
   readonly icon: IconName;
   /**
+   * The key of the visual the window's store draws this entry as: a resource type's (`type:<provider>/<type>`, the default of every resource of it), a connection's or a folder's. The plugin gives the key and the store, fed by the backend, gives what it looks like, so a rule or a
+   * pack that styles a type styles the entry in the sidebar too. `icon` is what draws until the store has a visual for it, and for an entry with no key. Absent: the entry draws `icon` as it is.
+   */
+  readonly visual?: string | undefined;
+  /**
    * The 12 px count slot at the end of an entry's row (ch12 SB1: every collection row has one). Absent: the row has no count and no slot. A number is drawn in grouped digits ("1,234"), an approximate
    * count with a tilde before them ("~1,234") and is named "about 1,234". `null`: a count is expected, draw nothing yet (the count is on its way, the source cannot say one, the user may not
    * read it): the row has the slot and no number in it, and the slot is held at the width of a count, so that a number which arrives moves no label. A value that is not a count (negative, a fraction, `NaN`) draws an empty slot, as `null` does.

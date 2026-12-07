@@ -16,6 +16,12 @@ import (
 	"github.com/omniviewdev/plugin-sdk/settings"
 )
 
+// The code and message of a value a validator accepts as it is.
+const (
+	validValueCode    = "valid"
+	validValueMessage = "Value is valid."
+)
+
 var goVersionOutput = regexp.MustCompile(`^go version (go[0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[a-z]+[0-9]+)?) [a-z0-9]+/[a-z0-9]+\s*$`)
 
 // cappedOutput drains output without retaining unbounded or potentially sensitive bytes.

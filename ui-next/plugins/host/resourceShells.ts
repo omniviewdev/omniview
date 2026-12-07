@@ -191,8 +191,12 @@ export function createResourceShells({ plugins, connections, sessions, activated
         throw refused();
       }
 
-      // The panel allocates its own ID. A new launch must never acquire a restored tab or disclose the native session ID.
-      const opened = sessions.open({ plugin: entry.id, id: 'resource-shell', title: named || proof.reference.address.id,
+      // The panel allocates its own ID. A new launch must never acquire a restored tab or disclose the native session ID. The resource the tab is about is the attested record's: its address key and its type
+      // give the tab the resource's visual as a badge on the terminal's glyph, and the kind's glyph stands in while the window has none.
+      const { address } = proof.reference;
+      const page = entry.contribution.pages[route.page];
+      const opened = sessions.open({ plugin: entry.id, id: 'resource-shell', title: named || address.id,
+        resource: { label: named || address.id, icon: page?.kind === 'detail' ? page.definition.tile.icon : undefined, addressKey: record.addressKey, type: { provider: address.provider, type: address.type } },
         open: () => {
           pending.launch = openResourceShellFeed(transport, entry.id, id, encoded); return pending.launch.feed;
         } }, { focus: true });

@@ -1,0 +1,75 @@
+@layer ov.shell {
+  .list {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row,
+  .group {
+    min-inline-size: 0;
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    overflow-wrap: anywhere;
+  }
+
+  .group {
+    margin: 0;
+  }
+
+  .group > legend {
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+  }
+
+  .match {
+    display: flex;
+    min-inline-size: 0;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .appearance {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, max-content)) max-content;
+    align-items: end;
+    gap: var(--ov-spacing-8);
+  }
+
+  .appearanceTile {
+    display: grid;
+    min-block-size: var(--ov-control-height);
+    place-items: center;
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4);
+  }
+
+  @container settings-content (max-width: 460px) {
+    .appearance {
+      grid-template-columns: minmax(0, max-content) max-content;
+    }
+
+    .appearance > :first-child {
+      grid-column: 1 / -1;
+    }
+
+    .row {
+      align-items: start;
+      flex-direction: column;
+    }
+  }
+}

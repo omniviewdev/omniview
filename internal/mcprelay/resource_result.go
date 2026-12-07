@@ -1,11 +1,47 @@
 package mcprelay
 
 import (
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graph"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdkmetric "github.com/omniviewdev/plugin-sdk/pkg/v1/metric"
 )
+
+// ResourceRecord is a host record with what the host derived of it: every
+// host and plugin fact, and the identity rules resolve for it. A record the
+// derived store holds (a window reads it) carries inherited and release
+// identities too; any other record is resolved from its own facts.
+type ResourceRecord struct {
+	resource.HostRecord
+	Derived *derived.EntityFacts `json:"derived,omitempty"`
+}
+
+// describeRecords pairs records with what the store derived of them, in one
+// bounded store read. Plugin facts that do not match the type's declaration
+// are not read.
+func describeRecords(reader ResourceFactsReader, descriptor resourcev2.ResourceType, records []resource.HostRecord) []ResourceRecord {
+	out := make([]ResourceRecord, len(records))
+	for i := range records {
+		out[i].HostRecord = records[i]
+	}
+	if reader == nil || len(records) == 0 {
+		return out
+	}
+	inputs := make([]derived.DescribeInput, len(records))
+	for i := range records {
+		record := records[i].Record
+		if facts := records[i].PluginFacts(); facts != nil && resourcev2.ValidateDerivedFacts(descriptor, *facts) == nil {
+			record.Derived = facts
+		}
+		inputs[i] = derived.DescribeInput{AddressKey: records[i].AddressKey, Record: &record}
+	}
+	for i, facts := range reader.Describe(inputs) {
+		out[i].Derived = facts
+	}
+	return out
+}
 
 // ResourceOperationResult adds host route provenance without rewriting native
 // records, canonical scalar tags, source revisions or coverage claims.

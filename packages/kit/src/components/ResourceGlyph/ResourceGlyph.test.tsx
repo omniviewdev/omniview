@@ -1,0 +1,166 @@
+import { act, render } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import type { TileVisual } from '../KindTile';
+import { ResourceGlyph, VisualSourceProvider, type ResourceGlyphProps, type VisualSource } from './ResourceGlyph';
+import * as examples from './ResourceGlyph.examples';
+
+/** A source whose values a test sets, telling only the listeners of the key it changed, as the host's store does. `reads` counts `get`: a glyph that does not render reads nothing. */
+function source(initial: Readonly<Record<string, TileVisual>> = {}) {
+  const values = new Map(Object.entries(initial));
+  const listeners = new Map<string, Set<() => void>>();
+  const reads = vi.fn((key: string) => values.get(key));
+  const visuals: VisualSource = {
+    get: reads,
+    subscribe: (key, listener) => {
+      const held = listeners.get(key) ?? new Set();
+      listeners.set(key, held.add(listener));
+      return () => {
+        held.delete(listener);
+      };
+    },
+  };
+  return {
+    visuals,
+    reads,
+    set(key: string, value: TileVisual | undefined) {
+      if (value === undefined) {
+        values.delete(key);
+      } else {
+        values.set(key, value);
+      }
+
+      act(() => {
+        for (const listener of listeners.get(key) ?? []) {
+          listener();
+        }
+      });
+    },
+    listening: () => [...listeners.entries()].filter(([, held]) => held.size > 0).map(([key]) => key).sort(),
+  };
+}
+
+const glyphs = (container: HTMLElement) => [...container.querySelectorAll('svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
+
+describe('ResourceGlyph', () => {
+  it('draws its fallback, and its badge\'s, where no source is provided: no subscription, no error', () => {
+    const { container } = render(<ResourceGlyph visual="res:a" type="type:t" fallback="square-terminal" size={16} badge={{ visual: 'res:b', fallback: 'box' }} />);
+    expect(glyphs(container)).toEqual(['square-terminal', 'box']);
+    expect(container.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+    expect(container.firstElementChild?.getAttribute('data-ov-size')).toBe('16');
+  });
+
+  it('resolves the object\'s visual, else its type\'s, else the fallback, and follows each change', () => {
+    const host = source({ 'type:t': { icon: 'layers', tone: 'blue' } });
+    const { container } = render(<VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" type="type:t" fallback="box" /></VisualSourceProvider>);
+    const tile = container.firstElementChild!;
+    expect(glyphs(container)).toEqual(['layers']);
+    expect(tile.getAttribute('data-ov-tone')).toBe('blue');
+
+    host.set('res:a', { icon: 'database', tone: 'teal' });
+    expect(glyphs(container)).toEqual(['database']);
+    expect(tile.getAttribute('data-ov-tone')).toBe('teal');
+
+    host.set('res:a', undefined);
+    host.set('type:t', undefined);
+    expect(glyphs(container)).toEqual(['box']);
+    expect(tile.getAttribute('data-ov-tone')).toBe('neutral');
+  });
+
+  it('subscribes to its own keys alone, renders only for them, and lets go when its keys change or it unmounts', () => {
+    const host = source({ 'res:a': { icon: 'database' } });
+    const draw = (props: Partial<ResourceGlyphProps>) => (
+      <VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" type="type:t" fallback="box" {...props} /></VisualSourceProvider>
+    );
+    const { container, rerender, unmount } = render(draw({}));
+    expect(host.listening()).toEqual(['res:a', 'type:t']);
+
+    host.reads.mockClear();
+    host.set('res:other', { icon: 'layers' });
+    rerender(draw({ badge: undefined }));
+    expect(host.reads).not.toHaveBeenCalled();
+
+    host.set('res:a', { icon: 'server' });
+    expect(host.reads).toHaveBeenCalled();
+    expect(glyphs(container)).toEqual(['server']);
+
+    rerender(draw({ visual: 'res:b', type: undefined }));
+    expect(host.listening()).toEqual(['res:b']);
+
+    unmount();
+    expect(host.listening()).toEqual([]);
+  });
+
+  it('draws the badge from its own keys, and a badge given inline with the same members does not render the glyph again', () => {
+    const host = source({ 'type:widgets': { icon: 'layers', tone: 'blue' } });
+    const draw = (badge: ResourceGlyphProps['badge']) => (
+      <VisualSourceProvider source={host.visuals}><ResourceGlyph fallback="square-terminal" size={16} badge={badge} /></VisualSourceProvider>
+    );
+    const { container, rerender } = render(draw({ visual: 'res:widget', type: 'type:widgets', fallback: 'box' }));
+    const badge = () => container.firstElementChild?.lastElementChild;
+    expect(glyphs(container)).toEqual(['square-terminal', 'layers']);
+    expect(badge()?.getAttribute('data-ov-tone')).toBe('blue');
+
+    host.set('res:widget', { src: '/_visuals/grafana.png', mode: 'image' });
+    expect(badge()?.querySelector('img')?.getAttribute('src')).toBe('/_visuals/grafana.png');
+
+    host.reads.mockClear();
+    rerender(draw({ visual: 'res:widget', type: 'type:widgets', fallback: 'box' }));
+    expect(host.reads).not.toHaveBeenCalled();
+
+    rerender(draw({ visual: 'res:gone', fallback: 'box' }));
+    expect(glyphs(container)).toEqual(['square-terminal', 'box']);
+  });
+
+  it('announces a resolved identity only when the words beside it do not already say it', () => {
+    const host = source({ 'res:a': { icon: 'layers', identity: 'Acme State Metrics' } });
+    const draw = (label: string | undefined) => (
+      <VisualSourceProvider source={host.visuals}><ResourceGlyph visual="res:a" fallback="box" label={label} /></VisualSourceProvider>
+    );
+    const { container, rerender } = render(draw('metrics-7f9 Widget'));
+    expect(container.textContent).toBe('Acme State Metrics');
+    expect(container.firstElementChild?.hasAttribute('aria-hidden')).toBe(false);
+
+    rerender(draw('acme-state-metrics-7f9'));
+    expect(container.textContent).toBe('');
+    expect(container.firstElementChild?.getAttribute('aria-hidden')).toBe('true');
+
+    rerender(draw(undefined));
+    expect(container.textContent).toBe('Acme State Metrics');
+  });
+
+  it('passes data-* attributes to its tile and nothing else', () => {
+    const { container } = render(<ResourceGlyph fallback="box" data-testid="probe" />);
+    expect(container.firstElementChild?.getAttribute('data-testid')).toBe('probe');
+  });
+});
+
+// The a11y matrix of the examples: each example's tiles, the glyph each draws (a badge's after its tile's), and what is announced.
+type Row = { readonly glyphs: readonly string[]; readonly announced: string };
+const MATRIX: Readonly<Record<string, Row>> = {
+  Fallback: { glyphs: ['box'], announced: '' },
+  TypeDefault: { glyphs: ['layers'], announced: '' },
+  Resolved: { glyphs: ['database'], announced: 'Postgres' },
+  Badged: { glyphs: ['square-terminal', 'rocket', 'square-terminal', 'layers', 'square-terminal', 'box'], announced: '' },
+};
+
+describe('ResourceGlyph examples: the a11y matrix', () => {
+  it('has a row for every example, and an example for every row', () => {
+    expect(Object.keys(examples).sort()).toEqual(Object.keys(MATRIX).sort());
+  });
+
+  for (const [name, row] of Object.entries(MATRIX)) {
+    it(`${name}: ${row.glyphs.join(', ')}`, () => {
+      const Example = (examples as Record<string, () => ReactElement>)[name];
+      expect(Example).toBeDefined();
+      if (Example === undefined) {
+        return;
+      }
+
+      const { container } = render(<Example />);
+      expect(glyphs(container)).toEqual([...row.glyphs]);
+      expect(container.textContent).toBe(row.announced);
+      expect(container.querySelectorAll('button, a, [tabindex], [role], [title]')).toHaveLength(0);
+    });
+  }
+});

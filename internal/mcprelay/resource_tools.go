@@ -49,6 +49,7 @@ type ResourceBinding struct {
 	ActionDescriptor  *resourcev2.ActionDescriptor
 	Metrics           ResourceMetricsReader
 	Graph             ResourceGraphReader
+	Facts             ResourceFactsReader
 	MetricDescriptors []sdkmetric.MetricDescriptor
 	// Types binds route-level lanes to every advertised readable type.
 	Types map[string]RouteType
@@ -182,6 +183,7 @@ func BuildResourceCatalogWithReaders(
 				}
 				seen[capability.Operation] = true
 				binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, Observation: observation, Target: target}
+				binding.Facts = readers.Facts
 				binding.Target.Scope = capability.Scope
 				switch capability.Operation {
 				case resourcev2.OperationGet:
@@ -825,7 +827,11 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 		if args.Reference == nil {
 			return nil, errors.New("reference required")
 		}
-		return service.Get(ctx, binding.PluginID, resource.HostGetRequest{TargetID: tool.MCPName, Request: resourcev2.GetRequest{Route: binding.Route, Reference: *args.Reference, Representation: target.Representation}})
+		record, getErr := service.Get(ctx, binding.PluginID, resource.HostGetRequest{TargetID: tool.MCPName, Request: resourcev2.GetRequest{Route: binding.Route, Reference: *args.Reference, Representation: target.Representation}})
+		if getErr != nil {
+			return nil, getErr
+		}
+		return describeRecords(binding.Facts, binding.Descriptor, []resource.HostRecord{record})[0], nil
 	case "resource.Enumerate", "resource.NativeQuery":
 		return collectResources(ctx, service, tool, args, target)
 	case "resource.Mutate":

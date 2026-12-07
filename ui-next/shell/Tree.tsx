@@ -1,4 +1,4 @@
-import { Icon, Status, Text, tip } from '@omniviewdev/kit';
+import { Icon, ResourceGlyph, Status, Text, tip } from '@omniviewdev/kit';
 import { useLayoutEffect, useState, type KeyboardEvent } from 'react';
 import { countText, type CountText } from './core/count';
 import { platformOf } from './core/chords';
@@ -38,6 +38,7 @@ type RowProps = {
   readonly id: string;
   readonly label: string;
   readonly icon: ShellTreeNode['icon'];
+  readonly visual: ShellTreeNode['visual'];
   readonly count: ShellCount | null | undefined;
   readonly status: ShellRowStatus | undefined;
   readonly tone: ShellTreeNode['tone'];
@@ -101,7 +102,7 @@ function StatusBadge({ role, label }: ShellRowStatus) {
 }
 
 // A row is named by its text, the label, the count and the badge's label (WCAG 2.5.3: the name contains the visible text), and so a screen reader hears "Label 89", for an approximate count "Label about 89", and for a badge "Label 89 Needs sign-in".
-function Row({ id, label, icon, count, status, tone, level, position, setSize, expandable, expanded, selected, isStop, auxiliary, onToggle, onFocusRow, onChoose }: RowProps) {
+function Row({ id, label, icon, visual, count, status, tone, level, position, setSize, expandable, expanded, selected, isStop, auxiliary, onToggle, onFocusRow, onChoose }: RowProps) {
   const text = count === undefined ? undefined : countText(count);
   return (
     <li
@@ -144,7 +145,7 @@ function Row({ id, label, icon, count, status, tone, level, position, setSize, e
       }}
     >
       <span className={styles.glyph}>
-        <Icon name={icon} />
+        {visual === undefined ? <Icon name={icon} /> : <ResourceGlyph visual={visual} fallback={icon} size={16} />}
       </span>
       {/* A name that is cut at its end says its whole name when it is pointed at, and only then (ch12 SB1; the mock's clipped-cell tip): the kit's tooltip measures it when the pointer or the focus arrives. */}
       <span className={styles.label} data-ov-clip="">
@@ -262,6 +263,7 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
           id={row.id}
           label={row.node.label}
           icon={row.node.icon}
+          visual={row.node.visual}
           count={row.node.count}
           status={row.node.status}
           tone={row.node.tone}

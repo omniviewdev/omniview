@@ -36,6 +36,7 @@ const answer = (method: string, args: readonly unknown[]): unknown => {
     case 'GetConnectionMetadata': case 'RefreshConnectionMetadata': return { pluginID: args[0], connectionID: args[1], supported: false, transportAvailable: true, registrationID: 'r', revision: '1' };
     case 'Catalog': return { types: [] };
     case 'GetSupportedResources': return [];
+    case 'Enumerate': case 'NativeQuery': return { records: [], sourcePage: {} };
     case 'CreateSession': return { id: /session_id\\*":\\*"([^"\\]+)/.exec(JSON.stringify(args))?.[1], active_sources: [] };
     default: return {};
   }
@@ -346,7 +347,7 @@ describe('the runtime entry a contributor’s feature imports', () => {
   it('is the contributor’s copy too, and a feature may import that and nothing else', async () => {
     wire.read.mockReturnValueOnce(cancellable(features([RUNTIME], 'return { text: [Object.keys(m0).length, typeof m0.extensionRootOf, typeof m0.parseAppError].join(",") };')));
     const h = await describing();
-    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: '13,undefined,function' });
+    await expect(evaluateExtensionFeature(h.authority, h.demand())).resolves.toEqual({ text: '20,undefined,function' });
     for (const imports of [['react'], ['@omniviewdev/kit'], ['react/jsx-runtime', RUNTIME]]) {
       wire.read.mockReturnValueOnce(cancellable(features(imports, 'return { text: "ran" };')));
       const other = await describing();

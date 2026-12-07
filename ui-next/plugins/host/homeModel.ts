@@ -1,4 +1,5 @@
 import type { IconName, KindTileTone } from '@omniviewdev/kit';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
 import { failureWords } from '../loader/failure';
 import type { HomeConnectionGroup, HomeConnectionRow, HomeEntry } from './Home';
 import { faceOf, type HostConnection, type RecentConnection } from './connections';
@@ -41,6 +42,7 @@ function rowOf(connection: HostConnection, icon: IconName, tone: KindTileTone): 
     detail: connection.detail,
     icon,
     tone,
+    visual: connectionVisualKey(connection.plugin, connection.key),
     role,
     word,
     reason: connection.reason,

@@ -5,6 +5,7 @@ import { ContractError } from '../loader/failure';
 import { PALETTE_LIMITS } from './paletteRows';
 import { dressed, dressProblems, readTarget } from './sidebarTargets';
 import type { ContributionV1, SidebarNodeV1 } from './v1';
+import { isVisualKey } from './visualRef';
 
 // Admission: what a bundle's exports must be before the host builds anything from them. A bundle is plugin code, and what it hands over is
 // `unknown` until this says otherwise; the checks are the shape the host reads, not a style. Pure: no React, no registry, no I/O.
@@ -69,6 +70,11 @@ function checkNodes(nodes: unknown, where: string, problems: Problems, seen: Set
       problems.push(`${at}.icon is not a glyph name`);
     }
 
+    // The key the window's visual store draws the entry as (a type's, a connection's, a folder's): the icon stands in for it.
+    if (node.visual !== undefined && !isVisualKey(node.visual)) {
+      problems.push(`${at}.visual is not a visual key`);
+    }
+
     if (!isCount(node.count)) {
       problems.push(`${at}.count is not a number, null, or { value, approximate: true }`);
     }
@@ -99,11 +105,13 @@ const isDetail = (page: unknown): boolean => isRecord(page) && page.kind === 'de
 /** What draws a custom page's Body: a function (a component), or the object React makes of one (`memo`, `forwardRef`, `lazy`), which is no function and carries React's own symbol. */
 const isComponent = (value: unknown): boolean => isFunction(value) || (isRecord(value) && typeof value.$$typeof === 'symbol');
 
-/** What a page's tile must say: the glyph of its kind, before the heading. A detail page and an overview page have the same one. */
+/** What a page's tile must say: the glyph of its kind, before the heading, and the key of its type's visual when it names one. A detail page and an overview page have the same one. */
 function checkTile(definition: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
   const tile = definition.tile;
   if (!isRecord(tile) || !isText(tile.icon)) {
     problems.push(`${at}.tile needs an icon`);
+  } else if (tile.type !== undefined && !(isVisualKey(tile.type) && tile.type.startsWith('type:'))) {
+    problems.push(`${at}.tile.type is not the key of a type (type:<provider>/<type>)`);
   }
 }
 

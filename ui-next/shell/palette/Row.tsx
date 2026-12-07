@@ -1,6 +1,7 @@
 import { Icon, KeyHint, KindTile, isIconName, tip, type IconName } from '@omniviewdev/kit';
 import { Fragment } from 'react';
 import type { Label as LabelData, Row as RowData } from '../core/palette';
+import { SubjectGlyph } from '../SubjectGlyph';
 import styles from './Palette.module.css';
 
 // One row of the list (ch16 S68, `H.destination`): a glyph, the name with the run that matched in weight 600, the muted context, and the trailing slot. It is one native button with the role
@@ -10,6 +11,16 @@ import styles from './Palette.module.css';
 /** A glyph the kit does not have draws its own generic one, as a tab's does. */
 const FALLBACK_GLYPH: IconName = 'box';
 export const glyphOf = (name: string): IconName => (isIconName(name) ? name : FALLBACK_GLYPH);
+
+/** What draws before a row's words: the resource as the window's visual store has it, when the row is about one (its own visual, else its type's, the glyph standing until the store says more); else the glyph, in its tone when it has one. */
+function Tile({ tile }: { readonly tile: NonNullable<RowData['tile']> }) {
+  const icon = glyphOf(tile.icon);
+  if (tile.subject !== undefined) {
+    return <SubjectGlyph icon={icon} subject={tile.subject} tone={tile.tone} size={16} />;
+  }
+
+  return tile.tone === 'neutral' ? <Icon name={icon} /> : <KindTile icon={icon} tone={tile.tone} size={16} />;
+}
 
 /** What the trailing slot holds, in the priority of S68. */
 export type Trailing =
@@ -107,7 +118,7 @@ export function PaletteRow({ row, id, active, trailing }: RowProps) {
     >
       {tile === undefined ? null : (
         <span className={styles.icon} data-palette-part="icon">
-          {tile.tone === 'neutral' ? <Icon name={glyphOf(tile.icon)} /> : <KindTile icon={glyphOf(tile.icon)} tone={tile.tone} size={16} />}
+          <Tile tile={tile} />
         </span>
       )}
       <span className={styles.text} data-palette-part="text">

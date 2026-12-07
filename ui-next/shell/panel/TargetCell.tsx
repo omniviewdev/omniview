@@ -1,0 +1,31 @@
+import { ResourceGlyph, type IconName } from '@omniviewdev/kit';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
+import type { Subject } from './subject';
+import styles from './TargetCell.module.css';
+
+// The Target of a row of Problems or Operations: the words of what the row is about, cut with an ellipsis in a box that carries the clip marker (so the window's one tooltip says the whole name while it is cut), and, where the row
+// is about a connection, the connection's glyph before them. The glyph is what the window's visual store draws for that connection (`conn:` key of the plugin it belongs to: a picture or a glyph and a tone a pack or a rule of the
+// person's gave it), and the server until the store says. A row about a plugin has no glyph: its Source says which.
+
+/** The glyph a connection has until the window's visual store has one for it: the one the plugins draw a connection as. */
+const CONNECTION_GLYPH: IconName = 'server';
+
+export function TargetCell({ name, subject }: { readonly name: string; readonly subject: Subject | undefined }) {
+  const words = (
+    <span className={styles.name} data-ov-clip="">
+      {name}
+    </span>
+  );
+  if (subject?.kind !== 'connection') {
+    return words;
+  }
+
+  return (
+    <span className={styles.target}>
+      <span className={styles.glyph}>
+        <ResourceGlyph visual={connectionVisualKey(subject.plugin, subject.connection)} fallback={CONNECTION_GLYPH} size={16} label={name} />
+      </span>
+      {words}
+    </span>
+  );
+}

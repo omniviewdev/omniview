@@ -54,7 +54,7 @@ func invalidTerminalValue(code, message string) settings.ValidationResult {
 }
 
 func validTerminalValue() settings.ValidationResult {
-	return settings.ValidationResult{Valid: true, Code: "valid", Message: "Value is valid."}
+	return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
 }
 
 // terminalNumber reads a JSON or Go number without truncating it: NaN and the infinities are not numbers a setting has.

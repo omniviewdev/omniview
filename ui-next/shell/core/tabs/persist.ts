@@ -1,5 +1,5 @@
 import { isPlainObject } from './json';
-import { savedFace, keyOf } from './face';
+import { savedFace, keepVisual, keyOf } from './face';
 import { normaliseKeepAlive } from './keepAlive';
 import { guardContributions, logError, type ErrorHook, type Plugins } from './plugins';
 import { repairHistory, windowHistory } from './resolve';
@@ -217,7 +217,7 @@ export function readTab(entry: unknown, plugins: Plugins, note: (why: string) =>
   // The face the tab was saved with, as the host lets it stand (and what the host learns from it) before the plugin is asked: the plugin's description then has what the window learned.
   const kept = same && route.kind === undefined ? plugins.restoreFace(savedFace(entry.face, route), route) : undefined;
   const looked = plugins.look(route);
-  const face = looked.described || kept === undefined ? looked.face : kept;
+  const face = kept === undefined ? looked.face : looked.described ? keepVisual(looked.face, kept) : kept;
   const key = looked.described || kept === undefined ? looked.key : text(entry.key) || keyOf(route, undefined, face);
   const history = repairHistory(entry.history, route, (other) => plugins.restore(other), LIMITS.persistedHistory);
   if (isPlainObject(entry.history) && !sameHistory(entry.history, history)) {

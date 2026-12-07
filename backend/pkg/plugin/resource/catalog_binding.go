@@ -43,6 +43,9 @@ func (c *controller) routeCatalog(ctx context.Context, pluginID string, route re
 	if err = checkObservedCatalog(ctx, pluginID, route, catalog); err != nil {
 		return catalogAdmission{}, resourcev2.Catalog{}, err
 	}
+	if c.visuals != nil {
+		c.visuals.ObserveCatalog(pluginID, route.Connection, catalog)
+	}
 	return captureCatalogAdmission(ctx, generation), catalog, nil
 }
 

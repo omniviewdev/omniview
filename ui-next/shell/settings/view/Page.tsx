@@ -3,6 +3,7 @@ import type { FormStore } from '../../core/fields';
 import type { SettingsPage } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
 import { AppearanceGroups } from './AppearanceGroups';
+import { ResourceVisualSettings } from './ResourceVisualSettings';
 import styles from './Page.module.css';
 import { SettingRow } from './SettingRow';
 
@@ -31,6 +32,17 @@ export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLev
       </header>
       {page.branch === 'core' && page.id === 'appearance' ? (
         <AppearanceGroups fields={page.fields} level={headingLevel === 'h2' ? 'h3' : 'h4'} form={form} session={session} />
+      ) : page.branch === 'core' && page.id === 'resourceVisuals' ? (
+        <>
+          {page.fields.length === 0 ? null : (
+            <div className={styles.rows} data-settings-part="rows">
+              {page.fields.map((id) => (
+                <SettingRow key={id} form={form} session={session} id={id} />
+              ))}
+            </div>
+          )}
+          <ResourceVisualSettings level={headingLevel === 'h2' ? 'h3' : 'h4'} />
+        </>
       ) : (
         <div className={styles.rows} data-settings-part="rows">
           {page.fields.map((id) => (

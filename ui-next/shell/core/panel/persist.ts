@@ -1,10 +1,11 @@
 import { isPlainObject } from '../tabs/json';
 import { migrate, type MigrateResult, type Migration } from '../tabs/persist';
 import { normaliseRoute } from '../tabs/route';
+import { normaliseSubject } from '../tabs/subject';
 import { limitsOf, MIN_HEIGHT } from './height';
 import { emptyPanel, identifier, own, patch, settle } from './state';
 import { RATIO_EPSILON, equalRatios } from './ratios';
-import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type ToolId } from './types';
+import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type ToolId, type VisualSubject } from './types';
 
 // The saved panel (ch16 S103, S116, S150). The document carries its version, `migrate` brings an older one up to the current, and what is read back is repaired rather than discarded: a
 // damaged session is dropped alone and the rest is kept. It saves what the user chose (open, height, the tool, the session of each tool) and each session's identity; never what a session
@@ -28,7 +29,16 @@ export function serialise(state: PanelState): PersistedPanel {
   for (const id of state.order.slice(-LIMITS.persistedSessions)) {
     const session = own(state.sessions, id);
     if (session !== undefined) {
-      sessions.push({ id, tool: session.tool, plugin: session.plugin, title: session.title, scope: session.scope, ...(session.titlePinned === true ? { titlePinned: true as const } : {}), ...(session.route === undefined ? {} : { route: session.route }) });
+      sessions.push({
+        id,
+        tool: session.tool,
+        plugin: session.plugin,
+        title: session.title,
+        scope: session.scope,
+        ...(session.titlePinned === true ? { titlePinned: true as const } : {}),
+        ...(session.route === undefined ? {} : { route: session.route }),
+        ...(session.subject === undefined ? {} : { subject: session.subject }),
+      });
     }
   }
 
@@ -182,7 +192,27 @@ function readSession(entry: unknown, now: number, taken: ReadonlyMap<SessionId, 
     }
   }
 
-  return Object.freeze({ id, tool, plugin, title, scope: text(entry.scope), state: 'ended' as const, since: now, cause: RESTORED_CAUSE, ...(entry.titlePinned === true ? { titlePinned: true as const } : {}), ...(route === undefined ? {} : { route }) });
+  let subject: VisualSubject | undefined;
+  if (entry.subject !== undefined) {
+    subject = normaliseSubject(entry.subject);
+    if (subject === undefined) {
+      note('had a subject that is not valid');
+    }
+  }
+
+  return Object.freeze({
+    id,
+    tool,
+    plugin,
+    title,
+    scope: text(entry.scope),
+    state: 'ended' as const,
+    since: now,
+    cause: RESTORED_CAUSE,
+    ...(entry.titlePinned === true ? { titlePinned: true as const } : {}),
+    ...(route === undefined ? {} : { route }),
+    ...(subject === undefined ? {} : { subject }),
+  });
 }
 
 /**

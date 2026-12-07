@@ -243,7 +243,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       <div className={styles.top} data-detail-part="header">
         <PageHeader
           title={model.heading}
-          tile={definition.tile}
+          tile={model.visual === undefined ? definition.tile : { ...definition.tile, visual: model.visual }}
           state={model.state}
           facts={model.facts}
           commands={commands}

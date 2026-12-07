@@ -1,6 +1,6 @@
 // The arithmetic of the strip of sources: how wide a chip is, and whether the chips fit the box they are in. Pure functions: the strip's component measures text and reads the box, and these decide.
 import { describe, expect, it } from 'vitest';
-import { CHIP_CHROME, CHIP_GAP, CHIP_MAX, HYSTERESIS, MARK_WIDTH, chipWidth, nextMode, rowWidth } from './fit';
+import { CHIP_CHROME, CHIP_GAP, CHIP_MAX, GLYPH_WIDTH, HYSTERESIS, MARK_WIDTH, chipWidth, nextMode, rowWidth } from './fit';
 
 describe('chipWidth', () => {
   it('is the width of its text and what the chip draws round it: the swatch, the edge and the inset', () => {
@@ -9,6 +9,12 @@ describe('chipWidth', () => {
 
   it('is wider by a glyph and its gap for a source that has a state to show', () => {
     expect(chipWidth(100, true)).toBe(100 + CHIP_CHROME + MARK_WIDTH);
+  });
+
+  it('is wider by a glyph and its gap for a source that draws one, and by both for a source that has a state and a glyph; it still stops at the cap', () => {
+    expect(chipWidth(100, false, true)).toBe(100 + CHIP_CHROME + GLYPH_WIDTH);
+    expect(chipWidth(100, true, true)).toBe(100 + CHIP_CHROME + MARK_WIDTH + GLYPH_WIDTH);
+    expect(chipWidth(10_000, false, true)).toBe(CHIP_MAX);
   });
 
   it('stops at the cap, whatever the text: a chip gives way with an ellipsis and never takes the row', () => {

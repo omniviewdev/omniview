@@ -58,11 +58,23 @@ export type Crumb = { readonly label: string; readonly route?: Route | undefined
 /** A crumb as a plugin describes it: its label alone, or the label with the route it opens. */
 export type CrumbInput = string | { readonly label: string; readonly route?: RouteInput | undefined };
 
+/**
+ * What a tab or a session is about, for its glyph (the visual engine's surfaces): the key of the resource itself, whose own visual (a rule, a pack, a user's choice) the glyph draws when there is one; the key of its type, whose
+ * default stands in when the resource has none; and a glyph of the kit's registry for when the window's visual store has nothing for either. The keys are the host's text and the model never reads them (`subject.ts`).
+ */
+export type VisualSubject = {
+  readonly visual?: string | undefined;
+  readonly type?: string | undefined;
+  readonly fallback?: string | undefined;
+};
+
 /** What a plugin says about a route (ch16 DM1: the closed set `describe(route)` returns). The host reads nothing else. */
 export type Description = {
   /** The page's own name: `{name} · {Kind}` for an object (TI1), at most three words for a page (S17). */
   readonly title: string;
   readonly icon?: string | undefined;
+  /** What the page is about, for the glyph of its tab (`VisualSubject`). Absent: the tab draws its `icon`. */
+  readonly subject?: VisualSubject | undefined;
   readonly scope?: Scope | undefined;
   /** The status bar's crumbs, root first; the last is the page itself (S61). Empty for a host page. */
   readonly path?: readonly CrumbInput[] | undefined;
@@ -129,6 +141,8 @@ export type Face = {
   readonly pluginName: string;
   readonly singleton: boolean;
   readonly identity: 'key' | 'none';
+  /** What the page is about: the tab draws the resource's own visual, or its type's, over `icon` (`VisualSubject`). */
+  readonly subject?: VisualSubject | undefined;
 };
 
 /** Where the page on screen is: all a page host needs to draw a tab's page. It changes when the route does, not when a title does. */
@@ -419,6 +433,7 @@ export type StripItem = {
   readonly id: TabId;
   readonly identity: Identity;
   readonly icon: string;
+  readonly subject?: VisualSubject | undefined;
   /** The scope's label, for the face's muted text. */
   readonly scope: string;
   readonly pinned: boolean;

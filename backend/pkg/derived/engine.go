@@ -1,0 +1,620 @@
+package derived
+
+import (
+	"context"
+	"slices"
+	"sync"
+
+	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// Visual key prefixes. Keys are built here and in the runtime helpers only.
+const (
+	ResourceKeyPrefix   = "res:"
+	TypeKeyPrefix       = "type:"
+	ConnectionKeyPrefix = "conn:"
+	FolderKeyPrefix     = "folder:"
+)
+
+// workerBudget bounds the resolutions one worker turn makes under the lock.
+const workerBudget = 4096
+
+// Options configure an Engine.
+type Options struct {
+	// Assets stores pack images and resolves uploaded ones.
+	Assets visualassets.Store
+	// Artwork resolves chart icons when the person enabled it; nil disables it.
+	Artwork visualassets.RemoteArtwork
+	// UnsavedRules says the person's rules are not the saved ones (the settings
+	// store could not be opened): their images are not retained under
+	// visualassets.UserRoot, so the store never collects saved images on the
+	// word of a document it did not read.
+	UnsavedRules bool
+	Logger       logging.Logger
+}
+
+// Sink receives every binding change, in order, under the engine lock. It must
+// not call the engine.
+type Sink interface {
+	Changed(change Change)
+}
+
+// Change is one binding change. Style nil is the default binding.
+type Change struct {
+	// Key is the visual key: "res:<addressKey>[#<category>/<name>]", "type:…",
+	// "conn:…" or "folder:…".
+	Key string
+	// Entity is the entity's own visual key for a resource or part change.
+	Entity string
+	Style  *VisualStyle
+	// Shared changes (types, connections, folders) concern every window.
+	Shared  bool
+	holders []*Holder
+	route   route
+}
+
+type route uint8
+
+const (
+	routeAll      route = iota // holders' windows and watchers
+	routeHolders               // only the holders' windows
+	routeWatchers              // only the watchers
+)
+
+// Owners visits the owners of the sessions with open views that hold the entity.
+func (c *Change) Owners(visit func(owner string)) {
+	if c.route == routeWatchers {
+		return
+	}
+	for _, holder := range c.holders {
+		if holder.views > 0 {
+			visit(holder.owner)
+		}
+	}
+}
+
+// Watched reports whether windows watching the key receive the change.
+func (c *Change) Watched() bool { return c.route != routeHolders }
+
+// Observed is one admitted source member as the store reads it. Every field is
+// immutable and owned by the member; the store keeps references, not copies.
+type Observed struct {
+	Key       string
+	Reference *resourcev2.ResourceReference
+	Name      string
+	Labels    map[string]string
+	HasLabels bool
+	Facts     *FactSet
+}
+
+// Engine is the derived-metadata store and its visual projection.
+type Engine struct {
+	mu   sync.RWMutex
+	opts Options
+	sink Sink
+
+	entities map[string]*entity
+	byType   map[typeKey]map[*entity]struct{}
+	children map[string][]*entity
+	members  map[string][]memberRef
+	releases map[*entity]struct{}
+	pins     map[string]int
+
+	user       *ruleset
+	pack       *ruleset
+	rules      map[typeKey]*typeRules
+	userRules  Rules
+	userIssues []Issue
+	packs      map[string][]*loadedPack
+	disabled   []string
+	entries    []typeEntry
+	defaults   map[typeKey]*typeDefault
+	known      map[typeKey]*typeInfo
+	typeKeys   map[string]*typeInfo
+	named      map[string]*namedEntity
+	art        map[string]*assetRef
+	catalogs   map[catalogRoute]string
+	// folderSource reads a plugin's folders; folderReads orders its reads.
+	folderSource func(plugin string) []NamedInput
+	folderReads  map[string]uint64
+	// document and remoteArtwork are the settings last applied.
+	document      string
+	remoteArtwork bool
+
+	styles styles
+	pass   uint64
+	walk   uint64
+
+	local   []*entity
+	queue   []*entity
+	head    int
+	graph   []*entity
+	path    []*entity
+	wake    chan struct{}
+	stop    chan struct{}
+	stopped sync.WaitGroup
+	cancel  func()
+}
+
+// NewEngine returns a stopped engine; Start runs its propagation worker.
+func NewEngine(opts Options) *Engine {
+	return &Engine{
+		mu: sync.RWMutex{}, opts: opts, sink: nil,
+		entities: map[string]*entity{}, byType: map[typeKey]map[*entity]struct{}{}, children: map[string][]*entity{},
+		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, pins: map[string]int{},
+		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
+		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil}, userIssues: nil,
+		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil,
+		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
+		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, catalogs: map[catalogRoute]string{},
+		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,
+		styles: styles{byKey: nil, next: 0}, pass: 0, walk: 0,
+		local: nil, queue: nil, head: 0, graph: nil, path: nil,
+		wake: make(chan struct{}, 1), stop: nil, stopped: sync.WaitGroup{}, cancel: nil,
+	}
+}
+
+// catalogRoute names the route a catalog revision was observed through.
+type catalogRoute struct {
+	plugin     string
+	connection string
+}
+
+// SetSink installs the change sink. Call before Start.
+func (e *Engine) SetSink(sink Sink) {
+	e.mu.Lock()
+	e.sink = sink
+	e.mu.Unlock()
+}
+
+// Start runs the propagation worker and follows chart artwork.
+func (e *Engine) Start() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.stop != nil {
+		return
+	}
+	e.stop = make(chan struct{})
+	if e.opts.Artwork != nil {
+		e.cancel = e.opts.Artwork.Subscribe(e.artworkArrived)
+	}
+	e.stopped.Add(1)
+	go e.run(e.stop)
+}
+
+// Stop ends the worker.
+func (e *Engine) Stop() {
+	e.mu.Lock()
+	stop, cancel := e.stop, e.cancel
+	e.stop, e.cancel = nil, nil
+	e.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if stop != nil {
+		close(stop)
+		e.stopped.Wait()
+	}
+}
+
+func (e *Engine) run(stop chan struct{}) {
+	defer e.stopped.Done()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-e.wake:
+		}
+		for {
+			e.mu.Lock()
+			e.drain(workerBudget)
+			more := e.head < len(e.queue)
+			e.mu.Unlock()
+			if !more {
+				break
+			}
+			select {
+			case <-stop:
+				return
+			default:
+			}
+		}
+	}
+}
+
+func (e *Engine) signal() {
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
+}
+
+// unlockAndWake releases the lock and wakes the worker when work is queued.
+func (e *Engine) unlockAndWake() {
+	more := e.head < len(e.queue)
+	e.mu.Unlock()
+	if more {
+		e.signal()
+	}
+}
+
+// Holder is one source session's membership in the store. Its owner is the
+// window (or agent) principal the session reads for.
+type Holder struct {
+	engine *Engine
+	owner  string
+	views  int
+}
+
+// NewHolder returns the membership handle of one source session.
+func (e *Engine) NewHolder(owner string) *Holder { return &Holder{engine: e, owner: owner, views: 0} }
+
+// SetViews records how many views read the session; only sessions with views
+// route changes to their window.
+func (h *Holder) SetViews(views int) {
+	h.engine.mu.Lock()
+	h.views = views
+	h.engine.mu.Unlock()
+}
+
+// Tx is one locked batch of membership changes from a source session. The
+// session lock is held; the batch resolves only its own entities, and the
+// worker propagates to the entities they control.
+type Tx struct {
+	e *Engine
+	h *Holder
+}
+
+// Begin locks the store for a batch.
+func (h *Holder) Begin() Tx {
+	h.engine.mu.Lock()
+	return Tx{e: h.engine, h: h}
+}
+
+// Commit resolves the batch's own entities, unlocks and wakes the worker.
+func (t Tx) Commit() {
+	e := t.e
+	for i, n := range e.local {
+		e.local[i] = nil
+		n.flags &^= flagLocal
+		if !n.deleted {
+			e.settle(n)
+		}
+	}
+	e.local = e.local[:0]
+	e.repairGraph()
+	e.unlockAndWake()
+}
+
+// settle resolves n after any ancestor that is stale.
+func (e *Engine) settle(n *entity) {
+	e.walk++
+	walk := e.walk
+	path := e.path[:0]
+	for at := n; at != nil && at.settled != walk; at = at.lineageParent() {
+		at.settled = walk
+		path = append(path, at)
+	}
+	for i := len(path) - 1; i >= 0; i-- {
+		at := path[i]
+		path[i] = nil
+		if at.flags&needsResolve != 0 || at.lastParent != at.parentInherited() {
+			e.resolve(at)
+		}
+	}
+	e.path = path[:0]
+}
+
+func (e *Engine) drain(budget int) {
+	for e.head < len(e.queue) && budget > 0 {
+		n := e.queue[e.head]
+		e.queue[e.head] = nil
+		e.head++
+		n.flags &^= flagQueued
+		if n.deleted {
+			continue
+		}
+		e.settle(n)
+		budget--
+		e.repairGraph()
+	}
+	if e.head == len(e.queue) {
+		e.queue, e.head = e.queue[:0], 0
+	}
+}
+
+func (e *Engine) enqueue(n *entity, flags uint8) {
+	n.flags |= flags
+	if n.flags&flagQueued != 0 || n.deleted {
+		return
+	}
+	n.flags |= flagQueued
+	e.queue = append(e.queue, n)
+}
+
+func (e *Engine) touchLocal(n *entity, flags uint8) {
+	n.flags |= flags
+	if n.flags&flagLocal == 0 {
+		n.flags |= flagLocal
+		e.local = append(e.local, n)
+	}
+}
+
+// Upsert records one admitted member. An observation whose facts, name and
+// labels did not change does no work and allocates nothing. Facts equal to the
+// held ones (another session's set for the same resource) keep the held set.
+func (t Tx) Upsert(o Observed) {
+	e := t.e
+	n := e.entities[o.Key]
+	if n == nil {
+		n = e.addEntity(o)
+		n.holders = append(n.holders, t.h)
+		e.touchLocal(n, flagUser|flagPack|flagParts|flagDirty)
+		return
+	}
+	if !slices.Contains(n.holders, t.h) {
+		n.holders = append(n.holders, t.h)
+	}
+	if o.Facts != n.facts && n.facts.equal(o.Facts) {
+		o.Facts = n.facts
+	}
+	if n.name != o.Name || n.hasLabels != o.HasLabels || n.facts != o.Facts || !sameDict(n.labels, o.Labels) {
+		if flags := e.observeChange(n, o); flags != 0 {
+			e.touchLocal(n, flags)
+		}
+	} else {
+		n.labels = o.Labels // the current member's equal map; the old one can go
+	}
+	if uid := incarnation(o.Reference); uid != n.uid {
+		n.uid = uid
+		e.relinkChildren(n)
+	}
+}
+
+// Remove records that a source no longer has key: the resource is gone. The
+// removing session's window, and every window watching the key, are told.
+func (t Tx) Remove(key string) { t.e.drop(key, t.h, true) }
+
+// Detach records that a session stopped holding key without saying the resource
+// is gone (closed, rebound). Nothing is retracted from windows.
+func (t Tx) Detach(key string) { t.e.drop(key, t.h, false) }
+
+func (e *Engine) drop(key string, h *Holder, removed bool) {
+	n := e.entities[key]
+	if n == nil {
+		return
+	}
+	at := slices.Index(n.holders, h)
+	if at < 0 {
+		return
+	}
+	if removed {
+		e.retract(n, []*Holder{h}, routeHolders)
+	}
+	n.holders = slices.Delete(n.holders, at, at+1)
+	if len(n.holders) != 0 {
+		return
+	}
+	if e.pins[key] > 0 {
+		if !removed {
+			return // watched: keep the last values
+		}
+		e.retract(n, nil, routeWatchers)
+	}
+	e.deleteEntity(n)
+}
+
+// retract tells the routed windows that n's bindings are gone.
+func (e *Engine) retract(n *entity, holders []*Holder, to route) {
+	if e.sink == nil {
+		return
+	}
+	if n.style != nil {
+		e.sink.Changed(Change{Key: n.visualKey, Entity: n.visualKey, Style: nil, Shared: false, holders: holders, route: to})
+	}
+	for _, part := range n.parts {
+		if part.style != nil {
+			e.sink.Changed(Change{Key: n.visualKey + "#" + part.key, Entity: n.visualKey, Style: nil, Shared: false, holders: holders, route: to})
+		}
+	}
+}
+
+func incarnation(reference *resourcev2.ResourceReference) string {
+	if reference == nil || reference.Incarnation == nil {
+		return ""
+	}
+	return *reference.Incarnation
+}
+
+func (e *Engine) addEntity(o Observed) *entity {
+	address := o.Reference.Address
+	n := &entity{
+		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, provider: address.Provider, typ: address.Type, scope: address.Scope,
+		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts,
+		holders: nil, deleted: false, flags: 0,
+		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
+		user: nil, pack: nil, inherited: nil, lastParent: nil, style: nil, parts: nil, visuals: nil,
+		layers: nil,
+	}
+	e.entities[o.Key] = n
+	key := n.typeOf()
+	members := e.byType[key]
+	if members == nil {
+		members = map[*entity]struct{}{}
+		e.byType[key] = members
+	}
+	members[n] = struct{}{}
+	e.knowType(n.provider, n.typ)
+	e.updateParts(n)
+	e.updateLinks(n, nil)
+	e.relinkChildren(n)
+	return n
+}
+
+func (e *Engine) deleteEntity(n *entity) {
+	n.deleted = true
+	delete(e.entities, n.key)
+	key := n.typeOf()
+	if members := e.byType[key]; members != nil {
+		delete(members, n)
+		if len(members) == 0 {
+			delete(e.byType, key)
+		}
+	}
+	e.styles.release(n.style)
+	n.style = nil
+	for _, part := range n.parts {
+		e.styles.release(part.style)
+		part.style = nil
+	}
+	n.visuals = nil
+	e.clearCycle(n)
+	if n.parentKey != "" {
+		e.unlinkChild(n.parentKey, n)
+	}
+	for _, child := range e.children[n.key] {
+		if child.parent == n {
+			e.setParent(child, nil)
+		}
+	}
+	if _, release := e.releases[n]; release {
+		e.indexMembers(n, n.facts, nil)
+		delete(e.releases, n)
+	}
+}
+
+// pin keeps resource keys' entities (and their last values) while a window
+// watches them, even when no session holds them.
+func (e *Engine) pin(keys []string) {
+	for _, key := range keys {
+		if address, ok := cutResource(key); ok {
+			e.pins[address]++
+		}
+	}
+}
+
+func (e *Engine) unpin(keys []string) {
+	for _, key := range keys {
+		address, ok := cutResource(key)
+		if !ok || e.pins[address] == 0 {
+			continue
+		}
+		if e.pins[address]--; e.pins[address] == 0 {
+			delete(e.pins, address)
+			if n := e.entities[address]; n != nil && len(n.holders) == 0 {
+				e.deleteEntity(n)
+			}
+		}
+	}
+}
+
+// cutResource returns the address key of a resource visual key (parts too).
+func cutResource(key string) (string, bool) {
+	rest, ok := cutPrefix(key, ResourceKeyPrefix)
+	if !ok {
+		return "", false
+	}
+	end := addressEnd(rest)
+	if end <= 0 || (end < len(rest) && rest[end] != '#') {
+		return "", false
+	}
+	return rest[:end], true
+}
+
+func cutPrefix(text, prefix string) (string, bool) {
+	if len(text) < len(prefix) || text[:len(prefix)] != prefix {
+		return "", false
+	}
+	return text[len(prefix):], true
+}
+
+// addressEnd is the length of the canonical address key (a JSON array) at the
+// start of key, or -1. Strings may hold any character, so it scans quoting.
+func addressEnd(key string) int {
+	if key == "" || key[0] != '[' {
+		return -1
+	}
+	depth, quoted, escaped := 0, false, false
+	for i := range len(key) {
+		c := key[i]
+		switch {
+		case escaped:
+			escaped = false
+		case quoted:
+			switch c {
+			case '\\':
+				escaped = true
+			case '"':
+				quoted = false
+			}
+		case c == '"':
+			quoted = true
+		case c == '[':
+			depth++
+		case c == ']':
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		}
+	}
+	return -1
+}
+
+func (e *Engine) artworkArrived(url string, asset visualassets.Asset) {
+	e.mu.Lock()
+	e.art[url] = &assetRef{id: asset.ID, url: asset.URL, mode: ModeImage}
+	for release := range e.releases {
+		if release.usesArtwork(url) {
+			e.invalidateRelease(release)
+		}
+	}
+	e.unlockAndWake()
+}
+
+// artwork is the stored chart icon for url, when artwork is enabled and cached.
+func (e *Engine) artwork(url string) *assetRef {
+	if url == "" || e.opts.Artwork == nil {
+		return nil
+	}
+	asset, ok := e.opts.Artwork.Resolve(context.Background(), url)
+	if !ok {
+		return nil
+	}
+	if held := e.art[url]; held != nil && held.id == asset.ID {
+		return held
+	}
+	ref := &assetRef{id: asset.ID, url: asset.URL, mode: ModeImage}
+	e.art[url] = ref
+	return ref
+}
+
+// ApplySettings applies the person's rule document and chart-icon switch. An
+// unchanged document keeps the compiled rules; a changed switch reapplies
+// every release's artwork.
+func (e *Engine) ApplySettings(document string, remoteArtwork bool) {
+	e.mu.RLock()
+	same := e.document == document
+	e.mu.RUnlock()
+	if !same {
+		var rules Rules
+		var issues []Issue
+		if document != "" {
+			rules, issues = ParseUserRules([]byte(document))
+		}
+		e.SetUserRules(rules, issues)
+	}
+	e.mu.Lock()
+	e.document = document
+	if e.remoteArtwork == remoteArtwork {
+		e.mu.Unlock()
+		return
+	}
+	e.remoteArtwork = remoteArtwork
+	clear(e.art)
+	for release := range e.releases {
+		e.invalidateRelease(release)
+	}
+	e.unlockAndWake()
+}

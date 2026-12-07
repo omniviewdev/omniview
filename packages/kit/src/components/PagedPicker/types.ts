@@ -1,4 +1,5 @@
 import type { DataAttributes } from '../../shared/dataAttributes';
+import type { VisualRef } from '../../shared/visualRef';
 import type { MenuItem } from '../Menu';
 import type { StatusRole } from '../Status';
 
@@ -41,6 +42,8 @@ export type PagedPickerRow = {
   readonly note?: string | undefined;
   /** A figure at the trailing end of the row, in the caller's words ("1,204 lines"). */
   readonly figure?: string | undefined;
+  /** What the row is drawn as, a 16 px glyph between its mark and its label (`ResourceGlyph`, read from the host's visual store). Absent: the row has none. */
+  readonly visual?: VisualRef | undefined;
 };
 
 /** What the catalog is asked for: the rows that match the text, every filter and one of the states. */

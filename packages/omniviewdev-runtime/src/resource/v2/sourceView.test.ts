@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostRecord, HostSourceViewEvent, HostSourceViewRequest } from './host';
 
 const mocks = vi.hoisted(() => ({
-  on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(),
+  on: vi.fn(), off: vi.fn(), open: vi.fn(), sync: vi.fn(), refresh: vi.fn(), close: vi.fn(), admit: vi.fn(), hold: vi.fn(), release: vi.fn(),
 }));
 vi.mock('@wailsio/runtime', async importOriginal => ({ ...(await importOriginal<object>()), Events: { On: mocks.on } }));
 vi.mock('./client', () => ({
   OpenSourceView: mocks.open, SyncSourceView: mocks.sync,
   RefreshSourceView: mocks.refresh, CloseSourceView: mocks.close,
 }));
+vi.mock('../../visuals/host', () => ({ visualStore: { admit: mocks.admit, hold: mocks.hold, release: mocks.release } }));
 import { openSourceView } from './sourceView';
 import { MIN_DELIVERY_INTERVAL_MS } from './sourceViewLimits';
 import { setFrontendSpanRecorder, type FrontendSpanRecorder } from '../../telemetry/frontendSpans';
@@ -112,6 +113,45 @@ describe('source views', () => {
     view.close();
   });
 
+  it('hands each record\'s visuals to the window\'s store before the view tells its readers, and only when they changed', async () => {
+    const visuals = { self: { id: 7, icon: 'layers' } };
+    const pod = (key: string, phase: string, withVisuals = true): HostRecord => ({
+      key, addressKey: `address-${key}`, targetId: 'target', route: { connection: 'route' },
+      record: { reference: { address: { provider: 'p', authority: 'a', type: 't', scope: [], id: key } }, representation: { id: 'native', revision: '1' },
+        body: { kind: 'map', value: { phase: { kind: 'string', value: phase } } }, coverage: { kind: 'complete', paths: [] } },
+      ...(withVisuals ? { visuals: { self: { ...visuals.self } } } : {}),
+    });
+    const view = await openSourceView('plugin', request);
+    const listener = vi.fn();
+    view.subscribe(listener);
+    event('one', '1', 'snapshot', { records: [pod('a', 'Running'), pod('b', 'Running', false)] });
+    event('one', '2', 'snapshotEnd', { status });
+    expect(mocks.admit.mock.calls).toEqual([['address-a', visuals], ['address-b', undefined]]);
+    expect(mocks.hold.mock.calls).toEqual([['address-a'], ['address-b']]);
+    expect(listener).not.toHaveBeenCalled();
+
+    // A status-only change shares the record's unchanged visuals: nothing reaches the store.
+    mocks.admit.mockClear();
+    const held = view.getSnapshot().records.get('a');
+    event('one', '3', 'changes', { upserts: [pod('a', 'Pending')] });
+    expect(view.getSnapshot().records.get('a')).not.toBe(held);
+    expect(view.getSnapshot().records.get('a')?.visuals).toBe(held?.visuals);
+    expect(mocks.admit).not.toHaveBeenCalled();
+
+    event('one', '4', 'changes', { upserts: [pod('a', 'Pending', false)], removes: [{ key: 'b', addressKey: 'address-b' }] });
+    expect(mocks.admit.mock.calls).toEqual([['address-a', undefined]]);
+    expect(mocks.release.mock.calls).toEqual([['address-b']]);
+
+    // A refresh hands nothing over; a close lets go of what the view still lists, so the store keeps only what something shows.
+    mocks.admit.mockClear();
+    mocks.release.mockClear();
+    await view.refresh();
+    expect(mocks.release).not.toHaveBeenCalled();
+    view.close();
+    expect(mocks.admit).not.toHaveBeenCalled();
+    expect(mocks.release.mock.calls).toEqual([['address-a']]);
+  });
+
   it('issues one resync per gap and caps repeated failed generations', async () => {
     vi.useFakeTimers();
     const view = await openSourceView('plugin', request);
@@ -170,6 +210,25 @@ describe('source views', () => {
     expect([...view.getSnapshot().records.keys()]).toEqual(['fresh']);
     expect(view.getSnapshot().readableGeneration).toBe('fresh');
     view.close();
+  });
+
+  it('lets go of the visuals of every record, listed or staged, once a failure leaves the view listing none', async () => {
+    const listed = (key: string) => ({ key, addressKey: `address-${key}` }) as HostRecord;
+    const view = await openSourceView('plugin', request);
+    const sync = Promise.withResolvers<void>();
+    mocks.sync.mockReturnValueOnce(sync.promise);
+    event('old', '1', 'snapshot', { records: [listed('old')] });
+    event('old', '2', 'snapshotEnd', { status });
+    event('old', '4', 'changes');
+    event('partial', '1', 'snapshot', { records: [listed('abandoned')] });
+    expect(mocks.hold.mock.calls).toEqual([['address-old'], ['address-abandoned']]);
+    sync.reject(new Error('Sync command failed'));
+    await Promise.resolve();
+
+    expect(view.getSnapshot().records.size).toBe(0);
+    expect(mocks.release.mock.calls).toEqual([['address-old'], ['address-abandoned']]);
+    view.close();
+    expect(mocks.release).toHaveBeenCalledTimes(2);
   });
 
   it('ignores a late sync error after the replacement boundary was accepted', async () => {

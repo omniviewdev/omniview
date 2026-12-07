@@ -41,6 +41,21 @@ describe('admitRow', () => {
     expect(admitRow(row({ route: { page: 'overview', connection: 'north', params: {} } }), rules, 0)).toMatchObject({ ok: true, row: { route: { page: 'overview', connection: 'north', params: {} } } });
   });
 
+  it('admits a row with a subject (what it is about, drawn from the window\'s visual store over its glyph) as a frozen copy, and refuses one that is not keys and a glyph', () => {
+    const subject = { visual: 'res:["omniview.address.v1","acme","a","widgets",[],"one"]', type: 'type:acme/widgets', fallback: 'box' };
+    const admission = admitRow(row({ subject }), rules, 0);
+    expect(admission).toMatchObject({ ok: true, row: { subject } });
+    expect(admission.ok && Object.isFrozen(admission.row.subject)).toBe(true);
+    expect(admission.ok && admission.row.subject).not.toBe(subject);
+    expect(admitRow(row({ subject: {} }), rules, 0)).toMatchObject({ ok: true, row: { id: 'w:one' } });
+    expect(admitRow(row({ subject: {} }), rules, 0)).not.toHaveProperty('row.subject');
+
+    expect(problemOf(row({ subject: 'type:acme/widgets' }))).toBe('row "w:one": subject is not an object');
+    expect(problemOf(row({ subject: { visual: 'widgets' } }))).toMatch(/^row "w:one": subject\.visual is not a visual key/u);
+    expect(problemOf(row({ subject: { type: 'conn:acme/north' } }))).toBe('row "w:one": subject.type is not the key of a type (type:<provider>/<type>)');
+    expect(problemOf(row({ subject: { fallback: 'sparkles' } }))).toBe('row "w:one": subject.fallback is not a glyph the kit has');
+  });
+
   it('admits a row that names a command, with and without an argument, and one that names a detail page with the parameter that names its object', () => {
     expect(admitRow({ id: 'c', label: 'Reset', icon: 'refresh', command: { id: 'reset' } }, rules, 0)).toMatchObject({ ok: true, row: { command: { id: 'reset', arg: undefined }, route: undefined } });
     expect(admitRow({ id: 'c', label: 'Reset', icon: 'box', command: { id: 'reset', arg: { all: true, names: ['a', 1, null] } } }, rules, 0)).toMatchObject({

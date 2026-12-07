@@ -2,6 +2,7 @@ import { Icon, Text, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
 import { splitTitle } from '../core/title';
 import type { TabId } from '../core/tabs';
+import { SubjectGlyph } from '../SubjectGlyph';
 import { useTabs } from './context';
 import { useStripItem } from './hooks';
 import styles from './TabStrip.module.css';
@@ -91,7 +92,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         }}
       >
         <span className={styles.lead}>
-          <Icon name={glyph} />
+          {item.subject === undefined ? <Icon name={glyph} /> : <SubjectGlyph icon={glyph} subject={item.subject} />}
         </span>
         {item.pinned || item.preview ? (
           <span className={styles.mark}>

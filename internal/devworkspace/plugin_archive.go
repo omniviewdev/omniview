@@ -29,6 +29,8 @@ const (
 	pluginArchiveName = "plugin.tar.gz"
 	// pluginArchiveMaxEntries bounds a published asset tree before packaging.
 	pluginArchiveMaxEntries = 100_000
+	// pluginArchiveFileMode is the mode of every archived file but the backend binary.
+	pluginArchiveFileMode = 0o644
 )
 
 // ArchivePluginStatus is the nonsecret receipt of one published and installed
@@ -80,8 +82,9 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 	if wantsBackend && backend == nil {
 		return "", receipt, fmt.Errorf("archive plugin %s declares backend capabilities but has no selected Go backend", plugin.ID)
 	}
-	if backend == nil && frontend == nil {
-		return "", receipt, fmt.Errorf("archive plugin %s has no selected frontend or backend output", plugin.ID)
+	declaresPacks := metadata.Visuals != nil && len(metadata.Visuals.Packs) > 0
+	if backend == nil && frontend == nil && !declaresPacks {
+		return "", receipt, fmt.Errorf("archive plugin %s has no selected frontend or backend output and declares no visual packs", plugin.ID)
 	}
 
 	var entries []archiveEntry
@@ -145,7 +148,7 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 		if err = requireProducerFile(filepath.Join(assets, "entry.js")); err != nil {
 			return "", receipt, err
 		}
-		assetEntries, walkErr := archiveAssetEntries(assets)
+		assetEntries, walkErr := archiveAssetEntries(assets, "assets/", nil)
 		if walkErr != nil {
 			return "", receipt, fmt.Errorf("archive plugin %s assets: %w", plugin.ID, walkErr)
 		}
@@ -164,6 +167,16 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 		}
 		receipt.AssetFiles = len(assetEntries)
 		entries = append(entries, assetEntries...)
+	}
+	if declaresPacks {
+		// Pack files ship as authored; the Go tests that check them stay in the source.
+		visualEntries, walkErr := archiveAssetEntries(filepath.Join(source, "visuals"), "visuals/", func(name string) bool {
+			return !strings.HasSuffix(name, ".go")
+		})
+		if walkErr != nil {
+			return "", receipt, fmt.Errorf("archive plugin %s visual packs: %w", plugin.ID, walkErr)
+		}
+		entries = append(entries, visualEntries...)
 	}
 	receipt.Capabilities = append(receipt.Capabilities, metadata.Capabilities...)
 	encodedMetadata, err := yaml.Marshal(metadata)
@@ -207,9 +220,10 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 	return receipt.Archive, receipt, nil
 }
 
-// archiveAssetEntries lists a published asset tree. Symlinks, devices and any
-// other non-regular entry are refused, never followed or skipped.
-func archiveAssetEntries(root string) ([]archiveEntry, error) {
+// archiveAssetEntries lists a published tree under prefix, keeping the files
+// keep accepts (all when nil). Symlinks, devices and any other non-regular
+// entry are refused, never followed or skipped.
+func archiveAssetEntries(root, prefix string, keep func(name string) bool) ([]archiveEntry, error) {
 	var entries []archiveEntry
 	canonicalRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -222,7 +236,7 @@ func archiveAssetEntries(root string) ([]archiveEntry, error) {
 		if walkErr != nil {
 			return walkErr
 		}
-		if item.IsDir() {
+		if item.IsDir() || (keep != nil && !keep(item.Name())) {
 			return nil
 		}
 		if !item.Type().IsRegular() {
@@ -239,7 +253,7 @@ func archiveAssetEntries(root string) ([]archiveEntry, error) {
 		if len(entries) >= pluginArchiveMaxEntries {
 			return fmt.Errorf("asset tree exceeds %d files", pluginArchiveMaxEntries)
 		}
-		entries = append(entries, archiveEntry{name: "assets/" + filepath.ToSlash(relative), path: path, mode: 0o644})
+		entries = append(entries, archiveEntry{name: prefix + filepath.ToSlash(relative), path: path, mode: pluginArchiveFileMode})
 		return nil
 	})
 	return entries, err
@@ -259,8 +273,8 @@ func writePluginArchive(destination string, metadata []byte, entries []archiveEn
 		header := func(name string, mode, size int64) *tar.Header {
 			return &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: mode, Size: size, ModTime: time.Unix(0, 0), Format: tar.FormatPAX}
 		}
-		if err := tw.WriteHeader(header("plugin.yaml", 0o644, int64(len(metadata)))); err != nil {
-			return err
+		if headerErr := tw.WriteHeader(header("plugin.yaml", pluginArchiveFileMode, int64(len(metadata)))); headerErr != nil {
+			return headerErr
 		}
 		if _, err := tw.Write(metadata); err != nil {
 			return err

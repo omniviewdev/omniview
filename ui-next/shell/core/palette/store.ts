@@ -839,7 +839,7 @@ export function createPaletteStore(options: PaletteOptions): PaletteStore {
     }
 
     const kind = RECENT_KINDS.includes(row.kind) ? (row.kind as Recent['kind']) : 'page';
-    remember({ route: row.route, kind, ...(row.kind === 'tab' ? {} : { noun: row.noun }), title: row.title.text, context: row.context.text, icon: row.tile?.icon ?? '', tone: row.tile?.tone ?? 'neutral' });
+    remember({ route: row.route, kind, ...(row.kind === 'tab' ? {} : { noun: row.noun }), title: row.title.text, context: row.context.text, icon: row.tile?.icon ?? '', tone: row.tile?.tone ?? 'neutral', subject: row.tile?.subject });
   };
 
   // ---- what a row does

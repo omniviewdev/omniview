@@ -167,7 +167,7 @@ func TestPluginArchiveLayoutDigestAndRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	entries, err := archiveAssetEntries(assets)
+	entries, err := archiveAssetEntries(assets, "assets/", nil)
 	if err != nil || len(entries) != 2 {
 		t.Fatalf("assets were not listed: %v %v", entries, err)
 	}
@@ -205,7 +205,7 @@ func TestPluginArchiveLayoutDigestAndRefusals(t *testing.T) {
 	if err = os.Symlink(binary, filepath.Join(assets, "link.js")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = archiveAssetEntries(assets); err == nil {
+	if _, err = archiveAssetEntries(assets, "assets/", nil); err == nil {
 		t.Fatal("symlinked asset accepted")
 	}
 	if _, err = writePluginArchive(filepath.Join(dir, "link.tar.gz"), []byte("id: p\n"), []archiveEntry{{name: "assets/link.js", path: filepath.Join(assets, "link.js"), mode: 0o644}}, ""); err == nil {
@@ -261,7 +261,7 @@ func TestArchiveAssetsRefuseRedirectedParentDirectory(t *testing.T) {
 	if err = os.Symlink(outside, filepath.Join(assets, "nested")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = archiveAssetEntries(assets); err == nil {
+	if _, err = archiveAssetEntries(assets, "assets/", nil); err == nil {
 		t.Fatal("asset reached through a redirected parent directory was listed")
 	}
 	if err = os.RemoveAll(assets); err != nil {
@@ -270,7 +270,7 @@ func TestArchiveAssetsRefuseRedirectedParentDirectory(t *testing.T) {
 	if err = os.Symlink(outside, assets); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = archiveAssetEntries(assets); err == nil {
+	if _, err = archiveAssetEntries(assets, "assets/", nil); err == nil {
 		t.Fatal("redirected asset root was listed")
 	}
 }

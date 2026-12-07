@@ -1,3 +1,4 @@
+import { keepVisual } from './face';
 import { equalJson, lenientJson } from './json';
 import { normaliseKeepAlive } from './keepAlive';
 import { ensureHome, findByKey } from './open';
@@ -260,7 +261,8 @@ export function refresh(state: TabsState, ctx: Context, plugin?: string): TabsSt
       continue;
     }
 
-    const face = equalFace(looked.face, tab.face) ? tab.face : looked.face;
+    const described = rerouted ? looked.face : keepVisual(looked.face, tab.face);
+    const face = equalFace(described, tab.face) ? tab.face : described;
     if (!rerouted && face === tab.face && looked.key === tab.location.key) {
       continue;
     }

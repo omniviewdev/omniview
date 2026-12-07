@@ -483,6 +483,117 @@ export class Count {
 export type Coverage = any;
 
 /**
+ * DerivedFacts is what a provider derived from the native object while it
+ * built the observation. Facts, part facts and link facts share one namespace,
+ * declared by the type's ResourceType.Facts with one kind per name.
+ */
+export class DerivedFacts {
+    "facts"?: { [_ in string]?: FactValue };
+    "parts"?: DerivedPart[];
+    "links"?: DerivedLink[];
+
+    /** Creates a new DerivedFacts instance. */
+    constructor($$source: Partial<DerivedFacts> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DerivedFacts instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DerivedFacts {
+        const $$createField0_0 = $$createType17;
+        const $$createField1_0 = $$createType19;
+        const $$createField2_0 = $$createType21;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField0_0($$parsedSource["facts"]);
+        }
+        if ("parts" in $$parsedSource) {
+            $$parsedSource["parts"] = $$createField1_0($$parsedSource["parts"]);
+        }
+        if ("links" in $$parsedSource) {
+            $$parsedSource["links"] = $$createField2_0($$parsedSource["links"]);
+        }
+        return new DerivedFacts($$parsedSource as Partial<DerivedFacts>);
+    }
+}
+
+/**
+ * DerivedLink relates the observed object to another resource. UID is the
+ * target's incarnation when known; when Target also carries an incarnation the
+ * two must agree. Consumers treat links as a set.
+ */
+export class DerivedLink {
+    "relation": string;
+    "target": ResourceReference;
+    "uid"?: string;
+    "facts"?: { [_ in string]?: FactValue };
+
+    /** Creates a new DerivedLink instance. */
+    constructor($$source: Partial<DerivedLink> = {}) {
+        if (!("relation" in $$source)) {
+            this["relation"] = "";
+        }
+        if (!("target" in $$source)) {
+            this["target"] = (new ResourceReference());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DerivedLink instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DerivedLink {
+        const $$createField1_0 = $$createType22;
+        const $$createField3_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
+        }
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField3_0($$parsedSource["facts"]);
+        }
+        return new DerivedLink($$parsedSource as Partial<DerivedLink>);
+    }
+}
+
+/**
+ * DerivedPart is a named part of an observed object, such as one container
+ * of a Pod. Category uses the fact-name syntax; (Category, Name) is unique.
+ */
+export class DerivedPart {
+    "category": string;
+    "name": string;
+    "facts"?: { [_ in string]?: FactValue };
+
+    /** Creates a new DerivedPart instance. */
+    constructor($$source: Partial<DerivedPart> = {}) {
+        if (!("category" in $$source)) {
+            this["category"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DerivedPart instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DerivedPart {
+        const $$createField2_0 = $$createType17;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("facts" in $$parsedSource) {
+            $$parsedSource["facts"] = $$createField2_0($$parsedSource["facts"]);
+        }
+        return new DerivedPart($$parsedSource as Partial<DerivedPart>);
+    }
+}
+
+/**
  * EdgeDirection orients a descriptor relative to the source resource.
  * The empty value is the explicit outgoing direction, not unknown direction.
  */
@@ -533,7 +644,7 @@ export class EnumerateRequest {
      * Creates a new EnumerateRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): EnumerateRequest {
-        const $$createField0_0 = $$createType17;
+        const $$createField0_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
@@ -566,6 +677,62 @@ export enum EventSeverity {
      */
     SeverityError = "error",
 };
+
+/**
+ * FactField declares one derived fact a provider may emit for a resource type:
+ * on the entity, on its parts or on its links. Name matches
+ * [a-z][a-zA-Z0-9.]{0,63}. The host derives name, type, labels and one fact per
+ * identity or query dimension (such as namespace) for every observation, and
+ * the name of every part, so a provider never declares or emits those names.
+ */
+export class FactField {
+    "name": string;
+    "kind": FactKind;
+    "description"?: string;
+
+    /** Creates a new FactField instance. */
+    constructor($$source: Partial<FactField> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = FactKind.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FactField instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FactField {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FactField($$parsedSource as Partial<FactField>);
+    }
+}
+
+/**
+ * FactKind names the value shape of a derived fact.
+ */
+export enum FactKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    FactKindString = "string",
+    FactKindStrings = "strings",
+    FactKindStringMap = "stringMap",
+    FactKindBool = "bool",
+    FactKindNumber = "number",
+};
+
+/**
+ * FactValue holds exactly one value. A non-nil empty Strings or StringMap is a
+ * set value. JSON encodes the value itself: a string, an array of strings, an
+ * object of strings, a boolean or a number.
+ */
+export type FactValue = any;
 
 /**
  * Feature reports availability of an ancillary transport trait, not support for
@@ -656,6 +823,14 @@ export enum Feature {
      * featureLegacyBestEffortUpdates is accepted for old providers but grants no transport.
      */
     featureLegacyBestEffortUpdates = "bestEffortUpdates",
+
+    /**
+     * FeatureDerivedFacts is announced by a host that reads derived facts:
+     * ResourceType.Facts and Links, Record.Derived and SourceObservation.Derived.
+     * A plugin sends them only on calls that announce it, so a host that predates
+     * them never receives fields its strict admission would refuse.
+     */
+    FeatureDerivedFacts = "derivedFacts",
 };
 
 /**
@@ -679,7 +854,7 @@ export class FeatureSet {
      * Creates a new FeatureSet instance from a string or object.
      */
     static createFrom($$source: any = {}): FeatureSet {
-        const $$createField0_0 = $$createType18;
+        const $$createField0_0 = $$createType24;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("traits" in $$parsedSource) {
             $$parsedSource["traits"] = $$createField0_0($$parsedSource["traits"]);
@@ -718,7 +893,7 @@ export class GetRequest {
      */
     static createFrom($$source: any = {}): GetRequest {
         const $$createField0_0 = $$createType10;
-        const $$createField1_0 = $$createType19;
+        const $$createField1_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -927,6 +1102,13 @@ export class Record {
      */
     "sourceRevision"?: string | null;
 
+    /**
+     * Derived carries facts the provider derived from the native object while
+     * it built this record (see FactExtractor). A source observation built from
+     * the record carries them. Nil means none.
+     */
+    "derived"?: DerivedFacts | null;
+
     /** Creates a new Record instance. */
     constructor($$source: Partial<Record> = {}) {
         if (!("reference" in $$source)) {
@@ -949,14 +1131,18 @@ export class Record {
      * Creates a new Record instance from a string or object.
      */
     static createFrom($$source: any = {}): Record {
-        const $$createField0_0 = $$createType19;
-        const $$createField2_0 = $$createType20;
+        const $$createField0_0 = $$createType22;
+        const $$createField2_0 = $$createType25;
+        const $$createField5_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
         }
         if ("representation" in $$parsedSource) {
             $$parsedSource["representation"] = $$createField2_0($$parsedSource["representation"]);
+        }
+        if ("derived" in $$parsedSource) {
+            $$parsedSource["derived"] = $$createField5_0($$parsedSource["derived"]);
         }
         return new Record($$parsedSource as Partial<Record>);
     }
@@ -1013,9 +1199,9 @@ export class RelationshipDescriptor {
      * Creates a new RelationshipDescriptor instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationshipDescriptor {
-        const $$createField6_0 = $$createType22;
-        const $$createField7_0 = $$createType24;
-        const $$createField8_0 = $$createType26;
+        const $$createField6_0 = $$createType29;
+        const $$createField7_0 = $$createType31;
+        const $$createField8_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("extractor" in $$parsedSource) {
             $$parsedSource["extractor"] = $$createField6_0($$parsedSource["extractor"]);
@@ -1086,7 +1272,7 @@ export class RelationshipTarget {
      * Creates a new RelationshipTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): RelationshipTarget {
-        const $$createField0_0 = $$createType19;
+        const $$createField0_0 = $$createType22;
         const $$createField1_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
@@ -1199,8 +1385,8 @@ export class ResolvedRelationship {
      * Creates a new ResolvedRelationship instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedRelationship {
-        const $$createField0_0 = $$createType27;
-        const $$createField1_0 = $$createType29;
+        const $$createField0_0 = $$createType34;
+        const $$createField1_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("descriptor" in $$parsedSource) {
             $$parsedSource["descriptor"] = $$createField0_0($$parsedSource["descriptor"]);
@@ -1264,7 +1450,7 @@ export class ResourceDefinition {
      * Creates a new ResourceDefinition instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceDefinition {
-        const $$createField0_0 = $$createType31;
+        const $$createField0_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("columnDefs" in $$parsedSource) {
             $$parsedSource["columnDefs"] = $$createField0_0($$parsedSource["columnDefs"]);
@@ -1353,7 +1539,7 @@ export class ResourceGroup {
      * Creates a new ResourceGroup instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceGroup {
-        const $$createField4_0 = $$createType32;
+        const $$createField4_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("resources" in $$parsedSource) {
             $$parsedSource["resources"] = $$createField4_0($$parsedSource["resources"]);
@@ -1387,7 +1573,7 @@ export class ResourceHealth {
      * Creates a new ResourceHealth instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceHealth {
-        const $$createField4_0 = $$createType34;
+        const $$createField4_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("conditions" in $$parsedSource) {
             $$parsedSource["conditions"] = $$createField4_0($$parsedSource["conditions"]);
@@ -1432,7 +1618,7 @@ export class ResourceLink {
      */
     static createFrom($$source: any = {}): ResourceLink {
         const $$createField2_0 = $$createType11;
-        const $$createField4_0 = $$createType26;
+        const $$createField4_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("typeMap" in $$parsedSource) {
             $$parsedSource["typeMap"] = $$createField2_0($$parsedSource["typeMap"]);
@@ -1477,7 +1663,7 @@ export class ResourceNavigationIntent {
      */
     static createFrom($$source: any = {}): ResourceNavigationIntent {
         const $$createField2_0 = $$createType10;
-        const $$createField3_0 = $$createType19;
+        const $$createField3_0 = $$createType22;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField2_0($$parsedSource["route"]);
@@ -1527,7 +1713,7 @@ export class ResourceOperationError {
      * Creates a new ResourceOperationError instance from a string or object.
      */
     static createFrom($$source: any = {}): ResourceOperationError {
-        const $$createField3_0 = $$createType32;
+        const $$createField3_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("suggestions" in $$parsedSource) {
             $$parsedSource["suggestions"] = $$createField3_0($$parsedSource["suggestions"]);
@@ -1606,7 +1792,7 @@ export class SchemaDocument {
      * Creates a new SchemaDocument instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaDocument {
-        const $$createField0_0 = $$createType35;
+        const $$createField0_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -1747,7 +1933,7 @@ export class SourceCoverage {
      * Creates a new SourceCoverage instance from a string or object.
      */
     static createFrom($$source: any = {}): SourceCoverage {
-        const $$createField2_0 = $$createType32;
+        const $$createField2_0 = $$createType39;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("limitations" in $$parsedSource) {
             $$parsedSource["limitations"] = $$createField2_0($$parsedSource["limitations"]);
@@ -1786,22 +1972,29 @@ const $$createType13 = $Create.Nullable($$createType12);
 const $$createType14 = ConnectionMetadataError.createFrom;
 const $$createType15 = $Create.Nullable($$createType14);
 const $$createType16 = $Create.Map($Create.Any, $Create.Any);
-const $$createType17 = ReadTarget.createFrom;
-const $$createType18 = $Create.Array($Create.Any);
-const $$createType19 = ResourceReference.createFrom;
-const $$createType20 = Representation.createFrom;
-const $$createType21 = RelationshipExtractor.createFrom;
-const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = ScopeEntry.createFrom;
-const $$createType24 = $Create.Array($$createType23);
-const $$createType25 = ScopeExtractor.createFrom;
-const $$createType26 = $Create.Array($$createType25);
-const $$createType27 = RelationshipDescriptor.createFrom;
-const $$createType28 = RelationshipTarget.createFrom;
-const $$createType29 = $Create.Array($$createType28);
-const $$createType30 = ColumnDefinition.createFrom;
+const $$createType17 = $Create.Map($Create.Any, $Create.Any);
+const $$createType18 = DerivedPart.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = DerivedLink.createFrom;
+const $$createType21 = $Create.Array($$createType20);
+const $$createType22 = ResourceReference.createFrom;
+const $$createType23 = ReadTarget.createFrom;
+const $$createType24 = $Create.Array($Create.Any);
+const $$createType25 = Representation.createFrom;
+const $$createType26 = DerivedFacts.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = RelationshipExtractor.createFrom;
+const $$createType29 = $Create.Nullable($$createType28);
+const $$createType30 = ScopeEntry.createFrom;
 const $$createType31 = $Create.Array($$createType30);
-const $$createType32 = $Create.Array($Create.Any);
-const $$createType33 = HealthCondition.createFrom;
-const $$createType34 = $Create.Array($$createType33);
-const $$createType35 = SchemaDocumentReference.createFrom;
+const $$createType32 = ScopeExtractor.createFrom;
+const $$createType33 = $Create.Array($$createType32);
+const $$createType34 = RelationshipDescriptor.createFrom;
+const $$createType35 = RelationshipTarget.createFrom;
+const $$createType36 = $Create.Array($$createType35);
+const $$createType37 = ColumnDefinition.createFrom;
+const $$createType38 = $Create.Array($$createType37);
+const $$createType39 = $Create.Array($Create.Any);
+const $$createType40 = HealthCondition.createFrom;
+const $$createType41 = $Create.Array($$createType40);
+const $$createType42 = SchemaDocumentReference.createFrom;

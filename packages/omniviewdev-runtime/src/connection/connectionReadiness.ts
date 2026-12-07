@@ -344,6 +344,16 @@ export function isConnectionReadinessCurrent(pluginID: string, connectionID: str
   return expectedGeneration !== undefined && entry?.generation === expectedGeneration && entry.snapshot.phase === 'connected';
 }
 
+/** Pin a live generation for repeated reads without rebuilding the route key on each check. */
+export function captureConnectionReadiness(pluginID: string, connectionID: string): { readonly generation: number; current(): boolean } | undefined {
+  const key = JSON.stringify([pluginID, connectionID]);
+  const entry = entries.get(key);
+  if (entry) {
+    const generation = entry.generation;
+    return { generation, current: () => entries.get(key) === entry && entry.generation === generation && entry.snapshot.phase === 'connected' };
+  }
+}
+
 /** Preserve useConnection's status return value while sharing explicit starts. */
 export async function startConnectionWithReadiness(pluginID: string, connectionID: string): Promise<ConnectionStatus> {
   const entry = getEntry(pluginID, connectionID);

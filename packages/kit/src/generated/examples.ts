@@ -45,6 +45,7 @@ import * as progressBarModule from '../components/ProgressBar/ProgressBar.exampl
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
 import * as ratingModule from '../components/Rating/Rating.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
+import * as resourceGlyphModule from '../components/ResourceGlyph/ResourceGlyph.examples';
 import * as rovingGroupModule from '../components/RovingGroup/RovingGroup.examples';
 import * as searchFieldModule from '../components/SearchField/SearchField.examples';
 import * as secretInputModule from '../components/SecretInput/SecretInput.examples';
@@ -113,6 +114,7 @@ export const partExamples = {
   QuickFilters: quickFiltersModule,
   Rating: ratingModule,
   ResourceCard: resourceCardModule,
+  ResourceGlyph: resourceGlyphModule,
   RovingGroup: rovingGroupModule,
   SearchField: searchFieldModule,
   SecretInput: secretInputModule,

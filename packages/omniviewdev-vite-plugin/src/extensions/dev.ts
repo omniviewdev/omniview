@@ -13,6 +13,7 @@ export const devPageBuildMarker = 'omniview-dev-page-build';
 const PREFIX = '/__omniview';
 const SNAPSHOT = '/extensions/v1';
 const PAGE = '/page/v1/';
+const SOURCE_MAP_PREFIX = 'assets/sourcemap-';
 /** How long the first answer of the dev server waits for the first build of the page: a page that builds in time is in the first snapshot, as it is. */
 const FIRST_BUILD_WAIT_MS = 1500;
 /** How long a request for the page itself waits for the first build, which is the cold start of the project. */
@@ -69,14 +70,20 @@ function describeError(error: RollupError, root: string): string {
 
 /**
  * The page of a project as its own build builds it (the same config and plugins, the `System.register` format), in development mode, in watch mode and inside the dev server, kept in memory: the React plugin
- * emits its development JSX runtime (`react/jsx-dev-runtime`, which the host serves), and the code is not minified and carries inline source maps. The host imports it through the loader it loads an installed
- * bundle with, so a plugin in development meets the same shared names, the same refusal of other imports and the same stylesheet as one that is installed. A failed build is a state of its own, with its message.
+ * emits its development JSX runtime (`react/jsx-dev-runtime`, which the host serves), and the code is not minified. Source maps are served separately so the entry does not carry the original sources.
+ * The host imports it through the loader it loads an installed bundle with, so a plugin in development meets the same shared names, import rules and stylesheet. A failed build is a state of its own, with its message.
  */
 class PageBuild {
   private watcher: RollupWatcher | undefined;
   private started: Promise<void> | undefined;
   private state: PageState = { status: 'building' };
   private captured: Map<string, Uint8Array> | undefined;
+  private sourceMaps: {
+    readonly version: string;
+    readonly latest: ReadonlyMap<string, Uint8Array>;
+    readonly previous: ReadonlyMap<string, Uint8Array> | undefined;
+  } | undefined;
+
   private settle: (() => void) | undefined;
   // `new Promise`, not `Promise.withResolvers`: this package's lib is ES2023 and a plugin's own Node may be older than 22.
   private readonly settled = new Promise<void>(resolve => {
@@ -104,6 +111,10 @@ class PageBuild {
 
   current(): PageState {
     return this.state;
+  }
+
+  sourceMap(name: string): Uint8Array | undefined {
+    return this.sourceMaps?.latest.get(name) ?? this.sourceMaps?.previous?.get(name);
   }
 
   /** Resolves true once the first build has ended, and false if it has not within `ms`. */
@@ -187,6 +198,18 @@ class PageBuild {
       this.server.config.logger.error(`[omniview] the page failed to build: ${failure}`, { timestamp: true });
     }
 
+    // Keep maps from the latest two successful versions, even if the current build fails.
+    if (next.status === 'ready' && next.version !== this.sourceMaps?.version) {
+      const latest = new Map<string, Uint8Array>();
+      for (const [name, file] of next.files) {
+        if (name.startsWith(SOURCE_MAP_PREFIX) && name.endsWith('.map')) {
+          latest.set(name, file);
+        }
+      }
+
+      this.sourceMaps = { version: next.version, latest, previous: this.sourceMaps?.latest };
+    }
+
     this.state = next;
     this.settle?.();
   }
@@ -199,6 +222,10 @@ class PageBuild {
     const capture: Plugin = {
       name: devPageBuildMarker,
       enforce: 'post',
+      outputOptions(options) {
+        // A source-only edit can change the map without changing any executable code.
+        options.sourcemapFileNames = `${SOURCE_MAP_PREFIX}[name]-[hash:16].map`;
+      },
       generateBundle: {
         order: 'post',
         handler: (_options, bundle: OutputBundle) => {
@@ -224,7 +251,7 @@ class PageBuild {
         outDir: this.outDir,
         emptyOutDir: true,
         minify: false,
-        sourcemap: 'inline',
+        sourcemap: true,
         reportCompressedSize: false,
         // Rollup's file watcher (chokidar) reports at most one change of a file for each 50 ms and sends no trailing one: a second save that lands while the page is being rebuilt from the first is never reported, and the
         // page stays as the first save left it. It also reports a file the moment it is first written, which can be half of it. Waiting for a file to stop changing answers both: every save is then a change.
@@ -438,7 +465,8 @@ const TYPES: Readonly<Record<string, string>> = { '.js': 'application/javascript
  * - `GET /extensions/v1`: `{ page, pageVersion, assets }`. `assets` are the extension files compiled by the compiler the build uses (the last good ones while the
  *   source does not compile), `page` says whether the project has a page of its own and `pageVersion` which build of it is served: it changes with every build, so
  *   an edit of the page is a change of this answer as an edit of an extension file is. The host reads it about once a second and gives each version a generation.
- * - `GET /page/v1/<file>`: the page, built in development mode (see `PageBuild`): `assets/entry.js` and its chunks. While the build fails, the answer is a 500 with `{ error }`.
+ * - `GET /page/v1/<file>`: the page, built in development mode (see `PageBuild`): `assets/entry.js` and its chunks. A failed build answers 500 with `{ error }`.
+ *   Content-addressed source maps can still be read for the two latest successful builds.
  *
  * Vite refuses a request whose Host header it does not allow before this middleware sees it, and answers a cross-origin read with its own CORS headers; this answers the host's window,
  * `wails://localhost` included, with its own origin.
@@ -462,6 +490,17 @@ export function attachExtensionDevServer(server: ViteDevServer): () => Promise<v
     }
 
     void (async () => {
+      if (url.pathname.startsWith(`${PAGE}${SOURCE_MAP_PREFIX}`) && url.pathname.endsWith('.map')) {
+        const map = page.sourceMap(decodeURIComponent(url.pathname.slice(PAGE.length)));
+        if (map === undefined) {
+          send(response, request, 404, 'text/plain', 'Not found');
+        } else {
+          send(response, request, 200, 'application/json', map);
+        }
+
+        return;
+      }
+
       page.check();
       // The extension files are compiled the first time they are asked for after an edit: what the answer and the page say of them is that one compile.
       const { assets, failure } = await extensions.assets();

@@ -3,8 +3,9 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { Button } from '../Button';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
-import { KindTile, type KindTileTone } from '../KindTile';
+import type { KindTileTone } from '../KindTile';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
+import { ResourceGlyph } from '../ResourceGlyph';
 import { Status, type StatusRole } from '../Status';
 import { laneMode } from './lane';
 import { isDisabled, overflowItems, withAdded, type OverflowEntry } from './overflow';
@@ -83,8 +84,16 @@ export type PageHeaderProps = {
   readonly level?: 1 | 2 | 3 | 4 | undefined;
   /** The back path: a breadcrumb above the title. */
   readonly path?: readonly PageHeaderCrumb[] | undefined;
-  /** The tile of the page's kind, 20 px before the title: it differs by kind (design 13 GL1). */
-  readonly tile?: { readonly icon: IconName; readonly tone?: KindTileTone | undefined } | undefined;
+  /**
+   * The tile of the page's kind, 20 px before the title: it differs by kind (design 13 GL1). `visual` and `type` are the keys of the object's
+   * and its type's resolved visuals (`ResourceGlyph`); the glyph and tone are the fallback, and the tile's geometry never changes.
+   */
+  readonly tile?: {
+    readonly icon: IconName;
+    readonly tone?: KindTileTone | undefined;
+    readonly visual?: string | undefined;
+    readonly type?: string | undefined;
+  } | undefined;
   /** The lifecycle state, first in the identity line. */
   readonly state?: PageHeaderState | undefined;
   /** At most four facts after the state (an id, a kind, a group, an age); more are not drawn. */
@@ -285,7 +294,10 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
         </nav>
       )}
       <div className={styles.row} data-ov-row="" data-ov-tile={tile === undefined ? undefined : ''} data-ov-slot-row={inRow ? '' : undefined}>
-        {tile === undefined ? null : <KindTile data-ov-header-tile="" icon={tile.icon} tone={tile.tone} size={20} />}
+        {tile === undefined ? null : (
+          <ResourceGlyph data-ov-header-tile="" visual={tile.visual} type={tile.type} fallback={tile.icon} tone={tile.tone} size={20}
+            label={[title, subtitle, ...shownFacts.map(({ text }) => text)].join(' ')} />
+        )}
         <Heading className={styles.title} tabIndex={level === 1 ? -1 : undefined} data-ov-clip="">
           {title}
           {subtitle === undefined ? null : (

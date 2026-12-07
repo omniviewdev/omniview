@@ -45,7 +45,10 @@ function scopeOf(scope: PaletteScope): PaletteScopeV1 {
  * row that carries a route is a page when its provider answers from a small set it holds and a resource when it answers on demand. The plugin's name is among the words a page is found by, as the host's own pages are.
  */
 function candidateOf(plugin: string, pluginName: string, mode: 'match' | 'search', row: AdmittedRow): PaletteCandidate {
-  const base = { id: row.id, title: row.label, context: row.secondary, keywords: [pluginName, row.keywords].filter((word) => word !== '').join(' '), icon: row.icon, tone: 'neutral' } as const;
+  const base = {
+    id: row.id, title: row.label, context: row.secondary, keywords: [pluginName, row.keywords].filter((word) => word !== '').join(' '), icon: row.icon, tone: 'neutral',
+    ...(row.subject === undefined ? {} : { subject: row.subject }),
+  } as const;
   if (row.command !== undefined) {
     return { ...base, kind: 'command', command: { id: `${plugin}:${row.command.id}`, ...(row.command.arg === undefined ? {} : { arg: row.command.arg }) } };
   }

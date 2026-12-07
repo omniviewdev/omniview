@@ -1,6 +1,6 @@
 import type { IconName } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
-import { createTabsStore, type TabsStore } from './core/tabs';
+import { createTabsStore, type TabsStore, type VisualSubject } from './core/tabs';
 import type { NoticesBindings } from './notices/host';
 import type { PaletteBindings } from './palette/host';
 import type { PanelBindings } from './panel/host';
@@ -18,6 +18,8 @@ export type StaticPage = {
   readonly path: readonly string[];
   /** The connection the page is read in, which a tab that reads like another is told apart by. */
   readonly scope?: string | undefined;
+  /** What the page is about, by the keys the window's visual store knows it by: the tab draws it in place of the page's glyph. */
+  readonly subject?: VisualSubject | undefined;
 };
 
 const PLUGIN = 'acme';
@@ -41,7 +43,7 @@ export function staticTabs(pages: readonly StaticPage[], active = 0): TabsStore 
         const page = pages[Number(route.contribution.slice(1))];
         return page === undefined
           ? undefined
-          : { title: page.title, icon: page.icon, path: page.path, pluginName: 'Acme', scope: page.scope === undefined ? undefined : { id: page.scope, label: page.scope }, facets: page.scope === undefined ? [] : [page.scope] };
+          : { title: page.title, icon: page.icon, path: page.path, pluginName: 'Acme', scope: page.scope === undefined ? undefined : { id: page.scope, label: page.scope }, facets: page.scope === undefined ? [] : [page.scope], subject: page.subject };
       },
       home: () => ({ plugin: PLUGIN, contribution: 'p0' }),
     },

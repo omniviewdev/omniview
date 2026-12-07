@@ -99,6 +99,16 @@ export type { ResolveResourceSchemaOptions } from './resolveResourceSchema';
 export type { AuxiliarySchemaTarget, SchemaTarget } from '../resource/v2/domain';
 export type { EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus } from '../resource/v2/schema';
 
+// The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
+// parts, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);
+// the kit's `ResourceGlyph` draws one through the `VisualSourceProvider` the host mounts with `visualSource`. A key that no open view covers
+// (a tab's resource) is kept current by `useWatchedVisual`.
+export { connectionVisualKey, folderVisualKey, resourceVisualKey, typeVisualKey } from '../visuals/keys';
+export type { VisualKey } from '../visuals/keys';
+export { useVisual, useWatchedVisual } from '../visuals/useVisual';
+export { visualSource } from '../visuals/host';
+export type { HostRecordVisuals, VisualMode, VisualReader, VisualStyle, VisualTone } from '../visuals/types';
+
 // A record's body is an exact `Value` tree: `valueToJSON` is its presentation projection, `jsonToValue` its inverse (a test builds a record with it).
 export { jsonToValue, valueToJSON } from '../resource/v2/value';
 
@@ -154,6 +164,8 @@ export type {
   LogSourceRow,
   LogSourceRule,
   LogSourceSelection,
+  LogSourceVisual,
+  LogSourceVisualInput,
   LogStreamState,
   LogStreamStats,
 } from '../logSessionTypes';

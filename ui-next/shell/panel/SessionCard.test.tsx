@@ -1,8 +1,11 @@
-import { ThemeProvider, type LinkActivation } from '@omniviewdev/kit';
+import { ThemeProvider, VisualSourceProvider, type LinkActivation } from '@omniviewdev/kit';
+import type * as Runtime from '@omniviewdev/runtime/ui/v1';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { createPanelStore, type PanelStore, type Route } from '../core/panel';
+import type { VisualSubject } from '../core/tabs';
+import { fakeVisuals, type FakeVisuals } from '../testingVisuals';
 import { PanelProvider } from './context';
 import type { PanelCard } from './host';
 import { SessionCard } from './SessionCard';
@@ -14,6 +17,9 @@ import { staticPanel } from './testing';
 const route: Route = { plugin: 'acme', contribution: 'item', params: { name: 'worker' } };
 const described: PanelCard = { kind: 'Logs', resource: { label: 'Item worker', kind: 'Item', route }, facts: [['Source', 'worker/app']] };
 const UNLOADED = 'The plugin was unloaded.';
+
+const watched = vi.hoisted(() => vi.fn<(key?: string) => void>());
+vi.mock('@omniviewdev/runtime/ui/v1', async (importOriginal) => ({ ...(await importOriginal<typeof Runtime>()), useWatchedVisual: watched }));
 
 type Mounted = { readonly store: PanelStore; readonly open: Mock<(activation: LinkActivation) => void>; readonly user: UserEvent };
 
@@ -48,6 +54,7 @@ const reload = (store: PanelStore) => {
 
 afterEach(() => {
   cleanup();
+  watched.mockClear();
 });
 
 describe('the card of a session whose plugin is live', () => {
@@ -105,5 +112,55 @@ describe('the card of a session the unload of its plugin ended (A21)', () => {
     expect(screen.queryByRole('link')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Open Item' }));
     expect(open).not.toHaveBeenCalled();
+  });
+});
+
+describe('the card of a session about a resource', () => {
+  const RESOURCE = 'res:["omniview.address.v1","acme","north","acme:/items",[],"worker"]';
+  const TYPE = 'type:acme/acme:/items';
+
+  function mountAbout(subject: VisualSubject | undefined, visuals: FakeVisuals) {
+    const store = createPanelStore();
+    store.registerTool({ id: 'logs', label: 'Logs', icon: 'scroll-text', order: 20 });
+    store.syncPlugins([{ id: 'acme', tools: [] }]);
+    store.openSession({ id: 's1', tool: 'logs', plugin: 'acme', title: 'worker/app', state: 'running', route, subject });
+    const panel = staticPanel({ store, cardOf: () => described });
+    render(
+      <VisualSourceProvider source={visuals.source}>
+        <ThemeProvider>
+          <PanelProvider panel={panel}>
+            <SessionCard id="s1" />
+          </PanelProvider>
+        </ThemeProvider>
+      </VisualSourceProvider>,
+    );
+    const card = document.querySelector<HTMLElement>('[data-shell-part="sessionCard"]');
+    if (card === null) {
+      throw new Error('the card was not drawn');
+    }
+
+    return card;
+  }
+
+  const glyphsIn = (root: Element | null | undefined): Array<string | null> => [...(root?.querySelectorAll('[data-ov-glyph]') ?? [])].map((glyph) => glyph.getAttribute('data-ov-glyph'));
+
+  it('draws the tool\'s glyph with the resource as a badge on it in the head, and the resource as the window\'s store has it before its name', () => {
+    const card = mountAbout({ visual: RESOURCE, type: TYPE, fallback: 'box' }, fakeVisuals({ [RESOURCE]: { icon: 'layers' } }));
+    const head = card.firstElementChild;
+    // The tool's glyph is the head's, and the resource is its badge: the card names the tool by it and the resource by the badge.
+    expect(glyphsIn(head)).toEqual(['scroll-text', 'layers']);
+    expect(glyphsIn(card.querySelector('[data-ov-size="20"]'))).toEqual(['layers']);
+    expect(watched).toHaveBeenCalledWith(RESOURCE);
+  });
+
+  it('draws the kind\'s glyph where the store knows neither the resource nor its type, and the tool\'s glyph alone in the head of a session that is about no resource', () => {
+    const about = mountAbout({ visual: RESOURCE, type: TYPE, fallback: 'box' }, fakeVisuals());
+    expect(glyphsIn(about.firstElementChild)).toEqual(['scroll-text', 'box']);
+    expect(glyphsIn(about.querySelector('[data-ov-size="20"]'))).toEqual(['box']);
+    cleanup();
+
+    const alone = mountAbout(undefined, fakeVisuals({ [RESOURCE]: { icon: 'layers' } }));
+    expect(glyphsIn(alone.firstElementChild)).toEqual(['scroll-text']);
+    expect(glyphsIn(alone.querySelector('[data-ov-size="20"]'))).toEqual(['scroll-text']);
   });
 });

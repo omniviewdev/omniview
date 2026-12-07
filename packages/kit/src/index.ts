@@ -46,6 +46,7 @@ export * from './components/ProgressBar';
 export * from './components/QuickFilters';
 export * from './components/Rating';
 export * from './components/ResourceCard';
+export * from './components/ResourceGlyph';
 export * from './components/RovingGroup';
 export * from './components/SearchField';
 export * from './components/SecretInput';

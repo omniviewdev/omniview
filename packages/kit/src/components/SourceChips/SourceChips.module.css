@@ -120,6 +120,16 @@
     outline-offset: -2px;
   }
 
+  /* The glyph of a source's visual (`LogFeedSource.visual`), between the swatch and the words: 16 px and no more, so that the width the strip measures a chip with (`GLYPH_WIDTH` in fit.ts) is the width it has. */
+  .glyph {
+    display: inline-flex;
+    flex: 0 0 16px;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+  }
+
   .text {
     min-width: 0;
     overflow: hidden;

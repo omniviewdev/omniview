@@ -1,0 +1,127 @@
+package derived
+
+import (
+	"bytes"
+	"encoding/json"
+)
+
+// VisualStyle is a resolved, interned style. One value exists per distinct
+// style; ID is stable for the host process, so the UI interns by it.
+type VisualStyle struct {
+	ID       uint32 `json:"id"`
+	Icon     string `json:"icon,omitempty"`
+	Src      string `json:"src,omitempty"`
+	Mode     Mode   `json:"mode,omitempty"`
+	Tone     Tone   `json:"tone,omitempty"`
+	Identity string `json:"identity,omitempty"`
+}
+
+// Visuals are an entity's non-default bindings as a source view record carries
+// them: its own style and its parts' (keyed "<category>/<name>").
+type Visuals struct {
+	Self  *VisualStyle            `json:"self,omitempty"`
+	Parts map[string]*VisualStyle `json:"parts,omitempty"`
+}
+
+type styleKey struct {
+	icon     string
+	src      string
+	mode     Mode
+	tone     Tone
+	identity string
+}
+
+type internedStyle struct {
+	style *VisualStyle
+	refs  int
+}
+
+// styles interns resolved styles with reference counts. Engine lock held.
+type styles struct {
+	byKey map[styleKey]*internedStyle
+	next  uint32
+}
+
+func (s *styles) key(value resolved) styleKey {
+	var src string
+	var mode Mode
+	if value.asset != nil {
+		src, mode = value.asset.url, value.asset.mode
+	}
+	return styleKey{icon: value.glyph, src: src, mode: mode, tone: value.tone, identity: value.identity}
+}
+
+// acquire returns the interned style of value and holds a reference.
+func (s *styles) acquire(value resolved) *VisualStyle {
+	key := s.key(value)
+	if held := s.byKey[key]; held != nil {
+		held.refs++
+		return held.style
+	}
+	if s.byKey == nil {
+		s.byKey = make(map[styleKey]*internedStyle)
+	}
+	s.next++
+	style := &VisualStyle{ID: s.next, Icon: key.icon, Src: key.src, Mode: key.mode, Tone: key.tone, Identity: key.identity}
+	s.byKey[key] = &internedStyle{style: style, refs: 1}
+	return style
+}
+
+// matches reports whether style is value's interned style.
+func (s *styles) matches(style *VisualStyle, value resolved) bool {
+	if style == nil {
+		return false
+	}
+	key := s.key(value)
+	return style.Icon == key.icon && style.Src == key.src && style.Mode == key.mode && style.Tone == key.tone && style.Identity == key.identity
+}
+
+// release drops one reference to style.
+func (s *styles) release(style *VisualStyle) {
+	if style == nil {
+		return
+	}
+	key := styleKey{icon: style.Icon, src: style.Src, mode: style.Mode, tone: style.Tone, identity: style.Identity}
+	held := s.byKey[key]
+	if held == nil || held.style != style {
+		return
+	}
+	if held.refs--; held.refs == 0 {
+		delete(s.byKey, key)
+	}
+}
+
+// swap moves a holder from held to value's style, reporting whether it changed.
+// A value that sets nothing above its default binds nothing.
+func (s *styles) swap(held **VisualStyle, value resolved, bind bool) bool {
+	if !bind {
+		if *held == nil {
+			return false
+		}
+		s.release(*held)
+		*held = nil
+		return true
+	}
+	if s.matches(*held, value) {
+		return false
+	}
+	next := s.acquire(value)
+	s.release(*held)
+	*held = next
+	return true
+}
+
+func marshalJSON(value any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte{'\n'}), nil
+}
+
+func jsonText(text string) []byte {
+	encoded, _ := marshalJSON(text)
+	return encoded
+}

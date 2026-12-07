@@ -456,7 +456,10 @@ func evaluateFiniteQuery(ctx context.Context, snapshot *sourceReadSnapshot, plan
 		if materializeErr != nil {
 			return materializeErr
 		}
-		record := resourcev2.Record(row.observation.Record)
+		source := row.observation.Record
+		// A query reads the body alone: the plugin's derived facts are not evaluated.
+		record := resourcev2.Record{Reference: source.Reference, Body: source.Body, Representation: source.Representation,
+			Coverage: source.Coverage, SourceRevision: source.SourceRevision, Derived: nil}
 		if admissionErr := admitFiniteQueryDocument(ctx, schema, record, policy); admissionErr != nil {
 			return admissionErr
 		}

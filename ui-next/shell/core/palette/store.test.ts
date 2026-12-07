@@ -124,6 +124,14 @@ describe('an empty query (S73)', () => {
     expect(state(f).note).toEqual({ type: 'nothing' });
   });
 
+  it('keeps the resource\'s own visual a recent saved when its plugin describes the place by the type alone, and takes the rest of what the plugin says now', () => {
+    const f = makePalette();
+    f.tabs.world.install({ id: 'acme', name: 'Acme', describe: () => ({ title: 'orders-api', icon: 'box', pluginName: 'Acme', path: ['Acme', 'orders-api'], subject: { type: 'type:acme/items' } }) });
+    f.palette.record({ route: { plugin: 'acme', contribution: 'item' }, title: 'orders-api', subject: { visual: 'res:a', type: 'type:acme/old', fallback: 'server' } });
+    f.palette.open();
+    expect(rows(f)[0]?.tile?.subject).toEqual({ visual: 'res:a', type: 'type:acme/items', fallback: 'server' });
+  });
+
   it('shows what a kind holds when a kind is chosen, as the provider gave it, without ranking it', () => {
     const f = makePalette();
     f.palette.registerProvider(cloud());
