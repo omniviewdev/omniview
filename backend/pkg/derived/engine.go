@@ -141,12 +141,18 @@ type Engine struct {
 // NewEngine returns a stopped engine; Start runs its propagation worker.
 func NewEngine(opts Options) *Engine {
 	return &Engine{
-		opts: opts, entities: map[string]*entity{}, byType: map[typeKey]map[*entity]struct{}{},
-		children: map[string][]*entity{}, members: map[string][]memberRef{}, releases: map[*entity]struct{}{},
-		pins: map[string]int{}, user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
-		packs: map[string][]*loadedPack{}, defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
-		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, catalogs: map[catalogRoute]string{}, folderReads: map[string]uint64{},
-		wake: make(chan struct{}, 1),
+		mu: sync.RWMutex{}, opts: opts, sink: nil,
+		entities: map[string]*entity{}, byType: map[typeKey]map[*entity]struct{}{}, children: map[string][]*entity{},
+		members: map[string][]memberRef{}, releases: map[*entity]struct{}{}, pins: map[string]int{},
+		user: newRuleset(), pack: newRuleset(), rules: map[typeKey]*typeRules{},
+		userRules: Rules{revision: 0, rules: nil, index: nil, disabled: nil}, userIssues: nil,
+		packs: map[string][]*loadedPack{}, disabled: nil, entries: nil,
+		defaults: map[typeKey]*typeDefault{}, known: map[typeKey]*typeInfo{}, typeKeys: map[string]*typeInfo{},
+		named: map[string]*namedEntity{}, art: map[string]*assetRef{}, catalogs: map[catalogRoute]string{},
+		folderSource: nil, folderReads: map[string]uint64{}, document: "", remoteArtwork: false,
+		styles: styles{byKey: nil, next: 0}, pass: 0, walk: 0,
+		local: nil, queue: nil, head: 0, graph: nil, path: nil,
+		wake: make(chan struct{}, 1), stop: nil, stopped: sync.WaitGroup{}, cancel: nil,
 	}
 }
 
@@ -243,7 +249,7 @@ type Holder struct {
 }
 
 // NewHolder returns the membership handle of one source session.
-func (e *Engine) NewHolder(owner string) *Holder { return &Holder{engine: e, owner: owner} }
+func (e *Engine) NewHolder(owner string) *Holder { return &Holder{engine: e, owner: owner, views: 0} }
 
 // SetViews records how many views read the session; only sessions with views
 // route changes to their window.
@@ -406,11 +412,11 @@ func (e *Engine) retract(n *entity, holders []*Holder, to route) {
 		return
 	}
 	if n.style != nil {
-		e.sink.Changed(Change{Key: n.visualKey, Entity: n.visualKey, holders: holders, route: to})
+		e.sink.Changed(Change{Key: n.visualKey, Entity: n.visualKey, Style: nil, Shared: false, holders: holders, route: to})
 	}
 	for _, part := range n.parts {
 		if part.style != nil {
-			e.sink.Changed(Change{Key: n.visualKey + "#" + part.key, Entity: n.visualKey, holders: holders, route: to})
+			e.sink.Changed(Change{Key: n.visualKey + "#" + part.key, Entity: n.visualKey, Style: nil, Shared: false, holders: holders, route: to})
 		}
 	}
 }
@@ -424,10 +430,16 @@ func incarnation(reference *resourcev2.ResourceReference) string {
 
 func (e *Engine) addEntity(o Observed) *entity {
 	address := o.Reference.Address
-	n := &entity{key: o.Key, visualKey: ResourceKeyPrefix + o.Key, provider: address.Provider, typ: address.Type,
-		scope: address.Scope, uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts}
+	n := &entity{
+		key: o.Key, visualKey: ResourceKeyPrefix + o.Key, provider: address.Provider, typ: address.Type, scope: address.Scope,
+		uid: incarnation(o.Reference), name: o.Name, labels: o.Labels, hasLabels: o.HasLabels, facts: o.Facts,
+		holders: nil, deleted: false, flags: 0,
+		parentKey: "", parentUID: "", parent: nil, cycle: nil, graphWalk: 0, graphFrom: 0, settled: 0,
+		user: nil, pack: nil, inherited: nil, lastParent: nil, style: nil, parts: nil, visuals: nil,
+		layers: nil,
+	}
 	e.entities[o.Key] = n
-	key := typeKey{provider: n.provider, typ: n.typ}
+	key := n.typeOf()
 	members := e.byType[key]
 	if members == nil {
 		members = map[*entity]struct{}{}
@@ -444,7 +456,7 @@ func (e *Engine) addEntity(o Observed) *entity {
 func (e *Engine) deleteEntity(n *entity) {
 	n.deleted = true
 	delete(e.entities, n.key)
-	key := typeKey{provider: n.provider, typ: n.typ}
+	key := n.typeOf()
 	if members := e.byType[key]; members != nil {
 		delete(members, n)
 		if len(members) == 0 {
@@ -531,9 +543,10 @@ func addressEnd(key string) int {
 		case escaped:
 			escaped = false
 		case quoted:
-			if c == '\\' {
+			switch c {
+			case '\\':
 				escaped = true
-			} else if c == '"' {
+			case '"':
 				quoted = false
 			}
 		case c == '"':

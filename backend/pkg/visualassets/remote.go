@@ -26,6 +26,16 @@ const (
 	remoteWorkers    = 2
 	remoteRoot       = "remote"
 	remoteIndexFile  = "remote-artwork.json"
+
+	// The artwork client's bounds.
+	artworkIdleTimeout   = 30 * time.Second
+	artworkIdleConns     = 2
+	artworkHeaderBytes   = 16 << 10
+	artworkMaxURLBytes   = 512
+	artworkMaxAddresses  = 16
+	artworkPermittedPort = "443"
+	// owner/repository/ref/file at least.
+	artworkPathSlashes = 4
 )
 
 // RemoteArtwork resolves artwork URLs that resources declare (a Helm chart's icon).
@@ -38,7 +48,7 @@ type RemoteArtwork interface {
 	Subscribe(func(url string, a Asset)) (cancel func())
 }
 
-// remoteArtworkHosts are the only hosts contacted. raw.githubusercontent.com
+// remoteArtworkHost is the only host contacted. raw.githubusercontent.com
 // serves static repository files and is where chart icons are overwhelmingly
 // published; it was previously limited to three repositories because the
 // fetched bytes reached the UI. They no longer do: every image is decoded,
@@ -47,26 +57,27 @@ type RemoteArtwork interface {
 // to contact GitHub for the icons their own charts declare. Other publishers'
 // hosts stay out: each one would be a further party learning which software a
 // cluster runs.
-var remoteArtworkHosts = map[string]bool{"raw.githubusercontent.com": true}
+const remoteArtworkHost = "raw.githubusercontent.com"
 
-// approvedArtworkURL admits https URLs of a static file on an allowed host,
+// approvedArtworkURL admits https URLs of a static file on the allowed host,
 // with no credentials, port, query, fragment, escapes or dot segments.
 func approvedArtworkURL(raw string) bool {
-	if len(raw) > 512 || strings.ContainsAny(raw, "?#%\\") {
+	if len(raw) > artworkMaxURLBytes || strings.ContainsAny(raw, "?#%\\") {
 		return false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || !remoteArtworkHosts[u.Host] ||
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || u.Host != remoteArtworkHost ||
 		path.Clean(u.Path) != u.Path || u.RawPath != "" {
 		return false
 	}
-	// owner/repository/ref/file at least.
-	return strings.Count(u.Path, "/") >= 4
+	return strings.Count(u.Path, "/") >= artworkPathSlashes
 }
 
+var errArtworkDestination = errors.New("artwork destination is not permitted")
+
+//nolint:gochecknoglobals // Fixed address blocks, read only.
 var (
-	errArtworkDestination = errors.New("artwork destination is not permitted")
-	publicIPv6            = netip.MustParsePrefix("2000::/3")
+	publicIPv6 = netip.MustParsePrefix("2000::/3")
 	// Globally numbered ranges can still be non-public. Exclude shared, test,
 	// protocol and transition networks in addition to private and local addresses.
 	specialNetworks = [...]netip.Prefix{
@@ -106,14 +117,14 @@ func artworkDial(
 ) func(context.Context, string, string) (net.Conn, error) {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
-		if err != nil || port != "443" || !remoteArtworkHosts[host] {
+		if err != nil || port != artworkPermittedPort || host != remoteArtworkHost {
 			return nil, errArtworkDestination
 		}
 		ips, err := lookup(ctx, "ip", host)
 		if err != nil {
 			return nil, err
 		}
-		if len(ips) == 0 || len(ips) > 16 {
+		if len(ips) == 0 || len(ips) > artworkMaxAddresses {
 			return nil, errArtworkDestination
 		}
 		for _, ip := range ips {
@@ -134,16 +145,17 @@ func artworkDial(
 }
 
 func newArtworkClient() *http.Client {
-	dialer := &net.Dialer{Timeout: remoteTimeout}
+	var dialer net.Dialer
+	dialer.Timeout = remoteTimeout
 	return &http.Client{
 		Timeout: remoteTimeout,
 		// A fresh transport uses no environment proxy, cookie jar or client credentials.
 		Transport: &http.Transport{
 			DialContext:            artworkDial(net.DefaultResolver.LookupNetIP, dialer.DialContext),
 			DisableCompression:     true,
-			IdleConnTimeout:        30 * time.Second,
-			MaxIdleConns:           2,
-			MaxResponseHeaderBytes: 16 << 10,
+			IdleConnTimeout:        artworkIdleTimeout,
+			MaxIdleConns:           artworkIdleConns,
+			MaxResponseHeaderBytes: artworkHeaderBytes,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
@@ -240,8 +252,9 @@ func newRemote(opts RemoteOptions, successTTL, missTTL time.Duration) (*Remote, 
 	r := &Remote{
 		store: opts.Store, file: filepath.Join(opts.Dir, remoteIndexFile), enabled: opts.Enabled,
 		client: opts.Client, now: opts.Now, successTTL: successTTL, missTTL: missTTL,
-		wake: make(chan struct{}, 1), jobs: make(chan string),
-		entries: make(map[string]remoteEntry), inflight: make(map[string]bool), subscribers: make(map[int]func(string, Asset)),
+		wake: make(chan struct{}, 1), jobs: make(chan string), stop: nil, done: sync.WaitGroup{},
+		mu: sync.Mutex{}, entries: make(map[string]remoteEntry), inflight: make(map[string]bool), subscribers: make(map[int]func(string, Asset)),
+		nextID: 0,
 	}
 	if r.client == nil {
 		r.client = newArtworkClient()
@@ -286,7 +299,8 @@ func (r *Remote) assetIDsLocked() []string {
 // Resolve implements RemoteArtwork.
 func (r *Remote) Resolve(_ context.Context, raw string) (Asset, bool) {
 	if !r.enabled() || !approvedArtworkURL(raw) {
-		return Asset{}, false
+		var none Asset
+		return none, false
 	}
 	r.mu.Lock()
 	entry, known := r.entries[raw]

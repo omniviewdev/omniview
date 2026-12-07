@@ -182,7 +182,8 @@ func BuildResourceCatalogWithReaders(
 					continue
 				}
 				seen[capability.Operation] = true
-				binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, Observation: observation, Target: target, Facts: readers.Facts}
+				binding := ResourceBinding{PluginID: route.PluginID, Route: route.Route, Type: descriptor.Type, Descriptor: descriptor, Observation: observation, Target: target}
+				binding.Facts = readers.Facts
 				binding.Target.Scope = capability.Scope
 				switch capability.Operation {
 				case resourcev2.OperationGet:
@@ -826,9 +827,9 @@ func DispatchResource(ctx context.Context, service resource.Service, tool ToolIn
 		if args.Reference == nil {
 			return nil, errors.New("reference required")
 		}
-		record, err := service.Get(ctx, binding.PluginID, resource.HostGetRequest{TargetID: tool.MCPName, Request: resourcev2.GetRequest{Route: binding.Route, Reference: *args.Reference, Representation: target.Representation}})
-		if err != nil {
-			return nil, err
+		record, getErr := service.Get(ctx, binding.PluginID, resource.HostGetRequest{TargetID: tool.MCPName, Request: resourcev2.GetRequest{Route: binding.Route, Reference: *args.Reference, Representation: target.Representation}})
+		if getErr != nil {
+			return nil, getErr
 		}
 		return describeRecords(binding.Facts, binding.Descriptor, []resource.HostRecord{record})[0], nil
 	case "resource.Enumerate", "resource.NativeQuery":

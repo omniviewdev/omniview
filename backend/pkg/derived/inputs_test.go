@@ -209,7 +209,15 @@ func folderDocument(folders ...string) any {
 func TestParseFoldersSkipsUnsoundFolders(t *testing.T) {
 	document := folderDocument("prod=Production", "=No id", "empty=", "prod=Again",
 		strings.Repeat("x", maxFolderIDBytes+1)+"=Long id", "bad=\xff")
-	document.(map[string]any)["folders"] = append(document.(map[string]any)["folders"].([]any), "not a folder", map[string]any{"id": 7, "name": "seven"})
+	root, ok := document.(map[string]any)
+	if !ok {
+		t.Fatal("the folder document is not an object")
+	}
+	folders, ok := root["folders"].([]any)
+	if !ok {
+		t.Fatal("the folder document has no folder list")
+	}
+	root["folders"] = append(folders, "not a folder", map[string]any{"id": 7, "name": "seven"})
 	got := ParseFolders(document)
 	if len(got) != 1 || got[0].ID != "prod" || got[0].Name != "Production" || got[0].Labels != nil {
 		t.Fatalf("folders %+v", got)
@@ -224,8 +232,8 @@ func TestParseFoldersSkipsUnsoundFolders(t *testing.T) {
 	for i := range maxFolders + 10 {
 		lots = append(lots, fmt.Sprintf("f%d=Folder %d", i, i))
 	}
-	if got := ParseFolders(folderDocument(lots...)); len(got) != maxFolders {
-		t.Fatalf("read %d folders, want %d", len(got), maxFolders)
+	if many := ParseFolders(folderDocument(lots...)); len(many) != maxFolders {
+		t.Fatalf("read %d folders, want %d", len(many), maxFolders)
 	}
 }
 

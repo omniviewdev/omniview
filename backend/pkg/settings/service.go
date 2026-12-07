@@ -413,7 +413,7 @@ func (s *Service) guard(values map[string]any) error {
 		if err != nil {
 			return err
 		}
-		if err := s.guards[id](setting.Value, values[id]); err != nil {
+		if err = s.guards[id](setting.Value, values[id]); err != nil {
 			return err
 		}
 	}

@@ -112,15 +112,19 @@ func TestVisualMigrationMovesV1AssetsIntoTheStore(t *testing.T) {
 	values, changed := MigrateResourceVisuals(assets)(map[string]any{"configuration": string(v1), "remoteArtwork": true})
 	require.True(t, changed)
 	require.Equal(t, true, values["remoteArtwork"])
-	migrated := values["configuration"].(string)
+	migrated, ok := values["configuration"].(string)
+	require.True(t, ok, "the migrated document is text")
 	require.True(t, validateVisualDocument(migrated).Valid)
 	require.NotContains(t, migrated, "data:image")
 
+	type packs struct {
+		Disabled []string `json:"disabled"`
+	}
 	var document struct {
-		Version  int                         `json:"version"`
-		Revision int                         `json:"revision"`
-		Rules    []map[string]any            `json:"rules"`
-		Packs    struct{ Disabled []string } `json:"packs"`
+		Version  int              `json:"version"`
+		Revision int              `json:"revision"`
+		Rules    []map[string]any `json:"rules"`
+		Packs    packs            `json:"packs"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(migrated), &document))
 	require.Equal(t, 2, document.Version)
@@ -129,8 +133,11 @@ func TestVisualMigrationMovesV1AssetsIntoTheStore(t *testing.T) {
 	require.Len(t, document.Rules, 3)
 
 	grafana := document.Rules[0]
-	style := grafana["style"].(map[string]any)
-	stored, ok := assets.Lookup(style["asset"].(string))
+	style, ok := grafana["style"].(map[string]any)
+	require.True(t, ok, "the migrated rule has a style")
+	asset, ok := style["asset"].(string)
+	require.True(t, ok, "the migrated style names its image")
+	stored, ok := assets.Lookup(asset)
 	require.True(t, ok, "the inline PNG moved into the store")
 	require.Equal(t, map[string]any{"icon": "chart", "tone": "orange", "asset": stored.ID, "identity": "grafana"}, style)
 	require.Equal(t, "Grafana", grafana["label"])
@@ -156,7 +163,9 @@ func TestVisualMigrationSalvagesADamagedV2Envelope(t *testing.T) {
 	migrate := MigrateResourceVisuals(openAssets(t))
 	values, changed := migrate(map[string]any{"configuration": `{"version":2,"revision":"9","rules":[` + validVisualRule + `],"packs":{"disabled":["kubernetes/kinds"]},"extra":1}`})
 	require.True(t, changed)
-	require.Equal(t, `{"version":2,"revision":0,"rules":[`+validVisualRule+`],"packs":{"disabled":["kubernetes/kinds"]}}`, values["configuration"])
+	configuration, ok := values["configuration"].(string)
+	require.True(t, ok, "the salvaged document is text")
+	require.JSONEq(t, `{"version":2,"revision":0,"rules":[`+validVisualRule+`],"packs":{"disabled":["kubernetes/kinds"]}}`, configuration)
 	require.True(t, validateVisualDocument(values["configuration"]).Valid)
 
 	for _, unreadable := range []string{"not json", `["version",2]`, `{"version":3,"rules":[]}`} {

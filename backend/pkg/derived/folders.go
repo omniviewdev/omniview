@@ -23,7 +23,7 @@ func ParseFolders(document any) []NamedInput {
 	if !ok {
 		return nil
 	}
-	if version, ok := root["version"].(float64); !ok || version != foldersVersion {
+	if version, number := root["version"].(float64); !number || version != foldersVersion {
 		return nil
 	}
 	list, _ := root["folders"].([]any)
@@ -40,7 +40,7 @@ func ParseFolders(document any) []NamedInput {
 			continue
 		}
 		seen[id] = true
-		out = append(out, NamedInput{ID: id, Name: name})
+		out = append(out, NamedInput{ID: id, Name: name, Labels: nil})
 	}
 	return out
 }

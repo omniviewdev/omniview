@@ -43,11 +43,12 @@ type styles struct {
 }
 
 func (s *styles) key(value resolved) styleKey {
-	key := styleKey{icon: value.glyph, tone: value.tone, identity: value.identity}
+	var src string
+	var mode Mode
 	if value.asset != nil {
-		key.src, key.mode = value.asset.url, value.asset.mode
+		src, mode = value.asset.url, value.asset.mode
 	}
-	return key
+	return styleKey{icon: value.glyph, src: src, mode: mode, tone: value.tone, identity: value.identity}
 }
 
 // acquire returns the interned style of value and holds a reference.

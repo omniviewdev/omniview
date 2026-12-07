@@ -74,7 +74,8 @@ func open(dir string, grace time.Duration, now func() time.Time, await ...string
 	if err != nil {
 		return nil, err
 	}
-	d := &Disk{dir: dir, grace: grace, now: now, used: make(map[string]time.Time), roots: make(map[string]map[string]struct{}), await: make(map[string]bool)}
+	d := &Disk{dir: dir, grace: grace, now: now, mu: sync.Mutex{}, used: make(map[string]time.Time),
+		roots: make(map[string]map[string]struct{}), await: make(map[string]bool), timer: nil, closed: false}
 	for _, root := range await {
 		d.await[root] = true
 	}
@@ -126,7 +127,7 @@ func (d *Disk) Put(ctx context.Context, name string, data []byte) (Asset, error)
 		return Asset{}, errors.New("visual asset store is closed")
 	}
 	if _, ok := d.used[id]; !ok {
-		if err := d.write(id, stored); err != nil {
+		if err = d.write(id, stored); err != nil {
 			return Asset{}, err
 		}
 	}
@@ -154,7 +155,8 @@ func (d *Disk) Lookup(id string) (Asset, bool) {
 	_, ok := d.used[id]
 	d.mu.Unlock()
 	if !ok {
-		return Asset{}, false
+		var none Asset
+		return none, false
 	}
 	return assetOf(id), true
 }

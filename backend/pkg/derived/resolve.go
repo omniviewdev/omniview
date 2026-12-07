@@ -34,14 +34,16 @@ type classified struct {
 
 func directOf(c *classified) picks {
 	if c == nil {
-		return picks{}
+		var none picks
+		return none
 	}
 	return c.direct
 }
 
 func propagatedOf(c *classified) picks {
 	if c == nil {
-		return picks{}
+		var none picks
+		return none
 	}
 	return c.propagated
 }
@@ -53,6 +55,13 @@ type classifier struct {
 	propagated picks
 	// matched collects every matching rule when a preview asks for them.
 	matched *[]*crule
+}
+
+// newClassifier classifies for origin; matched, when not nil, collects every
+// matching rule.
+func newClassifier(origin *entity, matched *[]*crule) classifier {
+	var none picks
+	return classifier{origin: origin, direct: none, propagated: none, matched: matched}
 }
 
 func (c *classifier) consider(rule *crule) {
@@ -99,7 +108,8 @@ type inherited struct {
 
 func (i *inherited) parts() (picks, picks, *releaseLayer) {
 	if i == nil {
-		return picks{}, picks{}, nil
+		var none picks
+		return none, none, nil
 	}
 	return i.user, i.pack, i.release
 }
@@ -165,7 +175,8 @@ type releaseLayer struct {
 	iconRule, toneRule, identityRule *crule
 }
 
-var blockedLayer = &releaseLayer{}
+//nolint:gochecknoglobals // One shared layer that is never written: inherited tiers compare layers by address.
+var blockedLayer = new(releaseLayer)
 
 func (l *releaseLayer) hasIcon() bool { return l != nil && (l.glyph != "" || l.asset != nil) }
 
@@ -200,7 +211,8 @@ func firstPick(values ...pick) pick {
 			return value
 		}
 	}
-	return pick{}
+	var none pick
+	return none
 }
 
 // resolved is one entity's style after precedence, with the rule (or layer)
@@ -255,8 +267,10 @@ func resolveEntity(user, pack *classified, release *releaseLayer, parent *inheri
 // a part, a connection, a folder.
 func resolveDirect(user, pack *classified) resolved {
 	style := fromPicks(directOf(user), directOf(pack))
-	return resolved{glyph: style.glyph, asset: style.asset, tone: style.tone, identity: style.identity,
-		above: style.glyph != "" || style.asset != nil || style.tone != "" || style.identity != ""}
+	var out resolved
+	out.glyph, out.asset, out.tone, out.identity = style.glyph, style.asset, style.tone, style.identity
+	out.above = style.glyph != "" || style.asset != nil || style.tone != "" || style.identity != ""
+	return out
 }
 
 // typeDefault is the merged pack type style of one type, per property by

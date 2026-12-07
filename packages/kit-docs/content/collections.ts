@@ -61,6 +61,16 @@ export const entries = {
       'Keep the kind name in text because the tile is hidden from assistive technology. Use Status for a condition, not KindTile.',
     ],
   },
+  ResourceGlyph: {
+    category: 'Collections',
+    summary: 'Draw the glyph the host resolved for a resource, its type, a connection, or a folder, with a fixed icon as the fallback.',
+    guidance: [
+      'Pass the object key as visual, its type key as type, and an icon as fallback. The object visual wins, then the type default, then the fallback.',
+      'Wrap the window in one VisualSourceProvider that reads the host store. Without a provider, every glyph draws its fallback.',
+      'Pass the visible name or kind as label. A resolved identity is announced only when that text does not already say it.',
+      'Use badge to mark a tool glyph, such as a terminal, with the resource it belongs to. Use KindTile when the view chooses the glyph itself.',
+    ],
+  },
   QuickFilters: {
     category: 'Collections',
     summary: 'Offer a short, mutually exclusive set of counted filters, with an automatic All option.',

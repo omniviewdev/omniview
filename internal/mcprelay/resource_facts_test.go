@@ -21,6 +21,20 @@ func derivedJSON(t *testing.T, facts *derived.EntityFacts) string {
 	return string(data)
 }
 
+func recordOf(t *testing.T, value any) ResourceRecord {
+	t.Helper()
+	record, ok := value.(ResourceRecord)
+	require.True(t, ok, "a read answered %T, not a record", value)
+	return record
+}
+
+func collectionOf(t *testing.T, value any) ResourceCollection {
+	t.Helper()
+	collection, ok := value.(ResourceCollection)
+	require.True(t, ok, "a list answered %T, not a collection", value)
+	return collection
+}
+
 func tierFacts(values map[string]string) *resourcev2.DerivedFacts {
 	facts := map[string]resourcev2.FactValue{}
 	for name, value := range values {
@@ -51,8 +65,8 @@ func TestResourceReadsCarryDerivedFactsAndIdentity(t *testing.T) {
 
 	value, err := laneCall(t, ctrl, get, map[string]any{"reference": laneReference(get, "opaque/items")})
 	require.NoError(t, err)
-	record := value.(ResourceRecord)
-	require.Equal(t, `{"facts":{"name":"item","tier":"gold","type":"opaque/items"},"identity":"gold"}`, derivedJSON(t, record.Derived))
+	record := recordOf(t, value)
+	require.JSONEq(t, `{"facts":{"name":"item","tier":"gold","type":"opaque/items"},"identity":"gold"}`, derivedJSON(t, record.Derived))
 	encoded, err := json.Marshal(record)
 	require.NoError(t, err)
 	var wire map[string]json.RawMessage
@@ -65,14 +79,14 @@ func TestResourceReadsCarryDerivedFactsAndIdentity(t *testing.T) {
 	source.facts = tierFacts(map[string]string{"tier": "gold", "secret": "x"})
 	value, err = laneCall(t, ctrl, get, map[string]any{"reference": laneReference(get, "opaque/items")})
 	require.NoError(t, err)
-	require.Equal(t, `{"facts":{"name":"item","type":"opaque/items"}}`, derivedJSON(t, value.(ResourceRecord).Derived))
+	require.JSONEq(t, `{"facts":{"name":"item","type":"opaque/items"}}`, derivedJSON(t, recordOf(t, value).Derived))
 
 	source.facts = tierFacts(map[string]string{"tier": "silver"})
 	value, err = DispatchResource(invocation.HostContext(context.Background()), ctrl, list, json.RawMessage(`{"limit":2}`))
 	require.NoError(t, err)
-	page := value.(ResourceCollection)
+	page := collectionOf(t, value)
 	require.Len(t, page.Records, 2)
-	require.Equal(t, `{"facts":{"name":"0","tier":"silver","type":"opaque/items"},"identity":"first"}`, derivedJSON(t, page.Records[0].Derived))
+	require.JSONEq(t, `{"facts":{"name":"0","tier":"silver","type":"opaque/items"},"identity":"first"}`, derivedJSON(t, page.Records[0].Derived))
 	require.Empty(t, page.Records[1].Derived.Identity)
 	encoded, err = json.Marshal(page)
 	require.NoError(t, err)
@@ -93,6 +107,6 @@ func TestResourceReadsCarryDerivedFactsAndIdentity(t *testing.T) {
 	}, 5*time.Second, 5*time.Millisecond)
 	value, err = DispatchResource(invocation.HostContext(context.Background()), ctrl, list, json.RawMessage(`{"limit":2}`))
 	require.NoError(t, err)
-	require.Equal(t, `{"facts":{"name":"1","tier":"gold","type":"opaque/items"},"identity":"gold"}`, derivedJSON(t, value.(ResourceCollection).Records[1].Derived))
+	require.JSONEq(t, `{"facts":{"name":"1","tier":"gold","type":"opaque/items"},"identity":"gold"}`, derivedJSON(t, collectionOf(t, value).Records[1].Derived))
 	require.Equal(t, pages+1, source.pages, "describing records costs no plugin call beyond the read")
 }

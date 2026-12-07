@@ -184,7 +184,7 @@ type switchable struct {
 
 func (s *switchable) client() *http.Client {
 	client := newArtworkClient()
-	client.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+	client.Transport = roundTrip(func(*http.Request) (*http.Response, error) {
 		s.calls.Add(1)
 		body := s.body.Load()
 		if body == nil {

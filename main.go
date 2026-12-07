@@ -469,6 +469,8 @@ func main() {
 			enabled, _ := settingsProvider.GetBool(coresettings.ResourceVisualsRemoteArtwork)
 			return enabled
 		},
+		Client: nil, // the hardened artwork client
+		Now:    nil, // time.Now
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot open chart icon cache: %v\n", err)
@@ -621,8 +623,8 @@ func main() {
 	})
 	// Connection folders live in each plugin's data; folder rules read their names.
 	visualEngine.SetFolderSource(func(plugin string) []derived.NamedInput {
-		document, err := dataController.Get(plugin, derived.FoldersDataKey)
-		if err != nil {
+		document, readErr := dataController.Get(plugin, derived.FoldersDataKey)
+		if readErr != nil {
 			return nil
 		}
 		return derived.ParseFolders(document)

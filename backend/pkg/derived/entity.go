@@ -63,12 +63,22 @@ type partState struct {
 	style   *VisualStyle
 }
 
+// The facts the host derives for every entity, besides its scope dimensions.
+const (
+	nameFact   = "name"
+	typeFact   = "type"
+	labelsFact = "labels"
+)
+
 // Lookup reads an entity fact: the host-derived name, type, labels and scope
 // dimensions, then the plugin's derived facts.
 func (n *entity) Lookup(name string) (Value, bool) {
 	v := view{entity: n, name: n.name, labels: n.labels, hasLabels: n.hasLabels, facts: n.facts}
 	return v.Lookup(name)
 }
+
+// typeOf is the key of n's type: its own rules and its index, not a part's.
+func (n *entity) typeOf() typeKey { return typeKey{provider: n.provider, typ: n.typ, part: ""} }
 
 // view is an entity's facts at one moment, to compare before and after.
 type view struct {
@@ -81,15 +91,15 @@ type view struct {
 
 func (v *view) Lookup(name string) (Value, bool) {
 	switch name {
-	case "name":
+	case nameFact:
 		return stringValue(v.name), true
-	case "type":
+	case typeFact:
 		return stringValue(v.entity.typ), true
-	case "labels":
+	case labelsFact:
 		if !v.hasLabels {
-			return Value{}, false
+			return absent()
 		}
-		return Value{kind: valueStringMap, dict: v.labels}, true
+		return dictValue(v.labels), true
 	}
 	for _, entry := range v.entity.scope {
 		if entry.Dimension == name {
@@ -102,9 +112,8 @@ func (v *view) Lookup(name string) (Value, bool) {
 // usedChanged reports whether a fact some rule reads differs.
 func usedChanged(fields []fieldRef, before, after facts) bool {
 	for _, ref := range fields {
-		probe := pred{field: ref.field, key: ref.key, keyed: ref.keyed}
-		a, aok := probe.read(before)
-		b, bok := probe.read(after)
+		a, aok := ref.read(before)
+		b, bok := ref.read(after)
 		if aok != bok || (aok && !sameValues(a, b)) {
 			return true
 		}
@@ -121,6 +130,8 @@ func sameValues(a, b Value) bool {
 		return slices.Equal(a.list, b.list)
 	case valueStringMap:
 		return sameDict(a.dict, b.dict)
+	case valueString, valueBool, valueNumber:
+		// Held in text and num.
 	}
 	return a.text == b.text && a.num == b.num
 }
@@ -151,7 +162,7 @@ func (e *Engine) observeChange(n *entity, o Observed) uint8 {
 	n.name, n.labels, n.hasLabels, n.facts = o.Name, o.Labels, o.HasLabels, o.Facts
 	after := &view{entity: n, name: n.name, labels: n.labels, hasLabels: n.hasLabels, facts: n.facts}
 	var flags uint8
-	if usedChanged(e.rulesFor(typeKey{provider: n.provider, typ: n.typ}).fields, before, after) {
+	if usedChanged(e.rulesFor(n.typeOf()).fields, before, after) {
 		flags |= flagUser | flagPack
 	}
 	if oldFacts != o.Facts {
@@ -183,7 +194,7 @@ func (e *Engine) updateParts(n *entity) bool {
 		}
 		switch {
 		case held == nil:
-			held = &partState{key: part.Category + "/" + part.Name, reclass: true}
+			held = &partState{facts: part, key: part.Category + "/" + part.Name, reclass: true, user: nil, pack: nil, style: nil}
 			changed = true
 			e.knowPart(n.provider, n.typ, part.Category)
 		case !sameFactList(held.facts.facts, part.facts):
@@ -434,7 +445,7 @@ func (e *Engine) layerFor(r *entity, link *Link) *releaseLayer {
 	if layer := r.layers[key]; layer != nil {
 		return layer
 	}
-	rules := e.rulesFor(typeKey{provider: r.provider, typ: r.typ})
+	rules := e.rulesFor(r.typeOf())
 	supply := fromPicks(e.classifyDirect(rules.user, link, r), e.classifyDirect(rules.pack, link, r))
 	if supply.identity == "" {
 		supply.identity = chart
@@ -446,17 +457,15 @@ func (e *Engine) layerFor(r *entity, link *Link) *releaseLayer {
 	if art := e.artwork(textOr(r, "chartIcon")); art != nil {
 		root.glyph, root.asset, root.iconRule = "", art, nil
 	}
-	layer := &releaseLayer{release: r, identity: supply.identity, identityRule: supply.identityRule}
+	iconSide, toneSide := root, root
 	if supply.glyph != "" || supply.asset != nil {
-		layer.glyph, layer.asset, layer.iconRule = supply.glyph, supply.asset, supply.iconRule
-	} else {
-		layer.glyph, layer.asset, layer.iconRule = root.glyph, root.asset, root.iconRule
+		iconSide = supply
 	}
 	if supply.tone != "" {
-		layer.tone, layer.toneRule = supply.tone, supply.toneRule
-	} else {
-		layer.tone, layer.toneRule = root.tone, root.toneRule
+		toneSide = supply
 	}
+	layer := &releaseLayer{glyph: iconSide.glyph, asset: iconSide.asset, tone: toneSide.tone, identity: supply.identity, release: r,
+		iconRule: iconSide.iconRule, toneRule: toneSide.toneRule, identityRule: supply.identityRule}
 	if r.layers == nil {
 		r.layers = map[layerKey]*releaseLayer{}
 	}
@@ -475,7 +484,7 @@ func (e *Engine) classify(buckets []*bucket, source facts, origin *entity, held 
 		return nil
 	}
 	e.pass++
-	c := classifier{origin: origin}
+	c := newClassifier(origin, nil)
 	for _, b := range buckets {
 		b.match(source, e.pass, &c)
 	}
@@ -484,10 +493,11 @@ func (e *Engine) classify(buckets []*bucket, source facts, origin *entity, held 
 
 func (e *Engine) classifyDirect(buckets []*bucket, source facts, origin *entity) picks {
 	if len(buckets) == 0 {
-		return picks{}
+		var none picks
+		return none
 	}
 	e.pass++
-	c := classifier{origin: origin}
+	c := newClassifier(origin, nil)
 	for _, b := range buckets {
 		b.match(source, e.pass, &c)
 	}
@@ -499,7 +509,7 @@ func (e *Engine) classifyDirect(buckets []*bucket, source facts, origin *entity)
 func (e *Engine) resolve(n *entity) {
 	flags := n.flags & needsResolve
 	n.flags &^= needsResolve
-	rules := e.rulesFor(typeKey{provider: n.provider, typ: n.typ})
+	rules := e.rulesFor(n.typeOf())
 	userBefore, packBefore := directOf(n.user), directOf(n.pack)
 	if flags&flagUser != 0 {
 		n.user = e.classify(rules.user, n, n, n.user)
@@ -572,7 +582,7 @@ func (n *entity) rebuildVisuals() {
 
 func (e *Engine) emit(n *entity, key string, style *VisualStyle) {
 	if e.sink != nil {
-		e.sink.Changed(Change{Key: key, Entity: n.visualKey, Style: style, holders: n.holders})
+		e.sink.Changed(Change{Key: key, Entity: n.visualKey, Style: style, Shared: false, holders: n.holders, route: routeAll})
 	}
 }
 

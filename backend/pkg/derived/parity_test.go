@@ -12,10 +12,10 @@ import (
 // These cases are the runtime resolver's (resourceVisuals/index.test.ts),
 // restated for address-keyed entities, member links and type targets.
 
-var matchesApp = []Selector{keyed("labels", "app", "dashboard")}
+func matchesApp() []Selector { return []Selector{keyed("labels", "app", "dashboard")} }
 
 func dashboardRule() Rule {
-	return Rule{ID: "dashboard", Target: target("deployment"), When: matchesApp,
+	return Rule{ID: "dashboard", Target: target("deployment"), When: matchesApp(),
 		Style: Style{Icon: "gauge", Tone: ToneOrange, Identity: "dashboard"}}
 }
 
@@ -79,9 +79,9 @@ func TestParityPropertiesResolveIndependentlyWithInheritanceAndTies(t *testing.T
 
 	h.upsert(nil, item{typ: "deployment", id: "deployment", labels: map[string]string{"app": "dashboard"}})
 	h.userRules(
-		Rule{ID: "z", Target: target("deployment"), When: matchesApp, Order: 1, Propagate: new(true), Style: Style{Icon: "other"}},
-		Rule{ID: "a", Target: target("deployment"), When: matchesApp, Order: 1, Propagate: new(true), Style: Style{Icon: "inherited", Tone: ToneBlue}},
-		Rule{ID: "private", Target: target("deployment"), When: matchesApp, Style: Style{Icon: "private"}},
+		Rule{ID: "z", Target: target("deployment"), When: matchesApp(), Order: 1, Propagate: new(true), Style: Style{Icon: "other"}},
+		Rule{ID: "a", Target: target("deployment"), When: matchesApp(), Order: 1, Propagate: new(true), Style: Style{Icon: "inherited", Tone: ToneBlue}},
+		Rule{ID: "private", Target: target("deployment"), When: matchesApp(), Style: Style{Icon: "private"}},
 		Rule{ID: "tone", Target: target("pod"), Style: Style{Tone: TonePurple}},
 	)
 	if got := h.style("deployment", "deployment"); got == nil || got.Icon != "private" {
@@ -101,7 +101,7 @@ func TestParityPropertiesResolveIndependentlyWithInheritanceAndTies(t *testing.T
 	if value.identityFrom.rule.id != "fixture/components/local" || value.identityFrom.origin != pod {
 		t.Fatalf("identity winner %s, want the pack rule on the pod", value.identityFrom.rule.id)
 	}
-	if picks := deployment.inherited.user; picks.icon.rule.id == "user/private" {
+	if handed := deployment.inherited.user; handed.icon.rule.id == "user/private" {
 		t.Fatal("a rule without propagate was handed to children")
 	}
 
@@ -203,7 +203,7 @@ func TestParityAssetsResolveOnlyWhenStored(t *testing.T) {
 	h := newHarness(t, dashboardRule())
 	h.upsert(nil, item{typ: "deployment", id: "workload", labels: map[string]string{"app": "dashboard"}})
 	id := strings.Repeat("b", 64)
-	personal := Rule{ID: "personal", Target: target("deployment"), When: matchesApp, Style: Style{Asset: id}}
+	personal := Rule{ID: "personal", Target: target("deployment"), When: matchesApp(), Style: Style{Asset: id}}
 	h.userRules(personal)
 	expectStyle(t, h.style("deployment", "workload"), VisualStyle{Icon: "gauge", Tone: ToneOrange, Identity: "dashboard"})
 

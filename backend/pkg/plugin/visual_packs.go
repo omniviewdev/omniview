@@ -27,7 +27,8 @@ type visualPacks struct {
 
 // SetVisualPacks connects plugin packs to the derived store. Native composition only.
 func (pm *pluginManager) SetVisualPacks(engine *derived.Engine) {
-	pm.visualPacks = &visualPacks{engine: engine, logger: pm.logger, read: pm.visualPackSource, queued: map[string]bool{}}
+	pm.visualPacks = &visualPacks{engine: engine, logger: pm.logger, read: pm.visualPackSource, mu: sync.Mutex{}, pending: nil,
+		queued: map[string]bool{}, running: false}
 }
 
 // visualPackSource reads a plugin's bundle location and declared packs while
@@ -119,10 +120,10 @@ func (v *visualPacks) load(id string) {
 	defer root.Close()
 	bundle := root.FS()
 	for _, file := range files {
-		pack, err := derived.ParsePack(id, bundle, file)
-		if err != nil {
-			failures = append(failures, derived.PackFailure{File: file, Message: err.Error()})
-			v.warn(id, file, err)
+		pack, parseErr := derived.ParsePack(id, bundle, file)
+		if parseErr != nil {
+			failures = append(failures, derived.PackFailure{File: file, Message: parseErr.Error()})
+			v.warn(id, file, parseErr)
 			continue
 		}
 		packs = append(packs, pack)

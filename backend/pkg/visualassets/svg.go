@@ -17,18 +17,27 @@ const (
 	maxSVGDepth    = 32
 	// A <use> may reference a group of further uses; with at most 8 the expansion product stays small.
 	maxSVGUses = 8
+
+	// The root element, the style element and attribute, and the reference attribute.
+	svgName   = "svg"
+	styleName = "style"
+	hrefName  = "href"
 )
 
 // Elements the rasterizer draws. Everything else in the SVG namespace that is
 // not refused below is dropped together with its subtree.
+//
+//nolint:gochecknoglobals // A constant table.
 var svgDrawn = map[string]bool{
-	"svg": true, "g": true, "defs": true, "title": true, "desc": true, "style": true,
+	svgName: true, "g": true, "defs": true, "title": true, "desc": true, styleName: true,
 	"path": true, "rect": true, "circle": true, "ellipse": true, "line": true, "polyline": true, "polygon": true,
 	"linearGradient": true, "radialGradient": true, "stop": true, "use": true,
 }
 
 // Elements that can run code, load another document or resource, or change
 // the drawing over time. A document containing one is refused, not repaired.
+//
+//nolint:gochecknoglobals // A constant table.
 var svgRefused = map[string]bool{
 	"script": true, "foreignObject": true, "image": true, "feImage": true, "iframe": true, "embed": true,
 	"object": true, "a": true, "animate": true, "animateMotion": true, "animateTransform": true, "set": true,
@@ -37,10 +46,12 @@ var svgRefused = map[string]bool{
 }
 
 // Presentation and geometry attributes the rasterizer reads. Others are dropped.
+//
+//nolint:gochecknoglobals // A constant table.
 var svgAttributes = map[string]bool{
-	"id": true, "class": true, "style": true, "viewBox": true, "width": true, "height": true,
+	"id": true, "class": true, styleName: true, "viewBox": true, "width": true, "height": true,
 	"x": true, "y": true, "x1": true, "y1": true, "x2": true, "y2": true, "cx": true, "cy": true, "r": true, "rx": true, "ry": true,
-	"fx": true, "fy": true, "d": true, "points": true, "transform": true, "offset": true, "href": true,
+	"fx": true, "fy": true, "d": true, "points": true, "transform": true, "offset": true, hrefName: true,
 	"fill": true, "fill-opacity": true, "fill-rule": true, "clip-rule": true, "opacity": true, "color": true,
 	"stroke": true, "stroke-width": true, "stroke-opacity": true, "stroke-linecap": true, "stroke-linejoin": true, "stroke-miterlimit": true,
 	"stop-color": true, "stop-opacity": true, "gradientUnits": true, "gradientTransform": true, "spreadMethod": true,
@@ -91,12 +102,12 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 				return nil, fmt.Errorf("%w: <%s>", ErrUnsafe, name)
 			}
 			for _, attr := range t.Attr {
-				if err := refusedAttribute(attr); err != nil {
+				if err = refusedAttribute(attr); err != nil {
 					return nil, err
 				}
 			}
 			if !sawRoot {
-				if name != "svg" || (t.Name.Space != "" && t.Name.Space != svgNamespace) {
+				if name != svgName || (t.Name.Space != "" && t.Name.Space != svgNamespace) {
 					return nil, fmt.Errorf("%w: root element is not <svg>", ErrInvalidImage)
 				}
 				sawRoot = true
@@ -117,7 +128,7 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 			stack = append(stack, name)
 			out.WriteByte('<')
 			out.WriteString(name)
-			if name == "svg" && len(stack) == 1 {
+			if name == svgName && len(stack) == 1 {
 				out.WriteString(` xmlns="` + svgNamespace + `"`)
 			}
 			for _, attr := range t.Attr {
@@ -128,7 +139,7 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 				out.WriteByte(' ')
 				out.WriteString(attr.Name.Local)
 				out.WriteString(`="`)
-				if err := xml.EscapeText(&out, []byte(value)); err != nil {
+				if err = xml.EscapeText(&out, []byte(value)); err != nil {
 					return nil, err
 				}
 				out.WriteByte('"')
@@ -146,12 +157,12 @@ func sanitizeSVG(data []byte) ([]byte, error) {
 			if dropped > 0 || len(stack) == 0 {
 				continue
 			}
-			if stack[len(stack)-1] == "style" {
-				if err := refusedStyleSheet(string(t)); err != nil {
+			if stack[len(stack)-1] == styleName {
+				if err = refusedStyleSheet(string(t)); err != nil {
 					return nil, err
 				}
 			}
-			if err := xml.EscapeText(&out, t); err != nil {
+			if err = xml.EscapeText(&out, t); err != nil {
 				return nil, err
 			}
 		}
@@ -167,7 +178,7 @@ func refusedAttribute(attr xml.Attr) error {
 	if strings.HasPrefix(name, "on") {
 		return fmt.Errorf("%w: event attribute %q", ErrUnsafe, attr.Name.Local)
 	}
-	if name == "href" || name == "src" {
+	if name == hrefName || name == "src" {
 		if !strings.HasPrefix(strings.TrimSpace(attr.Value), "#") {
 			return fmt.Errorf("%w: external reference", ErrUnsafe)
 		}
@@ -209,17 +220,17 @@ func keptAttribute(attr xml.Attr) (string, bool) {
 	default:
 		return "", false
 	}
-	if attr.Name.Space == xlinkNamespace && attr.Name.Local != "href" || !svgAttributes[attr.Name.Local] {
+	if attr.Name.Space == xlinkNamespace && attr.Name.Local != hrefName || !svgAttributes[attr.Name.Local] {
 		return "", false
 	}
-	if attr.Name.Local != "style" {
+	if attr.Name.Local != styleName {
 		return attr.Value, true
 	}
 	var kept []string
 	for declaration := range strings.SplitSeq(attr.Value, ";") {
 		property, value, ok := strings.Cut(declaration, ":")
 		property = strings.TrimSpace(property)
-		if ok && property != "style" && property != "href" && svgAttributes[property] {
+		if ok && property != styleName && property != hrefName && svgAttributes[property] {
 			kept = append(kept, property+":"+strings.TrimSpace(value))
 		}
 	}

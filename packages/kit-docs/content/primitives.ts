@@ -116,6 +116,7 @@ export const entries = {
     guidance: [
       'Pass name; the initials and, without color, a tint from four hues come from it, so one name looks the same everywhere. Use color for a solid data-palette fill.',
       'Use icon for a glyph or image for a picture from a data: or blob: URL. Never both. Sizes are 16, 20, 24, and 28; the shape is circle or square.',
+      'Pass visual with the key of a connection or folder to draw the picture or glyph and tone the host resolved for it. Without one, or without a VisualSourceProvider, the avatar keeps its own face.',
       'An avatar is decoration, because the name sits beside it. Pass label only when the avatar alone means something; it then becomes an image.',
     ],
   },

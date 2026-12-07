@@ -143,16 +143,16 @@ func TestWatchAnswersDefaultsAndSkipsWhatItCannotFollow(t *testing.T) {
 		t.Fatal(err)
 	}
 	var bindings [][2]json.RawMessage
-	if err := json.Unmarshal(encoded, &bindings); err != nil {
+	if err = json.Unmarshal(encoded, &bindings); err != nil {
 		t.Fatal(err)
 	}
 	answered := map[string]string{}
 	for _, binding := range bindings {
-		var key string
-		if err := json.Unmarshal(binding[0], &key); err != nil {
+		var name string
+		if err = json.Unmarshal(binding[0], &name); err != nil {
 			t.Fatal(err)
 		}
-		answered[key] = string(binding[1])
+		answered[name] = string(binding[1])
 	}
 	if answered[key] != "null" || answered[key+"#container/b"] != "null" || answered[ResourceKeyPrefix+"missing"] != "null" {
 		t.Fatalf("default bindings were not answered as null: %v", answered)

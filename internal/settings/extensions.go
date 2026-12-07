@@ -91,5 +91,5 @@ func validateDisabledExtensions(value any) settings.ValidationResult {
 		}
 		seen[id] = struct{}{}
 	}
-	return settings.ValidationResult{Valid: true, Code: "valid", Message: "Value is valid."}
+	return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
 }

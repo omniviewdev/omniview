@@ -29,6 +29,8 @@ const (
 	pluginArchiveName = "plugin.tar.gz"
 	// pluginArchiveMaxEntries bounds a published asset tree before packaging.
 	pluginArchiveMaxEntries = 100_000
+	// pluginArchiveFileMode is the mode of every archived file but the backend binary.
+	pluginArchiveFileMode = 0o644
 )
 
 // ArchivePluginStatus is the nonsecret receipt of one published and installed
@@ -169,7 +171,7 @@ func (g *BuildGraph) PublishPluginArchive(ctx context.Context, plugin devcontrac
 	if declaresPacks {
 		// Pack files ship as authored; the Go tests that check them stay in the source.
 		visualEntries, walkErr := archiveAssetEntries(filepath.Join(source, "visuals"), "visuals/", func(name string) bool {
-			return filepath.Ext(name) != ".go"
+			return !strings.HasSuffix(name, ".go")
 		})
 		if walkErr != nil {
 			return "", receipt, fmt.Errorf("archive plugin %s visual packs: %w", plugin.ID, walkErr)
@@ -251,7 +253,7 @@ func archiveAssetEntries(root, prefix string, keep func(name string) bool) ([]ar
 		if len(entries) >= pluginArchiveMaxEntries {
 			return fmt.Errorf("asset tree exceeds %d files", pluginArchiveMaxEntries)
 		}
-		entries = append(entries, archiveEntry{name: prefix + filepath.ToSlash(relative), path: path, mode: 0o644})
+		entries = append(entries, archiveEntry{name: prefix + filepath.ToSlash(relative), path: path, mode: pluginArchiveFileMode})
 		return nil
 	})
 	return entries, err
@@ -271,8 +273,8 @@ func writePluginArchive(destination string, metadata []byte, entries []archiveEn
 		header := func(name string, mode, size int64) *tar.Header {
 			return &tar.Header{Typeflag: tar.TypeReg, Name: name, Mode: mode, Size: size, ModTime: time.Unix(0, 0), Format: tar.FormatPAX}
 		}
-		if err := tw.WriteHeader(header("plugin.yaml", 0o644, int64(len(metadata)))); err != nil {
-			return err
+		if headerErr := tw.WriteHeader(header("plugin.yaml", pluginArchiveFileMode, int64(len(metadata)))); headerErr != nil {
+			return headerErr
 		}
 		if _, err := tw.Write(metadata); err != nil {
 			return err

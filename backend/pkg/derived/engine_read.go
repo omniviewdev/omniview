@@ -74,7 +74,8 @@ func (e *Engine) Facts(addressKey string) (EntityFacts, bool) {
 	defer e.mu.RUnlock()
 	n := e.entities[addressKey]
 	if n == nil {
-		return EntityFacts{}, false
+		var none EntityFacts
+		return none, false
 	}
 	return e.heldFacts(n), true
 }
@@ -117,7 +118,9 @@ func (e *Engine) Describe(inputs []DescribeInput) []*EntityFacts {
 			continue
 		}
 		address := input.Record.Reference.Address
-		n := &entity{provider: address.Provider, typ: address.Type, scope: address.Scope, name: address.ID}
+		// An identity the store does not hold: classified, never stored.
+		n := new(entity)
+		n.provider, n.typ, n.scope, n.name = address.Provider, address.Type, address.Scope, address.ID
 		if derived := input.Record.Derived; derived != nil {
 			n.facts = retainFactsAndParts(derived)
 		}
@@ -155,7 +158,7 @@ func (e *Engine) Describe(inputs []DescribeInput) []*EntityFacts {
 // type's default, and each part's from the part's rules (write lock held: the
 // classification stamps rules).
 func (e *Engine) identify(n *entity, facts *EntityFacts) {
-	rules := e.rulesFor(typeKey{provider: n.provider, typ: n.typ})
+	rules := e.rulesFor(n.typeOf())
 	facts.Identity = fromPicks(e.classifyDirect(rules.user, n, n), e.classifyDirect(rules.pack, n, n)).identity
 	if facts.Identity == "" {
 		facts.Identity = e.identityOf(n)
@@ -163,8 +166,8 @@ func (e *Engine) identify(n *entity, facts *EntityFacts) {
 	parts := n.facts.Parts()
 	for i := range parts {
 		part := &parts[i]
-		rules := e.rulesFor(typeKey{provider: n.provider, typ: n.typ, part: part.Category})
-		facts.Parts[i].Identity = fromPicks(e.classifyDirect(rules.user, part, n), e.classifyDirect(rules.pack, part, n)).identity
+		partRules := e.rulesFor(typeKey{provider: n.provider, typ: n.typ, part: part.Category})
+		facts.Parts[i].Identity = fromPicks(e.classifyDirect(partRules.user, part, n), e.classifyDirect(partRules.pack, part, n)).identity
 	}
 }
 
@@ -174,7 +177,7 @@ func (e *Engine) identityOf(n *entity) string {
 	if n.style != nil && n.style.Identity != "" {
 		return n.style.Identity
 	}
-	if info := e.known[typeKey{provider: n.provider, typ: n.typ}]; info != nil && info.style != nil {
+	if info := e.known[n.typeOf()]; info != nil && info.style != nil {
 		return info.style.Identity
 	}
 	return ""
@@ -182,9 +185,9 @@ func (e *Engine) identityOf(n *entity) string {
 
 // factsOf is every host-derived and plugin-derived fact of n itself.
 func factsOf(n *entity, labels map[string]string, hasLabels bool) EntityFacts {
-	out := EntityFacts{Facts: map[string]Value{"name": stringValue(n.name), "type": stringValue(n.typ)}}
+	out := EntityFacts{Facts: map[string]Value{nameFact: stringValue(n.name), typeFact: stringValue(n.typ)}, Identity: "", Parts: nil}
 	if hasLabels {
-		out.Facts["labels"] = Value{kind: valueStringMap, dict: labels}
+		out.Facts[labelsFact] = dictValue(labels)
 	}
 	for _, entry := range n.scope {
 		out.Facts[entry.Dimension] = stringValue(entry.Value)
@@ -198,7 +201,7 @@ func factsOf(n *entity, labels map[string]string, hasLabels bool) EntityFacts {
 }
 
 func summaryOf(part *PartFacts) PartSummary {
-	out := PartSummary{Category: part.Category, Name: part.Name}
+	out := PartSummary{Category: part.Category, Name: part.Name, Facts: nil, Identity: ""}
 	if len(part.facts) != 0 {
 		out.Facts = make(map[string]Value, len(part.facts))
 		for _, f := range part.facts {
@@ -265,7 +268,7 @@ func (e *Engine) Bindings(keys []string) []Binding {
 		if resource && len(key) == len(ResourceKeyPrefix)+len(address) {
 			n := e.entities[address]
 			if n == nil {
-				out = append(out, Binding{Key: key})
+				out = append(out, Binding{Key: key, Style: nil})
 				continue
 			}
 			out = append(out, Binding{Key: key, Style: n.style})
@@ -313,7 +316,7 @@ type PreviewWinner struct {
 // target's types are collected under the read lock and classified in chunks,
 // so one keystroke's preview never holds the store for a whole type.
 func (e *Engine) Preview(draft Rule) PreviewResult {
-	out := PreviewResult{Winners: []PreviewWinner{}, Samples: []PreviewSample{}, Issues: []Issue{}}
+	out := PreviewResult{Matches: 0, Winners: []PreviewWinner{}, Samples: []PreviewSample{}, Issues: []Issue{}}
 	if err := ValidateRule(draft); err != nil {
 		out.Issues = append(out.Issues, Issue{Rule: -1, ID: boundedText(draft.ID, maxRuleIDBytes), Message: sentence(err)})
 		return out
@@ -324,8 +327,8 @@ func (e *Engine) Preview(draft Rule) PreviewResult {
 			asset = &assetRef{id: stored.ID, url: stored.URL, mode: ModeImage}
 		}
 	}
-	rule := buildRule(compiledRule{rule: &draft, asset: asset}, tierUser)
-	p := previewer{e: e, rule: rule, out: &out}
+	rule := buildRule(compiledRule{rule: &draft, pack: "", asset: asset}, tierUser)
+	p := previewer{e: e, rule: rule, out: &out, won: false}
 	if draft.Target.Connection != nil || draft.Target.Folder != nil {
 		e.mu.Lock()
 		defer e.mu.Unlock()
@@ -388,7 +391,7 @@ func (p *previewer) entity(n *entity, category string) {
 		if !p.rule.test(n) {
 			return
 		}
-		rules := e.rulesFor(typeKey{provider: n.provider, typ: n.typ})
+		rules := e.rulesFor(n.typeOf())
 		user := p.classify(rules.user, n, n)
 		value := resolveEntity(user, n.pack, e.releaseOf(n), n.parentInherited(), e.defaultFor(n.provider, n.typ))
 		p.matched(n.visualKey, entityLabel(n), value)
@@ -414,12 +417,12 @@ type previewer struct {
 // classify is the user tier with the draft in place of a stored rule of its id.
 func (p *previewer) classify(buckets []*bucket, source facts, origin *entity) *classified {
 	p.e.pass++
-	matched := make([]*crule, 0, 8)
-	c := classifier{origin: origin, matched: &matched}
+	var matched []*crule
+	c := newClassifier(origin, &matched)
 	for _, b := range buckets {
 		b.match(source, p.e.pass, &c)
 	}
-	keep := classifier{origin: origin}
+	keep := newClassifier(origin, nil)
 	for _, rule := range matched {
 		if rule.id != p.rule.id {
 			keep.consider(rule)
@@ -445,11 +448,12 @@ func (p *previewer) matched(key, label string, value resolved) {
 }
 
 func styleOf(value resolved) *VisualStyle {
-	style := &VisualStyle{Icon: value.glyph, Tone: value.tone, Identity: value.identity}
+	var src string
+	var mode Mode
 	if value.asset != nil {
-		style.Src, style.Mode = value.asset.url, value.asset.mode
+		src, mode = value.asset.url, value.asset.mode
 	}
-	return style
+	return &VisualStyle{ID: 0, Icon: value.glyph, Src: src, Mode: mode, Tone: value.tone, Identity: value.identity}
 }
 
 // entityLabel is the entity's scope values and name: "default/nginx".
@@ -518,20 +522,7 @@ func (e *Engine) Catalog() CatalogResult {
 	out := CatalogResult{Targets: []CatalogTarget{}, Connections: []CatalogNamed{}, Folders: []CatalogNamed{}, Packs: []CatalogPack{},
 		UserIssues: append([]Issue{}, e.userIssues...)}
 	for _, info := range e.sortedKnown() {
-		label := info.label
-		if label == "" {
-			label = info.typ
-		}
-		target := CatalogTarget{Provider: info.provider, Type: info.typ, Label: label, Parts: info.parts, Facts: []resourcev2.FactField{
-			{Name: "name", Kind: resourcev2.FactKindString, Description: "Display name, or id."},
-			{Name: "type", Kind: resourcev2.FactKindString, Description: "Resource type."},
-			{Name: "labels", Kind: resourcev2.FactKindStringMap, Description: "Labels."},
-		}}
-		for _, dimension := range info.dims {
-			target.Facts = append(target.Facts, resourcev2.FactField{Name: dimension, Kind: resourcev2.FactKindString})
-		}
-		target.Facts = append(target.Facts, info.facts...)
-		out.Targets = append(out.Targets, target)
+		out.Targets = append(out.Targets, catalogTarget(info))
 	}
 	for _, named := range e.named {
 		item := CatalogNamed{Plugin: named.plugin, ID: named.id, Name: named.name}
@@ -548,25 +539,50 @@ func (e *Engine) Catalog() CatalogResult {
 	slices.SortFunc(out.Folders, byName)
 	for plugin, packs := range e.packs {
 		for _, held := range packs {
-			if held.pack == nil {
-				out.Packs = append(out.Packs, CatalogPack{ID: plugin + ":" + held.file, Plugin: plugin, Rules: []CatalogRule{},
-					Issues: []Issue{{Rule: -1, Message: held.failure}}})
-				continue
-			}
-			pack := held.pack
-			item := CatalogPack{ID: pack.ID, Plugin: plugin, Enabled: !slices.Contains(e.disabled, pack.ID), Rules: []CatalogRule{},
-				Issues: append([]Issue{}, held.issues...)}
-			for _, list := range [][]Rule{pack.Connections, pack.Rules} {
-				for i := range list {
-					rule := &list[i]
-					value := resolved{glyph: rule.Style.Icon, asset: held.assets[rule.Style.Asset], tone: rule.Style.Tone, identity: rule.Style.Identity}
-					item.Rules = append(item.Rules, CatalogRule{ID: rule.ID, Label: rule.Label, Target: rule.Target, When: rule.When, Part: rule.Part,
-						Style: styleOf(value)})
-				}
-			}
-			out.Packs = append(out.Packs, item)
+			out.Packs = append(out.Packs, e.catalogPack(plugin, held))
 		}
 	}
 	slices.SortFunc(out.Packs, func(a, b CatalogPack) int { return strings.Compare(a.ID, b.ID) })
 	return out
+}
+
+// catalogTarget is one known type with the facts its rules can read: the
+// host-derived ones, its scope dimensions and the facts the type declares.
+func catalogTarget(info *typeInfo) CatalogTarget {
+	label := info.label
+	if label == "" {
+		label = info.typ
+	}
+	target := CatalogTarget{Provider: info.provider, Type: info.typ, Label: label, Parts: info.parts, Facts: []resourcev2.FactField{
+		{Name: nameFact, Kind: resourcev2.FactKindString, Description: "Display name, or id."},
+		{Name: typeFact, Kind: resourcev2.FactKindString, Description: "Resource type."},
+		{Name: labelsFact, Kind: resourcev2.FactKindStringMap, Description: "Labels."},
+	}}
+	for _, dimension := range info.dims {
+		target.Facts = append(target.Facts, resourcev2.FactField{Name: dimension, Kind: resourcev2.FactKindString, Description: ""})
+	}
+	target.Facts = append(target.Facts, info.facts...)
+	return target
+}
+
+// catalogPack is one loaded pack and its rules, or a pack that failed to load
+// with the reason.
+func (e *Engine) catalogPack(plugin string, held *loadedPack) CatalogPack {
+	if held.pack == nil {
+		return CatalogPack{ID: plugin + ":" + held.file, Plugin: plugin, Enabled: false, Rules: []CatalogRule{},
+			Issues: []Issue{{Rule: -1, ID: "", Message: held.failure}}}
+	}
+	pack := held.pack
+	item := CatalogPack{ID: pack.ID, Plugin: plugin, Enabled: !slices.Contains(e.disabled, pack.ID), Rules: []CatalogRule{},
+		Issues: append([]Issue{}, held.issues...)}
+	for _, list := range [][]Rule{pack.Connections, pack.Rules} {
+		for i := range list {
+			rule := &list[i]
+			var value resolved
+			value.glyph, value.asset, value.tone, value.identity = rule.Style.Icon, held.assets[rule.Style.Asset], rule.Style.Tone, rule.Style.Identity
+			item.Rules = append(item.Rules, CatalogRule{ID: rule.ID, Label: rule.Label, Target: rule.Target, When: rule.When, Part: rule.Part,
+				Style: styleOf(value)})
+		}
+	}
+	return item
 }

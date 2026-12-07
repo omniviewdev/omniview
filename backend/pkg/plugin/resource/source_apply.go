@@ -391,7 +391,8 @@ func sourceMemberTransientEstimate(o resourcev2.SourceObservation, limit int) (i
 		}
 	}
 	// Comparing with and retaining the previous facts coexist with the decoded frame.
-	ok = ok && add(derived.EstimateBytes(o.Derived), 2)
+	const factCopies = 2
+	ok = ok && add(derived.EstimateBytes(o.Derived), factCopies)
 	for _, path := range o.DocumentCoverage.KnownAbsent {
 		ok = ok && add(cap(path.Segments), 256)
 		for _, segment := range path.Segments {

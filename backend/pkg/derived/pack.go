@@ -12,17 +12,23 @@ import (
 // PackSchema is the schema a pack file declares.
 const PackSchema = "omniview.visuals/v1"
 
+// Byte units of the pack bounds and their messages.
+const (
+	kib = 1 << 10
+	mib = 1 << 20
+)
+
 // Pack bounds.
 const (
 	// MaxPluginPacks bounds the packs one plugin declares.
 	MaxPluginPacks       = 32
-	maxPackBytes         = 4 << 20
+	maxPackBytes         = 4 * mib
 	maxPackRules         = 8192
 	maxPackTypes         = 4096
 	maxPackConnections   = 256
 	maxPackAssets        = 1024
-	maxPackAssetBytes    = 256 << 10
-	maxPackAssetTotal    = 16 << 20
+	maxPackAssetBytes    = 256 * kib
+	maxPackAssetTotal    = 16 * mib
 	maxPackAssetIDBytes  = 64
 	maxPackFilePathBytes = 256
 )
@@ -99,108 +105,170 @@ func ParsePack(pluginID string, fsys fs.FS, file string) (Pack, error) {
 		return Pack{}, fmt.Errorf("pack %s: %w", file, err)
 	}
 	var doc packDocument
-	if err := strictDecode(data, &doc); err != nil {
+	if err = strictDecode(data, &doc); err != nil {
 		return Pack{}, fmt.Errorf("pack %s is not well formed: %s", file, jsonProblem(err))
 	}
-	fail := func(format string, args ...any) (Pack, error) {
-		return Pack{}, fmt.Errorf("pack %s: %s", file, fmt.Sprintf(format, args...))
+	pack, err := doc.parse(pluginID, fsys, path.Dir(file))
+	if err != nil {
+		return Pack{}, fmt.Errorf("pack %s: %w", file, err)
 	}
+	return pack, nil
+}
+
+// parse validates a pack document of pluginID and reads its assets, which are
+// relative to dir.
+func (doc *packDocument) parse(pluginID string, fsys fs.FS, dir string) (Pack, error) {
 	if doc.Schema != PackSchema {
-		return fail("schema is not %q", PackSchema)
+		return Pack{}, fmt.Errorf("schema is not %q", PackSchema)
 	}
 	if !validPackID(doc.ID) || !strings.HasPrefix(doc.ID, pluginID+"/") {
-		return fail("id %q is not %q followed by a name", doc.ID, pluginID+"/")
+		return Pack{}, fmt.Errorf("id %q is not %q followed by a name", doc.ID, pluginID+"/")
 	}
-	switch {
-	case len(doc.Assets) > maxPackAssets:
-		return fail("declares more than %d assets", maxPackAssets)
-	case len(doc.Types) > maxPackTypes:
-		return fail("declares more than %d type styles", maxPackTypes)
-	case len(doc.Connections) > maxPackConnections:
-		return fail("declares more than %d connection rules", maxPackConnections)
-	case len(doc.Rules) > maxPackRules:
-		return fail("declares more than %d rules", maxPackRules)
+	if err := doc.checkCounts(); err != nil {
+		return Pack{}, err
 	}
-	pack := Pack{ID: doc.ID, Plugin: pluginID}
-	modes := make(map[string]Mode, len(doc.Assets))
-	total := 0
-	dir := path.Dir(file)
-	for i, asset := range doc.Assets {
-		if asset.ID == "" || len(asset.ID) > maxPackAssetIDBytes || !idText(asset.ID) {
-			return fail("asset %d has an invalid id", i+1)
-		}
-		if _, dup := modes[asset.ID]; dup {
-			return fail("asset id %q is declared twice", asset.ID)
-		}
-		if asset.Mode != ModeMask && asset.Mode != ModeImage {
-			return fail("asset %q mode is not mask or image", asset.ID)
-		}
-		name := path.Join(dir, asset.File)
-		ext := path.Ext(name)
-		if asset.File == "" || len(asset.File) > maxPackFilePathBytes || !fs.ValidPath(name) || (ext != ".svg" && ext != ".png") {
-			return fail("asset %q file is not a .svg or .png inside the bundle", asset.ID)
-		}
-		bytes, err := readBounded(fsys, name, maxPackAssetBytes)
-		if err != nil {
-			return fail("asset %q: %v", asset.ID, err)
-		}
-		if total += len(bytes); total > maxPackAssetTotal {
-			return fail("assets exceed %d MiB", maxPackAssetTotal>>20)
-		}
-		modes[asset.ID] = asset.Mode
-		pack.Assets = append(pack.Assets, PackAsset{ID: asset.ID, File: name, Mode: asset.Mode, Data: bytes})
+	assets, modes, err := doc.readAssets(fsys, dir)
+	if err != nil {
+		return Pack{}, err
 	}
-	context := ruleContext{assets: modes}
-	for i, entry := range doc.Types {
-		target := Target{Provider: entry.Target.Provider, Type: entry.Target.Type}
-		if kind, err := validateTarget(target); err != nil || kind != targetResource {
-			return fail("type style %d: the target is {provider, type}", i+1)
-		}
-		if err := validateStyle(entry.Style, context); err != nil {
-			return fail("type style %d: %s", i+1, err)
-		}
-		pack.Types = append(pack.Types, TypeStyle{Target: target, Style: entry.Style})
+	context := ruleContext{user: false, assets: modes}
+	types, err := doc.typeStyles(context)
+	if err != nil {
+		return Pack{}, err
 	}
 	seen := make(map[string]bool, len(doc.Connections)+len(doc.Rules))
+	connections, err := doc.connectionRules(context, seen)
+	if err != nil {
+		return Pack{}, err
+	}
+	rules, err := doc.resourceRules(context, seen)
+	if err != nil {
+		return Pack{}, err
+	}
+	return Pack{ID: doc.ID, Plugin: pluginID, Assets: assets, Types: types, Connections: connections, Rules: rules}, nil
+}
+
+func (doc *packDocument) checkCounts() error {
+	switch {
+	case len(doc.Assets) > maxPackAssets:
+		return fmt.Errorf("declares more than %d assets", maxPackAssets)
+	case len(doc.Types) > maxPackTypes:
+		return fmt.Errorf("declares more than %d type styles", maxPackTypes)
+	case len(doc.Connections) > maxPackConnections:
+		return fmt.Errorf("declares more than %d connection rules", maxPackConnections)
+	case len(doc.Rules) > maxPackRules:
+		return fmt.Errorf("declares more than %d rules", maxPackRules)
+	}
+	return nil
+}
+
+// readAssets reads the declared assets from dir, with their modes by id.
+func (doc *packDocument) readAssets(fsys fs.FS, dir string) ([]PackAsset, map[string]Mode, error) {
+	var assets []PackAsset
+	modes := make(map[string]Mode, len(doc.Assets))
+	total := 0
+	for i, asset := range doc.Assets {
+		name, err := assetFile(i, asset, modes, dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		data, err := readBounded(fsys, name, maxPackAssetBytes)
+		if err != nil {
+			return nil, nil, fmt.Errorf("asset %q: %w", asset.ID, err)
+		}
+		if total += len(data); total > maxPackAssetTotal {
+			return nil, nil, fmt.Errorf("assets exceed %d MiB", maxPackAssetTotal/mib)
+		}
+		modes[asset.ID] = asset.Mode
+		assets = append(assets, PackAsset{ID: asset.ID, File: name, Mode: asset.Mode, Data: data})
+	}
+	return assets, modes, nil
+}
+
+// assetFile checks the declaration of asset i, whose id must not be in modes
+// yet, and names its file in the bundle.
+func assetFile(i int, asset packAssetJSON, modes map[string]Mode, dir string) (string, error) {
+	if asset.ID == "" || len(asset.ID) > maxPackAssetIDBytes || !idText(asset.ID) {
+		return "", fmt.Errorf("asset %d has an invalid id", i+1)
+	}
+	if _, dup := modes[asset.ID]; dup {
+		return "", fmt.Errorf("asset id %q is declared twice", asset.ID)
+	}
+	if asset.Mode != ModeMask && asset.Mode != ModeImage {
+		return "", fmt.Errorf("asset %q mode is not mask or image", asset.ID)
+	}
+	name := path.Join(dir, asset.File)
+	ext := path.Ext(name)
+	if asset.File == "" || len(asset.File) > maxPackFilePathBytes || !fs.ValidPath(name) || (ext != ".svg" && ext != ".png") {
+		return "", fmt.Errorf("asset %q file is not a .svg or .png inside the bundle", asset.ID)
+	}
+	return name, nil
+}
+
+func (doc *packDocument) typeStyles(context ruleContext) ([]TypeStyle, error) {
+	var types []TypeStyle
+	for i, entry := range doc.Types {
+		target := Target{Provider: entry.Target.Provider, Type: entry.Target.Type, Connection: nil, Folder: nil}
+		if kind, err := validateTarget(target); err != nil || kind != targetResource {
+			return nil, fmt.Errorf("type style %d: the target is {provider, type}", i+1)
+		}
+		if err := validateStyle(entry.Style, context); err != nil {
+			return nil, fmt.Errorf("type style %d: %w", i+1, err)
+		}
+		types = append(types, TypeStyle{Target: target, Style: entry.Style})
+	}
+	return types, nil
+}
+
+// connectionRules are the pack's connection rules; seen collects rule ids.
+func (doc *packDocument) connectionRules(context ruleContext, seen map[string]bool) ([]Rule, error) {
+	var rules []Rule
 	for i, entry := range doc.Connections {
 		id := entry.ID
 		if id == "" {
 			id = fmt.Sprintf("connections.%d", i+1)
 		}
-		rule := Rule{ID: fullRuleID(doc.ID, id), Target: Target{Connection: &PluginTarget{Plugin: entry.Target.Plugin}},
-			When: entry.When, Style: entry.Style, Order: entry.Order}
+		rule := Rule{ID: fullRuleID(doc.ID, id), Label: "", Enabled: nil,
+			Target: Target{Provider: "", Type: "", Connection: &PluginTarget{Plugin: entry.Target.Plugin}, Folder: nil},
+			When:   entry.When, Part: "", Style: entry.Style, Propagate: nil, Order: entry.Order}
 		if err := validateRule(&rule, context); err != nil {
-			return fail("connection rule %d: %s", i+1, err)
+			return nil, fmt.Errorf("connection rule %d: %w", i+1, err)
 		}
 		if seen[rule.ID] {
-			return fail("rule id %q is declared twice", rule.ID)
+			return nil, fmt.Errorf("rule id %q is declared twice", rule.ID)
 		}
 		seen[rule.ID] = true
-		pack.Connections = append(pack.Connections, rule)
+		rules = append(rules, rule)
 	}
+	return rules, nil
+}
+
+// resourceRules are the pack's resource rules; seen collects rule ids.
+func (doc *packDocument) resourceRules(context ruleContext, seen map[string]bool) ([]Rule, error) {
+	var rules []Rule
 	for i, raw := range doc.Rules {
 		rule, err := decodeRule(raw)
 		if err != nil {
-			return fail("rule %d: %s", i+1, err)
+			return nil, fmt.Errorf("rule %d: %w", i+1, err)
 		}
 		if rule.Target.Connection != nil || rule.Target.Folder != nil {
-			return fail("rule %d: pack rules target {provider, type}; connections have their own section", i+1)
+			return nil, fmt.Errorf("rule %d: pack rules target {provider, type}; connections have their own section", i+1)
 		}
 		local := rule.ID
 		rule.ID = fullRuleID(doc.ID, local)
 		if local == "" || len(local) > maxRuleIDBytes {
-			return fail("rule %d: the id is not 1 to 128 characters", i+1)
+			return nil, fmt.Errorf("rule %d: the id is not 1 to 128 characters", i+1)
 		}
-		if err := validateRule(&rule, context); err != nil {
-			return fail("rule %d (%s): %s", i+1, local, err)
+		if err = validateRule(&rule, context); err != nil {
+			return nil, fmt.Errorf("rule %d (%s): %w", i+1, local, err)
 		}
 		if seen[rule.ID] {
-			return fail("rule id %q is declared twice", rule.ID)
+			return nil, fmt.Errorf("rule id %q is declared twice", rule.ID)
 		}
 		seen[rule.ID] = true
-		pack.Rules = append(pack.Rules, rule)
+		rules = append(rules, rule)
 	}
-	return pack, nil
+	return rules, nil
 }
 
 // fullRuleID prefixes a pack-local id with the pack id unless it already is.
@@ -233,14 +301,14 @@ func readBounded(fsys fs.FS, name string, limit int) ([]byte, error) {
 		return nil, fmt.Errorf("%s is not a regular file", name)
 	}
 	if info.Size() > int64(limit) {
-		return nil, fmt.Errorf("%s is larger than %d KiB", name, limit>>10)
+		return nil, fmt.Errorf("%s is larger than %d KiB", name, limit/kib)
 	}
 	data, err := fs.ReadFile(fsys, name)
 	if err != nil {
 		return nil, fmt.Errorf("%s cannot be read", name)
 	}
 	if len(data) > limit {
-		return nil, fmt.Errorf("%s is larger than %d KiB", name, limit>>10)
+		return nil, fmt.Errorf("%s is larger than %d KiB", name, limit/kib)
 	}
 	return data, nil
 }

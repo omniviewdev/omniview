@@ -65,8 +65,8 @@ type visualDemand struct {
 }
 
 func newVisualDemand(c *controller) *visualDemand {
-	return &visualDemand{c: c, retry: visualDemandRetry, entries: map[demandKey]*demandEntry{}, sessions: map[*sourceSession]map[demandKey]bool{},
-		retries: map[*sourceSession]*time.Timer{}, queued: map[*sourceSession]bool{}}
+	return &visualDemand{c: c, retry: visualDemandRetry, mu: sync.Mutex{}, entries: map[demandKey]*demandEntry{}, sessions: map[*sourceSession]map[demandKey]bool{},
+		retries: map[*sourceSession]*time.Timer{}, dirty: nil, queued: map[*sourceSession]bool{}, running: false, stopped: false}
 }
 
 // visualLinkDeltaLocked counts the controller types a member's links name as
@@ -203,40 +203,13 @@ func (vd *visualDemand) run() {
 // catalog cannot be read, the session keeps what it holds and is reconciled
 // again later.
 func (vd *visualDemand) reconcile(s *sourceSession) {
-	s.mu.Lock()
-	closed := s.closed
-	owner, plugin, route, provider, own, scope := s.owner, s.pluginID, s.target.Route, s.target.Provider, s.target.Type, s.target.Scope
-	linked := make([]string, 0, len(s.visualLinks))
-	for typ := range s.visualLinks {
-		linked = append(linked, typ)
-	}
-	var base context.Context
-	release := false
-	if !closed {
-		base = context.WithoutCancel(s.ctx)
-		binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
-		release = slices.Contains(binding.Descriptor.Links, resourcev2.LinkRelationMember)
-	}
-	s.mu.Unlock()
-	desired := map[demandKey]resourcev2.QueryScope{}
-	if !closed {
-		_, catalog, err := vd.c.routeCatalog(base, plugin, route)
-		if err != nil {
+	subject := demandSubjectOf(s)
+	var desired map[demandKey]resourcev2.QueryScope // none once closed
+	if !subject.closed {
+		var err error
+		if desired, err = vd.desired(subject); err != nil {
 			vd.retryLater(s)
 			return
-		}
-		for i := range catalog.Types {
-			descriptor := &catalog.Types[i]
-			if catalog.Provider != provider || descriptor.Type == own ||
-				(!slices.Contains(linked, descriptor.Type) && (release || !slices.Contains(descriptor.Links, resourcev2.LinkRelationMember))) {
-				continue
-			}
-			demanded, err := demandScope(*descriptor, scope)
-			if err != nil {
-				continue
-			}
-			encoded, _ := json.Marshal(demanded) // strings and string slices only
-			desired[demandKey{owner: owner, plugin: plugin, connection: route.Connection, typ: descriptor.Type, scope: string(encoded)}] = demanded
 		}
 	}
 	vd.mu.Lock()
@@ -244,12 +217,78 @@ func (vd *visualDemand) reconcile(s *sourceSession) {
 		vd.mu.Unlock()
 		return
 	}
-	if closed {
+	if subject.closed {
 		if timer := vd.retries[s]; timer != nil {
 			timer.Stop()
 			delete(vd.retries, s)
 		}
 	}
+	acquire, released := vd.moveLocked(s, desired)
+	vd.mu.Unlock()
+	vd.c.sources.releaseInterests(released)
+	for _, key := range acquire {
+		vd.acquire(subject.base, key, desired[key])
+	}
+}
+
+// demandSubject is what reconcile reads of a session under its lock.
+type demandSubject struct {
+	closed   bool
+	base     context.Context // nil once closed
+	owner    string
+	plugin   string
+	route    resourcev2.AccessRoute
+	provider string
+	own      string
+	scope    resourcev2.QueryScope
+	linked   []string
+	release  bool // the session reads a release type
+}
+
+func demandSubjectOf(s *sourceSession) demandSubject {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	subject := demandSubject{closed: s.closed, base: nil, owner: s.owner, plugin: s.pluginID, route: s.target.Route,
+		provider: s.target.Provider, own: s.target.Type, scope: s.target.Scope, linked: make([]string, 0, len(s.visualLinks)), release: false}
+	for typ := range s.visualLinks {
+		subject.linked = append(subject.linked, typ)
+	}
+	if !subject.closed {
+		subject.base = context.WithoutCancel(s.ctx)
+		binding, _ := s.ctx.Value(sourceBindingKey{}).(sourceBinding)
+		subject.release = slices.Contains(binding.Descriptor.Links, resourcev2.LinkRelationMember)
+	}
+	return subject
+}
+
+// desired is every demand an open session names now: each type of its route's
+// catalog its members link to and, unless it reads a release type itself, each
+// release type, scoped like the session.
+func (vd *visualDemand) desired(subject demandSubject) (map[demandKey]resourcev2.QueryScope, error) {
+	_, catalog, err := vd.c.routeCatalog(subject.base, subject.plugin, subject.route)
+	if err != nil {
+		return nil, err
+	}
+	desired := map[demandKey]resourcev2.QueryScope{}
+	for i := range catalog.Types {
+		descriptor := &catalog.Types[i]
+		if catalog.Provider != subject.provider || descriptor.Type == subject.own ||
+			(!slices.Contains(subject.linked, descriptor.Type) && (subject.release || !slices.Contains(descriptor.Links, resourcev2.LinkRelationMember))) {
+			continue
+		}
+		demanded, scopeErr := demandScope(*descriptor, subject.scope)
+		if scopeErr != nil {
+			continue
+		}
+		encoded, _ := json.Marshal(demanded) // strings and string slices only
+		desired[demandKey{owner: subject.owner, plugin: subject.plugin, connection: subject.route.Connection, typ: descriptor.Type, scope: string(encoded)}] = demanded
+	}
+	return desired, nil
+}
+
+// moveLocked moves a session's held demands to desired. It returns the keys
+// whose source must open and the interests no session demands any more.
+func (vd *visualDemand) moveLocked(s *sourceSession, desired map[demandKey]resourcev2.QueryScope) ([]demandKey, []*sourceInterest) {
 	held := vd.sessions[s]
 	var acquire []demandKey
 	var released []*sourceInterest
@@ -263,17 +302,7 @@ func (vd *visualDemand) reconcile(s *sourceSession) {
 	keys := make(map[demandKey]bool, len(desired))
 	for key := range desired {
 		keys[key] = true
-		if held[key] {
-			continue
-		}
-		entry := vd.entries[key]
-		if entry == nil {
-			entry = &demandEntry{}
-			vd.entries[key] = entry
-		}
-		// A demand whose source did not open is tried again when a session names it anew.
-		if entry.refs++; entry.interest == nil && !entry.opening {
-			entry.opening = true
+		if !held[key] && vd.ref(key) {
 			acquire = append(acquire, key)
 		}
 	}
@@ -282,11 +311,23 @@ func (vd *visualDemand) reconcile(s *sourceSession) {
 	} else {
 		vd.sessions[s] = keys
 	}
-	vd.mu.Unlock()
-	vd.c.sources.releaseInterests(released)
-	for _, key := range acquire {
-		vd.acquire(base, key, desired[key])
+	return acquire, released
+}
+
+// ref adds one reference and reports whether the source must open: a demand
+// whose source did not open is tried again when a session names it anew.
+func (vd *visualDemand) ref(key demandKey) bool {
+	entry := vd.entries[key]
+	if entry == nil {
+		entry = &demandEntry{refs: 0, interest: nil, opening: false, timer: nil}
+		vd.entries[key] = entry
 	}
+	entry.refs++
+	if entry.interest != nil || entry.opening {
+		return false
+	}
+	entry.opening = true
+	return true
 }
 
 // demandScope scopes a demanded type like the session that names it: each of

@@ -95,7 +95,8 @@ func loadResourceCursor(token string, binding [32]byte, observation resource.Obs
 }
 
 func collectResources(ctx context.Context, service resource.Service, tool ToolInfo, args resourceArguments, target resourcev2.ReadTarget) (ResourceCollection, error) {
-	result := ResourceCollection{Records: []ResourceRecord{}, SourcePages: []resource.SourcePageMetadata{}, Target: target, Operation: tool.Resource.Operation}
+	result := ResourceCollection{Records: []ResourceRecord{}, Target: target, Operation: tool.Resource.Operation, SourcePages: []resource.SourcePageMetadata{},
+		Returned: 0, Truncated: false, Continuation: nil}
 	var records []resource.HostRecord
 	limit := args.Limit
 	if limit == 0 {

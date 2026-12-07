@@ -20,6 +20,7 @@ import (
 // subscribes to the same name before it calls Types.
 const EventVisuals = "resource-visuals"
 
+//nolint:gochecknoinits // Wails discovers event types only from direct RegisterEvent calls, which it asks to be made in init functions.
 func init() {
 	application.RegisterEvent[VisualsEvent](EventVisuals)
 }
@@ -85,8 +86,9 @@ type visualWindow struct {
 
 // NewResourceVisuals binds engine to windows of realm; it becomes the engine's sink.
 func NewResourceVisuals(engine *Engine, realm WindowRealm, assets visualassets.Store) *ResourceVisuals {
-	s := &ResourceVisuals{engine: engine, realm: realm, assets: assets, epoch: uuid.NewString(),
-		windows: map[invocation.WindowIdentity]*visualWindow{}, owners: map[string]*visualWindow{}, watched: map[string]map[*visualWindow]struct{}{}}
+	s := &ResourceVisuals{engine: engine, realm: realm, assets: assets, epoch: uuid.NewString(), mu: sync.Mutex{},
+		windows: map[invocation.WindowIdentity]*visualWindow{}, owners: map[string]*visualWindow{}, watched: map[string]map[*visualWindow]struct{}{},
+		retire: sync.Once{}}
 	engine.SetSink(visualSink{s})
 	return s
 }
@@ -123,7 +125,7 @@ func (s *ResourceVisuals) window(ctx context.Context) (*visualWindow, error) {
 	held := s.windows[identity]
 	if held == nil {
 		held = &visualWindow{identity: identity, window: window, owner: scope.Principal().Owner(), keys: map[string]struct{}{},
-			pending: map[string]*VisualStyle{}}
+			pending: map[string]*VisualStyle{}, timer: nil, emit: sync.Mutex{}, pins: sync.Mutex{}}
 		s.windows[identity] = held
 		s.owners[held.owner] = held
 	}
@@ -190,7 +192,7 @@ func (s *ResourceVisuals) Watch(ctx context.Context, keys []string) (WatchAnswer
 		s.mu.Unlock()
 		return WatchAnswer{}, resourcev2.NewError("NOT_FOUND", "The window closed.")
 	}
-	answer := WatchAnswer{}
+	var answer WatchAnswer
 	accepted := make([]string, 0, min(len(keys), maxKeysPerCall))
 	var added []string
 	for i, key := range keys {
@@ -353,7 +355,7 @@ func (s *ResourceVisuals) flush(held *visualWindow) {
 	if !live || len(pending) == 0 {
 		return
 	}
-	event := VisualsEvent{Epoch: s.epoch}
+	event := VisualsEvent{Epoch: s.epoch, Set: nil, Clear: nil}
 	for key, style := range pending {
 		if style == nil {
 			event.Clear = append(event.Clear, key)

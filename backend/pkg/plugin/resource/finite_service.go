@@ -303,5 +303,5 @@ func envelopeRecord(generationID, owner, targetID string, target resourcev2.Read
 	}
 	facts := record.Derived
 	record.Derived = nil
-	return HostRecord{Key: key, AddressKey: addressKey, TargetID: targetID, Record: record, Route: target.Route, facts: facts}, nil
+	return HostRecord{Key: key, AddressKey: addressKey, TargetID: targetID, Record: record, Route: target.Route, Visuals: nil, facts: facts}, nil
 }

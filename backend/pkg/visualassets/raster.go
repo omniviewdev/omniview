@@ -37,7 +37,7 @@ var (
 	ErrUnsafe = errors.New("SVG contains active or external content")
 )
 
-var pngSignature = []byte("\x89PNG\r\n\x1a\n")
+const pngSignature = "\x89PNG\r\n\x1a\n"
 
 // normalize turns PNG or SVG input into the stored PNG: decoded, bounded,
 // scaled to at most Side and re-encoded, so no publisher bytes or ancillary
@@ -48,7 +48,7 @@ func normalize(name string, data []byte) ([]byte, error) {
 	}
 	ext := strings.ToLower(path.Ext(name))
 	switch {
-	case bytes.HasPrefix(data, pngSignature) && (ext == "" || ext == ".png"):
+	case bytes.HasPrefix(data, []byte(pngSignature)) && (ext == "" || ext == ".png"):
 		return normalizePNG(data)
 	case looksLikeSVG(data) && (ext == "" || ext == ".svg"):
 		return rasterizeSVG(data)
@@ -97,6 +97,7 @@ func fit(w, h float64, shrink bool) (int, int) {
 	return max(1, int(math.Round(w*scale))), max(1, int(math.Round(h*scale)))
 }
 
+//nolint:nonamedreturns // The deferred recover replaces the result of a drawing that panicked.
 func rasterizeSVG(data []byte) (out []byte, err error) {
 	clean, err := sanitizeSVG(data)
 	if err != nil {
@@ -119,13 +120,13 @@ func rasterizeSVG(data []byte) (out []byte, err error) {
 	}
 	// Preserve the aspect ratio and center the drawing in a transparent square.
 	scale := Side / math.Max(box.W, box.H)
-	offsetX, offsetY := (Side-box.W*scale)/2, (Side-box.H*scale)/2
+	offsetX, offsetY := (Side-box.W*scale)/2, (Side-box.H*scale)/2 //nolint:mnd // Half the free space on each side centers the drawing.
 	icon.Transform = rasterx.Identity.Translate(offsetX, offsetY).Scale(scale, scale).Translate(-box.X, -box.Y)
 	canvas := image.NewRGBA(image.Rect(0, 0, Side, Side))
 	scanner := rasterx.NewScannerGV(Side, Side, canvas, canvas.Bounds())
 	icon.Draw(rasterx.NewDasher(Side, Side, scanner), 1)
 	pixels := image.NewNRGBA(canvas.Bounds())
-	xdraw.Draw(pixels, pixels.Bounds(), canvas, image.Point{}, xdraw.Src)
+	xdraw.Draw(pixels, pixels.Bounds(), canvas, canvas.Bounds().Min, xdraw.Src)
 	return encode(pixels)
 }
 
@@ -141,7 +142,7 @@ func encode(pixels *image.NRGBA) ([]byte, error) {
 		return nil, fmt.Errorf("%w: image is fully transparent", ErrInvalidImage)
 	}
 	var out bytes.Buffer
-	encoder := png.Encoder{CompressionLevel: png.BestCompression}
+	encoder := png.Encoder{CompressionLevel: png.BestCompression, BufferPool: nil}
 	if err := encoder.Encode(&out, pixels); err != nil {
 		return nil, err
 	}

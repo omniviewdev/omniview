@@ -30,7 +30,35 @@ type Value struct {
 	dict map[string]string
 }
 
-func stringValue(text string) Value { return Value{kind: valueString, text: text} }
+func stringValue(text string) Value {
+	return Value{kind: valueString, text: text, num: 0, list: nil, dict: nil}
+}
+
+func listValue(list []string) Value {
+	return Value{kind: valueStrings, text: "", num: 0, list: list, dict: nil}
+}
+
+func dictValue(dict map[string]string) Value {
+	return Value{kind: valueStringMap, text: "", num: 0, list: nil, dict: dict}
+}
+
+func boolValue(value bool) Value {
+	var num float64
+	if value {
+		num = 1
+	}
+	return Value{kind: valueBool, text: "", num: num, list: nil, dict: nil}
+}
+
+func numberValue(num float64) Value {
+	return Value{kind: valueNumber, text: "", num: num, list: nil, dict: nil}
+}
+
+// absent is a lookup's answer for a fact that is not there.
+func absent() (Value, bool) {
+	var unset Value
+	return unset, false
+}
 
 // MarshalJSON encodes the plain JSON value, as the SDK's FactValue does.
 func (v Value) MarshalJSON() ([]byte, error) {
@@ -132,7 +160,7 @@ func NewFactSet(derived *resourcev2.DerivedFacts, authorities LinkAuthorities) (
 
 // retainFactsAndParts retains derived's own and part facts, not its links.
 func retainFactsAndParts(derived *resourcev2.DerivedFacts) *FactSet {
-	set := &FactSet{facts: retainFacts(derived.Facts)}
+	set := &FactSet{facts: retainFacts(derived.Facts), parts: nil, links: nil, bytes: 0}
 	if len(derived.Parts) != 0 {
 		set.parts = make([]PartFacts, len(derived.Parts))
 		for i, part := range derived.Parts {
@@ -221,14 +249,14 @@ func (s *FactSet) Links() []Link {
 // Lookup reads one entity fact.
 func (s *FactSet) Lookup(name string) (Value, bool) {
 	if s == nil {
-		return Value{}, false
+		return absent()
 	}
 	return lookupFact(s.facts, name)
 }
 
 // Lookup reads one part fact; the part's name is the fact "name".
 func (p *PartFacts) Lookup(name string) (Value, bool) {
-	if name == "name" {
+	if name == nameFact {
 		return stringValue(p.Name), true
 	}
 	return lookupFact(p.facts, name)
@@ -240,7 +268,7 @@ func (l *Link) Lookup(name string) (Value, bool) { return lookupFact(l.facts, na
 func lookupFact(facts []fact, name string) (Value, bool) {
 	i, found := slices.BinarySearchFunc(facts, name, func(f fact, name string) int { return strings.Compare(f.name, name) })
 	if !found {
-		return Value{}, false
+		return absent()
 	}
 	return facts[i].value, true
 }
@@ -269,28 +297,26 @@ func retainFacts(values map[string]resourcev2.FactValue) []fact {
 func retainValue(value resourcev2.FactValue) Value {
 	switch value.Kind() {
 	case resourcev2.FactKindString:
-		return Value{kind: valueString, text: strings.Clone(*value.String)}
+		return stringValue(strings.Clone(*value.String))
 	case resourcev2.FactKindStrings:
 		list := make([]string, len(value.Strings))
 		for i, item := range value.Strings {
 			list[i] = strings.Clone(item)
 		}
-		return Value{kind: valueStrings, list: list}
+		return listValue(list)
 	case resourcev2.FactKindStringMap:
 		dict := make(map[string]string, len(value.StringMap))
 		for key, item := range value.StringMap {
 			dict[strings.Clone(key)] = strings.Clone(item)
 		}
-		return Value{kind: valueStringMap, dict: dict}
+		return dictValue(dict)
 	case resourcev2.FactKindBool:
-		if *value.Bool {
-			return Value{kind: valueBool, num: 1}
-		}
-		return Value{kind: valueBool}
+		return boolValue(*value.Bool)
 	case resourcev2.FactKindNumber:
-		return Value{kind: valueNumber, num: *value.Number}
+		return numberValue(*value.Number)
 	}
-	return Value{}
+	var unset Value
+	return unset
 }
 
 func sameFacts(held []fact, values map[string]resourcev2.FactValue) bool {
@@ -336,29 +362,32 @@ func sameDict(a, b map[string]string) bool {
 }
 
 func cloneAddress(address resourcev2.ResourceAddress) resourcev2.ResourceAddress {
-	out := resourcev2.ResourceAddress{Provider: strings.Clone(address.Provider), Authority: strings.Clone(address.Authority),
-		Type: strings.Clone(address.Type), ID: strings.Clone(address.ID)}
+	var scope []resourcev2.ScopeEntry
 	if len(address.Scope) != 0 {
-		out.Scope = make([]resourcev2.ScopeEntry, len(address.Scope))
+		scope = make([]resourcev2.ScopeEntry, len(address.Scope))
 		for i, entry := range address.Scope {
-			out.Scope[i] = resourcev2.ScopeEntry{Dimension: strings.Clone(entry.Dimension), Value: strings.Clone(entry.Value)}
+			scope[i] = resourcev2.ScopeEntry{Dimension: strings.Clone(entry.Dimension), Value: strings.Clone(entry.Value)}
 		}
 	}
-	return out
+	return resourcev2.ResourceAddress{Provider: strings.Clone(address.Provider), Authority: strings.Clone(address.Authority),
+		Type: strings.Clone(address.Type), ID: strings.Clone(address.ID), Scope: scope}
 }
 
 // Retained-size model: fixed headers per value, entry, part and link, plus the
 // text. A link's key is charged sevenfold (JSON can escape sixfold) and its
 // address once more; its authority at least boundAuthorityBytes, which bounds
-// the host authority a link is rebound to. NewFactSet charges exactly
-// EstimateBytes of its input, so an unchanged set costs what its estimate
-// reserved.
+// the host authority a link is rebound to, and each scope entry its header and
+// scopeKeyBytes of key framing. NewFactSet charges exactly EstimateBytes of its
+// input, so an unchanged set costs what its estimate reserved.
 const (
-	factSetBytes        = int(unsafe.Sizeof(FactSet{})) + 64
-	factEntryBytes      = int(unsafe.Sizeof(fact{})) + 48 // slice slot plus map bucket share while retaining
-	partBytes           = int(unsafe.Sizeof(PartFacts{}))
-	linkBytes           = int(unsafe.Sizeof(Link{})) + 64
-	scopeBytes          = int(unsafe.Sizeof(resourcev2.ScopeEntry{}))
+	factSetBytes   = int(unsafe.Sizeof(FactSet{facts: nil, parts: nil, links: nil, bytes: 0})) + 64
+	factEntryBytes = int(unsafe.Sizeof(fact{name: "", value: Value{kind: 0, text: "", num: 0, list: nil, dict: nil}})) + 48 // slice slot plus map bucket share while retaining
+	partBytes      = int(unsafe.Sizeof(PartFacts{Category: "", Name: "", facts: nil}))
+	linkBytes      = int(unsafe.Sizeof(Link{
+		Relation: "", Target: resourcev2.ResourceAddress{Provider: "", Authority: "", Type: "", ID: "", Scope: nil}, TargetKey: "", UID: "", facts: nil,
+	})) + 64
+	scopeBytes          = int(unsafe.Sizeof(resourcev2.ScopeEntry{Dimension: "", Value: ""}))
+	scopeKeyBytes       = 96
 	listItemBytes       = int(unsafe.Sizeof(""))
 	mapEntryBytes       = 2*int(unsafe.Sizeof("")) + 16
 	boundAuthorityBytes = 64
@@ -381,7 +410,7 @@ func EstimateBytes(derived *resourcev2.DerivedFacts) int {
 		for _, entry := range address.Scope {
 			text += len(entry.Dimension) + len(entry.Value)
 		}
-		size += linkBytes + len(link.Relation) + len(link.UID) + 8*text + len(address.Scope)*(scopeBytes+96) + factsBytes(link.Facts)
+		size += linkBytes + len(link.Relation) + len(link.UID) + 8*text + len(address.Scope)*(scopeBytes+scopeKeyBytes) + factsBytes(link.Facts)
 	}
 	return size
 }
@@ -402,6 +431,8 @@ func factsBytes(values map[string]resourcev2.FactValue) int {
 			for key, item := range value.StringMap {
 				size += mapEntryBytes + len(key) + len(item)
 			}
+		case resourcev2.FactKindBool, resourcev2.FactKindNumber:
+			// Held in the value itself.
 		}
 	}
 	return size

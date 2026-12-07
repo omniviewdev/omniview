@@ -62,18 +62,18 @@ type namedEntity struct {
 // Lookup reads a connection or folder fact: name, plugin, id and labels.
 func (n *namedEntity) Lookup(field string) (Value, bool) {
 	switch field {
-	case "name":
+	case nameFact:
 		return stringValue(n.name), true
 	case "plugin":
 		return stringValue(n.plugin), true
 	case "id":
 		return stringValue(n.id), true
-	case "labels":
+	case labelsFact:
 		if n.labels != nil {
-			return Value{kind: valueStringMap, dict: n.labels}, true
+			return dictValue(n.labels), true
 		}
 	}
-	return Value{}, false
+	return absent()
 }
 
 // NamedInput describes a connection or folder for SetConnections and SetFolders.
@@ -105,7 +105,7 @@ func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
 				asset = &assetRef{id: stored.ID, url: stored.URL, mode: ModeImage}
 			}
 		}
-		inputs = append(inputs, compiledRule{rule: rule, asset: asset})
+		inputs = append(inputs, compiledRule{rule: rule, pack: "", asset: asset})
 	}
 	e.mu.Lock()
 	next, failures := compileRules(inputs, tierUser, e.user)
@@ -129,7 +129,7 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []Pack
 	loaded := make([]*loadedPack, 0, len(packs)+len(failures))
 	for i := range packs {
 		pack := &packs[i]
-		held := &loadedPack{pack: pack, assets: make(map[string]*assetRef, len(pack.Assets))}
+		held := &loadedPack{pack: pack, assets: make(map[string]*assetRef, len(pack.Assets)), issues: nil, failure: "", file: ""}
 		ids := make([]string, 0, len(pack.Assets))
 		for _, asset := range pack.Assets {
 			if e.opts.Assets == nil {
@@ -137,7 +137,7 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []Pack
 			}
 			stored, err := e.opts.Assets.Put(ctx, asset.File, asset.Data)
 			if err != nil {
-				held.issues = append(held.issues, Issue{Rule: -1, Message: fmt.Sprintf("Asset %q could not be stored: %s.", asset.ID, err)})
+				held.issues = append(held.issues, Issue{Rule: -1, ID: "", Message: fmt.Sprintf("Asset %q could not be stored: %s.", asset.ID, err)})
 				continue
 			}
 			held.assets[asset.ID] = &assetRef{id: stored.ID, url: stored.URL, mode: asset.Mode}
@@ -150,7 +150,7 @@ func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []Pack
 		loaded = append(loaded, held)
 	}
 	for _, failure := range failures {
-		loaded = append(loaded, &loadedPack{failure: failure.Message, file: failure.File})
+		loaded = append(loaded, &loadedPack{pack: nil, assets: nil, issues: nil, failure: failure.Message, file: failure.File})
 	}
 	e.mu.Lock()
 	for _, old := range e.packs[plugin] {
@@ -254,41 +254,54 @@ func (e *Engine) swapRules(level tier, next *ruleset) {
 		flag = flagPack
 	}
 	for key, members := range e.byType {
-		var own, parts []*crule
-		for _, rule := range changed {
-			target := rule.source.Target
-			if target.Connection != nil || target.Folder != nil || target.Provider != key.provider || !matchesPattern(target.Type, key.typ) {
-				continue
-			}
-			if rule.source.Part == "" {
-				own = append(own, rule)
-			} else {
-				parts = append(parts, rule)
-			}
-		}
+		own, parts := changedFor(changed, key)
 		if len(own) == 0 && len(parts) == 0 {
 			continue
 		}
 		for n := range members {
-			if slices.ContainsFunc(own, func(rule *crule) bool { return rule.test(n) }) {
-				e.enqueue(n, flag)
-			}
-			if _, release := e.releases[n]; release && len(own) != 0 {
-				e.invalidateRelease(n)
-			}
-			for _, part := range n.parts {
-				if slices.ContainsFunc(parts, func(rule *crule) bool {
-					return rule.source.Part == part.facts.Category && rule.test(part.facts)
-				}) {
-					part.reclass = true
-					e.enqueue(n, flagParts)
-				}
-			}
+			e.requeueChanged(n, flag, own, parts)
 		}
 	}
 	for _, named := range e.named {
 		if slices.ContainsFunc(changed, func(rule *crule) bool { return namedTarget(rule.source.Target, named) }) {
 			e.resolveNamed(named, true)
+		}
+	}
+}
+
+// changedFor is the changed rules that target key's type: those of the entity
+// and those of its parts.
+func changedFor(changed []*crule, key typeKey) ([]*crule, []*crule) {
+	var own, parts []*crule
+	for _, rule := range changed {
+		target := rule.source.Target
+		if target.Connection != nil || target.Folder != nil || target.Provider != key.provider || !matchesPattern(target.Type, key.typ) {
+			continue
+		}
+		if rule.source.Part == "" {
+			own = append(own, rule)
+		} else {
+			parts = append(parts, rule)
+		}
+	}
+	return own, parts
+}
+
+// requeueChanged reclassifies n when a changed rule of its own (old or new)
+// matches it, and each part a changed part rule matches.
+func (e *Engine) requeueChanged(n *entity, flag uint8, own, parts []*crule) {
+	if slices.ContainsFunc(own, func(rule *crule) bool { return rule.test(n) }) {
+		e.enqueue(n, flag)
+	}
+	if _, release := e.releases[n]; release && len(own) != 0 {
+		e.invalidateRelease(n)
+	}
+	for _, part := range n.parts {
+		if slices.ContainsFunc(parts, func(rule *crule) bool {
+			return rule.source.Part == part.facts.Category && rule.test(part.facts)
+		}) {
+			part.reclass = true
+			e.enqueue(n, flagParts)
 		}
 	}
 }
@@ -299,6 +312,7 @@ func namedTarget(target Target, named *namedEntity) bool {
 		return target.Connection != nil && target.Connection.Plugin == named.plugin
 	case targetFolder:
 		return target.Folder != nil && target.Folder.Plugin == named.plugin
+	case targetResource:
 	}
 	return false
 }
@@ -346,13 +360,21 @@ func (e *Engine) setTypeEntries(entries []typeEntry) {
 
 // defaultFor is the pack type default of one type, per property.
 func (e *Engine) defaultFor(provider, typ string) *typeDefault {
-	key := typeKey{provider: provider, typ: typ}
+	key := typeKey{provider: provider, typ: typ, part: ""}
 	if held, ok := e.defaults[key]; ok {
 		return held
 	}
+	out := mergeDefaults(e.entries, provider, typ)
+	e.defaults[key] = out
+	return out
+}
+
+// mergeDefaults takes each property from the best entry that covers the type
+// and sets it; nil when no entry sets anything.
+func mergeDefaults(entries []typeEntry, provider, typ string) *typeDefault {
 	var icon, tone, identity *typeEntry
-	for i := range e.entries {
-		entry := &e.entries[i]
+	for i := range entries {
+		entry := &entries[i]
 		if entry.provider != provider || !matchesPattern(entry.pattern, typ) {
 			continue
 		}
@@ -366,20 +388,19 @@ func (e *Engine) defaultFor(provider, typ string) *typeDefault {
 			identity = entry
 		}
 	}
-	var out *typeDefault
-	if icon != nil || tone != nil || identity != nil {
-		out = &typeDefault{}
-		if icon != nil {
-			out.glyph, out.asset = icon.style.Icon, icon.asset
-		}
-		if tone != nil {
-			out.tone = tone.style.Tone
-		}
-		if identity != nil {
-			out.identity = identity.style.Identity
-		}
+	if icon == nil && tone == nil && identity == nil {
+		return nil
 	}
-	e.defaults[key] = out
+	out := &typeDefault{glyph: "", asset: nil, tone: "", identity: ""}
+	if icon != nil {
+		out.glyph, out.asset = icon.style.Icon, icon.asset
+	}
+	if tone != nil {
+		out.tone = tone.style.Tone
+	}
+	if identity != nil {
+		out.identity = identity.style.Identity
+	}
 	return out
 }
 
@@ -397,11 +418,11 @@ func betterEntry(a, b *typeEntry) bool {
 }
 
 func (e *Engine) knowType(provider, typ string) *typeInfo {
-	key := typeKey{provider: provider, typ: typ}
+	key := typeKey{provider: provider, typ: typ, part: ""}
 	if info := e.known[key]; info != nil {
 		return info
 	}
-	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ}
+	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ, label: "", facts: nil, dims: nil, parts: nil, style: nil}
 	e.known[key] = info
 	e.typeKeys[info.visualKey] = info
 	e.refreshTypeStyle(info)
@@ -420,11 +441,17 @@ func (e *Engine) refreshTypeStyle(info *typeInfo) {
 	defaults := e.defaultFor(info.provider, info.typ)
 	var value resolved
 	if defaults != nil {
-		value = resolved{glyph: defaults.glyph, asset: defaults.asset, tone: defaults.tone, identity: defaults.identity}
+		value.glyph, value.asset, value.tone, value.identity = defaults.glyph, defaults.asset, defaults.tone, defaults.identity
 	}
 	if e.styles.swap(&info.style, value, !defaults.empty()) && e.sink != nil {
-		e.sink.Changed(Change{Key: info.visualKey, Style: info.style, Shared: true})
+		e.sink.Changed(sharedChange(info.visualKey, info.style))
 	}
+}
+
+// sharedChange is a change of a type, connection or folder binding, which
+// every window gets.
+func sharedChange(key string, style *VisualStyle) Change {
+	return Change{Key: key, Entity: "", Style: style, Shared: true, holders: nil, route: routeAll}
 }
 
 // ObserveCatalog records the types a route's catalog declares, with their
@@ -487,7 +514,7 @@ func (e *Engine) setNamedLocked(kind targetKind, plugin string, inputs []NamedIn
 		present[key] = true
 		named := e.named[key]
 		if named == nil {
-			named = &namedEntity{key: key, kind: kind, plugin: plugin, id: input.ID}
+			named = &namedEntity{key: key, kind: kind, plugin: plugin, id: input.ID, name: "", labels: nil, user: nil, pack: nil, style: nil}
 			e.named[key] = named
 		} else if named.name == input.Name && sameDict(named.labels, input.Labels) {
 			continue
@@ -501,7 +528,7 @@ func (e *Engine) setNamedLocked(kind targetKind, plugin string, inputs []NamedIn
 			if named.style != nil {
 				e.styles.release(named.style)
 				if e.sink != nil {
-					e.sink.Changed(Change{Key: key, Shared: true})
+					e.sink.Changed(sharedChange(key, nil))
 				}
 			}
 		}
@@ -519,7 +546,7 @@ func (e *Engine) resolveNamed(named *namedEntity, reclassify bool) {
 	}
 	value := resolveDirect(named.user, named.pack)
 	if e.styles.swap(&named.style, value, value.above) && e.sink != nil {
-		e.sink.Changed(Change{Key: named.key, Style: named.style, Shared: true})
+		e.sink.Changed(sharedChange(named.key, named.style))
 	}
 }
 

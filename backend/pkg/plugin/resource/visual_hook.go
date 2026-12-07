@@ -102,11 +102,12 @@ func observedOf(key string, member sourceMember) derived.Observed {
 	if h.displayName != nil {
 		name = *h.displayName
 	}
-	out := derived.Observed{Key: key, Reference: &h.reference, Name: name, Facts: member.facts}
-	if member.metadata != nil {
-		out.Labels, out.HasLabels = member.metadata.Labels, true
+	var labels map[string]string
+	hasLabels := member.metadata != nil
+	if hasLabels {
+		labels = member.metadata.Labels
 	}
-	return out
+	return derived.Observed{Key: key, Reference: &h.reference, Name: name, Labels: labels, HasLabels: hasLabels, Facts: member.facts}
 }
 
 // visualReplaceLocked counts the controller links a snapshot replacement
@@ -138,7 +139,7 @@ func (s *sourceSession) visualSnapshotLocked(replaced map[string]sourceMember, e
 	if s.visuals == nil {
 		return
 	}
-	batch := visualBatch{holder: s.visuals}
+	batch := newVisualBatch(s.visuals)
 	for key := range replaced {
 		if _, kept := s.members[key]; kept {
 			continue
@@ -172,6 +173,10 @@ type visualBatch struct {
 	count  int
 }
 
+func newVisualBatch(holder *derived.Holder) visualBatch {
+	return visualBatch{holder: holder, open: derived.Tx{}, count: 0}
+}
+
 // tx is the transaction the next change goes to.
 func (b *visualBatch) tx() derived.Tx {
 	if b.count == visualBatchSize {
@@ -197,7 +202,7 @@ func (s *sourceSession) visualChangesLocked(touched map[string]*sourceMember, go
 	if s.visuals == nil {
 		return
 	}
-	batch := visualBatch{holder: s.visuals}
+	batch := newVisualBatch(s.visuals)
 	for _, key := range gone {
 		batch.tx().Remove(key)
 	}
@@ -217,7 +222,7 @@ func (s *sourceSession) visualDetachLocked() {
 	if s.visuals == nil {
 		return
 	}
-	batch := visualBatch{holder: s.visuals}
+	batch := newVisualBatch(s.visuals)
 	for key := range s.members {
 		batch.tx().Detach(key)
 	}
@@ -243,7 +248,9 @@ func (c *controller) visualsOf(addressKey string) *derived.Visuals {
 // A record's visuals JSON is bounded before the record is queued: its own
 // style plus one per part, each with its key.
 const (
-	visualStyleJSONBound = 32 + 6*(64+78+5+7+256) + 96
+	// The longest icon name, asset URL, mode, tone and identity of a style.
+	visualStyleTextBytes = 64 + 78 + 5 + 7 + 256
+	visualStyleJSONBound = 32 + 6*visualStyleTextBytes + 96
 	visualPartJSONBound  = visualStyleJSONBound + 6*(resourcev2.MaxFactNameBytes+1+resourcev2.MaxFactTextBytes) + 8
 )
 
@@ -256,7 +263,7 @@ func visualsJSONBound(member sourceMember) int {
 func visualConnections(connections []types.Connection) []derived.NamedInput {
 	out := make([]derived.NamedInput, 0, len(connections))
 	for _, connection := range connections {
-		input := derived.NamedInput{ID: connection.ID, Name: connection.Name}
+		input := derived.NamedInput{ID: connection.ID, Name: connection.Name, Labels: nil}
 		for key, value := range connection.Labels {
 			var text string
 			switch typed := value.(type) {

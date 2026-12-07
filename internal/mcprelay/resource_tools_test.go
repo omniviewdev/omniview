@@ -118,7 +118,7 @@ func (source *generatedNativeSource) Enumerate(ctx context.Context, request reso
 	}
 	records := make([]resourcev2.Record, 0, end-start)
 	for index := start; index < end; index++ {
-		record := generatedRecord(request.Target, fmt.Sprint(index))
+		record := generatedRecord(request.Target, strconv.Itoa(index))
 		record.Derived = source.facts
 		records = append(records, record)
 	}

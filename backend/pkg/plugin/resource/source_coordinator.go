@@ -471,7 +471,8 @@ retry:
 			return nil, err
 		}
 	}
-	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, owner: owner, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: opctx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView), visuals: sc.ctrl.newVisualHolder(owner), links: links}
+	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, owner: owner, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: opctx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
+	s.visuals, s.links = sc.ctrl.newVisualHolder(owner), links
 	interest.session = s
 	interest.readAdmission = captureCatalogAdmission(opctx, generation)
 	s.status = HostSourceStatus{State: "opening", Mode: mode}
