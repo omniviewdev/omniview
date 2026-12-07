@@ -184,7 +184,9 @@ func (c *Catalog) Observe(key ConnectionKey, catalog resourcev2.Catalog) *Snapsh
 // Schema access has no native operation capability. Identity dimensions and the
 // exact selected format remain part of admission; presentation does not. A
 // declared environment that stops being continuous (resourcev2.EnvironmentContinuous)
-// is another backing target, as a changed hint is.
+// is another backing target, as a changed hint is. A history declaration
+// (ResourceType.History, FactField.Track) says how a type is recorded, not what
+// backs it, so changing one keeps the target.
 func sameTargetContract(a, b resourcev2.ResourceType) bool {
 	return a.Type == b.Type && sameDimensions(a.IdentityDimensions, b.IdentityDimensions) &&
 		sameDimensions(a.QueryDimensions, b.QueryDimensions) &&
@@ -276,6 +278,11 @@ func cloneResourceType(t resourcev2.ResourceType) resourcev2.ResourceType {
 		out.NativeAuthorityHint = new(*t.NativeAuthorityHint)
 	}
 	out.Environment = slices.Clone(t.Environment)
+	if t.History != nil {
+		history := *t.History
+		history.WithholdLabelValues = slices.Clone(t.History.WithholdLabelValues)
+		out.History = &history
+	}
 	return out
 }
 

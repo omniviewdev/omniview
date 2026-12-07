@@ -690,6 +690,14 @@ export class FactField {
     "kind": FactKind;
     "description"?: string;
 
+    /**
+     * Track optionally says what a host that keeps resource history does with
+     * the fact: FactTrackChanges, FactTrackLatest or FactTrackNone. Empty is the
+     * default, FactTrackLatest. A plugin sends it only to a host that announced
+     * FeatureHistoryDeclarations.
+     */
+    "track"?: FactTrack;
+
     /** Creates a new FactField instance. */
     constructor($$source: Partial<FactField> = {}) {
         if (!("name" in $$source)) {
@@ -725,6 +733,43 @@ export enum FactKind {
     FactKindStringMap = "stringMap",
     FactKindBool = "bool",
     FactKindNumber = "number",
+};
+
+/**
+ * FactTrack says what a host that keeps resource history does with one declared
+ * fact, wherever the fact appears: on the object, on its parts and on its links.
+ * Choose it by how the fact behaves.
+ */
+export enum FactTrack {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * FactTrackChanges records every change of the value with its time, so
+     * history can show the value at any moment and when it changed. Use it for a
+     * fact that changes a few times in an object's life and whose changes people
+     * look for: a phase, an image, a desired replica count, a chart version.
+     */
+    FactTrackChanges = "changes",
+
+    /**
+     * FactTrackLatest keeps only the latest value, overwritten in place. A change
+     * of the value does not start a new version of the object, and a version that
+     * ends for another reason keeps the last value it saw. Use it for a counter or
+     * a gauge that moves often and is worth having as last known context but not
+     * as a timeline, such as a restart count. It is the default, because it cannot
+     * flood history however often the value changes.
+     */
+    FactTrackLatest = "latest",
+
+    /**
+     * FactTrackNone never records the fact. Use it for a fact that is only shown
+     * (an icon URL), that never changes (it restates the type), or that is too
+     * volatile or too large to be worth keeping.
+     */
+    FactTrackNone = "none",
 };
 
 /**
@@ -841,6 +886,17 @@ export enum Feature {
      * announcement.
      */
     FeatureEnvironmentIdentity = "environmentIdentity",
+
+    /**
+     * FeatureHistoryDeclarations is announced by a host that reads history
+     * declarations: ResourceType.History and FactField.Track. A plugin sends them
+     * only on calls that announce it, so a host that predates them never receives
+     * a field its strict admission would refuse, and a host that announces
+     * FeatureDerivedFacts alone still receives the facts without their tracking.
+     * A host built on an SDK that has them announces it with every call, and a
+     * plugin built on one that does not ignores the announcement.
+     */
+    FeatureHistoryDeclarations = "historyDeclarations",
 };
 
 /**
