@@ -4,6 +4,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { STATUS_GLYPHS } from '../Status/roles';
 import { STALE_GRACE_MS, StaleIndicator, type StaleIndicatorProps } from './StaleIndicator';
 import * as examples from './StaleIndicator.examples';
 
@@ -33,7 +34,8 @@ describe('StaleIndicator', () => {
     const mark = screen.getByRole('img', { name: LABEL });
     expect(container.firstElementChild).toBe(mark);
     expect(container.querySelectorAll('svg')).toHaveLength(1);
-    expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('status-warning');
+    // the glyph of the attention role (design 13 SR1: stale is attention), whichever glyph the role has
+    expect(container.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe(STATUS_GLYPHS.attention);
   });
 
   it('is ten seconds by default: longer than a page change or a Refresh takes, shorter than the 30 s a page waits for one', () => {
@@ -96,6 +98,60 @@ describe('StaleIndicator', () => {
     expect(container.children).toHaveLength(1);
     expect([...mark.children].map((child) => child.tagName.toLowerCase())).toEqual(['svg']);
     expect(container.querySelectorAll('button, a')).toHaveLength(0);
+  });
+
+  describe('when it goes', () => {
+    const lane = (shown: boolean, around: { readonly before?: boolean; readonly after?: boolean } = { after: true }) => (
+      <div>
+        {around.before === true ? <button type="button">Before</button> : null}
+        {shown ? <StaleIndicator label={LABEL} graceMs={0} /> : null}
+        {around.after === true ? <button type="button">After</button> : null}
+      </div>
+    );
+
+    it('hands the focus it holds to the control after it, so that the focus is never left on the document', () => {
+      const { rerender } = render(lane(true));
+      screen.getByRole('img', { name: LABEL }).focus();
+      expect(document.activeElement).toBe(screen.getByRole('img', { name: LABEL }));
+      rerender(lane(false));
+      expect(screen.queryByRole('img', { name: LABEL })).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'After' }));
+    });
+
+    it('hands it to the control before it when none follows, and to a control that Tab stops on: one that is unavailable for a reason is still a stop', () => {
+      const { rerender } = render(lane(true, { before: true }));
+      screen.getByRole('img', { name: LABEL }).focus();
+      rerender(lane(false, { before: true }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Before' }));
+
+      cleanup();
+      const stops = (shown: boolean) => (
+        <div>
+          {shown ? <StaleIndicator label={LABEL} graceMs={0} /> : null}
+          <button type="button" disabled>Native disabled</button>
+          <button type="button" aria-disabled="true">Unavailable</button>
+        </div>
+      );
+      const unavailable = render(stops(true));
+      screen.getByRole('img', { name: LABEL }).focus();
+      unavailable.rerender(stops(false));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Unavailable' }));
+    });
+
+    it('takes the focus from no one: a focus that is elsewhere stays where it is', () => {
+      const { rerender } = render(lane(true));
+      const after = screen.getByRole('button', { name: 'After' });
+      after.focus();
+      rerender(lane(false));
+      expect(document.activeElement).toBe(after);
+    });
+
+    it('leaves the focus on the document when there is nothing beside it to take it', () => {
+      const { rerender } = render(lane(true, {}));
+      screen.getByRole('img', { name: LABEL }).focus();
+      rerender(lane(false, {}));
+      expect(document.activeElement).toBe(document.body);
+    });
   });
 
   it('refuses a label that is blank: a glyph with no name tells no one anything', () => {

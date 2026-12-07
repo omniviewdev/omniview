@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { act, cleanup, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
@@ -358,6 +358,88 @@ describe('PageHeader, the commands (design 12 PH2)', () => {
     it('takes the reason of the danger command too, after the others', () => {
       const { container } = render(header({ commands: { danger: command('delete', 'Delete', { disabledReason: 'Protected' }) } }));
       expect(container.querySelector('[data-ov-reason]')?.textContent).toBe('Protected');
+    });
+  });
+
+  describe('while the page is stale', () => {
+    const STALE = 'Items may be out of date. Showing the last results received. Refresh to update.';
+    const described = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent;
+    const run = { scale: vi.fn(), edit: vi.fn(), labels: vi.fn(), refresh: vi.fn() };
+    const commands = (): PageHeaderProps['commands'] => ({
+      primary: command('scale', 'Scale', { onSelect: run.scale }),
+      secondary: [command('edit', 'Edit', { onSelect: run.edit })],
+      utility: command('refresh', 'Refresh items', { onSelect: run.refresh }),
+      menu: [{ id: 'labels', label: 'Edit labels', onSelect: run.labels }],
+    });
+    // A command that is unavailable holds its reason in a hidden description inside its button: its name is the label it starts with.
+    const names = () => [...screen.getByRole('group', { name: 'orders-api commands' }).children].map((child) => child.getAttribute('aria-label') ?? child.firstChild?.textContent);
+
+    afterEach(() => {
+      for (const fn of Object.values(run)) {
+        fn.mockClear();
+      }
+    });
+
+    it('holds the labelled commands where they are, unavailable for the mark\'s label from the moment it is set, and Refresh as the page gave it', () => {
+      const { rerender } = render(header({ commands: commands() }));
+      const before = names();
+      rerender(header({ commands: commands(), stale: { label: STALE } }));
+      // The grace has not elapsed: the mark is not drawn, the commands are already unavailable and nothing moved.
+      expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+      expect(names()).toEqual(before);
+      for (const name of ['Scale', 'Edit']) {
+        const button = screen.getByRole('button', { name });
+        expect(button.getAttribute('aria-disabled'), name).toBe('true');
+        expect(button.hasAttribute('disabled'), name).toBe(false);
+        expect(described(button), name).toBe(STALE);
+        fireEvent.click(button);
+      }
+
+      expect(run.scale).not.toHaveBeenCalled();
+      expect(run.edit).not.toHaveBeenCalled();
+      const refresh = screen.getByRole('button', { name: 'Refresh items' });
+      expect(refresh.hasAttribute('aria-disabled')).toBe(false);
+      fireEvent.click(refresh);
+      expect(run.refresh).toHaveBeenCalledOnce();
+
+      rerender(header({ commands: commands() }));
+      for (const name of ['Scale', 'Edit']) {
+        expect(screen.getByRole('button', { name }).hasAttribute('aria-disabled'), name).toBe(false);
+      }
+
+      fireEvent.click(screen.getByRole('button', { name: 'Scale' }));
+      expect(run.scale).toHaveBeenCalledOnce();
+    });
+
+    it('writes no reason in the identity line, where a line that came and went with the mark would move the page, and keeps a command\'s own reason', () => {
+      const { container, rerender } = render(header({ commands: commands(), stale: { label: STALE } }));
+      expect(container.querySelector('[data-ov-meta]')).toBeNull();
+      rerender(header({ commands: { ...commands(), primary: command('scale', 'Scale', { disabledReason: 'Another change is running' }) }, stale: { label: STALE } }));
+      expect(container.querySelector('[data-ov-reason]')?.textContent).toBe('Another change is running');
+      expect(described(screen.getByRole('button', { name: 'Scale' }))).toBe(STALE);
+    });
+
+    it('holds the overflow entries too: the trigger stays, and an entry opens as unavailable and runs nothing', () => {
+      const { rerender } = render(header({ commands: commands(), stale: { label: STALE } }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      const entry = screen.getByRole('menuitem', { name: 'Edit labels' });
+      expect(entry.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(entry);
+      expect(run.labels).not.toHaveBeenCalled();
+
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+      rerender(header({ commands: commands() }));
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for orders-api' }));
+      expect(screen.getByRole('menuitem', { name: 'Edit labels' }).hasAttribute('aria-disabled')).toBe(false);
+    });
+
+    it('keeps the chevron of a command that has targets and opens nothing', () => {
+      const on = chosen();
+      render(header({ commands: { primary: menuCommand(on, noop) }, stale: { label: STALE } }));
+      const button = screen.getByRole('button', { name: 'Open' });
+      expect(button.querySelector('svg[data-ov-chevron]')).not.toBeNull();
+      fireEvent.click(button);
+      expect(screen.queryByRole('menu')).toBeNull();
     });
   });
 
@@ -927,7 +1009,8 @@ describe('PageHeader, the stale mark', () => {
   it('puts it beside Refresh: after the labelled commands, before the utility, and the overflow menu stays last', () => {
     render(header({ stale: { label: STALE, graceMs: 0 }, commands: { primary: command('scale', 'Scale'), utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
     const lane = screen.getByRole('group', { name: 'orders-api commands' });
-    const names = [...lane.children].map((child) => nameOf(child));
+    // A command that is unavailable holds its reason in a hidden description inside its button: its name is the label it starts with.
+    const names = [...lane.children].map((child) => child.getAttribute('aria-label') ?? child.firstChild?.textContent);
     expect(names).toEqual(['Scale', STALE, 'Refresh items', 'More actions for orders-api']);
   });
 
@@ -953,16 +1036,46 @@ describe('PageHeader, the stale mark', () => {
     expect(screen.getByRole('img', { name: STALE })).toBeTruthy();
   });
 
-  it('has a lane for it alone when the page has no command, and a lane mode that its glyph does not change', () => {
-    const { container } = render(header({ stale: { label: STALE, graceMs: 0 } }));
-    expect(screen.getByRole('group', { name: 'orders-api commands' })).toBeTruthy();
-    expect(root(container).getAttribute('data-ov-lane')).toBe('short');
+  it('draws a lane that holds nothing, and so is not drawn at all, for a page with no command until the mark appears', () => {
+    const { container } = render(header({ stale: { label: STALE } }));
+    const lane = container.querySelector<HTMLElement>('[role="group"]')!;
+    // The stylesheet takes an empty lane out of the page and the tree (`.commands:empty`); jsdom does not load it, so the emptiness is what is asserted.
+    expect(lane.matches(':empty')).toBe(true);
+    // One icon control, as a lane of Refresh alone is: it stays on the title row at any width.
+    expect(root(container).getAttribute('data-ov-lane')).toBe('icon-only');
+    advance(STALE_GRACE_MS);
+    expect(lane.matches(':empty')).toBe(false);
+    expect(within(lane).getByRole('img', { name: STALE })).toBeTruthy();
+  });
 
-    cleanup();
-    const full = render(header({ commands: { utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
-    const mode = root(full.container).getAttribute('data-ov-lane');
-    full.rerender(header({ stale: { label: STALE, graceMs: 0 }, commands: { utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
-    expect(root(full.container).getAttribute('data-ov-lane')).toBe(mode);
+  it('counts the mark in the lane from the moment the page is stale, in its grace too, so that the lane does not change when the mark appears', () => {
+    // Two labelled commands, Refresh and the overflow trigger beside a title of 41 characters fit one row (beside); one more control does not (default).
+    const title = 'x'.repeat(41);
+    const commands = { primary: command('scale', 'Scale'), secondary: [command('restart', 'Restart')], utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] };
+    const { container, rerender } = render(header({ title, commands }));
+    expect(root(container).getAttribute('data-ov-lane')).toBe('beside');
+    rerender(header({ title, commands, stale: { label: STALE } }));
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    expect(root(container).getAttribute('data-ov-lane')).toBe('default');
+    advance(STALE_GRACE_MS);
+    expect(screen.getByRole('img', { name: STALE })).toBeTruthy();
+    expect(root(container).getAttribute('data-ov-lane')).toBe('default');
+    rerender(header({ title, commands }));
+    expect(root(container).getAttribute('data-ov-lane')).toBe('beside');
+  });
+
+  it('hands the focus to Refresh when the mark goes while it holds the focus, and leaves any other focus where it is', () => {
+    const { rerender } = render(header({ stale: { label: STALE, graceMs: 0 }, commands: { utility: command('refresh', 'Refresh items') } }));
+    screen.getByRole('img', { name: STALE }).focus();
+    expect(document.activeElement).toBe(screen.getByRole('img', { name: STALE }));
+    rerender(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Refresh items' }));
+
+    rerender(header({ stale: { label: STALE, graceMs: 0 }, commands: { utility: command('refresh', 'Refresh items') } }));
+    screen.getByRole('heading', { level: 1 }).focus();
+    rerender(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });
 
   it('keeps the title, the rows below and every command in place: the mark is one more icon at the end of the lane', () => {
@@ -1109,6 +1222,10 @@ describe('the PageHeader stylesheet', () => {
 
   it('puts the lane at the end of the title row, 8 px apart, wrapping', () => {
     expect(rule('.commands')).toMatchObject({ 'grid-column': '-2 / -1', 'grid-row': '1', display: 'flex', 'flex-wrap': 'wrap', 'align-items': 'center', 'justify-content': 'flex-end', gap: 'var(--ov-spacing-8)', 'min-width': '0' });
+  });
+
+  it('draws no lane that holds nothing, so a group with no command in it is not left to be read out', () => {
+    expect(rule('.commands:empty')).toMatchObject({ display: 'none' });
   });
 
   describe('the operation slot', () => {

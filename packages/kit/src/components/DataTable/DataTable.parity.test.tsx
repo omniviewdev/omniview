@@ -139,4 +139,15 @@ describe('the selection mark (base.css 1138-1139)', () => {
   it('is filled with the accent, edge and all, when on or mixed', () => {
     expect(declarationsOf(css, '.check:checked::before')).toMatchObject({ 'border-color': 'var(--ov-accent)', 'background-color': 'var(--ov-accent)' });
   });
+
+  it('is painted with the disabled roles, as the Checkbox part paints its own, when the selection cannot be used: no hover, no opacity, and the box keeps its size', () => {
+    expect(rule('.check[aria-disabled=\'true\']')).toMatchObject({ cursor: 'default' });
+    expect(rule('.check[aria-disabled=\'true\']:hover')).toMatchObject({ 'background-color': 'transparent' });
+    for (const state of ['', ':checked', ':indeterminate']) {
+      expect(declarationsOf(css, `.check[aria-disabled='true']${state}::before`), state).toMatchObject({ 'border-color': 'var(--ov-border-disabled)', 'background-color': 'var(--ov-bg-island)' });
+    }
+
+    expect(rule('.check[aria-disabled=\'true\']::after')).toMatchObject({ 'border-color': 'var(--ov-icon-disabled)' });
+    expect(cssRules(css).filter((entry) => entry.selector.includes('aria-disabled') && ('opacity' in entry.declarations || 'width' in entry.declarations || 'height' in entry.declarations))).toEqual([]);
+  });
 });

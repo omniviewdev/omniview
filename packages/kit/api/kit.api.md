@@ -430,6 +430,7 @@ export type DataTableSelection<TRow> = {
         readonly label: string;
         readonly onToggle: () => void;
     } | undefined;
+    readonly disabledReason?: string | undefined;
 };
 
 // @public

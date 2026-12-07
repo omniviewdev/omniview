@@ -348,12 +348,16 @@ export const OperationLive = () => {
 
 const STALE_LABEL = 'Items may be out of date. Showing the last results received. Refresh to update.';
 
-/** Rows that may be out of date: the page keeps them and the header says so with the warning glyph alone, beside Refresh, which asks again. It is drawn at once here (`graceMs: 0`). */
+/** Rows that may be out of date: the page keeps them and the header says so with the warning glyph alone, beside Refresh, which asks again. It is drawn at once here (`graceMs: 0`). The labelled command stays where it is, unavailable for the mark's label, and no line is written for it. */
 export const Stale = () => (
-  <PageHeader title="Items" stale={{ label: STALE_LABEL, graceMs: 0 }} commands={{ utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }} />
+  <PageHeader
+    title="Items"
+    stale={{ label: STALE_LABEL, graceMs: 0 }}
+    commands={{ primary: { id: 'create', label: 'Create item', onSelect: noop }, utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }}
+  />
 );
 
-/** The grace, live: mark the data out of date and the glyph appears 3 s later (a page uses `STALE_GRACE_MS`, 10 s); mark it current again before that and it never shows. */
+/** The grace, live: mark the data out of date and the glyph appears 3 s later (a page uses `STALE_GRACE_MS`, 10 s); mark it current again before that and it never shows. The command is unavailable from the moment the data is marked, and available again with it. */
 export const StaleLive = () => {
   const [stale, setStale] = useState(false);
   return (
@@ -361,7 +365,7 @@ export const StaleLive = () => {
       <PageHeader
         title="Items"
         stale={stale ? { label: STALE_LABEL, graceMs: 3000 } : undefined}
-        commands={{ utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }}
+        commands={{ primary: { id: 'create', label: 'Create item', onSelect: noop }, utility: { id: 'refresh', label: 'Refresh items', onSelect: noop } }}
       />
       <Stack direction="row" gap={8}>
         <Button
