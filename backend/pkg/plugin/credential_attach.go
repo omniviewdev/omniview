@@ -125,7 +125,9 @@ func (pm *pluginManager) attachWithoutBind(pluginID string) error {
 // through its own unauthorized path. With the host's credential records wired, the plugin's bindings were read before the start was
 // registered (LoadCredentialBindings), and this makes no call to the records, which the registration must not wait for: a connection
 // whose bindings the host does not know (the plugin's were not read, or its record cannot be read) is refused here too, whatever
-// asked, so that no start is attached the empty set because the host could not find out what its connection is bound to. The set is
+// asked, so that no start is attached the empty set because the host could not find out what its connection is bound to. The one
+// exception is a connection whose start was decided from the clear index of a store that could not be opened with its key, which lists
+// no record of bindings for it (credentialBinds.provisional): it is attached the empty set, as an unbound connection is. The set is
 // checked against the declarations the bind pinned before the registry is touched, so that a set the SDK would refuse never revokes
 // the previous set or spends a revision. That the credentials which a connection is bound to are still the plugin's, and of the
 // types that their slots take, was checked against the records at the start's own load of its bindings, at every start, the start of a
@@ -167,7 +169,7 @@ func (pm *pluginManager) AttachCredentialSources(ctx context.Context, pluginID, 
 		b.mu.Unlock()
 		return nil
 	}
-	known := b.stored == nil || b.knownLocked(pluginID, connectionID)
+	known := b.stored == nil || b.attachableLocked(pluginID, connectionID)
 	desired := maps.Clone(b.desired[pluginID][connectionID])
 	held, attached := process.attached[connectionID]
 	b.mu.Unlock()

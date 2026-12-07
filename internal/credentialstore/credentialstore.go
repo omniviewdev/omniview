@@ -18,6 +18,10 @@
 // no key. It does create the lock file, which is empty unless a first write left a
 // record in it (see below).
 //
+// One read needs no key: UnauthenticatedIndex (index.go) lists the id, the owner and the kind of each record of a store that is
+// locked for want of its key, as the file says them in the clear. Nothing authenticates the list, so a caller decides from it only what
+// it can decide again once the key is back; it never opens the custody, and never changes a file or the state of the Store.
+//
 // A mutation rewrites the whole file: a temporary file in the same directory is
 // written and flushed, the old file is set aside, the new one is renamed into its
 // place, and the directory is flushed. The generation that the new file supersedes

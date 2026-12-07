@@ -184,7 +184,9 @@ func TestAStartIsNeverAttachedTheEmptySetForWantOfTheReadOfItsConnectionsBinding
 // What a start does for each state of the store and its file when the host loads the bindings of its connection:
 //
 //	no store file (state Empty, whatever the custody)     nothing can be bound: the empty set, as it was
-//	a store file that cannot be read                       refused, for each state a store can be locked in
+//	the key of the store file is not available            a connection that the clear index of the file lists no record of bindings
+//	                                                       for: the empty set; one that it lists a record for: refused
+//	a store file that cannot be read otherwise            refused, for each state a store can be locked in
 //	a store that cannot be opened                          refused
 //	a list of owed erasures that cannot be read            refused
 //
@@ -227,10 +229,16 @@ func TestWhatAStartDoesForEachStateOfTheStoreAndItsFileWhenItsConnectionsBinding
 				f.restart()
 				require.Equal(t, row.want, f.held.State())
 
+				started := 0 // The sets that the plugin was attached.
 				require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, bound, 0), "the bound connection is refused")
-				require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, unbound, 0),
-					"and so is one that the host cannot say is not bound")
-				require.Empty(t, f.attached(bindingPluginA), "nothing was attached")
+				if keyIsUnavailable(row.want) {
+					require.NoError(t, f.attach(bindingPluginA, unbound, 0), "and one that the host can say is not bound, by the index of the file, is started")
+					started = 1
+				} else {
+					require.Equal(t, resource.ErrCredentialStoreUnreadable, f.attach(bindingPluginA, unbound, 0),
+						"and so is one that the host cannot say is not bound")
+				}
+				require.Len(t, f.attached(bindingPluginA), started, "nothing was attached for the bound connection")
 				require.False(t, f.pm.BindsCredentialSources(bindingPluginA, bound))
 				_, err := f.pm.CredentialBindings(t.Context(), bindingPluginA, "")
 				reason := unavailableOf(t, err)
@@ -242,9 +250,9 @@ func TestWhatAStartDoesForEachStateOfTheStoreAndItsFileWhenItsConnectionsBinding
 				f.custody = restore()
 				f.held = f.open(t.Context())
 				require.NoError(t, f.attach(bindingPluginA, bound, 1), "the store that can be read again, the connection takes its binding")
-				require.Equal(t, []string{api}, f.attached(bindingPluginA)[0].slots)
+				require.Equal(t, []string{api}, f.attached(bindingPluginA)[started].slots)
 				require.NoError(t, f.attach(bindingPluginA, unbound, 0))
-				require.Empty(t, f.attached(bindingPluginA)[1].slots)
+				require.Empty(t, f.attached(bindingPluginA)[1-started].slots, "the connection that is bound to nothing was attached the empty set")
 			})
 		}
 	})

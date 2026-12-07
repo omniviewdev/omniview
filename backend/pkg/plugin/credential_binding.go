@@ -55,14 +55,39 @@ import (
 //	the connection's record, or a credential that it is bound to, fails        refused as damaged, and no other connection of the plugin:
 //	authentication                                                             the damaged record is removed by deleting the credential
 //	                                                                           or clearing the connection's binding
-//	the store file cannot be read (no custody, key missing, another custody,   refused, and read again at the next start
-//	damaged, unsupported version), cannot be opened, or the owed list cannot
-//	be read
+//	the key of the store file is not available (no custody, the custody is     the connection that the clear index of the file lists no
+//	locked, the key is missing, another custody)                               record of bindings for is attached the empty set, and is
+//	                                                                           decided again at its next start; one that it lists is refused
+//	the store file cannot be read otherwise (damaged, unsupported version,     refused, and read again at the next start
+//	not one generation), cannot be opened, or the owed list cannot be read
 //	the plugin's erasure is owed                                               nothing can be bound (the records are the previous
 //	                                                                           installation's and the door refuses them): the empty set
 //
 // A host with no store file is every production host today (a custody that is unavailable can create none), and starts exactly as
 // it did before bindings existed.
+//
+// A store file whose key is not available (a keychain that is locked, a key that is gone, a custody of another kind, a build with no custody)
+// does not take every connection of the plugin with it. The file says in the clear the id and the owner of each of its records
+// (credentialstore.Store.UnauthenticatedIndex), and the id of the record of a connection's bindings is a digest of the plugin and the
+// connection (bindingRecordID): the file shows that a record of the connection's bindings is there, and nothing of what it binds, or of the
+// connection's own ID, which only the key opens. So the start is decided for its connection alone (startWithoutTheKey): a connection that the
+// index lists no record for is attached the empty set, as an unbound connection is, and one that it lists is refused as it was, because the host
+// cannot read what it is bound to.
+//
+// What that is worth, and the only thing decided from it. Without the key nothing in the file is authenticated: someone who can write the state
+// root can take the entry of a record out of it, and a connection that is bound then starts unbound, on whatever its plugin finds for itself. The
+// store accepts the same of the deletion of the whole file, which reads as Empty (a writer that has the user's own rights is outside what it
+// defends against), and nothing else is decided from the index: never which credential a slot is given, which only the table says, and the
+// table is read only with the key; never a lease; never the erasure or the removal of a record, which a locked store does not make; and not the
+// removals and the erasures that are owed, which the host's own lists say and which are decided first. The decision is provisional: it is made
+// again at every start, so that the first start with the key reads the records and the table says. Nothing derived from it is kept as if it were
+// known: the plugin's bindings are not marked as read (credentialBinds.read), the owners that are known to hold a record of bindings are not
+// narrowed by it (CredentialRecords.holds), and the one thing that asks for it is the attach of the start that it decided
+// (credentialBinds.provisional).
+//
+// Damage that nobody did reads as a writer here, and is dealt with as far as the host can (startWithoutTheKey): an index that has an entry which
+// is not well formed is not taken for the store's, a table that was read with the key decides without the index, and what is left is accepted
+// and stated there.
 //
 // Ordering (resource.Controller.ChangeConnectionCredentials). The table is changed under the registration of its connection, the
 // one that every start and stop of the connection and every profile transaction of its plugin is made under, and only there: a start
@@ -554,6 +579,8 @@ func (pm *pluginManager) BindsCredentialSources(pluginID, connectionID string) b
 // inside a call of its own connection (resource.InsideConnectionCall) does not wait: the goroutine waits for the registration that its
 // call holds, and the controller refuses such a start at once. Nothing is attached by it, and nothing is stopped: a refused start
 // leaves a client that runs as it was.
+// A store whose key is not available does not refuse the start of a connection that the clear index of its file lists no record of
+// bindings for: the start is decided for the connection alone, and provisionally (startWithoutTheKey).
 // A connection that was removed in this run, whose removal of its record of bindings the credential records still owe, has the removal
 // made first, and is refused, as for a store that cannot be read, where it cannot be (ForgetCredentialBindings).
 func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
@@ -588,6 +615,11 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 	}
 	if !b.bindingsRead(pluginID) {
 		err := b.readRecords(ctx, func() error { return pm.readBindings(ctx, stored, pluginID) })
+		if lockedForWantOfItsKey(err) {
+			// The plugin's bindings cannot be read because the key of the store file is not available: the start is decided for its
+			// connection alone, from what the file says in the clear, and nothing of the plugin's table is installed for it.
+			return pm.startWithoutTheKey(ctx, stored, pluginID, connectionID, err)
+		}
 		if err != nil {
 			refusal := resource.ErrCredentialStoreUnreadable
 			if errors.Is(err, errBindingsMoved) {
@@ -645,6 +677,90 @@ func (pm *pluginManager) refuseStart(
 	pm.logger.Warnw(ctx, "credential bindings of a plugin could not be read, so the start of its connection is refused",
 		"pluginID", pluginID, "reason", refusalReason(cause))
 	return refusal
+}
+
+// lockedForWantOfItsKey says whether err is the answer of a credential store that could not be read because the key of its file is not
+// available now, or at all: the custody is locked, there is none, the key is gone, or it is another kind of custody's. It is the store's lock,
+// told by its own errors, and not any of the failures that name one of the host's lists, which refuse as they did, or a file that is damaged or
+// of a format that this build does not know, whose index nothing says to trust. The list of the removals that are owed is one of them even when
+// the answer is also a lock: a settlement that could not make a removal for want of the key, and could not take the removals that it did make off
+// the list, answers both, and what is not to be relied on is the list, so that the start is refused as that. It holds for a store that was
+// opened without its key and for one whose key was there when it was opened and is not now (a keychain that locked).
+func lockedForWantOfItsKey(err error) bool {
+	if !errors.Is(err, credentialstore.ErrLocked) || errors.Is(err, ErrRemovalListUnusable) {
+		return false
+	}
+	reason := unavailableReason(err)
+	return reason == StoredReasonCustodyLocked || reason == StoredReasonNoCustody || reason == StoredReasonKeyMissing || reason == StoredReasonKindMismatch
+}
+
+// startWithoutTheKey decides the start of the plugin's connection when the plugin's bindings cannot be read because the key of the store
+// file is not available (lockedForWantOfItsKey, which is the cause of the failure of that read). It is made for the connection alone, from
+// the clear index of the store file, and it is provisional:
+//
+//   - The index lists no record of bindings under the id that the plugin and the connection make (bindingRecordID): the connection is
+//     attached the empty set, as an unbound connection is. The decision is granted to this start's attach and to nothing else
+//     (credentialBinds.provisional); the plugin's bindings are not marked as read, so the next start reads them again, with the key if it is
+//     there then, and decides again.
+//   - The index lists one, or it cannot be had, or is not to be taken for the store's (a directory that is between two generations, a file that is
+//     damaged, of another version or too large, a failure of the file system, or an entry that is not well formed: indexTrusted): the start is
+//     refused as it was, for the cause of the read that failed. A connection that was removed is not started on what the removed one was bound
+//     to: the removal that is owed could not be made, and its record is in the file, which the index lists.
+//
+// The removals and the erasures that are owed were decided by the read that failed, before the index: it refuses for a list that cannot be
+// relied on, settles the erasure that an uninstall owes or, where it cannot, takes the plugin to be bound to nothing, and has the removals that
+// are owed made, which it cannot where the key is not available.
+//
+// What the index is worth. Without the key it is the framing of the file and nothing authenticates it: someone who can write the state root
+// can take the entry of a record out, and a connection that is bound then starts unbound, on what its plugin finds for itself. The credential
+// store accepts the same of the deletion of its whole file, which reads as Empty, and a writer with the user's own rights is outside what it
+// defends against; the host takes no more than that, and decides nothing else from the index. Which credential a slot is given is the table's
+// to say, and the table is read only with the key; no lease is served; no record is read, replaced, erased or removed, a locked store being
+// read-only here; the removals and the erasures that are owed are the host's own lists' to say; the owners that are known to hold a record of
+// bindings are not narrowed (a false "no record" there would skip a removal that is owed), and the table is not marked as read.
+//
+// Damage is the same as a writer, and not all of it is found. One bit of the id of a record, flipped by nothing that anyone did, can leave
+// another id that the framing accepts: the index then lists the record under it and not under the connection's, and with the key the file would
+// read as damaged and every start would be refused. What is done, from the more certain to what is accepted:
+//   - An index with an entry that is not well formed for its kind is not taken for the store's (indexTrusted): the id of a record of bindings has
+//     exactly the shape that bindingRecordID gives it, a prefix and the right number of digits of lower case hexadecimal, its owner is a name that
+//     a plugin has, its kind is one that the store knows, and no id is listed twice. Most flips of a bit of such an id leave a character that is
+//     not of that shape, and the start is refused for them.
+//   - What the host has authenticated wins over the index. A plugin whose bindings were read in this run with the key, which is the ordinary case
+//     of a keychain that locks after the host began, is decided from the table, and the index is not asked. A store that was opened with its key
+//     and holds the generation of the file lists what it authenticated and not the clear bytes of the file now
+//     (credentialstore.Store.UnauthenticatedIndex). The owners that are known to hold a record (CredentialRecords.holds) are not evidence against
+//     an index that lists none: the set grows with the writes of a record and an owner stays in it after the removal of its last one, so that
+//     refusing for it would refuse starts that the index rightly allows.
+//   - What is left is accepted, as the cost of not refusing every connection of every plugin while the key is not available: on a start of the
+//     host with the key unavailable, where nothing was authenticated in this run, damage to the id of a record of bindings that leaves an id that
+//     is well formed (a hexadecimal digit that became another one) makes that connection start unbound until the key is available, when the file
+//     reads as damaged and every start is refused. Closing it takes a check of the clear index that does not need the key, which is a change of
+//     the format of the file.
+func (pm *pluginManager) startWithoutTheKey(
+	ctx context.Context, stored *StoredCredentials, pluginID, connectionID string, cause error,
+) error {
+	b := &pm.credentialBinds
+	id := bindingRecordID(pluginID, connectionID)
+	dropped, changed := b.marks(pluginID)
+	var listed bool
+	err := b.readRecords(ctx, func() error {
+		var indexErr error
+		listed, indexErr = stored.records.clearIndexLists(ctx, id)
+		return indexErr
+	})
+	if err == nil && !listed {
+		if b.grantProvisional(pluginID, connectionID, dropped, changed) {
+			return nil
+		}
+		// The plugin's table was read, changed or dropped, or the store was reset, while the index was read: what the index said is not what
+		// the table says, and the next start decides again.
+		return pm.refuseStart(ctx, pluginID, errBindingsMoved, resource.ErrCredentialRequired)
+	}
+	if ctx.Err() == nil {
+		b.revokeProvisional(pluginID, connectionID)
+	}
+	return pm.refuseStart(ctx, pluginID, cause, resource.ErrCredentialStoreUnreadable)
 }
 
 // settleRemovals makes the removals that the plugin's connections are owed, for a start of a connection that was removed in this run (the

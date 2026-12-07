@@ -28,6 +28,7 @@ type recordStore interface {
 	State() credentialstore.State
 	List(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
 	ListWithDamaged(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.Summary, error)
+	UnauthenticatedIndex(ctx context.Context, owner string, kind credentialstore.Kind) ([]credentialstore.IndexEntry, error)
 	Get(ctx context.Context, id string) (credentialstore.Record, error)
 	Put(ctx context.Context, record credentialstore.Record) error
 	Delete(ctx context.Context, id string) error
