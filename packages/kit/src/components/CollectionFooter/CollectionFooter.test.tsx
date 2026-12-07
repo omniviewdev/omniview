@@ -206,6 +206,21 @@ describe('CollectionFooter', () => {
   });
 });
 
+describe('a pending CollectionFooter', () => {
+  it('keeps its lane and says nothing while the collection cannot count: no count, no selection', () => {
+    const { container } = render(<CollectionFooter shown={3} total={{ kind: 'exact', value: 3 }} noun="item" plural="items" selected={2} pending />);
+    expect(container.firstElementChild).not.toBeNull();
+    expect(container.textContent).toBe('');
+    expect(container.querySelector('[data-ov-cluster="lead"]')).not.toBeNull();
+  });
+
+  it('counts again when it is no longer pending', () => {
+    const { container, rerender } = render(<CollectionFooter shown={3} total={{ kind: 'exact', value: 3 }} noun="item" plural="items" pending />);
+    rerender(<CollectionFooter shown={3} total={{ kind: 'exact', value: 3 }} noun="item" plural="items" />);
+    expect(container.textContent).toBe('3 items');
+  });
+});
+
 describe('the examples of CollectionFooter', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 

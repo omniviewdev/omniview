@@ -42,6 +42,7 @@ export const entries = {
       'Pass shown after filtering, with exact for a known whole count, estimate for an approximation, or unknown for a partially loaded collection.',
       'With unknown totals, pass loaded when more items have loaded than are shown. Supply the singular noun and plural explicitly.',
       'Use one footer per collection. Count and selection changes are announced through a status region; keep actions in WorkspaceToolbar.',
+      'Set pending while the collection cannot count yet: the lane keeps its place and height and says nothing, so the pane does not change height when the count arrives. DataView does this for a loading collection whose footer is withheld.',
       'Pass hiddenColumns only for columns hidden at this width, not columns the user turned off. Offer the hidden columns in the Columns chooser.',
     ],
   },

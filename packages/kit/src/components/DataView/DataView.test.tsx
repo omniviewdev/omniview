@@ -255,6 +255,19 @@ describe('DataView, loading (design 13 ES2, plan 1.4)', () => {
   });
 });
 
+describe('DataView, the footer while it loads', () => {
+  it('is an empty lane when the footer is withheld, so the pane keeps its height when the count arrives', () => {
+    const { container, rerender } = render(view({ state: { kind: 'loading' }, hideFooter: true }));
+    const lane = container.querySelector('[data-ov-part="footer"]');
+    expect(lane).not.toBeNull();
+    expect(lane?.textContent).toBe('');
+    expect(container.querySelector('[data-ov-footless]')).toBeNull();
+    rerender(view({ hideFooter: true }));
+    expect(container.querySelector('[data-ov-part="footer"]')).toBeNull();
+    expect(container.querySelector('[data-ov-footless]')).not.toBeNull();
+  });
+});
+
 describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
   it('keeps the table header and says one line: No items', () => {
     render(view({ state: { kind: 'empty' }, footer: { shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' } }));

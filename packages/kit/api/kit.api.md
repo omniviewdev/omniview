@@ -238,6 +238,7 @@ export type CollectionFooterProps = {
         readonly text: string;
         readonly busy?: boolean | undefined;
     } | undefined;
+    readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 // @public

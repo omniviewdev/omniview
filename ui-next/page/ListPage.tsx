@@ -26,6 +26,11 @@ type ListMenus<TRow> = {
   readonly extendRowMenu?: ((row: TRow, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
+  /**
+   * The selection actions the page will offer once its rows are here, drawn unavailable while the rows load so that the toolbar has the lane it will have, and nothing under it moves when they arrive. The host gives it only while the rows load or are being read again, and only for what it offers the page;
+   * a page that, once its rows are here, offers none draws none.
+   */
+  readonly selectionHint?: readonly Pick<ListSelectionAction<unknown>, 'id' | 'label' | 'icon' | 'tone'>[] | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
 };
@@ -573,7 +578,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData,
+  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -638,7 +643,14 @@ function ListCollection<TRow>({
       },
     },
   } : undefined;
-  const selectionTools = !enabled ? undefined : (
+  const hinted = !enabled && selectionHint !== undefined && selectionHint.length !== 0 ? selectionHint : undefined;
+  const selectionTools = hinted !== undefined ? (
+    <>
+      {hinted.map(action => (
+        <Button key={action.id} size="compact" icon={action.icon} tone={action.tone} disabledReason="Wait for the list to finish loading.">{action.label}</Button>
+      ))}
+    </>
+  ) : !enabled ? undefined : (
     <>
       {selected.count === 0 ? null : (
         <>

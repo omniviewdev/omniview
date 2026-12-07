@@ -17,6 +17,10 @@ export type CollectionFooterProps = {
    * live region, because the page's own operation slot announces the work, so it is said once. `busy` marks the work under way (`aria-busy`).
    */
   readonly status?: { readonly text: string; readonly busy?: boolean | undefined } | undefined;
+  /**
+   * The collection cannot say how many it has yet (it is loading): the lane keeps its place and its height and says nothing, so the pane does not change height when the count arrives. `shown`, `total` and the nouns are ignored.
+   */
+  readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 /** The note's tip: which columns, and where to get them. */
@@ -31,15 +35,15 @@ function hiddenTip(names: readonly string[]): string {
  * else: no provenance, no legend, no sentence. It is the last lane of its pane, 33 px high with its separator, and its text starts on
  * the table's first-cell rail. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function CollectionFooter({ shown, total, noun, plural, selected, hiddenColumns, status, ...rest }: CollectionFooterProps) {
+export function CollectionFooter({ shown, total, noun, plural, selected, hiddenColumns, status, pending, ...rest }: CollectionFooterProps) {
   const hidden = hiddenColumns === undefined || hiddenColumns.names.length === 0 ? undefined : hiddenColumns.names;
   const ambient = status === undefined || status.text.trim() === '' ? undefined : status;
 
   return (
     <div {...dataAttributes(rest)} className={styles.root}>
       <span className={styles.cluster} data-ov-cluster="lead" role="status">
-        <CollectionCount shown={shown} total={total} noun={noun} plural={plural} />
-        {selected !== undefined && selected > 0 ? <span>{`${grouped(selected)} selected`}</span> : null}
+        {pending === true ? null : <CollectionCount shown={shown} total={total} noun={noun} plural={plural} />}
+        {pending !== true && selected !== undefined && selected > 0 ? <span>{`${grouped(selected)} selected`}</span> : null}
       </span>
       {hidden === undefined && ambient === undefined ? null : (
         <span className={styles.cluster} data-ov-cluster="end">

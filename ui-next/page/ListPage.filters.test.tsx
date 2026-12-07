@@ -392,6 +392,15 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.getByText('Items data is stale')).toBeInTheDocument();
   });
 
+  it('draws the lane of a selection action the page will offer, unavailable, while the rows load, so the toolbar keeps its height', () => {
+    const hint = [{ id: 'delete', label: 'Delete selected', icon: 'trash' as const, tone: 'danger' as const }];
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} selectionHint={hint} />);
+    expect(screen.getByRole('button', { name: 'Delete selected' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('group', { name: 'Row selection' })).toBeInTheDocument();
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
+    expect(screen.queryByRole('button', { name: 'Delete selected' })).toBeNull();
+  });
+
   it('says it is refreshing in the footer, beside the rows it keeps, while a retained list is read again', () => {
     render(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} />);
     expect(names()).toHaveLength(5);

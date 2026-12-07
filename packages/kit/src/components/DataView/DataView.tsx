@@ -47,7 +47,7 @@ export type DataViewProps<TRow> = {
   readonly applied?: DataViewApplied | undefined;
   /** The footer: the collection's one count, and nothing else unless it has something ambient to say (the width note, the state of the data). Not drawn while `state` is a failure with no rows. */
   readonly footer: CollectionFooterProps;
-  /** Withhold the footer while the collection cannot report a count. */
+  /** Withhold the footer while the collection cannot report a count. While it loads the footer is an empty lane, so the pane keeps its height. */
   readonly hideFooter?: boolean | undefined;
   /** What the body shows. Ready when absent. */
   readonly state?: DataViewState | undefined;
@@ -137,7 +137,9 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
   const hasHeader = header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
   // The notice has no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state, loading included.
   const region = table === undefined || state.kind === 'error';
-  const footless = state.kind === 'error' || hideFooter === true;
+  // A footer withheld because the collection cannot count yet is still a lane (empty) while it loads, so the pane does not change height when the count arrives.
+  const pendingFooter = hideFooter === true && state.kind === 'loading';
+  const footless = state.kind === 'error' || (hideFooter === true && !pendingFooter);
 
   return (
     <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined}>
@@ -176,6 +178,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
       {footless ? null : (
         <CollectionFooter
           data-ov-part="footer"
+          pending={pendingFooter ? true : undefined}
           shown={footer.shown}
           total={footer.total}
           noun={footer.noun}

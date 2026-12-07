@@ -767,6 +767,9 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const deletion = useMemo(() => deleteTarget === undefined || ask === undefined || readIn === undefined ? undefined : listDeleteActions({
     deletes, owner: entry, connection: readIn, ask, targetOf: deleteTarget, ready,
   }), [deletes, entry, readIn, ask, deleteTarget, ready]);
+  // While the rows load the page does not yet know which kind it lists (so whether Delete is offered): where the host offers resource delete to the page, its lane is drawn, unavailable, so the toolbar does not grow when the rows arrive.
+  const selectionHint = useMemo(() => deletion !== undefined || ask === undefined || readIn === undefined || (state.kind !== 'loading' && !refreshing) ? undefined
+    : [listDeleteActions<TRow>({ deletes, owner: entry, connection: readIn, ask, targetOf: NO_TARGET, ready: false }).action], [deletion, ask, readIn, state.kind, refreshing, deletes, entry]);
   const selectable = commands !== undefined || deletion !== undefined;
   const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
   const selectionOptions = useMemo<ListPageProps<TRow>['selection']>(() => {
@@ -807,12 +810,14 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       return <ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} />;
     }
 
-    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} legacyFilterScope={memory.legacyFilterScope}
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
       selection={selectionOptions} withMenus={withMenus} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selection={selectionOptions} withMenus={withMenus} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} />;
 }
+
+const NO_TARGET = (): undefined => undefined;
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
 function ListDeleteBinding<TRow>({ rows, chosen, scope, bind, clear, verifyFilter }: {
