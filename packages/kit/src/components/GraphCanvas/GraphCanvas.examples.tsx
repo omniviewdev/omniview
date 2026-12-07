@@ -1,0 +1,294 @@
+import { useState, type ReactNode } from 'react';
+import {
+  GraphCanvas,
+  GraphControls,
+  GraphKey,
+  GraphViewToggle,
+  Notice,
+  VisualSourceProvider,
+  type GraphEngine,
+  type GraphLayoutKind,
+  type GraphLegend,
+  type GraphNode,
+  type GraphSlot,
+  type GraphTime,
+  type GraphView,
+  type VisualSource,
+} from '@omniviewdev/kit';
+import styles from './GraphCanvas.examples.module.css';
+import { SAMPLE_KINDS, basicGraph, chainGraph, compareGraph, generatedGraph, neighbourhoodGraph, statesGraph, type SampleGraph } from './exampleGraphs';
+
+// A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
+// and the credential it uses, and the host an instance runs on.
+
+const KEY: GraphLegend = {
+  title: 'Key',
+  entries: [
+    { kind: 'node', state: 'present', label: 'Exists' },
+    { kind: 'node', state: 'removed', label: 'Removed' },
+    { kind: 'node', state: 'last-seen', label: 'Last seen before a gap' },
+    { kind: 'node', state: 'unknown', label: 'Not observed' },
+    { kind: 'edge', state: 'present', label: 'Connection' },
+    { kind: 'edge', state: 'unavailable', label: 'Not shown yet' },
+    { kind: 'more', label: 'Connections left out', count: 3 },
+  ],
+};
+
+const COMPARED_KEY: GraphLegend = {
+  title: 'Compared',
+  defaultOpen: true,
+  entries: [
+    { kind: 'node', state: 'present', mark: 'added', label: 'Added' },
+    { kind: 'node', state: 'removed', mark: 'removed', label: 'Removed' },
+    { kind: 'node', state: 'present', mark: 'changed', label: 'Changed' },
+    { kind: 'edge', state: 'present', mark: 'added', label: 'Connection added' },
+    { kind: 'edge', state: 'removed', mark: 'removed', label: 'Connection removed' },
+  ],
+};
+
+const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node.step === 0)?.id ?? graph.nodes[0]?.id ?? '';
+
+type ExploreProps = {
+  readonly graph: SampleGraph;
+  readonly label: string;
+  readonly layout?: GraphLayoutKind | undefined;
+  readonly steps?: number | undefined;
+  readonly time?: GraphTime | undefined;
+  readonly legend?: GraphLegend | undefined;
+  readonly overlay?: ReactNode;
+  readonly selected?: string | undefined;
+  readonly view?: GraphView | undefined;
+  readonly size?: 'stage' | 'tall' | 'narrow' | undefined;
+  readonly engine?: GraphEngine | undefined;
+  readonly slots?: readonly GraphSlot[] | undefined;
+  readonly onEngineFailure?: ((reason: string) => void) | undefined;
+};
+
+/** One canvas with the selection and the view held where a host holds them: here, in state. Selecting, activating and expanding report what they did beside the canvas, so an example shows the callbacks. */
+function Explore({ graph, label, layout, steps, time, legend, overlay, selected, view: initialView = 'graph', size = 'stage', engine, slots, onEngineFailure }: ExploreProps) {
+  const [selectedId, setSelectedId] = useState<string | undefined>(selected);
+  const [selectedEdge, setSelectedEdge] = useState<string | undefined>(undefined);
+  const [view, setView] = useState<GraphView>(initialView);
+  const [said, setSaid] = useState('');
+  const [nodes, setNodes] = useState<readonly GraphNode[]>(graph.nodes);
+  return (
+    <div className={styles.column}>
+      <GraphViewToggle view={view} onViewChange={setView} />
+      <div className={size === 'tall' ? `${styles.stage} ${styles.tall}` : size === 'narrow' ? `${styles.stage} ${styles.narrow}` : styles.stage}>
+        <GraphCanvas
+          state="ready"
+          label={label}
+          nodes={nodes}
+          edges={graph.edges}
+          kinds={SAMPLE_KINDS}
+          centreId={centreOf(graph)}
+          selectedId={selectedId}
+          selectedEdgeId={selectedEdge}
+          slots={slots}
+          layout={layout}
+          steps={steps}
+          time={time}
+          legend={legend}
+          overlay={overlay}
+          view={view}
+          engine={engine}
+          status={said}
+          openElsewhere={{
+            label: 'Open in the graph page',
+            onOpen: () => {
+              setSaid('Opening in the graph page');
+            },
+          }}
+          onSelect={setSelectedId}
+          onSelectEdge={setSelectedEdge}
+          onActivate={(id) => {
+            setSaid(`Opening ${id}`);
+          }}
+          onExpand={(id) => {
+            setSaid(`Showing the connections left out of ${id}`);
+            setNodes((before) => before.map((node) => (node.id === id ? { ...node, hiddenConnections: 0 } : node)));
+          }}
+          onViewChange={setView}
+          onEngineFailure={onEngineFailure}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** The graph around one application, two steps out: select a node, move with the arrow keys, press `N` for its next connection, `L` for the list. */
+export const Live = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api. 2 steps. Showing now." legend={KEY} />;
+
+/** A few nodes only: one step, the connections labelled. */
+export const Basic = () => <Explore graph={basicGraph()} label="Graph, 3 resources and 2 connections, centred on checkout-api." steps={1} />;
+
+/** Every state of a node and of a connection in one picture, with the key open on request: exists, removed, last seen before a gap, not observed, not shown yet, and connections left out. */
+export const AllStates = () => <Explore graph={statesGraph()} label="Graph with every state of a node and a connection." legend={KEY} selected="rel" size="tall" />;
+
+/** A canvas that shows the past: the inline background and a thin border in the info colour, and a banner the host draws over it says which moment. */
+export const PastTime = () => (
+  <Explore
+    graph={neighbourhoodGraph()}
+    label="Graph, centred on checkout-api, as it was on 24 Oct, 14:10."
+    time="past"
+    overlay={
+      <Notice tone="info" live="status">
+        Showing 24 Oct, 14:10. The graph is as it was then.
+      </Notice>
+    }
+  />
+);
+
+/** A moment that falls in a gap of what was recorded: the nodes last seen before the gap are hatched with a clock, and the banner says what the picture is. */
+export const LastKnownState = () => (
+  <Explore
+    graph={statesGraph()}
+    label="Graph in a gap: the last known state."
+    time="gap"
+    legend={KEY}
+    overlay={
+      <Notice tone="warning" live="status">
+        Nothing was recorded at this moment. Showing the last known state.
+      </Notice>
+    }
+  />
+);
+
+/** A comparison is a mode of the canvas: added, removed and changed nodes and connections carry a ring, a sign and a line style besides the colour. */
+export const Compare = () => (
+  <Explore
+    graph={compareGraph()}
+    label="Graph comparing two moments: 1 added, 1 removed, 2 changed."
+    legend={COMPARED_KEY}
+    overlay={
+      <Notice tone="info" live="status">
+        Comparing 24 Oct, 14:10 with now.
+      </Notice>
+    }
+    size="tall"
+  />
+);
+
+/** A chain read from top to bottom with the layers layout: the connections run in one direction, and what hangs off the chain is at its sides. */
+export const Layers = () => <Explore graph={chainGraph()} label="Graph, centred on an instance, in layers." layout="layers" steps={2} />;
+
+/** The graph of a thing seen from its page: the chain through it in layers (owners above, what it runs on beside), connections that can be picked by pointer, by `C` or in the list, and a pill that says that nothing depends on it. */
+export const Topology = () => (
+  <Explore graph={chainGraph()} label="Graph, centred on an instance, in layers." layout="layers" slots={[{ id: 'none', nodeId: 'inst', side: 'below', label: 'No dependants' }]} size="tall" />
+);
+
+/** The text alternative of the same graph: a table with one row for each node, its kind, its state in words and every connection read from it. `L` switches back. */
+export const ListView = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api." view="list" />;
+
+/** An inspector's width: the tools drop to Fit alone, the words on the lines are not drawn, and the labels stay. */
+export const Narrow = () => <Explore graph={basicGraph()} label="Graph, 3 resources, centred on checkout-api." steps={1} size="narrow" />;
+
+/** The graph is being read: a busy bar at once, and the grey shapes of a graph only if it takes longer than a quarter of a second. */
+export const Loading = () => (
+  <div className={styles.stage}>
+    <GraphCanvas state="loading" label="Graph, loading" />
+  </div>
+);
+
+/** Nothing to show, and it is known to be everything. */
+export const Empty = () => (
+  <div className={styles.stage}>
+    <GraphCanvas state="empty" label="Graph, empty" title="No connections yet" hint="This resource is not connected to anything the graph shows." />
+  </div>
+);
+
+/** The graph could not be read: the canvas is replaced by the error and a retry. */
+export const Failed = () => (
+  <div className={styles.stage}>
+    <GraphCanvas
+      state="failed"
+      label="Graph, could not be read"
+      title="The graph could not be read."
+      message="The service did not answer. Try again in a moment."
+      onRetry={() => undefined}
+    />
+  </div>
+);
+
+// What a host's visual source holds for the keys a node names: here a fixed few, so the example needs no host. A node names the key of its own visual and of its type; the canvas reads whichever the source has.
+const VISUALS: Readonly<Record<string, { readonly icon: string; readonly tone?: 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal' }>> = {
+  'res:app': { icon: 'network', tone: 'pink' },
+  'type:release': { icon: 'history', tone: 'purple' },
+  'type:instance': { icon: 'boxes', tone: 'teal' },
+  'type:host': { icon: 'server', tone: 'orange' },
+};
+const SOURCE: VisualSource = {
+  get: (key) => VISUALS[key],
+  subscribe: () => () => undefined,
+};
+
+/**
+ * The icon of a node comes from the host: its own visual, else its type's, else the glyph of its kind. Here the application has a picture of its own (a network, in pink); releases, instances and hosts take their type's (a history in
+ * purple, boxes in teal, a server in orange); the settings and the credential draw the glyph of their kind. A picture that cannot be loaded draws the glyph.
+ */
+export const Icons = () => {
+  const graph = neighbourhoodGraph();
+  const named: SampleGraph = {
+    ...graph,
+    nodes: graph.nodes.map((node) => {
+      if (node.id === 'app') {
+        return { ...node, visual: { visual: 'res:app' } };
+      }
+
+      return node.kind === 'release' || node.kind === 'instance' || node.kind === 'host' ? { ...node, visual: { type: `type:${node.kind}` } } : node;
+    }),
+  };
+  return (
+    <VisualSourceProvider source={SOURCE}>
+      <Explore graph={named} label="Graph with icons from the host, centred on checkout-api." />
+    </VisualSourceProvider>
+  );
+};
+
+/** Fifty nodes: every label is drawn. */
+export const Fifty = () => <Explore graph={generatedGraph(50)} label="Graph, 50 resources." size="tall" steps={2} />;
+
+/** Three hundred nodes: only the centre, the selection, the focus and the hover are named, and the baseline still pans and zooms at the frame rate. */
+export const ThreeHundred = () => <Explore graph={generatedGraph(300)} label="Graph, 300 resources." size="tall" steps={2} />;
+
+/** A thousand nodes: the size where a host that needs more supplies an engine. */
+export const Thousand = () => <Explore graph={generatedGraph(1000)} label="Graph, 1,000 resources." size="tall" steps={2} />;
+
+// An engine that cannot start: the canvas draws the graph itself and tells the host why.
+const BROKEN: GraphEngine = {
+  name: 'example',
+  mount: () => {
+    throw new Error('The drawing surface is not available.');
+  },
+};
+
+/** A drawing engine that fails to start: nothing is lost, the canvas draws the graph itself, and the host is told once. */
+export const EngineFailure = () => {
+  const [reason, setReason] = useState<string | undefined>(undefined);
+  return (
+    <div className={styles.column}>
+      {reason === undefined ? null : <Notice tone="warning">{`The engine failed: ${reason} The canvas drew the graph itself.`}</Notice>}
+      <Explore graph={basicGraph()} label="Graph, 3 resources, centred on checkout-api." steps={1} engine={BROKEN} onEngineFailure={setReason} />
+    </div>
+  );
+};
+
+/** The tools of a viewer on their own, in a column: zoom in, zoom out, fit and a command that opens the graph elsewhere. */
+export const Controls = () => (
+  <div className={styles.row}>
+    <div className={styles.sample}>
+      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} openElsewhere={{ label: 'Open in the graph page', onOpen: () => undefined }} />
+    </div>
+    <div className={styles.sample}>
+      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} compact />
+    </div>
+  </div>
+);
+
+/** The key on its own: a drawn sample for each state and mark, in the caller's words. */
+export const Key = () => (
+  <div className={styles.row}>
+    <GraphKey title={KEY.title} entries={KEY.entries} />
+    <GraphKey title={COMPARED_KEY.title} entries={COMPARED_KEY.entries} />
+  </div>
+);

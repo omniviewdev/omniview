@@ -1,0 +1,135 @@
+import { memo, useId, useMemo, type ReactElement } from 'react';
+import type { GraphEngineFrame, GraphScene } from './engine';
+import { GraphDefs } from './GraphDefs';
+import { GraphEdgeLabel, GraphEdgeShape, GraphRingShape } from './GraphEdgeShape';
+import { GraphNodeShape } from './GraphNodeShape';
+import { GraphSlotShape } from './GraphSlotShape';
+import styles from './GraphSceneView.module.css';
+
+/** What the baseline draws from the frame an engine would be given, less what only an engine needs. */
+export type GraphSceneViewProps = {
+  readonly scene: GraphScene;
+  readonly viewport: GraphEngineFrame['viewport'];
+  readonly selectedId: string | undefined;
+  readonly selectedEdgeId: string | undefined;
+  /** The node the keyboard ring is on, when the canvas has the keyboard's focus; the ring is not drawn otherwise. */
+  readonly focusedId: string | undefined;
+  /** The connection the keyboard ring is on, likewise. */
+  readonly focusedEdgeId: string | undefined;
+  readonly hoveredId: string | undefined;
+  readonly hoveredEdgeId: string | undefined;
+  readonly labels: GraphEngineFrame['labels'];
+  readonly edgeLabels: boolean;
+  /** The second line of a node is drawn (it thins out when the graph is far out, before anything else does). */
+  readonly sublabels: boolean;
+  /** The glyphs inside the nodes and the heads of the arrows are drawn. A large graph far out leaves them out (they would be a few pixels), and so draws about half the shapes; the nodes themselves are never left out. */
+  readonly detail: boolean;
+  readonly time: GraphEngineFrame['time'];
+  readonly onImageError: (src: string) => void;
+};
+
+type ContentProps = Omit<GraphSceneViewProps, 'viewport' | 'time'> & {
+  readonly hatchId: string;
+  readonly masks: ReadonlyMap<string, string>;
+};
+
+/** The shapes of the scene: rings, lines, the words on them, and the nodes. It does not depend on the viewport, so a pan or a zoom does not render it again. */
+function SceneContent({ scene, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, onImageError, hatchId, masks }: ContentProps) {
+  const touches = (from: string, to: string): boolean => selectedId !== undefined && (from === selectedId || to === selectedId);
+  const resting: ReactElement[] = [];
+  const raised: ReactElement[] = [];
+  for (const node of scene.nodes) {
+    const up = node.centre || node.id === selectedId || node.id === focusedId || node.id === hoveredId;
+    const shape = (
+      <GraphNodeShape
+        key={node.id}
+        node={node}
+        selected={node.id === selectedId}
+        focused={node.id === focusedId}
+        hovered={node.id === hoveredId}
+        showLabel={up || (labels === 'all' && node.labelled)}
+        showSublabel={up || sublabels}
+        showGlyph={detail}
+        hatchId={hatchId}
+        maskId={node.icon.src === undefined ? undefined : masks.get(node.icon.src)}
+        onImageError={onImageError}
+      />
+    );
+    (up ? raised : resting).push(shape);
+  }
+
+  return (
+    <>
+      <g>
+        {scene.rings.map((ring) => (
+          <GraphRingShape key={ring.step} ring={ring} />
+        ))}
+      </g>
+      <g>
+        {scene.edges.map((edge) => (
+          <GraphEdgeShape key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} focused={edge.id === focusedEdgeId} showArrow={detail} />
+        ))}
+      </g>
+      {edgeLabels ? (
+        <g>
+          {scene.edges.map((edge) => (
+            <GraphEdgeLabel key={edge.id} edge={edge} selected={touches(edge.from, edge.to)} picked={edge.id === selectedEdgeId} hovered={edge.id === hoveredEdgeId} />
+          ))}
+        </g>
+      ) : null}
+      <g>
+        {scene.slots.map((slot) => (
+          <GraphSlotShape key={slot.id} slot={slot} />
+        ))}
+      </g>
+      <g>{resting}</g>
+      <g>{raised}</g>
+    </>
+  );
+}
+
+const Content = memo(SceneContent);
+
+function View({ scene, viewport, selectedId, selectedEdgeId, focusedId, focusedEdgeId, hoveredId, hoveredEdgeId, labels, edgeLabels, sublabels, detail, time, onImageError }: GraphSceneViewProps) {
+  const base = useId().replaceAll(':', '');
+  // One mask for each monochrome picture the scene draws, by its source.
+  const masks = useMemo(() => {
+    const byPicture = new Map<string, string>();
+    for (const node of scene.nodes) {
+      const { src } = node.icon;
+      if (src !== undefined && node.icon.mode === 'mask' && !byPicture.has(src)) {
+        byPicture.set(src, `${base}-mask-${String(byPicture.size)}`);
+      }
+    }
+
+    return byPicture;
+  }, [scene, base]);
+  const maskList = useMemo(() => [...masks], [masks]);
+  const hatchId = `${base}-hatch`;
+  return (
+    <svg className={styles.scene} data-ov-time={time} aria-hidden="true" focusable="false">
+      <GraphDefs hatchId={hatchId} masks={maskList} />
+      <g transform={`translate(${String(viewport.x)} ${String(viewport.y)}) scale(${String(viewport.k)})`}>
+        <Content
+          scene={scene}
+          selectedId={selectedId}
+          selectedEdgeId={selectedEdgeId}
+          focusedId={focusedId}
+          focusedEdgeId={focusedEdgeId}
+          hoveredId={hoveredId}
+          hoveredEdgeId={hoveredEdgeId}
+          labels={labels}
+          edgeLabels={edgeLabels}
+          sublabels={sublabels}
+          detail={detail}
+          onImageError={onImageError}
+          hatchId={hatchId}
+          masks={masks}
+        />
+      </g>
+    </svg>
+  );
+}
+
+/** The baseline renderer: the scene as an svg, one group for the pan and zoom, so a gesture changes one attribute and the shapes are not rendered again. */
+export const GraphSceneView = memo(View);
