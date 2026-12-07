@@ -72,6 +72,27 @@ describe('ListPage: selected rows', () => {
     expect(checkbox('beta')).toBeChecked();
   });
 
+  it('puts the selection count, Clear selection and the commands in the footer, and draws no selection row above the table', () => {
+    render(page({ actions: [inspectAction(vi.fn())] }));
+    const footer = () => document.querySelector<HTMLElement>('[data-ov-part="footer"]')!;
+    const toolbar = () => document.querySelector<HTMLElement>('[data-ov-block="toolbar"]')!;
+    expect(within(footer()).getByText('3 Items')).toBeVisible();
+    expect(within(footer()).queryByText(/selected/)).not.toBeInTheDocument();
+    expect(within(footer()).queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).not.toBeInTheDocument();
+    fireEvent.click(checkbox('alpha'));
+    fireEvent.click(checkbox('beta'));
+    expect(within(footer()).getByText('2 selected')).toBeVisible();
+    expect(within(footer()).getByRole('button', { name: 'Clear selection' })).toBeVisible();
+    expect(within(footer()).getByRole('button', { name: 'Inspect selected' })).toBeVisible();
+    expect(within(toolbar()).queryByText(/selected/)).not.toBeInTheDocument();
+    expect(within(toolbar()).queryByRole('button', { name: /selection|Inspect/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Row selection' })).not.toBeInTheDocument();
+    fireEvent.click(within(footer()).getByRole('button', { name: 'Clear selection' }));
+    expect(search()).toHaveFocus();
+    expect(within(footer()).queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('includes offscreen matches, but not later arrivals, for either neutral action', () => {
     const rows = Array.from({ length: 64 }, (_, i): Item => ({ key: `r${i}`, incarnation: `first-r${i}`, name: `item-${i}`, open: i % 2 === 0 }));
     const inspectRows = vi.fn((batch: ListSelectionBatch<Item>) => batch.rows);
@@ -120,7 +141,7 @@ describe('ListPage: selected rows', () => {
     });
     expect(checkbox('beta')).not.toBeChecked();
     expect(all()).not.toBeChecked();
-    expect(inspect()).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).not.toBeInTheDocument();
     fireEvent.click(all());
     expect(checkbox('beta')).toBeChecked();
 
@@ -147,7 +168,7 @@ describe('ListPage: selected rows', () => {
     const batch = onSelect.mock.calls[0][0];
     rerender(page({ ...selection, scope: 'south' }));
     expect(checkbox('alpha')).not.toBeChecked();
-    expect(inspect()).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).not.toBeInTheDocument();
     expect(batch.current()).toBeUndefined();
   });
 
@@ -287,13 +308,14 @@ describe('ListPage: selected rows', () => {
       capture: { action: 'apply', max: 2, required: identity => typeof identity !== 'string', witness, reason },
     }));
     const alpha = checkbox('alpha');
-    const apply = screen.getByRole('button', { name: 'Apply to selected' });
+    // The selection's commands live in the footer, which draws them only while rows are selected: each selection draws them again.
+    const apply = () => screen.getByRole('button', { name: 'Apply to selected' });
     fireEvent.click(all());
     expect(witness).not.toHaveBeenCalled();
     fireEvent.click(checkbox('gamma'));
     expect(witness).not.toHaveBeenCalled();
-    expect(apply).toHaveAccessibleDescription(reason);
-    fireEvent.click(apply);
+    expect(apply()).toHaveAccessibleDescription(reason);
+    fireEvent.click(apply());
     expect(onApply).not.toHaveBeenCalled();
     fireEvent.click(inspect());
     expect(onInspect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ rows: [ALPHA, BETA] }));
@@ -302,7 +324,7 @@ describe('ListPage: selected rows', () => {
     fireEvent.click(alpha);
     fireEvent.click(checkbox('beta'));
     expect(witness).toHaveBeenCalledExactlyOnceWith(ALPHA);
-    fireEvent.click(apply);
+    fireEvent.click(apply());
     const batch = onApply.mock.calls[0][0];
     expect(batch.capturedFor(ALPHA.key)).toBe(ALPHA.incarnation);
     expect(batch.witnessFor(BETA.key)).toBe(BETA.incarnation);

@@ -1,4 +1,4 @@
-import { CollectionFooter } from '@omniviewdev/kit';
+import { Button, CollectionFooter } from '@omniviewdev/kit';
 
 // The footer sits at the bottom of a pane, so each example is the lane alone, at the width of the page it would close.
 
@@ -17,8 +17,50 @@ export const LoadedAndFiltered = () => <CollectionFooter shown={50} total={{ kin
 /** A source that can only estimate its size says so. */
 export const Estimated = () => <CollectionFooter shown={120} total={{ kind: 'estimate', value: 120 }} noun="item" plural="items" />;
 
-/** The selection follows the count in the same cluster, 12 px apart. */
-export const Selected = () => <CollectionFooter shown={89} total={{ kind: 'exact', value: 89 }} noun="item" plural="items" selected={3} />;
+/** The selection follows the count in the same cluster, 12 px apart, and "Clear selection" follows it. Nothing else is drawn for a selection that has no commands. */
+export const Selected = () => (
+  <CollectionFooter shown={89} total={{ kind: 'exact', value: 89 }} noun="item" plural="items" selection={{ count: 3, onClear: () => undefined }} />
+);
+
+/**
+ * The selection has commands: row-size buttons at the end of the lane, so the 33 px lane stays as tall as it is without a selection. With nothing selected the
+ * same lane is the count alone, and the table above it keeps its height.
+ */
+export const SelectedWithActions = () => (
+  <CollectionFooter
+    shown={535}
+    total={{ kind: 'exact', value: 535 }}
+    noun="item"
+    plural="items"
+    selection={{
+      count: 4,
+      onClear: () => undefined,
+      actions: (
+        <>
+          <Button size="row" icon="copy">Copy names</Button>
+          <Button size="row" icon="trash" tone="danger">Delete selected</Button>
+        </>
+      ),
+    }}
+  />
+);
+
+/** The commands share the trailing cluster with the notes: the width note, the state of the data, then the commands at the very end. */
+export const SelectedWithActionsAndStatus = () => (
+  <CollectionFooter
+    shown={535}
+    total={{ kind: 'exact', value: 535 }}
+    noun="item"
+    plural="items"
+    hiddenColumns={{ names: ['Node', 'Address'] }}
+    status={{ text: 'Refreshing…', busy: true }}
+    selection={{
+      count: 4,
+      onClear: () => undefined,
+      actions: <Button size="row" icon="trash" tone="danger">Delete selected</Button>,
+    }}
+  />
+);
 
 /** The width dropped two columns the person did not choose: one muted note, and its tip names them. */
 export const HiddenColumns = () => (

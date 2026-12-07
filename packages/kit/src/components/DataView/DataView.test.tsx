@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
@@ -716,12 +716,32 @@ describe('DataView, cards (the mock\'s card view of the one collection)', () => 
   });
 });
 
+describe('the selection of the rows', () => {
+  it('lives in the footer: choosing a row adds no row to the pane, and Clear selection takes it away', () => {
+    const { container } = render(<examples.Ready />);
+    const blocks = () => [...container.querySelectorAll('[data-ov-part="header"] > [data-ov-block]')].map((block) => block.getAttribute('data-ov-block'));
+    const before = blocks();
+    cleanup();
+    const selected = render(<examples.SelectedRows />);
+    const footer = selected.container.querySelector<HTMLElement>('[data-ov-part="footer"]');
+    expect(footer).not.toBeNull();
+    expect(within(footer!).getByText('3 selected')).toBeTruthy();
+    expect(within(footer!).getByRole('button', { name: 'Delete selected' })).toBeTruthy();
+    expect([...selected.container.querySelectorAll('[data-ov-part="header"] > [data-ov-block]')].map((block) => block.getAttribute('data-ov-block'))).toEqual(before);
+    expect(selected.container.querySelector('[data-ov-block="toolbar"]')?.textContent).not.toMatch(/selected|Clear selection/);
+    expect(selected.container.querySelectorAll('[data-ov-part]:is([data-ov-part="header"], [data-ov-part="body"], [data-ov-part="footer"])')).toHaveLength(3);
+    fireEvent.click(within(footer!).getByRole('button', { name: 'Clear selection' }));
+    expect(within(footer!).queryByText(/selected/)).toBeNull();
+    expect(within(footer!).queryByRole('button')).toBeNull();
+  });
+});
+
 describe('the examples of DataView', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for the rows and for every state', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['AppliedFilters', 'AppliedFiltersNoToolbar', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SwitchingViews', 'ToolbarLane'].sort(),
+      ['AppliedFilters', 'AppliedFiltersNoToolbar', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SelectedRows', 'SwitchingViews', 'ToolbarLane'].sort(),
     );
   });
 

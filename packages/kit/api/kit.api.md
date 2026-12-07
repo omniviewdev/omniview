@@ -230,7 +230,7 @@ export type CollectionFooterProps = {
     readonly total: CollectionCountProps['total'];
     readonly noun: string;
     readonly plural: string;
-    readonly selected?: number | undefined;
+    readonly selection?: CollectionFooterSelection | undefined;
     readonly hiddenColumns?: {
         readonly names: readonly string[];
     } | undefined;
@@ -239,6 +239,13 @@ export type CollectionFooterProps = {
         readonly busy?: boolean | undefined;
     } | undefined;
 } & DataAttributes;
+
+// @public
+export type CollectionFooterSelection = {
+    readonly count: number;
+    readonly onClear: (event: MouseEvent_2<HTMLButtonElement>) => void;
+    readonly actions?: ReactNode;
+};
 
 // @public
 export type CollectionNumber = number | string;

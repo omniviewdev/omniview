@@ -38,6 +38,14 @@
     margin-inline-start: auto;
   }
 
+  /* The selection's commands: row-size buttons (24 px), the height of the lane's line and padding, so the lane keeps its 33 px. They sit at the very end, closer together than the notes. */
+  .actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
   .count {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { render, screen, within } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComponentType, MouseEvent, ReactElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { Button } from '../Button';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { CollectionCount, countText, type CollectionCountProps } from './CollectionCount';
 import { CollectionFooter, type CollectionFooterProps } from './CollectionFooter';
@@ -103,21 +104,40 @@ describe('CollectionFooter', () => {
       expect(status).toHaveProperty('dataset.ovCluster', 'lead');
     });
 
-    it('is one lane in the order the design gives: count, then selection; there is nothing else to say about a healthy collection', () => {
-      const { container } = render(footer({ selected: 3 }));
+    it('is one lane in the order the design gives: count, then selection with its Clear; there is nothing else to say about a healthy collection', () => {
+      const { container } = render(footer());
       const lane = container.firstElementChild as HTMLElement;
       expect(lane.children).toHaveLength(1);
-      expect(within(lane).getByRole('status').textContent).toBe('89 items3 selected');
-      expect([...(lane.firstElementChild?.children ?? [])].map((child) => child.textContent)).toEqual(['89 items', '3 selected']);
+      cleanup();
+      const selected = render(footer({ selection: { count: 3, onClear: () => undefined } }));
+      const chosen = selected.container.firstElementChild as HTMLElement;
+      expect(within(chosen).getByRole('status').textContent).toBe('89 items3 selected');
+      expect([...(chosen.firstElementChild?.children ?? [])].map((child) => child.textContent)).toEqual(['89 items', '3 selected']);
+      expect([...chosen.children].map((child) => child.textContent)).toEqual(['89 items3 selected', 'Clear selection']);
     });
 
-    it('writes "N selected" only while something is selected, grouped like the count', () => {
-      const { rerender } = render(footer({ selected: 0 }));
+    it('writes "N selected" and offers Clear only while something is selected, grouped like the count', () => {
+      const onClear = () => undefined;
+      const { rerender } = render(footer({ selection: { count: 0, onClear } }));
       expect(screen.queryByText(/selected/)).toBeNull();
-      rerender(footer({ selected: 1200 }));
+      expect(screen.queryByRole('button')).toBeNull();
+      rerender(footer({ selection: { count: 1200, onClear } }));
       expect(screen.getByText('1,200 selected')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Clear selection' })).toBeTruthy();
       rerender(footer());
       expect(screen.queryByText(/selected/)).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('hands the press of Clear selection to the caller with its event, so the caller can move the focus', () => {
+      const pressed: Array<EventTarget | null> = [];
+      const onClear = vi.fn((event: MouseEvent<HTMLButtonElement>) => {
+        pressed.push(event.currentTarget);
+      });
+      render(footer({ selection: { count: 2, onClear } }));
+      fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+      expect(onClear).toHaveBeenCalledOnce();
+      expect(pressed).toEqual([screen.getByRole('button', { name: 'Clear selection' })]);
     });
 
     it('draws a trailing cluster only when there is something ambient to say', () => {
@@ -128,7 +148,7 @@ describe('CollectionFooter', () => {
     });
 
     it('is not a landmark, has no heading and carries no title', () => {
-      const { container } = render(footer({ selected: 2, hiddenColumns: { names: ['Node'] } }));
+      const { container } = render(footer({ selection: { count: 2, onClear: () => undefined }, hiddenColumns: { names: ['Node'] } }));
       for (const role of ['contentinfo', 'banner', 'navigation', 'heading', 'region']) {
         expect(screen.queryByRole(role), role).toBeNull();
       }
@@ -139,6 +159,45 @@ describe('CollectionFooter', () => {
     it('passes data attributes through, and nothing else', () => {
       const { container } = render(footer({ 'data-testid': 'lane' }));
       expect(container.firstElementChild?.getAttribute('data-testid')).toBe('lane');
+    });
+  });
+
+  describe('the commands of the selection', () => {
+    const actions = (
+      <>
+        <Button size="row">Copy names</Button>
+        <Button size="row" tone="danger">Delete selected</Button>
+      </>
+    );
+
+    it('draws them in a named group at the end of the lane while something is selected, after the notes, outside the live region', () => {
+      const { container } = render(footer({
+        hiddenColumns: { names: ['Node'] },
+        status: { text: 'Refreshing…' },
+        selection: { count: 4, onClear: () => undefined, actions },
+      }));
+      const group = screen.getByRole('group', { name: 'Selection actions' });
+      expect([...group.children].map((child) => child.textContent)).toEqual(['Copy names', 'Delete selected']);
+      const end = group.closest('[data-ov-cluster="end"]');
+      expect([...(end?.children ?? [])].map((child) => child.textContent)).toEqual(['1 column hidden at this width', 'Refreshing…', 'Copy namesDelete selected']);
+      expect(group.closest('[role="status"]')).toBeNull();
+      expect(container.querySelectorAll('[data-ov-cluster="end"]')).toHaveLength(1);
+    });
+
+    it('draws none of them, and no trailing cluster, when nothing is selected', () => {
+      const { container, rerender } = render(footer({ selection: { count: 0, onClear: () => undefined, actions } }));
+      expect(screen.queryByRole('group')).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(container.querySelector('[data-ov-cluster="end"]')).toBeNull();
+      rerender(footer({ selection: { count: 1, onClear: () => undefined } }));
+      expect(container.querySelector('[data-ov-cluster="end"]')).toBeNull();
+    });
+
+    it('stays a lane of the same height: the commands are the row-size buttons the lane has room for', () => {
+      render(footer({ selection: { count: 2, onClear: () => undefined, actions } }));
+      for (const name of ['Clear selection', 'Copy names', 'Delete selected']) {
+        expect(screen.getByRole('button', { name }).getAttribute('data-ov-size'), name).toBe('row');
+      }
     });
   });
 
@@ -201,8 +260,8 @@ describe('CollectionFooter', () => {
 
     // lane, cluster, count
     expect(elements(footer())).toBe(3);
-    // + selected
-    expect(elements(footer({ selected: 3 }))).toBe(4);
+    // + selected, + Clear selection (button and its label)
+    expect(elements(footer({ selection: { count: 3, onClear: () => undefined } }))).toBeGreaterThan(4);
   });
 });
 
@@ -211,7 +270,7 @@ describe('the examples of CollectionFooter', () => {
 
   it('has an example for every wording of the count and for each ambient item', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Default', 'Estimated', 'Filtered', 'HiddenColumns', 'Loaded', 'LoadedAndFiltered', 'Refreshing', 'Selected', 'StatusWithHiddenColumns', 'Updated'].sort(),
+      ['Default', 'Estimated', 'Filtered', 'HiddenColumns', 'Loaded', 'LoadedAndFiltered', 'Refreshing', 'Selected', 'SelectedWithActions', 'SelectedWithActionsAndStatus', 'StatusWithHiddenColumns', 'Updated'].sort(),
     );
   });
 

@@ -45,7 +45,7 @@ Anatomy, in DOM order, with measured rectangles `x, y, w, h` in CSS px [ran: app
 | Page title `Pods` | 306,92,918,28 | 306,92,508,28 | page + `PageHeader` | `MOCK shell-page-kit.js:214-248`; ch12 PH1–PH3 |
 | Quick filters | 306,132,1117,28 | 306,132,707,28 | page + `QuickFilters` | `MOCK shell-page-kit.js:302-311`; ch13 QF1 |
 | Toolbar (search; facets `All nodes`, `All controllers`; Columns) | 306,168,1117,28 | 306,168,707,28 | page + kit | `MOCK k8s-resources.js:601-612`; ch12 TB1, ch17 K23 B3 |
-| Selection bar (only while rows are selected) | 306,204.. | same | kit part | `MOCK core.js:770-772`; ch14 SEL1 |
+| Selection bar (only while rows are selected) | 306,204.. | same | kit part | `MOCK core.js:770-772`; ch14 SEL1. Superseded in the app: no row of its own; the count, `Clear selection` and the commands live in the footer lane (`CollectionFooter` `selection`), which keeps its height |
 | Table header | 306,204,1117,25 | 306,204,707,25 | kit `DataTable` | `MOCK core.js:1297-1303`; ch13 H1–H4 |
 | Table row (two-line identity) | 306,229,1117,40 | 306,229,707,40 | kit `DataTable` | `MOCK k8s-resources.js:621`; ch13 D2, T2 |
 | Footer (`89 Pods`, 33 px with its separator) | text at 318,839,47,16 | text at 318,659,47,16 | kit | `MOCK core.js:937-940`; ch13 G1–G5 |
@@ -67,7 +67,7 @@ Column widths as fitted by the mock (they sum to the content width): 1440 wide s
 | Table: Name over namespace, Ready, Status, Restarts, Age; sortable; live | A | `DataTable` | 1.3 |
 | Footer `N Pods` | A | `CollectionFooter` | `view.count` |
 | States: loading (text), disconnected with Connect, failure | A (plain) | 1a.7 | readiness phases |
-| Selection column and bar with `Copy names` and `Clear selection` only | B | kit | host `key`; no other command exists |
+| Selection column, and `Copy names` and `Clear selection` in the footer, only | B | kit | host `key`; no other command exists |
 | Facets `All nodes`, `All controllers`; Columns chooser and the 15 hidden columns | B | kit | `spec.nodeName`, controller owner, … |
 | CPU and Memory (current value, capacity bar only with limits), shown when the catalog advertises a metric | B | `MetricCell` | runtime metric hooks (2.2) |
 | Skeleton, empty, no match, failure with rows, refreshing, partial | B | `CollectionState` | 1.4 |

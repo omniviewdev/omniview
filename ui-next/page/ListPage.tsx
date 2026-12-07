@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, Text, WorkspaceToolbar, useMenu, type CollectionFooterProps, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, useMenu, type CollectionFooterProps, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -81,7 +81,7 @@ function SelectionButton<TRow>({ action, reason, captureReason, selected, takeBa
   const unavailable = disabled ?? (blocked ? check?.reason : undefined);
   return (
     <Button
-      size="compact"
+      size="row"
       icon={action.icon}
       tone={action.tone}
       busy={action.busy}
@@ -607,11 +607,10 @@ function ListCollection<TRow>({
     return batch === undefined ? undefined : guardBatch(batch, authority, selectionScope);
   };
 
-  const selectionReason = selected.count === 0 ? 'Select rows to use this action.'
-    : !ready ? 'Wait for the list to finish loading.'
-      : selected.unavailable ? 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.'
-        : undefined;
-  // Keep long reasons out of the toolbar so making a selection does not take height from the table.
+  const selectionReason = !ready ? 'Wait for the list to finish loading.'
+    : selected.unavailable ? 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.'
+      : undefined;
+  // A long reason goes in the footer lane (ellipsised), not in a command face, so making a selection does not take height from the table.
   const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
     action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
   )?.limit?.reason ?? selected.captureReason;
@@ -634,29 +633,18 @@ function ListCollection<TRow>({
       },
     },
   } : undefined;
-  const selectionTools = !enabled ? undefined : (
-    <>
-      {selected.count === 0 ? null : (
-        <>
-          <Text tone="muted">{selected.checked.size} selected</Text>
-          <Button variant="ghost" size="compact" onClick={(event) => {
-            event.currentTarget.closest('[data-ov-block="toolbar"]')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
-            selected.clear();
-          }}>Clear selection</Button>
-        </>
-      )}
-      {options.actions.map(action => (
-        <SelectionButton key={action.id} action={action} reason={selectionReason} captureReason={capture?.action === action.id ? selected.captureReason : undefined} selected={selected} takeBatch={takeBatch} subscribe={options.subscribe} />
-      ))}
-    </>
-  );
-  const toolbarContent = compact ? toolbar === undefined && selectionTools === undefined ? undefined : (
-    <>
-      {toolbar}
-      {selectionTools === undefined ? null : <WorkspaceToolbar label="Row selection" end={selectionTools}>{null}</WorkspaceToolbar>}
-    </>
-  ) : toolbar === undefined ? undefined : (
-    <WorkspaceToolbar label={`Search and filter ${definition.title}`} end={selectionTools}>{toolbar}</WorkspaceToolbar>
+  const selectionFooter = !enabled || selected.count === 0 ? undefined : {
+    count: selected.checked.size,
+    onClear: (event: MouseEvent<HTMLButtonElement>) => {
+      event.currentTarget.closest('[data-ov-view]')?.querySelector<HTMLInputElement>('[data-ov-block="toolbar"] input[type="search"]')?.focus({ preventScroll: true });
+      selected.clear();
+    },
+    actions: options.actions.map(action => (
+      <SelectionButton key={action.id} action={action} reason={selectionReason} captureReason={capture?.action === action.id ? selected.captureReason : undefined} selected={selected} takeBatch={takeBatch} subscribe={options.subscribe} />
+    )),
+  };
+  const toolbarContent = compact === true || toolbar === undefined ? toolbar : (
+    <WorkspaceToolbar label={`Search and filter ${definition.title}`}>{toolbar}</WorkspaceToolbar>
   );
 
   const opening = useRef<{ readonly row: TRow; readonly selectionScope: Record<string, unknown> | undefined; readonly dismiss: () => void } | undefined>(undefined);
@@ -734,7 +722,7 @@ function ListCollection<TRow>({
         rowMenu: actionRows === undefined || (definition.rowMenu === undefined && extendRowMenu === undefined && (!ready || rowItems === undefined)) ? undefined : rowMenu,
       }}
       footer={{
-        ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other,
+        ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
         status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
       }}
       hideFooter={footer === undefined}

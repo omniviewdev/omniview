@@ -13,6 +13,7 @@ import {
   type CardGridGroup,
   type CollectionFooterProps,
   type DataTableColumn,
+  type DataTableSelection,
   type DataTableSort,
   type DataViewState,
   type QuickFilter,
@@ -143,14 +144,17 @@ type PaneProps = {
   readonly applied?: boolean | undefined;
   /** Draws no toolbar: with the chips as the only controls of the header, the focus of the last chip taken off goes to the region of the rows. */
   readonly toolbarless?: boolean | undefined;
+  /** A checkbox column, with these rows chosen to begin with. What is chosen is counted in the footer, with Clear selection and the commands, and there is no row of its own for it. */
+  readonly initialChecked?: readonly string[] | undefined;
 };
 
-function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false, initialGroups, applied = false, toolbarless = false }: PaneProps) {
+function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, initialView = 'table', switchable = false, refreshing = false, initialGroups, applied = false, toolbarless = false, initialChecked }: PaneProps) {
   const [draft, setDraft] = useState(initialSearch);
   const [selected, setSelected] = useState<string | null>(null);
   const [sort, setSort] = useState<DataTableSort | undefined>({ column: 'name', direction: 'ascending' });
   const [view, setView] = useState(initialView);
   const [groups, setGroups] = useState<readonly string[]>(initialGroups ?? []);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set(initialChecked));
 
   const listing = state.kind === 'ready';
   const query = draft.trim().toLowerCase();
@@ -168,7 +172,36 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
     loading || !known
       ? { shown: rows.length, total: { kind: 'unknown' }, noun: 'item', plural: 'items' }
       : { shown: rows.length, total: { kind: 'exact', value: state.kind === 'empty' ? 0 : ITEMS.length }, noun: 'item', plural: 'items' };
-  const footer: CollectionFooterProps = refreshing ? { ...counted, status: { text: 'Refreshing…', busy: true } } : counted;
+  const withStatus: CollectionFooterProps = refreshing ? { ...counted, status: { text: 'Refreshing…', busy: true } } : counted;
+  const footer: CollectionFooterProps = initialChecked === undefined ? withStatus : {
+    ...withStatus,
+    selection: {
+      count: checked.size,
+      onClear: () => {
+        setChecked(new Set());
+      },
+      actions: (
+        <>
+          <Button size="row" icon="copy">Copy names</Button>
+          <Button size="row" icon="trash" tone="danger">Delete selected</Button>
+        </>
+      ),
+    },
+  };
+  const selection: DataTableSelection<Item> | undefined = initialChecked === undefined ? undefined : {
+    selected: checked,
+    label: (row) => `Select ${row.name}`,
+    onToggle: (row) => {
+      setChecked((previous) => {
+        const next = new Set(previous);
+        if (!next.delete(row.key)) {
+          next.add(row.key);
+        }
+
+        return next;
+      });
+    },
+  };
   const header = <PageHeader title="Items" commands={{ utility: { id: 'refresh', label: 'Refresh items', onSelect: () => undefined } }} />;
   const quickFilters = {
     label: 'Item state',
@@ -271,7 +304,7 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
           quickFilters={quickFilters}
           toolbar={toolbarless ? undefined : toolbar}
           applied={inForce}
-          table={{ rows, getRowKey, columns: COLUMNS, lines: 2, sort, onSortChange: setSort, rowsAreImmutable: true }}
+          table={{ rows, getRowKey, columns: COLUMNS, lines: 2, sort, onSortChange: setSort, rowsAreImmutable: true, selection }}
           footer={footer}
           state={shownState}
         />
@@ -329,6 +362,9 @@ export const ToolbarLane = () => <Pane initialGroups={[]} switchable />;
 export const AppliedFilters = () => <Pane initialGroups={['checkout']} initialSearch="api" applied switchable />;
 
 /** The same filters in force with no toolbar: the chips are the only controls of the header, so when the last is taken off, or Clear filters is used, the focus goes to the rows' region and not to the page. */
+/** Rows are chosen: the footer carries "N selected", Clear selection and the commands at its end. The toolbar keeps its one line, and the footer keeps its height, so the table does not move when the first row is chosen. */
+export const SelectedRows = () => <Pane initialChecked={['item-0', 'item-1', 'item-4']} />;
+
 export const AppliedFiltersNoToolbar = () => <Pane initialGroups={['checkout']} initialSearch="api" applied toolbarless />;
 
 /** Nothing to list, with the one action that leads out of it under the line. */
