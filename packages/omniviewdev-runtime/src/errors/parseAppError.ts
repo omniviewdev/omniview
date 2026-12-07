@@ -32,6 +32,7 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   CREDENTIAL_STORE_UNREADABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   CREDENTIAL_RECORD_DAMAGED: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   CREDENTIAL_REMOVAL_LIST_UNUSABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
+  CREDENTIAL_ISSUER_UNAVAILABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'reconnect'],
   INTERNAL: [ErrorTypes.INTERNAL, 500, 'none'],
 };
 
@@ -54,6 +55,11 @@ const hostCredentialWords: Record<string, { readonly title: string; readonly det
     title: 'Credential bindings unavailable',
     detail:
       'Omniview cannot use the list of removed connections whose credential bindings are still to be deleted, so the credentials for this connection are unavailable until it can.',
+  },
+  CREDENTIAL_ISSUER_UNAVAILABLE: {
+    title: 'Credential issuer unavailable',
+    detail:
+      'The plugin that issues a credential for this connection is not running, so the credential is unavailable until it is. Check that the plugin is installed and enabled, then connect again.',
   },
 };
 

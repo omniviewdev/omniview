@@ -23,17 +23,22 @@ func errDenied() error   { return status.Error(codes.PermissionDenied, "") }
 func errInternal() error { return status.Error(codes.Internal, "") }
 
 // failure is what the plugin is told when the lease source could not serve a binding: the reason, with the slot, for the
-// two it can act on, the class of an interrupted context, and an internal failure for everything else.
+// three it can act on, the class of an interrupted context, the unavailable class for a credential that cannot be issued now
+// and that nothing a person does ends (ErrUnavailable), and an internal failure for everything else.
 func failure(b *binding, err error) error {
 	switch {
 	case errors.Is(err, ErrNotConfigured):
 		return &credential.FailureError{Kind: credential.ErrCredentialRequired, Slot: b.slot, SuggestedIssuer: nil}
 	case errors.Is(err, ErrSignInRequired):
 		return &credential.FailureError{Kind: credential.ErrInteractionRequired, Slot: b.slot, SuggestedIssuer: nil}
+	case errors.Is(err, ErrAccessRequired):
+		return &credential.FailureError{Kind: credential.ErrAccessRequired, Slot: b.slot, SuggestedIssuer: nil}
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
 	case errors.Is(err, context.DeadlineExceeded):
 		return context.DeadlineExceeded
+	case errors.Is(err, ErrUnavailable):
+		return status.Error(codes.Unavailable, "")
 	default:
 		return errInternal()
 	}

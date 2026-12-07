@@ -1,0 +1,816 @@
+package plugin
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
+	"github.com/omniviewdev/omniview/internal/credentialstore"
+	"github.com/omniviewdev/omniview/internal/keycustody"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
+)
+
+// The credentials that a plugin issues, and the lease source that serves them. A user does not enter an issued credential: a
+// recipe says which issuer of which plugin makes it, and which candidate of that issuer, and the host asks the issuer for a lease
+// when a plugin first reads the credential (credentialhost.LeaseCache). Nothing of a lease is persisted. A recipe is bound to a
+// slot as a credential that was entered is: the binding is the same record, and its credential ID is the recipe's.
+//
+// The recipe. A recipe is one record of kind credentialstore.KindCredential, the kind of the credentials that were entered, and not
+// a kind of its own: a store that an older host reads lists a kind that it does not know as damaged, as a whole, and lists a record
+// of this kind in a layout that it does not know as unreadable, one record, which its user can delete (decodeStoredMeta reads only
+// format 1, and says no to a record of this one). Its meta, sealed at rest with the record, is nine entries, all text:
+//
+//	format         "2": the layout of the record. The credentials that were entered have "1"
+//	source         "issued"
+//	type           the type of the credential that comes out: what the issuer declares that it produces
+//	label          the user's name for it: 1 to 256 bytes of printable UTF-8
+//	created        when Create made it: RFC 3339 with nanoseconds, in UTC
+//	issuer_plugin  the plugin whose issuer makes the credential
+//	issuer         the issuer within it
+//	key            the candidate that the issuer is asked for: 1 to 128 bytes of printable UTF-8. It is the one parameter that the
+//	               issuer takes, and it is static; a later change adds typed parameters beside it
+//	max_ttl        the longest that a lease of the recipe may live, in nanoseconds, or 0 for the host's default
+//
+// Its secret is the one byte of its layout (1): a later change puts the issuer's typed parameters after it. Its ID is "issue-"
+// and 26 letters and digits from crypto/rand, which no credential that was entered has (theirs are 26 capitals and digits), so
+// that the lease source tells a recipe from such a credential by its ID alone, with no read of the store.
+//
+// What is allowed. The consumer and the issuer are plugins that are bound now, so that their declarations are known: the issuer
+// declares the issuer, which produces one type and issues with no input credential, no person and no revocation (ttl-bound),
+// because those are what this host serves; a slot of the consumer accepts that type; the issuer offers the candidate; and the cap
+// is zero or between the least that the cache can serve (credentialhost.MinLeaseTTL) and the longest lease that it serves. A recipe
+// is checked again, with what the plugins declare then, at every start that is bound to it (bindingsAdmitted) and when the cache
+// first reads it.
+//
+// The issuer's end. The recipes that name a plugin as their issuer are erased with the plugin's own records when it is uninstalled,
+// by the same erase and the same list of what is owed (CredentialRecords), so that a plugin installed later under its ID inherits
+// none of them: where the erasure is owed, because the store could not be read, the door has it made before a recipe that names the
+// plugin is read, listed, bound or written (OwnerView). A recipe that is deleted, whichever call deletes it (IssuedCredentials.Delete,
+// or StoredCredentials.Delete, which deletes any record of the plugin's that it is given), and a plugin and the store as a whole that
+// are erased are forgotten by the cache as well.
+
+const (
+	// issuedFormat is the layout of the record of a recipe, in its meta and in its secret.
+	issuedFormat = "2"
+	// issuedSecretLayout is the first, and only, byte of the secret of a recipe.
+	issuedSecretLayout byte = 1
+	// issuedIDPrefix begins the ID of every recipe.
+	issuedIDPrefix = "issue-"
+	// The keys of the meta of a recipe, beside the ones that the credentials that were entered have (storedMetaFormat,
+	// storedMetaType, storedMetaLabel, storedMetaCreated): no others.
+	issuedMetaSource       = "source"
+	issuedMetaIssuerPlugin = "issuer_plugin"
+	issuedMetaIssuer       = "issuer"
+	issuedMetaKey          = "key"
+	issuedMetaMaxTTL       = "max_ttl"
+	issuedMetaEntries      = 9
+	// issuedSource is the value of the source entry.
+	issuedSource = "issued"
+	// maxIssuedTextBytes is the longest candidate key and issuer name: the SDK's limit (credentialwire.MaxIDBytes).
+	maxIssuedTextBytes = 128
+	// issuedDiscoverTimeout bounds the ask of the issuer for its candidates, which a recipe's creation makes.
+	issuedDiscoverTimeout = 10 * time.Second
+)
+
+// IssuedReason is why a recipe was refused, as a fixed code and nothing more.
+type IssuedReason string
+
+const (
+	// IssuedReasonIssuer: the plugin does not declare that issuer, or it is one that this host does not serve: it takes input
+	// credentials, asks the user, or makes leases that are revoked rather than left to end.
+	IssuedReasonIssuer IssuedReason = "issuer"
+	// IssuedReasonCandidate: the issuer does not offer that candidate, or offers it for another type.
+	IssuedReasonCandidate IssuedReason = "candidate"
+	// IssuedReasonKey: the candidate or the issuer is not text of the size that is admitted.
+	IssuedReasonKey IssuedReason = "key"
+	// IssuedReasonMaxTTL: the cap is not zero and not between the least that the cache can serve and the longest lease that the host
+	// serves (credentialhost.MinLeaseTTL, credentialhost.MaxLeaseTTL).
+	IssuedReasonMaxTTL IssuedReason = "max-ttl"
+)
+
+var (
+	// ErrIssuedCredentialInvalid is what every IssuedCredentialError matches.
+	ErrIssuedCredentialInvalid = errors.New("plugin: the issued credential is not valid")
+	// ErrCredentialIssuerNotBound: the plugin that issues the credential has no credential bind now, because it is not loaded, was
+	// lost, or declares nothing, so that its declarations are not known and it cannot be asked.
+	ErrCredentialIssuerNotBound = errors.New("plugin: the plugin that issues the credential is not running")
+)
+
+// IssuedCredentialError is the refusal of a recipe that the declarations of the plugins do not admit. It says which rule, as a
+// fixed code: nothing of what a plugin said is in it.
+type IssuedCredentialError struct {
+	Reason IssuedReason
+}
+
+func (e *IssuedCredentialError) Error() string {
+	return "plugin: the issued credential is not valid: " + string(e.Reason)
+}
+
+// Is makes every IssuedCredentialError match ErrIssuedCredentialInvalid.
+func (*IssuedCredentialError) Is(target error) bool { return target == ErrIssuedCredentialInvalid }
+
+func invalidIssued(reason IssuedReason) error { return &IssuedCredentialError{Reason: reason} }
+
+// NewIssuedCredential is what Create is given: the issuer, the candidate that it is asked for, the user's label and the cap of the
+// leases. The type is the issuer's, which the caller does not choose.
+type NewIssuedCredential struct {
+	IssuerPlugin string
+	Issuer       string
+	Candidate    string
+	Label        string
+	// MaxTTL is the longest that a lease may live, or zero for credentialhost.DefaultLeaseTTL.
+	MaxTTL time.Duration
+}
+
+// IssuedCredentialInfo is what is known of a recipe: it has no field that could hold a secret, and there is none to hold.
+type IssuedCredentialInfo struct {
+	ID           credentialhost.CredentialID
+	Plugin       string
+	IssuerPlugin string
+	Issuer       string
+	Candidate    string
+	Type         string
+	Label        string
+	MaxTTL       time.Duration
+	Created      time.Time
+	Updated      time.Time
+}
+
+// issuedMeta is what the record of a recipe says.
+type issuedMeta struct {
+	typeID       string
+	label        string
+	created      time.Time
+	issuerPlugin string
+	issuer       string
+	key          string
+	maxTTL       time.Duration
+}
+
+// recipe is what the lease cache is told of the recipe.
+func (m issuedMeta) recipe() credentialhost.Recipe {
+	return credentialhost.Recipe{
+		Issuer: credential.IssuerRef{Plugin: m.issuerPlugin, Issuer: m.issuer}, Type: m.typeID, Candidate: m.key, MaxTTL: m.maxTTL,
+	}
+}
+
+// issuerClient is what the host uses of the SDK's client of an issuer plugin (*credential.PluginClient): the candidates that
+// the issuer offers, and the issue and the renewal of a lease. A client that is not the SDK's, which is a fake of a test, may have
+// none of it.
+type issuerClient interface {
+	Discover(ctx context.Context, issuer string) ([]credential.Candidate, error)
+	Issue(ctx context.Context, r credential.IssueRequest) (credential.IssueResult, error)
+	Renew(ctx context.Context, op credential.LeaseOperation) (credential.IssueResult, error)
+}
+
+var _ issuerClient = (*credential.PluginClient)(nil)
+
+// IssuedCredentials is the recipes of the credentials that plugins issue: the API that makes, lists and deletes them, and the lease
+// cache that serves them (Cache), with the recipe book and the backend that the cache needs. A plugin's recipes are reached by the
+// plugin's ID, through the one door to its records, and nowhere else. Nothing here is a Wails method: this is the host-internal part,
+// which the service of a later change calls.
+type IssuedCredentials struct {
+	records *CredentialRecords
+	// processOf is the bind of a plugin's current process, which says no for a plugin that has none.
+	processOf func(pluginID string) (credentialProcess, bool)
+	cache     *credentialhost.LeaseCache
+	now       func() time.Time
+}
+
+func newIssuedCredentials(records *CredentialRecords, processOf func(pluginID string) (credentialProcess, bool)) *IssuedCredentials {
+	s := &IssuedCredentials{records: records, processOf: processOf, cache: nil, now: time.Now}
+	s.cache = credentialhost.NewLeaseCache(issuedBackend{processOf: processOf, logger: records.logger}, issuedBook{issued: s})
+	// The one way that the cache learns that a recipe was deleted: the door tells it of every record that it deletes, whichever call of
+	// the host deleted it (IssuedCredentials.Delete, or StoredCredentials.Delete, which deletes any record of a plugin's that it is given).
+	records.deleted = s.forgetRecord
+	return s
+}
+
+// Cache is the lease source of the recipes: the one lease cache of the host.
+func (s *IssuedCredentials) Cache() *credentialhost.LeaseCache { return s.cache }
+
+// Reset ends the parking of a recipe that needs a person, and says whether it was parked (credentialhost.LeaseCache.Reset).
+func (s *IssuedCredentials) Reset(pluginID string, id credentialhost.CredentialID) bool {
+	return s.cache.Reset(pluginID, id)
+}
+
+// issuerFor returns the bind of the plugin that issues a recipe, and nothing for a plugin that is not bound or does not declare
+// the issuer as this host serves it for the type.
+func (s *IssuedCredentials) issuerFor(issuerPlugin, issuer, typeID string) (credentialProcess, error) {
+	process, bound := s.processOf(issuerPlugin)
+	if !bound || process.issuer == nil {
+		return credentialProcess{}, ErrCredentialIssuerNotBound
+	}
+	declared, ok := issuerDeclared(process.declarations, issuer)
+	if !ok || !issuerServes(declared, typeID) {
+		return credentialProcess{}, invalidIssued(IssuedReasonIssuer)
+	}
+	return process, nil
+}
+
+// issuerDeclared is the declaration of the issuer, in the declarations that a plugin pinned.
+func issuerDeclared(inventory credential.Inventory, issuer string) (credential.IssuerDeclaration, bool) {
+	i := slices.IndexFunc(inventory.Issuers, func(declared credential.IssuerDeclaration) bool { return declared.ID == issuer })
+	if i < 0 {
+		var none credential.IssuerDeclaration
+		return none, false
+	}
+	return inventory.Issuers[i], true
+}
+
+// issuerServes says whether the declaration is one that this host serves for a recipe of the type: the issuer produces that type,
+// takes no input credential, asks no person, and makes leases that end of themselves.
+func issuerServes(declared credential.IssuerDeclaration, typeID string) bool {
+	return declared.Produces == typeID && len(declared.Requires) == 0 && len(declared.Interaction) == 0 &&
+		declared.Revocation == credential.TTLBound
+}
+
+// slotsAccept says whether any slot of the declarations takes a credential of the type.
+func slotsAccept(inventory credential.Inventory, typeID string) bool {
+	return slices.ContainsFunc(inventory.Slots, func(declared credential.Slot) bool { return slices.Contains(declared.Accepts, typeID) })
+}
+
+// validIssuedText says whether the text is a candidate key or an issuer name: printable UTF-8, 1 byte to maxIssuedTextBytes bytes.
+func validIssuedText(text string) bool {
+	return len(text) <= maxIssuedTextBytes && validCredentialLabel(text)
+}
+
+// validIssuedCap says whether the cap of the leases of a recipe is one: zero, which is the default, or from the least that the cache
+// can serve (credentialhost.MinLeaseTTL) to the longest lease that the host serves.
+func validIssuedCap(maxTTL time.Duration) bool {
+	return maxTTL == 0 || (maxTTL >= credentialhost.MinLeaseTTL && maxTTL <= credentialhost.MaxLeaseTTL)
+}
+
+// checkedIssuer checks a new recipe against what the consumer and the issuer pinned, and returns the type that the recipe is of. It
+// asks no plugin.
+func (s *IssuedCredentials) checkedIssuer(pluginID string, in NewIssuedCredential) (string, error) {
+	inventory, bound := s.processOf(pluginID)
+	if !bound {
+		return "", ErrCredentialPluginNotBound
+	}
+	if !validIssuedText(in.Issuer) || !validIssuedText(in.Candidate) || in.IssuerPlugin == "" ||
+		!indexOwnerValid(in.IssuerPlugin) {
+		return "", invalidIssued(IssuedReasonKey)
+	}
+	if !validIssuedCap(in.MaxTTL) {
+		return "", invalidIssued(IssuedReasonMaxTTL)
+	}
+	_, err := s.issuerFor(in.IssuerPlugin, in.Issuer, "")
+	if err != nil && !errors.Is(err, ErrIssuedCredentialInvalid) {
+		return "", err
+	}
+	// issuerFor refuses a declaration whose type it was not told: the type is the issuer's own, so it is read from the declaration.
+	process, _ := s.processOf(in.IssuerPlugin)
+	declared, ok := issuerDeclared(process.declarations, in.Issuer)
+	if !ok || !issuerServes(declared, declared.Produces) {
+		return "", invalidIssued(IssuedReasonIssuer)
+	}
+	if !slotsAccept(inventory.declarations, declared.Produces) {
+		return "", invalidCredential(StoredReasonType, "")
+	}
+	return declared.Produces, nil
+}
+
+// Create stores a recipe for the plugin and returns its ID. The issuer must be one that the host serves (see the record above), a
+// slot of the plugin must accept the type that it produces, and the issuer must offer the candidate: the issuer is asked for its
+// candidates, with no gate held, before anything is written, and what the plugins declare is checked again under the gate, where the
+// issuer that is bound must be the one that answered: one that replaced it since has not said that it offers the candidate. A plugin
+// that has no credential bind now, or an issuer that has none, is refused before anything is written. The ID comes with
+// ErrCredentialCommitIncomplete when the recipe was made and the store owes its last steps: the recipe exists.
+func (s *IssuedCredentials) Create(ctx context.Context, pluginID string, in NewIssuedCredential) (credentialhost.CredentialID, error) {
+	if !validCredentialLabel(in.Label) {
+		return "", invalidCredential(StoredReasonLabel, "")
+	}
+	typeID, err := s.checkedIssuer(pluginID, in)
+	if err != nil {
+		return "", err
+	}
+	answered, err := s.offered(ctx, in, typeID)
+	if err != nil {
+		return "", err
+	}
+	view, err := s.records.OwnerView(ctx, pluginID)
+	if err != nil {
+		return "", storedFailure(err)
+	}
+	if err = s.records.enterWrites(ctx); err != nil {
+		return "", storedFailure(err)
+	}
+	defer s.records.leaveWrites()
+	// The plugins' binds and declarations are checked again under the gate: the uninstall of either retires its bind, and then
+	// erases its records, and those that name it, under the gate, so that a Create that waited for it finds a plugin that is not bound
+	// and writes nothing: a recipe is never made for an issuer that its uninstall has already purged.
+	if checked, checkErr := s.checkedIssuer(pluginID, in); checkErr != nil || checked != typeID {
+		if checkErr == nil {
+			checkErr = invalidIssued(IssuedReasonIssuer)
+		}
+		return "", checkErr
+	}
+	// What the issuer offered is what the issuer that answered offered: the one that is bound now may be another generation of the
+	// plugin, and declares the issuer and its type all the same, with other candidates.
+	if process, bound := s.processOf(in.IssuerPlugin); !bound || process.generation != answered {
+		return "", invalidIssued(IssuedReasonCandidate)
+	}
+	meta := issuedMeta{
+		typeID: typeID, label: in.Label, created: s.now().UTC(), issuerPlugin: in.IssuerPlugin, issuer: in.Issuer, key: in.Candidate,
+		maxTTL: in.MaxTTL,
+	}
+	for range storedIDAttempts {
+		id := credentialhost.CredentialID(issuedIDPrefix + rand.Text())
+		taken, readErr := s.taken(ctx, view, id)
+		if readErr != nil {
+			return "", storedFailure(readErr)
+		}
+		if taken {
+			continue
+		}
+		err = s.write(ctx, view, id, meta)
+		if errors.Is(err, credentialstore.ErrConflict) {
+			continue
+		}
+		if !made(err) {
+			return "", storedFailure(err)
+		}
+		return id, err
+	}
+	return "", &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+}
+
+// offered asks the issuer for its candidates, with a deadline and no gate held, and requires that the recipe's is one, of the
+// type that the issuer produces. It returns the generation of the bind of the issuer that answered.
+func (s *IssuedCredentials) offered(ctx context.Context, in NewIssuedCredential, typeID string) (string, error) {
+	process, err := s.issuerFor(in.IssuerPlugin, in.Issuer, typeID)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(ctx, issuedDiscoverTimeout)
+	defer cancel()
+	candidates, err := process.issuer.Discover(ctx, in.Issuer)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
+		return "", ErrCredentialIssuerNotBound
+	}
+	if !slices.ContainsFunc(candidates, func(candidate credential.Candidate) bool {
+		return candidate.Key == in.Candidate && candidate.Metadata.Type == typeID
+	}) {
+		return "", invalidIssued(IssuedReasonCandidate)
+	}
+	return process.generation, nil
+}
+
+// Info returns what is known of the plugin's recipe. A credential that the plugin does not have, one that is not a recipe, or one
+// that was entered by hand is ErrCredentialNotFound.
+func (s *IssuedCredentials) Info(ctx context.Context, pluginID string, id credentialhost.CredentialID) (IssuedCredentialInfo, error) {
+	view, err := s.records.OwnerView(ctx, pluginID)
+	if err != nil {
+		return IssuedCredentialInfo{}, storedFailure(err)
+	}
+	record, meta, err := s.fetch(ctx, view, id)
+	if err != nil {
+		return IssuedCredentialInfo{}, storedFailure(err)
+	}
+	defer record.Wipe()
+	return issuedInfoOf(pluginID, id, meta, record.Updated), nil
+}
+
+// List returns the plugin's recipes, oldest first. A record that is not a recipe is not listed here: the credentials that were
+// entered are StoredCredentials.List's, and what is neither is that list's to show as unreadable or damaged.
+func (s *IssuedCredentials) List(ctx context.Context, pluginID string) ([]IssuedCredentialInfo, error) {
+	view, err := s.records.OwnerView(ctx, pluginID)
+	if err != nil {
+		return nil, storedFailure(err)
+	}
+	summaries, err := view.ListWithDamaged(ctx, credentialstore.KindCredential)
+	if err != nil {
+		return nil, storedFailure(err)
+	}
+	infos := make([]IssuedCredentialInfo, 0, len(summaries))
+	for _, summary := range summaries {
+		if summary.Damaged {
+			continue
+		}
+		if meta, ok := decodeIssuedMeta(summary.Kind, summary.Meta); ok {
+			infos = append(infos, issuedInfoOf(pluginID, credentialhost.CredentialID(summary.ID), meta, summary.Updated))
+		}
+	}
+	slices.SortFunc(infos, func(a, b IssuedCredentialInfo) int {
+		if c := a.Created.Compare(b.Created); c != 0 {
+			return c
+		}
+		return strings.Compare(string(a.ID), string(b.ID))
+	})
+	return infos, nil
+}
+
+func issuedInfoOf(pluginID string, id credentialhost.CredentialID, meta issuedMeta, updated time.Time) IssuedCredentialInfo {
+	return IssuedCredentialInfo{
+		ID: id, Plugin: pluginID, IssuerPlugin: meta.issuerPlugin, Issuer: meta.issuer, Candidate: meta.key, Type: meta.typeID,
+		Label: meta.label, MaxTTL: meta.maxTTL, Created: meta.created, Updated: updated,
+	}
+}
+
+// Delete removes the plugin's recipe. The cache forgets it (forgetRecord, which the door runs for every record that is deleted, this
+// one included): its subscribers are told that it is unbound, and the lease that it served is withdrawn. Deleting does not revoke what
+// the issuer made, which ends of itself. ErrCredentialCommitIncomplete says that it was deleted, and that the store owes its last
+// steps: the cache forgets it all the same.
+func (s *IssuedCredentials) Delete(ctx context.Context, pluginID string, id credentialhost.CredentialID) error {
+	view, err := s.records.OwnerView(ctx, pluginID)
+	if err != nil {
+		return storedFailure(err)
+	}
+	if err = s.records.enterWrites(ctx); err != nil {
+		return storedFailure(err)
+	}
+	defer s.records.leaveWrites()
+	record, _, err := s.fetch(ctx, view, id)
+	if err != nil {
+		return storedFailure(err)
+	}
+	record.Wipe()
+	err = owesSteps(view.Delete(ctx, string(id)))
+	if !made(err) {
+		return storedFailure(err)
+	}
+	return err
+}
+
+// forgetRecord makes the cache forget the recipe that the credential records deleted (CredentialRecords.deleted), by whichever call
+// deleted it: its subscribers are told that it is unbound, the lease that it served is withdrawn, and an attempt that is under way
+// to issue one is ended, so that nothing is served or issued for it from then on. A record that is not a recipe's is nothing that the
+// cache holds: the ID tells (isIssuedID), and the entries are not looked through for it.
+func (s *IssuedCredentials) forgetRecord(owner, id string) {
+	if !isIssuedID(credentialhost.CredentialID(id)) {
+		return
+	}
+	s.cache.Forget(func(plugin string, forgotten credentialhost.CredentialID, _ credential.IssuerRef) bool {
+		return plugin == owner && string(forgotten) == id
+	})
+}
+
+// forgetPlugin makes the cache forget what the plugin's records held, and what its issuers made for any plugin: its recipes were
+// erased, or the plugin that they name as their issuer was.
+func (s *IssuedCredentials) forgetPlugin(pluginID string) {
+	s.cache.Forget(func(plugin string, _ credentialhost.CredentialID, issuer credential.IssuerRef) bool {
+		return plugin == pluginID || issuer.Plugin == pluginID
+	})
+}
+
+// forgetAll makes the cache forget every recipe: the credential store was reset.
+func (s *IssuedCredentials) forgetAll() {
+	s.cache.Forget(func(string, credentialhost.CredentialID, credential.IssuerRef) bool { return true })
+}
+
+// taken says whether the owner's store has a record under the id.
+func (s *IssuedCredentials) taken(ctx context.Context, view *OwnerRecords, id credentialhost.CredentialID) (bool, error) {
+	record, err := view.Get(ctx, string(id))
+	if errors.Is(err, credentialstore.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	record.Wipe()
+	return true, nil
+}
+
+// fetch reads the owner's record of a recipe, which the caller wipes. A record that is not a recipe is credentialstore.ErrNotFound,
+// as a record that is not there is, and the caller tells the error as its own vocabulary has it.
+func (s *IssuedCredentials) fetch(
+	ctx context.Context, view *OwnerRecords, id credentialhost.CredentialID,
+) (credentialstore.Record, issuedMeta, error) {
+	record, err := view.Get(ctx, string(id))
+	if err != nil {
+		return credentialstore.Record{}, issuedMeta{}, err
+	}
+	meta, ok := decodeIssuedMeta(record.Kind, record.Meta)
+	if !ok || !decodeIssuedSecret(record.Secret()) {
+		record.Wipe()
+		return credentialstore.Record{}, issuedMeta{}, credentialstore.ErrNotFound
+	}
+	return record, meta, nil
+}
+
+// write puts the record of a recipe in the store, and returns nil only when the store has it and owes nothing.
+func (s *IssuedCredentials) write(ctx context.Context, view *OwnerRecords, id credentialhost.CredentialID, meta issuedMeta) error {
+	record := credentialstore.Record{
+		ID: string(id), Owner: "", Kind: credentialstore.KindCredential, Meta: encodeIssuedMeta(meta), Updated: time.Time{},
+	}.WithSecret([]byte{issuedSecretLayout})
+	defer record.Wipe()
+	return owesSteps(view.Put(ctx, record))
+}
+
+// encodeIssuedMeta is the meta of the record of a recipe.
+func encodeIssuedMeta(meta issuedMeta) map[string]string {
+	return map[string]string{
+		storedMetaFormat:       issuedFormat,
+		issuedMetaSource:       issuedSource,
+		storedMetaType:         meta.typeID,
+		storedMetaLabel:        meta.label,
+		storedMetaCreated:      meta.created.UTC().Format(time.RFC3339Nano),
+		issuedMetaIssuerPlugin: meta.issuerPlugin,
+		issuedMetaIssuer:       meta.issuer,
+		issuedMetaKey:          meta.key,
+		issuedMetaMaxTTL:       strconv.FormatInt(int64(meta.maxTTL), 10),
+	}
+}
+
+// decodeIssuedMeta reads the meta of a record, and is strict: it is the meta that encodeIssuedMeta makes, and nothing else is.
+func decodeIssuedMeta(kind credentialstore.Kind, meta map[string]string) (issuedMeta, bool) {
+	var none issuedMeta
+	if kind != credentialstore.KindCredential || len(meta) != issuedMetaEntries || meta[storedMetaFormat] != issuedFormat ||
+		meta[issuedMetaSource] != issuedSource {
+		return none, false
+	}
+	created, err := time.Parse(time.RFC3339Nano, meta[storedMetaCreated])
+	if err != nil || created.UTC().Format(time.RFC3339Nano) != meta[storedMetaCreated] {
+		return none, false
+	}
+	nanos, err := strconv.ParseInt(meta[issuedMetaMaxTTL], 10, 64)
+	if err != nil || strconv.FormatInt(nanos, 10) != meta[issuedMetaMaxTTL] {
+		return none, false
+	}
+	decoded := issuedMeta{
+		typeID: meta[storedMetaType], label: meta[storedMetaLabel], created: created.UTC(), issuerPlugin: meta[issuedMetaIssuerPlugin],
+		issuer: meta[issuedMetaIssuer], key: meta[issuedMetaKey], maxTTL: time.Duration(nanos),
+	}
+	if decoded.typeID == "" || len(decoded.typeID) > maxStoredTypeBytes || !validCredentialLabel(decoded.label) ||
+		!indexOwnerValid(decoded.issuerPlugin) || !validIssuedText(decoded.issuer) ||
+		!validIssuedText(decoded.key) || !validIssuedCap(decoded.maxTTL) {
+		return none, false
+	}
+	return decoded, true
+}
+
+// decodeIssuedSecret says whether the secret of a record is the one that a recipe has.
+func decodeIssuedSecret(secret []byte) bool {
+	return bytes.Equal(secret, []byte{issuedSecretLayout})
+}
+
+// isIssuedSummary says whether the listed record is a recipe of a credential that a plugin issues.
+func isIssuedSummary(summary credentialstore.Summary) bool {
+	if summary.Damaged {
+		return false
+	}
+	_, issued := decodeIssuedMeta(summary.Kind, summary.Meta)
+	return issued
+}
+
+// eraseIssuedBy removes the recipes of every plugin that name the plugin as their issuer, once the plugin's own records are erased. It
+// reads and removes only what a record that this host reads says: a record that fails authentication or is in a layout that it does not
+// read is not known to name anybody, and is nothing that could be served. It answers the first failure of the store, which the caller
+// treats as it does one of the erase of the owner's records.
+func eraseIssuedBy(ctx context.Context, store recordStore, issuer string) error {
+	summaries, err := store.ListWithDamaged(ctx, "", credentialstore.KindCredential)
+	if err != nil {
+		return err
+	}
+	for _, summary := range summaries {
+		if summary.Damaged {
+			continue
+		}
+		if meta, ok := decodeIssuedMeta(summary.Kind, summary.Meta); !ok || meta.issuerPlugin != issuer {
+			continue
+		}
+		if err = store.Delete(ctx, summary.ID); err != nil && !errors.Is(err, credentialstore.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+// issuedBook is the recipe book of the lease cache: what a credential ID of a plugin is a recipe of, read from the plugin's records,
+// with the plugin that issues it checked as the start of a connection checks it.
+type issuedBook struct{ issued *IssuedCredentials }
+
+// Recipe returns the plugin's recipe that the ID names. An ID that is not a recipe of the plugin is credentialhost.ErrNotConfigured,
+// and so is a recipe whose issuer no longer declares what it was made for; an issuer that is not running is
+// credentialhost.ErrUnavailable; and what the store says is told as the stored source tells it (leaseFailure).
+func (b issuedBook) Recipe(
+	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID,
+) (credentialhost.Recipe, error) {
+	// A plugin's call is not a person's request: it never prompts, and a keychain that would have is a custody that is locked.
+	ctx = keycustody.WithoutPrompts(ctx)
+	view, err := b.issued.records.OwnerView(ctx, who.Plugin)
+	if err != nil {
+		return credentialhost.Recipe{}, leaseFailure(err)
+	}
+	record, meta, err := b.issued.fetch(ctx, view, id)
+	if err != nil {
+		return credentialhost.Recipe{}, leaseFailure(err)
+	}
+	record.Wipe()
+	process, bound := b.issued.processOf(meta.issuerPlugin)
+	if !bound {
+		return credentialhost.Recipe{}, credentialhost.ErrUnavailable
+	}
+	if declared, ok := issuerDeclared(process.declarations, meta.issuer); !ok || !issuerServes(declared, meta.typeID) {
+		return credentialhost.Recipe{}, credentialhost.ErrNotConfigured
+	}
+	return meta.recipe(), nil
+}
+
+// issuerPanicked is the log line of a call to an issuer plugin that panicked, which the host recovered and told the cache as a failure
+// that may end: its fields are the call, the issuer plugin and a fixed reason, never what was raised, which may hold what the issuer
+// made.
+const issuerPanicked = "a call to an issuer plugin panicked, and is told as a failure that may end"
+
+// issuedBackend is the backend of the lease cache: the host's side of the issuer plugins, which it reaches through the client that
+// the plugin's bind holds, so that a plugin that was reloaded is the one that is asked. It never prompts, and every call is silent.
+type issuedBackend struct {
+	processOf func(pluginID string) (credentialProcess, bool)
+	// logger is told of a call that panicked (guarded).
+	logger logging.Logger
+}
+
+// issuer is the client and the declaration of the issuer that a recipe names, as the issuer's current bind has them.
+func (b issuedBackend) issuer(recipe credentialhost.Recipe) (issuerClient, credential.IssuerDeclaration, error) {
+	process, bound := b.processOf(recipe.Issuer.Plugin)
+	if !bound || process.issuer == nil {
+		return nil, credential.IssuerDeclaration{}, credentialhost.ErrUnavailable
+	}
+	declared, ok := issuerDeclared(process.declarations, recipe.Issuer.Issuer)
+	if !ok || !issuerServes(declared, recipe.Type) {
+		return nil, credential.IssuerDeclaration{}, credentialhost.ErrNotConfigured
+	}
+	return process.issuer, declared, nil
+}
+
+func (b issuedBackend) Issue(ctx context.Context, call credentialhost.IssueCall) (credentialhost.Issued, error) {
+	return b.guarded(ctx, "issue", call.Recipe, func() (credentialhost.Issued, error) {
+		client, declared, err := b.issuer(call.Recipe)
+		if err != nil {
+			return credentialhost.Issued{}, err
+		}
+		result, err := client.Issue(ctx, credential.IssueRequest{
+			IssuerID: declared.ID, CandidateKey: call.Recipe.Candidate, OperationID: call.Operation, Silent: true, PendingHandle: nil,
+			Target: nil, Parameters: nil, MaxTTL: call.MaxTTL, Inputs: nil, ProtectedPromptAnswer: nil,
+		})
+		return issuedOf(declared, result, err)
+	})
+}
+
+func (b issuedBackend) Renew(ctx context.Context, call credentialhost.RenewCall) (credentialhost.Issued, error) {
+	return b.guarded(ctx, "renew", call.Recipe, func() (credentialhost.Issued, error) {
+		client, declared, err := b.issuer(call.Recipe)
+		if err != nil {
+			return credentialhost.Issued{}, err
+		}
+		result, err := client.Renew(ctx, credential.LeaseOperation{
+			IssuerID: declared.ID, OperationID: call.Operation, LeaseHandle: call.Handle, IssuerPrivateState: call.State, PendingHandle: nil,
+			Revision: call.Revision, Silent: true, MaxTTL: call.MaxTTL, Inputs: nil, ProtectedPromptAnswer: nil,
+		})
+		return issuedOf(declared, result, err)
+	})
+}
+
+// guarded runs a call to an issuer plugin and returns what it returns. A call that panics is the failure that the cache tells for a call
+// that did not finish (credentialhost.ErrUnavailable), and the host says so in its log, with the call, the issuer plugin and a fixed
+// reason and nothing of what was raised: a panic is a defect of the host or of the SDK that nobody would otherwise see. The cache
+// recovers a backend that panics as well, and says nothing of it.
+func (b issuedBackend) guarded(
+	ctx context.Context, call string, recipe credentialhost.Recipe, run func() (credentialhost.Issued, error),
+) (credentialhost.Issued, error) {
+	var issued credentialhost.Issued
+	err := credentialhost.ErrUnavailable // what is left of a call that panicked
+	func() {
+		defer func() {
+			if recover() != nil {
+				b.logger.Warnw(ctx, issuerPanicked, "call", call, "pluginID", recipe.Issuer.Plugin, "reason", "panic")
+			}
+		}()
+		issued, err = run()
+	}()
+	return issued, err
+}
+
+// Retire does nothing: the leases that this host serves end of themselves (ttl-bound), so that there is nothing to revoke upstream.
+func (issuedBackend) Retire(credentialhost.RetireCall) {}
+
+var _ credentialhost.IssuerBackend = issuedBackend{processOf: nil, logger: nil}
+
+// errIssuedPending is the failure of an attempt that the issuer answered with a continuation: this host serves issuers that do
+// not ask a person, and a silent attempt that is not finished is not one that it can wait for.
+var errIssuedPending = errors.New("plugin: the issuer did not finish")
+
+// issuedOf is what the cache is told of the answer of an issuer: the lease, as the issuer's declaration says what it is of, or the
+// failure as one of the answers that the cache knows (credentialhost.ErrSignInRequired, ErrAccessRequired, ErrNotConfigured), and
+// credentialhost.ErrUnavailable for any other, so that no text of the issuer's goes any further.
+func issuedOf(declared credential.IssuerDeclaration, result credential.IssueResult, err error) (credentialhost.Issued, error) {
+	switch {
+	case err != nil:
+		return credentialhost.Issued{}, issuerFailure(err)
+	case result == nil:
+		return credentialhost.Issued{}, credentialhost.ErrUnavailable
+	}
+	switch lease := result.(type) {
+	case credential.IssuedLease:
+		return credentialhost.Issued{
+			Type: declared.Produces, Material: lease.Material, Expiry: lease.Expiry, RenewAfter: lease.RenewAfter,
+			Renewable: lease.Renewable, State: lease.IssuerPrivateState,
+		}, nil
+	case credential.Pending:
+		clear(lease.Handle)
+	case *credential.Pending:
+		clear(lease.Handle)
+	}
+	return credentialhost.Issued{}, errIssuedPending
+}
+
+// issuerFailure is the answer of the cache's vocabulary that stands for the failure of an issuer, read from the reason or the class
+// that the SDK's client reduced it to, and never from any text:
+//
+//	a person is needed, access is to be granted, or a credential is required   the answers of the cache that say so
+//	data loss, invalid argument                what the issuer made, or what it was asked, is refused for good (ErrPermanent): the
+//	                                           SDK refuses a result that does not conform to what the issuer declared, that has no
+//	                                           expiry, or whose life is not within the bound that was asked for, and every attempt
+//	                                           that the issuer carries out before that makes a lease upstream that nothing serves,
+//	                                           so that attempting again is no help and the recipe is parked at the first
+//	not found, unimplemented                   the issuer does not declare what it was asked (credentialhost.ErrNotConfigured)
+//	any other class                            a failure that may end: unavailable, a bind that is lost or not yet made, a deadline
+//	                                           (credentialhost.ErrUnavailable, which the cache attempts again after a backoff)
+func issuerFailure(err error) error {
+	switch {
+	case errors.Is(err, credential.ErrInteractionRequired):
+		return credentialhost.ErrSignInRequired
+	case errors.Is(err, credential.ErrAccessRequired):
+		return credentialhost.ErrAccessRequired
+	case errors.Is(err, credential.ErrCredentialRequired):
+		return credentialhost.ErrNotConfigured
+	}
+	code := status.Code(err)
+	if code == codes.DataLoss || code == codes.InvalidArgument {
+		return credentialhost.ErrPermanent
+	}
+	if code == codes.NotFound || code == codes.Unimplemented {
+		return credentialhost.ErrNotConfigured
+	}
+	return credentialhost.ErrUnavailable
+}
+
+// credentialRouter is the lease source of every registry of a bind: the credentials that a user entered are the stored
+// source's, and the recipes are the one lease cache's. It tells them apart by the ID alone, so that there is no read of the store on
+// the way to a lease, and it gives a lease back to the source that made it, which it tells by the issuer that the lease names: the
+// reserved name (storedLeaseIssuer) is the stored source's, and no plugin can declare it (declaresReservedIssuer).
+type credentialRouter struct {
+	stored *StoredCredentials
+	issued *credentialhost.LeaseCache
+}
+
+var _ credentialhost.LeaseSource = (*credentialRouter)(nil)
+
+// isIssuedID says whether the credential ID is a recipe's.
+func isIssuedID(id credentialhost.CredentialID) bool {
+	return strings.HasPrefix(string(id), issuedIDPrefix)
+}
+
+// sourceOf is the lease source of the credential.
+func (r *credentialRouter) sourceOf(id credentialhost.CredentialID) credentialhost.LeaseSource {
+	if isIssuedID(id) {
+		return r.issued
+	}
+	return r.stored
+}
+
+func (r *credentialRouter) Lease(ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID) (credential.Lease, error) {
+	return r.sourceOf(id).Lease(ctx, who, id)
+}
+
+// Release gives the lease back to the source that made it. A lease that names no issuer, which a call that failed returns, has no
+// bytes of the cache's and is the stored source's to wipe, as it was.
+func (r *credentialRouter) Release(lease credential.Lease) {
+	if lease.Issuer.Issuer != "" && lease.Issuer.Issuer != storedLeaseIssuer {
+		r.issued.Release(lease)
+		return
+	}
+	r.stored.Release(lease)
+}
+
+func (r *credentialRouter) Current(
+	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID,
+) (credentialhost.LeaseIdentity, bool) {
+	return r.sourceOf(id).Current(ctx, who, id)
+}
+
+func (r *credentialRouter) Reject(
+	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID, handle []byte, revision uint64,
+) error {
+	return r.sourceOf(id).Reject(ctx, who, id, handle, revision)
+}
+
+func (r *credentialRouter) Subscribe(
+	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID, notify func(credential.Replacement),
+) (credential.Replacement, func(), error) {
+	return r.sourceOf(id).Subscribe(ctx, who, id, notify)
+}

@@ -101,7 +101,8 @@ const unauthorizedCode = "UNAUTHORIZED"
 
 // CredentialRefusalError is why the credential sources of a connection could not be made current: a class, and nothing a
 // plugin said. The controller fails the start with the error of that class (UNAUTHORIZED, FORBIDDEN, CREDENTIAL_STORE_UNREADABLE,
-// CREDENTIAL_RECORD_DAMAGED or CREDENTIAL_REMOVAL_LIST_UNUSABLE, with the text of the class) and never hands the refusal itself on.
+// CREDENTIAL_RECORD_DAMAGED, CREDENTIAL_REMOVAL_LIST_UNUSABLE or CREDENTIAL_ISSUER_UNAVAILABLE, with the text of the class) and never
+// hands the refusal itself on.
 type CredentialRefusalError uint8
 
 const (
@@ -126,6 +127,11 @@ const (
 	// connection of the same ID was bound to. The store can be read, and the credentials with it: what is wrong is that list, and
 	// waiting does not end it.
 	ErrCredentialRemovalListUnusable
+	// ErrCredentialIssuerUnavailable fails the start as CREDENTIAL_ISSUER_UNAVAILABLE: the connection is bound to a credential that a
+	// plugin issues, and that plugin is not running, so that the host cannot ask it for a lease. The plugin has to run, and the start
+	// can be made again then. It is told apart from ErrCredentialRequired, so that nobody is asked to sign in to a target whose
+	// credentials are fine, and from the failures of the store, which no start of a plugin ends.
+	ErrCredentialIssuerUnavailable
 )
 
 // Error is a fixed sentence of the class.
@@ -139,6 +145,8 @@ func (r CredentialRefusalError) Error() string {
 		return "A credential record of the connection is damaged."
 	case ErrCredentialRemovalListUnusable:
 		return "The list of removed connections whose credential bindings are still to be deleted cannot be used."
+	case ErrCredentialIssuerUnavailable:
+		return "The plugin that issues a credential of the connection is not running."
 	case ErrCredentialRequired:
 		return "The credential sources of the connection are not available."
 	}
@@ -221,6 +229,8 @@ func credentialRefusal(ctx context.Context, attachErr error) error {
 		return resourcev2.NewError(apperror.CodeCredentialRecordDamaged, "")
 	case ErrCredentialRemovalListUnusable:
 		return resourcev2.NewError(apperror.CodeCredentialRemovalListUnusable, "")
+	case ErrCredentialIssuerUnavailable:
+		return resourcev2.NewError(apperror.CodeCredentialIssuerUnavailable, "")
 	case ErrCredentialRequired:
 		return resourcev2.NewError(unauthorizedCode, "")
 	}

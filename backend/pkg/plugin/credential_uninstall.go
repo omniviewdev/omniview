@@ -147,6 +147,11 @@ type CredentialRecords struct {
 	// the manager drops what it holds of the plugin's bindings there (SetCredentialRecords). It is set before plugin operations begin,
 	// and is nil for records that no manager holds.
 	erased func(pluginID string)
+	// deleted is called with the owner and the ID of a record that the store deleted through the door (OwnerRecords.Delete), or deleted
+	// and owes its last steps for, whichever caller deleted it, a record that fails authentication included: what the host holds of a
+	// credential that a plugin issues is forgotten there (newIssuedCredentials). It is not called for a record that was not deleted. It
+	// is set before plugin operations begin, and is nil for records that nothing holds a credential of.
+	deleted func(owner, id string)
 	// observed counts the reads of the store's status that could tell (credential_status.go), under mu: the order in which the store
 	// was looked at.
 	observed uint64
@@ -225,6 +230,7 @@ func NewCredentialRecords(
 		holdsKnown: false,
 		writes:     writeGate{once: sync.Once{}, slot: nil},
 		erased:     nil,
+		deleted:    nil,
 	}
 }
 
@@ -275,14 +281,18 @@ func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID st
 }
 
 // erase has the store erase the plugin's records with no write of them under way and none starting: the gate of the writes is held
-// for that call, and for the manager's drop of what it holds of the plugin's bindings in memory (erased), which is made whatever the
-// erase answered, and for nothing else, not for the owed list that a failed erase leads to.
+// for that call, for the erase of the recipes of other plugins that name the plugin as their issuer (eraseIssuedBy), which is made
+// once the plugin's own records are erased, and for the manager's drop of what it holds of the plugin's bindings in memory (erased),
+// which is made whatever the erase answered, and for nothing else, not for the owed list that a failed erase leads to.
 func (c *CredentialRecords) erase(ctx context.Context, store recordStore, pluginID string) error {
 	if err := c.enterWrites(ctx); err != nil {
 		return err
 	}
 	defer c.leaveWrites()
 	err := store.EraseOwner(ctx, pluginID)
+	if err == nil {
+		err = eraseIssuedBy(ctx, store, pluginID)
+	}
 	if c.erased != nil {
 		c.erased(pluginID)
 	}
