@@ -20,4 +20,50 @@
   body {
     margin: 0;
   }
+
+  /* The one scrollbar of the app: slim, rounded, a transparent track, so it blends into whatever surface it sits on and into every theme.
+     The thumb is 4 px wide inside an 8 px lane (a 2 px transparent border and `background-clip` inset it); it paints from the theme's own greys, so
+     nothing here is a colour of its own (decision R21). A scroller that wants none writes `scrollbar-width: none` with its pseudo-element hidden, as before.
+     WebKit and Chromium draw `::-webkit-scrollbar`; the standard properties are written only where that selector is unknown (Firefox), because
+     WebKit ignores the pseudo-elements, and falls back to the platform's thick, light-painted rail, as soon as `scrollbar-width` or
+     `scrollbar-color` is anything but `auto`. */
+  *::-webkit-scrollbar {
+    inline-size: var(--ov-spacing-8);
+    block-size: var(--ov-spacing-8);
+    background-color: transparent;
+  }
+
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
+    background-color: transparent;
+  }
+
+  /* At rest the thumb is a softer mix of the theme's grey, still visible for a keyboard user; it takes the full grey while the pointer is over its scroller, and the lighter mix of the grey and the text colour
+     (so a high-contrast theme's white thumb does not fade) while the pointer is over the thumb. */
+  *::-webkit-scrollbar-thumb {
+    min-block-size: var(--ov-spacing-24);
+    min-inline-size: var(--ov-spacing-24);
+    border: var(--ov-spacing-2) solid transparent;
+    border-radius: var(--ov-radius-popup);
+    /* stylelint-disable-next-line function-disallowed-list, declaration-property-value-allowed-list -- the one place a rest and a hover state of a theme grey are mixed, so no theme needs a role for each */
+    background-color: color-mix(in srgb, var(--ov-border-raised) 50%, transparent);
+    background-clip: content-box;
+  }
+
+  *:hover::-webkit-scrollbar-thumb {
+    background-color: var(--ov-border-raised);
+  }
+
+  *::-webkit-scrollbar-thumb:hover,
+  *::-webkit-scrollbar-thumb:active {
+    /* stylelint-disable-next-line function-disallowed-list, declaration-property-value-allowed-list -- see the thumb above */
+    background-color: color-mix(in srgb, var(--ov-border-raised) 60%, var(--ov-fg));
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--ov-border-raised) transparent;
+    }
+  }
 }
