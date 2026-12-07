@@ -8,6 +8,7 @@ export {
     ChangeKind,
     Coverage,
     CoverageResult,
+    Diagnostic,
     EndReason,
     Gap,
     HistoryResult,
@@ -16,7 +17,6 @@ export {
     PopulationCoverage,
     Reason,
     Setting,
-    StatementResult,
     Truncation,
     Usage,
     Version

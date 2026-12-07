@@ -36,8 +36,9 @@ export function Catalog(request: $models.GraphHistoryCatalogRequest): $Cancellab
 }
 
 /**
- * Changes returns what changed in a window for one resource, or for a connection and optionally one type of it, as slim
- * entries in order of time, a page at a time.
+ * Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a
+ * page at a time. The neighbours are those of the resource as it was at the start of the window and as it was at its
+ * end: a resource linked to it only inside the window may be missing.
  */
 export function Changes(request: $models.GraphHistoryChangesRequest): $CancellablePromise<$models.GraphHistoryChanges> {
     return $Call.ByID(2482236465, request).then(($result: any) => {
@@ -46,8 +47,9 @@ export function Changes(request: $models.GraphHistoryChangesRequest): $Cancellab
 }
 
 /**
- * Coverage says, for each population of a connection, since when it has been observed and when it was not within a
- * window, so that a view never draws what nobody saw as what did not change.
+ * Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
+ * been observed and when it was not within a window, so that a view never draws what nobody saw as what did not
+ * change. A population that is named must be one the caller may read, and its answer is held to what was named.
  */
 export function Coverage(request: $models.GraphHistoryCoverageRequest): $CancellablePromise<graphhistory$0.CoverageResult> {
     return $Call.ByID(3072490714, request).then(($result: any) => {
@@ -89,8 +91,12 @@ export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest)
 /**
  * Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the opaque,
  * versioned envelope of the history. It is for the host's own Graph page: a plugin's views use the typed reads.
+ * 
+ * A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor
+ * can show what is wrong beside the text, whether the statement was to run or to be explained. Any other failure is
+ * told by its class and nothing else.
  */
-export function Statement(request: $models.GraphHistoryStatementRequest): $CancellablePromise<graphhistory$0.StatementResult> {
+export function Statement(request: $models.GraphHistoryStatementRequest): $CancellablePromise<$models.GraphHistoryStatementResult> {
     return $Call.ByID(4063364541, request).then(($result: any) => {
         return $$createType6($result);
     });
@@ -103,4 +109,4 @@ const $$createType2 = graphhistory$0.CoverageResult.createFrom;
 const $$createType3 = graphhistory$0.HistoryResult.createFrom;
 const $$createType4 = $models.GraphHistoryInfo.createFrom;
 const $$createType5 = $models.GraphHistoryNeighbourhood.createFrom;
-const $$createType6 = graphhistory$0.StatementResult.createFrom;
+const $$createType6 = $models.GraphHistoryStatementResult.createFrom;
