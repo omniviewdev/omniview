@@ -633,15 +633,22 @@ describe('DataView, a failure with no rows (design 15 5.8, 17 K18)', () => {
     expect(container.querySelector('[data-ov-part="footer"]')).toBeNull();
     expect(onFocusLost).toHaveBeenCalledExactlyOnceWith(root(container));
 
+    // The caller may end the selection by dropping `selection` altogether: the callback of the selection that was held still answers.
+    rerender(held(2));
+    screen.getByRole('button', { name: 'Clear selection' }).focus();
+    rerender(view({ state: failed }));
+    expect(onFocusLost).toHaveBeenCalledTimes(2);
+    expect(onFocusLost).toHaveBeenLastCalledWith(root(container));
+
     // Focus that was elsewhere is left there, and a footer that stays hands it on itself, once.
     rerender(held(2));
     rerender(held(0));
-    expect(onFocusLost).toHaveBeenCalledOnce();
+    expect(onFocusLost).toHaveBeenCalledTimes(2);
     const ready = (count: number) => view({ footer: { ...FOOTER, selection: { count, onClear: vi.fn(), onFocusLost } } });
     rerender(ready(2));
     screen.getByRole('button', { name: 'Clear selection' }).focus();
     rerender(ready(0));
-    expect(onFocusLost).toHaveBeenCalledTimes(2);
+    expect(onFocusLost).toHaveBeenCalledTimes(3);
     expect(onFocusLost).toHaveBeenLastCalledWith(container.querySelector('[data-ov-part="footer"]'));
   });
 

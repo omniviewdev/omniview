@@ -17,6 +17,8 @@ export type SelectionHold = {
  */
 export function useSelectionHold(root: RefObject<HTMLElement | null>, holding: boolean, lost: ((root: HTMLElement) => void) | undefined, report = true): SelectionHold {
   const held = useRef<Element | null>(null);
+  // The callback of the selection that is held: the caller may drop `selection` altogether to end it, and the handoff still belongs to the selection that ended.
+  const latest = useRef(lost);
   const onFocus = (event: FocusEvent<HTMLElement>) => {
     held.current = (event.target as Element).closest(SELECTION);
   };
@@ -38,6 +40,7 @@ export function useSelectionHold(root: RefObject<HTMLElement | null>, holding: b
 
   useLayoutEffect(() => {
     if (holding) {
+      latest.current = lost;
       return;
     }
 
@@ -45,7 +48,7 @@ export function useSelectionHold(root: RefObject<HTMLElement | null>, holding: b
     held.current = null;
     const active = document.activeElement;
     if (had && report && root.current !== null && (active === null || active === document.body)) {
-      lost?.(root.current);
+      latest.current?.(root.current);
     }
   }, [holding, lost, report, root]);
 
