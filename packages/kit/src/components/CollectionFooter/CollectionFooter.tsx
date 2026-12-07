@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button, type ButtonTone } from '../Button';
 import { widthOf, useMeasure } from '../DataTable/useMeasure';
@@ -6,6 +6,7 @@ import type { IconName } from '../Icon';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import { CollectionCount, grouped, type CollectionCountProps } from './CollectionCount';
 import styles from './CollectionFooter.module.css';
+import { useSelectionHold } from './selectionHold';
 
 /** One command for the selected items. */
 export type CollectionFooterAction = {
@@ -34,7 +35,7 @@ export type CollectionFooterSelection = {
   readonly actions?: readonly CollectionFooterAction[] | undefined;
   /**
    * The selection ended (the count fell to zero) while the focus was on one of its controls, which left with it, and nothing took the focus: the caller says where it goes. It is not
-   * called for "Clear selection", which the caller already answered with `onClear`. It receives the footer, to find the collection it closes.
+   * called for "Clear selection", which the caller already answered with `onClear`. It receives the footer, to find the collection it closes (a `DataView` that drops the footer with the selection passes its own pane).
    */
   readonly onFocusLost?: ((footer: HTMLElement) => void) | undefined;
 };
@@ -69,6 +70,11 @@ function hiddenTip(names: readonly string[]): string {
   return `${names.join(', ')} ${many ? 'fit' : 'fits'} a wider list. Choose ${many ? 'them' : 'it'} in Columns.`;
 }
 
+/** What the count prints, as one string: when it changes, the lane's content is another width. */
+function countKey(shown: CollectionCountProps['shown'], total: CollectionCountProps['total'], noun: string, plural: string): string {
+  return JSON.stringify([shown, total, noun, plural]);
+}
+
 function itemsOf(actions: readonly CollectionFooterAction[]): readonly MenuItem[] {
   return actions.map((action) => ({
     kind: 'action',
@@ -97,10 +103,13 @@ export function CollectionFooter({ shown, total, noun, plural, withoutCount, sel
 
   const lane = useRef<HTMLDivElement>(null);
   const width = useMeasure(lane, widthOf, WIDE);
-  const menu = useMenu(() => itemsOf(actions ?? []));
+  // An open menu holds the rows it was drawn with, so it is dismissed when a command's availability changes, and cannot run one that is no longer available.
+  const availability = actions?.map((action) => action.disabledReason ?? '').join('\u0001');
+  const menu = useMenu(() => itemsOf(actions ?? []), availability);
 
-  // The commands are buttons while they fit. When the lane overflows with them, it remembers how wide they needed to be (for this set of commands), and draws one menu until the lane is that wide again.
-  const set = actions === undefined ? '' : actions.map((action) => `${action.id}\u0000${action.label}`).join('\u0001');
+  // The commands are buttons while they fit. When the lane overflows with them, it remembers how wide they needed to be (for this set of commands, with what shares the lane with them), and draws one menu until the lane is that wide again. A change to either is measured again.
+  const lead = [withoutCount === true ? '' : countKey(shown, total, noun, plural), chosen?.count].join('\u0000');
+  const set = actions === undefined ? '' : `${lead}\u0002${actions.map((action) => `${action.id}\u0000${action.label}`).join('\u0001')}`;
   const [needed, setNeeded] = useState<{ readonly set: string; readonly width: number } | undefined>(undefined);
   const collapsed = actions !== undefined && needed?.set === set && width < needed.width + SLACK;
   useLayoutEffect(() => {
@@ -111,43 +120,25 @@ export function CollectionFooter({ shown, total, noun, plural, withoutCount, sel
   }, [width, set, collapsed, actions]);
 
   // Where the focus is: on one of the selection's controls, which the end of the selection takes away with it.
-  const held = useRef(false);
-  const onFocus = (event: FocusEvent<HTMLDivElement>) => {
-    held.current = (event.target as Element).closest('[data-ov-selection]') !== null;
-  };
+  const hold = useSelectionHold(lane, chosen !== undefined, selection?.onFocusLost);
 
-  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
-    if (event.relatedTarget !== null) {
-      held.current = false;
-      return;
-    }
-
-    // A blur with nowhere to go is a click on nothing, or the control leaving the page with the selection: only the first lets go of the hold.
-    const target = event.target as Element;
-    queueMicrotask(() => {
-      if (target.isConnected) {
-        held.current = false;
-      }
-    });
-  };
-
-  const none = chosen === undefined;
-  const lost = selection?.onFocusLost;
+  // The commands change representation with the lane's width. A focused one leaves with its representation, and its replacement, in the same group, takes the focus. Focus that was elsewhere stays.
+  const drawn = useRef(collapsed);
   useLayoutEffect(() => {
-    if (!none) {
+    if (drawn.current === collapsed) {
       return;
     }
 
-    const had = held.current;
-    held.current = false;
+    drawn.current = collapsed;
+    const group = hold.held.current;
     const active = document.activeElement;
-    if (had && lane.current !== null && (active === null || active === document.body)) {
-      lost?.(lane.current);
+    if (group?.getAttribute('data-ov-part') === 'selection-actions' && group.isConnected && (active === null || active === document.body)) {
+      group.querySelector<HTMLElement>('button')?.focus();
     }
-  }, [none, lost]);
+  }, [collapsed, hold.held]);
 
   return (
-    <div {...dataAttributes(rest)} ref={lane} className={styles.root} data-ov-selecting={chosen === undefined ? undefined : ''} onFocus={onFocus} onBlur={onBlur}>
+    <div {...dataAttributes(rest)} ref={lane} className={styles.root} data-ov-selecting={chosen === undefined ? undefined : ''} onFocus={hold.onFocus} onBlur={hold.onBlur}>
       <span className={styles.start}>
         <span className={styles.cluster} data-ov-cluster="lead" role="status">
           {withoutCount === true ? null : <CollectionCount shown={shown} total={total} noun={noun} plural={plural} />}

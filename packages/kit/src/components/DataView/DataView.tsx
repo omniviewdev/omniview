@@ -2,6 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { CardGrid, type CardGridContent } from '../CardGrid';
 import { CollectionFooter, type CollectionFooterProps } from '../CollectionFooter';
+import { useSelectionHold } from '../CollectionFooter/selectionHold';
 import { DataTable, type DataTableProps } from '../DataTable';
 import type { FormAction } from '../FormActions';
 import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
@@ -139,9 +140,11 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
   // A selection the caller still holds keeps the footer, in any state: it is where the selection is counted and cleared, and the failure notice is not a reason to leave it holding rows nobody can see.
   const holding = footer.selection !== undefined && footer.selection.count > 0;
   const footless = (state.kind === 'error' || hideFooter === true) && !holding;
+  // The footer leaves with the selection when the pane draws none, and takes its focused control with it, before it could hand the focus on: the pane does.
+  const hold = useSelectionHold(root, holding, footer.selection?.onFocusLost, footless);
 
   return (
-    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined}>
+    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined} onFocus={hold.onFocus} onBlur={hold.onBlur}>
       {hasHeader ? (
         <div className={styles.header} data-ov-part="header">
           {header == null ? null : (

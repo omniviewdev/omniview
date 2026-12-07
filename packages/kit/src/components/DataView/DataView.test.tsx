@@ -623,6 +623,28 @@ describe('DataView, a failure with no rows (design 15 5.8, 17 K18)', () => {
     expect(container.querySelector('[data-ov-part="footer"]')?.textContent).toContain('1 selected');
   });
 
+  it('hands the focus on when the footer leaves with the selection it held, from the pane that drew it', () => {
+    const onFocusLost = vi.fn();
+    const failed = { kind: 'error', message: 'The server did not answer.' } as const;
+    const held = (count: number) => view({ state: failed, footer: { ...FOOTER, selection: { count, onClear: vi.fn(), onFocusLost } } });
+    const { container, rerender } = render(held(2));
+    screen.getByRole('button', { name: 'Clear selection' }).focus();
+    rerender(held(0));
+    expect(container.querySelector('[data-ov-part="footer"]')).toBeNull();
+    expect(onFocusLost).toHaveBeenCalledExactlyOnceWith(root(container));
+
+    // Focus that was elsewhere is left there, and a footer that stays hands it on itself, once.
+    rerender(held(2));
+    rerender(held(0));
+    expect(onFocusLost).toHaveBeenCalledOnce();
+    const ready = (count: number) => view({ footer: { ...FOOTER, selection: { count, onClear: vi.fn(), onFocusLost } } });
+    rerender(ready(2));
+    screen.getByRole('button', { name: 'Clear selection' }).focus();
+    rerender(ready(0));
+    expect(onFocusLost).toHaveBeenCalledTimes(2);
+    expect(onFocusLost).toHaveBeenLastCalledWith(container.querySelector('[data-ov-part="footer"]'));
+  });
+
   it('says it once and draws no footer: a failure that leaves no rows has no count to carry (the mock draws none)', () => {
     const { container } = render(view({ state: { kind: 'error', message: 'The server did not answer.', onRetry: vi.fn() } }));
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);

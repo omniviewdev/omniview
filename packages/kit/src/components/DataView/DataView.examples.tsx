@@ -177,7 +177,10 @@ function Pane({ state = { kind: 'ready' }, initialSearch = '', loading = false, 
     ...withStatus,
     selection: {
       count: checked.size,
-      onClear: () => {
+      onClear: (event) => {
+        // The button leaves with the selection: the focus goes to the search, else the list's region.
+        const view = event.currentTarget.closest('[data-ov-view]');
+        (view?.querySelector<HTMLElement>('[data-ov-block="toolbar"] input[type="search"]') ?? view?.querySelector<HTMLElement>('[role="region"]'))?.focus({ preventScroll: true });
         setChecked(new Set());
       },
       actions: [

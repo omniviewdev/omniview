@@ -23,7 +23,8 @@ Object.defineProperty(HTMLElement.prototype, 'scrollWidth', { configurable: true
 
   const buttons = this.querySelectorAll('[data-ov-part="selection-actions"] > button');
   const menu = this.querySelector('[data-ov-part="selection-actions"] > button[aria-haspopup]') !== null;
-  return Math.max(laneWidth.current, 250 + (menu ? 90 : buttons.length * 120));
+  const lead = this.querySelector('[data-ov-cluster="lead"]')?.textContent.includes('item') === true ? 250 : 150;
+  return Math.max(laneWidth.current, lead + (menu ? 90 : buttons.length * 120));
 } });
 
 const count = (props: Partial<CollectionCountProps> = {}) => (
@@ -322,6 +323,49 @@ describe('CollectionFooter', () => {
         } finally {
           vi.unstubAllGlobals();
         }
+      });
+
+      it('are measured again when what shares the lane changes: a count that is gone leaves room for the buttons', () => {
+        laneWidth.current = 450;
+        const selection = { count: 1, onClear: () => undefined, actions: many(2) };
+        const { rerender } = render(footer({ selection }));
+        // 250 for the count and Clear selection, and two commands: 490 px, so the lane holds a menu.
+        expect(screen.getByRole('button', { name: 'Actions' })).toBeTruthy();
+        rerender(footer({ selection, withoutCount: true }));
+        expect(screen.getByRole('button', { name: 'Command 0' })).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Actions' })).toBeNull();
+      });
+
+      it('keep the focus in the group when they change representation, and leave focus elsewhere where it is', () => {
+        laneWidth.current = 700;
+        const { rerender } = render(<><input aria-label="Search" />{lane(2)}</>);
+        screen.getByRole('button', { name: 'Command 0' }).focus();
+        rerender(<><input aria-label="Search" />{lane(5)}</>);
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Actions' }));
+        rerender(<><input aria-label="Search" />{lane(2)}</>);
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Command 0' }));
+
+        screen.getByRole('textbox', { name: 'Search' }).focus();
+        rerender(<><input aria-label="Search" />{lane(5)}</>);
+        expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search' }));
+      });
+
+      it('cannot run a command from an open menu once the command is unavailable', () => {
+        laneWidth.current = 400;
+        const onSelect = vi.fn();
+        const actions = (disabledReason?: string) => [
+          { id: 'copy', label: 'Copy names', disabledReason, onSelect },
+          { id: 'delete', label: 'Delete selected', onSelect: () => undefined },
+        ];
+        const view = (disabledReason?: string) => <MenuHost menus={{}}>{footer({ selection: { count: 2, onClear: () => undefined, actions: actions(disabledReason) } })}</MenuHost>;
+        const { rerender } = render(view());
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+        expect(screen.getAllByRole('menuitem')).toHaveLength(2);
+        rerender(view('Select rows again.'));
+        expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
+        expect(onSelect).not.toHaveBeenCalled();
+        fireEvent.keyDown(screen.getByRole('button', { name: 'Actions' }), { key: 'ArrowDown' });
+        expect(screen.getAllByRole('menuitem')[0]?.getAttribute('aria-disabled')).toBe('true');
       });
 
       it('are measured again when the commands change: three more need more room', () => {
