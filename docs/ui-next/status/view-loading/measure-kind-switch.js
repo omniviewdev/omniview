@@ -46,7 +46,7 @@ return {
   kind: KIND, delay: DELAY, forget: FORGET,
   tFirstPaintMs: first(() => true), tChromeMs: first((f) => f.toolbar && f.thead), tPlaceholderMs: first((f) => f.placeholders > 0), tRowsMs: first((f) => f.rows > 0), tRetainedRowsMs: first((f) => f.rows > 0 && f.refreshing), tReadyMs: first((f) => f.rows > 0 && f.placeholders === 0 && !f.refreshing),
   dataEventsMs: events.filter((e) => e.t >= t0).map((e) => Math.round(e.t - t0)).slice(0, 12),
-  framesMovedByPart: parts, framesWithHeaderColumnMoved: thMoved, worstHeaderXShiftAtFirstRowsPx: shift((f) => f.rows > 0), rowsFinal: fin.rows,
+  framesMovedByPart: parts, framesWithHeaderColumnMoved: thMoved, worstHeaderXShiftAtFirstRowsPx: shift((f) => f.rows > 0), headerXFirstPlaceholder: mine.find((f) => f.placeholders > 0)?.th, headerXFinal: fin.th, worstHeaderXShiftAtPlaceholderPx: shift((f) => f.placeholders > 0), rowsFinal: fin.rows,
   firstFrameBoxes: { toolbar: mine[0]?.toolbar, thead: mine[0]?.thead, body: mine[0]?.body }, finalBoxes: { toolbar: fin.toolbar, thead: fin.thead, body: fin.body },
   seq: mine.reduce((a, f) => { const k = `${f.state}|rows=${f.rows}|ph=${f.placeholders}${f.refreshing ? '|refreshing' : ''}`; if (a[a.length - 1]?.k !== k) a.push({ k, at: Math.round(f.t - t0) }); return a; }, []),
 };

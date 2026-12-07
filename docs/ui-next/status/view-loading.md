@@ -19,6 +19,13 @@ The host list page drew its filter toolbar only once the source was readable, th
 
 - **TANGENTIAL** (plugin contract): the selection column of a first visit. Whether a list page offers selection is known only when its rows are (the plugin's `deleteTarget` is built from the rows and the catalog's `delete` capability, both after the first frame), so the column and its 44 px of header shift arrive with the rows once per list per session. Fix: a static declaration on the list page entry (for example `ListPageV1.selection: 'resources'`) that the host reads before any data, with the plugin declaring it per kind. Location: `ui-next/plugins/contract/v1.ts` (host) and the plugin's `ui/src/contract/v1.ts`, `kinds/useKindPage.ts`. Interim: the per-list memory above (`offered.ts`).
 
+## Re-verification on the final build (workspace view-loading-2, homelab, load 15 to 20)
+
+Cold (first visit of a kind in the session) and revisit, frame by frame:
+- Header block, toolbar, body and footer: 0 frames moved on every switch (the toolbar no longer grows: selection commands live in the footer since #961).
+- Revisit (page kept alive): table header columns 0 px, except 8 px on Deployments, Pods and ReplicaSets when the rows arrive and the column widths are planned from them.
+- Cold: the table header columns move once when the rows arrive. The selection column (about 44 px, no memory of the page on a first visit) and the column widths, which the table plans from the rows (the Name column takes the width its text needs: up to a thousand pixels for the columns after it). Not fixed here: the placeholder table cannot know the widths; a fix is a table-fit change (plan the placeholder like the loaded table from the declared widths) or a persisted width per list. Recorded as open.
+
 ## Measurements (homelab, 208 pods, native WebKit, Xvfb 1440x900; shared machine, load average 19 to 33, `uptime` before and after each series in the run logs)
 
 Harness: `status/view-loading/measure-kind-switch.js` (frame-by-frame boxes of the header block, toolbar, table header, body and footer and the x of every table header against the final ones; WebKit has no layout-shift entries). Times in ms from the click.
