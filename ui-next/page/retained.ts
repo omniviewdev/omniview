@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { ListSource } from './definition';
 import type { ListSelectionAction } from './selection';
 
@@ -164,14 +164,26 @@ export function useRetainedSource<TSource extends ListSource<unknown>>(scope: Sc
   } as TSource,
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [earlier, refresh]);
-  // `null` is a value, so this renders null first (the plugin's own source) and the earlier rows in a following transition; `undefined` would mean no initial value.
-  const later = useDeferredValue<TSource | null>(stale ?? null, null);
+  // The earlier rows are let in after the first paint of the visit: a frame later than the one that painted the chrome and the placeholder rows, so they never delay it.
+  const [painted, setPainted] = useState(false);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        setPainted(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
+  }, []);
   const keepable = scope !== undefined && key !== undefined && worthKeeping(source);
   useEffect(() => {
     if (keepable) {
       keep(scope, key, source);
     }
   }, [keepable, scope, key, source]);
-  const shown = loading && later !== null ? later : undefined;
+  const shown = loading && painted ? stale : undefined;
   return { source: shown ?? source, retained: shown !== undefined };
 }

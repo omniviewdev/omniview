@@ -1,5 +1,5 @@
-import { cleanup, renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListFilterSource, ListSource } from './definition';
 import {
   forgetOtherGenerations, forgetRetained, MAX_RETAINED_LISTS, MAX_RETAINED_ROWS, recallOffered, rememberOffered, retainedStats, useRetainedSource,
@@ -17,9 +17,14 @@ const filtered = (list: readonly Row[], state: ListSource<Row>['state'] = { kind
 });
 const scope = (connection = 'c', generation = 'g1', plugin = 'p') => ({ plugin, generation, connection });
 
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
 afterEach(() => {
   cleanup();
   forgetRetained();
+  vi.useRealTimers();
 });
 
 /** One visit of a list: every committed result, in order, as the host's page would draw them. */
@@ -30,11 +35,15 @@ function visit(connection: string | undefined, key: string | undefined, source: 
     seen.push(result);
     return result;
   }, { initialProps: { current: source } });
+  // The paint of the visit, and the frame after it.
+  act(() => {
+    vi.advanceTimersByTime(50);
+  });
   return { ...hook, seen };
 }
 
 describe('useRetainedSource', () => {
-  it('commits the plugin\'s own source first and the rows of the last read after it, ready and refreshing', () => {
+  it('commits the plugin\'s own source first and the rows of the last read a frame after it, ready and refreshing', () => {
     const list = rows(3);
     visit('c', 'a', ready(list)).unmount();
     const { result, seen } = visit('c', 'a', loading);
