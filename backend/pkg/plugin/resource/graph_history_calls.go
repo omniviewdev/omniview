@@ -113,9 +113,9 @@ func checkGraphHistoryBounds(count, maximum int, coverage graphhistory.Coverage)
 	return nil
 }
 
-// Info says whether the history can be read, and why not when it cannot. A request that names a connection has that
-// connection admitted first and gets the start of its history; one that names none asks about the history as a whole.
-// An unavailable history is an answer and never an error, so a window can ask before it shows anything.
+// Info says whether the history can be read, and why not when it cannot. A request that names a connection also asks
+// whether recording is on for it; one that names none asks about the history as a whole. An unavailable history is an
+// answer and never an error, so a window can ask before it shows anything.
 func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfoRequest) (GraphHistoryInfo, error) {
 	target := GraphHistoryTarget{PluginID: request.PluginID, Route: request.Route, Reference: nil}
 	if err := validateGraphHistoryTarget(target, targetOptional); err != nil {
@@ -131,12 +131,22 @@ func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfo
 			result = unavailableInfo(info.Reason)
 			return nil
 		}
-		result = GraphHistoryInfo{Available: true, Reason: "", Version: info.Version, Usage: info.Usage, HistoryStart: "", Settings: info.Settings}
+		if target.Route.Connection != "" && !s.settings.Enabled(target.PluginID, target.Route.Connection) {
+			result = unavailableInfo(graphhistory.ReasonOff)
+			return nil
+		}
+		result = GraphHistoryInfo{
+			Available: true, Reason: "", Version: info.Version, Usage: info.Usage, HistoryStart: "", Settings: info.Settings,
+			NeighbourhoodDepth: s.settings.NeighbourhoodDepth(), Recording: nil,
+		}
 		if result.Settings == nil {
 			result.Settings = []graphhistory.Setting{}
 		}
-		if target.Route.Connection != "" && s.reachOf(ctx, call) == nil {
-			result.HistoryStart = historyStartOf(info.Horizons, call.reach.Environment)
+		if target.Route.Connection != "" {
+			result.Recording = s.ingest.recording(target.PluginID, target.Route.Connection)
+			if s.reachOf(ctx, call) == nil {
+				result.HistoryStart = historyStartOf(info.Horizons, call.reach.Environment)
+			}
 		}
 		return nil
 	})
@@ -144,7 +154,7 @@ func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfo
 }
 
 func unavailableInfo(reason graphhistory.Reason) GraphHistoryInfo {
-	return GraphHistoryInfo{Available: false, Reason: reason, Version: "", Usage: graphhistory.Usage{FileBytes: 0, LogBytes: 0, UsedBytes: 0, FreeBytes: 0, HistoryStart: ""}, HistoryStart: "", Settings: []graphhistory.Setting{}}
+	return GraphHistoryInfo{Available: false, Reason: reason, Version: "", Usage: graphhistory.Usage{FileBytes: 0, LogBytes: 0, UsedBytes: 0, FreeBytes: 0, HistoryStart: ""}, HistoryStart: "", Settings: []graphhistory.Setting{}, NeighbourhoodDepth: 0, Recording: nil}
 }
 
 func historyStartOf(horizons []graphhistory.Horizon, environment graphhistory.Environment) graphhistory.Instant {
@@ -268,6 +278,9 @@ func (s *GraphHistoryService) translateNeighbourhood(ctx context.Context, call *
 		if !hasSource || !hasTarget {
 			return GraphHistoryNeighbourhood{}, resourcev2.NewError("INTERNAL", "Graph history returned an edge between resources it did not return.")
 		}
+		if link.Inverse {
+			source, target = target, source
+		}
 		edges = append(edges, GraphHistoryEdge{Source: source, Target: target, Type: link.Relationship, Label: link.Label, From: link.From, To: link.To})
 	}
 	return GraphHistoryNeighbourhood{Nodes: nodes, Edges: edges, Coverage: out.Coverage, Truncation: out.Truncation}, nil
@@ -329,6 +342,9 @@ func (s *GraphHistoryService) translateChanges(ctx context.Context, call *graphH
 		target, err := s.resourceOf(ctx, call, change.Link.Target)
 		if err != nil {
 			return GraphHistoryChanges{}, err
+		}
+		if change.Link.Inverse {
+			source, target = target, source
 		}
 		edges = append(edges, GraphHistoryEdgeChange{Kind: change.Kind, At: change.At, Source: source, Target: target, Type: change.Link.Relationship, Label: change.Link.Label})
 	}

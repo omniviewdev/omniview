@@ -199,9 +199,14 @@ type NeighbourhoodQuery struct {
 	Root Ref `json:"root"`
 	// At is the instant to read, and now when empty.
 	At Instant `json:"at"`
-	// Up is how far to follow the edges that point at the root, and Down the edges that start at it, as the edges were
-	// stored: at most MaxNeighbourhoodDepth each. The host's table of relationships says which end of a relationship is
-	// "up".
+	// Up and Down say how far to follow the edges around the root, at most MaxNeighbourhoodDepth each. An edge is followed
+	// in the sense of its relationship, which is not always the direction it is stored in. A relationship reads from one
+	// resource to another: "owns" reads from the owner to what it owns. Down follows an edge from the resource its
+	// relationship reads from to the one it reads to, and Up follows it the other way: from a pod, Up reaches the
+	// resources that own it, and from a deployment, Down reaches the pods it owns. An edge is stored on its holder,
+	// pointing at its target, and reads from the holder to the target unless it is [Edge.Inverse], when it reads from the
+	// target to the holder. So Down crosses a stored edge from its holder to its target, and an inverse one from its
+	// target to its holder, and Up crosses each the other way.
 	Up   int `json:"up"`
 	Down int `json:"down"`
 	// Relationships limits the edges followed to these stored relationships. Empty follows every relationship.
@@ -230,7 +235,8 @@ const (
 // Node is one resource of a neighbourhood.
 type Node struct {
 	Ref Ref `json:"ref"`
-	// Depth is the distance from the root: zero for the root, negative for the nodes up, positive for the nodes down.
+	// Depth is the distance from the root in edges followed in the sense of their relationships: zero for the root,
+	// negative for the nodes reached by Up, positive for the nodes reached by Down. See [NeighbourhoodQuery.Up].
 	Depth int `json:"depth"`
 	// State says how the resource stands now.
 	State NodeState `json:"state"`
@@ -238,13 +244,18 @@ type Node struct {
 	Incarnation string `json:"incarnation"`
 }
 
-// Link is an edge as the history returns it, in the orientation it was stored.
+// Link is an edge as the history returns it, in the orientation it was stored: from the resource that holds it to its
+// target. Inverse says which way its relationship reads.
 type Link struct {
 	Source Ref `json:"source"`
 	Target Ref `json:"target"`
 	// Relationship is the name the edge was stored under, unchanged from [Edge.Relationship].
 	Relationship string `json:"relationship"`
-	Label        string `json:"label"`
+	// Inverse is [Edge.Inverse] as it was stored: true when Relationship reads from Target to Source, against the
+	// direction of the link. Up and Down follow the link in the sense it reads in, and a view that presents it in that
+	// sense swaps the two ends of a link that is inverse.
+	Inverse bool   `json:"inverse"`
+	Label   string `json:"label"`
 	// From is the instant the edge began, and To the instant it ended, empty while it is current.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
@@ -278,8 +289,8 @@ type NeighbourhoodResult struct {
 // except [CauseDepth]: the depth is what the caller chose as the scope, not a bound that cut it.
 type ChangesQuery struct {
 	Root Ref `json:"root"`
-	// Up is how far to follow the edges that point at Root, and Down the edges that start at it, as the edges were
-	// stored: at most MaxNeighbourhoodDepth each.
+	// Up and Down are followed as [NeighbourhoodQuery] follows them, each edge in the sense of its relationship rather
+	// than the direction it is stored in: at most MaxNeighbourhoodDepth each. See [NeighbourhoodQuery.Up].
 	Up   int `json:"up"`
 	Down int `json:"down"`
 	// Relationships limits the edges followed to these stored relationships. Empty follows every relationship.

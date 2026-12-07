@@ -11,9 +11,21 @@ import (
 // Bounds on what a caller sends. They are the same for every implementation, and the host holds a request to them
 // before it asks one.
 const (
-	// MaxNameBytes is the longest environment handle, resource type, scope key, resource name, label, relationship,
-	// origin or incarnation, in bytes.
+	// MaxNameBytes is the longest environment handle, resource type, scope key, resource name, label key and value,
+	// relationship, origin, incarnation or source revision, in bytes.
 	MaxNameBytes = 512
+	// MaxEdgeLabelBytes is the longest label of an edge, in bytes. It is lower than MaxNameBytes so that an implementation
+	// can keep the sense of an edge with its label within the bound of a name.
+	MaxEdgeLabelBytes = 256
+	// MaxLabels is the most labels a resource has.
+	MaxLabels = 256
+	// MaxAttributesBytes is the longest Upsert.Attributes, in bytes.
+	MaxAttributesBytes = 256 << 10
+	// MaxAttributesDepth is the deepest nesting of objects and arrays in Upsert.Attributes, the object itself being at
+	// depth 1.
+	MaxAttributesDepth = 64
+	// MaxFingerprints is the most fingerprints an environment spec holds.
+	MaxFingerprints = 16
 	// MaxAllow is the most populations an allow list holds.
 	MaxAllow = 1024
 )
@@ -49,7 +61,7 @@ func (r Ref) Validate() error {
 	if r.Environment == "" || r.Type == "" || r.Name == "" {
 		return fmt.Errorf("%w: a reference needs an environment, a type and a name", ErrInvalid)
 	}
-	if !validText(string(r.Environment)) || !validText(r.Type) || !validText(r.Scope) || !validText(r.Name) {
+	if !ValidText(string(r.Environment)) || !ValidText(r.Type) || !ValidText(r.Scope) || !ValidText(r.Name) {
 		return fmt.Errorf("%w: a reference holds text that is too long or not valid", ErrInvalid)
 	}
 	return nil
@@ -69,7 +81,7 @@ func (p Population) Validate() error {
 	if p.Environment == "" || p.Type == "" {
 		return fmt.Errorf("%w: a population needs an environment and a type", ErrInvalid)
 	}
-	if !validText(string(p.Environment)) || !validText(p.Type) || !validText(p.Scope) {
+	if !ValidText(string(p.Environment)) || !ValidText(p.Type) || !ValidText(p.Scope) {
 		return fmt.Errorf("%w: a population holds text that is too long or not valid", ErrInvalid)
 	}
 	return nil
@@ -125,14 +137,17 @@ func ValidateUnits(units []Unit) error {
 		return fmt.Errorf("%w: a coverage read names at most %d units", ErrInvalid, MaxCoverageUnits)
 	}
 	for _, unit := range units {
-		if unit.Type == "" || !validText(unit.Type) || !validText(unit.Scope) {
+		if unit.Type == "" || !ValidText(unit.Type) || !ValidText(unit.Scope) {
 			return fmt.Errorf("%w: a unit needs a type, and holds text that is too long or not valid", ErrInvalid)
 		}
 	}
 	return nil
 }
 
-func validText(text string) bool {
+// ValidText reports whether the history can hold the text as a name, a scope key, a label, a relationship or an origin: at
+// most MaxNameBytes bytes of valid UTF-8 with no NUL byte. The host clamps what it sends with it, so that no frame is
+// refused for text.
+func ValidText(text string) bool {
 	return len(text) <= MaxNameBytes && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }
 

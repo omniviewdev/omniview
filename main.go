@@ -424,7 +424,13 @@ func main() {
 	// its old bytes from the database file.
 	logDir := stateDir.Logs().ResolvePath("")
 
-	coreDefinitions := coresettings.Definitions(version.IsDevelopment())
+	// graph-history: remove at publication
+	// A build without a graph history draws no category for it.
+	var unavailableCategories []string
+	if !graphhistory.InBuild() {
+		unavailableCategories = append(unavailableCategories, coresettings.GraphHistory.ID)
+	}
+	coreDefinitions := coresettings.Definitions(version.IsDevelopment(), unavailableCategories...)
 	settingsStore, err := settingsstore.Open(stateDir.RootDir().ResolvePath("settings.db"),
 		settingsstore.WithCredentialSettings(coreDefinitions))
 	if err != nil {
@@ -609,24 +615,18 @@ func main() {
 	// The graph history of this build: the one a build that includes it provides, and for every other build the backend
 	// that says it is not here. It creates nothing on disk until it records; the service closes it at shutdown.
 	graphHistoryBackend, graphHistoryErr := graphhistory.Open(graphhistory.Config{
-		Directory: func() (string, error) {
-			const (
-				statePath        = "graph-history"
-				statePermissions = 0o700
-			)
-			if mkdirErr := stateDir.RootDir().MkdirAll(statePath, statePermissions); mkdirErr != nil {
-				return "", mkdirErr
-			}
-			return stateDir.RootDir().ResolvePath(statePath), nil
-		},
-		Options: graphhistory.Options{Now: nil},
-		Logger:  log.Named("graph-history"),
+		Directory: graphHistoryDirectory(stateDir.RootDir()),
+		Options:   graphhistory.Options{Now: nil},
+		Logger:    log.Named("graph-history"),
 	})
 	if graphHistoryErr != nil {
 		// Class only: the text of a file error names a path.
 		log.Errorw(context.Background(), "graph history unavailable", "errorClass", telemetryutil.ErrorClass(graphHistoryErr))
 	}
-	graphHistory := resource.NewGraphHistoryService(resourceController.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend, log.Named("graph-history"))
+	graphHistorySettings := coresettings.NewGraphHistoryReader(settingsProvider)
+	graphIngest := resource.NewGraphIngest(resourceController, graphHistoryBackend, graphHistorySettings, log.Named("graph-history"))
+	graphHistory := resource.NewGraphHistoryService(resourceController.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
+		graphHistorySettings, graphIngest, resource.NewGraphHistoryActivity(activityService), log.Named("graph-history"))
 
 	settingsController := settings.NewController(log, settingsStore)
 	coreSettings.AttachPlugins(settingsController)
@@ -822,6 +822,7 @@ func main() {
 		PluginManager:        pluginManager,
 		PluginRegistryClient: pluginRegistryClient,
 		ResourceVisuals:      visualEngine,
+		GraphHistory:         graphIngest,
 	}
 
 	// Set up plugin asset handler middleware; visual images are served under /_visuals/.

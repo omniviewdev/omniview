@@ -52,6 +52,16 @@ describe('graph history client', () => {
     expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.${method}`, request);
   });
 
+  it('compacts by its own name, with no request, and returns the call unchanged', () => {
+    const pending = Object.assign(Promise.resolve(), { cancel: vi.fn() });
+    transport.call.mockReturnValue(pending);
+
+    const returned = client.Compact();
+
+    expect(returned).toBe(pending);
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.Compact`);
+  });
+
   it('gives a statement result that is the envelope or the diagnostic of its refusal, told apart by the diagnostic', () => {
     const describeResult = (result: GraphHistoryStatementResult): string =>
       result.diagnostic === null ? `rows of version ${result.envelopeVersion}` : `${result.diagnostic.message} at ${result.diagnostic.line}:${result.diagnostic.column}`;

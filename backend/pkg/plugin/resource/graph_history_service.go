@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -47,18 +48,21 @@ type graphHistoryLocation struct {
 	Reference resourcev2.ResourceReference
 }
 
-// graphHistoryReachFunc computes the reach of a call.
-//
-// Computing it is the one part of a read that the ingest slice completes: it needs the map from the host's
-// connections to the environments the ingest ensured, which does not exist before the ingest does. See
-// noGraphHistoryReach.
+// graphHistoryReachFunc computes the reach of a call: the ingest's, which knows the environments of the connections it
+// records. A test replaces it.
 type graphHistoryReachFunc func(context.Context, GraphHistoryTarget) (graphHistoryReach, error)
 
-// noGraphHistoryReach is the reach until the ingest exists: no connection has an environment, so no population can be
-// read and every read answers as it does for a connection that nothing was recorded for. The ingest slice replaces it
-// with the allow list of the caller's current permissions over the environments of the connections it observes.
-func noGraphHistoryReach(context.Context, GraphHistoryTarget) (graphHistoryReach, error) {
-	return graphHistoryReach{Environment: "", Allow: nil, Locate: nil}, resourcev2.NewError("NOT_FOUND", "No history is recorded for this connection.")
+// GraphHistorySettings is what the host reads of the graph history settings. The host's settings provider holds them;
+// a test answers from memory.
+type GraphHistorySettings interface {
+	// Enabled says whether recording is on for a connection of a plugin.
+	Enabled(pluginID, connection string) bool
+	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with.
+	NeighbourhoodDepth() int
+	// RetentionDays is how many days of history are kept.
+	RetentionDays() int
+	// MaxSizeBytes is the most the history may use, in bytes.
+	MaxSizeBytes() int64
 }
 
 // GraphHistoryService reads the history of the resources of the host's connections: the versions of one resource, the
@@ -74,6 +78,11 @@ type GraphHistoryService struct {
 	boundary          *invocation.Boundary
 	backend           graphhistory.Backend
 	validateReference func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error
+	settings          GraphHistorySettings
+	ingest            *GraphIngest
+	activity          GraphHistoryActivity
+	clock             graphHistoryClock
+	maintenance       graphHistoryMaintenance
 	reach             graphHistoryReachFunc
 	log               logging.Logger
 	readTimeout       time.Duration
@@ -82,27 +91,42 @@ type GraphHistoryService struct {
 }
 
 // NewGraphHistoryService returns the service over a backend. The validate function checks a reference against its
-// route's current catalog and authority, as the graph service does.
+// route's current catalog and authority, as the graph service does, the settings say whether recording is on for a
+// connection, the ingest, which may be nil, says what is recorded of it, and the activity, which may be nil, shows the
+// long work of the history in the host's activity list.
 func NewGraphHistoryService(
 	validateReference func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error,
 	realm invocation.ContextScope,
 	boundary *invocation.Boundary,
 	backend graphhistory.Backend,
+	settings GraphHistorySettings,
+	ingest *GraphIngest,
+	activity GraphHistoryActivity,
 	log logging.Logger,
 ) *GraphHistoryService {
 	return &GraphHistoryService{
-		realm: realm, boundary: boundary, backend: backend, validateReference: validateReference,
-		reach: noGraphHistoryReach, log: log, readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout,
+		realm: realm, boundary: boundary, backend: backend, validateReference: validateReference, settings: settings, ingest: ingest,
+		activity: activity, clock: graphHistorySystemClock{}, maintenance: graphHistoryMaintenance{mu: sync.Mutex{}, cancel: nil, done: nil},
+		reach: func(ctx context.Context, target GraphHistoryTarget) (graphHistoryReach, error) {
+			return ingest.reach(ctx, boundary, target)
+		},
+		log: log, readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout,
 		slots: make(chan struct{}, maxGraphHistoryCalls),
 	}
 }
 
-// ServiceShutdown closes the history: it writes what it holds, ends what it recorded and releases its files. The
-// service is registered after the resource service, so it shuts down before the sources do.
+// ServiceShutdown ends the work of the history in the order that loses nothing: the loop that trims it, then what the
+// ingest follows, which resets every unit it wrote, then the history itself, which writes what it holds and releases its
+// files. The service is registered after the resource service, so it shuts down before the sources do.
 func (s *GraphHistoryService) ServiceShutdown() error {
+	s.stopMaintenance()
 	ctx, cancel := context.WithTimeout(context.Background(), graphHistoryCloseTimeout)
 	defer cancel()
-	return s.backend.Close(ctx)
+	ingestErr := s.ingest.Shutdown(ctx)
+	if err := s.backend.Flush(ctx); err != nil && !errors.Is(err, graphhistory.ErrUnavailable) && !errors.Is(err, graphhistory.ErrClosed) {
+		s.log.Warnw(ctx, "graph history could not write what it held", "errorClass", telemetryutil.ErrorClass(err))
+	}
+	return errors.Join(ingestErr, s.backend.Close(ctx))
 }
 
 // graphHistoryCall is the state of one call.
@@ -145,7 +169,7 @@ func (s *GraphHistoryService) serveAdmitted(ctx context.Context, operation strin
 
 func (s *GraphHistoryService) runCall(ctx context.Context, operation string, target GraphHistoryTarget, reads bool, run func(context.Context, *graphHistoryCall) error) error {
 	if reads {
-		if err := s.available(ctx); err != nil {
+		if err := s.available(ctx, target); err != nil {
 			return s.backendError(ctx, operation, err)
 		}
 	}
@@ -155,15 +179,18 @@ func (s *GraphHistoryService) runCall(ctx context.Context, operation string, tar
 	})
 }
 
-// available says whether the history can serve a read: it must be open. Info says the same, so a window that asked
-// first is never refused.
-func (s *GraphHistoryService) available(ctx context.Context) error {
+// available says whether the history can serve the connection of a call: it must be open, and recording must be on
+// for a connection the call names. Info says the same, so a window that asked first is never refused.
+func (s *GraphHistoryService) available(ctx context.Context, target GraphHistoryTarget) error {
 	info, err := s.backend.Info(ctx)
 	if err != nil {
 		return err
 	}
 	if !info.Available {
 		return graphhistory.Unavailable(info.Reason)
+	}
+	if target.Route.Connection != "" && !s.settings.Enabled(target.PluginID, target.Route.Connection) {
+		return graphhistory.Unavailable(graphhistory.ReasonOff)
 	}
 	return nil
 }

@@ -26,6 +26,7 @@ export const NOT_DRAWN: Readonly<Record<string, 'picker' | 'elsewhere'>> = Objec
   'terminal.nativeApplication': 'picker',
   'extensions.disabled': 'elsewhere',
   'resourceVisuals.configuration': 'elsewhere',
+  'graphHistory.connections': 'elsewhere',
 });
 
 export type NotDrawnReason = 'picker' | 'elsewhere' | 'developer' | 'type' | 'presence';
