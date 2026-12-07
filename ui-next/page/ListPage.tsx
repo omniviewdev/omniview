@@ -202,11 +202,12 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const { rows } = source;
   const { access, received, enumeration, contextKey } = source.filtering;
   const publication = useMemo(() => ({ rows, filtering: { access, received, enumeration, contextKey } }), [rows, access, received, enumeration, contextKey]);
-  // In-progress resolution may publish a provisional key. Bind memory only after a reply that holds rows.
+  // In-progress resolution may publish a provisional key. Bind memory only after a reply was received.
   const replied = received === 'page' || received === 'snapshot';
-  // The rows a page may act on are the readable ones. A stale reply's last rows stay on screen without actions, under the scope they were received in, until a readable reply replaces them.
+  // The rows a page may act on are the readable ones. A stale reply's last rows stay on screen without actions, under the scope they were received in, until a readable reply replaces them. An empty reply is kept as well, as the empty state with the mark: a skeleton in
+  // its place would be a page that nothing can be asked of while the source opens again.
   const readable = access === 'readable' && replied;
-  const retained = access === 'stale' && replied && rows.length > 0;
+  const retained = access === 'stale' && replied;
   const scope = useMemo(() => readable || retained ? JSON.stringify([ownerKey, contextKey]) : undefined, [readable, retained, ownerKey, contextKey]);
   const [rejectedAuthority, setRejectedAuthority] = useState<{ readonly scope: string; readonly reason: 'context' | 'incompatible' }>();
   const catalog = definition.filters;
@@ -401,15 +402,16 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     footer = {
       shown: match.rows.length,
       total: partial || match.unavailable ? { kind: 'unknown', loaded: rows.length } : { kind: 'exact', value: rows.length },
-      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure?.message === undefined ? undefined : { text: failure.message },
+      // Rows kept beside a failure say `Load failed` (slice 1a, the states table of 1.4); the footer has no action to retry with, so Refresh is the retry, and uses the source's own when it has one.
+      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure === undefined ? undefined : { text: 'Load failed' },
     };
   }
 
   // What is drawn and what may be acted on differ in a stale reply: it keeps its last rows on screen, and nothing may be done to them.
   const shown = (readable || retained) && match !== undefined && fault === undefined && refusal === undefined ? match.rows : undefined;
   const actionRows = readable ? shown : undefined;
-  // The mark is for rows that are on screen. With none to keep there is nothing out of date to point at: the page is loading, or its failure, and says so itself.
-  const stale = access === 'stale' && shown !== undefined
+  // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
+  const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
     ? { label: `${definition.title} may be out of date. Showing the last results received. Refresh to update.` }
     : undefined;
   return (
@@ -426,6 +428,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       stale={stale}
       settled={actionRows !== undefined && match?.coverage === 'complete'}
       compact
+      staleReply={access === 'stale'}
       scope={scope}
       appliedText={plan?.text ?? ''}
       appliedFilter={appliedFilter}
@@ -479,30 +482,32 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     readonly source: ListSource<TRow>;
     readonly settled: boolean;
     readonly refreshAvailability?: 'allowed' | 'unavailable' | 'denied' | 'blocked';
+    /** The reply the page draws is stale, with rows kept or none (an empty state, a skeleton, a failure): Refresh is how the person asks again, and only their own refresh under way holds it, whatever the source reports (`refreshing`, loading). */
+    readonly staleReply?: boolean;
   };
 
-function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', verifyFilter, actionRows, withMenus, ...collection }: ListLayoutProps<TRow>) {
+function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, verifyFilter, actionRows, withMenus, ...collection }: ListLayoutProps<TRow>) {
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(definition.columns, opened));
   const page = useRef<HTMLDivElement>(null);
   // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
   const kept = collection.stale !== undefined;
+  const asks = kept || staleReply;
   const availability = collection.compact === true ? (actionRows === undefined && !kept ? 'suspended' : 'readable') : undefined;
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   const sort = sortInForce(definition.columns, chosenSort, definition.defaultSort);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh: source.refresh,
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
-    failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended' || kept,
+    failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended' || asks,
     scope: refreshAvailability === 'denied' ? null : scope,
   });
   const failedRefresh = feedback.operation?.state === 'failed';
   const recovery = collection.compact === true && collection.state.kind === 'error' ? collection.state.onRetry : undefined;
-  // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh. A list that keeps its rows because they may be out of date can always ask again: only the person's own
-  // Refresh under way holds the command, so that being stale, and what the source reports of it, is never a reason against the one command that ends it.
+  // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh. A list whose reply is stale can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds
+  // the command, so that being stale, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it.
   const disabledReason = refreshAvailability === 'denied' ? 'Access denied'
-    : kept ? refreshReason(feedback.felt, false)
-      : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading'))
-        ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
+    : (asks ? refreshReason(feedback.felt, false) : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
+      ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
   const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability === 'unavailable' && (feedback.felt || failedRefresh));
   const staleSaid = useStaleAnnouncement(collection.stale);
   const utility: PageHeaderCommands['utility'] = {

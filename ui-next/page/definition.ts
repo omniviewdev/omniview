@@ -166,10 +166,10 @@ export type ListFilterSource<TRow> = ListSource<TRow> & {
      * What the rows may be used for.
      * - `readable`: the rows are the current, authorized reply. The page lists them, filters them, counts them and acts on them.
      * - `stale`: the rows are the last ones received and nothing vouches for them now (the live feed is opening again, a read failed after them). While `received` is not `none` the page keeps them on screen with the saved filters applied, and draws no counts or suggestions
-     *   from them. Nothing may be done to them: the selection column and its tools, the header's commands and the page's own row menu stay where they are, unavailable, and any selection is cleared; only the person's Refresh is theirs to use, whatever `refreshing` says (a
-     *   source gives `refreshing` for a readable list: a reply that is stale is not one being refreshed). The page never replaces the rows with a failure: it says so with an indicator in its header once they have stayed stale for a grace (`STALE_GRACE_MS`, so that a change of
-     *   page or a Refresh does not flash it). A source that holds rows it cannot place in the context it names (they were received under another scope or authority) says `received: 'none'` and gives none. With no rows to keep, a failure is the page's body and anything else is
-     *   loading, with no indicator.
+     *   from them; an empty reply is kept as the empty state. Nothing may be done to them: the selection column and its tools, the header's commands and the page's own row menu stay where they are, unavailable, and any selection is cleared. Refresh is the person's to use
+     *   whatever the page draws (rows, an empty state, a skeleton or a failure) and whatever `refreshing` says (a source gives `refreshing` for a readable list: a reply that is stale is not one being refreshed); only their own refresh under way holds it. The page never replaces
+     *   rows with a failure: it says so with an indicator in its header once they have stayed stale for a grace (`STALE_GRACE_MS`, so that a change of page or a Refresh does not flash it), and `Load failed` in its footer when a read failed. A source that holds rows it cannot
+     *   place in the context it names (they were received under another scope or authority) says `received: 'none'` and gives none. With nothing received, a failure is the page's body and anything else is loading, with no indicator, and Refresh still asks again.
      * - `denied`, `unavailable`: the rows are withheld and never read; the page shows the refusal.
      */
     readonly access: 'readable' | 'stale' | 'denied' | 'unavailable';

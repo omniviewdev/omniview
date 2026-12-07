@@ -1385,13 +1385,16 @@ describe('a stale reply: the last rows stay on screen', () => {
     expect(names()).toHaveLength(5);
   });
 
-  it('keeps the rows beside a failure, with the failure said in the footer', () => {
+  it('keeps the rows beside a failure, with `Load failed` in the footer in the words of the spec, not the source\'s', () => {
     render(page({ ...stale(), state: { kind: 'failed', message: 'The cluster did not answer.', retry: vi.fn() } }));
     expect(screen.queryByRole('alert')).toBeNull();
     expect(names()).toHaveLength(5);
-    expect(screen.getByText('The cluster did not answer.')).toBeVisible();
+    expect(screen.getByText('Load failed')).toBeVisible();
+    expect(screen.queryByText('The cluster did not answer.')).toBeNull();
     advance(STALE_GRACE_MS);
     expect(mark()).toBeVisible();
+    // Refresh is the retry: the footer has no control of its own.
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('lets the person ask again: Refresh is available and reads the source', async () => {
@@ -1639,10 +1642,40 @@ describe('a stale reply: the last rows stay on screen', () => {
     expect(screen.queryAllByText(/out of date/, { selector: '[role="status"]' })).toHaveLength(0);
   });
 
-  it('is loading, and not an empty list, when its rows are none: an empty reply that is out of date proves nothing', () => {
+  it('keeps an empty reply as the empty state, with the mark after the grace: a skeleton would leave nothing to ask again of', () => {
     render(page(stale([])));
+    expect(screen.queryByRole('status', { name: 'Loading Items' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Not "No Items": what is out of date proves no more than what was loaded.
+    expect(screen.getByText('No Items loaded in the selected scope yet')).toBeVisible();
+    expect(mark()).toBeNull();
+    advance(STALE_GRACE_MS);
+    expect(mark()).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('does not put a skeleton over an empty list that goes stale and comes back, and keeps Refresh for the person while the source opens again', () => {
+    const refreshItems = vi.fn(async () => undefined);
+    const { rerender } = render(page({ ...source({}, []), refresh: refreshItems }));
+    expect(screen.getByText('No Items')).toBeVisible();
+    rerender(page({ ...stale([]), refreshing: true, refresh: refreshItems }));
+    expect(screen.queryByRole('status', { name: 'Loading Items' })).toBeNull();
+    expect(screen.getByText('No Items loaded in the selected scope yet')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+    press('Refresh Items');
+    expect(refreshItems).toHaveBeenCalledOnce();
+    rerender(page({ ...source({}, []), refresh: refreshItems }));
+    expect(screen.getByText('No Items')).toBeVisible();
+  });
+
+  it('lets the person ask again of a skeleton the source keeps stale: Refresh is held by neither Loading nor the source\'s refreshing', () => {
+    const refreshItems = vi.fn(async () => undefined);
+    render(page({ ...stale([], { received: 'none', contextKey: 'pending' }), state: { kind: 'loading' }, refreshing: true, refresh: refreshItems }));
     expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
-    expect(screen.queryByText(/No Items/)).toBeNull();
+    const refresh = screen.getByRole('button', { name: 'Refresh Items' });
+    expect(refresh).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(refresh);
+    expect(refreshItems).toHaveBeenCalledOnce();
   });
 
   it('leaves a failure as the page body when there are no rows to keep, with its Retry and no indicator added', () => {
@@ -1654,6 +1687,8 @@ describe('a stale reply: the last rows stay on screen', () => {
     expect(retry).toHaveBeenCalledOnce();
     advance(STALE_GRACE_MS);
     expect(screen.queryByRole('img', { name: /Items/ })).toBeNull();
+    // The failure's Retry and Refresh are both the person's way to ask again.
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('keeps no rows of another scope: the criteria saved in one are not applied in the other, stale or not', () => {
