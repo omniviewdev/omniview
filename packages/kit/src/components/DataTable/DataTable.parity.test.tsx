@@ -142,7 +142,9 @@ describe('the selection mark (base.css 1138-1139)', () => {
 
   it('is painted with the disabled roles, as the Checkbox part paints its own, when the selection cannot be used: no hover, no opacity, and the box keeps its size', () => {
     expect(rule('.check[aria-disabled=\'true\']')).toMatchObject({ cursor: 'default' });
-    expect(rule('.check[aria-disabled=\'true\']:hover')).toMatchObject({ 'background-color': 'transparent' });
+    // One convention, the Checkbox part's: the hover rule leaves the unavailable box out, and nothing overrides it back.
+    expect(rule('.check:not([aria-disabled=\'true\']):hover')).toMatchObject({ 'background-color': 'var(--ov-hover-toolbar)' });
+    expect(cssRules(css).filter((entry) => entry.selector.includes(':hover') && entry.selector.includes('.check'))).toHaveLength(1);
     for (const state of ['', ':checked', ':indeterminate']) {
       expect(declarationsOf(css, `.check[aria-disabled='true']${state}::before`), state).toMatchObject({ 'border-color': 'var(--ov-border-disabled)', 'background-color': 'var(--ov-bg-island)' });
     }

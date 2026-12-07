@@ -217,7 +217,7 @@
     vertical-align: middle;
   }
 
-  .check:hover {
+  .check:not([aria-disabled='true']):hover {
     background-color: var(--ov-hover-toolbar);
   }
 
@@ -267,14 +267,10 @@
     outline-offset: -2px;
   }
 
-  /* Unavailable for a reason (`selection.disabledReason`): the disabled roles on the mark, as the Checkbox part paints its own, never opacity, and no hover. The column keeps its width and the
+  /* Unavailable for a reason (`selection.disabledReason`): the disabled roles on the mark, as the Checkbox part paints its own, never opacity, and no hover (the hover rule above leaves it out, as the Checkbox part's does). The column keeps its width and the
      checkbox stays a Tab stop, so that nothing moves when selecting goes and comes back. */
   .check[aria-disabled='true'] {
     cursor: default;
-  }
-
-  .check[aria-disabled='true']:hover {
-    background-color: transparent;
   }
 
   .check[aria-disabled='true']::before,

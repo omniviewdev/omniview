@@ -1041,27 +1041,37 @@ describe('PageHeader, the stale mark', () => {
     const lane = container.querySelector<HTMLElement>('[role="group"]')!;
     // The stylesheet takes an empty lane out of the page and the tree (`.commands:empty`); jsdom does not load it, so the emptiness is what is asserted.
     expect(lane.matches(':empty')).toBe(true);
-    // One icon control, as a lane of Refresh alone is: it stays on the title row at any width.
-    expect(root(container).getAttribute('data-ov-lane')).toBe('icon-only');
+    expect(root(container).getAttribute('data-ov-lane')).toBe('short');
     advance(STALE_GRACE_MS);
     expect(lane.matches(':empty')).toBe(false);
     expect(within(lane).getByRole('img', { name: STALE })).toBeTruthy();
+    // The mark does not change the lane's mode when it appears.
+    expect(root(container).getAttribute('data-ov-lane')).toBe('short');
   });
 
-  it('counts the mark in the lane from the moment the page is stale, in its grace too, so that the lane does not change when the mark appears', () => {
-    // Two labelled commands, Refresh and the overflow trigger beside a title of 41 characters fit one row (beside); one more control does not (default).
-    const title = 'x'.repeat(41);
-    const commands = { primary: command('scale', 'Scale'), secondary: [command('restart', 'Restart')], utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] };
-    const { container, rerender } = render(header({ title, commands }));
-    expect(root(container).getAttribute('data-ov-lane')).toBe('beside');
-    rerender(header({ title, commands, stale: { label: STALE } }));
-    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
-    expect(root(container).getAttribute('data-ov-lane')).toBe('default');
+  it('decides the lane\'s mode without the mark, in its grace and after it, so that a Refresh does not move the header at a narrow width', () => {
+    // Refresh alone is one icon control, which stays on the title row at any width; the mark beside it does not make it a lane that drops under the title.
+    const refresh = { utility: command('refresh', 'Refresh items') };
+    const alone = render(header({ commands: refresh }));
+    expect(root(alone.container).getAttribute('data-ov-lane')).toBe('icon-only');
+    alone.rerender(header({ commands: refresh, stale: { label: STALE } }));
+    expect(root(alone.container).getAttribute('data-ov-lane')).toBe('icon-only');
     advance(STALE_GRACE_MS);
     expect(screen.getByRole('img', { name: STALE })).toBeTruthy();
-    expect(root(container).getAttribute('data-ov-lane')).toBe('default');
-    rerender(header({ title, commands }));
-    expect(root(container).getAttribute('data-ov-lane')).toBe('beside');
+    expect(root(alone.container).getAttribute('data-ov-lane')).toBe('icon-only');
+    alone.unmount();
+
+    // Two labelled commands, Refresh and the overflow trigger beside a title of 41 characters fit one row (beside); the mark is not one more control that makes the lane a default one.
+    const title = 'x'.repeat(41);
+    const commands = { primary: command('scale', 'Scale'), secondary: [command('restart', 'Restart')], utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] };
+    const full = render(header({ title, commands }));
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe('beside');
+    full.rerender(header({ title, commands, stale: { label: STALE } }));
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe('beside');
+    advance(STALE_GRACE_MS);
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe('beside');
+    full.rerender(header({ title, commands }));
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe('beside');
   });
 
   it('hands the focus to Refresh when the mark goes while it holds the focus, and leaves any other focus where it is', () => {

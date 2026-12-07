@@ -122,8 +122,9 @@ export type PageHeaderProps = {
   /**
    * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, in the lane before Refresh, which is how the person asks again. The mark appears once `stale` has stayed set for `graceMs`
    * (`STALE_GRACE_MS` when absent) and goes with it, so a change that is current again within the grace is never seen. `label` is its accessible name and its tip: what may be out of date and what to do about it.
-   * The lane counts the mark from the moment `stale` is set, in its grace too, so that its mode does not change when the mark appears. From that moment the labelled commands and the overflow entries are unavailable for `label`: they act on what may be out of date, and they
-   * keep their place and their face, so nothing moves when they go or come back. That reason is the mark's to say, so it is not written in the identity line, where a line that came and went with it would move the page. Refresh is the page's own and is left as it is given.
+   * The lane's mode is decided without the mark, in its grace and after it, so that it does not change when the mark comes and goes (a Refresh would move the header at every narrow width): where the lane is full, the mark takes its 28 px from the title, which clips. From the moment `stale` is
+   * set the labelled commands and the overflow entries are unavailable for `label`: they act on what may be out of date, and they keep their place and their face, so nothing moves when they go or come back. That reason is the mark's to say, so it is not written in the identity line,
+   * where a line that came and went with it would move the page. Refresh is the page's own and is left as it is given.
    */
   readonly stale?: { readonly label: string; readonly graceMs?: number | undefined } | undefined;
   /** Names the group of commands; "<title> commands" when it is not given. */
@@ -254,8 +255,9 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const hasMenu = hasOverflow || extendMenu?.present === true;
 
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
-  const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0) + (stale === undefined ? 0 : 1);
-  const hasLane = labelled.length + icons > 0;
+  const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
+  // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
+  const hasLane = labelled.length + icons > 0 || stale !== undefined;
   const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: labelled.map((command) => command.label),
     chevrons: labelled.filter(hasTargets).length,

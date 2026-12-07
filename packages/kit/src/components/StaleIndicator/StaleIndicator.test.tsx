@@ -221,6 +221,10 @@ describe('the StaleIndicator stylesheet', () => {
     expect(rule('.root')).toMatchObject({ display: 'inline-grid', 'place-items': 'center', 'inline-size': 'var(--ov-control-height)', 'block-size': 'var(--ov-control-height)', 'flex-shrink': '0' });
   });
 
+  it('has the radius of a control, so that its focus ring is the shape of the icon commands\' beside it', () => {
+    expect(rule('.root')).toMatchObject({ 'border-radius': 'var(--ov-radius-control)' });
+  });
+
   it('is no command: no fill, no border, no hover, and the ordinary pointer', () => {
     const declared = Object.keys(rule('.root'));
     for (const property of ['background', 'background-color', 'border', 'color']) {
