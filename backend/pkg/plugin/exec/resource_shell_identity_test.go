@@ -46,9 +46,9 @@ func TestTakeShellReportReadsOnlyAWholeValidReportAtTheStart(t *testing.T) {
 		"another OSC":                 "\x1b]0;title\a",
 	} {
 		t.Run(name, func(t *testing.T) {
-			got, rest := takeShellReport([]byte(output))
+			got, kept := takeShellReport([]byte(output))
 			assert.Nil(t, got)
-			assert.Equal(t, output, string(rest), "output that is not a report stays output")
+			assert.Equal(t, output, string(kept), "output that is not a report stays output")
 		})
 	}
 }
