@@ -63,6 +63,7 @@ import * as selectModule from '../components/Select/Select.examples';
 import * as sheetModule from '../components/Sheet/Sheet.examples';
 import * as sliderModule from '../components/Slider/Slider.examples';
 import * as sourceChipsModule from '../components/SourceChips/SourceChips.examples';
+import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicator.examples';
 import * as statusModule from '../components/Status/Status.examples';
 import * as statusSummaryModule from '../components/StatusSummary/StatusSummary.examples';
 import * as swatchPickerModule from '../components/SwatchPicker/SwatchPicker.examples';
@@ -141,6 +142,7 @@ export const partExamples = {
   Sheet: sheetModule,
   Slider: sliderModule,
   SourceChips: sourceChipsModule,
+  StaleIndicator: staleIndicatorModule,
   Status: statusModule,
   StatusSummary: statusSummaryModule,
   SwatchPicker: swatchPickerModule,

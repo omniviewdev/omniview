@@ -2341,6 +2341,10 @@ export type PageHeaderProps = {
         readonly items: (own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource;
     } & DataAttributes) | undefined;
     readonly operation?: PageOperation | null | undefined;
+    readonly stale?: {
+        readonly label: string;
+        readonly graceMs?: number | undefined;
+    } | undefined;
     readonly label?: string | undefined;
 } & DataAttributes;
 
@@ -2708,6 +2712,18 @@ export type StackProps = {
     readonly align?: StackAlign;
     readonly justify?: StackJustify;
     readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
+export const STALE_GRACE_MS = 10000;
+
+// @public
+export function StaleIndicator(input: StaleIndicatorProps): JSX.Element | null;
+
+// @public (undocumented)
+export type StaleIndicatorProps = {
+    readonly label: string;
+    readonly graceMs?: number | undefined;
 } & DataAttributes;
 
 // @public

@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
@@ -8,6 +8,7 @@ import type { IconName } from '../Icon';
 import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
 import type { TileVisual } from '../KindTile';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
+import { STALE_GRACE_MS } from '../StaleIndicator';
 import { PageHeader, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
@@ -891,6 +892,87 @@ describe('PageHeader, the operation slot (design 05 OF2, 12 PH2)', () => {
   });
 });
 
+describe('PageHeader, the stale mark', () => {
+  const STALE = 'Items may be out of date. Showing the last results received. Refresh to update.';
+  const advance = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('draws nothing of it when the page is not stale, so a header is as it was', () => {
+    const { container } = render(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS * 2);
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    // header, row, h1, group, button, svg, path
+    expect(container.querySelectorAll('*')).toHaveLength(7);
+  });
+
+  it('draws the glyph in the lane once the page has stayed stale for the grace, and not before', () => {
+    render(header({ stale: { label: STALE }, commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS - 1);
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    advance(1);
+    expect(within(screen.getByRole('group', { name: 'orders-api commands' })).getByRole('img', { name: STALE })).toBeTruthy();
+  });
+
+  it('puts it beside Refresh: after the labelled commands, before the utility, and the overflow menu stays last', () => {
+    render(header({ stale: { label: STALE, graceMs: 0 }, commands: { primary: command('scale', 'Scale'), utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
+    const lane = screen.getByRole('group', { name: 'orders-api commands' });
+    const names = [...lane.children].map((child) => nameOf(child));
+    expect(names).toEqual(['Scale', STALE, 'Refresh items', 'More actions for orders-api']);
+  });
+
+  it('is gone as soon as the page is current again, and one that ends within the grace is never drawn', () => {
+    const { rerender } = render(header({ stale: { label: STALE }, commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS - 1);
+    rerender(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS * 2);
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+
+    rerender(header({ stale: { label: STALE }, commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(STALE_GRACE_MS);
+    expect(screen.getByRole('img', { name: STALE })).toBeTruthy();
+    rerender(header({ commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+  });
+
+  it('takes the grace of the page that asks', () => {
+    render(header({ stale: { label: STALE, graceMs: 1500 }, commands: { utility: command('refresh', 'Refresh items') } }));
+    advance(1499);
+    expect(screen.queryByRole('img', { name: STALE })).toBeNull();
+    advance(1);
+    expect(screen.getByRole('img', { name: STALE })).toBeTruthy();
+  });
+
+  it('has a lane for it alone when the page has no command, and a lane mode that its glyph does not change', () => {
+    const { container } = render(header({ stale: { label: STALE, graceMs: 0 } }));
+    expect(screen.getByRole('group', { name: 'orders-api commands' })).toBeTruthy();
+    expect(root(container).getAttribute('data-ov-lane')).toBe('short');
+
+    cleanup();
+    const full = render(header({ commands: { utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
+    const mode = root(full.container).getAttribute('data-ov-lane');
+    full.rerender(header({ stale: { label: STALE, graceMs: 0 }, commands: { utility: command('refresh', 'Refresh items'), menu: [{ id: 'labels', label: 'Edit labels', onSelect: noop }] } }));
+    expect(root(full.container).getAttribute('data-ov-lane')).toBe(mode);
+  });
+
+  it('keeps the title, the rows below and every command in place: the mark is one more icon at the end of the lane', () => {
+    render(header({ stale: { label: STALE, graceMs: 0 }, commands: { utility: command('refresh', 'Refresh items') } }));
+    expect(screen.getByRole('heading', { level: 1, name: 'orders-api' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh items' })).toBeTruthy();
+    expect(screen.getAllByRole('img', { name: STALE })).toHaveLength(1);
+  });
+});
+
 describe('PageHeader, props and counts', () => {
   it('passes data attributes to the header and nothing else, and carries no title or inline style', () => {
     const { container } = render(header({ 'data-testid': 'head', commands: { utility: command('refresh', 'Refresh items') } }));
@@ -910,7 +992,7 @@ describe('the examples of PageHeader', () => {
 
   it('has an example for each configuration the design names', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended', 'OverflowSubmenu', 'TargetMenu', 'TargetMenuDisabled'].sort(),
+      ['Detail', 'DetailLong', 'DisabledReason', 'List', 'ListWithCreate', 'Note', 'OperationFailed', 'OperationLive', 'OperationRest', 'OperationRunning', 'OperationSucceeded', 'OverflowEntries', 'OverflowExtended', 'OverflowSubmenu', 'Stale', 'StaleLive', 'TargetMenu', 'TargetMenuDisabled'].sort(),
     );
   });
 

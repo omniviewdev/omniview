@@ -65,6 +65,7 @@ export * from './components/Sheet';
 export * from './components/Slider';
 export * from './components/SourceChips';
 export * from './components/Stack';
+export * from './components/StaleIndicator';
 export * from './components/Status';
 export * from './components/StatusSummary';
 export * from './components/SwatchPicker';

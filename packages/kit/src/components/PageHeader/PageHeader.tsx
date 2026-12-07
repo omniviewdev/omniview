@@ -6,6 +6,7 @@ import { IconButton } from '../IconButton';
 import type { KindTileTone } from '../KindTile';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { ResourceGlyph } from '../ResourceGlyph';
+import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRole } from '../Status';
 import { laneMode } from './lane';
 import { isDisabled, overflowItems, withAdded, type OverflowEntry } from './overflow';
@@ -118,6 +119,11 @@ export type PageHeaderProps = {
    * nothing below the header moves when it starts, ends, fails, retries or clears.
    */
   readonly operation?: PageOperation | null | undefined;
+  /**
+   * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, at the start of the lane's icon commands and so beside Refresh, which is how the person asks again. It
+   * appears once `stale` has stayed set for `graceMs` (`STALE_GRACE_MS` when absent) and goes with it, so a change that is current again within the grace is never seen. `label` is its accessible name and its tip: what may be out of date and what to do about it.
+   */
+  readonly stale?: { readonly label: string; readonly graceMs?: number | undefined } | undefined;
   /** Names the group of commands; "<title> commands" when it is not given. */
   readonly label?: string | undefined;
 } & DataAttributes;
@@ -222,7 +228,7 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
  * are in one fixed order, primary, at most two secondaries, danger, the Refresh utility, the overflow menu last; the identity line is one 28 px
  * line that never wraps. Overflow commands, and the commands that have targets, use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, stale, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
@@ -244,7 +250,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
 
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
-  const hasLane = labelled.length + icons > 0;
+  const hasLane = labelled.length + icons > 0 || stale !== undefined;
   const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: labelled.map((command) => command.label),
     chevrons: labelled.filter(hasTargets).length,
@@ -350,6 +356,7 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
               <Labelled key={command.id} command={command} variant="secondary" menuRevision={menuRevision} />
             ))}
             {danger === undefined ? null : <Labelled command={danger} variant="secondary" tone="danger" menuRevision={menuRevision} />}
+            {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
             {utility === undefined ? null : (
               <IconButton
                 icon={utility.icon ?? 'refresh'}
