@@ -413,8 +413,8 @@ describe('ListPage: what it draws, counted', () => {
     const header = container.querySelector<HTMLElement>('[data-ov-part="header"]')!;
     // under the page header: the row, the h1, the commands group, the Refresh button with its glyph (svg and path) and the slot
     expect(header.querySelector('header')?.querySelectorAll('*').length).toBe(7);
-    // under the footer: the count's cluster and the count
-    expect(container.querySelector('[data-ov-part="footer"]')?.querySelectorAll('*').length).toBe(2);
+    // under the footer: the start group, the count's cluster and the count
+    expect(container.querySelector('[data-ov-part="footer"]')?.querySelectorAll('*').length).toBe(3);
     expect(container.querySelector('[data-ov-slot]')).not.toBeNull();
   });
 });

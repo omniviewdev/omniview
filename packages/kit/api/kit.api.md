@@ -6,7 +6,7 @@
 
 import { JSX } from 'react';
 import { MemoExoticComponent } from 'react';
-import type { MouseEvent as MouseEvent_2 } from 'react';
+import { MouseEvent as MouseEvent_2 } from 'react';
 import { ReactElement } from 'react';
 import { ReactNode } from 'react';
 
@@ -254,13 +254,25 @@ export type CollectionCountProps = {
 // @public
 export function CollectionFooter(input: CollectionFooterProps): JSX.Element;
 
+// @public
+export type CollectionFooterAction = {
+    readonly id: string;
+    readonly label: string;
+    readonly icon?: IconName | undefined;
+    readonly tone?: ButtonTone | undefined;
+    readonly busy?: boolean | undefined;
+    readonly disabledReason?: string | undefined;
+    readonly onSelect: () => void;
+};
+
 // @public (undocumented)
 export type CollectionFooterProps = {
     readonly shown: CollectionCountProps['shown'];
     readonly total: CollectionCountProps['total'];
     readonly noun: string;
     readonly plural: string;
-    readonly selected?: number | undefined;
+    readonly withoutCount?: boolean | undefined;
+    readonly selection?: CollectionFooterSelection | undefined;
     readonly hiddenColumns?: {
         readonly names: readonly string[];
     } | undefined;
@@ -269,6 +281,14 @@ export type CollectionFooterProps = {
         readonly busy?: boolean | undefined;
     } | undefined;
 } & DataAttributes;
+
+// @public
+export type CollectionFooterSelection = {
+    readonly count: number;
+    readonly onClear: (event: MouseEvent_2<HTMLButtonElement>) => void;
+    readonly actions?: readonly CollectionFooterAction[] | undefined;
+    readonly onFocusLost?: ((footer: HTMLElement) => void) | undefined;
+};
 
 // @public
 export type CollectionNumber = number | string;
