@@ -266,19 +266,15 @@ tasks:
     summary: "Build the native macOS host with the opt-in profiling probe (docs/development-wkperf.md)"
     desc: |
       task build:wkperf [UI=next]
-      Adds the `wkperf` Go tag and sets OMNIVIEW_WKPERF=1 for the frontend build. Only this build contains the recorder, its loopback listener, the profiling binding and the page hook; the
-      other builds carry inert stubs. It is a development build (no `production` tag), and RELEASE ignores the tag, so a release never has it.
+      Builds the host with the `wkperf` Go tag (and `ui_next` for the new UI, no `production`) and the frontend with OMNIVIEW_WKPERF=1. Only this build contains the recorder, its loopback listener, the profiling binding and the page hook;
+      the other builds carry inert stubs. It is a development build, and RELEASE ignores the tag, so a release never has it.
       The profiling binding's generated bindings are not part of the tree: run `git status` afterwards and discard them (`task bindings` without the tag regenerates the committed set).
     dir: "{{.ROOT_DIR}}"
     platforms: [darwin]
-    env:
-      OMNIVIEW_WKPERF: "1"
-      OMNIVIEW_UI: '{{.UI | default "next"}}'
     cmds:
-      - task: darwin:build
-        vars:
-          DEV: "true"
-          EXTRA_TAGS: wkperf
+      # A task process of its own, as `dev:native-next` starts one: the host's tags are composed from the variables and the environment a task process starts with (`compile:host` reads OMNIVIEW_UI
+      # with `env`), and the variables of a task call are not among them.
+      - OMNIVIEW_WKPERF=1 OMNIVIEW_UI={{.UI | default "next" | shellQuote}} task darwin:build DEV=true EXTRA_TAGS=wkperf
 
   # Build-only server artifact. Development launches use `task dev SERVER=true`
   # or canonical `workspace up --mode browser` with an explicit workspace.

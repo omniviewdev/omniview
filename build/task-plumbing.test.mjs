@@ -63,3 +63,16 @@ for (const [task, dev, extra, expected] of [
     assert.deepEqual(tags(bindingFlags(output)), expected);
   });
 }
+
+// The profiling build is a task of macOS (`platforms: [darwin]`: elsewhere Task skips it and prints nothing). It starts a task process of its own, so the host's tags are composed from what that process starts with.
+test('build:wkperf builds the new UI and the host with the wkperf tag, as a development build', { skip: process.platform !== 'darwin' && 'a macOS task' }, () => {
+  const outer = dryRun({}, 'build:wkperf');
+  const started = outer.match(/\] OMNIVIEW_WKPERF=1 OMNIVIEW_UI=(\S+) task (darwin:build( \S+)+)$/m);
+  assert.ok(started, outer);
+  assert.equal(started[1], 'next');
+
+  const output = dryRun({ OMNIVIEW_WKPERF: '1', OMNIVIEW_UI: started[1] }, ...started[2].split(' '));
+  assert.deepEqual(tags(backendCommand(output)), ['ui_next', 'wkperf']);
+  assert.deepEqual(tags(bindingFlags(output)), ['ui_next', 'wkperf']);
+  assert.match(output, /pnpm run build:dev/);
+});
