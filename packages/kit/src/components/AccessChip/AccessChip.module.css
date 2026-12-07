@@ -1,6 +1,6 @@
 @layer ov.components {
-  /* The chip is a `Chip`: this box gives it the text colour (read access alone is muted: the chip's text takes the colour of what it is in) and one width for every mode, so a column of them has
-     one edge. RO is the widest (the lock and the code), and the others are as wide. */
+  /* The chip is a `Chip`: this box gives it the text colour (read access alone is muted: the chip's text takes the colour of what it is in) and one width for every mode, so a column of them has one edge. RO is the
+     widest (the lock and the code), and the others are as wide. */
   .root {
     display: inline-flex;
     box-sizing: border-box;
@@ -14,10 +14,10 @@
     color: var(--ov-fg-muted);
   }
 
-  /* The chip fills the width and its content sits in the middle of it. */
+  /* The chip fills the width and its content sits at the end of it: the code is at the same place in every mode, and the room the lock takes in RO is empty in the others, so the letters line up down a column. */
   .root > span {
     flex: 1 1 auto;
-    justify-content: center;
+    justify-content: flex-end;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the width of the lock and the code, 47 px, rounded to the one width every mode has */
     min-width: 48px;
   }

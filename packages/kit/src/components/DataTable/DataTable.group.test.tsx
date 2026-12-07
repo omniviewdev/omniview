@@ -12,34 +12,34 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
   return isRegion(this) ? 1117 : 0;
 } });
 
-type Mount = { readonly key: string; readonly volume: string; readonly first: boolean };
+type Handle = { readonly key: string; readonly file: string; readonly first: boolean };
 
-const ROWS: readonly Mount[] = [
-  { key: 'a#1', volume: 'a', first: true },
-  { key: 'a#2', volume: 'a', first: false },
-  { key: 'b#1', volume: 'b', first: true },
-  { key: 'c#1', volume: 'c', first: true },
-  { key: 'c#2', volume: 'c', first: false },
+const ROWS: readonly Handle[] = [
+  { key: 'a#1', file: 'a', first: true },
+  { key: 'a#2', file: 'a', first: false },
+  { key: 'b#1', file: 'b', first: true },
+  { key: 'c#1', file: 'c', first: true },
+  { key: 'c#2', file: 'c', first: false },
 ];
 
-const COLUMNS: ReadonlyArray<DataTableColumn<Mount>> = [{ id: 'volume', header: 'Volume', fit: 'id', text: (row) => row.volume, cell: (row) => row.volume, sortKey: (row) => row.volume }];
+const COLUMNS: ReadonlyArray<DataTableColumn<Handle>> = [{ id: 'file', header: 'File', fit: 'id', text: (row) => row.file, cell: (row) => row.file, sortKey: (row) => row.file }];
 
 const groups = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map((row) => row.getAttribute('data-ov-group'));
 
 describe('groupStart', () => {
   it('marks the first row of each group after the first row of the table, which the header is above', () => {
-    render(<DataTable label="Mounts" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} groupStart={(row) => row.first} />);
+    render(<DataTable label="Handles" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} groupStart={(row) => row.first} />);
     expect(groups()).toEqual([null, null, 'start', 'start', null]);
   });
 
   it('marks nothing without it', () => {
-    render(<DataTable label="Mounts" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} />);
+    render(<DataTable label="Handles" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} />);
     expect(groups()).toEqual([null, null, null, null, null]);
   });
 
   it('marks nothing while the rows are sorted: a sort scatters the groups', () => {
     render(
-      <DataTable label="Mounts" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} sort={{ column: 'volume', direction: 'descending' }} onSortChange={() => undefined} groupStart={(row) => row.first} />,
+      <DataTable label="Handles" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} sort={{ column: 'file', direction: 'descending' }} onSortChange={() => undefined} groupStart={(row) => row.first} />,
     );
     expect(groups()).toEqual([null, null, null, null, null]);
   });

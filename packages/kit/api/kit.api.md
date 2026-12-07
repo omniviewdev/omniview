@@ -182,12 +182,16 @@ export type ChipRowItem = {
     readonly key: string;
     readonly node: ReactNode;
     readonly label: string;
+    readonly chrome?: number | undefined;
 };
 
 // @public (undocumented)
 export type ChipRowProps = {
     readonly items: readonly ChipRowItem[];
 } & DataAttributes;
+
+// @public
+export function chipRowRun(items: ReadonlyArray<Pick<ChipRowItem, 'label' | 'chrome'>>): TextRun;
 
 // @public
 export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted' | 'neutral';
@@ -1205,6 +1209,7 @@ export type LinkProps = {
     readonly to: LinkTarget;
     readonly children: ReactNode;
     readonly mono?: boolean | undefined;
+    readonly label?: string | undefined;
 } & DataAttributes;
 
 // @public
@@ -2372,6 +2377,7 @@ export type TextProps = {
 export type TextRun = {
     readonly text: string;
     readonly font?: FitFont | undefined;
+    readonly extra?: number | undefined;
 };
 
 // @public (undocumented)

@@ -1,5 +1,8 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { declarationsOf } from '../../../scripts/cssRules.ts';
 import { Icon, type IconName } from '../Icon';
 import { LinkProvider, type LinkActivation, type LinkHandler, type LinkTarget } from '../Link';
 import { VisualSourceProvider } from '../ResourceGlyph';
@@ -15,7 +18,7 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
   return isRegion(this) ? 1117 : 0;
 } });
 
-const TARGET: LinkTarget = { page: 'secrets', params: { name: 'orders-credentials' } };
+const TARGET: LinkTarget = { page: 'documents', params: { name: 'quarterly-report' } };
 
 function handlerOf() {
   const onOpen = vi.fn<(target: LinkTarget, activation: LinkActivation) => void>();
@@ -30,46 +33,46 @@ const tipsOf = (root: Element | null) => Array.from(root?.querySelectorAll('[dat
 describe('as text', () => {
   it('says the kind in words before the name, so the glyph is never the only way to know it', () => {
     const { container } = render(
-      <ResourceChip kind="Secret" icon="key-round">
-        orders-tls
+      <ResourceChip kind="Document" icon="scroll-text">
+        budget-2026
       </ResourceChip>,
     );
-    expect(chipOf(container)?.textContent).toBe('Secret orders-tls');
+    expect(chipOf(container)?.textContent).toBe('Document budget-2026');
     expect(container.querySelector('a')).toBeNull();
   });
 
   it('puts the tip on the chip and on its name, because the host shows the tip of the element nearest the pointer', () => {
-    const { container } = render(<ResourceChip kind="Secret">orders-tls</ResourceChip>);
-    expect(tipsOf(container)).toEqual(['Secret orders-tls', 'Secret orders-tls']);
-    // The chip's own element and the clipping name inside it both carry it.
-    const longer = render(<ResourceChip kind="Secret">orders-credentials-7x5nx</ResourceChip>);
-    expect(tipsOf(longer.container)).toEqual(['Secret orders-credentials-7x5nx', 'Secret orders-credentials-7x5nx']);
+    const { container } = render(<ResourceChip kind="Document">budget-2026</ResourceChip>);
+    expect(tipsOf(container)).toEqual(['Document budget-2026', 'Document budget-2026']);
+    // The chip's own element and the clipping name inside it both carry it, whatever the length of the name.
+    const longer = render(<ResourceChip kind="Document">quarterly-report-7x5nx</ResourceChip>);
+    expect(tipsOf(longer.container)).toEqual(['Document quarterly-report-7x5nx', 'Document quarterly-report-7x5nx']);
   });
 
   it('has no tip of its own without a kind or a tip: a name that is cut is shown whole by the clip signal', () => {
-    const { container } = render(<ResourceChip>orders-credentials-7x5nx</ResourceChip>);
+    const { container } = render(<ResourceChip>quarterly-report-7x5nx</ResourceChip>);
     expect(tipsOf(container)).toEqual([]);
-    expect(container.querySelector('[data-ov-clip]')?.getAttribute('data-ov-full')).toBe('orders-credentials-7x5nx');
+    expect(container.querySelector('[data-ov-clip]')?.getAttribute('data-ov-full')).toBe('quarterly-report-7x5nx');
   });
 
   it('starts the tip with the whole name, so a chip that is cut never has a tip that leaves the name out', () => {
     const { container } = render(
-      <ResourceChip kind="Service account" tip="Audience vault">
+      <ResourceChip kind="Account" tip="Expires in 3 days">
         Token
       </ResourceChip>,
     );
-    expect(tipsOf(container)[0]).toBe('Service account Token · Audience vault');
+    expect(tipsOf(container)[0]).toBe('Account Token · Expires in 3 days');
   });
 
   it('keeps a tip that already says the name, in any case', () => {
-    const { container } = render(<ResourceChip tip="Service account token for deployer">Token</ResourceChip>);
-    expect(tipsOf(container)[0]).toBe('Service account token for deployer');
+    const { container } = render(<ResourceChip tip="Access token for the account">Token</ResourceChip>);
+    expect(tipsOf(container)[0]).toBe('Access token for the account');
   });
 
   it('draws the code face for an identifier, and the glyph before the name', () => {
     const { container } = render(
       <ResourceChip mono icon="folder">
-        /var/lib/orders
+        /var/lib/reports
       </ResourceChip>,
     );
     expect(container.querySelector('[data-ov-mono="true"]')).not.toBeNull();
@@ -77,7 +80,7 @@ describe('as text', () => {
   });
 
   it('passes data attributes to its box', () => {
-    render(<ResourceChip data-testid="chip">orders</ResourceChip>);
+    render(<ResourceChip data-testid="chip">reports</ResourceChip>);
     expect(screen.getByTestId('chip').getAttribute('data-ov-part')).toBe('resource-chip');
   });
 });
@@ -87,34 +90,46 @@ describe('as a link', () => {
     const { handler } = handlerOf();
     render(
       <LinkProvider handler={handler}>
-        <ResourceChip kind="Secret" to={TARGET}>
-          orders-credentials
+        <ResourceChip kind="Document" to={TARGET}>
+          quarterly-report
         </ResourceChip>
       </LinkProvider>,
     );
-    // The name a screen reader computes from the content: the kind, then the name (a browser puts a space between the two, as the kind's box is out of the flow; jsdom has no layout and does not).
-    const link = screen.getByRole('link', { name: /^Secret ?orders-credentials$/ });
-    expect(link.getAttribute('href')).toBe('#/secrets/orders-credentials');
+    // The accessible name is the one the link is given: the same words as the tip.
+    const link = screen.getByRole('link', { name: 'Document quarterly-report' });
+    expect(link.getAttribute('href')).toBe('#/documents/quarterly-report');
     expect(link.querySelector('[data-ov-linked="true"]')).not.toBeNull();
   });
 
-  it('carries the tip on the link too: a focused link has no hover, and the host reads the nearest tip', () => {
+  it('carries the tip on the link too, because a focused link has no hover, and is named with the same words, so the tooltip does not describe it a second time', () => {
     const { handler } = handlerOf();
     render(
       <LinkProvider handler={handler}>
-        <ResourceChip kind="Secret" to={TARGET}>
-          orders-credentials
+        <ResourceChip kind="Document" to={TARGET}>
+          quarterly-report
         </ResourceChip>
       </LinkProvider>,
     );
-    expect(screen.getByRole('link').getAttribute('data-ov-tip')).toBe('Secret orders-credentials');
+    const link = screen.getByRole('link');
+    expect(link.getAttribute('data-ov-tip')).toBe('Document quarterly-report');
+    expect(link.getAttribute('aria-label')).toBe(link.getAttribute('data-ov-tip'));
+  });
+
+  it('has no name of its own where it has no kind and no tip: the name it shows is its name', () => {
+    const { handler } = handlerOf();
+    render(
+      <LinkProvider handler={handler}>
+        <ResourceChip to={TARGET}>quarterly-report</ResourceChip>
+      </LinkProvider>,
+    );
+    expect(screen.getByRole('link').hasAttribute('aria-label')).toBe(false);
   });
 
   it('reports a click to the provider with the target, once', () => {
     const { handler, onOpen } = handlerOf();
     render(
       <LinkProvider handler={handler}>
-        <ResourceChip to={TARGET}>orders-credentials</ResourceChip>
+        <ResourceChip to={TARGET}>quarterly-report</ResourceChip>
       </LinkProvider>,
     );
     fireEvent.click(screen.getByRole('link'));
@@ -125,14 +140,14 @@ describe('as a link', () => {
 
 describe('the cut', () => {
   it('is in the middle of a name by default, so its end stays whole', () => {
-    const { container } = render(<ResourceChip>orders-credentials-for-the-worker-7x5nx</ResourceChip>);
+    const { container } = render(<ResourceChip>quarterly-report-for-the-team-7x5nx</ResourceChip>);
     expect(container.querySelector('[data-ov-shape="split"]')).not.toBeNull();
   });
 
   it('is at the end of a phrase, which has no distinguishing end to keep', () => {
-    const { container } = render(<ResourceChip cut="end">Service account token for the worker</ResourceChip>);
+    const { container } = render(<ResourceChip cut="end">Access token for the account</ResourceChip>);
     expect(container.querySelector('[data-ov-shape="split"]')).toBeNull();
-    expect(container.textContent).toBe('Service account token for the worker');
+    expect(container.textContent).toBe('Access token for the account');
   });
 });
 
@@ -150,9 +165,9 @@ describe('the glyph', () => {
 
   it('is the glyph a person chose for the type, over the fallback icon', () => {
     const { container } = render(
-      <VisualSourceProvider source={source({ 'type:secrets': { icon: lock } })}>
-        <ResourceChip icon="folder" type="type:secrets">
-          orders
+      <VisualSourceProvider source={source({ 'type:documents': { icon: lock } })}>
+        <ResourceChip icon="folder" type="type:documents">
+          reports
         </ResourceChip>
       </VisualSourceProvider>,
     );
@@ -161,9 +176,9 @@ describe('the glyph', () => {
 
   it('is the thing’s own visual over the type’s', () => {
     const { container } = render(
-      <VisualSourceProvider source={source({ 'type:secrets': { icon: 'folder' }, 'res:orders': { icon: lock } })}>
-        <ResourceChip type="type:secrets" visual="res:orders">
-          orders
+      <VisualSourceProvider source={source({ 'type:documents': { icon: 'folder' }, 'res:reports': { icon: lock } })}>
+        <ResourceChip type="type:documents" visual="res:reports">
+          reports
         </ResourceChip>
       </VisualSourceProvider>,
     );
@@ -171,18 +186,31 @@ describe('the glyph', () => {
   });
 
   it('falls back to the icon when no key resolves, or the glyph that resolves is not in the registry', () => {
-    const plain = render(<ResourceChip icon={lock}>orders</ResourceChip>);
+    const plain = render(<ResourceChip icon={lock}>reports</ResourceChip>);
     const without = drawn(chipOf(plain.container));
     plain.unmount();
     const unknown = render(
-      <VisualSourceProvider source={source({ 'type:secrets': { icon: 'no-such-glyph' } })}>
-        <ResourceChip icon={lock} type="type:secrets">
-          orders
+      <VisualSourceProvider source={source({ 'type:documents': { icon: 'no-such-glyph' } })}>
+        <ResourceChip icon={lock} type="type:documents">
+          reports
         </ResourceChip>
       </VisualSourceProvider>,
     );
     expect(without).toBe(reference());
     expect(drawn(chipOf(unknown.container))).toBe(without);
+  });
+});
+
+// The stylesheet, as the rules it holds: jsdom lays nothing out, so what the stylesheet must say is asserted here and what a browser paints from it is seen in WebKit and Chromium.
+const css = await readFile(path.join(import.meta.dirname, 'ResourceChip.module.css'), 'utf8');
+
+describe('the stylesheet', () => {
+  it('lets the anchor of a linked chip give way to the line: a flex item keeps the width of its content, so a link in a row of chips cut a long name hard at the row\'s edge with no ellipsis', () => {
+    expect(declarationsOf(css, 'a:has(> .root)')).toMatchObject({ display: 'inline-block', 'min-width': '0', 'max-width': '100%' });
+  });
+
+  it('draws the ring of a linked chip 1 px off its edge, so the ring is whole inside the padding of a cell of a 24 px row', () => {
+    expect(declarationsOf(css, 'a:has(> .root):focus-visible')).toMatchObject({ 'outline-offset': '1px' });
   });
 });
 

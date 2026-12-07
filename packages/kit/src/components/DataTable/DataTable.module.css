@@ -164,7 +164,7 @@
 
   /* The first row of a group draws a rule above itself in the cell's own box (a background, so it takes no height and leaves the pinned edges' shadows alone): the rows of one group read together. */
   .row[data-ov-group='start'] > .cell {
-    background-image: linear-gradient(var(--ov-border-subtle), var(--ov-border-subtle));
+    background-image: linear-gradient(var(--ov-border-control), var(--ov-border-control));
     background-repeat: no-repeat;
     background-position: top;
     background-size: 100% 1px;

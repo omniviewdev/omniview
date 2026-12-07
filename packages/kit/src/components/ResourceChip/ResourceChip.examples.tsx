@@ -25,33 +25,33 @@ const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 
 /** A reference to a thing that has no page of its own: its kind's glyph and its name, as text. The kind is said to a screen reader and in the tip: hover it. */
 export const Static = () => (
-  <ResourceChip kind="Secret" icon="key-round">
-    orders-credentials
+  <ResourceChip kind="Document" icon="scroll-text">
+    quarterly-report
   </ResourceChip>
 );
 
 /** A reference to a thing that has a page: the name in the link colour, a link with the address and the clicks of a `Link`, and the name underlined while the pointer is on it. Hover, Tab to it, or click it. */
 export const Linked = () => (
   <LinkProvider handler={QUIET}>
-    <ResourceChip kind="Secret" icon="key-round" to={{ page: 'secrets', params: { name: 'orders-credentials' } }}>
-      orders-credentials
+    <ResourceChip kind="Document" icon="scroll-text" to={{ page: 'documents', params: { name: 'quarterly-report' } }}>
+      quarterly-report
     </ResourceChip>
   </LinkProvider>
 );
 
 /** No glyph: a chip that only names, where the column beside it already says the kind. */
-export const WithoutGlyph = () => <ResourceChip kind="Secret">orders-credentials</ResourceChip>;
+export const WithoutGlyph = () => <ResourceChip kind="Document">quarterly-report</ResourceChip>;
 
 /** A path or an identifier in the code face. */
 export const Mono = () => (
   <ResourceChip icon="folder" mono>
-    /var/lib/orders/data
+    /var/lib/reports/data
   </ResourceChip>
 );
 
 /** A short name with the words of the tip: the chip says "Token" and the tip says what it is. The tip always starts with the whole name. */
 export const WithTip = () => (
-  <ResourceChip kind="Service account" icon="shield-check" tip="Audience vault">
+  <ResourceChip kind="Account" icon="shield-check" tip="Expires in 3 days">
     Token
   </ResourceChip>
 );
@@ -61,11 +61,11 @@ export const Narrow = () => (
   <div className={styles.narrow}>
     <LinkProvider handler={QUIET}>
       <Stack gap={4} align="start">
-        <ResourceChip kind="Secret" icon="key-round" tail={8} to={{ page: 'secrets', params: { name: 'orders-credentials-for-the-reconciliation-worker-7x5nx' } }}>
-          orders-credentials-for-the-reconciliation-worker-7x5nx
+        <ResourceChip kind="Document" icon="scroll-text" tail={8} to={{ page: 'documents', params: { name: 'quarterly-report-for-the-reconciliation-team-7x5nx' } }}>
+          quarterly-report-for-the-reconciliation-team-7x5nx
         </ResourceChip>
         <ResourceChip icon="folder" mono tail={12}>
-          /var/lib/orders/plugins/shared/mounts/data
+          /var/lib/reports/plugins/shared/mounts/data
         </ResourceChip>
       </Stack>
     </LinkProvider>
@@ -74,36 +74,37 @@ export const Narrow = () => (
 
 type Row = {
   readonly key: string;
-  readonly volume: string;
-  /** The first row of a volume says the volume; the rows of its other mounts say only the mount. */
+  readonly name: string;
+  /** The first row of a file says the file; the rows of its other handles say only the handle. */
   readonly first: boolean;
   readonly kind: { readonly icon: IconName; readonly word: string; readonly name: string };
-  readonly source: readonly ChipRowItem[];
+  readonly owners: readonly ChipRowItem[];
   readonly path: string;
   readonly access: AccessMode;
 };
 
-const config: ChipRowItem = {
-  key: 'orders-config',
-  label: 'orders-config',
+const process = (name: string): ChipRowItem => ({
+  key: name,
+  label: name,
+  chrome: 30,
   node: (
-    <ResourceChip kind="ConfigMap" to={{ page: 'configs', params: { name: 'orders-config' } }}>
-      orders-config
+    <ResourceChip kind="Process" icon="activity" to={{ page: 'processes', params: { name } }}>
+      {name}
     </ResourceChip>
   ),
-};
-const claim: ChipRowItem = { key: 'orders-data', label: 'orders-data', node: <ResourceChip kind="PersistentVolumeClaim">orders-data</ResourceChip> };
-const medium: ChipRowItem = { key: 'medium', label: 'Memory · 64 MiB limit', node: <span className={styles.fact}>Memory · 64 MiB limit</span> };
+});
+const memory: ChipRowItem = { key: 'memory', label: 'Shared memory · 64 MiB', node: <span className={styles.fact}>Shared memory · 64 MiB</span> };
 
+const FILE = { icon: 'scroll-text', word: 'File', name: 'Regular file' } as const;
 const ROWS: readonly Row[] = [
-  { key: 'config', volume: 'config', first: true, kind: { icon: 'file-cog', word: 'ConfigMap', name: 'Configuration map' }, source: [config], path: '/etc/orders', access: 'read-only' },
-  { key: 'data#1', volume: 'data', first: true, kind: { icon: 'hard-drive-download', word: 'Claim', name: 'Storage claim' }, source: [claim], path: '/var/lib/orders', access: 'read-write' },
-  { key: 'data#2', volume: 'data', first: false, kind: { icon: 'hard-drive-download', word: 'Claim', name: 'Storage claim' }, source: [], path: '/shared/orders', access: 'read-only' },
-  { key: 'scratch', volume: 'scratch', first: true, kind: { icon: 'folder', word: 'EmptyDir', name: 'Scratch space' }, source: [medium], path: '/tmp/scratch', access: 'read-write' },
+  { key: 'report', name: 'report.csv', first: true, kind: FILE, owners: [process('indexer')], path: '/home/user/data/report.csv', access: 'read-only' },
+  { key: 'log#1', name: 'app.log', first: true, kind: FILE, owners: [process('exporter'), process('indexer')], path: '/var/log/app.log', access: 'read-write' },
+  { key: 'log#2', name: 'app.log', first: false, kind: FILE, owners: [], path: '/var/log/app.log.1', access: 'read-only' },
+  { key: 'queue', name: 'queue', first: true, kind: { icon: 'split', word: 'Pipe', name: 'Pipe' }, owners: [memory], path: '/run/queue', access: 'read-write' },
 ];
 
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
-  { id: 'name', header: 'Name', fit: 'id', text: (row) => row.volume, cell: (row) => row.volume },
+  { id: 'name', header: 'Name', fit: 'id', text: (row) => row.name, cell: (row) => row.name },
   {
     id: 'kind',
     header: 'Type',
@@ -116,14 +117,14 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
         </KindLabel>
       ) : null,
   },
-  { id: 'source', header: 'Source', fit: 'flex', text: (row) => row.source.map((item) => item.label).join(' '), cell: (row) => (row.first ? <ChipRow items={row.source} /> : null) },
-  { id: 'path', header: 'Mounted at', fit: 'flex', text: (row) => [{ text: row.path, font: 'mono' }], cell: (row) => <code>{row.path}</code> },
+  { id: 'owners', header: 'Opened by', fit: 'flex', text: (row) => row.owners.map((item) => item.label).join(' '), cell: (row) => (row.first ? <ChipRow items={row.owners} /> : null) },
+  { id: 'path', header: 'Path', fit: 'flex', text: (row) => [{ text: row.path, font: 'mono' }], cell: (row) => <code>{row.path}</code> },
   { id: 'access', header: 'Access', fit: 'fixed', width: 72, cell: (row) => <AccessChip mode={row.access} /> },
 ];
 
-/** The parts in the cells of a table: each is as tall as a line of text, so the rows stay 24 px; a volume mounted twice is two rows with a rule above its first; a link and a plain chip sit in one cell. */
+/** The parts in the cells of a table: each is as tall as a line of text, so the rows stay 24 px; a file with two handles is two rows with a rule above its first; a link and a plain chip sit in one cell. */
 export const InTable = () => (
   <LinkProvider handler={QUIET}>
-    <DataTable label="Volumes" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} groupStart={(row) => row.first} rowsAreImmutable />
+    <DataTable label="Open files" rows={ROWS} getRowKey={(row) => row.key} columns={COLUMNS} groupStart={(row) => row.first} rowsAreImmutable />
   </LinkProvider>
 );

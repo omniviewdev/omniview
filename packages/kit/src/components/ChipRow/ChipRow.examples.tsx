@@ -12,6 +12,7 @@ const QUIET: LinkHandler = { hrefOf, onOpen: () => undefined };
 const chip = (kind: string, name: string, icon: IconName, to?: LinkTarget): ChipRowItem => ({
   key: `${kind}:${name}`,
   label: name,
+  chrome: 30,
   node: (
     <ResourceChip kind={kind} icon={icon} to={to}>
       {name}
@@ -19,36 +20,36 @@ const chip = (kind: string, name: string, icon: IconName, to?: LinkTarget): Chip
   ),
 });
 
-const SOURCES: readonly ChipRowItem[] = [
-  chip('Secret', 'orders-tls', 'key-round', { page: 'secrets', params: { name: 'orders-tls' } }),
-  chip('ConfigMap', 'ca-bundle', 'file-cog', { page: 'configs', params: { name: 'ca-bundle' } }),
-  { key: 'fields', label: 'Object fields', node: <span className={styles.fact}>Object fields</span> },
-  chip('Service account', 'Token', 'shield-check', { page: 'accounts', params: { name: 'orders' } }),
+const OWNERS: readonly ChipRowItem[] = [
+  chip('Process', 'indexer', 'activity', { page: 'processes', params: { name: 'indexer' } }),
+  chip('Library', 'libcrypto', 'blocks', { page: 'libraries', params: { name: 'libcrypto' } }),
+  { key: 'memory', label: 'Shared memory', node: <span className={styles.fact}>Shared memory</span> },
+  chip('Account', 'Token', 'shield-check', { page: 'accounts', params: { name: 'root' } }),
 ];
 
 /** Room for all of them: they sit one after the other, each at the width it has, and a run of text is an item like a chip. */
 export const Fits = () => (
   <div className={styles.wide}>
     <LinkProvider handler={QUIET}>
-      <ChipRow items={SOURCES} />
+      <ChipRow items={OWNERS} />
     </LinkProvider>
   </div>
 );
 
-/** A box too narrow for all of them: the chips that fit keep their width and the rest are one +N chip, named with the labels of the ones it says. Hover or focus it for the list, links included. */
+/** A box too narrow for all of them: the chips that fit keep their width and the rest are one +N chip, named with the labels of the ones it says. Hover or focus it for the list, links included; Down arrow, Enter or Space takes the focus into the list. */
 export const Overflowing = () => (
   <div className={styles.narrow}>
     <LinkProvider handler={QUIET}>
-      <ChipRow items={SOURCES} />
+      <ChipRow items={OWNERS} />
     </LinkProvider>
   </div>
 );
 
-/** One chip longer than the box: it gives way, in the middle of its name, and nothing is hidden. */
+/** One chip longer than the box: it gives way, in the middle of its name, and nothing is hidden. The chip is a link, and a link gives way as the chip does. */
 export const OneLongChip = () => (
   <div className={styles.tight}>
     <LinkProvider handler={QUIET}>
-      <ChipRow items={[chip('Secret', 'orders-credentials-for-the-reconciliation-worker-7x5nx', 'key-round', { page: 'secrets', params: { name: 'orders-credentials' } })]} />
+      <ChipRow items={[chip('Process', 'quarterly-report-for-the-reconciliation-team-7x5nx', 'activity', { page: 'processes', params: { name: 'quarterly-report' } })]} />
     </LinkProvider>
   </div>
 );

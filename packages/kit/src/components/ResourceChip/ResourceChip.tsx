@@ -11,13 +11,13 @@ import styles from './ResourceChip.module.css';
 export type ResourceChipProps = {
   /** The name of what the chip stands for. It gives way in the middle when the room is short, and its end stays: the part that tells siblings apart. */
   readonly children: string;
-  /** What the thing is, in words ("Secret"): read by a screen reader before the name, and the start of the tip, so the kind is never the glyph alone. */
+  /** What the thing is, in words ("Document"): read by a screen reader before the name, and the start of the tip, so the kind is never the glyph alone. */
   readonly kind?: string | undefined;
   /** The glyph before the name, from the registry: the kind of the thing. It is the fallback of `type` and `visual`. */
   readonly icon?: IconName | undefined;
-  /** The key of the type's visual in the window's store: the glyph a person chose for every thing of this type, as the lists draw it. It wins over `icon`. */
+  /** The key of the type's visual in the window's store: the glyph a person chose for every thing of this type, as the lists draw it. It wins over `icon`. Only the glyph of a visual is used: an image it carries is ignored, as a chip has no room for one. */
   readonly type?: string | undefined;
-  /** The key of this thing's own visual in the window's store. It wins over `type`. */
+  /** The key of this thing's own visual in the window's store. It wins over `type`, and only its glyph is used. */
   readonly visual?: string | undefined;
   /**
    * Where the chip goes, in the host's words (a page of the plugin and its parameters, as a `Link` takes them). With it the chip is a link and needs a `LinkProvider` above it; without
@@ -41,8 +41,8 @@ const says = (whole: string, part: string): boolean => whole.toLowerCase().inclu
 
 /**
  * A reference to a thing, as a small bordered chip: the glyph of its kind and its name. It is a `Chip` of the small size with the control edge, so it matches the chips around it. It is a link when it has somewhere to go (`to`), in the link colour and with the Tab stop, the address and the
- * modifier clicks of the `Link` it is made of, and its name is underlined while the pointer is on it; it is plain text otherwise. The name is cut in the middle, so a generated name keeps its end. The kind is words for a screen reader and
- * the start of the tip, never the glyph alone. The glyph is the one a person chose for the type or the thing (`type`, `visual`), else `icon`. The chip is exactly a line of text high (the border is inside the line), so several of them sit in
+ * modifier clicks of the `Link` it is made of, and its name is underlined while the pointer is on it; it is plain text otherwise. The name is cut in the middle, so a generated name keeps its end, and a link gives way to the line like
+ * the chip does. The kind is words for a screen reader and the start of the tip, never the glyph alone; the link is named with the tip's words, so the tooltip does not describe it a second time. The glyph is the one a person chose for the type or the thing (`type`, `visual`), else `icon`. The chip is exactly a line of text high (the border is inside the line), so several of them sit in
  * one cell of a 24 px row. Props are closed: no `className`, no `style`; `data-*` passes through, to the chip.
  */
 export function ResourceChip({ children, kind, icon, type, visual, to, mono, tail, cut, tip: said, ...rest }: ResourceChipProps) {
@@ -63,7 +63,7 @@ export function ResourceChip({ children, kind, icon, type, visual, to, mono, tai
   }
 
   return (
-    <Link {...dataAttributes(tip(whole))} to={to}>
+    <Link {...dataAttributes(tip(whole))} label={whole} to={to}>
       {face}
     </Link>
   );

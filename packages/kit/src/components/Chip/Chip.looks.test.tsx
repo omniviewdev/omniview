@@ -44,16 +44,23 @@ describe('a static chip with looks', () => {
 
   it('puts its tip on the chip and on its clipping text, whose hover the host reads first', () => {
     const { container } = render(
-      <Chip cut="middle" tip="Secret orders">
-        orders-credentials-7x5nx
+      <Chip cut="middle" tip="Document report">
+        quarterly-report-7x5nx
       </Chip>,
     );
-    expect(Array.from(container.querySelectorAll('[data-ov-tip]'), (element) => element.getAttribute('data-ov-tip'))).toEqual(['Secret orders', 'Secret orders']);
+    expect(Array.from(container.querySelectorAll('[data-ov-tip]'), (element) => element.getAttribute('data-ov-tip'))).toEqual(['Document report', 'Document report']);
   });
 
-  it('puts its tip on the chip alone when the text is cut at its end', () => {
+  it('puts its tip on the chip and on its text when the text is cut at its end, so a hover on the text shows the tip', () => {
     const { container } = render(<Chip size="small" tip="Read-only">RO</Chip>);
-    expect(container.querySelectorAll('[data-ov-tip]')).toHaveLength(1);
+    expect(Array.from(container.querySelectorAll('[data-ov-tip]'), (element) => element.getAttribute('data-ov-tip'))).toEqual(['Read-only', 'Read-only']);
+    expect(container.querySelector('[data-ov-clip]')).toBeNull();
+  });
+
+  it('shows a text that is cut at its end whole while it is cut, when the chip has no tip of its own', () => {
+    const { container } = render(<Chip size="small">A phrase that is longer than the room</Chip>);
+    expect(chipOf(container).hasAttribute('data-ov-tip')).toBe(false);
+    expect(container.querySelector('[data-ov-clip]')?.textContent).toBe('A phrase that is longer than the room');
   });
 
   it('is unchanged for text alone: an inline block with the text in it, and no flex marker', () => {

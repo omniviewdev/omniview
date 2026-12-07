@@ -26,8 +26,8 @@ export const entries = {
     summary: 'A row of chips in one line: each keeps its width, and the ones that do not fit become a +N chip that lists the rest.',
     guidance: [
       'Pass items, each with a stable key, the node to draw (a ResourceChip, or a run of text) and its label in words. The row is as tall as a line of text and takes the width of its cell.',
-      'Hover or focus the +N chip and a card lists the items that did not fit, links included; where the window has no hover card the tip lists their labels, and the chip is named with them either way.',
-      'The last item that shows may be cut to about eight characters before the next one goes into the +N chip. Put the items that matter most first.',
+      'Hover or focus the +N chip and a card lists the items that did not fit, links included. From the keyboard, the Down arrow, Enter or Space on the chip takes the focus into the card and Escape gives it back; where the window has no hover card the tip lists their labels, and the chip is named with them either way.',
+      'The last item that shows may be cut to about eight characters before the next one goes into the +N chip, and a link in it gives way too. Put the items that matter most first. Give each item its chrome in px (14 for a chip, 30 with a glyph) and measure a column with chipRowRun, so the column is as wide as its widest row needs. The row measures again when the fonts load, when an item changes size, and when the words of an item change: give an item the words that name it.',
     ],
   },
   FacetLabel: {
@@ -52,7 +52,7 @@ export const entries = {
     category: 'Primitives',
     summary: 'The kind of a thing in a cell or a line: a small glyph and one compact word, with the whole name as the tip.',
     guidance: [
-      'Use it for the kind of each row of a column (File, Dir, Pipe; ConfigMap, Secret), where the glyph helps the eye find the row. Use FacetLabel instead for the name of a field or a choice in running text, which is not the kind of a thing.',
+      'Use it for the kind of each row of a column (File, Dir, Pipe, Socket), where the glyph helps the eye find the row. Use FacetLabel instead for the name of a field or a choice in running text, which is not the kind of a thing.',
       'Pass the registry glyph as icon and the compact word as the text. The word is muted so the name of the row leads, and it says the kind by itself, because it is what a screen reader reads.',
       'Pass name when the word is short for a longer name: it is the tip. Without it a word that a narrow cell cuts is shown whole while it is cut.',
       'The label is as tall as a line of text and never wraps, so it fits a cell of a 24 px table row. The word gives way with an ellipsis in a narrow cell; the glyph stays.',

@@ -132,7 +132,7 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
       data-ov-counted={count === undefined ? undefined : 'true'}
     >
       {icon === undefined ? null : <Icon name={icon} size={12} />}
-      {!looks ? text : cut === 'middle' ? <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>{text}</MiddleEllipsis> : <span className={styles.label}>{text}</span>}
+      {!looks ? text : cut === 'middle' ? <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>{text}</MiddleEllipsis> : <span {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)} className={styles.label}>{text}</span>}
       {value}
     </span>
   );

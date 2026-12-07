@@ -44,6 +44,8 @@ export type LinkProps = {
   readonly children: ReactNode;
   /** The text is an identifier or a selector: the code face. */
   readonly mono?: boolean | undefined;
+  /** The accessible name, when the content does not say all of it (a chip whose kind is a word for a screen reader and whose tip says more): a tip that is the same words is then not read a second time as the description. */
+  readonly label?: string | undefined;
 } & DataAttributes;
 
 function activationOf(event: MouseEvent<HTMLAnchorElement>): LinkActivation {
@@ -57,7 +59,7 @@ function activationOf(event: MouseEvent<HTMLAnchorElement>): LinkActivation {
  * something else already took is not the link's. It needs a `LinkProvider` above it. Props are closed: no `className`, no `style`, no
  * `title`; `data-*` passes through.
  */
-export function Link({ to, children, mono, ...rest }: LinkProps): ReactElement {
+export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactElement {
   const handler = useContext(LinkContext);
   if (handler === null) {
     throw new TypeError('Link needs a LinkProvider');
@@ -95,6 +97,7 @@ export function Link({ to, children, mono, ...rest }: LinkProps): ReactElement {
       className={styles.root}
       href={handler.hrefOf(to)}
       data-ov-part="link"
+      aria-label={label}
       data-ov-mono={mono === true ? 'true' : undefined}
       onClick={onClick}
       onAuxClick={onAuxClick}

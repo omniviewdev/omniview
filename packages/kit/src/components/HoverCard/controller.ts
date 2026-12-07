@@ -345,7 +345,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
         focusControl(0);
       }
 
-      if (card.attribute === CARD_ATTRIBUTE && card.entry === 'focus' && !announced && announce !== undefined && announce.trim() !== '' && controls().length > 0) {
+      if (card.entry === 'focus' && !announced && announce !== undefined && announce.trim() !== '' && controls().length > 0) {
         announced = true;
         region.textContent = announce;
       }
@@ -596,14 +596,16 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
 
       const bare = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       if (!host.contains(target)) {
-        // The Down arrow on a trigger that asks for it: the way into the card from the keyboard.
-        if (event.key === 'ArrowDown' && bare && target.getAttribute(CARD_ARROW_ATTRIBUTE) === 'down') {
+        // The Down arrow on a trigger that asks for it (a button is also entered with Enter and Space): the way into the card from the keyboard. A preview a component bound with `useHoverCard` is entered the same way when its
+        // trigger asks; one that does not ask leaves its trigger's keys alone.
+        const enters = event.key === 'ArrowDown' || ((event.key === 'Enter' || event.key === ' ') && target.matches('button, [role="button"]'));
+        if (enters && bare && target.getAttribute(CARD_ARROW_ATTRIBUTE) === 'down') {
           const candidate = readTrigger(target);
-          if (candidate?.attribute !== CARD_ATTRIBUTE) {
+          if (candidate === null) {
             return;
           }
 
-          if (state?.trigger === target && state.attribute === CARD_ATTRIBUTE && state.key === candidate.key && shown) {
+          if (state?.trigger === target && state.attribute === candidate.attribute && state.key === candidate.key && shown) {
             event.preventDefault();
             event.stopPropagation();
             entered = true;
