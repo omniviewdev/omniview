@@ -16,6 +16,9 @@ import (
 // settingShellIntegration is the id of the opt-out of the shell integration in the terminal category: on by default.
 const settingShellIntegration = "shellIntegration"
 
+// settingRemoteShells is the id of the list of shells that a terminal inside a resource tries (shellenv.RemoteShells).
+const settingRemoteShells = "remoteShells"
+
 // defaultTerminalFontSize is the default terminal font size in pixels.
 const defaultTerminalFontSize = 12
 
@@ -191,6 +194,24 @@ var Terminal = settings.Category{
 				}
 
 				return settings.ValidationResult{Valid: true, Code: "shell_executable", Message: "Shell executable is available."}
+			},
+		},
+
+		settingRemoteShells: {
+			ID:          settingRemoteShells,
+			Type:        settings.Text,
+			Label:       "Remote Shells",
+			Default:     shellenv.DefaultRemoteShells,
+			Description: "The shells to try, in order, when a terminal opens inside a resource such as a container. The first one the resource has starts, and sh is tried last. Names or absolute paths, separated by spaces.",
+			Validator: func(value interface{}) settings.ValidationResult {
+				list, ok := value.(string)
+				if !ok {
+					return settings.ValidationResult{Code: "remote_shells_type", Message: "Enter shell names or absolute paths, separated by spaces."}
+				}
+				if _, err := shellenv.RemoteShells(list); err != nil {
+					return settings.ValidationResult{Code: "remote_shells", Message: "Enter one to eight shell names or absolute paths, separated by spaces."}
+				}
+				return settings.ValidationResult{Valid: true}
 			},
 		},
 

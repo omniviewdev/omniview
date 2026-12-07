@@ -15,8 +15,16 @@ import { TERMINAL_ICON } from './tool';
 export function terminalCardOf(record: TerminalSessionRecord | undefined): PanelCard {
   const { snapshot, resource } = record ?? { snapshot: undefined, resource: undefined };
   const facts: Array<readonly [label: string, text: string]> = [];
-  if (snapshot?.program !== undefined && snapshot.program.trim() !== '') {
-    facts.push(['Shell', snapshot.program.trim()]);
+  const program = snapshot?.program?.trim() ?? '';
+  if (program !== '') {
+    // A shell inside a resource says the program behind its name when that is another one: `sh (busybox)`, `sh (dash)`.
+    const behind = snapshot?.shellChoice?.target?.split('/').at(-1) ?? '';
+    facts.push(['Shell', behind === '' || behind === program.split('/').at(-1) ? program : `${program} (${behind})`]);
+  }
+
+  const missing = snapshot?.shellChoice?.missing ?? [];
+  if (missing.length > 0) {
+    facts.push(['Not found', missing.join(', ')]);
   }
 
   const integration = snapshot === undefined ? undefined : integrationWords(snapshot);

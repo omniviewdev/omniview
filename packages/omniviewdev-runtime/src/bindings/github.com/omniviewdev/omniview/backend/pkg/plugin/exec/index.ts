@@ -8,6 +8,7 @@ export {
 
 export {
     ResourceShellAttachment,
+    ResourceShellIdentity,
     ResourceShellRead,
     ResourceShellReason
 } from "./models.js";

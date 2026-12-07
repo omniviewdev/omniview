@@ -8,11 +8,13 @@ import { Create as $Create } from "@wailsio/runtime";
 /**
  * ResourceShellAttachment is returned only to the launching window. Read the provider's first
  * attach replay before calling ReadResourceShell for later output. Neither ID is persisted.
+ * Shell is the provider's report of the shell it started, when the replay had it.
  */
 export class ResourceShellAttachment {
     "id": string;
     "attachment": string;
     "replay": string;
+    "shell"?: ResourceShellIdentity | null;
 
     /** Creates a new ResourceShellAttachment instance. */
     constructor($$source: Partial<ResourceShellAttachment> = {}) {
@@ -34,11 +36,64 @@ export class ResourceShellAttachment {
      */
     static createFrom($$source: any = {}): ResourceShellAttachment {
         const $$createField2_0 = $Create.ByteSlice;
+        const $$createField3_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("replay" in $$parsedSource) {
             $$parsedSource["replay"] = $$createField2_0($$parsedSource["replay"]);
         }
+        if ("shell" in $$parsedSource) {
+            $$parsedSource["shell"] = $$createField3_0($$parsedSource["shell"]);
+        }
         return new ResourceShellAttachment($$parsedSource as Partial<ResourceShellAttachment>);
+    }
+}
+
+/**
+ * ResourceShellIdentity is what a provider's command said of the shell it started inside the resource.
+ */
+export class ResourceShellIdentity {
+    /**
+     * Name is the shell as it was tried: `bash`, `sh`, or a path.
+     */
+    "name": string;
+
+    /**
+     * Path is where the resource has it.
+     */
+    "path": string;
+
+    /**
+     * Target is the file that Path resolves to when it is another one (/bin/sh to /bin/busybox). Empty otherwise.
+     */
+    "target"?: string;
+
+    /**
+     * Missing are the shells tried before it, in order, which the resource does not have.
+     */
+    "missing"?: string[];
+
+    /** Creates a new ResourceShellIdentity instance. */
+    constructor($$source: Partial<ResourceShellIdentity> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new ResourceShellIdentity instance from a string or object.
+     */
+    static createFrom($$source: any = {}): ResourceShellIdentity {
+        const $$createField3_0 = $$createType2;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("missing" in $$parsedSource) {
+            $$parsedSource["missing"] = $$createField3_0($$parsedSource["missing"]);
+        }
+        return new ResourceShellIdentity($$parsedSource as Partial<ResourceShellIdentity>);
     }
 }
 
@@ -46,11 +101,14 @@ export class ResourceShellAttachment {
  * ResourceShellRead is one ordered piece of the private exec stream. Data is always base64 text,
  * including an empty final frame. A final state may accompany the last bytes: consume the bytes first.
  * A failed final frame carries a Reason when the provider ended a shell that never wrote anything and said why.
+ * Shell is set once, on the first read after the provider reported the shell it started (unless the attachment had it already);
+ * a running frame with a Shell may have no bytes.
  */
 export class ResourceShellRead {
     "data": string;
     "state": string;
     "reason"?: ResourceShellReason | null;
+    "shell"?: ResourceShellIdentity | null;
 
     /** Creates a new ResourceShellRead instance. */
     constructor($$source: Partial<ResourceShellRead> = {}) {
@@ -69,13 +127,17 @@ export class ResourceShellRead {
      */
     static createFrom($$source: any = {}): ResourceShellRead {
         const $$createField0_0 = $Create.ByteSlice;
-        const $$createField2_0 = $$createType1;
+        const $$createField2_0 = $$createType4;
+        const $$createField3_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("data" in $$parsedSource) {
             $$parsedSource["data"] = $$createField0_0($$parsedSource["data"]);
         }
         if ("reason" in $$parsedSource) {
             $$parsedSource["reason"] = $$createField2_0($$parsedSource["reason"]);
+        }
+        if ("shell" in $$parsedSource) {
+            $$parsedSource["shell"] = $$createField3_0($$parsedSource["shell"]);
         }
         return new ResourceShellRead($$parsedSource as Partial<ResourceShellRead>);
     }
@@ -105,5 +167,8 @@ export class ResourceShellReason {
 }
 
 // Private type creation functions
-const $$createType0 = ResourceShellReason.createFrom;
+const $$createType0 = ResourceShellIdentity.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
+const $$createType2 = $Create.Array($Create.Any);
+const $$createType3 = ResourceShellReason.createFrom;
+const $$createType4 = $Create.Nullable($$createType3);
