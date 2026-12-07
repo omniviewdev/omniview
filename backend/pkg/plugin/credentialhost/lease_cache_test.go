@@ -324,6 +324,8 @@ type fakeRecipes struct {
 	asked   int
 	err     error
 	meet    *rendezvous
+	// held parks each caller, once it has read its answer, until the test opens the gate: what it read can be changed meanwhile.
+	held *gate
 }
 
 func (r *fakeRecipes) add(plugin string, id CredentialID, recipe Recipe) {
@@ -332,12 +334,22 @@ func (r *fakeRecipes) add(plugin string, id CredentialID, recipe Recipe) {
 	r.recipes[entryKey{plugin: plugin, id: id}] = recipe
 }
 
+// remove deletes a recipe: the callers that read it before keep what they read.
+func (r *fakeRecipes) remove(plugin string, id CredentialID) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.recipes, entryKey{plugin: plugin, id: id})
+}
+
 func (r *fakeRecipes) Recipe(ctx context.Context, who Requester, id CredentialID) (Recipe, error) {
 	r.mu.Lock()
 	r.asked++
 	recipe, ok := r.recipes[entryKey{plugin: who.Plugin, id: id}]
-	err, meet := r.err, r.meet
+	err, meet, held := r.err, r.meet, r.held
 	r.mu.Unlock()
+	if held != nil {
+		held.pass()
+	}
 	if meet != nil {
 		if meetErr := meet.arrive(ctx); meetErr != nil {
 			return Recipe{}, meetErr

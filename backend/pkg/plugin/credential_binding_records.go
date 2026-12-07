@@ -177,36 +177,44 @@ func slotDeclared(inventory credential.Inventory, slot string) bool {
 }
 
 // credentialTypesOf is the type of each credential that the view's plugin has, as the metadata of its record says: one read of
-// the store, with no secret. A record that is not in a layout that this host reads is left out, so that it can be bound to
-// nothing. A record that fails authentication does not fail the read: it is left out as well, and its id is in the second answer, so
-// that what is bound to it is told from what is bound to a credential that is gone.
+// the store, with no secret. The recipes of the credentials that plugins issue (credential_issued.go) are among them, with the type
+// that their issuer produces, and are told again as the second answer, for the check of their issuer. A record that is not in a
+// layout that this host reads is left out, so that it can be bound to nothing. A record that fails authentication does not fail
+// the read: it is left out as well, and its id is in the third answer, so that what is bound to it is told from what is bound to a
+// credential that is gone.
 func credentialTypesOf(ctx context.Context, view *OwnerRecords) (
-	map[credentialhost.CredentialID]string, map[credentialhost.CredentialID]struct{}, error,
+	map[credentialhost.CredentialID]string, map[credentialhost.CredentialID]issuedMeta, map[credentialhost.CredentialID]struct{}, error,
 ) {
 	summaries, err := view.ListWithDamaged(ctx, credentialstore.KindCredential)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	typesOf := make(map[credentialhost.CredentialID]string, len(summaries))
+	recipes := make(map[credentialhost.CredentialID]issuedMeta)
 	damaged := make(map[credentialhost.CredentialID]struct{})
 	for _, summary := range summaries {
+		id := credentialhost.CredentialID(summary.ID)
 		if summary.Damaged {
-			damaged[credentialhost.CredentialID(summary.ID)] = struct{}{}
+			damaged[id] = struct{}{}
 			continue
 		}
 		if meta, ok := decodeStoredMeta(summary.Kind, summary.Meta); ok {
-			typesOf[credentialhost.CredentialID(summary.ID)] = meta.typeID
+			typesOf[id] = meta.typeID
+		} else if recipe, issued := decodeIssuedMeta(summary.Kind, summary.Meta); issued {
+			typesOf[id], recipes[id] = recipe.typeID, recipe
 		}
 	}
-	return typesOf, damaged, nil
+	return typesOf, recipes, damaged, nil
 }
 
 // bindingsAdmitted says whether every credential that a set binds is one that the plugin has, of a type that its slot takes, by
-// what the store says now. A credential that is gone and one that was never the plugin's (the door does not tell them apart) are a
-// no: the start that asked is refused, and is not started on the set that was attached before. A credential that is the plugin's and
-// fails authentication is not a no, and is told apart: the error is credentialstore.ErrRecordDamaged, for the start to be refused as
-// one whose credential is damaged. A store that cannot be read says nothing of the credentials: the error that it answered with
-// comes back, for the start to be refused as one that cannot read it.
+// what the store says now, and, for a recipe, whose issuer still declares what it was made for. A credential that is gone and one
+// that was never the plugin's (the door does not tell them apart) are a no: the start that asked is refused, and is not started on
+// the set that was attached before. A credential that is the plugin's and fails authentication is not a no, and is told apart: the
+// error is credentialstore.ErrRecordDamaged, for the start to be refused as one whose credential is damaged. A recipe whose issuer
+// plugin is not running is not a no either: the error is ErrCredentialIssuerNotBound, for the start to be refused as one whose
+// issuer is unavailable, which a no of another credential of the set takes the place of. A store that cannot be read says nothing
+// of the credentials: the error that it answered with comes back, for the start to be refused as one that cannot read it.
 func (pm *pluginManager) bindingsAdmitted(
 	ctx context.Context, stored *StoredCredentials, pluginID string, inventory credential.Inventory,
 	desired map[string]credentialhost.CredentialID,
@@ -215,11 +223,11 @@ func (pm *pluginManager) bindingsAdmitted(
 	if err != nil {
 		return false, err
 	}
-	typesOf, damaged, err := credentialTypesOf(ctx, view)
+	typesOf, recipes, damaged, err := credentialTypesOf(ctx, view)
 	if err != nil {
 		return false, err
 	}
-	admitted := true
+	admitted, issuerDown := true, false
 	for slot, id := range desired {
 		if _, isDamaged := damaged[id]; isDamaged {
 			return false, credentialstore.ErrRecordDamaged
@@ -227,9 +235,26 @@ func (pm *pluginManager) bindingsAdmitted(
 		typeID, found := typesOf[id]
 		if !found || !slotAccepts(inventory, slot, typeID) {
 			admitted = false
+			continue
+		}
+		if recipe, issued := recipes[id]; issued {
+			switch process, bound := pm.credentialBinds.processOf(recipe.issuerPlugin); {
+			case !bound:
+				issuerDown = true
+			default:
+				if declared, declares := issuerDeclared(process.declarations, recipe.issuer); !declares || !issuerServes(declared, recipe.typeID) {
+					admitted = false
+				}
+			}
 		}
 	}
-	return admitted, nil
+	switch {
+	case !admitted:
+		return false, nil
+	case issuerDown:
+		return false, ErrCredentialIssuerNotBound
+	}
+	return true, nil
 }
 
 // errBindingsMoved says that a read of the plugin's bindings, or a change of them, was overtaken: an uninstall dropped the table, or

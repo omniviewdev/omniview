@@ -43,6 +43,11 @@ import (
 // connection of the bind is lost, and a bind that has ended cannot be had again: only a new process has one. Each bound
 // process has one goroutine that waits for that (watchCredential), and a plugin whose bind ended without the host ending
 // it is handed to the recovery that a crashed plugin gets.
+//
+// A plugin that declares an issuer is asked for leases: the host offers the issuers role (credentialOffer), which the SDK agrees
+// only with a plugin that advertises it, and a plugin advertises it only when it declares an issuer. The issuer calls of the
+// plugin's client are kept beside the bind (credentialProcess.issuer), and are made through the lease cache (credential_issued.go).
+// A plugin that declares no issuer is asked nothing of the kind.
 
 // credentialBindTimeout bounds the whole of a credential bind: its negotiation, the pin of the plugin's declarations
 // and the handshake of the callback service.
@@ -89,11 +94,11 @@ type credentialClient interface {
 var _ credentialClient = (*credential.PluginClient)(nil)
 
 // credentialOffer is what the host offers a plugin: the material and the host callback, which the SDK requires of both
-// peers before it binds, and the slots, whose sources the host attaches before it starts a connection. No other role is
-// offered because the host issues and imports nothing yet, and no prompt is offered because the host has no surface to
-// present one.
+// peers before it binds, the slots, whose sources the host attaches before it starts a connection, and the issuers, whose leases
+// the host asks for. A role is agreed only when the plugin advertises it as well, and a plugin advertises the issuers only when it
+// declares one. No prompt is offered because the host has no surface to present one.
 func credentialOffer() []protocol.Feature {
-	return []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots}
+	return []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers}
 }
 
 // credentialReason is why a credential bind failed, why the stop of a retired one did, or why the host recovered a plugin
@@ -158,9 +163,11 @@ func credentialRefusal(id string, step credentialReason, err error) error {
 // the check of a stored credential reads) and what the host has attached to its connections. attached is guarded by
 // credentialBinds.mu.
 type credentialProcess struct {
-	generation   string
-	backend      plugintypes.PluginBackend
-	client       credentialClient
+	generation string
+	backend    plugintypes.PluginBackend
+	client     credentialClient
+	// issuer is the issuer calls of the same client, or nil when the client is not one that has them (a fake of a test).
+	issuer       issuerClient
 	credentials  *credentialhost.Generation
 	stop         func()
 	slots        map[string]struct{}
@@ -185,6 +192,9 @@ type credentialBinds struct {
 	source credentialhost.LeaseSource
 	// stored is the stored credentials that source is, for the host to reach through Manager.StoredCredentials.
 	stored *StoredCredentials
+	// issued is the recipes of the credentials that plugins issue and the lease cache that serves them, once SetCredentialRecords
+	// has given the manager the host's credential records, and nil before.
+	issued *IssuedCredentials
 	// desired is what each connection of each plugin is bound to: plugin, connection, slot, credential. It is what the attach of
 	// a start reads (credential_attach.go), and the table that the manager's binding API writes (credential_binding.go) after it
 	// writes the credential records: with records wired, the table holds a plugin's bindings once they were read (read), and
@@ -247,13 +257,44 @@ func (b *credentialBinds) bindTimeout() time.Duration {
 // then nothing of a connection is bound, and no plugin is served any. The records tell the manager when they erase a plugin's records,
 // under the gate of their writes, so that what the manager holds of the plugin's bindings goes with them (CredentialRecords.erase).
 func (pm *pluginManager) SetCredentialRecords(records *CredentialRecords) {
-	pm.credentialBinds.stored = newStoredCredentials(records, pm.pinnedCredentialDeclarations)
-	pm.credentialBinds.source = pm.credentialBinds.stored
-	records.erased = pm.credentialBinds.drop
+	b := &pm.credentialBinds
+	b.stored = newStoredCredentials(records, pm.pinnedCredentialDeclarations)
+	b.issued = newIssuedCredentials(records, b.processOf)
+	b.source = &credentialRouter{stored: b.stored, issued: b.issued.Cache()}
+	records.erased = pm.credentialsErased
 }
 
 // StoredCredentials returns the credentials that users entered by hand, or nil before SetCredentialRecords.
 func (pm *pluginManager) StoredCredentials() *StoredCredentials { return pm.credentialBinds.stored }
+
+// IssuedCredentials returns the credentials that plugins issue, or nil before SetCredentialRecords.
+func (pm *pluginManager) IssuedCredentials() *IssuedCredentials { return pm.credentialBinds.issued }
+
+// processOf returns the bind of the plugin's current process, and says no for a plugin that has none.
+func (b *credentialBinds) processOf(pluginID string) (credentialProcess, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	process, bound := b.processes[pluginID]
+	return process, bound
+}
+
+// credentialsErased is what the manager does when the credential records erase a plugin's records (CredentialRecords.erase): it
+// drops what it holds of the plugin's bindings, and the lease cache forgets the plugin's recipes and the recipes that name it as
+// their issuer, which the records erased with them.
+func (pm *pluginManager) credentialsErased(pluginID string) {
+	b := &pm.credentialBinds
+	b.drop(pluginID)
+	if issued := b.issued; issued != nil {
+		issued.forgetPlugin(pluginID)
+	}
+}
+
+// closeIssued ends the lease cache of the recipes: the host is shutting down.
+func (b *credentialBinds) closeIssued() {
+	if b.issued != nil {
+		b.issued.Cache().Close()
+	}
+}
 
 // pinnedCredentialDeclarations returns what the plugin's current bind pinned of its declarations, and says no for a plugin that
 // has no bind: it is not loaded, or does not declare the capability, or its bind was lost.
@@ -295,6 +336,7 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	if !ok {
 		return credentialFailure(id, bindUnavailable)
 	}
+	issuer, _ := raw.(issuerClient)
 
 	ctx, cancel := context.WithTimeout(context.Background(), pm.credentialBinds.bindTimeout())
 	defer cancel()
@@ -317,7 +359,7 @@ func (pm *pluginManager) bindCredential(id string, metadata config.PluginMeta, b
 	}
 
 	process := credentialProcess{
-		generation: uuid.NewString(), backend: backend, client: client, credentials: credentials, stop: stop,
+		generation: uuid.NewString(), backend: backend, client: client, issuer: issuer, credentials: credentials, stop: stop,
 		slots: declaredCredentialSlots(inventory), declarations: inventory, attached: make(map[string]credentialAttachment),
 	}
 	pm.credentialBinds.mu.Lock()

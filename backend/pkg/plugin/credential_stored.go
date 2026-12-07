@@ -504,7 +504,8 @@ func (s *StoredCredentials) Rename(ctx context.Context, pluginID string, id cred
 // leases are answered with ErrNotConfigured from here on. A credential whose record is not in a layout that the host reads, or that
 // fails authentication, is deleted all the same, which is what its listing is for. Deleting does not revoke the credential at the
 // service that issued it. ErrCredentialCommitIncomplete says that it was deleted, and that the store owes its last steps: its
-// watchers are told all the same.
+// watchers are told all the same. A recipe of a credential that a plugin issues (credential_issued.go) is a record of the plugin's, and
+// is deleted as any other is: the lease cache forgets it, as the door tells it of every record that is deleted.
 func (s *StoredCredentials) Delete(ctx context.Context, pluginID string, id credentialhost.CredentialID) error {
 	var told CredentialChangedPayload
 	defer s.tell(&told)
@@ -544,7 +545,10 @@ func (s *StoredCredentials) Delete(ctx context.Context, pluginID string, id cred
 // in a layout that the host reads is listed as unreadable, and one that fails authentication as damaged, each with its id (and its
 // time, for the first), so that the user can delete it. The status of a credential is the one that its metadata records: List does
 // not read the secret, so it does not say whether the material can be read, and a record whose secret is not in a layout that this
-// build reads is refused at Lease all the same.
+// build reads is refused at Lease all the same. A recipe of a credential that a plugin issues (credential_issued.go) was not entered,
+// and is in a layout of its own: it is not listed here, as unreadable or at all (IssuedCredentials.List lists it). A recipe whose
+// record fails authentication cannot be told from any other record that does, and is listed as damaged, with its id, as every such
+// record is.
 func (s *StoredCredentials) List(ctx context.Context, pluginID string) ([]CredentialInfo, error) {
 	view, err := s.records.OwnerView(ctx, pluginID)
 	if err != nil {
@@ -556,6 +560,9 @@ func (s *StoredCredentials) List(ctx context.Context, pluginID string) ([]Creden
 	}
 	infos := make([]CredentialInfo, 0, len(summaries))
 	for _, summary := range summaries {
+		if isIssuedSummary(summary) {
+			continue
+		}
 		infos = append(infos, infoOfSummary(summary))
 	}
 	slices.SortFunc(infos, func(a, b CredentialInfo) int {
