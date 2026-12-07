@@ -768,8 +768,8 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     deletes, owner: entry, connection: readIn, ask, targetOf: deleteTarget, ready,
   }), [deletes, entry, readIn, ask, deleteTarget, ready]);
   // While the rows load the page does not yet know which kind it lists (so whether Delete is offered): where the host offers resource delete to the page, its lane is drawn, unavailable, so the toolbar does not grow when the rows arrive.
-  const selectionHint = useMemo(() => deletion !== undefined || ask === undefined || readIn === undefined || (state.kind !== 'loading' && !refreshing) ? undefined
-    : [listDeleteActions<TRow>({ deletes, owner: entry, connection: readIn, ask, targetOf: NO_TARGET, ready: false }).action], [deletion, ask, readIn, state.kind, refreshing, deletes, entry]);
+  const selectionHint = useMemo(() => ask === undefined || readIn === undefined || (state.kind !== 'loading' && !refreshing) ? undefined
+    : [listDeleteActions<TRow>({ deletes, owner: entry, connection: readIn, ask, targetOf: NO_TARGET, ready: false }).action], [ask, readIn, state.kind, refreshing, deletes, entry]);
   const selectable = commands !== undefined || deletion !== undefined;
   const selectionScope = useMemo(() => selectable ? { readIn, chosen } : undefined, [selectable, readIn, chosen]);
   const selectionOptions = useMemo<ListPageProps<TRow>['selection']>(() => {
