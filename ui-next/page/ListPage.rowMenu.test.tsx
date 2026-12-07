@@ -330,9 +330,10 @@ describe('ListPage: selection and row actions', () => {
     rerender(scopedPage(selection, { access }));
     expect(screen.queryByRole('menu')).toBeNull();
     if (access === 'stale') {
-      // The rows stay with the tools where they were, unavailable, and what was selected is gone.
-      expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
+      // The rows stay with their column, unavailable, and what was selected is gone: the footer has no selection to offer commands for.
+      expect(checkbox('alpha')).toHaveAttribute('aria-disabled', 'true');
       expect(checkbox('alpha')).not.toBeChecked();
+      expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
       expect(screen.queryByText('1 selected')).toBeNull();
     } else {

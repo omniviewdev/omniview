@@ -100,7 +100,7 @@ Quick filters (counted over the rows after search and facets, before the chosen 
 | No match | header kept, `No Pods match`, `0 of N Pods`, one Clear filters | ch13 ES2 |
 | Failure without rows | a notice in place of the rows, one Retry only if retry exists; no duplicate in the footer | ch17 K18, K24; ch15 §5.8 |
 | Failure with rows | rows kept; the footer says `Load failed` or `Access denied` with Retry | ch17 K18; ch13 FT1 |
-| Refreshing, stale, partial | previous rows kept; footer `Refreshing…` (at least 700 ms after an explicit Refresh), `Partial results`. Stale: the rows stay, nothing may be done to them (the selection column, its tools and the header's commands stay in place, unavailable), and once they have stayed stale for 10 s the page header shows the warning glyph alone, with a tooltip, beside Refresh, and the footer says `N loaded`, not `Stale` (E13) | ch17 K18.3 |
+| Refreshing, stale, partial | previous rows kept; footer `Refreshing…` (at least 700 ms after an explicit Refresh), `Partial results`. Stale: the rows stay, nothing may be done to them (the selection column and the header's commands stay in place, unavailable), and once they have stayed stale for 10 s the page header shows the warning glyph alone, with a tooltip, beside Refresh, and the footer says `N loaded`, not `Stale` (E13) | ch17 K18.3 |
 | Disconnected (real data only) | not a list state in the mock: a known connection that is not connected goes to its settings page where Connect lives (`MOCK shell-kubernetes.js` Recovery, K8) | ch17 K8 |
 
 ### 1.5 Where the mock, its chapters and real data disagree

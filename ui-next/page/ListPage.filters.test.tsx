@@ -1473,7 +1473,7 @@ describe('a stale reply: the last rows stay on screen', () => {
     const checkbox = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
     const columns = () => screen.getAllByRole('columnheader').length;
 
-    it('keeps the selection column and its tools, unavailable from the first moment, and clears what was selected', () => {
+    it('keeps the selection column, unavailable from the first moment, and clears what was selected', () => {
       const { rerender } = render(listed(source()));
       const columnCount = columns();
       fireEvent.click(checkbox('alpha/core'));
@@ -1492,12 +1492,10 @@ describe('a stale reply: the last rows stay on screen', () => {
 
       expect(screen.queryByText('1 selected')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
-      const tool = screen.getByRole('button', { name: 'Inspect selected' });
-      expect(tool).toHaveAttribute('aria-disabled', 'true');
-      expect(tool).toHaveAccessibleDescription(MAY_BE_OUT_OF_DATE);
+      // The commands for a selection are in the footer with the selection, so with none there are none to show.
+      expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
       fireEvent.click(checkbox('alpha/core'));
       fireEvent.click(checkbox('all loaded rows'));
-      fireEvent.click(tool);
       expect(checkbox('alpha/core')).not.toBeChecked();
       expect(inspect).not.toHaveBeenCalled();
 
