@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole } from '@omniviewdev/kit';
+import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
 import type { ExtensionRootV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
@@ -378,7 +378,11 @@ export type ContextV1 = {
  * (the tab's title and glyph, the status bar's crumbs) and to the shell (the lane); a tab is called `{name} · {Kind}` for an object, and a title is at most three words (ch16 S10, S17).
  */
 export type FrameV1 = {
-  readonly tab: { readonly title: string; readonly icon: IconName };
+  /**
+   * The tab's title and glyph. `visual` is the key of the visual of the object the page shows (`resourceVisualKey(record.addressKey)`), once the page has read it: the tab draws it over its glyph, as the page's header does, and keeps
+   * it when the tab is restored. Absent: the glyph, or the type's visual when the page's definition names its type.
+   */
+  readonly tab: { readonly title: string; readonly icon: IconName; readonly visual?: string | undefined };
   /** Root first; the last crumb is the page. */
   readonly path: readonly string[];
   /** At most two faces (ch16 S10). Absent or empty: no lane. */
@@ -961,6 +965,11 @@ export type LogFeedSourceV1 = {
   readonly waitingReason?: string | undefined;
   /** The class of the failure of a failed source (`FORBIDDEN`, `NOT_FOUND`, ...). */
   readonly code?: string | undefined;
+  /**
+   * What the source is drawn as where it is a control of its own: the glyph beside its name in a chip and in a row of the picker, from the window's visual store (a part's key is its resource's with `#<category>/<name>`).
+   * Never drawn on a line. Each key is `res:`, `type:`, `conn:` or `folder:`; `fallback` is a glyph of the kit's registry.
+   */
+  readonly visual?: VisualRef | undefined;
 };
 
 /** A key the sources of a feed vary by, in the order that matters: the first that varies gives each value a hue, and the values of the keys that vary are what the log's Source column says. */
@@ -1184,8 +1193,18 @@ export type LogTargetV1 = {
   readonly title: string;
   /** The muted qualifier after the title: the connection two sessions of one name are told apart by. */
   readonly scope?: string | undefined;
-  /** The resource the lines belong to: its whole display text ("Item orders-api"), the word of the card's button ("Item" makes "Open Item") and its page, a link in the card that opens through the tab model. */
-  readonly resource?: { readonly label: string; readonly kind?: string | undefined; readonly icon?: IconName | undefined; readonly route?: RouteV1 | undefined } | undefined;
+  /**
+   * The resource the lines belong to: its whole display text ("Item orders-api"), the word of the card's button ("Item" makes "Open Item") and its page, a link in the card that opens through the tab model. `addressKey` (the record's
+   * `HostRecord.addressKey`) and `type` (its provider and type) give the session's tab the resource's visual as a badge on the tool's glyph, and its type's default when it has none.
+   */
+  readonly resource?: {
+    readonly label: string;
+    readonly kind?: string | undefined;
+    readonly icon?: IconName | undefined;
+    readonly route?: RouteV1 | undefined;
+    readonly addressKey?: string | undefined;
+    readonly type?: { readonly provider: string; readonly type: string } | undefined;
+  } | undefined;
   /**
    * Starts the stream, once, when the host opens the session, and again when it reopens the target (with the options it reopens it with). A throw opens no session and is logged. For a real plugin:
    * `(options) => openLogSession({ ..., selection: options?.selection, limit: options?.limit, sinceTime: options?.since, previous: options?.previous })`. The host asks a feed that has `sources` for the selection and the limit it
@@ -1398,6 +1417,8 @@ export type PaletteRowV1 = {
   readonly route?: RouteV1 | undefined;
   /** One of this plugin's commands, by the id it is registered under, with an argument the host copies. */
   readonly command?: { readonly id: string; readonly arg?: PaletteJsonV1 | undefined } | undefined;
+  /** What the row is about, drawn over its glyph from the window's visual store: the object's key, its type's, and the glyph that stands in. Each key is `res:`, `type:`, `conn:` or `folder:`; a subject that is not valid makes the row not valid. */
+  readonly subject?: VisualRef | undefined;
 };
 
 /**

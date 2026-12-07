@@ -9,6 +9,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
@@ -35,6 +36,8 @@ type Service struct {
 	TelemetrySvc         *telemetry.Service
 	PluginManager        plugin.Manager
 	PluginRegistryClient *registry.Client
+	// ResourceVisuals receives the resourceVisuals settings before plugins load and on every commit.
+	ResourceVisuals *derived.Engine
 }
 
 func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -42,6 +45,7 @@ func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptio
 	// Startup consumers already have hydrated values. The settings service owns
 	// committed notifications; bootstrap supplies only service-specific effects.
 	b.attachSettingsEffects(ctx)
+	b.applyResourceVisuals(b.Settings.CategoryValues(coresettings.ResourceVisuals.ID))
 
 	// Apply user-configured marketplace URL to the registry client.
 	marketplaceURL, urlErr := b.Settings.Provider().GetString("developer.marketplace_url")
@@ -75,6 +79,10 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 			b.Settings.ApplyAppearance(values)
 			return nil
 		}
+		if category == coresettings.ResourceVisuals.ID {
+			b.applyResourceVisuals(values)
+			return nil
+		}
 		if category != coresettings.Telemetry.ID {
 			return nil
 		}
@@ -105,4 +113,15 @@ func (b *Service) ServiceShutdown() error {
 			"errorClass", telemetryutil.ErrorClass(err), "errorType", fmt.Sprintf("%T", err))
 	}
 	return nil
+}
+
+// applyResourceVisuals hands the person's rule document and chart-icon switch to
+// the derived store. A build without the category applies no rules.
+func (b *Service) applyResourceVisuals(values map[string]any) {
+	if b.ResourceVisuals == nil {
+		return
+	}
+	document, _ := values["configuration"].(string)
+	remote, _ := values["remoteArtwork"].(bool)
+	b.ResourceVisuals.ApplySettings(document, remote)
 }

@@ -241,6 +241,12 @@ export class PluginMeta {
     "requires"?: RequiresSpec | null;
 
     /**
+     * Visuals lists the declarative visual packs the plugin ships. A plugin may
+     * ship packs and nothing else: no binary and no UI.
+     */
+    "visuals"?: VisualsSpec | null;
+
+    /**
      * StateIsolation is inspectable before launch; only a trusted builder's
      * attestation may authorize isolated startup, never self-asserted YAML.
      */
@@ -320,6 +326,7 @@ export class PluginMeta {
         const $$createField19_0 = $$createType12;
         const $$createField20_0 = $$createType14;
         const $$createField21_0 = $$createType16;
+        const $$createField22_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("author" in $$parsedSource) {
             $$parsedSource["author"] = $$createField10_0($$parsedSource["author"]);
@@ -348,8 +355,11 @@ export class PluginMeta {
         if ("requires" in $$parsedSource) {
             $$parsedSource["requires"] = $$createField20_0($$parsedSource["requires"]);
         }
+        if ("visuals" in $$parsedSource) {
+            $$parsedSource["visuals"] = $$createField21_0($$parsedSource["visuals"]);
+        }
         if ("state_isolation" in $$parsedSource) {
-            $$parsedSource["state_isolation"] = $$createField21_0($$parsedSource["state_isolation"]);
+            $$parsedSource["state_isolation"] = $$createField22_0($$parsedSource["state_isolation"]);
         }
         return new PluginMeta($$parsedSource as Partial<PluginMeta>);
     }
@@ -418,7 +428,7 @@ export class PluginTheme {
      * Creates a new PluginTheme instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginTheme {
-        const $$createField0_0 = $$createType17;
+        const $$createField0_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("colors" in $$parsedSource) {
             $$parsedSource["colors"] = $$createField0_0($$parsedSource["colors"]);
@@ -478,7 +488,7 @@ export class RequiresSpec {
      * Creates a new RequiresSpec instance from a string or object.
      */
     static createFrom($$source: any = {}): RequiresSpec {
-        const $$createField0_0 = $$createType19;
+        const $$createField0_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("connections" in $$parsedSource) {
             $$parsedSource["connections"] = $$createField0_0($$parsedSource["connections"]);
@@ -542,6 +552,32 @@ export class StateIsolationProvenance {
     }
 }
 
+/**
+ * VisualsSpec lists the declarative visual packs a plugin ships. Each entry is
+ * a pack file path relative to the plugin bundle root; the host validates them.
+ */
+export class VisualsSpec {
+    "packs"?: string[];
+
+    /** Creates a new VisualsSpec instance. */
+    constructor($$source: Partial<VisualsSpec> = {}) {
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new VisualsSpec instance from a string or object.
+     */
+    static createFrom($$source: any = {}): VisualsSpec {
+        const $$createField0_0 = $$createType0;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("packs" in $$parsedSource) {
+            $$parsedSource["packs"] = $$createField0_0($$parsedSource["packs"]);
+        }
+        return new VisualsSpec($$parsedSource as Partial<VisualsSpec>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = $Create.Array($Create.Any);
 const $$createType1 = ConnectionExport.createFrom;
@@ -558,8 +594,10 @@ const $$createType11 = ExportsSpec.createFrom;
 const $$createType12 = $Create.Nullable($$createType11);
 const $$createType13 = RequiresSpec.createFrom;
 const $$createType14 = $Create.Nullable($$createType13);
-const $$createType15 = StateIsolationProvenance.createFrom;
+const $$createType15 = VisualsSpec.createFrom;
 const $$createType16 = $Create.Nullable($$createType15);
-const $$createType17 = PluginThemeColors.createFrom;
-const $$createType18 = ConnectionRequirement.createFrom;
-const $$createType19 = $Create.Array($$createType18);
+const $$createType17 = StateIsolationProvenance.createFrom;
+const $$createType18 = $Create.Nullable($$createType17);
+const $$createType19 = PluginThemeColors.createFrom;
+const $$createType20 = ConnectionRequirement.createFrom;
+const $$createType21 = $Create.Array($$createType20);

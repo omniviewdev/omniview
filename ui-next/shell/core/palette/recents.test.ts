@@ -92,6 +92,14 @@ describe('the saved document', () => {
     expect(restoreRecents(JSON.parse(JSON.stringify(saved)))).toEqual({ ok: true, recents: list, repaired: false, problems: [] });
   });
 
+  it('keeps what a place is about through a save: its subject comes back as it was written, and a member that is not usable drops alone', () => {
+    const about = entry('c', { subject: { visual: 'res:a', type: 'type:p/t', fallback: 'box' } });
+    expect(restoreRecents(JSON.parse(JSON.stringify(serialiseRecents([about]))))).toEqual({ ok: true, recents: [about], repaired: false, problems: [] });
+
+    const damaged = { version: 1, recents: [{ ...JSON.parse(JSON.stringify(about)), subject: { visual: 'res:a\nb', type: 'type:p/t' } }] };
+    expect(restoreRecents(damaged)).toMatchObject({ ok: true, recents: [{ subject: { type: 'type:p/t' } }] });
+  });
+
   it('has no migration at version 1: the first release has nothing to migrate from (the chain is the tab model\'s)', () => {
     expect(PALETTE_VERSION).toBe(1);
     expect(MIGRATIONS).toEqual({});

@@ -17,7 +17,7 @@
     grid-template-rows: minmax(0, 1fr) auto;
   }
 
-  /* The words of a cell that may be cut: the title, the source and the connection. The kit's tooltip says them whole while they are cut (data-ov-clip). */
+  /* The words of a cell that may be cut: the title and the source (the target has its own cell, ../TargetCell.module.css). The kit's tooltip says them whole while they are cut (data-ov-clip). */
   .clip {
     display: block;
     min-inline-size: 0;

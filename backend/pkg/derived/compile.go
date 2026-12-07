@@ -1,0 +1,477 @@
+package derived
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Compiled-rule bounds (ported from the runtime compiler, widened for "*" and
+// glob targets): rules per target bucket and unanchored rules per bucket.
+const (
+	maxBucketRules = 1024
+	maxBroadRules  = 16
+)
+
+type tier uint8
+
+const (
+	tierUser tier = iota + 1
+	tierPack
+)
+
+// specificity orders type targets: exact, then "<prefix>/*", then "*".
+type specificity uint8
+
+const (
+	specExact specificity = iota
+	specGlob
+	specAny
+)
+
+// assetRef is a stored image a style draws.
+type assetRef struct {
+	id   string
+	url  string
+	mode Mode
+}
+
+// crule is a compiled rule. Rules that did not change keep their object across
+// recompiles, so picks compare by pointer.
+type crule struct {
+	id        string
+	order     int64
+	spec      specificity
+	tier      tier
+	propagate bool
+	icon      string
+	asset     *assetRef
+	tone      Tone
+	identity  string
+	preds     []pred
+	source    *Rule
+	pack      string
+	sig       string
+	// stamp marks a rule visited in one match pass (engine lock held).
+	stamp uint64
+}
+
+func (r *crule) hasIcon() bool { return r.icon != "" || r.asset != nil }
+
+// precedes orders rules within one precedence tier: specificity, order, id.
+func precedes(a, b *crule) bool {
+	if a.spec != b.spec {
+		return a.spec < b.spec
+	}
+	if a.order != b.order {
+		return a.order < b.order
+	}
+	return a.id < b.id
+}
+
+// facts is anything rules read: an entity, a part, a link, a connection.
+type facts interface {
+	Lookup(name string) (Value, bool)
+}
+
+type pred struct {
+	field  string
+	key    string
+	keyed  bool
+	op     Op
+	values []Scalar
+}
+
+func (p *pred) read(source facts) (Value, bool) {
+	value, ok := source.Lookup(p.field)
+	if !ok || !p.keyed {
+		return value, ok
+	}
+	if value.kind != valueStringMap {
+		return Value{}, false
+	}
+	item, ok := value.dict[p.key]
+	return stringValue(item), ok
+}
+
+func (p *pred) test(source facts) bool {
+	value, ok := p.read(source)
+	if !ok {
+		return false
+	}
+	if p.op == OpPresent {
+		return true
+	}
+	switch value.kind {
+	case valueStrings:
+		for _, item := range value.list {
+			if slices.Contains(p.values, StringScalar(item)) {
+				return true
+			}
+		}
+		return false
+	case valueStringMap:
+		return false
+	}
+	return slices.Contains(p.values, scalarOf(value))
+}
+
+func scalarOf(value Value) Scalar {
+	switch value.kind {
+	case valueString:
+		return StringScalar(value.text)
+	case valueBool:
+		return BoolScalar(value.num != 0)
+	case valueNumber:
+		return NumberScalar(value.num)
+	}
+	return Scalar{}
+}
+
+func (r *crule) test(source facts) bool {
+	for i := range r.preds {
+		if !r.preds[i].test(source) {
+			return false
+		}
+	}
+	return true
+}
+
+type anchor struct {
+	field  string
+	key    string
+	keyed  bool
+	values map[Scalar][]*crule
+}
+
+// bucket holds the rules of one target pattern and part category. Rules with an
+// eq/in selector are indexed by its values (the selector with fewest values);
+// the rest are tested for every entity.
+type bucket struct {
+	broad   []*crule
+	anchors []*anchor
+	rules   []*crule
+}
+
+// match visits every rule of b whose selectors all hold for source, once.
+func (b *bucket) match(source facts, pass uint64, visit *classifier) {
+	for _, rule := range b.broad {
+		if rule.stamp != pass {
+			rule.stamp = pass
+			if rule.test(source) {
+				visit.consider(rule)
+			}
+		}
+	}
+	for _, index := range b.anchors {
+		probe := pred{field: index.field, key: index.key, keyed: index.keyed}
+		value, ok := probe.read(source)
+		if !ok {
+			continue
+		}
+		switch value.kind {
+		case valueStrings:
+			for _, item := range value.list {
+				b.visit(index.values[StringScalar(item)], source, pass, visit)
+			}
+		case valueStringMap:
+		default:
+			b.visit(index.values[scalarOf(value)], source, pass, visit)
+		}
+	}
+}
+
+func (b *bucket) visit(rules []*crule, source facts, pass uint64, visit *classifier) {
+	for _, rule := range rules {
+		if rule.stamp != pass {
+			rule.stamp = pass
+			if rule.test(source) {
+				visit.consider(rule)
+			}
+		}
+	}
+}
+
+type bucketKey struct {
+	provider string
+	pattern  string // exact type, glob prefix ending in "/", or "" for any type
+	part     string
+}
+
+// ruleset is one tier's compiled rules.
+type ruleset struct {
+	exact   map[bucketKey]*bucket
+	globs   map[bucketKey]*bucket
+	any     map[bucketKey]*bucket
+	conns   map[string]*bucket
+	folders map[string]*bucket
+	rules   map[string]*crule
+}
+
+func newRuleset() *ruleset {
+	return &ruleset{exact: map[bucketKey]*bucket{}, globs: map[bucketKey]*bucket{}, any: map[bucketKey]*bucket{},
+		conns: map[string]*bucket{}, folders: map[string]*bucket{}, rules: map[string]*crule{}}
+}
+
+// compiledRule is the input of compileRules: a validated rule, its pack and its
+// resolved asset.
+type compiledRule struct {
+	rule  *Rule
+	pack  string
+	asset *assetRef
+}
+
+// compileRules compiles enabled rules into one tier, reusing unchanged rules of
+// previous. A rule its bucket has no room for is skipped and reported.
+func compileRules(inputs []compiledRule, level tier, previous *ruleset) (*ruleset, []compileIssue) {
+	out := newRuleset()
+	var issues []compileIssue
+	for _, input := range inputs {
+		rule := input.rule
+		if !rule.enabled() {
+			continue
+		}
+		compiled := buildRule(input, level)
+		if old := previous.rule(compiled.id); old != nil && old.sig == compiled.sig {
+			compiled = old
+		}
+		target := bucketOf(out, rule)
+		if len(target.rules) >= maxBucketRules {
+			issues = append(issues, compileIssue{pack: input.pack, id: rule.ID, message: fmt.Sprintf("Its target already has %d rules.", maxBucketRules)})
+			continue
+		}
+		var best *pred
+		for i := range compiled.preds {
+			p := &compiled.preds[i]
+			if p.op != OpPresent && (best == nil || len(p.values) < len(best.values)) {
+				best = p
+			}
+		}
+		if best == nil {
+			if len(target.broad) >= maxBroadRules {
+				issues = append(issues, compileIssue{pack: input.pack, id: rule.ID,
+					message: fmt.Sprintf("Its target already has %d rules without an eq or in condition.", maxBroadRules)})
+				continue
+			}
+			target.broad = append(target.broad, compiled)
+		} else {
+			index := target.anchorFor(best)
+			for _, value := range best.values {
+				index.values[value] = append(index.values[value], compiled)
+			}
+		}
+		target.rules = append(target.rules, compiled)
+		out.rules[compiled.id] = compiled
+	}
+	return out, issues
+}
+
+type compileIssue struct {
+	pack    string
+	id      string
+	message string
+}
+
+func (s *ruleset) rule(id string) *crule {
+	if s == nil {
+		return nil
+	}
+	return s.rules[id]
+}
+
+func (b *bucket) anchorFor(p *pred) *anchor {
+	for _, index := range b.anchors {
+		if index.field == p.field && index.key == p.key && index.keyed == p.keyed {
+			return index
+		}
+	}
+	index := &anchor{field: p.field, key: p.key, keyed: p.keyed, values: map[Scalar][]*crule{}}
+	b.anchors = append(b.anchors, index)
+	return index
+}
+
+func bucketOf(set *ruleset, rule *Rule) *bucket {
+	var table map[bucketKey]*bucket
+	var key bucketKey
+	switch {
+	case rule.Target.Connection != nil:
+		return bucketIn(set.conns, rule.Target.Connection.Plugin)
+	case rule.Target.Folder != nil:
+		return bucketIn(set.folders, rule.Target.Folder.Plugin)
+	case rule.Target.Type == "*":
+		table, key = set.any, bucketKey{provider: rule.Target.Provider, part: rule.Part}
+	case strings.HasSuffix(rule.Target.Type, "/*"):
+		table, key = set.globs, bucketKey{provider: rule.Target.Provider, pattern: strings.TrimSuffix(rule.Target.Type, "*"), part: rule.Part}
+	default:
+		table, key = set.exact, bucketKey{provider: rule.Target.Provider, pattern: rule.Target.Type, part: rule.Part}
+	}
+	target := table[key]
+	if target == nil {
+		target = &bucket{}
+		table[key] = target
+	}
+	return target
+}
+
+func bucketIn(table map[string]*bucket, plugin string) *bucket {
+	target := table[plugin]
+	if target == nil {
+		target = &bucket{}
+		table[plugin] = target
+	}
+	return target
+}
+
+func specOf(pattern string) specificity {
+	switch {
+	case pattern == "*":
+		return specAny
+	case strings.HasSuffix(pattern, "/*"):
+		return specGlob
+	}
+	return specExact
+}
+
+// buildRule compiles one rule. A pack rule propagates only with an identity
+// (unless propagate is false); a user rule only when propagate is true.
+func buildRule(input compiledRule, level tier) *crule {
+	rule := input.rule
+	out := &crule{id: rule.ID, order: rule.Order, tier: level, icon: rule.Style.Icon, asset: input.asset, tone: rule.Style.Tone,
+		identity: rule.Style.Identity, source: rule, pack: input.pack}
+	if rule.Target.Connection == nil && rule.Target.Folder == nil {
+		out.spec = specOf(rule.Target.Type)
+	}
+	if level == tierUser {
+		out.propagate = rule.Propagate != nil && *rule.Propagate
+	} else {
+		out.propagate = rule.Style.Identity != "" && (rule.Propagate == nil || *rule.Propagate)
+	}
+	out.preds = make([]pred, len(rule.When))
+	for i, selector := range rule.When {
+		p := pred{field: selector.Field, key: selector.Key, keyed: selector.Key != "", op: selector.Op}
+		switch selector.Op {
+		case OpEq:
+			p.values = []Scalar{*selector.Value}
+		case OpIn:
+			for _, value := range selector.Values {
+				if !slices.Contains(p.values, value) {
+					p.values = append(p.values, value)
+				}
+			}
+		}
+		out.preds[i] = p
+	}
+	out.sig = signature(out)
+	return out
+}
+
+// signature is every compiled property that decides a match or a style.
+func signature(rule *crule) string {
+	var b strings.Builder
+	b.WriteString(strconv.FormatInt(rule.order, 10))
+	b.WriteByte(0)
+	b.WriteString(strconv.FormatBool(rule.propagate))
+	for _, part := range []string{rule.icon, string(rule.tone), rule.identity, rule.source.Part, rule.source.Target.Provider, rule.source.Target.Type} {
+		b.WriteByte(0)
+		b.WriteString(part)
+	}
+	b.WriteByte(0)
+	if rule.asset != nil {
+		b.WriteString(rule.asset.id)
+		b.WriteString(string(rule.asset.mode))
+	} else if rule.source.Style.Asset != "" {
+		b.WriteString("missing:" + rule.source.Style.Asset)
+	}
+	if t := rule.source.Target.Connection; t != nil {
+		b.WriteString("\x00conn:" + t.Plugin)
+	}
+	if t := rule.source.Target.Folder; t != nil {
+		b.WriteString("\x00folder:" + t.Plugin)
+	}
+	for _, p := range rule.preds {
+		b.WriteByte(1)
+		b.WriteString(p.field)
+		b.WriteByte(0)
+		b.WriteString(p.key)
+		b.WriteByte(0)
+		b.WriteString(string(p.op))
+		for _, value := range p.values {
+			b.WriteByte(0)
+			b.WriteByte(byte(value.kind))
+			b.WriteString(value.text)
+			b.WriteString(strconv.FormatFloat(value.num, 'g', -1, 64))
+		}
+	}
+	return b.String()
+}
+
+type typeKey struct {
+	provider string
+	typ      string
+	part     string
+}
+
+type fieldRef struct {
+	field string
+	key   string
+	keyed bool
+}
+
+// typeRules are the buckets of both tiers whose targets match one type and part
+// category, and the facts their rules read.
+type typeRules struct {
+	user   []*bucket
+	pack   []*bucket
+	fields []fieldRef
+}
+
+func bucketsFor(set *ruleset, key typeKey) []*bucket {
+	var out []*bucket
+	if b := set.exact[bucketKey{provider: key.provider, pattern: key.typ, part: key.part}]; b != nil {
+		out = append(out, b)
+	}
+	for i := range len(key.typ) {
+		if key.typ[i] == '/' {
+			if b := set.globs[bucketKey{provider: key.provider, pattern: key.typ[:i+1], part: key.part}]; b != nil {
+				out = append(out, b)
+			}
+		}
+	}
+	if b := set.any[bucketKey{provider: key.provider, part: key.part}]; b != nil {
+		out = append(out, b)
+	}
+	return out
+}
+
+func newTypeRules(user, pack *ruleset, key typeKey) *typeRules {
+	out := &typeRules{user: bucketsFor(user, key), pack: bucketsFor(pack, key)}
+	out.fields = fieldsOf(out.user, out.fields)
+	out.fields = fieldsOf(out.pack, out.fields)
+	return out
+}
+
+func fieldsOf(buckets []*bucket, fields []fieldRef) []fieldRef {
+	for _, b := range buckets {
+		for _, rule := range b.rules {
+			for _, p := range rule.preds {
+				ref := fieldRef{field: p.field, key: p.key, keyed: p.keyed}
+				if !slices.Contains(fields, ref) {
+					fields = append(fields, ref)
+				}
+			}
+		}
+	}
+	return fields
+}
+
+// matchesPattern reports whether a rule target pattern covers a type.
+func matchesPattern(pattern, typ string) bool {
+	switch {
+	case pattern == "*":
+		return true
+	case strings.HasSuffix(pattern, "/*"):
+		return strings.HasPrefix(typ, strings.TrimSuffix(pattern, "*"))
+	}
+	return pattern == typ
+}

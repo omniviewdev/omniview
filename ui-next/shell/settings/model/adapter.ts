@@ -10,7 +10,7 @@ import { HOST_SCOPE, type HostCategory, type HostSetting, type HostSnapshot, typ
  * The pages of the Core group in the design's order (ch16 S124: "Core order is deliberate"). The host sends its categories alphabetical by id, and has no order of its own to send: the design's table is the order. A category the
  * table does not know follows these, by label, so nothing a host adds is lost.
  */
-const PAGE_ORDER = ['appearance', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'extensions', 'developer'] as const;
+const PAGE_ORDER = ['appearance', 'resourceVisuals', 'general', 'editor', 'terminal', 'notifications', 'telemetry', 'extensions', 'developer'] as const;
 
 export const THEME_FIELD = 'appearance.theme';
 const TEXT_SIZE = 'appearance.textSize';
@@ -21,8 +21,12 @@ const appearanceOrder = (id: string): number => {
   return index < 0 ? APPEARANCE_ORDER.length : index;
 };
 
-/** What is left out by name: the native terminal application needs a discovery-backed picker, not a free-form bundle ID; the list of turned-off extensions is not a text to type (the Extensions page of the shell is to keep it, one switch at a time). */
-export const NOT_DRAWN: Readonly<Record<string, 'picker' | 'elsewhere'>> = Object.freeze({ 'terminal.nativeApplication': 'picker', 'extensions.disabled': 'elsewhere' });
+/** What is left out by name: the native terminal application and settings with a dedicated editor. */
+export const NOT_DRAWN: Readonly<Record<string, 'picker' | 'elsewhere'>> = Object.freeze({
+  'terminal.nativeApplication': 'picker',
+  'extensions.disabled': 'elsewhere',
+  'resourceVisuals.configuration': 'elsewhere',
+});
 
 export type NotDrawnReason = 'picker' | 'elsewhere' | 'developer' | 'type' | 'presence';
 
@@ -231,7 +235,8 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
       fields.push(specOf(id, key, setting, drawn, appearance, materialPage));
     }
 
-    if (fields.length === 0) {
+    const visualEditor = host && entry.id === 'resourceVisuals' && entry.settings.configuration !== undefined;
+    if (fields.length === 0 && !visualEditor) {
       continue;
     }
 
@@ -242,7 +247,9 @@ export function modelOf(snapshot: HostSnapshot, scope: SettingsScope = HOST_SCOP
     const { description } = entry;
     const title = entry.label || entry.id;
     pages.push({ id: entry.id, title, description, icon: entry.icon, fields: fields.map((field) => field.id) });
-    sections.push({ id: entry.id, label: title, ...(description === '' ? {} : { help: description }), fields });
+    if (fields.length > 0) {
+      sections.push({ id: entry.id, label: title, ...(description === '' ? {} : { help: description }), fields });
+    }
   }
 
   return Object.freeze({

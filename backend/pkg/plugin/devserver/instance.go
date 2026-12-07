@@ -122,7 +122,7 @@ func (inst *DevServerInstance) Start() error {
 		return fmt.Errorf("source plugin ID %q does not match %q", metadata.ID, inst.pluginID)
 	}
 	hasUI, hasBackend := metadata.HasUICapabilities(), metadata.HasBackendCapabilities()
-	if !hasUI && !hasBackend {
+	if !developable(&metadata) {
 		return fmt.Errorf("plugin has no supported development capabilities")
 	}
 	// The manager publishes this instance before Start; State can already run.

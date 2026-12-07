@@ -21,6 +21,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsession"
 	"github.com/omniviewdev/omniview/internal/instance"
 	logging "github.com/omniviewdev/plugin-sdk/log"
+	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
@@ -34,6 +35,14 @@ type PluginRef interface {
 // PluginReloader is the interface for reloading plugins after Go rebuild.
 type PluginReloader interface {
 	ReloadPlugin(id string) error
+}
+
+// developable reports whether a source declares anything development serves:
+// a UI (Vite), a backend (the Go watcher) or visual packs, which the host reads
+// from the source each time the plugin loads, so a reload shows a pack's edits.
+func developable(metadata *config.PluginMeta) bool {
+	return metadata.HasUICapabilities() || metadata.HasBackendCapabilities() ||
+		(metadata.Visuals != nil && len(metadata.Visuals.Packs) > 0)
 }
 
 // DevServerManager manages dev server instances for plugins in development mode.
@@ -217,7 +226,7 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 	if metadata.ID != pluginID {
 		return DevServerState{}, fmt.Errorf("source plugin ID %q does not match %q", metadata.ID, pluginID)
 	}
-	if !metadata.HasUICapabilities() && !metadata.HasBackendCapabilities() {
+	if !developable(&metadata) {
 		return DevServerState{}, fmt.Errorf("plugin has no supported development capabilities")
 	}
 	if _, err = m.ValidateManagedSource(pluginID, devPath); err != nil {

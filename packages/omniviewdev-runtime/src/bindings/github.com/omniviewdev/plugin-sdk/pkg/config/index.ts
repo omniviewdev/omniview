@@ -14,5 +14,6 @@ export {
     PluginTheme,
     PluginThemeColors,
     RequiresSpec,
-    StateIsolationProvenance
+    StateIsolationProvenance,
+    VisualsSpec
 } from "./models.js";

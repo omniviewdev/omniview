@@ -1,11 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, isInaccessible, render, screen, within } from '@testing-library/react';
 import type { ComponentType } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import type { IconName } from '../Icon';
 import { MenuHost, type MenuAction, type MenuItem } from '../Menu';
+import type { TileVisual } from '../KindTile';
+import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { PageHeader, type PageHeaderCommand, type PageHeaderCommands, type PageHeaderProps } from './PageHeader';
 import * as examples from './PageHeader.examples';
 
@@ -112,6 +114,23 @@ describe('PageHeader, the kind tile (design 13 GL1)', () => {
     expect(tile?.getAttribute('data-ov-size')).toBe('20');
     expect(tile?.compareDocumentPosition(screen.getByRole('heading')) ?? 0).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(root(container).querySelector('[data-ov-tile]')).not.toBeNull();
+  });
+
+  it('draws the object\'s resolved visual over the kind\'s glyph, and speaks its identity only when the title and facts do not say it', () => {
+    const visuals: Readonly<Record<string, TileVisual>> = { 'res:monitor': { icon: 'layers', identity: 'Monitor' } };
+    const source: VisualSource = { get: (key) => visuals[key], subscribe: () => () => undefined };
+    const props: Partial<PageHeaderProps> = { tile: { icon: 'box', visual: 'res:monitor', type: 'type:monitors' } };
+    const drawn = (more: Partial<PageHeaderProps> = {}) => <VisualSourceProvider source={source}>{header({ ...props, ...more })}</VisualSourceProvider>;
+    const { container, rerender } = render(drawn());
+    expect(container.querySelector('[data-ov-header-tile] svg')?.getAttribute('data-ov-glyph')).toBe('layers');
+    expect(isInaccessible(screen.getByText('Monitor'))).toBe(false);
+    expect(screen.getByRole('heading', { name: 'orders-api' })).toBeDefined();
+
+    rerender(drawn({ title: 'monitor' }));
+    expect(screen.getAllByText(/^monitor$/iu)).toHaveLength(1);
+
+    rerender(drawn({ facts: [{ text: 'Monitor' }] }));
+    expect(screen.getAllByText('Monitor')).toHaveLength(1);
   });
 
   it('is not there without one', () => {

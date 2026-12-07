@@ -1,4 +1,5 @@
 import { HOST, type PanelStore, type Session, type SessionId } from '../../core/panel';
+import { subjectOfResource } from '../resourceSubject';
 import { offersTakeBack, type TerminalFeedHandle, type TerminalFeedSnapshot, type TerminalFinished, type TerminalRestart, type TerminalTarget } from './feed';
 import { sessionStateOf } from './state';
 import type { OpenFile, OpenFileOrigin, OpenFileTarget } from './openFile';
@@ -759,7 +760,7 @@ export function createTerminalSessions(store: PanelStore, options: TerminalSessi
       };
       entries.set(id, entry);
       if (saved === undefined) {
-        const input = { id, plugin, title: target.title, scope: target.scope, route: target.resource?.route, ...sessionStateOf(first) };
+        const input = { id, plugin, title: target.title, scope: target.scope, route: target.resource?.route, subject: subjectOfResource(target.resource), ...sessionStateOf(first) };
         const opened = opening.split === undefined ? store.openSession({ ...input, tool: TERMINAL_TOOL_ID }, { reveal: opening.reveal }) : store.splitPane(TERMINAL_TOOL_ID, input, { extent: opening.split.extent, beside: opening.split.beside });
         if (opened.status === 'refused') {
           entries.delete(id);

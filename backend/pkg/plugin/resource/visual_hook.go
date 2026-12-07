@@ -1,0 +1,278 @@
+package resource
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+	"github.com/omniviewdev/plugin-sdk/pkg/types"
+)
+
+// The derived store sees every admitted source member: sessions hand it each
+// committed membership change under their own lock, in the same order views
+// see it. The store does bounded work per member (an unchanged observation
+// keeps its facts by pointer and costs nothing) and propagates to the entities
+// a change controls on its own worker.
+
+// SetDerived installs the derived-metadata store. Native composition only.
+func (c *controller) SetDerived(engine *derived.Engine) {
+	c.visuals = engine
+	if engine != nil {
+		c.visualDemand = newVisualDemand(c)
+	}
+}
+
+func (c *controller) newVisualHolder(owner string) *derived.Holder {
+	if c.visuals == nil {
+		return nil
+	}
+	return c.visuals.NewHolder(owner)
+}
+
+// linkAuthorities binds a source session's derived links to the authorities
+// the host gave their target types on the session's route. A plugin stamps a
+// link with the authority it read the linking resource under; every type of a
+// route has its own authority unless the plugin hints they share one, so
+// without this a controller or member link names no entity.
+type linkAuthorities struct {
+	resolver   *AuthorityResolver
+	plugin     string
+	connection string
+}
+
+func (l *linkAuthorities) LinkAuthority(provider, typ string) (string, bool) {
+	return l.resolver.Bound(l.plugin, l.connection, provider, typ)
+}
+
+// linkAuthoritiesFor binds links observed on one plugin route.
+func (c *controller) linkAuthoritiesFor(pluginID, connectionID string) linkAuthorities {
+	c.finite.mu.Lock()
+	defer c.finite.mu.Unlock()
+	return linkAuthorities{resolver: c.finite.authorities[pluginID], plugin: pluginID, connection: connectionID}
+}
+
+// memberFacts retains an observation's derived facts, keeping prior when they
+// did not change. A Derived that fails the type's declaration is dropped with a
+// log line; the observation itself is kept.
+func (s *sourceSession) memberFacts(o resourcev2.SourceObservation, prior *derived.FactSet, frame sourceFrameContext) *derived.FactSet {
+	if s.visuals == nil || prior.Same(o.Derived, &s.links) {
+		return prior
+	}
+	if o.Derived == nil || frame.descriptor == nil {
+		return nil
+	}
+	err := resourcev2.ValidateDerivedFacts(*frame.descriptor, *o.Derived)
+	var facts *derived.FactSet
+	if err == nil {
+		facts, err = derived.NewFactSet(o.Derived, &s.links)
+	}
+	if err != nil {
+		if logger := s.coordinator.ctrl.logger; logger != nil {
+			logger.Warnw(context.Background(), "dropped derived facts that do not match the type's declaration",
+				"pluginID", s.pluginID, "resourceType", s.target.Type, "errorClass", telemetryutil.ErrorClass(err))
+		}
+		return nil
+	}
+	return facts
+}
+
+// priorFacts is the facts of the member this observation replaces, current or
+// stale.
+func (s *sourceSession) priorFacts(key string, touched map[string]*sourceMember) *derived.FactSet {
+	if next, ok := touched[key]; ok {
+		if next == nil {
+			return nil
+		}
+		return next.facts
+	}
+	if staged, ok := s.staging[key]; ok {
+		return staged.facts
+	}
+	if member, ok := s.members[key]; ok {
+		return member.facts
+	}
+	return s.stale[key].facts
+}
+
+func observedOf(key string, member sourceMember) derived.Observed {
+	h := member.header
+	name := h.reference.Address.ID
+	if h.displayName != nil {
+		name = *h.displayName
+	}
+	out := derived.Observed{Key: key, Reference: &h.reference, Name: name, Facts: member.facts}
+	if member.metadata != nil {
+		out.Labels, out.HasLabels = member.metadata.Labels, true
+	}
+	return out
+}
+
+// visualReplaceLocked counts the controller links a snapshot replacement
+// changes while the replaced membership is still whole: an incomplete
+// replacement may keep the replaced table as its stale table and delete the
+// members it saw from it. It returns the replaced membership for
+// visualSnapshotLocked.
+func (s *sourceSession) visualReplaceLocked() map[string]sourceMember {
+	if s.visuals == nil {
+		return nil
+	}
+	for key, member := range s.staging {
+		s.visualFactsDeltaLocked(s.members[key].facts, member.facts)
+	}
+	for key, old := range s.members {
+		if _, seen := s.staging[key]; !seen {
+			s.visualFactsDeltaLocked(old.facts, nil)
+		}
+	}
+	return s.members
+}
+
+// visualSnapshotLocked commits a replaced membership. A member a complete
+// snapshot no longer has is gone. One an incomplete snapshot did not see is
+// stale: not current and not known to be gone, so the session stops holding it
+// without retracting anything, as its views stop showing it. Every current
+// member is observed.
+func (s *sourceSession) visualSnapshotLocked(replaced map[string]sourceMember, exhausted bool) {
+	if s.visuals == nil {
+		return
+	}
+	batch := visualBatch{holder: s.visuals}
+	for key := range replaced {
+		if _, kept := s.members[key]; kept {
+			continue
+		}
+		if exhausted {
+			batch.tx().Remove(key)
+		} else {
+			batch.tx().Detach(key)
+		}
+	}
+	for key, member := range s.members {
+		if member.header != nil {
+			batch.tx().Upsert(observedOf(key, member))
+		}
+	}
+	batch.commit()
+	s.coordinator.ctrl.visualDemand.observe(s)
+}
+
+// visualBatchSize bounds the members one store transaction applies: a
+// snapshot of tens of thousands commits in slices, each resolving only its own
+// entities, so other sessions and readers take the store between them. The
+// slice's own entities still resolve in its commit, so the records the session
+// then emits carry their visuals.
+const visualBatchSize = 256
+
+// visualBatch spreads a session's membership changes over bounded transactions.
+type visualBatch struct {
+	holder *derived.Holder
+	open   derived.Tx
+	count  int
+}
+
+// tx is the transaction the next change goes to.
+func (b *visualBatch) tx() derived.Tx {
+	if b.count == visualBatchSize {
+		b.commit()
+	}
+	if b.count == 0 {
+		b.open = b.holder.Begin()
+	}
+	b.count++
+	return b.open
+}
+
+func (b *visualBatch) commit() {
+	if b.count != 0 {
+		b.open.Commit()
+		b.count = 0
+	}
+}
+
+// visualChangesLocked commits one change batch: the keys it removed and the
+// members it installed.
+func (s *sourceSession) visualChangesLocked(touched map[string]*sourceMember, gone []string) {
+	if s.visuals == nil {
+		return
+	}
+	batch := visualBatch{holder: s.visuals}
+	for _, key := range gone {
+		batch.tx().Remove(key)
+	}
+	for key, next := range touched {
+		if next != nil && next.header != nil {
+			batch.tx().Upsert(observedOf(key, *next))
+		}
+	}
+	batch.commit()
+	s.coordinator.ctrl.visualDemand.observe(s)
+}
+
+// visualDetachLocked releases the session's membership without saying any
+// member is gone: a retired membership (closed, rebound, failed or no longer
+// accessible) retracts nothing.
+func (s *sourceSession) visualDetachLocked() {
+	if s.visuals == nil {
+		return
+	}
+	batch := visualBatch{holder: s.visuals}
+	for key := range s.members {
+		batch.tx().Detach(key)
+	}
+	batch.commit()
+	s.coordinator.ctrl.visualDemand.forget(s)
+}
+
+// visualViewsLocked routes the session's changes to its window while views read it.
+func (s *sourceSession) visualViewsLocked() {
+	if s.visuals != nil {
+		s.visuals.SetViews(len(s.views))
+	}
+}
+
+// visualsOf is a record's bindings when it is emitted.
+func (c *controller) visualsOf(addressKey string) *derived.Visuals {
+	if c == nil || c.visuals == nil {
+		return nil
+	}
+	return c.visuals.VisualsOf(addressKey)
+}
+
+// A record's visuals JSON is bounded before the record is queued: its own
+// style plus one per part, each with its key.
+const (
+	visualStyleJSONBound = 32 + 6*(64+78+5+7+256) + 96
+	visualPartJSONBound  = visualStyleJSONBound + 6*(resourcev2.MaxFactNameBytes+1+resourcev2.MaxFactTextBytes) + 8
+)
+
+func visualsJSONBound(member sourceMember) int {
+	return visualStyleJSONBound + len(member.facts.Parts())*visualPartJSONBound
+}
+
+// visualConnections is what connection rules read of a plugin's displayed
+// connections: the name a window shows, and the labels that are scalars.
+func visualConnections(connections []types.Connection) []derived.NamedInput {
+	out := make([]derived.NamedInput, 0, len(connections))
+	for _, connection := range connections {
+		input := derived.NamedInput{ID: connection.ID, Name: connection.Name}
+		for key, value := range connection.Labels {
+			var text string
+			switch typed := value.(type) {
+			case string:
+				text = typed
+			case bool, float64, float32, int, int64, int32, uint64, uint32:
+				text = fmt.Sprint(typed)
+			default:
+				continue
+			}
+			if input.Labels == nil {
+				input.Labels = make(map[string]string, len(connection.Labels))
+			}
+			input.Labels[key] = text
+		}
+		out = append(out, input)
+	}
+	return out
+}

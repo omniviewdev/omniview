@@ -238,8 +238,10 @@ func (item queuedSourceViewEvent) release(ledger *sourceTransientLedger) {
 }
 
 // Only the delivery worker materializes bodies. Captured immutable handles and
-// all decode/output scratch remain charged through synchronous delivery.
-func (item queuedSourceViewEvent) materialize(owner, targetID string) (HostSourceViewEvent, error) {
+// all decode/output scratch remain charged through synchronous delivery. Each
+// record carries its visuals as the derived store holds them now, so a record is
+// never older than a visual change emitted before it.
+func (item queuedSourceViewEvent) materialize(ctrl *controller, owner, targetID string) (HostSourceViewEvent, error) {
 	event := item.event
 	if event.Status != nil && event.Status.Coverage != nil {
 		status := event.Status.copyCoverage()
@@ -264,6 +266,7 @@ func (item queuedSourceViewEvent) materialize(owner, targetID string) (HostSourc
 		if err != nil {
 			return event, err
 		}
+		envelope.Visuals = ctrl.visualsOf(envelope.AddressKey)
 		records = append(records, envelope)
 		if event.MemberRevisions != nil {
 			event.MemberRevisions[i] = member.header.memberRevision
@@ -458,6 +461,11 @@ func sourceViewRecordSize(member sourceMember, binding resourcev2.Representation
 		}
 		output += stampBytes
 	}
+	visuals := visualsJSONBound(member)
+	if visuals > limit-output {
+		return 0, false
+	}
+	output += visuals
 	// Row digests have a fixed length. The canonical address key is admitted
 	// once; no body reconstruction or view-specific key is needed for sizing.
 	record := HostRecord{
@@ -909,7 +917,7 @@ func (v *sourceView) emitLoop() {
 			v.mu.Unlock()
 			func() {
 				defer item.release(v.transientLedger)
-				event, err := item.materialize(v.owner, v.targetID)
+				event, err := item.materialize(v.ctrl, v.owner, v.targetID)
 				if err != nil {
 					v.logError("materialize", err)
 				}

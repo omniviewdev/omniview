@@ -6,7 +6,9 @@ import * as curated from './v1';
 // is a reviewed change to the contract (and to `api/ui-v1.api.md`), not a side effect of a re-export. The types are checked by the API report.
 const VALUES = [
   'ErrorTypes',
+  'connectionVisualKey',
   'extensionRootOf',
+  'folderVisualKey',
   'isCancelledError',
   'jsonToValue',
   'listConnections',
@@ -14,17 +16,25 @@ const VALUES = [
   'parseAppError',
   'pluginData',
   'resolveResourceSchema',
+  'resourceVisualKey',
+  'typeVisualKey',
   'useConnectionMetadata',
   'useConnectionReadiness',
   'useConnections',
   'useResolvedResourceTarget',
   'useResourceTypes',
   'useResources',
+  'useVisual',
+  'useWatchedVisual',
   'valueToJSON',
+  'visualSource',
 ] as const;
 
 // These names belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
-const ONLY_HERE: readonly string[] = ['extensionRootOf', 'listConnections', 'openLogSession', 'pluginData', 'resolveResourceSchema', 'useConnectionMetadata'];
+const ONLY_HERE: readonly string[] = [
+  'connectionVisualKey', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'pluginData', 'resolveResourceSchema',
+  'resourceVisualKey', 'typeVisualKey', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
+];
 
 describe('@omniviewdev/runtime/ui/v1', () => {
   it('exposes exactly the curated owner values', () => {

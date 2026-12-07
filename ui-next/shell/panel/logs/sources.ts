@@ -405,7 +405,7 @@ function noteOf(row: LogSourceRow, limit: number | undefined): string | undefine
   return row.state === 'failed' && row.code !== undefined && row.code !== '' ? row.code : undefined;
 }
 
-/** A row of the feed's catalog as the picker draws it. */
+/** A row of the feed's catalog as the picker draws it: its visual is the glyph of the row, and only of the row (a line of the log never draws one). */
 export function rowOf(row: LogSourceRow, limit: number | undefined): PagedPickerRow {
-  return { id: row.id, label: row.label, values: row.labels, default: row.default, state: row.state, note: noteOf(row, limit) };
+  return { id: row.id, label: row.label, values: row.labels, default: row.default, state: row.state, note: noteOf(row, limit), visual: row.visual };
 }

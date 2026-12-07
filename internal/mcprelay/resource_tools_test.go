@@ -37,6 +37,8 @@ type generatedNativeSource struct {
 	typeCount                 int
 	displayName               string
 	onActions                 func()
+	// facts, when set, is declared as a "tier" fact and returned with every record.
+	facts *resourcev2.DerivedFacts
 }
 
 func (source *generatedNativeSource) Catalog(_ context.Context, request resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
@@ -72,6 +74,9 @@ func (source *generatedNativeSource) Catalog(_ context.Context, request resource
 	if source.gets {
 		get := resourcev2.Capability{Operation: resourcev2.OperationGet, Scope: resourcev2.QueryScope{}}
 		descriptor.Capabilities = append(descriptor.Capabilities, get)
+	}
+	if source.facts != nil {
+		descriptor.Facts = []resourcev2.FactField{{Name: "tier", Kind: resourcev2.FactKindString}}
 	}
 	if source.actions {
 		descriptor.Capabilities = append(descriptor.Capabilities, resourcev2.Capability{Operation: resourcev2.OperationAction, Scope: resourcev2.QueryScope{}})
@@ -113,7 +118,9 @@ func (source *generatedNativeSource) Enumerate(ctx context.Context, request reso
 	}
 	records := make([]resourcev2.Record, 0, end-start)
 	for index := start; index < end; index++ {
-		records = append(records, generatedRecord(request.Target, fmt.Sprint(index)))
+		record := generatedRecord(request.Target, fmt.Sprint(index))
+		record.Derived = source.facts
+		records = append(records, record)
 	}
 	var next *string
 	if end < 700 {
@@ -124,7 +131,9 @@ func (source *generatedNativeSource) Enumerate(ctx context.Context, request reso
 	return resourcev2.SourcePage{Records: records, NextCursor: next, Count: resourcev2.Count{Kind: "unknown"}, Coverage: resourcev2.Coverage{Kind: "partial", Paths: []string{}, Reason: "Native source page only."}, Consistency: "bestEffort", SourceRevision: &revision}, nil
 }
 func (source *generatedNativeSource) Get(_ context.Context, request resourcev2.GetRequest) (resourcev2.Record, error) {
-	return generatedRecord(addressTarget(request.Route, request.Reference.Address), request.Reference.Address.ID), nil
+	record := generatedRecord(addressTarget(request.Route, request.Reference.Address), request.Reference.Address.ID)
+	record.Derived = source.facts
+	return record, nil
 }
 func addressTarget(route resourcev2.AccessRoute, address resourcev2.ResourceAddress) resourcev2.ReadTarget {
 	return resourcev2.ReadTarget{

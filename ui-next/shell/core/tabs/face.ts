@@ -1,5 +1,6 @@
 import { isObject } from './json';
 import { normaliseRoute, paramsText } from './route';
+import { normaliseSubject } from './subject';
 import { LIMITS, type Crumb, type CrumbInput, type Description, type Face, type Route, type Scope, type TabRoute } from './types';
 
 // What a plugin says about a route, made into what a tab keeps: every field present, text trimmed, the scope label short (ch16 S10, S17, DM1).
@@ -47,6 +48,7 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
   const facets = Array.isArray(source.facets) ? [...new Set((source.facets as readonly unknown[]).map(text).filter((facet) => facet !== ''))].slice(0, LIMITS.facets) : [];
   const scope = scopeOf(source.scope);
   const pluginName = text(source.pluginName);
+  const subject = normaliseSubject(source.subject);
   return Object.freeze({
     title: text(source.title) || titleOf(route),
     icon: text(source.icon),
@@ -56,6 +58,7 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
     pluginName,
     singleton: route.kind === undefined && source.singleton === true,
     identity: route.kind === undefined && source.identity === 'none' ? ('none' as const) : ('key' as const),
+    ...(subject === undefined ? {} : { subject }),
   });
 }
 
@@ -92,5 +95,21 @@ export function savedFace(value: unknown, route: Route): Face {
     pluginName: text(source.pluginName),
     singleton: source.singleton === true,
     identity: source.identity === 'none' ? 'none' : undefined,
+    subject: normaliseSubject(source.subject),
   });
+}
+
+/**
+ * The face a plugin describes for a place a tab already shows, with the key of the resource's own visual that the tab had when the description does not carry one. A page publishes that key with its frame, and a frame lives in memory only:
+ * a tab that was restored, reopened or copied is described by the type of its resource until its page is shown again, and would lose the picture a rule or a pack gave the resource. The type and the glyph are the plugin's now; only the key
+ * the description lacks is kept, and the caller says the place is the same.
+ */
+export function keepVisual(described: Face, held: Face): Face {
+  const visual = held.subject?.visual;
+  if (visual === undefined || described.subject === undefined || described.subject.visual !== undefined) {
+    return described;
+  }
+
+  const subject = normaliseSubject({ ...described.subject, visual });
+  return subject === undefined ? described : Object.freeze({ ...described, subject });
 }

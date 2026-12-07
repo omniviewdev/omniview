@@ -2,6 +2,7 @@ import { DataView, ErrorBody, IconButton, MissingValue, ProgressBar, Status, tip
 import { createContext, useContext, useEffect, useRef, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
+import { TargetCell } from '../TargetCell';
 import { ago, stampOf } from './ago';
 import styles from './Operations.module.css';
 import { OPERATIONS_EMPTY, OPERATIONS_ICON, OPERATIONS_UNAVAILABLE } from './tool';
@@ -35,7 +36,7 @@ function useCommands(): Commands {
   return commands;
 }
 
-/** Words of a cell that may be cut: the title, the source, the connection. The cell cuts them with an ellipsis and the window's one tooltip says them whole while they are cut. */
+/** Words of a cell that may be cut: the title and the source (the target has its own cell, `../TargetCell`). The cell cuts them with an ellipsis and the window's one tooltip says them whole while they are cut. */
 function Clipped({ children }: { readonly children: string }) {
   return (
     <span className={styles.clip} data-ov-clip="">
@@ -147,7 +148,7 @@ function ActionsCell({ row }: { readonly row: Operation }) {
 const COLUMNS: ReadonlyArray<DataTableColumn<Operation>> = [
   { id: 'operation', header: 'Operation', fit: 'id', text: (row) => row.title, cell: (row) => <Clipped>{row.title}</Clipped> },
   { id: 'source', header: 'Source', fit: 'fixed', width: 128, cell: (row) => <Clipped>{row.source.name}</Clipped> },
-  { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <Clipped>{row.target}</Clipped>) },
+  { id: 'target', header: 'Target', fit: 'fixed', width: 160, cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />) },
   { id: 'state', header: 'State', fit: 'fixed', width: 152, cell: stateCell },
   { id: 'progress', header: 'Progress', fit: 'fixed', width: 144, cell: (row) => <ProgressCell row={row} /> },
   { id: 'started', header: 'Started', fit: 'fixed', width: 104, cell: (row) => <StartedCell at={row.startedAt} /> },

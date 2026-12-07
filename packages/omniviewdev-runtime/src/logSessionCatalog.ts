@@ -8,7 +8,7 @@ import {
   ListSources,
   UpdateSelection,
 } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2/servicewrapper';
-import type { LogFacet, LogFacetValue, LogFacetValuePage, LogSelectionResult, LogSessionCatalog, LogSourcePage, LogSourceQuery, LogSourceRow } from './logSessionTypes';
+import type { LogFacet, LogFacetValue, LogFacetValuePage, LogSelectionResult, LogSessionCatalog, LogSourcePage, LogSourceQuery, LogSourceRow, LogSourceVisual, LogSourceVisualInput } from './logSessionTypes';
 import { filtersWire, nonNegativeInteger, parseSource, selectionWire } from './logSessionWire';
 import { encodeRequestJSON } from './resource/v2/requestJSON';
 
@@ -26,6 +26,8 @@ export interface CatalogSession {
   /** Settles when the call that opens the session has answered: it rejects with that call's failure. */
   readonly ready: Promise<void>;
   readonly isClosed: () => boolean;
+  /** A source's visual keys, as the session holds them for its own list. */
+  readonly visualOf: (source: LogSourceVisualInput) => LogSourceVisual | undefined;
 }
 
 const closed = (): Error => new Error('The log session is closed.');
@@ -37,11 +39,12 @@ const valueOf = ({ value, count }: FacetValue): LogFacetValue => ({ value, count
 const facetOf = ({ key, values, more }: Facet): LogFacet => ({ key, values: values.map(valueOf), more });
 
 /** The sources of a page that this runtime can place: one in a state it does not know is left out. */
-function rowsOf(page: SourcePage, several: boolean): LogSourceRow[] {
+function rowsOf(page: SourcePage, several: boolean, visualOf: CatalogSession['visualOf']): LogSourceRow[] {
   const rows: LogSourceRow[] = [];
   for (const info of page.sources) {
     const source = parseSource(info, several);
     if (source !== undefined) {
+      const visual = visualOf(source);
       rows.push({
         id: source.id,
         label: source.label,
@@ -54,6 +57,7 @@ function rowsOf(page: SourcePage, several: boolean): LogSourceRow[] {
         waitingReason: source.waitingReason,
         selected: source.selected,
         pinned: source.pinned,
+        ...(visual === undefined ? {} : { visual }),
       });
     }
   }
@@ -114,7 +118,7 @@ export function createCatalog(session: CatalogSession): LogSessionCatalog {
           throw new Error('The log provider returned no page of sources.');
         }
         return {
-          sources: rowsOf(page, several),
+          sources: rowsOf(page, several, session.visualOf),
           next: page.next === '' ? undefined : page.next,
           revision: page.revision,
           total: countOf(page.total),

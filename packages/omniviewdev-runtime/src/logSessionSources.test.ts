@@ -104,6 +104,30 @@ describe('sources.list', () => {
     void session.close();
   });
 
+  // A chip and a picker row subscribe by their source's visual keys: a new object for the same keys would draw them again with every page and every change of the session.
+  it('gives each source the visual keys the request says, asked once per source and its labels: the same object in the session\'s list and in every page', async () => {
+    const sourceVisual = vi.fn((source: { readonly labels: Readonly<Record<string, string>> }) => ({ visual: `res:${source.labels.pod ?? ''}` }));
+    const creation = CancellablePromise.withResolvers<Reply | null>();
+    transport.create.mockReturnValue(creation.promise);
+    const session = openLogSession({ plugin: 'sources-plugin', connection: 'conn-1', origins: [{ resourceKey: 'k8s:/pods', resourceId: 'web-0' }], sourceVisual });
+    creation.resolve(reply(session.id, { sources: [info('a', 'streaming')] }));
+    await settle();
+
+    const listed = session.getSnapshot().sources[0]?.visual;
+    expect(listed).toEqual({ visual: 'res:a' });
+    transport.listSources.mockReturnValue(answered({ sources: [info('a', 'streaming', { selected: false })], next: '', revision: 2 }));
+    const first = await session.sources.list({}, undefined);
+    const second = await session.sources.list({}, undefined);
+    expect(first.sources[0]?.visual).toBe(listed);
+    expect(second.sources[0]?.visual).toBe(listed);
+    expect(sourceVisual).toHaveBeenCalledOnce();
+
+    transport.listSources.mockReturnValue(answered({ sources: [info('a', 'streaming', { labels: { pod: 'b' } })], next: '', revision: 3 }));
+    expect((await session.sources.list({}, undefined)).sources[0]?.visual).toEqual({ visual: 'res:b' });
+    expect(sourceVisual).toHaveBeenCalledTimes(2);
+    void session.close();
+  });
+
   it('asks for the first page of everything with an empty query and no cursor, and says no next page for the last', async () => {
     const session = await opened();
     transport.listSources.mockReturnValue(answered({ sources: [], next: '', revision: 1 }));

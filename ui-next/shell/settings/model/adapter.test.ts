@@ -137,8 +137,8 @@ describe('what is not drawn, and why', () => {
     ]);
   });
 
-  it('omits by name only what has a reason of its own: the native terminal application, until its discovery-backed picker exists, and the list of turned-off extensions', () => {
-    expect(Object.keys(NOT_DRAWN)).toEqual(['terminal.nativeApplication', 'extensions.disabled']);
+  it('omits settings that have dedicated controls instead of exposing their wire text', () => {
+    expect(Object.keys(NOT_DRAWN)).toEqual(['terminal.nativeApplication', 'extensions.disabled', 'resourceVisuals.configuration']);
     expect(kindOf('terminal.nativeApplication')).toBeUndefined();
     expect(reason('terminal.nativeApplication')).toBe('picker');
   });
@@ -157,6 +157,16 @@ describe('what is not drawn, and why', () => {
     const theirs = modelOf({ categories: { plugin: category('plugin', 'Acme', '', '', [setting('extensions.disabled', 'text', 'Their own list', '', 'a')]) } }, { kind: 'plugin', pluginId: 'acme' });
     expect(theirs.pages[0]?.fields).toEqual(['extensions.disabled']);
     expect(theirs.notDrawn).toEqual([]);
+  });
+
+  it('offers the resource visual editor without exposing its saved configuration as a field', () => {
+    const resourceVisuals = category('resourceVisuals', 'Resource Visuals', '', 'paintbrush', [
+      setting('configuration', 'text', 'Resource visual configuration', '', '{"version":1}'),
+    ]);
+    const visualModel = modelOf({ categories: { ...REAL.categories, resourceVisuals } });
+    expect(visualModel.pages.slice(0, 3).map(page => page.id)).toEqual(['appearance', 'resourceVisuals', 'general']);
+    expect(visualModel.pages[1]?.fields).toEqual([]);
+    expect(visualModel.initial['resourceVisuals.configuration']).toBeUndefined();
   });
 
   it('leaves out a setting that is for developers: none of the host\'s core settings is, and no flag says developer mode is on here', () => {

@@ -198,6 +198,16 @@
     background-color: var(--ov-accent);
   }
 
+  /* The glyph of a row's visual: 16 px and no more, between the mark and the label (the row's 8 px gap on both sides, so the label starts 24 px further in). It never makes a row taller: the rows are one height and the window is arithmetic. */
+  .glyph {
+    display: inline-flex;
+    flex: 0 0 16px;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+  }
+
   .body {
     display: flex;
     flex: 1 1 auto;

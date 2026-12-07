@@ -1,5 +1,6 @@
 import { identities, type IdentityEntry } from './identity';
 import { sameItems } from './json';
+import { sameSubject } from './subject';
 import type { Breadcrumb, Identity, Selectors, StripItem, Tab, TabId, TabsState } from './types';
 
 // What a tab strip, a page host and a status-bar breadcrumb each subscribe to. Every selector is a function of the snapshot. One that only reads a part of the state returns
@@ -26,11 +27,12 @@ const stripItemOf = (id: TabId, identity: Identity, tab: Tab): StripItem =>
     unsaved: tab.flags.unsaved,
     attention: tab.flags.attention,
     singleton: tab.face.singleton,
+    ...(tab.face.subject === undefined ? {} : { subject: tab.face.subject }),
   });
 
 const sameStripItem = (item: StripItem, identity: Identity, tab: Tab): boolean =>
   item.identity === identity && item.icon === tab.face.icon && item.scope === (tab.face.scope?.label ?? '') && item.pinned === tab.flags.pinned && item.preview === tab.flags.preview
-  && item.unsaved === tab.flags.unsaved && item.attention === tab.flags.attention && item.singleton === tab.face.singleton;
+  && item.unsaved === tab.flags.unsaved && item.attention === tab.flags.attention && item.singleton === tab.face.singleton && sameSubject(item.subject, tab.face.subject);
 
 /** The selectors of one store. Their caches belong to it: two stores share nothing. */
 export function createSelectors(): Selectors {

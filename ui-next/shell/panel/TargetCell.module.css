@@ -1,0 +1,28 @@
+/* The Target cell of the Problems and Operations tables (./TargetCell.tsx). Host composition, so every rule sits in ov.shell, above the kit's parts. The Target is a fixed column, which does not clip its cells (the table clips a flexible
+   column's): the name is cut here with an ellipsis, in the box that carries the clip marker. */
+@layer ov.shell {
+  .name {
+    display: block;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A row about a connection: its glyph, 16 px and never shrunk, and 4 px before the name (the gap the Condition cell puts between its status glyph and its word), which takes what is left of the cell. */
+  .target {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .glyph {
+    display: inline-flex;
+    flex: none;
+  }
+
+  .target > .name {
+    flex: 1 1 auto;
+  }
+}

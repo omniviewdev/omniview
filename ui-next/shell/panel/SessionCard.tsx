@@ -1,6 +1,7 @@
-import { Button, Icon, KeyValue, KindTile, Link, LinkProvider, Status, Text, isIconName, type LinkActivation, type LinkHandler } from '@omniviewdev/kit';
+import { Button, KeyValue, KindTile, Link, LinkProvider, Status, Text, isIconName, type LinkActivation, type LinkHandler } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
 import type { Route, SessionId } from '../core/panel';
+import { SessionGlyph, SubjectGlyph } from '../SubjectGlyph';
 import { cardOf, type CardAction } from './card';
 import styles from './Card.module.css';
 import { usePanel } from './context';
@@ -86,15 +87,17 @@ export function SessionCard({ id }: { readonly id: SessionId }) {
       ),
     },
   ];
+  // The resource's own glyph: the one its card names, else the tool's. A session that is about a resource draws the resource as the store knows it; the glyph is what draws until it does.
+  const resourceIcon = card.resource?.icon !== undefined && isIconName(card.resource.icon) ? card.resource.icon : isIconName(tool.icon) ? tool.icon : FALLBACK_GLYPH;
   return (
     <div className={styles.card} data-shell-part="sessionCard">
       <div className={styles.head}>
-        <Icon name={isIconName(card.icon) ? card.icon : FALLBACK_GLYPH} />
+        <SessionGlyph icon={isIconName(card.icon) ? card.icon : FALLBACK_GLYPH} subject={session.subject} />
         <Text variant="title">{card.kind}</Text>
       </div>
       {card.resource === undefined ? null : (
         <div className={styles.resource}>
-          <KindTile icon={card.resource.icon !== undefined && isIconName(card.resource.icon) ? card.resource.icon : isIconName(tool.icon) ? tool.icon : FALLBACK_GLYPH} />
+          {session.subject === undefined ? <KindTile icon={resourceIcon} /> : <SubjectGlyph icon={resourceIcon} subject={session.subject} size={20} />}
           <span className={styles.resourceName}>
             <Resource label={card.resource.label} route={card.resource.route} disabled={card.resource.disabledReason !== undefined} />
           </span>

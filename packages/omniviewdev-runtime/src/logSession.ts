@@ -62,6 +62,8 @@ import type {
   LogSessionSupportedOptions,
   LogSourceReplay,
   LogSourceSelection,
+  LogSourceVisual,
+  LogSourceVisualInput,
 } from './logSessionTypes';
 import {
   dropsOf,
@@ -280,8 +282,39 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     }
   };
 
-  const viewOf = (record: SourceRecord): LogSessionSource =>
-    (record.view ??= {
+  // A source's visual keys, asked of the plugin once per source the session lists and again only when its labels change: a source keeps its object, and a row of the catalog for it gets the same one.
+  const visuals = new Map<string, { readonly labels: Readonly<Record<string, string>>; readonly visual: LogSourceVisual | undefined }>();
+  /** The plugin's visual keys for a source, asked anew. */
+  const describeVisual = (source: LogSourceVisualInput): LogSourceVisual | undefined => {
+    try {
+      return request.sourceVisual?.({ id: source.id, label: source.label, labels: source.labels });
+    } catch (error) {
+      console.error('A log source visual failed:', error);
+      return undefined;
+    }
+  };
+  const visualFor = (source: LogSourceVisualInput): LogSourceVisual | undefined => {
+    if (request.sourceVisual === undefined) {
+      return undefined;
+    }
+
+    const held = visuals.get(source.id);
+    if (held !== undefined && (held.labels === source.labels || sameLabels(held.labels, source.labels))) {
+      return held.visual;
+    }
+
+    const visual = describeVisual(source);
+    visuals.set(source.id, { labels: source.labels, visual });
+    return visual;
+  };
+
+  const viewOf = (record: SourceRecord): LogSessionSource => {
+    if (record.view !== undefined) {
+      return record.view;
+    }
+
+    const visual = visualFor(record);
+    record.view = {
       id: record.id,
       label: record.label,
       labels: record.labels,
@@ -292,7 +325,10 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       replay: record.replay,
       selected: record.selected,
       pinned: record.pinned,
-    });
+      ...(visual === undefined ? {} : { visual }),
+    };
+    return record.view;
+  };
 
   /**
    * Why nothing streams while the session stays open: no source holds a slot, at least one selected source failed, and none waits or is not openable yet. The listing says it at once and the counts the plugin gave say what the listing does not (a catalog that is
@@ -349,6 +385,7 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
       }
       if (!record.pinned && record.lastSeq < oldestHeld) {
         sources.delete(record.id);
+        visuals.delete(record.id);
         caughtUp.delete(record.id);
         removed.delete(record);
         surplus--;
@@ -1039,7 +1076,8 @@ export function openLogSession(request: LogSessionOpenRequest, options: LogSessi
     return closing;
   };
 
-  const catalog = createCatalog({ plugin, connection, id, several, ready, isClosed: () => closed });
+  // A row of the catalog for a source the session lists gets that source's object; one for a source it does not list is asked for its own, and nothing of it is kept.
+  const catalog = createCatalog({ plugin, connection, id, several, ready, isClosed: () => closed, visualOf: (source) => (sources.has(source.id) ? visualFor(source) : describeVisual(source)) });
 
   // Open. Both topics are subscribed before the call leaves (output the host sends while it is still answering is kept, bounded), and the store takes them over at once: lines and events reach it from the first.
   try {

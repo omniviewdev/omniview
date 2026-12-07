@@ -248,7 +248,7 @@ func TestSourceViewChangesDeferBodiesUntilDelivery(t *testing.T) {
 	require.Len(t, v.queue, 1)
 	require.Empty(t, v.queue[0].event.Upserts, "the locked queue stores only immutable member handles")
 	require.Len(t, v.queue[0].members, len(members))
-	event, err := v.queue[0].materialize(v.owner, v.targetID)
+	event, err := v.queue[0].materialize(v.ctrl, v.owner, v.targetID)
 	require.NoError(t, err)
 	require.Len(t, event.Upserts, len(members))
 	for _, upsert := range event.Upserts {
@@ -298,7 +298,7 @@ func TestSourceViewDepth64SnapshotAndChanges(t *testing.T) {
 	require.Equal(t, generation, v.generation)
 	require.Nil(t, v.control)
 	require.Len(t, v.queue, 1)
-	event, err := v.queue[0].materialize(v.owner, v.targetID)
+	event, err := v.queue[0].materialize(v.ctrl, v.owner, v.targetID)
 	require.NoError(t, err)
 	require.Len(t, event.Upserts, 1)
 	size, ok := sourceViewSize(event, sourceViewQueueBytes)

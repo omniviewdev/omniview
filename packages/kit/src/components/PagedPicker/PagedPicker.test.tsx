@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
+import type { IconName } from '../Icon';
 import { MenuHost, type MenuItem } from '../Menu';
 import { PagedPicker } from './PagedPicker';
 import { NO_SELECTION } from './selection';
@@ -448,6 +449,12 @@ describe('PagedPicker: the list', () => {
   it('says the size of the set is not known (-1) when the catalog does not say how many match', async () => {
     await opened({ rows: rows(0, 3), next: 'p2' });
     expect(options().map((row) => row.getAttribute('aria-setsize'))).toEqual(['-1', '-1', '-1']);
+  });
+
+  it('draws the glyph of a row\'s visual between its mark and its label, and none for a row that has none; a glyph the registry lacks is the generic one and never throws', async () => {
+    const visuals: ReadonlyArray<PagedPickerRow['visual']> = [{ visual: 'res:a', fallback: 'server' }, undefined, { visual: 'res:b', fallback: 'not-a-glyph' as IconName }];
+    await opened({ rows: rows(0, 3).map((entry, index) => ({ ...entry, visual: visuals[index] })), matching: 3 });
+    expect(options().map((entry) => entry.querySelector('[data-ov-tone] [data-ov-glyph]')?.getAttribute('data-ov-glyph') ?? null)).toEqual(['server', null, 'box']);
   });
 
   it('mounts a window of the rows and not all of them, the rows in view and a few round them, and the window moves with the scroll with every row keeping its place', async () => {

@@ -2,13 +2,14 @@ import { DataView, IconButton, MissingValue, Status, tip, type DataTableColumn }
 import { createContext, useContext, useSyncExternalStore, type ReactElement } from 'react';
 import { PanelEmpty } from '../PanelEmpty';
 import type { OpenSubject } from '../subject';
+import { TargetCell } from '../TargetCell';
 import styles from './Problems.module.css';
 import { PROBLEMS_EMPTY, PROBLEMS_EMPTY_ICON, OPEN_ICON } from './tool';
 import type { Condition, Problems } from './types';
 import { NO_PAGE, NO_TARGET, openLabel, PROBLEM_NOUNS, PROBLEMS_LABEL, ROLE_OF } from './words';
 
 // The body of the Problems tool (ch16 S121; the mock's shell-panel.js 2211-2238): the conditions that are true now as one table, the Condition (a status of the severity, with the producer's own word), the Source (the plugin),
-// the Target (what it is about) and the button that opens the row's subject; while none is true, the panel's empty state. It reads the model through `useSyncExternalStore`, so it renders when the model said something changed
+// the Target (what it is about, with the connection's glyph where it is about one) and the button that opens the row's subject; while none is true, the panel's empty state. It reads the model through `useSyncExternalStore`, so it renders when the model said something changed
 // and for nothing else, and the model keeps every row's object while it says the same, so a row renders only when its own condition did (the kit's table renders a row when its object changes).
 //
 // First slice (docs/ui-next/status/PT1.md): no Since column (no producer says when a plugin's or a connection's condition began), no filters, no toolbar and no inspector. Each is a later slice, and no control stands in for
@@ -83,14 +84,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Condition>> = [
     header: 'Target',
     fit: 'fixed',
     width: 200,
-    cell: (row) =>
-      row.target === undefined ? (
-        <MissingValue name={NO_TARGET} />
-      ) : (
-        <span className={styles.clip} data-ov-clip="">
-          {row.target}
-        </span>
-      ),
+    cell: (row) => (row.target === undefined ? <MissingValue name={NO_TARGET} /> : <TargetCell name={row.target} subject={row.subject} />),
   },
   { id: 'open', header: 'Actions', hideHeader: true, fit: 'fixed', width: 48, cell: (row) => <OpenButton condition={row} /> },
 ];

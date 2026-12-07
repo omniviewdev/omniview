@@ -82,6 +82,19 @@ describe('opening a session for a target', () => {
     expect(store.getSnapshot().sessions[opened?.id ?? '']).toMatchObject({ plugin: 'acme', title: 'web-0', scope: 'north', route: { plugin: 'acme', contribution: 'item', params: { name: 'web-0' } } });
   });
 
+  it('opens the session about the resource its target names: its key, its type\'s key and the kind\'s glyph, so that its tab and its card draw it as a badge; a target that names none is about nothing the store can know', () => {
+    const { store, sessions, target } = harness({ plugins: ['acme'] });
+    const addressKey = '["omniview.address.v1","acme","north","acme:/items",[],"web-0"]';
+    const { target: given } = target({ plugin: 'acme', id: 'item/web-0/app', resource: { label: 'Item web-0', icon: 'box', addressKey, type: { provider: 'acme', type: 'acme:/items' } } });
+    const opened = sessions.open(given);
+    expect(store.getSnapshot().sessions[opened?.id ?? '']?.subject).toEqual({ visual: `res:${addressKey}`, type: 'type:acme/acme:/items', fallback: 'box' });
+
+    const { target: bare } = target({ plugin: 'acme', id: 'item/web-1/app', resource: { label: 'Item web-1' } });
+    const openedBare = sessions.open(bare);
+    expect(store.getSnapshot().sessions[openedBare?.id ?? '']).toBeDefined();
+    expect(store.getSnapshot().sessions[openedBare?.id ?? '']?.subject).toBeUndefined();
+  });
+
   it('starts the process once, when the session opens, and takes no output and no input from anybody: the registry only listens', () => {
     const { sessions, target } = harness();
     const { target: given, feed } = target();

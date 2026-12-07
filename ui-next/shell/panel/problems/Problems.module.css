@@ -31,8 +31,8 @@
     margin-inline-end: var(--ov-spacing-4);
   }
 
-  /* The Source and the Target are fixed columns, which do not clip their cells (the table clips a flexible column's). A name wider than its column is cut here with an ellipsis, in a box that carries the clip marker, so
-     the one tooltip of the window shows the whole name while it is cut (the mock's `.pclip`, shell-panel.css). */
+  /* The Source is a fixed column, which does not clip its cells (the table clips a flexible column's). A name wider than its column is cut here with an ellipsis, in a box that carries the clip marker, so
+     the one tooltip of the window shows the whole name while it is cut (the mock's `.pclip`, shell-panel.css). The Target does the same in its own cell (../TargetCell.module.css). */
   .clip {
     display: block;
     min-inline-size: 0;

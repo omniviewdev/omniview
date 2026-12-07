@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	pluginexec "github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
@@ -125,6 +126,8 @@ type Manager interface {
 	SetPluginLogManager(mgr *pluginlog.Manager)
 	SetPluginStateReleaser(release func(pluginID string))
 	AddUninstallObserver(observer UninstallObserver)
+	// SetVisualPacks loads every running plugin's declared visual packs into the derived store. Native composition only.
+	SetVisualPacks(engine *derived.Engine)
 	// SetCredentialRecords wires the registry of every bind to the credentials that users enter by hand, which are kept in
 	// these records; StoredCredentials is the host-internal API of them, nil before.
 	SetCredentialRecords(records *CredentialRecords)
@@ -262,6 +265,7 @@ type pluginManager struct {
 	sharing             *sharingState
 	activities          *activityBinding
 	credentialBinds     credentialBinds
+	visualPacks         *visualPacks
 
 	// pluginOpsMu serializes load/reload/unload operations per plugin to
 	// prevent concurrent lifecycle transitions for the same plugin (e.g.
@@ -495,6 +499,7 @@ func (pm *pluginManager) registerStateObserver(pluginID string, sm *lifecycle.Pl
 	sm.AddObserver(func(pluginID string, t lifecycle.Transition) {
 		pm.recordPluginTransition(pluginID, t)
 		emitStateChange(pm.emitter, pluginID, t)
+		pm.observeVisualPacks(pluginID, t)
 	})
 }
 

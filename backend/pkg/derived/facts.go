@@ -1,0 +1,408 @@
+package derived
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"unsafe"
+
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+type valueKind uint8
+
+const (
+	valueString valueKind = iota + 1
+	valueStrings
+	valueStringMap
+	valueBool
+	valueNumber
+)
+
+// Value is one retained fact value. It never shares backing storage with a
+// decoded frame.
+type Value struct {
+	kind valueKind
+	text string
+	num  float64
+	list []string
+	dict map[string]string
+}
+
+func stringValue(text string) Value { return Value{kind: valueString, text: text} }
+
+// MarshalJSON encodes the plain JSON value, as the SDK's FactValue does.
+func (v Value) MarshalJSON() ([]byte, error) {
+	switch v.kind {
+	case valueString:
+		return jsonText(v.text), nil
+	case valueStrings:
+		return marshalJSON(v.list)
+	case valueStringMap:
+		return marshalJSON(v.dict)
+	case valueBool:
+		if v.num != 0 {
+			return []byte("true"), nil
+		}
+		return []byte("false"), nil
+	case valueNumber:
+		return marshalJSON(v.num)
+	}
+	return nil, errors.New("unset fact value")
+}
+
+type fact struct {
+	name  string
+	value Value
+}
+
+// PartFacts are the retained facts of one part of an entity.
+type PartFacts struct {
+	Category string
+	Name     string
+	facts    []fact
+}
+
+// Link is a retained derived link. TargetKey is the target's canonical address key.
+type Link struct {
+	Relation  string
+	Target    resourcev2.ResourceAddress
+	TargetKey string
+	UID       string
+	facts     []fact
+}
+
+// FactSet is the immutable retained form of one observation's derived facts. An
+// observation whose facts did not change keeps its predecessor's set, so
+// unchanged facts cost no allocation and compare by pointer.
+type FactSet struct {
+	facts []fact // sorted by name
+	parts []PartFacts
+	links []Link
+	bytes int
+}
+
+// LinkAuthorities binds a link to the authority the host gave its target's
+// type on the observing route. A plugin stamps a link with the authority it
+// read the linking resource under, but the host binds every type of a route
+// to its own authority (types share one only when the plugin hints they do),
+// so a link names its target only once rebound. A type the route does not
+// bind keeps the authority the plugin gave.
+type LinkAuthorities interface {
+	LinkAuthority(provider, typ string) (string, bool)
+}
+
+func linkAuthority(authorities LinkAuthorities, address *resourcev2.ResourceAddress) string {
+	if authorities != nil {
+		if bound, ok := authorities.LinkAuthority(address.Provider, address.Type); ok {
+			return bound
+		}
+	}
+	return address.Authority
+}
+
+// NewFactSet retains derived (nil when it holds nothing), its links bound by
+// authorities (nil: as given). The caller validated it against the type's
+// declared facts. A link whose target is not a valid address fails the set.
+func NewFactSet(derived *resourcev2.DerivedFacts, authorities LinkAuthorities) (*FactSet, error) {
+	if derived == nil || (len(derived.Facts) == 0 && len(derived.Parts) == 0 && len(derived.Links) == 0) {
+		return nil, nil //nolint:nilnil // no facts is not an error
+	}
+	set := retainFactsAndParts(derived)
+	set.bytes = EstimateBytes(derived)
+	if len(derived.Links) != 0 {
+		set.links = make([]Link, len(derived.Links))
+		for i := range derived.Links {
+			link := &derived.Links[i]
+			target := cloneAddress(link.Target.Address)
+			if bound := linkAuthority(authorities, &link.Target.Address); bound != link.Target.Address.Authority {
+				target.Authority = bound
+			}
+			key, err := registry.CanonicalAddressKey(target)
+			if err != nil {
+				return nil, err
+			}
+			set.links[i] = Link{Relation: strings.Clone(link.Relation), Target: target,
+				TargetKey: key, UID: strings.Clone(link.UID), facts: retainFacts(link.Facts)}
+		}
+	}
+	return set, nil
+}
+
+// retainFactsAndParts retains derived's own and part facts, not its links.
+func retainFactsAndParts(derived *resourcev2.DerivedFacts) *FactSet {
+	set := &FactSet{facts: retainFacts(derived.Facts)}
+	if len(derived.Parts) != 0 {
+		set.parts = make([]PartFacts, len(derived.Parts))
+		for i, part := range derived.Parts {
+			set.parts[i] = PartFacts{Category: strings.Clone(part.Category), Name: strings.Clone(part.Name), facts: retainFacts(part.Facts)}
+		}
+	}
+	return set
+}
+
+// Same reports whether derived, its links bound by authorities, holds exactly
+// the facts of s (nil s: none). It never allocates: an unchanged observation
+// keeps s.
+func (s *FactSet) Same(derived *resourcev2.DerivedFacts, authorities LinkAuthorities) bool {
+	if derived == nil || (len(derived.Facts) == 0 && len(derived.Parts) == 0 && len(derived.Links) == 0) {
+		return s == nil
+	}
+	if s == nil || !sameFacts(s.facts, derived.Facts) || len(s.parts) != len(derived.Parts) || len(s.links) != len(derived.Links) {
+		return false
+	}
+	for i := range derived.Parts {
+		part, held := &derived.Parts[i], &s.parts[i]
+		if part.Category != held.Category || part.Name != held.Name || !sameFacts(held.facts, part.Facts) {
+			return false
+		}
+	}
+	for i := range derived.Links {
+		link, held := &derived.Links[i], &s.links[i]
+		target := &link.Target.Address
+		if link.Relation != held.Relation || link.UID != held.UID || held.Target.Authority != linkAuthority(authorities, target) ||
+			held.Target.Provider != target.Provider || held.Target.Type != target.Type || held.Target.ID != target.ID ||
+			!slices.Equal(held.Target.Scope, target.Scope) || !sameFacts(held.facts, link.Facts) {
+			return false
+		}
+	}
+	return true
+}
+
+// equal reports whether s and o retain the same facts: two sessions that hold
+// one resource retain equal sets apart.
+func (s *FactSet) equal(o *FactSet) bool {
+	if s == o {
+		return true
+	}
+	if s == nil || o == nil || !sameFactList(s.facts, o.facts) || len(s.parts) != len(o.parts) || len(s.links) != len(o.links) {
+		return false
+	}
+	for i := range s.parts {
+		a, b := &s.parts[i], &o.parts[i]
+		if a.Category != b.Category || a.Name != b.Name || !sameFactList(a.facts, b.facts) {
+			return false
+		}
+	}
+	for i := range s.links {
+		a, b := &s.links[i], &o.links[i]
+		if a.Relation != b.Relation || a.UID != b.UID || a.TargetKey != b.TargetKey || !sameFactList(a.facts, b.facts) {
+			return false
+		}
+	}
+	return true
+}
+
+// Bytes is the retained size charged to the observation's owner.
+func (s *FactSet) Bytes() int {
+	if s == nil {
+		return 0
+	}
+	return s.bytes
+}
+
+// Parts lists the parts in observation order.
+func (s *FactSet) Parts() []PartFacts {
+	if s == nil {
+		return nil
+	}
+	return s.parts
+}
+
+// Links lists the links in observation order.
+func (s *FactSet) Links() []Link {
+	if s == nil {
+		return nil
+	}
+	return s.links
+}
+
+// Lookup reads one entity fact.
+func (s *FactSet) Lookup(name string) (Value, bool) {
+	if s == nil {
+		return Value{}, false
+	}
+	return lookupFact(s.facts, name)
+}
+
+// Lookup reads one part fact; the part's name is the fact "name".
+func (p *PartFacts) Lookup(name string) (Value, bool) {
+	if name == "name" {
+		return stringValue(p.Name), true
+	}
+	return lookupFact(p.facts, name)
+}
+
+// Lookup reads one link fact.
+func (l *Link) Lookup(name string) (Value, bool) { return lookupFact(l.facts, name) }
+
+func lookupFact(facts []fact, name string) (Value, bool) {
+	i, found := slices.BinarySearchFunc(facts, name, func(f fact, name string) int { return strings.Compare(f.name, name) })
+	if !found {
+		return Value{}, false
+	}
+	return facts[i].value, true
+}
+
+// text reads a string fact.
+func text(source interface{ Lookup(string) (Value, bool) }, name string) (string, bool) {
+	value, ok := source.Lookup(name)
+	if !ok || value.kind != valueString {
+		return "", false
+	}
+	return value.text, true
+}
+
+func retainFacts(values map[string]resourcev2.FactValue) []fact {
+	if len(values) == 0 {
+		return nil
+	}
+	facts := make([]fact, 0, len(values))
+	for name, value := range values {
+		facts = append(facts, fact{name: strings.Clone(name), value: retainValue(value)})
+	}
+	slices.SortFunc(facts, func(a, b fact) int { return strings.Compare(a.name, b.name) })
+	return facts
+}
+
+func retainValue(value resourcev2.FactValue) Value {
+	switch value.Kind() {
+	case resourcev2.FactKindString:
+		return Value{kind: valueString, text: strings.Clone(*value.String)}
+	case resourcev2.FactKindStrings:
+		list := make([]string, len(value.Strings))
+		for i, item := range value.Strings {
+			list[i] = strings.Clone(item)
+		}
+		return Value{kind: valueStrings, list: list}
+	case resourcev2.FactKindStringMap:
+		dict := make(map[string]string, len(value.StringMap))
+		for key, item := range value.StringMap {
+			dict[strings.Clone(key)] = strings.Clone(item)
+		}
+		return Value{kind: valueStringMap, dict: dict}
+	case resourcev2.FactKindBool:
+		if *value.Bool {
+			return Value{kind: valueBool, num: 1}
+		}
+		return Value{kind: valueBool}
+	case resourcev2.FactKindNumber:
+		return Value{kind: valueNumber, num: *value.Number}
+	}
+	return Value{}
+}
+
+func sameFacts(held []fact, values map[string]resourcev2.FactValue) bool {
+	if len(held) != len(values) {
+		return false
+	}
+	for name, value := range values {
+		retained, ok := lookupFact(held, name)
+		if !ok || !sameValue(retained, value) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameValue(held Value, value resourcev2.FactValue) bool {
+	switch value.Kind() {
+	case resourcev2.FactKindString:
+		return held.kind == valueString && held.text == *value.String
+	case resourcev2.FactKindStrings:
+		return held.kind == valueStrings && slices.Equal(held.list, value.Strings)
+	case resourcev2.FactKindStringMap:
+		return held.kind == valueStringMap && sameDict(held.dict, value.StringMap)
+	case resourcev2.FactKindBool:
+		return held.kind == valueBool && (held.num != 0) == *value.Bool
+	case resourcev2.FactKindNumber:
+		return held.kind == valueNumber && held.num == *value.Number
+	}
+	return false
+}
+
+func sameDict(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key, value := range a {
+		other, ok := b[key]
+		if !ok || other != value {
+			return false
+		}
+	}
+	return true
+}
+
+func cloneAddress(address resourcev2.ResourceAddress) resourcev2.ResourceAddress {
+	out := resourcev2.ResourceAddress{Provider: strings.Clone(address.Provider), Authority: strings.Clone(address.Authority),
+		Type: strings.Clone(address.Type), ID: strings.Clone(address.ID)}
+	if len(address.Scope) != 0 {
+		out.Scope = make([]resourcev2.ScopeEntry, len(address.Scope))
+		for i, entry := range address.Scope {
+			out.Scope[i] = resourcev2.ScopeEntry{Dimension: strings.Clone(entry.Dimension), Value: strings.Clone(entry.Value)}
+		}
+	}
+	return out
+}
+
+// Retained-size model: fixed headers per value, entry, part and link, plus the
+// text. A link's key is charged sevenfold (JSON can escape sixfold) and its
+// address once more; its authority at least boundAuthorityBytes, which bounds
+// the host authority a link is rebound to. NewFactSet charges exactly
+// EstimateBytes of its input, so an unchanged set costs what its estimate
+// reserved.
+const (
+	factSetBytes        = int(unsafe.Sizeof(FactSet{})) + 64
+	factEntryBytes      = int(unsafe.Sizeof(fact{})) + 48 // slice slot plus map bucket share while retaining
+	partBytes           = int(unsafe.Sizeof(PartFacts{}))
+	linkBytes           = int(unsafe.Sizeof(Link{})) + 64
+	scopeBytes          = int(unsafe.Sizeof(resourcev2.ScopeEntry{}))
+	listItemBytes       = int(unsafe.Sizeof(""))
+	mapEntryBytes       = 2*int(unsafe.Sizeof("")) + 16
+	boundAuthorityBytes = 64
+)
+
+// EstimateBytes bounds the retained size of derived before it is retained.
+func EstimateBytes(derived *resourcev2.DerivedFacts) int {
+	if derived == nil {
+		return 0
+	}
+	size := factSetBytes + factsBytes(derived.Facts)
+	for i := range derived.Parts {
+		part := &derived.Parts[i]
+		size += partBytes + len(part.Category) + len(part.Name) + factsBytes(part.Facts)
+	}
+	for i := range derived.Links {
+		link := &derived.Links[i]
+		address := link.Target.Address
+		text := len(address.Provider) + max(len(address.Authority), boundAuthorityBytes) + len(address.Type) + len(address.ID)
+		for _, entry := range address.Scope {
+			text += len(entry.Dimension) + len(entry.Value)
+		}
+		size += linkBytes + len(link.Relation) + len(link.UID) + 8*text + len(address.Scope)*(scopeBytes+96) + factsBytes(link.Facts)
+	}
+	return size
+}
+
+func factsBytes(values map[string]resourcev2.FactValue) int {
+	size := 0
+	for name, value := range values {
+		size += factEntryBytes + len(name)
+		switch value.Kind() {
+		case resourcev2.FactKindString:
+			size += len(*value.String)
+		case resourcev2.FactKindStrings:
+			for _, item := range value.Strings {
+				size += listItemBytes + len(item)
+			}
+		case resourcev2.FactKindStringMap:
+			size += 48
+			for key, item := range value.StringMap {
+				size += mapEntryBytes + len(key) + len(item)
+			}
+		}
+	}
+	return size
+}

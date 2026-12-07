@@ -962,10 +962,21 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
   // Published frames carry labels. The footer reads the tab's description instead, which retains the list crumb's actual route.
   const name = useConnectionName(scope, names, entry.id, connection);
   const face = useMemo(() => describeDetail(pluginName, route, definition, name), [pluginName, route, definition, name]);
+  // The key of the object's visual, from the first time the page shows the object: the tab keeps it through a refresh or a failed read, as the page keeps the object.
+  const visual = state.kind === 'ready' ? view?.visual : undefined;
+  const [shownVisual, setShownVisual] = useState(visual);
+  if (visual !== undefined && visual !== shownVisual) {
+    setShownVisual(visual);
+  }
+
   // Before the first paint, so the scope lane is there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
-    frames.publish(routeKey(route), { tab: { title: face.title, icon: definition.tile.icon }, path: (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)), scope });
-  }, [frames, route, face, definition.tile.icon, scope]);
+    frames.publish(routeKey(route), {
+      tab: { title: face.title, icon: definition.tile.icon, ...(shownVisual === undefined ? {} : { visual: shownVisual }) },
+      path: (face.path ?? []).map((crumb) => (typeof crumb === 'string' ? crumb : crumb.label)),
+      scope,
+    });
+  }, [frames, route, face, definition.tile.icon, shownVisual, scope]);
 
   return (
     <DetailPage

@@ -138,6 +138,51 @@ test('the dev server answers the extension files the build writes, and the page 
   assert.deepEqual(leftovers(), [], 'nor anywhere else');
 });
 
+test('each dev page source map keeps its original sources across a rebuild', async () => {
+  const root = project({ extension: false });
+  const { url } = await serve(root);
+  const sourceMapURL = async (): Promise<URL> => {
+    const entry = await page(url);
+    assert.equal(entry.status, 200);
+    const reference = /^\/\/# sourceMappingURL=(\S+)$/m.exec(await entry.text())?.[1];
+    assert.ok(reference, 'the entry links to its source map');
+    const mapURL = new URL(reference, entry.url);
+    assert.equal(mapURL.origin, url, 'the map is served by the dev server, not embedded in the entry');
+    return mapURL;
+  };
+  const assertSource = async (mapURL: URL, source: string): Promise<void> => {
+    const map = await fetch(mapURL);
+    assert.equal(map.status, 200);
+    assert.equal(map.headers.get('content-type'), 'application/json');
+    const { sources, sourcesContent }: { sources: string[]; sourcesContent: string[] } = await map.json();
+    const helperIndex = sources.findIndex(file => file.endsWith('/src/helper.ts'));
+    assert.equal(sourcesContent[helperIndex], source);
+  };
+
+  const first = await snapshot(url);
+  const firstMap = await sourceMapURL();
+  const helperFile = path.join(root, 'src/helper.ts');
+  const secondSource = helper('first').replace('(): string', '(): "first"');
+  write(helperFile, secondSource);
+  const second = await eventually('the source-only edit', () => snapshot(url), value => value.pageVersion !== first.pageVersion);
+  const secondMap = await sourceMapURL();
+  assert.notEqual(firstMap.href, secondMap.href, 'a type-only edit changes the map identity');
+  await assertSource(firstMap, helper('first'));
+  await assertSource(secondMap, secondSource);
+
+  write(helperFile, 'export const helper = (): string => {\n');
+  const failed = await eventually('the failed build', () => snapshot(url), value => value.pageVersion !== second.pageVersion);
+  assert.equal((await page(url)).status, 500);
+  await assertSource(firstMap, helper('first'));
+  await assertSource(secondMap, secondSource);
+
+  write(helperFile, helper('third'));
+  await eventually('the next successful build', () => snapshot(url), value => value.pageVersion !== failed.pageVersion);
+  await assertSource(await sourceMapURL(), helper('third'));
+  await assertSource(secondMap, secondSource);
+  assert.equal((await fetch(firstMap)).status, 404, 'a retired map never returns a different version');
+});
+
 test('an edit is a new version of the answer, and the same content is the same version', async () => {
   const root = project();
   const { url } = await serve(root);

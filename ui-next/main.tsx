@@ -1,9 +1,10 @@
 // The kit's stylesheet first: it declares the cascade layer order that every later stylesheet sits in.
 import '@omniviewdev/kit/styles.css';
 import './global.css';
-import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
+import { MenuHost, ThemeProvider, TooltipHost, VisualSourceProvider } from '@omniviewdev/kit';
 import { WindowClient } from '@omniviewdev/runtime/api';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
+import { visualSource } from '@omniviewdev/runtime/ui/v1';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -64,12 +65,14 @@ function Screen() {
   );
 }
 
-// One delegated action menu and one tooltip per window, shared by every screen.
+// One delegated action menu and one tooltip per window, shared by every screen, and the window's visuals for every `ResourceGlyph` (the shell's and the plugins'): the store the backend feeds.
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={queryClient}>
-    <MenuHost>
-      <Screen />
-    </MenuHost>
+    <VisualSourceProvider source={visualSource}>
+      <MenuHost>
+        <Screen />
+      </MenuHost>
+    </VisualSourceProvider>
     <TooltipHost />
   </QueryClientProvider>,
 );

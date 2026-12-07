@@ -1,5 +1,6 @@
-import { isIconName, type IconName } from '@omniviewdev/kit';
+import { isIconName, type IconName, type VisualRef } from '@omniviewdev/kit';
 import type { PaletteJsonV1, RouteV1 } from './v1';
+import { visualRefOf } from './visualRef';
 
 // Admission of what a plugin's palette provider answers (C1c). A provider is plugin code and what it answers is `unknown` until this says otherwise: each row is read once, member by member, and becomes a clean copy
 // the plugin can no longer change, or a problem that names the row and the rule it broke. Nothing here throws on what a plugin hands over, and a row that is not valid costs the answer that row and no other. Pure: no
@@ -54,6 +55,8 @@ type AdmittedBase = {
   /** Empty when the row has none. */
   readonly keywords: string;
   readonly icon: IconName;
+  /** What the row is about, for the glyph drawn over its icon. Absent: the icon alone. */
+  readonly subject?: VisualRef | undefined;
 };
 
 /** A row that was read: every member present and valid, text on one line, the route and the argument copies. It opens one of two things: a page of the plugin with its connection and parameters, or one of its commands. */
@@ -233,7 +236,7 @@ export function admitRow(raw: unknown, rules: RowRules, index: number): RowAdmis
   }
 
   // Each member is read once: a getter that answers differently the second time is not what was checked.
-  const { id, label, secondary, keywords, icon, route, command } = raw;
+  const { id, label, secondary, keywords, icon, route, command, subject } = raw;
   const named = oneLine(id, PALETTE_LIMITS.id);
   if (named === undefined || named === '') {
     return { ok: false, problem: `row ${String(index)}: id is not a non-empty string of at most ${String(PALETTE_LIMITS.id)} characters` };
@@ -268,6 +271,13 @@ export function admitRow(raw: unknown, rules: RowRules, index: number): RowAdmis
     return { ok: false, problem: `${at}: "${code}" is a function, and a row is data` };
   }
 
+  const about = subject === undefined ? undefined : visualRefOf(subject, `${at}: subject`);
+  if (typeof about === 'string') {
+    return { ok: false, problem: about };
+  }
+
+  const drawn = about === undefined ? {} : { subject: about };
+
   if (route === undefined && command === undefined) {
     return { ok: false, problem: `${at}: it opens neither a route nor a command` };
   }
@@ -278,11 +288,11 @@ export function admitRow(raw: unknown, rules: RowRules, index: number): RowAdmis
 
   if (route !== undefined) {
     const made = routeOf(route, rules, at);
-    return typeof made === 'string' ? { ok: false, problem: made } : { ok: true, row: { id: named, label: words, secondary: context, keywords: found, icon, route: made, command: undefined } };
+    return typeof made === 'string' ? { ok: false, problem: made } : { ok: true, row: { id: named, label: words, secondary: context, keywords: found, icon, ...drawn, route: made, command: undefined } };
   }
 
   const made = commandOf(command, rules, at);
-  return typeof made === 'string' ? { ok: false, problem: made } : { ok: true, row: { id: named, label: words, secondary: context, keywords: found, icon, route: undefined, command: made } };
+  return typeof made === 'string' ? { ok: false, problem: made } : { ok: true, row: { id: named, label: words, secondary: context, keywords: found, icon, ...drawn, route: undefined, command: made } };
 }
 
 /** What an answer's rows came to. */

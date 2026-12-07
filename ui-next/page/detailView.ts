@@ -20,6 +20,8 @@ export type DetailModel = {
   readonly name: string;
   /** The page's one h1: the name, or the kind when there is no name. */
   readonly heading: string;
+  /** The key of the object's own visual, only while the object is on screen. */
+  readonly visual: string | undefined;
   /** The identity line's state chip: the object's own once it is read, a progress word while it is on its way. */
   readonly state: PageHeaderState | undefined;
   /** The identity line's facts: never none while there is no state, so the line is there from the first frame. */
@@ -100,6 +102,7 @@ export function deriveDetailModel(definition: DetailPageDefinition, params: Rout
   return {
     name,
     heading: headingOf(definition, params),
+    visual: view?.visual,
     state: view === undefined ? (source.state.kind === 'loading' || source.state.kind === 'ready' ? LOADING_STATE : undefined) : view.state,
     facts,
     commands: view?.commands,

@@ -1,0 +1,242 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resourceVisualKey } from './keys';
+import { VisualStore, type VisualHost } from './store';
+import type { VisualDelta, VisualSnapshot, VisualStyle } from './types';
+
+const style = (id: number, extra: Partial<VisualStyle> = {}): VisualStyle => ({ id, ...extra });
+
+/** A host the test answers by hand: its snapshot, its watch answers, its topic and its reconnects. */
+function fakeHost(snapshot: VisualSnapshot = { epoch: 'e1', types: {} }) {
+  let receive: ((delta: VisualDelta) => void) | undefined;
+  let reconnect: (() => void) | undefined;
+  const frames: Array<() => void> = [];
+  const host = {
+    types: vi.fn(async () => snapshot),
+    watch: vi.fn(async (_keys: readonly string[]): Promise<unknown> => ({ bindings: [] })),
+    unwatch: vi.fn(async (_keys: readonly string[]) => undefined),
+    listen: vi.fn((handler: (delta: VisualDelta) => void) => {
+      receive = handler;
+      return () => undefined;
+    }),
+    onReconnect: vi.fn((listener: () => void) => {
+      reconnect = listener;
+      return () => undefined;
+    }),
+    frame: (flush: () => void) => {
+      frames.push(flush);
+    },
+  } satisfies VisualHost;
+  return {
+    host,
+    tell: (delta: VisualDelta) => receive?.(delta),
+    reconnect: () => reconnect?.(),
+    setSnapshot: (next: VisualSnapshot) => {
+      snapshot = next;
+    },
+    /** Runs the frame the store asked for, as the browser would before its next paint. */
+    paint: () => {
+      for (const flush of frames.splice(0)) {
+        flush();
+      }
+    },
+    frames,
+  };
+}
+
+/** Lets the host's answers (already resolved promises) reach the store. */
+const settle = async () => {
+  for (let tick = 0; tick < 8; tick++) {
+    await Promise.resolve();
+  }
+};
+
+describe('the visual store', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps a record\'s visuals and its parts\', one object per style id, and a record without visuals clears what an earlier one set', () => {
+    const { host } = fakeHost();
+    const store = new VisualStore(host);
+    const pod = resourceVisualKey('pod-a');
+    const app = resourceVisualKey('pod-a', ['container', 'app']);
+    const sidecar = resourceVisualKey('pod-a', ['container', 'sidecar']);
+    store.admit('pod-a', { self: style(1, { icon: 'layers' }), parts: { 'container/app': style(2, { src: '/_visuals/a.png' }), 'container/sidecar': style(1, { icon: 'layers' }) } });
+    expect(store.get(pod)).toEqual({ id: 1, icon: 'layers' });
+    expect(store.get(sidecar)).toBe(store.get(pod));
+    expect(Object.isFrozen(store.get(pod))).toBe(true);
+    expect(store.get(app)?.src).toBe('/_visuals/a.png');
+
+    store.admit('pod-a', { parts: { 'container/app': style(2) } });
+    expect(store.get(pod)).toBeUndefined();
+    expect(store.get(app)?.id).toBe(2);
+    expect(store.get(sidecar)).toBeUndefined();
+
+    store.admit('pod-a', undefined);
+    expect(store.get(app)).toBeUndefined();
+  });
+
+  it('tells only the readers of a changed key, once per frame, and nothing for a value that did not change', () => {
+    const { host, paint, frames } = fakeHost();
+    const store = new VisualStore(host);
+    const pod = resourceVisualKey('pod-a');
+    const read = vi.fn();
+    const other = vi.fn();
+    store.subscribe(pod, read);
+    store.subscribe(resourceVisualKey('pod-b'), other);
+
+    store.admit('pod-a', { self: style(1) });
+    store.admit('pod-a', { self: style(2) });
+    store.admit('pod-c', { self: style(3) });
+    expect(read).not.toHaveBeenCalled();
+    expect(frames).toHaveLength(1);
+    paint();
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(other).not.toHaveBeenCalled();
+
+    store.admit('pod-a', { self: style(2) });
+    expect(frames).toHaveLength(0);
+  });
+
+  it('stops telling a reader that unsubscribed, even with a change already waiting for the frame', () => {
+    const { host, paint } = fakeHost();
+    const store = new VisualStore(host);
+    const read = vi.fn();
+    const stop = store.subscribe(resourceVisualKey('pod-a'), read);
+    store.admit('pod-a', { self: style(1) });
+    stop();
+    paint();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('hears the topic before it asks for the defaults, replaces them on each snapshot, and follows the topic\'s changes', async () => {
+    const fake = fakeHost({ epoch: 'e1', types: { 'type:k/pods': style(10, { icon: 'box' }), 'conn:k/dev': style(11, { tone: 'teal' }) } });
+    const store = new VisualStore(fake.host);
+    store.subscribe('type:k/pods', vi.fn());
+    store.watch('res:x');
+    expect(fake.host.listen.mock.invocationCallOrder[0]).toBeLessThan(fake.host.types.mock.invocationCallOrder[0]);
+    await settle();
+    expect(store.get('type:k/pods')?.icon).toBe('box');
+    expect(store.get('conn:k/dev')?.tone).toBe('teal');
+
+    fake.tell({ epoch: 'e1', set: [['type:k/pods', style(12, { icon: 'layers' })], ['res:x', style(13)]], clear: ['conn:k/dev'] });
+    expect(store.get('type:k/pods')?.icon).toBe('layers');
+    expect(store.get('res:x')?.id).toBe(13);
+    expect(store.get('conn:k/dev')).toBeUndefined();
+
+    fake.setSnapshot({ epoch: 'e1', types: { 'folder:k/prod': style(14) } });
+    // After a reconnect the watches are sent again, and the host answers what it holds now.
+    fake.host.watch.mockResolvedValue({ bindings: [['res:x', style(13)]] });
+    fake.reconnect();
+    await settle();
+    expect(store.get('type:k/pods')).toBeUndefined();
+    expect(store.get('folder:k/prod')?.id).toBe(14);
+    expect(store.get('res:x')?.id).toBe(13);
+  });
+
+  it('drops what the host told of an old epoch and reads the defaults again, but sets again what the window\'s records said', async () => {
+    const fake = fakeHost({ epoch: 'e1', types: {} });
+    const store = new VisualStore(fake.host);
+    store.admit('pod-a', { self: style(1, { icon: 'layers' }) });
+    store.watch('res:b');
+    store.watch('res:c');
+    fake.tell({ epoch: 'e1', set: [['res:b', style(2)], ['res:unheld', style(3)]] });
+    expect(store.get(resourceVisualKey('pod-a'))?.icon).toBe('layers');
+    expect(store.get('res:b')?.id).toBe(2);
+    // A key nothing holds is not kept.
+    expect(store.get('res:unheld')).toBeUndefined();
+    await settle();
+
+    const read = vi.fn();
+    store.subscribe(resourceVisualKey('pod-a'), read);
+    fake.setSnapshot({ epoch: 'e2', types: { 'type:k/pods': style(1, { icon: 'box' }) } });
+    fake.tell({ epoch: 'e2', set: [['res:c', style(1, { icon: 'box' })]] });
+    // A view sends a record again only when it changes: what the record said holds in the new epoch.
+    expect(store.get(resourceVisualKey('pod-a'))?.icon).toBe('layers');
+    expect(store.get('res:b')).toBeUndefined();
+    // Ids belong to their epoch: id 1 is the new epoch's style, not the old one.
+    expect(store.get('res:c')?.icon).toBe('box');
+    fake.paint();
+    expect(read).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(store.get('type:k/pods')?.icon).toBe('box');
+  });
+
+  it('keeps a resource\'s visuals while a view lists it or a watch holds it, and a bounded number of those only a read told of', () => {
+    const { host } = fakeHost();
+    const store = new VisualStore(host);
+    store.hold('pod-a');
+    store.hold('pod-a');
+    store.admit('pod-a', { self: style(1), parts: { 'container/app': style(2) } });
+    store.release('pod-a');
+    expect(store.get(resourceVisualKey('pod-a'))?.id).toBe(1);
+    store.release('pod-a');
+    expect(store.get(resourceVisualKey('pod-a'))).toBeUndefined();
+    expect(store.get(resourceVisualKey('pod-a', ['container', 'app']))).toBeUndefined();
+
+    for (let read = 0; read <= 1024; read++) {
+      store.admit(`pod-${String(read)}`, { self: style(read + 10) });
+    }
+
+    expect(store.get(resourceVisualKey('pod-0'))).toBeUndefined();
+    expect(store.get(resourceVisualKey('pod-1'))?.id).toBe(11);
+    expect(store.get(resourceVisualKey('pod-1024'))?.id).toBe(1034);
+  });
+
+  it('counts watches, sends them in batches of at most 1024 once the snapshot is read, takes the answer (parts included, a default cleared), resends after a reconnect and lets go on release', async () => {
+    const fake = fakeHost();
+    fake.host.watch.mockImplementation(async (keys) => ({
+      bindings: keys.includes('res:pod') ? [['res:pod', style(1)], ['res:pod#container/app', style(2)], ['res:node', null]] : [],
+      skipped: keys.filter((key) => key.startsWith('res:skip')),
+    }));
+    const store = new VisualStore(fake.host);
+    const first = store.watch('res:pod');
+    const second = store.watch('res:pod');
+    const node = store.watch('res:node');
+    const many = Array.from({ length: 1100 }, (_, at) => store.watch(`res:many-${String(at)}`));
+    store.watch(`res:${'x'.repeat(5000)}`);
+    await settle();
+    vi.advanceTimersByTime(50);
+    expect(fake.host.watch).toHaveBeenCalledTimes(2);
+    expect(fake.host.watch.mock.calls.map(([keys]) => keys.length)).toEqual([1024, 78]);
+    await settle();
+    expect(store.get('res:pod')?.id).toBe(1);
+    expect(store.get('res:pod#container/app')?.id).toBe(2);
+    expect(store.get('res:node')).toBeUndefined();
+    for (const release of many) {
+      release();
+    }
+
+    first();
+    first();
+    node();
+    vi.advanceTimersByTime(50);
+    expect(fake.host.unwatch.mock.calls.flatMap(([keys]) => keys)).toContain('res:node');
+
+    fake.reconnect();
+    await settle();
+    expect(fake.host.watch).toHaveBeenLastCalledWith(['res:pod']);
+
+    second();
+    vi.advanceTimersByTime(50);
+    expect(fake.host.unwatch).toHaveBeenLastCalledWith(['res:pod']);
+    // Nothing holds the resource any more: its values and its parts' go.
+    expect(store.get('res:pod')).toBeUndefined();
+    expect(store.get('res:pod#container/app')).toBeUndefined();
+  });
+
+  it('asks nothing for a watch released before its batch left', async () => {
+    const fake = fakeHost();
+    const store = new VisualStore(fake.host);
+    store.subscribe('type:k/pods', vi.fn());
+    await settle();
+    fake.host.watch.mockClear();
+    store.watch('res:tab')();
+    vi.advanceTimersByTime(50);
+    expect(fake.host.watch).not.toHaveBeenCalled();
+    expect(fake.host.unwatch).not.toHaveBeenCalled();
+  });
+});

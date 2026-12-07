@@ -3,6 +3,7 @@ import type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState }
 import type { Connection } from '../../bindings/github.com/omniviewdev/plugin-sdk/pkg/types/models';
 import type { AppError } from '../../errors/types';
 import type { ProjectedValue } from './query-lease';
+import type { HostRecordVisuals } from '../../visuals/types';
 
 /** Keys come from the host. Neither routes nor display fields mint identity. */
 export interface HostRecord {
@@ -11,6 +12,8 @@ export interface HostRecord {
   targetId: string;
   record: ResourceRecord;
   route: AccessRoute;
+  /** The record's non-default visuals, resolved by the host. The runtime hands them to the window's store; read them with `useVisual` or the kit's `ResourceGlyph`. */
+  visuals?: HostRecordVisuals;
 }
 export interface HostSourcePage { records: readonly HostRecord[]; sourcePage: Omit<SourcePage, 'records'> }
 export interface FiniteQueryResult {

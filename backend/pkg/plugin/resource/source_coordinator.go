@@ -402,6 +402,7 @@ func (sc *sourceCoordinator) acquire(ctx context.Context, pluginID string, targe
 		return nil, err
 	}
 	key := boundSourceKey(pluginID, owner, target, mode, opctx.Value(sourceBindingKey{}).(sourceBinding))
+	links := sc.ctrl.linkAuthoritiesFor(pluginID, target.Route.Connection)
 retry:
 	sc.mu.Lock()
 	_, retired = sc.retiredOwners[owner]
@@ -470,7 +471,7 @@ retry:
 			return nil, err
 		}
 	}
-	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, owner: owner, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: opctx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView)}
+	s := &sourceSession{coordinator: sc, key: key, pluginID: pluginID, owner: owner, target: target, mode: mode, opener: opener, pluginGeneration: generation, ctx: opctx, cancel: cancel, members: make(map[string]sourceMember), views: make(map[string]*sourceView), visuals: sc.ctrl.newVisualHolder(owner), links: links}
 	interest.session = s
 	interest.readAdmission = captureCatalogAdmission(opctx, generation)
 	s.status = HostSourceStatus{State: "opening", Mode: mode}
@@ -650,6 +651,7 @@ func (sc *sourceCoordinator) release(s *sourceSession, v *sourceView) {
 	sc.mu.Lock()
 	delete(sc.views, v.id)
 	delete(s.views, v.id)
+	s.visualViewsLocked()
 	interest := sc.viewInterests[v.id]
 	delete(sc.viewInterests, v.id)
 	sc.mu.Unlock()
@@ -748,6 +750,7 @@ func (c *controller) OpenSourceView(ctx context.Context, pluginID string, reques
 	sc.viewInterests[id] = interest
 	mode := s.mode
 	s.views[id] = v
+	s.visualViewsLocked()
 	sc.mu.Unlock()
 	s.mu.Unlock()
 	go v.emitLoop()

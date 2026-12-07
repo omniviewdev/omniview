@@ -1,3 +1,5 @@
+import { normaliseSubject } from '../tabs/subject';
+import type { VisualSubject } from '../tabs/types';
 import { contextOf, routeKey } from './recents';
 import { rank, type RankSource } from './rank';
 import { scoreCandidate } from './match';
@@ -9,6 +11,14 @@ import { ACTIONS, LIMITS, RECENT, SUGGEST, type Availability, type Candidate, ty
 // The list: what each provider offers, ranked, grouped, ordered and bounded (ch16 S68, S73, SE1). Static providers answer in the same call; what asynchronous providers said comes in as
 // answers. Nothing here keeps state: the store gives it the world and gets sections back, and what is expensive (ranking ten thousand candidates) is a function of the query, the kind and
 // the chips alone, so the store can keep it while only an asynchronous answer changes.
+
+/**
+ * What a recent is about now: what its place says of itself, member by member over what the recent saved. A plugin that knows only the type of a resource (a page described again without the key of the resource it shows) does not take
+ * back the resource's own key that the recent saved, which is what draws the picture a rule or a pack gave that resource.
+ */
+function aboutNow(said: VisualSubject | undefined, saved: VisualSubject | undefined): VisualSubject | undefined {
+  return said === undefined || saved === undefined ? (said ?? saved) : normaliseSubject({ visual: said.visual ?? saved.visual, type: said.type ?? saved.type, fallback: said.fallback ?? saved.fallback });
+}
 
 /** A provider as the palette registered it. */
 export type Entry = {
@@ -222,6 +232,7 @@ function recentSection(input: ComposeInput): Section | undefined {
         aliases: '',
         icon: said?.icon ?? recent.icon,
         tone: recent.tone,
+        subject: aboutNow(normaliseSubject(said?.subject), recent.subject),
         noun: recent.noun,
         route: recent.route,
         reveal: undefined,

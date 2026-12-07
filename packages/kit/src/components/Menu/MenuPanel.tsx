@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
+import { fallbackOf } from '../../shared/visualRef';
 import { Icon } from '../Icon';
 import { KeyHint } from '../KeyHint';
+import { ResourceGlyph } from '../ResourceGlyph';
 import { rowAt, type MenuController, type MenuLevel, type MenuView } from './controller';
 import type { MenuKeyHint, MenuModel, MenuRow } from './items';
 import { placeMenu, type MenuPlacement, type MenuPosition } from './placement';
@@ -41,9 +43,13 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
           {radio ? null : <Icon name={row.checked === 'mixed' ? 'minus' : 'check'} />}
         </span>
       ) : null}
-      {entry.icon === undefined ? null : (
+      {entry.visual === undefined ? (entry.icon === undefined ? null : (
         <span className={styles.icon} data-ov-menu-icon="">
           <Icon name={entry.icon} />
+        </span>
+      )) : (
+        <span className={styles.icon} data-ov-menu-icon="">
+          <ResourceGlyph visual={entry.visual.visual} type={entry.visual.type} fallback={entry.icon ?? fallbackOf(entry.visual)} size={16} />
         </span>
       )}
       <span className={styles.label} data-ov-menu-clip="">{entry.label}</span>

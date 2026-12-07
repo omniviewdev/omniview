@@ -1,4 +1,5 @@
 import { normaliseRoute } from '../tabs/route';
+import { normaliseSubject } from '../tabs/subject';
 import { effectiveSession, identifier, isLive, own, patch, refuse, sessionVisible, settle, unchanged, visibleSessions, type Context, type Step } from './state';
 import { LIMITS, type PaneGroup, type CloseResult, type OpenResult, type PanelResult, type PanelState, type Route, type Session, type SessionId, type SessionInput, type SessionState } from './types';
 
@@ -52,6 +53,9 @@ export function openSession(state: PanelState, input: SessionInput, ctx: Context
     }
   }
 
+  // A subject that is not one costs the session its badge and nothing more: the tab draws the tool's glyph alone, as it does for a session that is about no resource.
+  const subject = normaliseSubject(input.subject);
+
   if (!isLive(state, plugin)) {
     return refuse(state, 'missing', `The plugin ${plugin} is not live.`);
   }
@@ -77,6 +81,7 @@ export function openSession(state: PanelState, input: SessionInput, ctx: Context
     since: ctx.now(),
     cause: settled(initial) ? text(input.cause) : '',
     ...(route === undefined ? {} : { route }),
+    ...(subject === undefined ? {} : { subject }),
   });
   let next = patch(state, {
     sessions: Object.freeze({ ...state.sessions, [id]: session }),

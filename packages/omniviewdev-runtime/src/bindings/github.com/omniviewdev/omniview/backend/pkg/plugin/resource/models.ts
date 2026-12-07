@@ -13,6 +13,9 @@ import * as json$0 from "../../../../../../../encoding/json/models.js";
 import * as apperror$0 from "../../apperror/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as derived$0 from "../../derived/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as query$0 from "./query/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -843,6 +846,10 @@ export class HostGraphObservationRequest {
 /**
  * These host envelopes add acquisition membership, never a second resource
  * identity. Source cursors remain native cursors, not host query continuations.
+ * Visuals are the resource's non-default visual bindings when it is emitted.
+ * The plugin's derived facts stay off the envelope (up to 512 KiB of release
+ * membership a window never reads): windows get visuals, backend consumers
+ * describe the record through the derived store with PluginFacts.
  */
 export class HostRecord {
     "key": string;
@@ -850,6 +857,7 @@ export class HostRecord {
     "targetId": string;
     "record": resourcev2$0.Record;
     "route": resourcev2$0.AccessRoute;
+    "visuals"?: derived$0.Visuals | null;
 
     /** Creates a new HostRecord instance. */
     constructor($$source: Partial<HostRecord> = {}) {
@@ -878,12 +886,16 @@ export class HostRecord {
     static createFrom($$source: any = {}): HostRecord {
         const $$createField3_0 = $$createType30;
         const $$createField4_0 = $$createType29;
+        const $$createField5_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("record" in $$parsedSource) {
             $$parsedSource["record"] = $$createField3_0($$parsedSource["record"]);
         }
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField4_0($$parsedSource["route"]);
+        }
+        if ("visuals" in $$parsedSource) {
+            $$parsedSource["visuals"] = $$createField5_0($$parsedSource["visuals"]);
         }
         return new HostRecord($$parsedSource as Partial<HostRecord>);
     }
@@ -909,8 +921,8 @@ export class HostSourcePage {
      * Creates a new HostSourcePage instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourcePage {
-        const $$createField0_0 = $$createType32;
-        const $$createField1_0 = $$createType33;
+        const $$createField0_0 = $$createType34;
+        const $$createField1_0 = $$createType35;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("records" in $$parsedSource) {
             $$parsedSource["records"] = $$createField0_0($$parsedSource["records"]);
@@ -951,7 +963,7 @@ export class HostSourceStateEvent {
      */
     static createFrom($$source: any = {}): HostSourceStateEvent {
         const $$createField1_0 = $$createType29;
-        const $$createField3_0 = $$createType34;
+        const $$createField3_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField1_0($$parsedSource["route"]);
@@ -984,7 +996,7 @@ export class HostSourceStates {
      */
     static createFrom($$source: any = {}): HostSourceStates {
         const $$createField0_0 = $$createType29;
-        const $$createField1_0 = $$createType35;
+        const $$createField1_0 = $$createType37;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -1023,9 +1035,9 @@ export class HostSourceStatus {
      * Creates a new HostSourceStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceStatus {
-        const $$createField3_0 = $$createType37;
+        const $$createField3_0 = $$createType39;
         const $$createField4_0 = $$createType10;
-        const $$createField5_0 = $$createType39;
+        const $$createField5_0 = $$createType41;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("coverage" in $$parsedSource) {
             $$parsedSource["coverage"] = $$createField3_0($$parsedSource["coverage"]);
@@ -1093,7 +1105,7 @@ export class HostSourceViewRequest {
      * Creates a new HostSourceViewRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): HostSourceViewRequest {
-        const $$createField1_0 = $$createType40;
+        const $$createField1_0 = $$createType42;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -1133,7 +1145,7 @@ export class ResolveReferenceRequest {
      */
     static createFrom($$source: any = {}): ResolveReferenceRequest {
         const $$createField0_0 = $$createType29;
-        const $$createField2_0 = $$createType42;
+        const $$createField2_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("route" in $$parsedSource) {
             $$parsedSource["route"] = $$createField0_0($$parsedSource["route"]);
@@ -1221,7 +1233,7 @@ export class ResolvedReference {
     static createFrom($$source: any = {}): ResolvedReference {
         const $$createField0_0 = $$createType21;
         const $$createField1_0 = $$createType29;
-        const $$createField6_0 = $$createType43;
+        const $$createField6_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("reference" in $$parsedSource) {
             $$parsedSource["reference"] = $$createField0_0($$parsedSource["reference"]);
@@ -1264,8 +1276,8 @@ export class ResolvedTarget {
      * Creates a new ResolvedTarget instance from a string or object.
      */
     static createFrom($$source: any = {}): ResolvedTarget {
-        const $$createField1_0 = $$createType40;
-        const $$createField2_0 = $$createType43;
+        const $$createField1_0 = $$createType42;
+        const $$createField2_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("target" in $$parsedSource) {
             $$parsedSource["target"] = $$createField1_0($$parsedSource["target"]);
@@ -1300,7 +1312,7 @@ export class SchemaFieldsRequest {
      * Creates a new SchemaFieldsRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsRequest {
-        const $$createField1_0 = $$createType45;
+        const $$createField1_0 = $$createType47;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("path" in $$parsedSource) {
             $$parsedSource["path"] = $$createField1_0($$parsedSource["path"]);
@@ -1352,8 +1364,8 @@ export class SchemaFieldsResult {
      * Creates a new SchemaFieldsResult instance from a string or object.
      */
     static createFrom($$source: any = {}): SchemaFieldsResult {
-        const $$createField6_0 = $$createType46;
-        const $$createField7_0 = $$createType48;
+        const $$createField6_0 = $$createType48;
+        const $$createField7_0 = $$createType50;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("overlay" in $$parsedSource) {
             $$parsedSource["overlay"] = $$createField6_0($$parsedSource["overlay"]);
@@ -1546,21 +1558,23 @@ const $$createType27 = resourcev2$0.EnumerateRequest.createFrom;
 const $$createType28 = resourcev2$0.GetRequest.createFrom;
 const $$createType29 = resourcev2$0.AccessRoute.createFrom;
 const $$createType30 = resourcev2$0.Record.createFrom;
-const $$createType31 = HostRecord.createFrom;
-const $$createType32 = $Create.Array($$createType31);
-const $$createType33 = SourcePageMetadata.createFrom;
-const $$createType34 = HostSourceStatus.createFrom;
-const $$createType35 = $Create.Map($Create.Any, $$createType34);
-const $$createType36 = resourcev2$0.SourceCoverage.createFrom;
-const $$createType37 = $Create.Nullable($$createType36);
-const $$createType38 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType31 = derived$0.Visuals.createFrom;
+const $$createType32 = $Create.Nullable($$createType31);
+const $$createType33 = HostRecord.createFrom;
+const $$createType34 = $Create.Array($$createType33);
+const $$createType35 = SourcePageMetadata.createFrom;
+const $$createType36 = HostSourceStatus.createFrom;
+const $$createType37 = $Create.Map($Create.Any, $$createType36);
+const $$createType38 = resourcev2$0.SourceCoverage.createFrom;
 const $$createType39 = $Create.Nullable($$createType38);
-const $$createType40 = resourcev2$0.ReadTarget.createFrom;
-const $$createType41 = resourcev2$0.ScopeEntry.createFrom;
-const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = AuthorityEvidence.createFrom;
-const $$createType44 = resourcecatalog$0.PathSegment.createFrom;
-const $$createType45 = $Create.Array($$createType44);
-const $$createType46 = resourcecatalog$0.TypeOverlay.createFrom;
-const $$createType47 = resourcecatalog$0.FieldInfo.createFrom;
-const $$createType48 = $Create.Array($$createType47);
+const $$createType40 = resourcev2$0.ResourceOperationError.createFrom;
+const $$createType41 = $Create.Nullable($$createType40);
+const $$createType42 = resourcev2$0.ReadTarget.createFrom;
+const $$createType43 = resourcev2$0.ScopeEntry.createFrom;
+const $$createType44 = $Create.Array($$createType43);
+const $$createType45 = AuthorityEvidence.createFrom;
+const $$createType46 = resourcecatalog$0.PathSegment.createFrom;
+const $$createType47 = $Create.Array($$createType46);
+const $$createType48 = resourcecatalog$0.TypeOverlay.createFrom;
+const $$createType49 = resourcecatalog$0.FieldInfo.createFrom;
+const $$createType50 = $Create.Array($$createType49);

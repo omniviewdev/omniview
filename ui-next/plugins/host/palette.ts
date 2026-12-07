@@ -34,6 +34,7 @@ import {
   type TabsStore,
   WEB_SETTINGS_CHORD,
 } from '../../shell';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
 import { openable } from '../contract/admit';
 import { readKeywords } from '../contract/sidebarKeywords';
 import { readTarget } from '../contract/sidebarTargets';
@@ -328,6 +329,7 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
         noun: 'Page',
         title: node.label,
         icon: node.icon,
+        ...(node.visual === undefined ? {} : { subject: { visual: node.visual, fallback: node.icon } }),
         tone: 'neutral',
         route,
         context: groups.length === 0 ? (opensAs ?? name) : placesOf([said ?? '', groups.join(' › ')]) || name,
@@ -387,6 +389,7 @@ function tabsOf({ tabs, plugins, frames, names }: HostPaletteDeps, only: string 
       noun: 'Tab',
       title: identity.title,
       icon: tab.face.icon,
+      ...(tab.face.subject === undefined ? {} : { subject: tab.face.subject }),
       tab: id,
       // A tab whose plugin is gone can still be switched to (the strip does, and its page says what happened): its row names no destination, so it is not refused as one.
       route: installed.has(route.plugin) ? page : undefined,
@@ -665,6 +668,7 @@ function connectionsOf({ plugins, connections }: HostPaletteDeps, scope: Palette
         title: connection.name,
         context: placesOf([entry.label, faceOf(connection.state).word]),
         icon: 'server',
+        subject: { visual: connectionVisualKey(connection.plugin, connection.key), fallback: 'server' },
         tone: 'neutral',
         keywords: wordsOf([entry.label, 'connection', 'switch connection', 'go to connection']),
         command: { id: GO_CONNECTION, arg: { plugin: connection.plugin, connection: connection.key } },

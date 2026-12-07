@@ -112,6 +112,27 @@ describe('admit', () => {
     );
   });
 
+  // An entry's visual (the visual engine): the key of what the window's visual store draws it as, a type's, a connection's or a folder's, with its icon standing in. A key the store does not know draws the icon, so admission
+  // checks the shape only: one of the four kinds, on one line, bounded.
+  it('admits an entry whose visual is a key of the store, and refuses one that is not', () => {
+    const drawn = (visual: unknown) => contribution({ sidebar: sidebar({ nodes: [{ id: 'widgets', label: 'Widgets', icon: 'box', visual }] }) });
+    for (const visual of ['type:acme/widgets', 'conn:acme/north', 'folder:acme/prod', 'res:["omniview.address.v1","acme","a","widgets",[],"w"]']) {
+      expect(problemsOf(drawn(visual)), visual).toEqual([]);
+    }
+
+    for (const visual of ['widgets', 'type:', 'type:acme/\nwidgets', 42, `type:${'x'.repeat(8200)}`]) {
+      expect(problemsOf(drawn(visual)), String(visual).slice(0, 20)).toEqual(['sidebar.nodes[0].visual is not a visual key']);
+    }
+  });
+
+  it('refuses a detail page tile whose type is not the key of a type', () => {
+    const detail = (type: unknown) => contribution({
+      pages: { widgets: page(), widget: { kind: 'detail', definition: { kind: 'Widget', tile: { icon: 'box', type }, identity: { name: 'name' }, tabs: [{ id: 'overview', label: 'Overview' }] }, usePage: () => ({}) } },
+    });
+    expect(problemsOf(detail('type:acme/widgets'))).toEqual([]);
+    expect(problemsOf(detail('conn:acme/north'))).toEqual(['pages.widget.definition.tile.type is not the key of a type (type:<provider>/<type>)']);
+  });
+
   // The count of an entry (Q2a, a minor addition to version 1, decided on the terms the contract's own comment gives): a plain number as it always was, an approximate count, and `null` for an entry that
   // has a count slot and no number yet. Each is admitted in the static skeleton, where a bundle's sidebar is read before it runs; a host that predates the last two refuses them by name, for it
   // reads a count as a number only, and so never draws a count of a shape it does not know.

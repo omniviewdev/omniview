@@ -262,6 +262,15 @@ describe('the table', () => {
     expect(within(cell('Reindexing the catalogue', 'target')).queryByRole('img')).not.toBeInTheDocument();
   });
 
+  it('draws the connection\'s glyph before the name of the connection a row is about, and none in the cell of work that has no target', () => {
+    mount([
+      task('a', { title: 'Reindexing the catalogue', source: { pluginID: 'alpha', connectionID: 'c-1' }, at: 2 }),
+      task('b', { title: 'Syncing the window', source: {}, at: 1 }),
+    ]);
+    expect(cell('Reindexing the catalogue', 'target').querySelector('[data-ov-glyph]')?.getAttribute('data-ov-glyph')).toBe('server');
+    expect(cell('Syncing the window', 'target').querySelector('[data-ov-glyph]')).toBeNull();
+  });
+
   it('marks the words that may be cut for the one tooltip of the window, which says them whole while they are cut', () => {
     mount([task('a', { title: 'Reindexing the catalogue', source: { pluginID: 'alpha', connectionID: 'c-1' } })]);
     for (const [column, words] of [['operation', 'Reindexing the catalogue'], ['source', 'Alpha Cloud'], ['target', 'north']] as const) {

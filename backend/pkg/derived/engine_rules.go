@@ -1,0 +1,543 @@
+package derived
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/visualassets"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// loadedPack is a pack with its assets stored.
+type loadedPack struct {
+	pack   *Pack
+	assets map[string]*assetRef
+	issues []Issue
+	// failure is set for a pack file that did not parse; it contributes nothing.
+	failure string
+	file    string
+}
+
+// typeEntry is one compiled pack type style.
+type typeEntry struct {
+	provider string
+	pattern  string
+	spec     specificity
+	pack     string
+	index    int
+	style    Style
+	asset    *assetRef
+}
+
+func (t *typeEntry) hasIcon() bool { return t.style.Icon != "" || t.asset != nil }
+
+// typeInfo is a resource type the store knows: from a catalog or an entity.
+type typeInfo struct {
+	provider  string
+	typ       string
+	visualKey string
+	label     string
+	facts     []resourcev2.FactField
+	dims      []string
+	parts     []string
+	style     *VisualStyle
+}
+
+// namedEntity is a connection or a folder.
+type namedEntity struct {
+	key    string
+	kind   targetKind
+	plugin string
+	id     string
+	name   string
+	labels map[string]string
+	user   *classified
+	pack   *classified
+	style  *VisualStyle
+}
+
+// Lookup reads a connection or folder fact: name, plugin, id and labels.
+func (n *namedEntity) Lookup(field string) (Value, bool) {
+	switch field {
+	case "name":
+		return stringValue(n.name), true
+	case "plugin":
+		return stringValue(n.plugin), true
+	case "id":
+		return stringValue(n.id), true
+	case "labels":
+		if n.labels != nil {
+			return Value{kind: valueStringMap, dict: n.labels}, true
+		}
+	}
+	return Value{}, false
+}
+
+// NamedInput describes a connection or folder for SetConnections and SetFolders.
+type NamedInput struct {
+	ID     string
+	Name   string
+	Labels map[string]string
+}
+
+// PackFailure is a declared pack file that did not load.
+type PackFailure struct {
+	File    string
+	Message string
+}
+
+// SetUserRules applies the person's rule document. The images saved rules
+// reference are retained under visualassets.UserRoot; unsaved rules retain
+// nothing (Options.UnsavedRules).
+func (e *Engine) SetUserRules(rules Rules, issues []Issue) {
+	if e.opts.Assets != nil && !e.opts.UnsavedRules {
+		e.opts.Assets.Retain(visualassets.UserRoot, rules.AssetIDs())
+	}
+	inputs := make([]compiledRule, 0, len(rules.rules))
+	for i := range rules.rules {
+		rule := &rules.rules[i]
+		var asset *assetRef
+		if rule.Style.Asset != "" && e.opts.Assets != nil {
+			if stored, ok := e.opts.Assets.Lookup(rule.Style.Asset); ok {
+				asset = &assetRef{id: stored.ID, url: stored.URL, mode: ModeImage}
+			}
+		}
+		inputs = append(inputs, compiledRule{rule: rule, asset: asset})
+	}
+	e.mu.Lock()
+	next, failures := compileRules(inputs, tierUser, e.user)
+	e.userRules = rules
+	e.userIssues = slices.Clone(issues)
+	for _, failure := range failures {
+		e.userIssues = append(e.userIssues, Issue{Rule: rules.indexOf(failure.id), ID: failure.id, Message: failure.message})
+	}
+	disabled := !slices.Equal(e.disabled, rules.disabled)
+	e.disabled = slices.Clone(rules.disabled)
+	e.swapRules(tierUser, next)
+	if disabled {
+		e.recompilePacks()
+	}
+	e.unlockAndWake()
+}
+
+// SetPluginPacks replaces the packs a plugin ships (nil when it unloads). Pack
+// images are stored, and retained under "pack:<id>", before the store changes.
+func (e *Engine) SetPluginPacks(ctx context.Context, plugin string, packs []Pack, failures []PackFailure) {
+	loaded := make([]*loadedPack, 0, len(packs)+len(failures))
+	for i := range packs {
+		pack := &packs[i]
+		held := &loadedPack{pack: pack, assets: make(map[string]*assetRef, len(pack.Assets))}
+		ids := make([]string, 0, len(pack.Assets))
+		for _, asset := range pack.Assets {
+			if e.opts.Assets == nil {
+				continue
+			}
+			stored, err := e.opts.Assets.Put(ctx, asset.File, asset.Data)
+			if err != nil {
+				held.issues = append(held.issues, Issue{Rule: -1, Message: fmt.Sprintf("Asset %q could not be stored: %s.", asset.ID, err)})
+				continue
+			}
+			held.assets[asset.ID] = &assetRef{id: stored.ID, url: stored.URL, mode: asset.Mode}
+			ids = append(ids, stored.ID)
+		}
+		if e.opts.Assets != nil {
+			e.opts.Assets.Retain("pack:"+pack.ID, ids)
+		}
+		pack.Assets = nil // the bytes are stored; keep no copy
+		loaded = append(loaded, held)
+	}
+	for _, failure := range failures {
+		loaded = append(loaded, &loadedPack{failure: failure.Message, file: failure.File})
+	}
+	e.mu.Lock()
+	for _, old := range e.packs[plugin] {
+		if old.pack != nil && !slices.ContainsFunc(loaded, func(next *loadedPack) bool { return next.pack != nil && next.pack.ID == old.pack.ID }) &&
+			e.opts.Assets != nil {
+			e.opts.Assets.Retain("pack:"+old.pack.ID, nil)
+		}
+	}
+	if len(loaded) == 0 {
+		delete(e.packs, plugin)
+	} else {
+		e.packs[plugin] = loaded
+	}
+	e.recompilePacks()
+	e.unlockAndWake()
+}
+
+// enabledPacks lists the loaded packs the person did not turn off, by id.
+func (e *Engine) enabledPacks() []*loadedPack {
+	var out []*loadedPack
+	for _, packs := range e.packs {
+		for _, held := range packs {
+			if held.pack != nil && !slices.Contains(e.disabled, held.pack.ID) {
+				out = append(out, held)
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b *loadedPack) int { return strings.Compare(a.pack.ID, b.pack.ID) })
+	return out
+}
+
+func (e *Engine) recompilePacks() {
+	enabled := e.enabledPacks()
+	var inputs []compiledRule
+	var entries []typeEntry
+	for _, held := range enabled {
+		pack := held.pack
+		for i := range pack.Connections {
+			rule := &pack.Connections[i]
+			inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+		}
+		for i := range pack.Rules {
+			rule := &pack.Rules[i]
+			inputs = append(inputs, compiledRule{rule: rule, pack: pack.ID, asset: held.assets[rule.Style.Asset]})
+		}
+		for i, entry := range pack.Types {
+			entries = append(entries, typeEntry{provider: entry.Target.Provider, pattern: entry.Target.Type, spec: specOf(entry.Target.Type),
+				pack: pack.ID, index: i, style: entry.Style, asset: held.assets[entry.Style.Asset]})
+		}
+	}
+	next, failures := compileRules(inputs, tierPack, e.pack)
+	for _, held := range enabled {
+		held.issues = slices.DeleteFunc(held.issues, func(issue Issue) bool { return issue.ID != "" })
+	}
+	for _, failure := range failures {
+		for _, held := range enabled {
+			if held.pack.ID == failure.pack {
+				held.issues = append(held.issues, Issue{Rule: held.pack.ruleIndex(failure.id), ID: failure.id, Message: failure.message})
+			}
+		}
+	}
+	e.swapRules(tierPack, next)
+	e.setTypeEntries(entries)
+}
+
+func (p *Pack) ruleIndex(id string) int {
+	return slices.IndexFunc(p.Rules, func(rule Rule) bool { return rule.ID == id })
+}
+
+func (r Rules) indexOf(id string) int {
+	at := slices.IndexFunc(r.rules, func(rule Rule) bool { return rule.ID == id })
+	if at < 0 || at >= len(r.index) {
+		return -1
+	}
+	return r.index[at]
+}
+
+// swapRules installs a recompiled tier and requeues only what it can affect:
+// the entities (and parts) a changed rule matched before or matches now. It
+// scans the members of the types a changed rule targets. Rule changes are rare
+// person or pack-load actions: the scan runs on the settings commit or the pack
+// loader, under the store lock and never under a source session's lock, and the
+// requeued entities resolve on the worker.
+func (e *Engine) swapRules(level tier, next *ruleset) {
+	prev := e.user
+	if level == tierPack {
+		prev = e.pack
+	}
+	changed := changedRules(prev, next)
+	if level == tierUser {
+		e.user = next
+	} else {
+		e.pack = next
+	}
+	if len(changed) == 0 {
+		return
+	}
+	clear(e.rules)
+	flag := flagUser
+	if level == tierPack {
+		flag = flagPack
+	}
+	for key, members := range e.byType {
+		var own, parts []*crule
+		for _, rule := range changed {
+			target := rule.source.Target
+			if target.Connection != nil || target.Folder != nil || target.Provider != key.provider || !matchesPattern(target.Type, key.typ) {
+				continue
+			}
+			if rule.source.Part == "" {
+				own = append(own, rule)
+			} else {
+				parts = append(parts, rule)
+			}
+		}
+		if len(own) == 0 && len(parts) == 0 {
+			continue
+		}
+		for n := range members {
+			if slices.ContainsFunc(own, func(rule *crule) bool { return rule.test(n) }) {
+				e.enqueue(n, flag)
+			}
+			if _, release := e.releases[n]; release && len(own) != 0 {
+				e.invalidateRelease(n)
+			}
+			for _, part := range n.parts {
+				if slices.ContainsFunc(parts, func(rule *crule) bool {
+					return rule.source.Part == part.facts.Category && rule.test(part.facts)
+				}) {
+					part.reclass = true
+					e.enqueue(n, flagParts)
+				}
+			}
+		}
+	}
+	for _, named := range e.named {
+		if slices.ContainsFunc(changed, func(rule *crule) bool { return namedTarget(rule.source.Target, named) }) {
+			e.resolveNamed(named, true)
+		}
+	}
+}
+
+func namedTarget(target Target, named *namedEntity) bool {
+	switch named.kind {
+	case targetConnection:
+		return target.Connection != nil && target.Connection.Plugin == named.plugin
+	case targetFolder:
+		return target.Folder != nil && target.Folder.Plugin == named.plugin
+	}
+	return false
+}
+
+// changedRules lists the old and new versions of every added, removed or
+// changed rule; unchanged rules keep their object across compiles.
+func changedRules(prev, next *ruleset) []*crule {
+	var out []*crule
+	for id, rule := range next.rules {
+		old := prev.rules[id]
+		if old != rule {
+			out = append(out, rule)
+			if old != nil {
+				out = append(out, old)
+			}
+		}
+	}
+	for id, rule := range prev.rules {
+		if _, kept := next.rules[id]; !kept {
+			out = append(out, rule)
+		}
+	}
+	return out
+}
+
+func (e *Engine) setTypeEntries(entries []typeEntry) {
+	if slices.EqualFunc(e.entries, entries, func(a, b typeEntry) bool {
+		return a.provider == b.provider && a.pattern == b.pattern && a.pack == b.pack && a.index == b.index && a.style == b.style && a.asset == b.asset
+	}) {
+		return
+	}
+	e.entries = entries
+	clear(e.defaults)
+	for _, info := range e.known {
+		e.refreshTypeStyle(info)
+	}
+	for _, members := range e.byType {
+		for n := range members {
+			if n.style != nil {
+				e.enqueue(n, flagDirty)
+			}
+		}
+	}
+}
+
+// defaultFor is the pack type default of one type, per property.
+func (e *Engine) defaultFor(provider, typ string) *typeDefault {
+	key := typeKey{provider: provider, typ: typ}
+	if held, ok := e.defaults[key]; ok {
+		return held
+	}
+	var icon, tone, identity *typeEntry
+	for i := range e.entries {
+		entry := &e.entries[i]
+		if entry.provider != provider || !matchesPattern(entry.pattern, typ) {
+			continue
+		}
+		if entry.hasIcon() && betterEntry(entry, icon) {
+			icon = entry
+		}
+		if entry.style.Tone != "" && betterEntry(entry, tone) {
+			tone = entry
+		}
+		if entry.style.Identity != "" && betterEntry(entry, identity) {
+			identity = entry
+		}
+	}
+	var out *typeDefault
+	if icon != nil || tone != nil || identity != nil {
+		out = &typeDefault{}
+		if icon != nil {
+			out.glyph, out.asset = icon.style.Icon, icon.asset
+		}
+		if tone != nil {
+			out.tone = tone.style.Tone
+		}
+		if identity != nil {
+			out.identity = identity.style.Identity
+		}
+	}
+	e.defaults[key] = out
+	return out
+}
+
+func betterEntry(a, b *typeEntry) bool {
+	if b == nil {
+		return true
+	}
+	if a.spec != b.spec {
+		return a.spec < b.spec
+	}
+	if order := strings.Compare(a.pack, b.pack); order != 0 {
+		return order < 0
+	}
+	return a.index < b.index
+}
+
+func (e *Engine) knowType(provider, typ string) *typeInfo {
+	key := typeKey{provider: provider, typ: typ}
+	if info := e.known[key]; info != nil {
+		return info
+	}
+	info := &typeInfo{provider: provider, typ: typ, visualKey: TypeKeyPrefix + provider + "/" + typ}
+	e.known[key] = info
+	e.typeKeys[info.visualKey] = info
+	e.refreshTypeStyle(info)
+	return info
+}
+
+func (e *Engine) knowPart(provider, typ, category string) {
+	info := e.knowType(provider, typ)
+	if !slices.Contains(info.parts, category) {
+		info.parts = append(info.parts, category)
+		slices.Sort(info.parts)
+	}
+}
+
+func (e *Engine) refreshTypeStyle(info *typeInfo) {
+	defaults := e.defaultFor(info.provider, info.typ)
+	var value resolved
+	if defaults != nil {
+		value = resolved{glyph: defaults.glyph, asset: defaults.asset, tone: defaults.tone, identity: defaults.identity}
+	}
+	if e.styles.swap(&info.style, value, !defaults.empty()) && e.sink != nil {
+		e.sink.Changed(Change{Key: info.visualKey, Style: info.style, Shared: true})
+	}
+}
+
+// ObserveCatalog records the types a route's catalog declares, with their
+// labels and fact schemas, so types are styled before any is read. A revision
+// already seen for the route costs one map lookup.
+func (e *Engine) ObserveCatalog(plugin, connection string, catalog resourcev2.Catalog) {
+	route := catalogRoute{plugin: plugin, connection: connection}
+	e.mu.RLock()
+	seen := e.catalogs[route] == catalog.Revision && catalog.Revision != ""
+	e.mu.RUnlock()
+	if seen {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.catalogs[route] = catalog.Revision
+	for i := range catalog.Types {
+		descriptor := &catalog.Types[i]
+		info := e.knowType(catalog.Provider, descriptor.Type)
+		var dims []string
+		for _, dimension := range descriptor.IdentityDimensions {
+			dims = append(dims, dimension.Name)
+		}
+		for _, dimension := range descriptor.QueryDimensions {
+			if !slices.Contains(dims, dimension.Name) {
+				dims = append(dims, dimension.Name)
+			}
+		}
+		if info.label == descriptor.DisplayName && slices.Equal(info.dims, dims) && slices.Equal(info.facts, descriptor.Facts) {
+			continue
+		}
+		info.label, info.dims, info.facts = descriptor.DisplayName, dims, slices.Clone(descriptor.Facts)
+	}
+}
+
+// SetConnections replaces one plugin's connections. The first report of a
+// plugin's connections also reads its folders (SetFolderSource).
+func (e *Engine) SetConnections(plugin string, connections []NamedInput) {
+	e.mu.Lock()
+	e.setNamedLocked(targetConnection, plugin, connections)
+	e.mu.Unlock()
+	e.loadFoldersOnce(plugin)
+}
+
+// SetFolders replaces one plugin's connection folders.
+func (e *Engine) SetFolders(plugin string, folders []NamedInput) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.setNamedLocked(targetFolder, plugin, folders)
+}
+
+func (e *Engine) setNamedLocked(kind targetKind, plugin string, inputs []NamedInput) {
+	prefix := ConnectionKeyPrefix
+	if kind == targetFolder {
+		prefix = FolderKeyPrefix
+	}
+	present := make(map[string]bool, len(inputs))
+	for _, input := range inputs {
+		key := prefix + plugin + "/" + input.ID
+		present[key] = true
+		named := e.named[key]
+		if named == nil {
+			named = &namedEntity{key: key, kind: kind, plugin: plugin, id: input.ID}
+			e.named[key] = named
+		} else if named.name == input.Name && sameDict(named.labels, input.Labels) {
+			continue
+		}
+		named.name, named.labels = input.Name, input.Labels
+		e.resolveNamed(named, true)
+	}
+	for key, named := range e.named {
+		if named.kind == kind && named.plugin == plugin && !present[key] {
+			delete(e.named, key)
+			if named.style != nil {
+				e.styles.release(named.style)
+				if e.sink != nil {
+					e.sink.Changed(Change{Key: key, Shared: true})
+				}
+			}
+		}
+	}
+}
+
+func (e *Engine) resolveNamed(named *namedEntity, reclassify bool) {
+	if reclassify {
+		user, pack := e.user.conns, e.pack.conns
+		if named.kind == targetFolder {
+			user, pack = e.user.folders, e.pack.folders
+		}
+		named.user = e.classify(single(user[named.plugin]), named, nil, named.user)
+		named.pack = e.classify(single(pack[named.plugin]), named, nil, named.pack)
+	}
+	value := resolveDirect(named.user, named.pack)
+	if e.styles.swap(&named.style, value, value.above) && e.sink != nil {
+		e.sink.Changed(Change{Key: named.key, Style: named.style, Shared: true})
+	}
+}
+
+func single(b *bucket) []*bucket {
+	if b == nil {
+		return nil
+	}
+	return []*bucket{b}
+}
+
+// sortedKnown lists the known types by provider and type.
+func (e *Engine) sortedKnown() []*typeInfo {
+	out := make([]*typeInfo, 0, len(e.known))
+	for _, info := range e.known {
+		out = append(out, info)
+	}
+	slices.SortFunc(out, func(a, b *typeInfo) int {
+		return cmp.Or(strings.Compare(a.provider, b.provider), strings.Compare(a.typ, b.typ))
+	})
+	return out
+}

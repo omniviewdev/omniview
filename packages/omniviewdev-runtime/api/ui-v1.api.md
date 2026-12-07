@@ -233,6 +233,9 @@ export interface ConnectionReadiness {
 export type ConnectionReadinessPhase = 'checking' | 'disconnected' | 'connecting' | 'connected' | 'unauthorized' | 'forbidden' | 'not-found' | 'error';
 
 // @public (undocumented)
+export function connectionVisualKey(pluginId: string, connectionId: string): VisualKey;
+
+// @public (undocumented)
 export interface Count {
     // (undocumented)
     kind: string;
@@ -342,6 +345,9 @@ export class ExtensionRootV1 {
 }
 
 // @public (undocumented)
+export function folderVisualKey(pluginId: string, folderId: string): VisualKey;
+
+// @public (undocumented)
 export interface HostEnumerateRequest {
     // (undocumented)
     request: EnumerateRequest;
@@ -361,7 +367,14 @@ export interface HostRecord {
     route: AccessRoute;
     // (undocumented)
     targetId: string;
+    visuals?: HostRecordVisuals;
 }
+
+// @public
+export type HostRecordVisuals = {
+    readonly self?: VisualStyle | undefined;
+    readonly parts?: Readonly<Record<string, VisualStyle>> | undefined;
+};
 
 // @public (undocumented)
 export interface HostSourcePage {
@@ -519,6 +532,7 @@ export interface LogSessionOpenRequest {
     readonly selection?: LogSourceSelection | undefined;
     readonly sinceSeconds?: number | undefined;
     readonly sinceTime?: Date | undefined;
+    readonly sourceVisual?: ((source: LogSourceVisualInput) => LogSourceVisual | undefined) | undefined;
     readonly tailBudget?: number | undefined;
 }
 
@@ -563,6 +577,7 @@ export interface LogSessionSource {
     readonly selected: boolean;
     // (undocumented)
     readonly state: LogSessionSourceState;
+    readonly visual?: LogSourceVisual | undefined;
     readonly waitingReason?: LogSessionWaitingReason | undefined;
 }
 
@@ -660,6 +675,24 @@ export interface LogSourceSelection {
     readonly include: readonly string[];
     // (undocumented)
     readonly rules: readonly LogSourceRule[];
+}
+
+// @public
+export interface LogSourceVisual {
+    // (undocumented)
+    readonly type?: string | undefined;
+    // (undocumented)
+    readonly visual?: string | undefined;
+}
+
+// @public
+export interface LogSourceVisualInput {
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly label: string;
+    // (undocumented)
+    readonly labels: Readonly<Record<string, string>>;
 }
 
 // @public
@@ -891,6 +924,9 @@ export interface ResourceView extends HostSourcePage {
 }
 
 // @public
+export function resourceVisualKey(addressKey: string, part?: readonly [category: string, name: string]): VisualKey;
+
+// @public
 export interface Schema {
     // (undocumented)
     properties?: {
@@ -986,6 +1022,9 @@ export interface SourcePage {
 
 // @public (undocumented)
 export type SourceSessionState = 'opening' | 'snapshotting' | 'following' | 'finished' | 'resetRequired' | 'failed' | 'closed';
+
+// @public
+export function typeVisualKey(provider: string, type: string): VisualKey;
 
 // @public
 export function useConnectionMetadata(input: UseConnectionMetadataOptions): ConnectionMetadataState & {
@@ -1227,6 +1266,12 @@ export const useResourceTypes: (input: {
 };
 
 // @public
+export function useVisual(key?: VisualKey, typeKey?: VisualKey): VisualStyle | undefined;
+
+// @public
+export function useWatchedVisual(key?: VisualKey): void;
+
+// @public
 export type Value = {
     kind: 'null';
 } | {
@@ -1259,6 +1304,34 @@ export type Value = {
 
 // @public
 export function valueToJSON(value: Value): unknown;
+
+// @public
+export type VisualKey = string;
+
+// @public
+export type VisualMode = 'mask' | 'image';
+
+// @public
+export type VisualReader = {
+    get(key: VisualKey): VisualStyle | undefined;
+    subscribe(key: VisualKey, listener: () => void): () => void;
+};
+
+// @public
+export const visualSource: VisualReader;
+
+// @public
+export type VisualStyle = {
+    readonly id: number;
+    readonly icon?: string | undefined;
+    readonly src?: string | undefined;
+    readonly mode?: VisualMode | undefined;
+    readonly tone?: VisualTone | undefined;
+    readonly identity?: string | undefined;
+};
+
+// @public
+export type VisualTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 // (No @packageDocumentation comment for this package)
 

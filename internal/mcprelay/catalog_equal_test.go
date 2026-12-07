@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	hostlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdklogs "github.com/omniviewdev/plugin-sdk/pkg/v1/logs"
@@ -131,6 +132,7 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"ActionDescriptor":  func(b *ResourceBinding) { b.ActionDescriptor = &resourcev2.ActionDescriptor{} },
 		"Metrics":           func(b *ResourceBinding) { b.Metrics = &fakeMetricReader{} },
 		"Graph":             func(b *ResourceBinding) { b.Graph = &fakeGraphReader{} },
+		"Facts":             func(b *ResourceBinding) { b.Facts = derived.NewEngine(derived.Options{}) },
 		"MetricDescriptors": func(b *ResourceBinding) { b.MetricDescriptors = []sdkmetric.MetricDescriptor{{ID: "cpu"}} },
 		"Types":             func(b *ResourceBinding) { b.Types = map[string]RouteType{"pods": {}} },
 	}

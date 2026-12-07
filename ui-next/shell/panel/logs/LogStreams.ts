@@ -1,4 +1,5 @@
 import type { PanelStore, SessionId } from '../../core/panel';
+import { subjectOfResource } from '../resourceSubject';
 import { DEFAULT_SELECTION, type LogSelectionResult, type LogSourceSelection } from './catalog';
 import type { LogFeedHandle, LogFeedStatus, LogOpenOptions, LogSourceListing, LogSupportedOptions, LogTarget } from './feed';
 import { SINCE_CHOICES, SOURCES_BUSY, type LogReadChange, type LogReads, type LogReadWords, type LogSince } from './reads';
@@ -652,7 +653,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         getSnapshot: () => viewOf(entries.get(id), entry.feed.getSnapshot()),
       };
       entries.set(id, entry);
-      const opened = store.openSession({ id, tool: LOGS_TOOL_ID, plugin, title: target.title, scope: target.scope, route: target.resource?.route, ...sessionStateOf(first) });
+      const opened = store.openSession({ id, tool: LOGS_TOOL_ID, plugin, title: target.title, scope: target.scope, route: target.resource?.route, subject: subjectOfResource(target.resource), ...sessionStateOf(first) });
       if (opened.status === 'refused') {
         entries.delete(id);
         closeFeed(plugin, (): Promise<void> | void => feed.close());

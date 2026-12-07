@@ -22,8 +22,9 @@ export type RuntimeScope = {
   readonly calls: RuntimeCalls;
 };
 
-/** Pure helpers: they take no plugin ID, so the contributor gets the entry's own. */
-type Passed = 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'valueToJSON';
+/** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
+type Passed = 'connectionVisualKey' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'resourceVisualKey' | 'typeVisualKey' | 'useVisual'
+  | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
 /** Native roots, owner data and editor schemas are capabilities of a plugin's own pages, not its contributions. */
@@ -141,7 +142,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     },
   } satisfies { readonly [K in Bound]: (typeof Runtime)[K] };
 
-  const { isCancelledError, jsonToValue, parseAppError, valueToJSON } = runtime;
-  return Object.freeze(Object.assign(Object.create(null) as Record<string, unknown>, bound,
-    { isCancelledError, jsonToValue, parseAppError, valueToJSON, ErrorTypes: Object.freeze({ ...runtime.ErrorTypes }) }));
+  const { connectionVisualKey, folderVisualKey, isCancelledError, jsonToValue, parseAppError, resourceVisualKey, typeVisualKey, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
+  return Object.freeze(Object.assign(Object.create(null) as Record<string, unknown>, bound, {
+    connectionVisualKey, folderVisualKey, isCancelledError, jsonToValue, parseAppError, resourceVisualKey, typeVisualKey, useVisual, useWatchedVisual, valueToJSON, visualSource,
+    ErrorTypes: Object.freeze({ ...runtime.ErrorTypes }),
+  }));
 }

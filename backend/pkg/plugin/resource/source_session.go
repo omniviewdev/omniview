@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/status"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/internal/telemetry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -78,6 +79,14 @@ type sourceSession struct {
 	done                  chan struct{}
 	attempts              []time.Time
 	autoReopening         bool
+	// visuals is the session's membership in the derived store (nil without one).
+	visuals *derived.Holder
+	// links binds its members' derived links to their target types' authorities.
+	links linkAuthorities
+	// visualLinks counts the controller types its members link to (visual_demand.go).
+	visualLinks        map[string]int
+	visualLinksChanged bool
+	visualDemandSeen   bool
 }
 
 func (s *sourceSession) updateCount() {
@@ -106,6 +115,7 @@ func (s *sourceSession) discardStagingLocked() {
 }
 
 func (s *sourceSession) retireMembersLocked() {
+	s.visualDetachLocked()
 	releaseSourceMembers(s.members)
 	releaseSourceMembers(s.stale)
 	s.stale = nil
@@ -828,8 +838,10 @@ func (s *sourceSession) commitSnapshotLocked(frame sourceFrameContext, end *reso
 	defer previous.release()
 	s.advanceReadLocked()
 	s.trackReadReplacementLocked(exhausted, provenance)
+	replaced := s.visualReplaceLocked()
 	s.replaceSnapshotLocked(exhausted, provenance)
 	c.pluginsMu.RUnlock()
+	s.visualSnapshotLocked(replaced, exhausted)
 	s.status.Coverage = &provenance.coverage
 	s.status.Continuity = end.Continuity
 	s.readObservedAt = s.coordinator.now()
@@ -1053,6 +1065,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			if err != nil {
 				return true, err
 			}
+			member.facts = s.memberFacts(o, s.priorFacts(key, nil), frameContext)
 			old, exists := s.staging[key]
 			if !exists && len(s.staging) >= stagingLimit {
 				return true, resourcev2.NewError("RESOURCE_LIMIT", "Source snapshot exceeds host limits.")
@@ -1126,6 +1139,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				if err != nil {
 					return true, err
 				}
+				member.facts = s.memberFacts(*change.Observation, s.priorFacts(k, touched), frameContext)
 				member.header.memberRevision = receipt
 				key = k
 				next = &member
@@ -1227,6 +1241,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 		}
 		previous := s.provenance
+		var gone []string
 		c := s.coordinator.ctrl
 		c.pluginsMu.RLock()
 		ctx := s.ctx
@@ -1257,6 +1272,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 			}
 			stale.release()
 			delete(s.stale, key)
+			s.visualLinkDeltaLocked(existed, old, next)
 			if existed && (next == nil || !sameIncarnation(old.header.reference.Incarnation, next.header.reference.Incarnation)) {
 				removes = append(removes, copySourceReference(old.header.reference))
 			}
@@ -1264,6 +1280,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 				if existed {
 					old.release()
 					delete(s.members, key)
+					gone = append(gone, key)
 				}
 			} else {
 				next.attachReserved(&s.memberLedger)
@@ -1288,6 +1305,7 @@ func (s *sourceSession) applyLocked(frame resourcev2.SourceFrame, frames ...sour
 		}
 		s.memberBytes = nextBytes
 		c.pluginsMu.RUnlock()
+		s.visualChangesLocked(touched, gone)
 		if frame.Changes.Coverage != nil {
 			s.status.Coverage = &provenance.coverage
 		}

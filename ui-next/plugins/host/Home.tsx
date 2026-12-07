@@ -1,4 +1,4 @@
-import { Button, Icon, KindTile, RovingGroup, SearchField, Status, Text, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { Button, Icon, KindTile, ResourceGlyph, RovingGroup, SearchField, Status, Text, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import { scoreCandidate, wordsOf } from '../../shell/core/palette/match';
@@ -9,11 +9,11 @@ import styles from './Home.module.css';
 // stub. Its "Connections in use" lists only the connections a tab is on that are connected or in trouble ("idle ones never show") and stops at six; this lists every connection a plugin has, because a person who cannot see their
 // connections cannot open one, and the state on each row says which are connected.
 //
-// It draws what it is given: plain data in, what was chosen out. It reads no store and knows no plugin; the host makes the rows (`homeModel.ts`), owns the menu a row opens, and does what a choice means (`homePage.tsx`).
+// It draws what it is given: plain data in, what was chosen out. It reads no store of its own (its connection glyphs follow the window's visual store through the kit's `ResourceGlyph`) and knows no plugin; the host makes the rows (`homeModel.ts`), owns the menu a row opens, and does what a choice means (`homePage.tsx`).
 //
 // WHAT IT COSTS (HM2), counted by `Home.test.tsx` and never by the clock: a page of 200 connections of one plugin is ONE render commit; a character typed in the field is at most TWO; and a store that changes one connection draws that
-// connection's row and no other, because a row is `memo`ised on plain data that is the same object for as long as the connection is the same (`homeModel.ts` keeps it so) and on handlers that the host keeps the same. A row has no hook of its
-// own and subscribes to nothing: it is a function of its props.
+// connection's row and no other, because a row is `memo`ised on plain data that is the same object for as long as the connection is the same (`homeModel.ts` keeps it so) and on handlers that the host keeps the same. A row is a function of its
+// props: the one thing in it that listens is the glyph, which follows the window's visual store for its own connection's key (`ResourceGlyph`, memoised on the key), so a change of one connection's visual draws that glyph and no other.
 
 /** One plugin the page offers: what it is called, its glyph and colour, and a word when it cannot open to its page. */
 export type HomeEntry = {
@@ -36,9 +36,11 @@ export type HomeConnectionRow = {
   readonly name: string;
   /** The plugin's own secondary text for the connection (a provider, a region), one line. Absent: none. */
   readonly detail?: string | undefined;
-  /** The plugin's glyph and colour: the tile the row wears. */
+  /** The plugin's glyph and colour: the tile the row wears until the window's visual store has a visual for the connection (`visual`). */
   readonly icon: IconName;
   readonly tone: KindTileTone;
+  /** The key of the connection in the window's visual store (`conn:<plugin>/<key>`, made by the runtime's `connectionVisualKey`): what a pack or a rule of the person's draws it as wins over the plugin's glyph. Never drawn as text. */
+  readonly visual: string;
   /** The state's role and the host's word for it: the glyph and the word of the kit's `Status`. */
   readonly role: StatusRole;
   readonly word: string;
@@ -175,7 +177,7 @@ type RowProps = {
  * host's reason for the last failed start takes that line), and the state at the end. Both lines are one line and give way to the state, which never shrinks; a line that is cut says its whole text when it is pointed at (`data-ov-clip`).
  * The row is named by its text, the spaces between its parts standing where a flex container draws none. A start under way is `aria-busy`, and a press on it does nothing. With a menu it is a context trigger of it, by its record.
  *
- * It is `memo`ised, and it is a function of its props alone: no hook, no subscription. It is drawn again only when its row is another object, which the host makes it only when the connection changed, or when its handlers or menu changed.
+ * It is `memo`ised, and it is a function of its props alone: no hook of its own. It is drawn again only when its row is another object, which the host makes it only when the connection changed, or when its handlers or menu changed.
  */
 const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen }: RowProps) {
   const busy = row.busy === true;
@@ -195,7 +197,7 @@ const ConnectionRow = memo(function ConnectionRow({ row, menu, onOpen }: RowProp
         }
       }}
     >
-      <KindTile icon={row.icon} tone={row.tone} size={16} />
+      <ResourceGlyph visual={row.visual} fallback={row.icon} tone={row.tone} size={16} />
       <span className={styles.text}>
         <span className={styles.line} data-ov-clip="">
           <Text variant="title">{row.name}</Text>

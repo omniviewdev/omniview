@@ -1,8 +1,10 @@
 import { memo } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
+import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { Button } from '../Button';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
+import { ResourceGlyph } from '../ResourceGlyph';
 import { Status, type StatusRole } from '../Status';
 import { tip } from '../TooltipHost';
 import styles from './PagedPicker.module.css';
@@ -28,6 +30,8 @@ type OptionRowProps = RowProps & {
   /** Why the row is in its state: its tooltip. */
   readonly note: string | undefined;
   readonly figure: string | undefined;
+  /** What the row is drawn as: a 16 px glyph between its mark and its label. The same object while the row is the same, so the memo holds. Absent: none. */
+  readonly visual: VisualRef | undefined;
   /** The id of the row's catalog entry: what its menu is asked for. */
   readonly rowId: string;
   /** The id of the menu a right press on the row opens (`useMenu`); absent: the row has none. */
@@ -44,10 +48,10 @@ function Mark({ checked }: { readonly checked: boolean }) {
 }
 
 /**
- * One row of the picker's list: the mark of its choice, its label with the values of the dimensions under it, its state in a glyph and a word, and its figure. It takes only plain values and holds no handler of
+ * One row of the picker's list: the mark of its choice, the glyph of its visual, its label with the values of the dimensions under it, its state in a glyph and a word, and its figure. It takes only plain values and holds no handler of
  * its own (the list has one for every row), so a change of the selection draws only the rows whose own values changed.
  */
-export const OptionRow = memo(function OptionRow({ id, index, size, checked, active, label, values, stateLabel, stateRole, stateQueued, note, figure, rowId, menu }: OptionRowProps) {
+export const OptionRow = memo(function OptionRow({ id, index, size, checked, active, label, values, stateLabel, stateRole, stateQueued, note, figure, visual, rowId, menu }: OptionRowProps) {
   return (
     <div
       {...dataAttributes(tip(note === undefined || stateLabel === undefined ? note : `${stateLabel}: ${note}`))}
@@ -62,6 +66,11 @@ export const OptionRow = memo(function OptionRow({ id, index, size, checked, act
       aria-setsize={size}
     >
       <Mark checked={checked} />
+      {visual === undefined ? null : (
+        <span className={styles.glyph} aria-hidden="true">
+          <ResourceGlyph visual={visual.visual} type={visual.type} fallback={fallbackOf(visual)} size={16} />
+        </span>
+      )}
       <span className={styles.body}>
         <span className={styles.label}>{label}</span>
         {values === '' ? null : <span className={styles.values}>{values}</span>}

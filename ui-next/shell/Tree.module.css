@@ -69,6 +69,12 @@
     color: var(--ov-icon);
   }
 
+  /* A glyph the window's visual store draws is a tile of the kit, which paints itself in a colour of its own. A tile that names no tone takes the colour the row gives its glyph (the plugin's accent, or the row's own data hue, below), so that an
+     entry the store draws is the colour it was when it drew its own glyph, and the same hue as the avatar of the landing. A tone the store names (a pack's) is the tile's own. */
+  .glyph > [data-ov-tone='neutral'] {
+    color: inherit;
+  }
+
   /* The glyphs take the plugin's accent, one of the brand roles (the mock's tile colour). */
   .tree[data-accent='orange'] .glyph {
     color: var(--ov-brand-orange);

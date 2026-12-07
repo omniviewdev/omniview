@@ -617,11 +617,16 @@ func (c *controller) GetDisplayedConnection(ctx context.Context, pluginID, conne
 
 // emitConnectionSync tells every window that the connections of a plugin changed, with the list as a window reads it. It is the only
 // place that builds the payload, from the cache and the names as they are when it emits and under syncMu, so that of two events the
-// later never says less than the earlier did: the event of a rename, of a refresh of the source and of a start cannot cross.
+// later never says less than the earlier did: the event of a rename, of a refresh of the source and of a start cannot cross. The
+// derived store's connection entities follow the same list, in the same order.
 func (c *controller) emitConnectionSync(pluginID string) {
 	c.syncMu.Lock()
 	defer c.syncMu.Unlock()
-	c.emitter.Emit(pluginID+"/connection/sync", c.displayed(pluginID, c.getConnections(pluginID)))
+	displayed := c.displayed(pluginID, c.getConnections(pluginID))
+	c.emitter.Emit(pluginID+"/connection/sync", displayed)
+	if c.visuals != nil {
+		c.visuals.SetConnections(pluginID, visualConnections(displayed))
+	}
 }
 
 // emitConnectionStatus tells every window that a connection's status changed, naming it as a window does.

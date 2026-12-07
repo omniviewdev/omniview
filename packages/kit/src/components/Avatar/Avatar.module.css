@@ -112,4 +112,21 @@
   .root[data-ov-shape='square'] > .image {
     object-fit: contain;
   }
+
+  /* A monochrome glyph from the host's store (`visual`): its alpha masks the colour a registered glyph would have, 16 px like every glyph of an avatar. */
+  .mask {
+    display: block;
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    background-color: var(--_hue);
+    mask-image: var(--_mask, none);
+    mask-position: center;
+    mask-repeat: no-repeat;
+    mask-size: contain;
+  }
+
+  .root[data-ov-fill='solid'] > .mask {
+    background-color: currentcolor;
+  }
 }

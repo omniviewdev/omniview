@@ -1,0 +1,137 @@
+package plugin
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"sync"
+
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+)
+
+// visualPacks loads the declarative visual packs (plugin.yaml visuals.packs) of
+// running plugins into the derived store and removes them when a plugin stops.
+// A plugin may ship packs and nothing else: it loads with no binary and no UI.
+// Work runs off the plugin's lifecycle locks, in the order plugins change.
+type visualPacks struct {
+	engine  *derived.Engine
+	logger  logging.Logger
+	read    func(id string) (location string, packs []string, running bool)
+	mu      sync.Mutex
+	pending []string
+	queued  map[string]bool
+	running bool
+}
+
+// SetVisualPacks connects plugin packs to the derived store. Native composition only.
+func (pm *pluginManager) SetVisualPacks(engine *derived.Engine) {
+	pm.visualPacks = &visualPacks{engine: engine, logger: pm.logger, read: pm.visualPackSource, queued: map[string]bool{}}
+}
+
+// visualPackSource reads a plugin's bundle location and declared packs while
+// it runs. A development plugin's packs are read from its source, so the next
+// reload shows a pack's edits.
+func (pm *pluginManager) visualPackSource(id string) (string, []string, bool) {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	record := pm.records[id]
+	if record == nil || !record.Enabled || record.Metadata.Visuals == nil || record.StateMachine == nil ||
+		record.StateMachine.Phase() != lifecycle.PhaseRunning {
+		return "", nil, false
+	}
+	location := pm.pluginsRoot.ResolvePath(id)
+	if record.DevPath != "" {
+		location = record.DevPath
+	}
+	return location, append([]string(nil), record.Metadata.Visuals.Packs...), true
+}
+
+// observeVisualPacks follows a plugin's phase. It runs under the plugin's state
+// machine lock, so it only queues the plugin to be reconciled.
+func (pm *pluginManager) observeVisualPacks(id string, transition lifecycle.Transition) {
+	if pm.visualPacks == nil || transition.From == transition.To {
+		return
+	}
+	if transition.To == lifecycle.PhaseRunning || transition.From == lifecycle.PhaseRunning {
+		pm.visualPacks.reconcile(id)
+	}
+}
+
+func (v *visualPacks) reconcile(id string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.queued[id] {
+		return
+	}
+	v.queued[id] = true
+	v.pending = append(v.pending, id)
+	if !v.running {
+		v.running = true
+		go v.run()
+	}
+}
+
+func (v *visualPacks) run() {
+	for {
+		v.mu.Lock()
+		if len(v.pending) == 0 {
+			v.running = false
+			v.mu.Unlock()
+			return
+		}
+		id := v.pending[0]
+		v.pending = v.pending[1:]
+		delete(v.queued, id)
+		v.mu.Unlock()
+		v.load(id)
+	}
+}
+
+// load replaces a plugin's packs with what its bundle declares now: none when
+// it does not run. Pack and asset files are read through a root confined to
+// the bundle, so neither a path nor a symlink reaches outside it.
+func (v *visualPacks) load(id string) {
+	location, files, running := v.read(id)
+	if !running || len(files) == 0 {
+		v.engine.SetPluginPacks(context.Background(), id, nil, nil)
+		return
+	}
+	var packs []derived.Pack
+	var failures []derived.PackFailure
+	if len(files) > derived.MaxPluginPacks {
+		message := fmt.Sprintf("A plugin ships at most %d visual packs; this one is not loaded.", derived.MaxPluginPacks)
+		for _, file := range files[derived.MaxPluginPacks:] {
+			failures = append(failures, derived.PackFailure{File: file, Message: message})
+		}
+		files = files[:derived.MaxPluginPacks]
+	}
+	root, err := os.OpenRoot(location)
+	if err != nil {
+		for _, file := range files {
+			failures = append(failures, derived.PackFailure{File: file, Message: "The plugin bundle cannot be read."})
+		}
+		v.warn(id, "", err)
+		v.engine.SetPluginPacks(context.Background(), id, nil, failures)
+		return
+	}
+	defer root.Close()
+	bundle := root.FS()
+	for _, file := range files {
+		pack, err := derived.ParsePack(id, bundle, file)
+		if err != nil {
+			failures = append(failures, derived.PackFailure{File: file, Message: err.Error()})
+			v.warn(id, file, err)
+			continue
+		}
+		packs = append(packs, pack)
+	}
+	v.engine.SetPluginPacks(context.Background(), id, packs, failures)
+}
+
+func (v *visualPacks) warn(id, file string, err error) {
+	if v.logger != nil {
+		v.logger.Warnw(context.Background(), "visual pack not loaded", "pluginID", id, "pack", file, "error", err.Error())
+	}
+}

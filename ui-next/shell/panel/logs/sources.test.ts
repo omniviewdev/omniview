@@ -514,6 +514,12 @@ describe('a row of the picker', () => {
     expect(rowOf(row({ default: false, state: 'available', selected: false }), 20)).toMatchObject({ default: false, state: 'available' });
   });
 
+  it('carries the visual the feed gave the source, to its row and to nothing else: what the picker draws before the label, and a row of the feed that has none has none', () => {
+    const visual = { visual: 'res:["acme","north","items","item-1"]#container/main', type: 'type:acme/items' };
+    expect(rowOf(row({ visual }), 20).visual).toBe(visual);
+    expect(rowOf(row(), 20).visual).toBeUndefined();
+  });
+
   it('says in its note why a source waits, in the feed\'s words, or with the limit when the reason is the limit', () => {
     expect(rowOf(row({ state: 'waiting', waitingReason: 'limit' }), 20).note).toBe('limit 20 reached');
     expect(rowOf(row({ state: 'waiting', waitingReason: 'limit' }), undefined).note).toBe('limit reached');

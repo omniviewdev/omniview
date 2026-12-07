@@ -67,11 +67,11 @@ func seedNestedFiles() []string {
 }
 
 // seedPluginEntries are the parts of one plugin's directory a new profile is given:
-// what the install laid down (plugin.yaml, bin, assets) and what the plugin and the
+// what the install laid down (plugin.yaml, bin, assets, visuals) and what the plugin and the
 // host keep for it (data, store: the plugin's files, its connection profiles and
 // their credential files). Anything else in the directory is not carried.
 func seedPluginEntries() []string {
-	return []string{"plugin.yaml", "bin", "assets", "data", "store"}
+	return []string{"plugin.yaml", "bin", "assets", "visuals", "data", "store"}
 }
 
 // firstComponent returns the first element of a slash-separated path.

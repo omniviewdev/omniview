@@ -1,10 +1,12 @@
 import { Fragment, cloneElement, useContext, useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { flushSync } from 'react-dom';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { fallbackOf } from '../../shared/visualRef';
 import type { LogFeedDimension, LogFeedSource } from '../../log/types';
 import { Icon } from '../Icon';
 import { menuTrigger, useMenu, type MenuItem } from '../Menu';
 import type { PagedPicker, PagedPickerProps } from '../PagedPicker';
+import { ResourceGlyph } from '../ResourceGlyph';
 import { RovingGroup } from '../RovingGroup';
 import { tip } from '../TooltipHost';
 import { chipWidth, nextMode, rowWidth, type Mode } from './fit';
@@ -103,7 +105,7 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
 
   // How wide the chips need to be: each text measured once from a canvas in the font they are drawn in, and what a chip draws round it. A box that has not been measured has no width, and nothing is decided for it; a listing that
   // is part of the catalog is never the chips, so nothing is measured for it.
-  const needed = look.width === 0 || !whole ? 0 : rowWidth(sources.map((source, index) => chipWidth(measureText(canvas, look.font, texts[index] ?? ''), markOf(source.state) !== undefined)));
+  const needed = look.width === 0 || !whole ? 0 : rowWidth(sources.map((source, index) => chipWidth(measureText(canvas, look.font, texts[index] ?? ''), markOf(source.state) !== undefined, source.visual !== undefined)));
 
   // The chips while they fit, the summary when they do not (and when the listing is part of the catalog), and the chips back with 24 px to spare. A picker that is open stays: it is the summary's. The focus is told before
   // the change, and handed on after it.
@@ -282,6 +284,11 @@ export function SourceChips({ label, sources, dimensions, shown, total, partial,
                     press(source.id);
                   }}
                 >
+                  {source.visual === undefined ? null : (
+                    <span className={styles.glyph} aria-hidden="true">
+                      <ResourceGlyph visual={source.visual.visual} type={source.visual.type} fallback={fallbackOf(source.visual)} size={16} />
+                    </span>
+                  )}
                   <span className={styles.text}>{texts[index]}</span>
                   {mark === undefined ? null : (
                     <span className={styles.mark} aria-hidden="true">

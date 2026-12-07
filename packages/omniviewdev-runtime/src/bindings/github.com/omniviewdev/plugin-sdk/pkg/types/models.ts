@@ -70,6 +70,12 @@ export enum Capability {
      * CapabilityUI enables frontend components without requiring a backend process.
      */
     CapabilityUI = "ui",
+
+    /**
+     * CapabilityVisuals ships declarative visual packs (plugin.yaml visuals.packs).
+     * It requires neither a backend process nor frontend components.
+     */
+    CapabilityVisuals = "visuals",
 };
 
 /**

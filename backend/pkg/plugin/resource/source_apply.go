@@ -7,6 +7,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"google.golang.org/protobuf/proto"
@@ -19,13 +20,15 @@ const maxSourceTransientBytes = 256 << 20
 
 const sourceMemberBaseBytes = 1024 // Fixed headers, small-map buckets and member bookkeeping.
 
-// A member owns one encoded body and immutable admission headers and metadata.
-// Demanded graph extraction may shallow-copy these handles under its own budget;
-// source and view reference charges never include optional graph ownership.
+// A member owns one encoded body and immutable admission headers, metadata and
+// derived facts. Demanded graph extraction may shallow-copy these handles under
+// its own budget; source and view reference charges never include optional
+// graph ownership.
 type sourceMember struct {
 	body            []byte
 	header          *sourceMemberHeader
 	metadata        *resourcev2.ResourceMetadata
+	facts           *derived.FactSet
 	admission       *sourceMemberAdmission
 	bodyOutput      int
 	size            int
@@ -309,6 +312,7 @@ func sourceMemberEstimate(o resourcev2.SourceObservation, limit int) (int, error
 			ok = ok && text(key) && text(val)
 		}
 	}
+	ok = ok && add(derived.EstimateBytes(o.Derived), 1)
 	for _, path := range o.DocumentCoverage.KnownAbsent {
 		ok = ok && add(len(path.Segments), 32)
 		for _, segment := range path.Segments {
@@ -386,6 +390,8 @@ func sourceMemberTransientEstimate(o resourcev2.SourceObservation, limit int) (i
 			ok = ok && text(key) && text(val)
 		}
 	}
+	// Comparing with and retaining the previous facts coexist with the decoded frame.
+	ok = ok && add(derived.EstimateBytes(o.Derived), 2)
 	for _, path := range o.DocumentCoverage.KnownAbsent {
 		ok = ok && add(cap(path.Segments), 256)
 		for _, segment := range path.Segments {
@@ -587,7 +593,7 @@ func (m sourceMember) retainedHeaderBytes() int {
 			size += int(unsafe.Sizeof(*m.metadata.CreatedAt))
 		}
 	}
-	return size
+	return size + m.facts.Bytes()
 }
 
 func materializeSourceMember(member sourceMember) (resourcev2.SourceObservation, error) {

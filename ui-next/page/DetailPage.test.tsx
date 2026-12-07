@@ -1,4 +1,6 @@
+import { VisualSourceProvider, type TileVisual, type VisualSource } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DetailPageDefinition, DetailSource, DetailState, DetailView } from './detailDefinition';
 import { DetailPage } from './DetailPage';
@@ -39,6 +41,35 @@ const REPORT = 'Couldn\'t refresh lathe-4: The read timed out.';
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+});
+
+it('uses the object\'s visual only while showing its authorized view', () => {
+  const visuals: Readonly<Record<string, TileVisual>> = { 'res:lathe-4': { icon: 'layers', tone: 'teal', identity: 'Assembly' } };
+  const host: VisualSource = { get: (key) => visuals[key], subscribe: () => () => undefined };
+  const shown: DetailView = { ...view, visual: 'res:lathe-4' };
+  const drawn = (element: ReactElement) => <VisualSourceProvider source={host}>{element}</VisualSourceProvider>;
+  const { container, rerender } = render(drawn(page(source({ kind: 'loading' }, shown))));
+  const tile = container.querySelector('[data-ov-header-tile]');
+  const glyph = () => tile?.querySelector('svg')?.getAttribute('data-ov-glyph');
+  expect(glyph()).toBe('box');
+  expect(screen.queryByText('Assembly')).toBeNull();
+
+  rerender(drawn(page(source({ kind: 'ready' }, shown))));
+  expect(glyph()).toBe('layers');
+  expect(tile).toHaveAttribute('data-ov-tone', 'teal');
+  expect(tile).toHaveAttribute('data-ov-size', '20');
+  expect(screen.getByRole('heading', { level: 1, name: 'lathe-4' })).toBeInTheDocument();
+  expect(screen.getByText('Assembly')).toBeInTheDocument();
+  expect(screen.getByText('Running')).toBeInTheDocument();
+
+  rerender(drawn(page(source({ kind: 'failed' }, shown))));
+  expect(glyph()).toBe('layers');
+
+  rerender(drawn(page(source({ kind: 'denied' }, shown))));
+  expect(glyph()).toBe('box');
+  expect(tile).toHaveAttribute('data-ov-tone', 'neutral');
+  expect(screen.queryByText('Assembly')).toBeNull();
+  expect(screen.getByText('Access to lathe-4 is denied')).toBeInTheDocument();
 });
 
 describe('a read that fails after the object was shown', () => {

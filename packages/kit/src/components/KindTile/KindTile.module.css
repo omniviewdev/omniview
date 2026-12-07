@@ -3,14 +3,22 @@
   .root {
     --_tone: var(--ov-icon);
 
+    position: relative;
     display: inline-flex;
     box-sizing: border-box;
     flex-shrink: 0;
     align-items: center;
     justify-content: center;
+    /* Inline callers align the tile, not the changing baseline of its artwork. */
+    vertical-align: middle;
     border: 0;
     border-radius: var(--ov-radius-control);
     color: var(--_tone);
+  }
+
+  .root[data-ov-size='24'] {
+    width: 24px;
+    height: 24px;
   }
 
   .root[data-ov-size='20'] {
@@ -23,31 +31,103 @@
     height: 16px;
   }
 
-  .root[data-ov-tone='orange'] {
+  /* Artwork in the glyph's box: a fixed square whether it has loaded, failed or not arrived yet. */
+  .image {
+    object-fit: contain;
+    pointer-events: none;
+  }
+
+  /* A monochrome glyph from an image: its alpha masks the tone, so it follows the theme as a registered glyph does. */
+  .mask {
+    display: block;
+    flex-shrink: 0;
+    background-color: var(--_tone);
+    mask-image: var(--_mask, none);
+    mask-position: center;
+    mask-repeat: no-repeat;
+    mask-size: contain;
+    pointer-events: none;
+  }
+
+  .mask[data-ov-size='16'] {
+    width: 16px;
+    height: 16px;
+  }
+
+  .mask[data-ov-size='20'] {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* The corner mark: 8 px of art in a 1 px ring of the surface colour, over the glyph's corner and outside the layout. */
+  .badge {
+    --_tone: var(--ov-icon);
+
+    position: absolute;
+    inset-block-end: -2px;
+    inset-inline-end: -2px;
+    display: flex;
+    box-sizing: content-box;
+    align-items: center;
+    justify-content: center;
+    width: 8px;
+    height: 8px;
+    overflow: hidden;
+    border: 1px solid var(--ov-bg-island);
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-bg-island);
+    color: var(--_tone);
+    pointer-events: none;
+  }
+
+  .badge > svg[data-ov-size],
+  .badge > .image,
+  .badge > .mask[data-ov-size] {
+    width: 8px;
+    height: 8px;
+  }
+
+  .label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .root[data-ov-tone='orange'],
+  .badge[data-ov-tone='orange'] {
     --_tone: var(--ov-brand-orange);
   }
 
-  .root[data-ov-tone='green'] {
+  .root[data-ov-tone='green'],
+  .badge[data-ov-tone='green'] {
     --_tone: var(--ov-brand-green);
   }
 
-  .root[data-ov-tone='blue'] {
+  .root[data-ov-tone='blue'],
+  .badge[data-ov-tone='blue'] {
     --_tone: var(--ov-brand-blue);
   }
 
-  .root[data-ov-tone='purple'] {
+  .root[data-ov-tone='purple'],
+  .badge[data-ov-tone='purple'] {
     --_tone: var(--ov-brand-purple);
   }
 
-  .root[data-ov-tone='pink'] {
+  .root[data-ov-tone='pink'],
+  .badge[data-ov-tone='pink'] {
     --_tone: var(--ov-brand-pink);
   }
 
-  .root[data-ov-tone='red'] {
+  .root[data-ov-tone='red'],
+  .badge[data-ov-tone='red'] {
     --_tone: var(--ov-brand-red);
   }
 
-  .root[data-ov-tone='teal'] {
+  .root[data-ov-tone='teal'],
+  .badge[data-ov-tone='teal'] {
     --_tone: var(--ov-brand-teal);
   }
 }

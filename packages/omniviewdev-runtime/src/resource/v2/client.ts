@@ -58,6 +58,7 @@ import { observeFrontendOperation } from '../../telemetry/frontendSpans';
 import type { FrontendSpanAttributes } from '../../telemetry/frontendSpanSchema';
 import type { ConnectionMetadataEnvelope } from '../../connection/metadata';
 import type { ActivityPresentation } from '../../activity/types';
+import { visualStore } from '../../visuals/host';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.ServiceWrapper';
 function invoke<T>(method: string, ...args: unknown[]): CancellablePromise<T> {
@@ -85,27 +86,29 @@ export const RefreshConnectionMetadata = (pluginID: string, connectionID: string
   invoke<ConnectionMetadataEnvelope>('RefreshConnectionMetadata', pluginID, connectionID);
 export const Catalog = (pluginID: string, request: CatalogRequest) =>
   invoke<CatalogResult>('Catalog', pluginID, request);
-export const Get = (pluginID: string, request: HostGetRequest) =>
-  observeResourceCall(
-    'get',
-    pluginID,
-    invoke<HostRecord>('Get', pluginID, request),
-    request.request.reference.address.type,
-  );
-export const Enumerate = (pluginID: string, request: HostEnumerateRequest) =>
-  observeResourceCall(
-    'enumerate',
-    pluginID,
-    invoke<HostSourcePage>('Enumerate', pluginID, request),
-    request.request.target.type,
-  );
-export const NativeQuery = (pluginID: string, request: HostNativeQueryRequest) =>
-  observeResourceCall(
-    'native_query',
-    pluginID,
-    invoke<HostSourcePage>('NativeQuery', pluginID, encodeRequestJSON(request, [pluginID])),
-    request.request.target.type,
-  );
+// A read's records hand their visuals to the window's store before its caller sees them; the cancellable promise itself is what is returned.
+const admitRecord = (record: HostRecord) => {
+  visualStore.admit(record.addressKey, record.visuals);
+};
+const admitPage = (page: HostSourcePage) => {
+  for (const record of page.records) visualStore.admit(record.addressKey, record.visuals);
+};
+const ignore = () => undefined;
+export const Get = (pluginID: string, request: HostGetRequest) => {
+  const call = invoke<HostRecord>('Get', pluginID, request);
+  call.then(admitRecord, ignore);
+  return observeResourceCall('get', pluginID, call, request.request.reference.address.type);
+};
+export const Enumerate = (pluginID: string, request: HostEnumerateRequest) => {
+  const call = invoke<HostSourcePage>('Enumerate', pluginID, request);
+  call.then(admitPage, ignore);
+  return observeResourceCall('enumerate', pluginID, call, request.request.target.type);
+};
+export const NativeQuery = (pluginID: string, request: HostNativeQueryRequest) => {
+  const call = invoke<HostSourcePage>('NativeQuery', pluginID, encodeRequestJSON(request, [pluginID]));
+  call.then(admitPage, ignore);
+  return observeResourceCall('native_query', pluginID, call, request.request.target.type);
+};
 export const QueryOnce = (pluginID: string, request: QuerySpec) =>
   invoke<FiniteQueryResult>('QueryOnce', pluginID, encodeRequestJSON(request, [pluginID]));
 export const Mutate = (pluginID: string, request: MutationRequest) =>

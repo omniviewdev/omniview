@@ -1,5 +1,7 @@
 import { isObject, strictJson } from '../tabs/json';
 import { normaliseRoute } from '../tabs/route';
+import { normaliseSubject } from '../tabs/subject';
+import type { VisualSubject } from '../tabs/types';
 import { highlight, partsOf } from './match';
 import { isOpener, isTone, LIMITS, type Availability, type Chip, type CommandRef, type Into, type Json, type Label, type Range, type ResultKind, type Route, type Row, type RowAction, type RowKind, type SectionId, type TabId, type Tone } from './types';
 
@@ -33,6 +35,8 @@ export type Cand = {
   readonly aliases: string;
   readonly icon: string;
   readonly tone: Tone;
+  /** What the row is about, for its glyph (`Candidate.subject`), read: a closed, bounded copy, or none. */
+  readonly subject: VisualSubject | undefined;
   readonly noun: string;
   readonly route: Route | undefined;
   readonly reveal: Json | undefined;
@@ -184,6 +188,7 @@ export function candidateOf(raw: unknown, owner: Owner): Cand | undefined {
     aliases,
     icon: nonEmpty(raw.icon) ?? owner.pluginIcon ?? '',
     tone: isTone(raw.tone) ? raw.tone : 'neutral',
+    subject: normaliseSubject(raw.subject),
     noun: nonEmpty(raw.noun) ?? NOUNS[kind],
     route,
     reveal,
@@ -262,7 +267,7 @@ export function rowFor(cand: Cand, options: RowOptions): Row {
     noun: cand.noun,
     title: labelOf(cand.title, marks.title),
     context: labelOf(cand.context, marks.context),
-    tile: cand.icon === '' ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone }),
+    tile: cand.icon === '' && cand.subject === undefined ? undefined : Object.freeze({ icon: cand.icon, tone: cand.tone, ...(cand.subject === undefined ? {} : { subject: cand.subject }) }),
     plugin: cand.plugin,
     route: cand.route,
     action: Object.freeze(actionOf(cand)),

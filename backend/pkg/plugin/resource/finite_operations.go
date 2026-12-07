@@ -209,6 +209,7 @@ func (c *controller) getAdmitted(ctx context.Context, pluginID string, input *Ho
 	if err != nil {
 		return noRecord, err
 	}
+	out.Visuals = c.visualsOf(out.AddressKey)
 	c.pluginsMu.RLock()
 	defer c.pluginsMu.RUnlock()
 	if err = c.currentGenerationLocked(ctx, pluginID, generation); err != nil {
@@ -277,7 +278,7 @@ func (c *controller) Enumerate(ctx context.Context, pluginID string, input HostE
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return _result, err
 	}
-	out, err := hostPage(ctx, generation, input.TargetID, request.Target, page)
+	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, page)
 	if err != nil {
 		return _result, err
 	}
@@ -339,7 +340,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	if err := c.currentGeneration(ctx, pluginID, generation); err != nil {
 		return _result, err
 	}
-	out, err := hostPage(ctx, generation, input.TargetID, request.Target, page)
+	out, err := c.hostPage(ctx, generation, input.TargetID, request.Target, page)
 	if err != nil {
 		return _result, err
 	}
@@ -350,7 +351,7 @@ func (c *controller) NativeQuery(ctx context.Context, pluginID string, input Hos
 	return out, nil
 }
 
-func hostPage(ctx context.Context, generation *pluginState, targetID string, target resourcev2.ReadTarget, page resourcev2.SourcePage) (HostSourcePage, error) {
+func (c *controller) hostPage(ctx context.Context, generation *pluginState, targetID string, target resourcev2.ReadTarget, page resourcev2.SourcePage) (HostSourcePage, error) {
 	principal, _ := invocation.FromContext(ctx)
 	out := HostSourcePage{Records: make([]HostRecord, 0, len(page.Records)), SourcePage: SourcePageMetadata{NextCursor: page.NextCursor, Count: page.Count, Coverage: page.Coverage, Consistency: page.Consistency, SourceRevision: page.SourceRevision}}
 	for _, record := range page.Records {
@@ -361,6 +362,7 @@ func hostPage(ctx context.Context, generation *pluginState, targetID string, tar
 		if err != nil {
 			return HostSourcePage{}, err
 		}
+		row.Visuals = c.visualsOf(row.AddressKey)
 		out.Records = append(out.Records, row)
 	}
 	return out, nil
@@ -413,6 +415,8 @@ func (c *controller) Mutate(ctx context.Context, pluginID string, request resour
 		return _result, err
 	}
 	telemetry.RecordResourceRecords(ctx, "mutate", 1)
+	// Plugin facts reach windows as visuals through views, never as record content.
+	record.Derived = nil
 	return record, nil
 }
 

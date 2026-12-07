@@ -1,4 +1,4 @@
-import type { Availability, Description, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput, TabId, TabResult } from '../tabs/types';
+import type { Availability, Description, Destination, Json, ModifierEvent, OpenHow, OpenOptions, OpenResult, Route, RouteInput, TabId, TabResult, VisualSubject } from '../tabs/types';
 
 // The command palette's model: its data, and the seam it calls through (ch16 section D, SE1; design lab `shell-search.js`). Plain data only: no React, no DOM, nothing a
 // plugin owns. A provider hands the model CANDIDATES; the model hands the view ROWS, which are data: label parts with the ranges that matched, a tile, a route or a command,
@@ -61,8 +61,11 @@ export type Tone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' |
 export const TONE_NAMES: readonly Tone[] = ['neutral', 'orange', 'green', 'blue', 'purple', 'pink', 'red', 'teal'];
 export const isTone = (value: unknown): value is Tone => typeof value === 'string' && (TONE_NAMES as readonly string[]).includes(value);
 
-/** What draws before a label: a glyph from the kit's registry in a tone (the `KindTile`). A name the kit does not have draws the host's own glyph, as a tab's does. */
-export type Tile = { readonly icon: string; readonly tone: Tone };
+/**
+ * What draws before a label: a glyph from the kit's registry in a tone (the `KindTile`). A name the kit does not have draws the host's own glyph, as a tab's does. A row that is about a resource says so in `subject`: the view draws the
+ * resource as the window's visual store has it (its own visual, else its type's), and the glyph is what stands until the store has one.
+ */
+export type Tile = { readonly icon: string; readonly tone: Tone; readonly subject?: VisualSubject | undefined };
 
 /** The command a row runs: a registry id, never supplied code (S68). `arg` and `target` are plain data, copied and frozen. */
 export type CommandRef = {
@@ -124,6 +127,8 @@ export type Candidate = {
   readonly matchContext?: string | undefined;
   readonly icon?: string | undefined;
   readonly tone?: Tone | undefined;
+  /** What the row is about, for its glyph: the keys of a resource and of its type in the visual store (`VisualSubject`). The row draws the resource as the store has it; `icon` stands until then. Absent: the row draws `icon`. */
+  readonly subject?: VisualSubject | undefined;
   /** What the kind is called in the row's accessible name ("Resource", "Workload"). Default: the kind's own word. */
   readonly noun?: string | undefined;
   readonly route?: RouteInput | undefined;
@@ -340,6 +345,8 @@ export type Recent = {
   readonly title: string;
   readonly context: string;
   readonly icon: string;
+  /** What it was about when it was opened (`Candidate.subject`), so that it comes back with its glyph before its plugin has said anything. Absent: it draws `icon`. */
+  readonly subject?: VisualSubject | undefined;
   readonly tone: Tone;
 };
 
@@ -453,6 +460,7 @@ export type RecordInput = {
   readonly context?: string | undefined;
   readonly icon?: string | undefined;
   readonly tone?: Tone | undefined;
+  readonly subject?: VisualSubject | undefined;
   readonly noun?: string | undefined;
 };
 

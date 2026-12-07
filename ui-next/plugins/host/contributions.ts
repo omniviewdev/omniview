@@ -164,10 +164,10 @@ export type ContributionsDeps = {
   readonly choice?: ((plugin: string) => PluginChoice | undefined) | undefined;
 };
 
-/** The glyph of the sidebar entry that opens a page: the page's own glyph before its hook has said another. */
-function glyphOf(nodes: readonly SidebarNodeV1[], page: string): string | undefined {
+/** The sidebar entry that opens a page: its glyph is the page's own before the page's hook has said another, and its visual the page's. */
+function openerOf(nodes: readonly SidebarNodeV1[], page: string): SidebarNodeV1 | undefined {
   for (const node of nodes) {
-    const found = node.children === undefined ? (node.id === page ? node.icon : undefined) : glyphOf(node.children, page);
+    const found = node.children === undefined ? (node.id === page ? node : undefined) : openerOf(node.children, page);
     if (found !== undefined) {
       return found;
     }
@@ -188,15 +188,17 @@ export const readsNoConnection = (page: PageV1 | undefined): boolean => page?.ki
 /**
  * What a detail route says about its tab (design 16 TI1, DM1, S61): the title `{name} · {Kind}`, the kind's glyph, the plugin's qualifiers (the parameters the definition lists: a group
  * first) with the connection after them, and the path `Plugin › connection › list › name`, whose list crumb leads back to the list. The connection is said by its NAME (`connectionName.ts`), or not at all when none
- * is known: the key a route carries is the scope's id and the parameter of the list crumb's route, and is drawn nowhere. It reads the route, the definition and the name, and nothing else.
+ * is known: the key a route carries is the scope's id and the parameter of the list crumb's route, and is drawn nowhere. Its subject is the visual of the object (`visual`, once its page has published it) over its type's
+ * and the kind's glyph. It reads the route, the definition, the name and that key, and nothing else.
  */
-export function describeDetail(pluginName: string, route: Route, definition: DetailPageDefinition, connectionName?: string): Description {
+export function describeDetail(pluginName: string, route: Route, definition: DetailPageDefinition, connectionName?: string, visual?: string): Description {
   const connection = connectionOf(route);
   const name = nameOf(definition, route.params);
-  const { list } = definition;
+  const { list, tile } = definition;
   return {
     title: titleOf(definition, route.params),
-    icon: definition.tile.icon,
+    icon: tile.icon,
+    ...(visual === undefined && tile.type === undefined ? {} : { subject: { visual, type: tile.type, fallback: tile.icon } }),
     pluginName,
     path: [
       pluginName,
@@ -321,7 +323,8 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       const found = contribution.pages[page];
       if (found?.kind === 'detail') {
         // An object's face is the route's, the definition's and the connection's name alone: it is the same before the page's hook has run (the name is the one this window has learned, if any), in every state of the data, and in a tab that was never shown.
-        return describeDetail(contribution.plugin.name, route, found.definition, name);
+        // The one thing the page adds is the key of its object's visual, once it has read the object: the tab keeps it, so a restored tab draws the object as its page does.
+        return describeDetail(contribution.plugin.name, route, found.definition, name, frame?.tab.visual);
       }
 
       if (found?.kind === 'overview') {
@@ -338,9 +341,14 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       }
 
       const title = frame?.tab.title ?? found?.definition.title ?? entry.name;
+      const opener = openerOf(contribution.sidebar.nodes, page);
+      const icon = frame?.tab.icon ?? opener?.icon ?? 'box';
+      const visual = frame?.tab.visual ?? opener?.visual;
+      const type = found?.kind === 'list' || found?.kind === 'filter-list' ? found.definition.tile?.type : undefined;
       return {
         title,
-        icon: frame?.tab.icon ?? glyphOf(contribution.sidebar.nodes, page) ?? 'box',
+        icon,
+        ...(type === undefined && visual === undefined ? {} : { subject: { visual, type, fallback: icon } }),
         pluginName: contribution.plugin.name,
         path: pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined),
         scope,

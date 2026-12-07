@@ -185,6 +185,19 @@ describe('rowFor', () => {
     const bare = candidateOf({ id: 'p', kind: 'page', title: 'Plain', route: base.route }, { ...owner, pluginIcon: undefined });
     expect(rowFor(bare ?? fail('valid'), { section: 's', words: [], availability: checkAvailable, inert: false, score: 0 }).tile).toBeUndefined();
   });
+
+  it('carries what a candidate is about on its tile, as the tab model keeps a subject (a frozen copy), and drops the member that is not usable and no other: the glyph stands for what the store does not know', () => {
+    const drawn = (subject: Candidate['subject']) => {
+      const about = candidateOf({ id: 'r', kind: 'resource', title: 'orders-api', icon: 'box', route: base.route, subject }, owner);
+      return rowFor(about ?? fail('valid'), { section: 's', words: [], availability: checkAvailable, inert: false, score: 0 }).tile;
+    };
+
+    const tile = drawn({ visual: 'res:a', type: 'type:p/t', fallback: 'box' });
+    expect(tile).toMatchObject({ icon: 'box', subject: { visual: 'res:a', type: 'type:p/t', fallback: 'box' } });
+    expect(Object.isFrozen(tile?.subject)).toBe(true);
+    expect(drawn({ visual: 'res:a\nb', type: 'type:p/t' })?.subject).toEqual({ type: 'type:p/t' });
+    expect(drawn(undefined)?.subject).toBeUndefined();
+  });
 });
 
 describe('nameOf', () => {

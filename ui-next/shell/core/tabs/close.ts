@@ -1,3 +1,4 @@
+import { keepVisual } from './face';
 import { findByKey } from './open';
 import { readTab } from './persist';
 import { repairHistory, type Context } from './resolve';
@@ -153,7 +154,7 @@ export function canReopen(state: TabsState, ctx: Context, options: ReopenOptions
 function bringBack(state: TabsState, ctx: Context, entry: ClosedTab, route: ClosedTab['location']['route']): Step<TabResult> {
   const looked = ctx.plugins.look(route);
   const same = sameRoute(route, entry.location.route);
-  const face = looked.described || !same ? looked.face : entry.face;
+  const face = !same ? looked.face : looked.described ? keepVisual(looked.face, entry.face) : entry.face;
   const key = looked.described || !same ? looked.key : entry.location.key;
   const base = patch(state, { closed: Object.freeze(state.closed.filter((other) => other !== entry)) });
   if (face.singleton) {
@@ -233,7 +234,7 @@ export function duplicate(state: TabsState, ctx: Context, id: TabId | null): Ste
     id: freshId(state, ctx.newId),
     route,
     key: looked.described ? looked.key : tab.location.key,
-    face: looked.described ? looked.face : tab.face,
+    face: looked.described ? keepVisual(looked.face, tab.face) : tab.face,
     history: historyOf([route], 0),
   });
   const index = Math.max(state.order.indexOf(tab.id) + 1, pinnedCount(state));

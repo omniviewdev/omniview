@@ -5,6 +5,7 @@
 ```ts
 
 import { JSX } from 'react';
+import { MemoExoticComponent } from 'react';
 import type { MouseEvent as MouseEvent_2 } from 'react';
 import { ReactElement } from 'react';
 import { ReactNode } from 'react';
@@ -24,15 +25,15 @@ export function ageTip(date: Date, now: number): string;
 // @public
 export function Avatar(input: AvatarProps): JSX.Element;
 
+// @public
+export function avatarColorOf(name: string): DataColor;
+
+// Warning: (ae-forgotten-export) The symbol "Look" needs to be exported by the entry point index.d.ts
 // Warning: (ae-forgotten-export) The symbol "AvatarFace" needs to be exported by the entry point index.d.ts
 //
 // @public (undocumented)
-export type AvatarProps = {
-    readonly name: string;
-    readonly size?: AvatarSize | undefined;
-    readonly shape?: AvatarShape | undefined;
-    readonly color?: DataColor | undefined;
-    readonly label?: string | undefined;
+export type AvatarProps = Look & {
+    readonly visual?: string | undefined;
 } & AvatarFace & DataAttributes;
 
 // @public
@@ -764,10 +765,13 @@ export type KindTileProps = {
     readonly icon: IconName;
     readonly tone?: KindTileTone | undefined;
     readonly size?: KindTileSize | undefined;
+    readonly visual?: TileVisual | undefined;
+    readonly visualLabel?: string | undefined;
+    readonly badge?: TileBadge | undefined;
 } & DataAttributes;
 
 // @public
-export type KindTileSize = 16 | 20;
+export type KindTileSize = 16 | 20 | 24;
 
 // @public
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
@@ -955,6 +959,7 @@ export type LogFeedSource = {
     readonly message?: string | undefined;
     readonly labels?: Readonly<Record<string, string>> | undefined;
     readonly replay?: LogFeedSourceReplay | undefined;
+    readonly visual?: VisualRef | undefined;
 };
 
 // @public
@@ -1087,6 +1092,7 @@ export type MenuEntry = {
     readonly id: string;
     readonly label: string;
     readonly icon?: IconName | undefined;
+    readonly visual?: VisualRef | undefined;
     readonly shortcut?: string | undefined;
     readonly metadata?: string | MenuMetadata | undefined;
     readonly disabled?: boolean | string | undefined;
@@ -1340,6 +1346,7 @@ export type PagedPickerRow = {
     readonly state?: string | undefined;
     readonly note?: string | undefined;
     readonly figure?: string | undefined;
+    readonly visual?: VisualRef | undefined;
 };
 
 // @public
@@ -1418,6 +1425,8 @@ export type PageHeaderProps = {
     readonly tile?: {
         readonly icon: IconName;
         readonly tone?: KindTileTone | undefined;
+        readonly visual?: string | undefined;
+        readonly type?: string | undefined;
     } | undefined;
     readonly state?: PageHeaderState | undefined;
     readonly facts?: readonly PageHeaderFact[] | undefined;
@@ -1540,6 +1549,29 @@ export type ResourceCardProps = {
 
 // @public
 export type ResourceCardTone = 'warning' | 'error';
+
+// Warning: (ae-forgotten-export) The symbol "Glyph" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const ResourceGlyph: MemoExoticComponent<typeof Glyph>;
+
+// @public
+export type ResourceGlyphBadge = {
+    readonly visual?: string | undefined;
+    readonly type?: string | undefined;
+    readonly fallback: IconName;
+};
+
+// @public (undocumented)
+export type ResourceGlyphProps = {
+    readonly visual?: string | undefined;
+    readonly type?: string | undefined;
+    readonly fallback: IconName;
+    readonly tone?: KindTileTone | undefined;
+    readonly size?: KindTileSize | undefined;
+    readonly label?: string | undefined;
+    readonly badge?: ResourceGlyphBadge | undefined;
+} & DataAttributes;
 
 // @public
 export function RovingGroup(input: RovingGroupProps): JSX.Element;
@@ -1979,6 +2011,23 @@ export type ThemeState = {
 export type ThemeSummary = (typeof THEMES)[number];
 
 // @public
+export type TileBadge = TileVisual & {
+    readonly fallback: IconName;
+};
+
+// @public
+export type TileVisual = {
+    readonly icon?: string | undefined;
+    readonly src?: string | undefined;
+    readonly mode?: TileVisualMode | undefined;
+    readonly tone?: KindTileTone | undefined;
+    readonly identity?: string | undefined;
+};
+
+// @public
+export type TileVisualMode = 'mask' | 'image';
+
+// @public
 export function tip(text: string | undefined, options?: TipOptions): TipAttributes;
 
 // @public
@@ -2078,6 +2127,28 @@ export type ValuePickerProps = {
     readonly searchable?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
+
+// @public
+export type VisualRef = {
+    readonly visual?: string | undefined;
+    readonly type?: string | undefined;
+    readonly fallback?: IconName | undefined;
+};
+
+// @public
+export type VisualSource = {
+    get(key: string): TileVisual | undefined;
+    subscribe(key: string, listener: () => void): () => void;
+};
+
+// @public
+export function VisualSourceProvider(input: VisualSourceProviderProps): JSX.Element;
+
+// @public (undocumented)
+export type VisualSourceProviderProps = {
+    readonly source: VisualSource;
+    readonly children?: ReactNode;
+};
 
 // @public
 export function WorkspaceToolbar(input: WorkspaceToolbarProps): JSX.Element;

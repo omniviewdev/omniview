@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -19,13 +20,24 @@ import (
 
 // These host envelopes add acquisition membership, never a second resource
 // identity. Source cursors remain native cursors, not host query continuations.
+// Visuals are the resource's non-default visual bindings when it is emitted.
+// The plugin's derived facts stay off the envelope (up to 512 KiB of release
+// membership a window never reads): windows get visuals, backend consumers
+// describe the record through the derived store with PluginFacts.
 type HostRecord struct {
 	Key        string                 `json:"key"`
 	AddressKey string                 `json:"addressKey"`
 	TargetID   string                 `json:"targetId"`
 	Record     resourcev2.Record      `json:"record"`
 	Route      resourcev2.AccessRoute `json:"route"`
+	Visuals    *derived.Visuals       `json:"visuals,omitempty"`
+	facts      *resourcev2.DerivedFacts
 }
+
+// PluginFacts is the derived facts the plugin returned with the record, not
+// checked against the type's declaration; nil when it returned none.
+func (r *HostRecord) PluginFacts() *resourcev2.DerivedFacts { return r.facts }
+
 type HostSourcePage struct {
 	Records    []HostRecord       `json:"records"`
 	SourcePage SourcePageMetadata `json:"sourcePage"`
@@ -289,5 +301,7 @@ func envelopeRecord(generationID, owner, targetID string, target resourcev2.Read
 	if err != nil {
 		return HostRecord{}, err
 	}
-	return HostRecord{Key: key, AddressKey: addressKey, TargetID: targetID, Record: record, Route: target.Route}, nil
+	facts := record.Derived
+	record.Derived = nil
+	return HostRecord{Key: key, AddressKey: addressKey, TargetID: targetID, Record: record, Route: target.Route, facts: facts}, nil
 }

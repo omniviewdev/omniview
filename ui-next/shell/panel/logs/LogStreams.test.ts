@@ -66,6 +66,20 @@ describe('opening a session for a target', () => {
     expect(store.selectors.activeSession(state, 'logs')).toBe(opened?.id);
   });
 
+  // The session is about the resource its target names: the keys the window's visual store knows it by (the resource's and its type's) and the glyph of its kind. A target that names none leaves the session about nothing the store can know.
+  it('opens the session about the resource its target names: its key, its type\'s key and the kind\'s glyph, so that its tab and its card draw it as a badge', () => {
+    const { store, streams, target } = harness();
+    const addressKey = '["omniview.address.v1","acme","north","acme:/items",[],"orders-api"]';
+    const { target: given } = target({ resource: { label: 'Item orders-api', kind: 'Item', icon: 'box', addressKey, type: { provider: 'acme', type: 'acme:/items' } } });
+    const opened = streams.open(given);
+    expect(store.getSnapshot().sessions[opened?.id ?? '']?.subject).toEqual({ visual: `res:${addressKey}`, type: 'type:acme/acme:/items', fallback: 'box' });
+
+    const { target: bare } = target({ id: 'item/other/app', resource: { label: 'Item other' } });
+    const openedBare = streams.open(bare);
+    expect(store.getSnapshot().sessions[openedBare?.id ?? '']).toBeDefined();
+    expect(store.getSnapshot().sessions[openedBare?.id ?? '']?.subject).toBeUndefined();
+  });
+
   it('starts the stream once, when the session opens, and takes the lines and the controls from nobody but the view: the registry only listens', () => {
     const { streams, target } = harness();
     const { target: given, feed } = target();

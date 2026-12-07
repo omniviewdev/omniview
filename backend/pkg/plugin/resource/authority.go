@@ -9,6 +9,7 @@ import (
 	"maps"
 	"os"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -62,6 +63,32 @@ type AuthorityResolver struct {
 	mu       sync.Mutex
 	root     *appstate.ScopedRoot
 	bindings map[authorityRoute]authorityBinding
+	// published is an immutable copy of the bindings' authorities, replaced
+	// on every change, so source sessions bind link targets without the lock.
+	published atomic.Pointer[map[authorityRoute]string]
+}
+
+// publishLocked replaces the lock-free copy of the bindings (r.mu held).
+func (r *AuthorityResolver) publishLocked() {
+	next := make(map[authorityRoute]string, len(r.bindings))
+	for route, binding := range r.bindings {
+		next[route] = binding.Authority
+	}
+	r.published.Store(&next)
+}
+
+// Bound is the authority the host bound to one type of a route, read without
+// the resolver's lock.
+func (r *AuthorityResolver) Bound(pluginID, connectionID, provider, resourceType string) (string, bool) {
+	if r == nil {
+		return "", false
+	}
+	bindings := r.published.Load()
+	if bindings == nil {
+		return "", false
+	}
+	authority, ok := (*bindings)[authorityRoute{pluginID, connectionID, provider, resourceType}]
+	return authority, ok
 }
 
 func NewAuthorityResolver(root *appstate.ScopedRoot) (*AuthorityResolver, error) {
@@ -82,6 +109,7 @@ func NewAuthorityResolver(root *appstate.ScopedRoot) (*AuthorityResolver, error)
 	}
 	r := &AuthorityResolver{root: root, bindings: make(map[authorityRoute]authorityBinding)}
 	if len(data) == 0 {
+		r.publishLocked()
 		return r, nil
 	}
 	// Validate before concrete decoding: depth, nodes, duplicate fields and UTF-8
@@ -115,6 +143,7 @@ func NewAuthorityResolver(root *appstate.ScopedRoot) (*AuthorityResolver, error)
 		}
 		r.bindings[route] = binding
 	}
+	r.publishLocked()
 	return r, nil
 }
 
@@ -204,6 +233,7 @@ func (r *AuthorityResolver) ObserveCatalog(pluginID, connectionID string, catalo
 		}
 		return nil, err
 	}
+	r.publishLocked()
 	return results, nil
 }
 
@@ -277,6 +307,7 @@ func (r *AuthorityResolver) InvalidateConnection(pluginID, connectionID string) 
 		}
 		return err
 	}
+	r.publishLocked()
 	return nil
 }
 

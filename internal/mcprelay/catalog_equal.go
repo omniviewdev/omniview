@@ -69,6 +69,7 @@ func sameBinding(a, b *ResourceBinding) bool {
 		sameLane(a.LogsV2, b.LogsV2) &&
 		sameLane(a.Metrics, b.Metrics) &&
 		sameLane(a.Graph, b.Graph) &&
+		sameLane(a.Facts, b.Facts) &&
 		// The rest is advertisement data copied from the plugin's catalog.
 		reflect.DeepEqual(a.Route, b.Route) &&
 		reflect.DeepEqual(a.Descriptor, b.Descriptor) &&

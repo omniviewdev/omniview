@@ -6,6 +6,7 @@ import { CollectionRootSource } from './extensionRoot';
 import type { HostRecord, HostRecordRemoval, HostSourceStatus, HostSourceViewEvent, HostSourceViewOpened, HostSourceViewRequest } from './host';
 import { MIN_DELIVERY_INTERVAL_MS } from './sourceViewLimits';
 import { membershipFailureFromStatus, openSourceDenial, retiredSourceSnapshots, sourceSyncFailure, unknownSourceCount, type SourceMembershipFailure } from './sourceViewFailure';
+import { visualStore } from '../../visuals/host';
 
 export interface SourceViewSnapshot {
   viewGeneration?: string;
@@ -168,6 +169,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       // Only an accepted healthy boundary can reestablish membership after access or sync loss.
       writable = undefined;
       patch.records = emptyMembers;
+      releaseHeld();
       if (status) patch.status = {
         ...status, error: failure?.statusError ?? status.error,
         count: unknownSourceCount, continuity: undefined, coverage: undefined,
@@ -242,22 +244,57 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
     return shared;
   }
 
+  /** The addresses of the records the view lists: it holds their visuals in the window's store until it no longer lists them. */
+  const holding = new Set<string>();
+
+  /** A record the view lists: held in the window's store, and its visuals handed to it when they are new or changed. */
+  function shareVisuals(shared: HostRecord, held: HostRecord | undefined): void {
+    if (!holding.has(shared.addressKey)) {
+      holding.add(shared.addressKey);
+      visualStore.hold(shared.addressKey);
+    }
+    if (held === undefined || shared.visuals !== held.visuals) visualStore.admit(shared.addressKey, shared.visuals);
+  }
+
+  /** Lets go of each record the view held that `records` no longer lists. */
+  function releaseAbsent(records: ReadonlyMap<string, HostRecord>): void {
+    const listed = new Set<string>();
+    for (const record of records.values()) listed.add(record.addressKey);
+    for (const addressKey of holding) {
+      if (!listed.has(addressKey)) {
+        holding.delete(addressKey);
+        visualStore.release(addressKey);
+      }
+    }
+  }
+
+  /** Lets go of every record the view held. */
+  function releaseHeld(): void {
+    for (const addressKey of holding) visualStore.release(addressKey);
+    holding.clear();
+  }
+
   /**
    * Apply one patch by host key. A record the patch repeats unchanged keeps its object, and a patch that
    * changes nothing keeps the map itself. A map a reader has received is never modified: the first change
-   * after a read copies it once, and the patches that follow before the next read edit that copy.
+   * after a read copies it once, and the patches that follow before the next read edit that copy. A record
+   * whose visuals changed hands them to the window's store before the view tells its readers.
    */
   function applyChanges(removes: readonly HostRecordRemoval[], upserts: readonly HostRecord[], revisions?: readonly string[]): ReadonlyMap<string, HostRecord> {
     let draft = writable;
     for (const removal of removes) {
       if ((draft ?? snapshot.records).has(removal.key)) (draft ??= new Map(snapshot.records)).delete(removal.key);
+      if (holding.delete(removal.addressKey)) visualStore.release(removal.addressKey);
     }
     const receipts = revisions?.length === upserts.length ? revisions : undefined;
     for (let i = 0; i < upserts.length; i++) {
       const record = upserts[i];
       const held = (draft ?? snapshot.records).get(record.key);
       const shared = shareRecord(record, held, receipts?.[i]);
-      if (shared !== held) (draft ??= new Map(snapshot.records)).set(record.key, shared);
+      if (shared !== held) {
+        (draft ??= new Map(snapshot.records)).set(record.key, shared);
+        shareVisuals(shared, held);
+      }
     }
     writable = draft;
     return draft ?? snapshot.records;
@@ -304,13 +341,17 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
         const receipts = event.memberRevisions?.length === records.length ? event.memberRevisions : undefined;
         for (let i = 0; i < records.length; i++) {
           const record = records[i];
-          staging.set(record.key, shareRecord(record, snapshot.records.get(record.key), receipts?.[i]));
+          const held = snapshot.records.get(record.key);
+          const shared = shareRecord(record, held, receipts?.[i]);
+          staging.set(record.key, shared);
+          shareVisuals(shared, held);
         }
         break;
       }
       case 'snapshotEnd': {
         if (!staging || !event.status) { resync(); return; }
         writable = staging;
+        releaseAbsent(staging);
         const recordCount = staging.size;
         const records = staging;
         staging = undefined;
@@ -372,6 +413,7 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
       clearTimeout(timer);
       clearTimeout(intervalTimer);
       listeners.clear();
+      releaseHeld();
       void CloseSourceView(pluginID, opened.viewId).catch(() => {});
     },
   };
