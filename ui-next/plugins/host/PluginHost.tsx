@@ -616,7 +616,6 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     // No tab, or a tab of a plugin the host does not have (its page says so). With no tab the window is loading, or it is empty: the empty window is a pane (the home content in a view frame), loading is
     // a collection state (the kit's loading skeleton). A tab is on its way when a link waits for its plugin, or when the tab on screen is one whose plugin is not known yet: its frame is pending.
     // The empty window has no lane, and no tab is coming for it: only its rail and its sidebar are reserved.
-    const empty = route === undefined && !coming && entries.length > 0;
     const pending = route === undefined ? waiting : coming;
     return { plugin: { name: loading?.name ?? 'Omniview' }, layout: 'pane', ...(pending ? { pending: true as const } : holding), rail: railData, sidebar };
   }
