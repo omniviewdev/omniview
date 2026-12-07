@@ -720,7 +720,7 @@ export type OpenPageOptionsV1 = {
  * none to open them in). `scope: 'connection'` is a page of a connection as a list page is: its route names the connection, taken from the tab it is opened from, and a route that names none is the plugin's landing when it has one (else the one the plugin was last used in, else Home); a connection
  * chosen on its tab keeps the page.
  *
- * `layout` is who scrolls the page, as the host's own pages say it: `document` (the default) the island, header and body together; `pane` the page itself, whose root fills the island, as a kit data view (`DataView`) does: it takes the height it is given.
+ * `layout` is who scrolls the page, as the host's own pages say it: `document` (the default) the island, header and body together; `pane` the page itself, whose root fills the island, as a kit data view (`DataView`) does: it takes the height it is given; `frame` a page whose root is a kit `ViewFrame` (fixed chrome over one scroll region): like `pane`, and the host adds no padding around it because the frame owns its inset.
  */
 export type CustomPageV1 = {
   readonly kind: 'custom';
@@ -729,7 +729,7 @@ export type CustomPageV1 = {
   readonly title: string;
   /** The tab's glyph, a name from the kit's registry. A name the host's kit does not have draws the host's own glyph, as a tab's glyph does. */
   readonly icon: IconName;
-  readonly layout?: 'document' | 'pane' | undefined;
+  readonly layout?: 'document' | 'pane' | 'frame' | undefined;
   /** For a page of scope `plugin` (LH8, the paragraph at the head of this file): the name of the route parameter that holds the key of the one connection of THIS plugin the page is about. The host says that connection by its name in the page's tabs, so two tabs of the page differ, and follows a rename by itself. Ignored on a page of scope `connection`. */
   readonly subject?: string | undefined;
   readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;

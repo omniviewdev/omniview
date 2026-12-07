@@ -8,6 +8,7 @@
     box-sizing: border-box;
     min-block-size: 0;
     padding: var(--ov-spacing-12);
+    padding-inline-end: 0;
     padding-block-end: 0;
   }
 }

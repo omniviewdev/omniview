@@ -269,7 +269,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
         ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
         panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
       }) : (
-        <ViewFrame label={regionLabel} bleed header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
+        <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
           <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
         </ViewFrame>
       )}

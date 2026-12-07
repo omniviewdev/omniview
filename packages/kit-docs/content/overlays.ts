@@ -91,7 +91,7 @@ export const entries = {
     guidance: [
       'Put the title, actions and tabs in header and tabs, and the active section in children. Never nest a second scroller around a section. Give the region its own label, not the tablist’s.',
       'Set fill when the section scrolls itself (a virtualized table, an editor, a log); the frame then adds no scrollbar. Pass resetKey (the selected tab) so a tab opens at its start.',
-      'The frame fills its parent, which needs a definite height (a pane). Pass bleed when the parent adds no inline inset of its own: the frame brings its 12 px and the scrollbar sits at the edge.',
+      'The frame fills its parent, which needs a definite height (a pane). The frame owns its 12 px inline inset and the scrollbar’s 8 px lane, so the parent adds no inline inset (the host’s frame layout).',
       'While the body is scrolled a 1 px rule shows at the chrome’s bottom edge; the chrome never changes size.',
     ],
   },

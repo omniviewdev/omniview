@@ -16,7 +16,10 @@
   .chrome {
     position: relative;
     flex: none;
+    box-sizing: border-box;
     min-inline-size: 0;
+    /* 20 px at the end: the 12 px inset and the scrollbar's 8 px lane. */
+    padding-inline: var(--ov-spacing-12) var(--ov-spacing-20);
   }
 
   .chrome::after {
@@ -42,7 +45,8 @@
     min-inline-size: 0;
   }
 
-  /* The one scroll region. The scrollbar is always on (as the shell's own document region is), so with a classic scrollbar content never shifts when a tab is longer than the viewport; an overlay scrollbar takes no room (`bleed` keeps it off the content).
+  /* The one scroll region. The scrollbar is always on, so content never shifts when a tab is longer than the viewport. The shell draws its one scrollbar as an 8 px lane (`ui-next/global.css`), and the chrome reserves
+     the same 8 px at its inline end, so the chrome and the content end at the same edge. Both keep the 12 px inset the parent does not give.
      The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own). */
   .body {
     position: relative;
@@ -51,16 +55,10 @@
     min-inline-size: 0;
     min-block-size: 0;
     padding-block-end: var(--ov-spacing-12);
+    padding-inline: var(--ov-spacing-12);
     overflow-x: auto;
     overflow-y: scroll;
     overscroll-behavior: contain;
-  }
-
-  /* Bleed: the frame brings its own 12 px inline inset, on the chrome and inside the scroll region, and its parent has none (the host's pane drops its own while it holds such a frame), so the scrollbar,
-     an overlay on some platforms, is at the parent's edge and never over the content. */
-  .root[data-ov-bleed] > .chrome,
-  .body[data-ov-bleed] {
-    padding-inline: var(--ov-spacing-12);
   }
 
   .body:focus-visible {
@@ -80,6 +78,7 @@
 
   /* A body that owns no scrolling: its child fills it and decides what scrolls inside it. */
   .body[data-ov-fill] {
+    padding-inline-end: var(--ov-spacing-20);
     display: flex;
     flex-direction: column;
     overflow: hidden;

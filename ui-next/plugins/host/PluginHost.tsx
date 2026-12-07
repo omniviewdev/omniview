@@ -616,8 +616,9 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     // No tab, or a tab of a plugin the host does not have (its page says so). With no tab the window is loading, or it is empty: the empty window is a pane (the home content in a view frame), loading is
     // a collection state (the kit's loading skeleton). A tab is on its way when a link waits for its plugin, or when the tab on screen is one whose plugin is not known yet: its frame is pending.
     // The empty window has no lane, and no tab is coming for it: only its rail and its sidebar are reserved.
+    const empty = route === undefined && !coming && entries.length > 0;
     const pending = route === undefined ? waiting : coming;
-    return { plugin: { name: loading?.name ?? 'Omniview' }, layout: 'pane', ...(pending ? { pending: true as const } : holding), rail: railData, sidebar };
+    return { plugin: { name: loading?.name ?? 'Omniview' }, layout: empty ? 'frame' : 'pane', ...(pending ? { pending: true as const } : holding), rail: railData, sidebar };
   }
 
   if (active.phase === 'loading') {
@@ -630,7 +631,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
 
   const { contribution } = active;
   if (route.kind === 'extension-view') {
-    return { plugin: { name: contribution.plugin.name }, ...holding, rail: railData, layout: 'pane', sidebar, scope: lane };
+    return { plugin: { name: contribution.plugin.name }, ...holding, rail: railData, layout: 'frame', sidebar, scope: lane };
   }
 
   const page = contribution.pages[pageOf(contribution, route)];
@@ -638,8 +639,8 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
     plugin: { name: contribution.plugin.name },
     ...holding,
     rail: railData,
-    // A detail page and an overview page (which draws the same anatomy for a scope) are panes: their header and strip are the frame's fixed chrome and the active tab's panel is its one scroll region (`ViewFrame`). A custom page is a document unless it says it owns its scrolling (`layout`). A list owns its own scrolling.
-    layout: page?.kind === 'custom' ? (page.layout ?? 'document') : 'pane',
+    // A detail page and an overview page (which draws the same anatomy for a scope) are frames (a pane whose root is a kit view frame): their header and strip are the frame's fixed chrome and the active tab's panel is its one scroll region (`ViewFrame`). A custom page is a document unless it says it owns its scrolling (`layout`). A list owns its own scrolling.
+    layout: page?.kind === 'custom' ? (page.layout ?? 'document') : page?.kind === 'detail' || page?.kind === 'overview' ? 'frame' : 'pane',
     sidebar,
     scope: lane,
     ...(page?.kind === 'custom' && inspector !== undefined ? { inspector } : {}),
@@ -1340,7 +1341,7 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
       <SidebarFacts plugin={owner.id} generation={owner.generation} visit={visit} route={pageRoute} useOutletContext={useFacts} open={host.sidebarOpen}
         panelHost={host.panelHosts(owner.id, route.connection === undefined ? undefined : panelConnection)} connections={host.connectionsHosts(owner.id)} selection={host.scopes?.selection} dimensions={owner.contribution.scopes} readIn={route.connection === undefined ? undefined : panelConnection} provide={provide} clear={clear} />
     ) : null}
-    <ViewFrame label="View content" bleed>
+    <ViewFrame label="View content">
       <div hidden={entry?.phase !== 'ready'}>
         {loading ? <PlaceholderPage title={label ?? 'this view'} state={{ kind: 'loading' }} /> : (
           <ExtensionView surface="sidebar" placement={placement} binding={binding} onBack={tabs.canBack(tabId) ? () => {

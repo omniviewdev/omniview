@@ -14,8 +14,8 @@ type PageHostProps = {
   readonly renderPage: (tab: PageTab) => ReactNode;
   /** What the region shows while no tab is on screen (the plugins are loading, or none is installed). */
   readonly empty: ReactNode;
-  /** Who scrolls the page (ch16 S15): the shell's own region (`document`), or the page itself (`pane`). */
-  readonly layout: 'document' | 'pane';
+  /** Who scrolls the page (ch16 S15): the shell's own region (`document`), or the page itself (`pane`; `frame`: a pane whose root is a kit `ViewFrame`, which owns its inline inset). */
+  readonly layout: 'document' | 'pane' | 'frame';
   readonly prefix: string;
   readonly panelId: string;
   /**
@@ -25,7 +25,7 @@ type PageHostProps = {
   readonly pageKey?: ((tab: PageTab) => string) | undefined;
 };
 
-type Slot = { readonly id: TabId; readonly visible: boolean; readonly layout: 'document' | 'pane'; readonly renderPage: PageHostProps['renderPage']; readonly pageKey: PageHostProps['pageKey'] };
+type Slot = { readonly id: TabId; readonly visible: boolean; readonly layout: 'document' | 'pane' | 'frame'; readonly renderPage: PageHostProps['renderPage']; readonly pageKey: PageHostProps['pageKey'] };
 
 type Position = { readonly top: number; readonly left: number };
 
@@ -49,13 +49,25 @@ function remember(root: Element, element: Element, memory: Map<string, Remembere
   memory.set(JSON.stringify([element.tagName, role, label, view, ordinal]), { tag: element.tagName, role, label, view, ordinal, top: element.scrollTop, left: element.scrollLeft });
 }
 
-/** Puts back what was left, in each scroller that is at its start: one the user has scrolled since is left alone. */
-function restore(root: Element, memory: ReadonlyMap<string, Remembered>): void {
-  for (const saved of memory.values()) {
+/** What was last written into a scroller by a restore: a scroller still at that offset is one nobody has moved, so a restore that was clamped may write again once it can reach farther. */
+const written = new WeakMap<Element, Position>();
+
+/** The scrollers a restore is looking for, in the page. */
+const restorable = (root: Element, memory: ReadonlyMap<string, Remembered>): Array<readonly [Remembered, Element]> =>
+  [...memory.values()].flatMap((saved) => {
     const element = scrollersLike(root, saved.tag, saved.role, saved.label, saved.view)[saved.ordinal];
-    if (element?.scrollTop === 0 && element.scrollLeft === 0 && (saved.top > 0 || saved.left > 0)) {
+    return element === undefined ? [] : [[saved, element] as const];
+  });
+
+/** Puts back what was left, in each scroller that is at its start, or where a restore left it short because the content could not reach that far yet: one the user has scrolled since is left alone. */
+function restore(root: Element, memory: ReadonlyMap<string, Remembered>): void {
+  for (const [saved, element] of restorable(root, memory)) {
+    const last = written.get(element);
+    const untouched = (element.scrollTop === 0 && element.scrollLeft === 0) || (last !== undefined && element.scrollTop === last.top && element.scrollLeft === last.left);
+    if (untouched && (saved.top > element.scrollTop || saved.left > element.scrollLeft)) {
       element.scrollTop = saved.top;
       element.scrollLeft = saved.left;
+      written.set(element, { top: element.scrollTop, left: element.scrollLeft });
     }
   }
 }
@@ -63,7 +75,8 @@ function restore(root: Element, memory: ReadonlyMap<string, Remembered>): void {
 /**
  * A hidden page's own scrollers keep their offsets (the browser's `display: none` does not reset them). A page that draws a scroller anew when it comes back (the data layer reads a
  * collection again, shows its loading state, and the table is a new element) has lost the offset with the element, so what each scroller was at is kept as it scrolls, and put back
- * for a while after the page is shown, as the scrollers appear.
+ * for a while after the page is shown, as the scrollers appear AND as their content grows to the height the offset needs (a revealed page draws its content at idle priority, so the
+ * scroller can be too short to hold the offset when the page is shown: its content is watched for size).
  */
 function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<string, Remembered>, visible: boolean): void {
   useEffect(() => {
@@ -72,17 +85,31 @@ function useScrollRestore(root: RefObject<HTMLDivElement | null>, memory: Map<st
       return undefined;
     }
 
+    const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+      restore(element, memory);
+    });
+    const watch = () => {
+      for (const [, scroller] of restorable(element, memory)) {
+        for (const child of scroller.children) {
+          sized?.observe(child);
+        }
+      }
+    };
     restore(element, memory);
+    watch();
     const observer = new MutationObserver(() => {
       restore(element, memory);
+      watch();
     });
     observer.observe(element, { childList: true, subtree: true });
     const stop = setTimeout(() => {
       observer.disconnect();
+      sized?.disconnect();
     }, RESTORE_WINDOW_MS);
     return () => {
       clearTimeout(stop);
       observer.disconnect();
+      sized?.disconnect();
     };
   }, [visible, root, memory]);
 }

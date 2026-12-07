@@ -356,7 +356,6 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
   return (
     <ViewFrame
       label="Home content"
-      bleed
       header={(
         <Stack gap={12}>
           <Text as="h1" variant="heading">

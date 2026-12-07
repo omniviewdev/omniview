@@ -24,18 +24,20 @@
   }
 
   /* In pane layout the page owns scrolling and fills the island. Its footer supplies its own bottom inset. */
-  .page[data-layout='pane'] {
+  .page[data-layout='pane'],
+  .page[data-layout='frame'] {
     display: flex;
     flex-direction: column;
     overflow: hidden;
   }
 
-  /* A page whose frame brings its own inline inset (the kit's `ViewFrame` with `bleed`) is not padded again: its scroll region, and its scrollbar, reach the island's edge. */
-  .content[data-layout='pane']:has([data-ov-part='view-frame'][data-ov-bleed]) {
+  /* A frame owns its inline inset (and the scrollbar's lane), so the page is not padded at its sides. */
+  .content[data-layout='frame'] {
     padding-inline: 0;
   }
 
-  .content[data-layout='pane'] {
+  .content[data-layout='pane'],
+  .content[data-layout='frame'] {
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
