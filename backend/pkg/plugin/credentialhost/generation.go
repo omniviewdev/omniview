@@ -1,7 +1,9 @@
 // Package credentialhost is the host's authorization core for the SDK's credential capability: which source references a
 // bound plugin process may present, what each of them refers to, and what the host answers when one is presented. It
 // holds no credential and no storage. Leases come from a LeaseSource that the host gives it, and nothing here is
-// persisted: the state is in memory, owned by this package, and guarded by this package's own locks.
+// persisted: the state is in memory, owned by this package, and guarded by this package's own locks. The one thing here
+// that does keep leases is a lease source of its own, the LeaseCache of the credentials that issuer plugins make
+// (lease_cache.go), which a Generation uses as it uses any other.
 //
 // A Generation is the state of one bind of one plugin process. It is opened when the host's bind succeeds and closed when
 // the bind is retired, and everything below hangs off it and dies with it: the bindings of (connection, slot) to a
