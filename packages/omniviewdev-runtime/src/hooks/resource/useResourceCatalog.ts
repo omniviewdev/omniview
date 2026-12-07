@@ -26,10 +26,17 @@ export type CatalogRefresh = 'whenStale' | 'explicitOnly';
 export const catalogQueryKey = (pluginID: string, route: AccessRoute, generation: number | undefined) =>
   [pluginID, 'resource-v2', 'catalog', route, generation] as const;
 
+// Revisions that resolves reported while their catalog was still being fetched, by client and query hash.
+const awaitedRevisions = new WeakMap<QueryClient, Map<string, { revision: string; unsubscribe: () => void }>>();
+
 /**
  * A resolved target names the catalog revision it was admitted under. A cached catalog of another
  * revision is out of date: mark it stale, and refetch it when a screen observes it. Within one
  * revision the cached catalog is never refetched, so opening pages reads no catalog.
+ *
+ * A catalog still being fetched when the resolve reports its revision may have been read before
+ * that revision existed. The revision is remembered, and the catalog is invalidated if the fetch
+ * settles on another one, so a stale result never sticks.
  */
 export function fenceCatalogRevision(
   client: QueryClient,
@@ -39,8 +46,36 @@ export function fenceCatalogRevision(
   revision: string,
 ) {
   const queryKey = catalogQueryKey(pluginID, route, generation);
-  const cached = client.getQueryData<CatalogResult>(queryKey);
-  if (cached && cached.revision !== revision) void client.invalidateQueries({ queryKey, exact: true });
+  const cache = client.getQueryCache();
+  const query = cache.find<CatalogResult>({ queryKey, exact: true });
+  const cached = query?.state.data;
+  if (cached) {
+    if (cached.revision !== revision) void client.invalidateQueries({ queryKey, exact: true });
+    return;
+  }
+  if (!query || query.state.fetchStatus !== 'fetching') return;
+  let awaited = awaitedRevisions.get(client);
+  if (!awaited) awaitedRevisions.set(client, awaited = new Map());
+  const pending = awaited.get(query.queryHash);
+  if (pending) {
+    pending.revision = revision;
+    return;
+  }
+  const entry = {
+    revision,
+    unsubscribe: cache.subscribe((event) => {
+      if (event.query !== query) return;
+      if (event.type === 'removed') {
+        entry.unsubscribe();
+        awaited.delete(query.queryHash);
+      } else if (event.type === 'updated' && event.action.type === 'success') {
+        entry.unsubscribe();
+        awaited.delete(query.queryHash);
+        if (query.state.data?.revision !== entry.revision) void client.invalidateQueries({ queryKey, exact: true });
+      }
+    }),
+  };
+  awaited.set(query.queryHash, entry);
 }
 
 /**
