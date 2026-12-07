@@ -162,6 +162,14 @@ export type ListFilterSource<TRow> = ListSource<TRow> & {
     readonly contextKey: string;
     readonly received: 'none' | 'page' | 'snapshot';
     readonly enumeration: 'unknown' | 'partial' | 'exhausted';
+    /**
+     * What the rows may be used for.
+     * - `readable`: the rows are the current, authorized reply. The page lists them, filters them, counts them and acts on them.
+     * - `stale`: the rows are the last ones received and nothing vouches for them now (the live feed is opening again, a read failed after them). While `received` is not `none` the page keeps them on screen with the saved filters applied, and draws no actions, counts or
+     *   suggestions from them. It never replaces them with a failure: it says so with an indicator in its header once they have stayed stale for a grace (`STALE_GRACE_MS`, so that a change of page or a Refresh does not flash it). A source that holds rows
+     *   it cannot place in the context it names (they were received under another scope or authority) says `received: 'none'` and gives none. With no rows to keep, a failure is the page's body and anything else is loading.
+     * - `denied`, `unavailable`: the rows are withheld and never read; the page shows the refusal.
+     */
     readonly access: 'readable' | 'stale' | 'denied' | 'unavailable';
   };
 };

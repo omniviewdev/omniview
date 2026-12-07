@@ -704,13 +704,17 @@ export type ListFilterMatch<TRow> = {
 const isReadable = (filtering: ListFilterSource<never>['filtering']): boolean =>
   filtering.access === 'readable' && (filtering.received === 'page' || filtering.received === 'snapshot');
 
+/**
+ * Matches the rows of a reply that holds some: a current one, and a stale one, whose rows the page keeps on screen with the saved filters applied but never acts on or counts. Their coverage is never complete: what is out of date is not all there is.
+ * A refusal, and a reply that has not come, have no rows to read.
+ */
 export function matchListFilter<TRow>(source: FilterInput<TRow>, plan: CompiledListFilter<TRow>): ListFilterMatch<TRow> {
-  if (!isReadable(source.filtering)) {
+  const { rows, filtering } = source;
+  if ((filtering.access !== 'readable' && filtering.access !== 'stale') || (filtering.received !== 'page' && filtering.received !== 'snapshot')) {
     return { rows: EMPTY, coverage: 'unknown', unavailable: false };
   }
 
-  const { rows, filtering } = source;
-  const coverage = filtering.enumeration === 'exhausted' ? 'complete' : filtering.enumeration === 'partial' ? 'partial' : 'unknown';
+  const coverage = filtering.access === 'stale' ? 'unknown' : filtering.enumeration === 'exhausted' ? 'complete' : filtering.enumeration === 'partial' ? 'partial' : 'unknown';
   const fault = planFault(plan);
   if (fault !== undefined) {
     return { rows: EMPTY, coverage, unavailable: false, ...fault };

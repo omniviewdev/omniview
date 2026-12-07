@@ -1,4 +1,4 @@
-import { HoverCardHost, MenuHost, type MenuItem } from '@omniviewdev/kit';
+import { HoverCardHost, MenuHost, STALE_GRACE_MS, type MenuItem } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '../shell/core/tabs/types';
@@ -441,7 +441,6 @@ describe('the filter list through the real toolbar and table', () => {
   });
 
   it.each([
-    ['stale', 'Items data is stale'],
     ['denied', 'Access to Items denied'],
     ['unavailable', 'Couldn\'t load Items'],
   ] as const)('hides saved criteria across %s, provisional resolution and a replaced binding', (access, title) => {
@@ -1303,3 +1302,178 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
+
+describe('a stale reply: the last rows stay on screen', () => {
+  const MAY_BE_OUT_OF_DATE = 'Items may be out of date. Showing the last results received.';
+  const stale = (rows = ITEMS, filtering: Partial<ListFilterSource<Item>['filtering']> = {}) => source({ access: 'stale', enumeration: 'unknown', ...filtering }, rows);
+  const page = (publication: ListFilterSource<Item>, memory?: PageMemory) => <MenuHost><ListPage kind="filter-list" definition={DEFINITION} source={publication} memory={memory} /></MenuHost>;
+  const mark = () => screen.queryByRole('img', { name: MAY_BE_OUT_OF_DATE });
+  const advance = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  it('lists them with the saved criteria applied and no failure over them, and never says they are all there is', () => {
+    const { rerender } = render(page(source()));
+    openField('node');
+    fireEvent.click(option('Node', 'Worker-01'));
+    dismissPanel();
+    submitSearch('alpha');
+    expect(names()).toEqual(['alpha/core']);
+    expect(screen.getByText('1 of 5 Items')).toBeVisible();
+
+    rerender(page(stale()));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('table')).toBeVisible();
+    expect(names()).toEqual(['alpha/core']);
+    expect(search()).toHaveValue('alpha');
+    expect(facet('node')).toBeVisible();
+    // What is out of date has no complete count.
+    expect(screen.getByText('1 shown · 5 loaded')).toBeVisible();
+    expect(screen.queryByText('1 of 5 Items')).toBeNull();
+
+    rerender(page(source()));
+    expect(names()).toEqual(['alpha/core']);
+    expect(screen.getByText('1 of 5 Items')).toBeVisible();
+  });
+
+  it('says nothing for the grace, then draws the indicator beside Refresh, and the rows never leave', () => {
+    const { rerender } = render(page(source()));
+    rerender(page(stale()));
+    advance(STALE_GRACE_MS - 1);
+    expect(mark()).toBeNull();
+    expect(names()).toHaveLength(5);
+    advance(1);
+    const lane = screen.getByRole('group', { name: 'Items commands' });
+    expect(within(lane).getByRole('img', { name: MAY_BE_OUT_OF_DATE })).toBeVisible();
+    expect(within(lane).getByRole('button', { name: 'Refresh Items' })).toBeVisible();
+    expect(mark()).toHaveAttribute('data-ov-tip', MAY_BE_OUT_OF_DATE);
+    expect(names()).toHaveLength(5);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/data is stale/)).toBeNull();
+  });
+
+  it('is cleared as soon as a readable reply returns, and the next stale one starts its own grace', () => {
+    const { rerender } = render(page(stale()));
+    advance(STALE_GRACE_MS);
+    expect(mark()).toBeVisible();
+
+    rerender(page(source()));
+    expect(mark()).toBeNull();
+    advance(STALE_GRACE_MS * 2);
+    expect(mark()).toBeNull();
+
+    rerender(page(stale()));
+    advance(STALE_GRACE_MS - 1);
+    expect(mark()).toBeNull();
+    advance(1);
+    expect(mark()).toBeVisible();
+  });
+
+  it('never draws the indicator for a change that is current again within the grace', () => {
+    const { rerender } = render(page(source()));
+    for (let change = 0; change < 3; change++) {
+      rerender(page(stale()));
+      advance(STALE_GRACE_MS - 1);
+      expect(mark()).toBeNull();
+      rerender(page(source()));
+    }
+
+    advance(STALE_GRACE_MS * 2);
+    expect(mark()).toBeNull();
+    expect(names()).toHaveLength(5);
+  });
+
+  it('keeps the rows beside a failure, with the failure said in the footer', () => {
+    render(page({ ...stale(), state: { kind: 'failed', message: 'The cluster did not answer.', retry: vi.fn() } }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(names()).toHaveLength(5);
+    expect(screen.getByText('The cluster did not answer.')).toBeVisible();
+    advance(STALE_GRACE_MS);
+    expect(mark()).toBeVisible();
+  });
+
+  it('lets the person ask again: Refresh is available and reads the source', async () => {
+    const refreshItems = vi.fn(async () => undefined);
+    render(page({ ...stale(), refresh: refreshItems }));
+    press('Refresh Items');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FELT_MS);
+    });
+    expect(refreshItems).toHaveBeenCalledOnce();
+    expect(names()).toHaveLength(5);
+  });
+
+  it('gives no action on them: no row menu, and none read for a suggestion', () => {
+    const rowMenu = vi.fn((): readonly MenuItem[] => [{ kind: 'action', id: 'edit', label: 'Edit item', onSelect: vi.fn() }]);
+    const definition: ListFilterDefinition<Item> = { ...DEFINITION, rowMenu };
+    const { rerender } = render(<MenuHost><ListPage kind="filter-list" definition={definition} source={source()} /></MenuHost>);
+    rerender(<MenuHost><ListPage kind="filter-list" definition={definition} source={stale()} /></MenuHost>);
+    fireEvent.contextMenu(screen.getByRole('cell', { name: 'alpha/core' }).closest('tr')!, { button: 2, clientX: 40, clientY: 60 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(rowMenu).not.toHaveBeenCalled();
+
+    readNode.mockClear();
+    openField('node');
+    expect(readNode).not.toHaveBeenCalled();
+    expect(names()).toHaveLength(5);
+  });
+
+  it('is only loading when it has no rows to keep and no failure to show, and says so after the grace', () => {
+    render(page(stale([], { received: 'none', contextKey: 'pending' })));
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    advance(STALE_GRACE_MS - 1);
+    expect(screen.queryByRole('img', { name: /Items/ })).toBeNull();
+    advance(1);
+    expect(screen.getByRole('img', { name: 'Current Items are not available yet.' })).toBeVisible();
+  });
+
+  it('is loading, and not an empty list, when its rows are none: an empty reply that is out of date proves nothing', () => {
+    render(page(stale([])));
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByText(/No Items/)).toBeNull();
+  });
+
+  it('leaves a failure as the page body when there are no rows to keep, with its Retry and no indicator added', () => {
+    const retry = vi.fn();
+    render(page({ ...stale([]), state: { kind: 'failed', message: 'The cluster did not answer.', retry } }));
+    expect(screen.getByRole('alert')).toHaveTextContent('The cluster did not answer.');
+    expect(screen.queryByText(/data is stale/)).toBeNull();
+    press('Retry');
+    expect(retry).toHaveBeenCalledOnce();
+    advance(STALE_GRACE_MS);
+    expect(screen.queryByRole('img', { name: /Items/ })).toBeNull();
+  });
+
+  it('keeps no rows of another scope: the criteria saved in one are not applied in the other, stale or not', () => {
+    const { rerender } = render(page(source()));
+    openField('node');
+    fireEvent.click(option('Node', 'Worker-01'));
+    dismissPanel();
+    expect(names()).toEqual(['alpha/core', 'beta/core']);
+
+    rerender(page(stale([{ name: 'zeta', state: 'running', node: 'Worker-02' }], { contextKey: 'items/west' })));
+    expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('zeta')).toBeNull();
+  });
+
+  it('does not let a stale reply claim legacy criteria that no readable one bound', () => {
+    let kept: unknown = { search: 'alpha' };
+    const memory: PageMemory = { read: () => kept, write: vi.fn((next: unknown) => {
+      kept = next;
+    }) };
+    const { rerender } = render(page(stale(), memory));
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(memory.write).not.toHaveBeenCalled();
+
+    rerender(page(source(), memory));
+    expect(names()).toEqual(['alpha/core']);
+    expect(memory.write).not.toHaveBeenCalled();
+  });
+});
+

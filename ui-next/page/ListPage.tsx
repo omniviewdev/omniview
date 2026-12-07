@@ -200,9 +200,12 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const { rows } = source;
   const { access, received, enumeration, contextKey } = source.filtering;
   const publication = useMemo(() => ({ rows, filtering: { access, received, enumeration, contextKey } }), [rows, access, received, enumeration, contextKey]);
-  // In-progress resolution may publish a provisional key. Bind memory only after a readable reply.
-  const readable = access === 'readable' && (received === 'page' || received === 'snapshot');
-  const scope = useMemo(() => readable ? JSON.stringify([ownerKey, contextKey]) : undefined, [readable, ownerKey, contextKey]);
+  // In-progress resolution may publish a provisional key. Bind memory only after a reply that holds rows.
+  const replied = received === 'page' || received === 'snapshot';
+  // The rows a page may act on are the readable ones. A stale reply's last rows stay on screen without actions, under the scope they were received in, until a readable reply replaces them.
+  const readable = access === 'readable' && replied;
+  const retained = access === 'stale' && replied && rows.length > 0;
+  const scope = useMemo(() => readable || retained ? JSON.stringify([ownerKey, contextKey]) : undefined, [readable, retained, ownerKey, contextKey]);
   const [rejectedAuthority, setRejectedAuthority] = useState<{ readonly scope: string; readonly reason: 'context' | 'incompatible' }>();
   const catalog = definition.filters;
   const pinned = useMemo(() => customPins === undefined
@@ -215,12 +218,12 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const heldLegacyScope = useSyncExternalStore(binding?.subscribe ?? NO_LEGACY_SCOPE.subscribe, binding?.getSnapshot ?? NO_LEGACY_SCOPE.getSnapshot);
   // Only a committed readable view may claim legacy criteria that no previous visit bound.
   useLayoutEffect(() => {
-    if (binding !== undefined && scope !== undefined && heldLegacyScope === undefined) {
+    if (binding !== undefined && readable && scope !== undefined && heldLegacyScope === undefined) {
       binding.bind(scope);
     }
-  }, [binding, scope, heldLegacyScope]);
+  }, [binding, readable, scope, heldLegacyScope]);
   // A standalone page without a tab store only needs a render-derived binding for its own lifetime.
-  if (legacy && binding === undefined && localLegacyScope === undefined && scope !== undefined) {
+  if (legacy && binding === undefined && localLegacyScope === undefined && readable && scope !== undefined) {
     setLocalLegacyScope(scope);
   }
 
@@ -350,9 +353,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const failure = source.state.kind === 'failed' ? source.state : undefined;
   if (access === 'denied') {
     state = { kind: 'error', title: `Access to ${definition.title} denied`, message: failure?.message };
-  } else if (access === 'stale') {
-    state = { kind: 'error', title: `${definition.title} data is stale`, message: failure?.message ?? 'Current results are not available.', onRetry: failure?.retry };
-  } else if ((access === 'unavailable' && source.state.kind !== 'loading') || (received === 'none' && failure !== undefined)) {
+  } else if ((access === 'unavailable' && source.state.kind !== 'loading') || ((received === 'none' || (access === 'stale' && rows.length === 0)) && failure !== undefined)) {
+    // Rows that are not there leave the failure as the page's body, and a stale source with none and no failure is only loading: its rows are on their way, and a page that has some keeps them (below).
     state = { kind: 'error', message: failure?.message, onRetry: failure?.retry };
   } else if (refusal !== undefined) {
     state = {
@@ -401,7 +403,12 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     };
   }
 
-  const actionRows = !readable || match === undefined || fault !== undefined || refusal !== undefined ? undefined : match.rows;
+  // What is drawn and what may be acted on differ in a stale reply: it keeps its last rows on screen, and nothing may be done to them.
+  const shown = (readable || retained) && match !== undefined && fault === undefined && refusal === undefined ? match.rows : undefined;
+  const actionRows = readable ? shown : undefined;
+  const stale = access === 'stale' && state.kind !== 'error'
+    ? { label: shown === undefined ? `Current ${definition.title} are not available yet.` : `${definition.title} may be out of date. Showing the last results received.` }
+    : undefined;
   return (
     <ListLayout
       {...shell}
@@ -409,10 +416,11 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       source={source}
       memory={memory}
       opened={opened}
-      rows={actionRows ?? NO_ROWS}
+      rows={shown ?? NO_ROWS}
       actionRows={actionRows}
       state={state}
       footer={footer}
+      stale={stale}
       settled={actionRows !== undefined && match?.coverage === 'complete'}
       compact
       scope={scope}
@@ -448,6 +456,8 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly operation?: PageHeaderProps['operation'];
   readonly quickFilters?: DataViewProps<TRow>['quickFilters'];
   readonly toolbar?: ReactNode;
+  /** The rows on screen may be out of date: the header says so with an indicator once that has lasted `STALE_GRACE_MS`, and the rows stay. */
+  readonly stale?: PageHeaderProps['stale'];
   readonly footer?: Footer | undefined;
   readonly compact?: boolean;
 };
@@ -542,7 +552,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData,
+  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -696,7 +706,7 @@ function ListCollection<TRow>({
   return (
     <DataView<TRow>
       label={definition.title}
-      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={menuScope} operation={operation} />}
+      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={menuScope} operation={operation} stale={stale} />}
       quickFilters={quickFilters}
       toolbar={toolbarContent}
       toolbarLayout={compact ? 'compact' : undefined}
