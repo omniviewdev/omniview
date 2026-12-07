@@ -23,7 +23,8 @@ import (
 //	omniview:resource/not-found (404)              the plugin has no such credential
 //	omniview:plugin/not-loaded (404)               the plugin is not running with credential support (stopped, or its version declares none)
 //	omniview:resource/limit (429)                  the store holds as many records as it can
-//	omniview:credential/store-unavailable (424)    the store cannot be used: one code for each reason of CredentialsUnavailableError
+//	omniview:credential/store-unavailable (424)    the store cannot be used (one code for each reason of CredentialsUnavailableError), and
+//	                                               the list of removals owed cannot be used, which the store being usable does not mend
 //	omniview:cancelled, omniview:resource/timeout  the caller gave up, or its deadline passed
 //	omniview:internal (500)                        anything else, with a sentence that says nothing of it
 //
@@ -171,8 +172,10 @@ func bindingReasonWords() map[BindingReason]credentialText {
 }
 
 // otherWords is the words of a refusal that is not one of a reason: the credential that the plugin does not have, the plugin that has
-// no bind, a store that holds as many records as it can, a choice of when a binding applies that is not one, a reset of the store that
-// was not asked for by name, a deadline, and the failure that none of them is, which is told in words that say nothing of it.
+// no bind, a store that holds as many records as it can, a list of removals owed that cannot be used (a refusal of its own, and not a
+// reason: no status carries it, and so the generated bindings do not), a choice of when a binding applies that is not one, a reset of
+// the store that was not asked for by name, a deadline, and the failure that none of them is, which is told in words that say nothing
+// of it.
 func otherWords(code string) credentialText {
 	switch code {
 	case "CREDENTIAL_NOT_FOUND":
@@ -192,6 +195,14 @@ func otherWords(code string) credentialText {
 			kind: apperror.TypeResourceLimit, status: http.StatusTooManyRequests, code: code, title: "Credential store full",
 			detail: "Omniview holds as many credentials and bindings as it can. Delete one that you no longer use, then try again.",
 			named:  "",
+		}
+	case apperror.CodeCredentialRemovalListUnusable:
+		return credentialText{
+			kind: apperror.TypeCredentialStoreUnavailable, status: http.StatusFailedDependency, code: code,
+			title: "Credential bindings unavailable",
+			detail: "Omniview cannot use the list of removed connections whose credential bindings are still to be deleted, so no " +
+				"plugin's bindings can be read or changed until it can.",
+			named: "",
 		}
 	case "CREDENTIAL_BINDING_APPLY_INVALID":
 		return invalidWords(code, "Apply mode not valid", "Choose whether the change applies now or at the connection's next start.", "")
@@ -263,6 +274,8 @@ func frontendErrorFor(err error, keychain bool) error {
 		return credentialAppError(err, otherWords("CREDENTIAL_STORE_FULL"), "")
 	case errors.Is(err, ErrCredentialResetNotConfirmed):
 		return credentialAppError(err, otherWords("CREDENTIAL_RESET_NOT_CONFIRMED"), "")
+	case errors.Is(err, ErrRemovalListUnusable):
+		return credentialAppError(err, otherWords(apperror.CodeCredentialRemovalListUnusable), "")
 	}
 	return credentialAppError(err, otherWords(""), "")
 }

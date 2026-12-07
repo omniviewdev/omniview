@@ -554,6 +554,8 @@ func (pm *pluginManager) BindsCredentialSources(pluginID, connectionID string) b
 // inside a call of its own connection (resource.InsideConnectionCall) does not wait: the goroutine waits for the registration that its
 // call holds, and the controller refuses such a start at once. Nothing is attached by it, and nothing is stopped: a refused start
 // leaves a client that runs as it was.
+// A connection that was removed in this run, whose removal of its record of bindings the credential records still owe, has the removal
+// made first, and is refused, as for a store that cannot be read, where it cannot be (ForgetCredentialBindings).
 func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
 	// Not a person's request: it never prompts, and the start is refused as it is for a locked store (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
@@ -565,6 +567,7 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 	if len(b.finishing) != 0 {
 		finishing = b.finishing[connectionKey(pluginID, connectionID)]
 	}
+	owing := b.owedLocked(pluginID, connectionID)
 	b.mu.Unlock()
 	if stored == nil || !bound || len(process.slots) == 0 {
 		return nil
@@ -574,6 +577,13 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 		case <-finishing:
 		case <-ctx.Done():
 			return ctx.Err()
+		}
+	}
+	if owing {
+		// A connection created under the ID of one that was removed is never started on what the removed one was bound to: the removal of
+		// its record is made first, and the start is refused while it cannot be.
+		if err := pm.settleRemovals(ctx, stored, pluginID, connectionID); err != nil {
+			return pm.refuseStart(ctx, pluginID, err, resource.ErrCredentialStoreUnreadable)
 		}
 	}
 	if !b.bindingsRead(pluginID) {
@@ -620,24 +630,62 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 }
 
 // refuseStart is the refusal of a start whose connection's bindings could not be read, as the class that says why (refusal): the
-// store could not be read, or the connection's own record could not. It is the caller's own error when the caller gave up, and
-// logs a line that names the plugin and a fixed reason, never a connection or an id.
+// store could not be read, or the connection's own record could not; and the list of the removals that are owed cannot be used
+// (ErrRemovalListUnusable), whatever class the caller gave, because the store can be read and what is wrong is that list. It is the
+// caller's own error when the caller gave up, and logs a line that names the plugin and a fixed reason, never a connection or an id.
 func (pm *pluginManager) refuseStart(
 	ctx context.Context, pluginID string, cause error, refusal resource.CredentialRefusalError,
 ) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if errors.Is(cause, ErrRemovalListUnusable) {
+		refusal = resource.ErrCredentialRemovalListUnusable
+	}
 	pm.logger.Warnw(ctx, "credential bindings of a plugin could not be read, so the start of its connection is refused",
-		"pluginID", pluginID, "reason", string(unavailableReason(cause)))
+		"pluginID", pluginID, "reason", refusalReason(cause))
 	return refusal
 }
 
-// ForgetCredentialBindings removes the bindings of a connection that was removed (resource.CredentialBinder): its record, with
-// nothing of the controller held, and then its entry in the table, under the connection's registration. It never lets the keychain
-// prompt: a keychain that would have (locked, or not admitting this program) is a store that cannot be read, and the binding is kept,
-// ignored by every start but one of that connection, and logged by a fixed reason. No later pass removes it: the removal is made
-// once, and the record goes when the plugin is uninstalled, or when a binding of that same connection is changed.
+// settleRemovals makes the removals that the plugin's connections are owed, for a start of a connection that was removed in this run (the
+// hint of credentialBinds.owing), and refuses the start only for the removal of its own connection: the credential records say from the
+// list and from memory whether the connection's own removal is still owed, and the store is asked only when it is. A removal that
+// something else has made since (a read of the plugin's bindings, the start of the host) leaves nothing to wait for, so that a store that
+// cannot be read refuses no start for it, and neither does a removal that another connection of the plugin is still owed: the settlement
+// is the plugin's, and what it could not make of the others' leaves the start alone once its own is made. What a settlement that made
+// them all covers is what was remembered when it began: a removal that is written down while it runs keeps its hint.
+func (pm *pluginManager) settleRemovals(ctx context.Context, stored *StoredCredentials, pluginID, connectionID string) error {
+	b := &pm.credentialBinds
+	covered := b.owingOf(pluginID)
+	id := bindingRecordID(pluginID, connectionID)
+	owed, err := stored.records.removalOwedFor(pluginID, id)
+	if err != nil {
+		return err
+	}
+	if !owed {
+		b.released(pluginID, connectionID)
+		return nil
+	}
+	if err = b.readRecords(ctx, func() error { return stored.records.settleBindings(ctx, pluginID) }); err != nil {
+		if stillOwed, listErr := stored.records.removalOwedFor(pluginID, id); listErr != nil || stillOwed {
+			return err
+		}
+		b.released(pluginID, connectionID)
+		return nil
+	}
+	b.released(pluginID, covered...)
+	return nil
+}
+
+// ForgetCredentialBindings has the host forget the bindings of a connection that was removed (resource.CredentialBinder), with nothing of
+// the controller held. The removal of the connection waits for no store, no keychain and no person's dialog: it writes down that the
+// record of the connection's bindings is to be removed (credential_unbind.go), takes the connection's entry out of the table, and leaves
+// the removal of the record to the next read of the plugin's bindings that the store allows: when the host starts, before any read or
+// write of the plugin's records of bindings, and before a start of a connection of that ID, so that a connection created under the ID
+// later never starts on what the removed one was bound to. It never lets the keychain prompt: it asks nothing of the store. A removal is
+// skipped only when the host knows that the plugin holds no record of bindings (CredentialRecords.knowsNoBindings); whether the plugin
+// declares the credential capability now is no part of that, because a version that dropped the capability keeps the records of the one
+// before it.
 func (pm *pluginManager) ForgetCredentialBindings(ctx context.Context, pluginID, connectionID string) {
 	// Not a person's request, and its context never ends: it never prompts (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
@@ -645,44 +693,53 @@ func (pm *pluginManager) ForgetCredentialBindings(ctx context.Context, pluginID,
 	if stored == nil {
 		return
 	}
-	err := pm.forgetBinding(ctx, stored, pluginID, connectionID)
-	if err == nil {
-		return
+	if err := pm.forgetBinding(ctx, stored, pluginID, connectionID); err != nil {
+		pm.logger.Warnw(ctx, "credential bindings of a removed connection were not taken out of the table; their removal is owed",
+			"pluginID", pluginID, "reason", refusalReason(err))
 	}
-	pm.logger.Warnw(ctx, "credential bindings of a removed connection could not be removed",
-		"pluginID", pluginID, "reason", string(unavailableReason(err)))
 }
 
-// forgetBinding removes the record and then the table's entry of the plugin's connection, the record under the gate, and the entry
-// all the same when the connection cannot be reached.
+// forgetBinding writes down the removal of the record of the plugin's connection and takes the connection's entry out of the table. It
+// tries the connection's writers' lock without waiting, and, holding it, asks once whether there is anything to remove: the table knows
+// that the connection is bound to nothing, or the host knows that the plugin holds no record of bindings; no change of the connection can
+// alter either meanwhile. When a person's change of the same connection holds the lock, which it may for as long as a keychain dialog
+// takes, the removal is written down before it waits, so that a host that quits then does not lose it, and again once the lock is had
+// if there is then something to remove: the change may have created the store, and what it wrote is a record of the removed connection that
+// an entry which a settlement took off the list meanwhile no longer covers. The connection is remembered as owed only once its removal
+// is written down, so that a start that settles what was owed when it began has settled this one too. The entry goes whatever becomes of
+// the connection, as it does when the connection cannot be reached. It answers the error of the wait for the connection's lock, which
+// the context ended.
 func (pm *pluginManager) forgetBinding(ctx context.Context, stored *StoredCredentials, pluginID, connectionID string) error {
 	b := &pm.credentialBinds
-	unlock, err := b.writers.lock(ctx, pluginID, connectionID)
-	if err != nil {
-		return err
+	id := bindingRecordID(pluginID, connectionID)
+	nothingToRemove := func() bool {
+		return b.holdsNoRecord(pluginID, connectionID) || stored.records.knowsNoBindings(pluginID)
+	}
+	owe := func() {
+		if stored.records.oweRemoval(ctx, pluginID, id) {
+			b.owe(pluginID, connectionID)
+		}
+	}
+	unlock, free := b.writers.tryLock(pluginID, connectionID)
+	if !free {
+		owe() // before the wait: a person's change may hold the lock for as long as a keychain dialog takes
+		var err error
+		if unlock, err = b.writers.lock(ctx, pluginID, connectionID); err != nil {
+			return err
+		}
 	}
 	defer unlock()
-	view, err := stored.records.OwnerView(ctx, pluginID)
-	if err != nil {
-		return err
+	if nothingToRemove() {
+		return nil
 	}
-	if err = stored.enter(ctx); err != nil {
-		return err
-	}
+	owe()
 	dropped, _ := b.marks(pluginID)
-	err = persistBinding(ctx, view, pluginID, connectionID, nil)
-	stored.leave()
-	if !made(err) {
-		return err
-	}
 	land := func(context.Context) error { return b.apply(pluginID, connectionID, nil, dropped) }
-	_, err = pm.underConnectionCall(ctx, pluginID, connectionID, land)
-	if err != nil && !errors.Is(err, errBindingsMoved) {
-		// The connection could not be reached: the record is removed, and the entry goes all the same, as it does for a manager with
-		// no controller.
-		err = land(ctx)
+	if _, err := pm.underConnectionCall(ctx, pluginID, connectionID, land); err != nil && !errors.Is(err, errBindingsMoved) {
+		// The connection could not be reached: the entry goes all the same, as it does for a manager with no controller.
+		_ = land(ctx)
 	}
-	return err
+	return nil
 }
 
 // forgetCredentialBindings drops what the table holds of the plugin, and that it was read, once its uninstall has erased the

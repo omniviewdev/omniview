@@ -286,6 +286,53 @@ func (b *credentialBinds) knownLocked(pluginID, connectionID string) bool {
 	return read && !b.unreadableLocked(pluginID, connectionID)
 }
 
+// holdsNoRecord says whether the table is known to hold no record of the plugin's connection: the plugin's records were read, the
+// connection is bound to nothing in them, and none of its records is one that could not be read.
+func (b *credentialBinds) holdsNoRecord(pluginID, connectionID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.knownLocked(pluginID, connectionID) && len(b.desired[pluginID][connectionID]) == 0
+}
+
+// owe says that the removal of the record of the plugin's connection is owed in this run, and written down: a start of the connection
+// has it made first.
+func (b *credentialBinds) owe(pluginID, connectionID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.owing == nil {
+		b.owing = make(map[string]map[string]struct{})
+	}
+	if b.owing[pluginID] == nil {
+		b.owing[pluginID] = make(map[string]struct{})
+	}
+	b.owing[pluginID][connectionID] = struct{}{}
+}
+
+// owedLocked says whether the removal of the record of the plugin's connection is owed in this run. Caller holds mu.
+func (b *credentialBinds) owedLocked(pluginID, connectionID string) bool {
+	_, owed := b.owing[pluginID][connectionID]
+	return owed
+}
+
+// owingOf is the connections of the plugin whose removal is owed in this run: what a settlement that begins now covers.
+func (b *credentialBinds) owingOf(pluginID string) []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return slices.Collect(maps.Keys(b.owing[pluginID]))
+}
+
+// released says that the record of each of the plugin's connections was removed.
+func (b *credentialBinds) released(pluginID string, connectionIDs ...string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, connectionID := range connectionIDs {
+		delete(b.owing[pluginID], connectionID)
+	}
+	if len(b.owing[pluginID]) == 0 {
+		delete(b.owing, pluginID)
+	}
+}
+
 // boundTo is the credentials that the plugin's connection is bound to, a copy that the caller may change.
 func (b *credentialBinds) boundTo(pluginID, connectionID string) map[string]credentialhost.CredentialID {
 	b.mu.Lock()
@@ -383,25 +430,28 @@ func (b *credentialBinds) apply(pluginID, connectionID string, slots map[string]
 }
 
 // drop forgets what the table holds of the plugin, and that it was read: its records were erased, and a plugin installed again
-// under the ID reads its own, and none of what the one before it bound.
+// under the ID reads its own, and none of what the one before it bound. What was owed a removal goes with the records.
 func (b *credentialBinds) drop(pluginID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.desired, pluginID)
 	delete(b.read, pluginID)
+	delete(b.owing, pluginID)
 	b.movedLocked(pluginID, true)
 }
 
 // dropAll forgets what the table holds of every plugin, and that any was read: a reset of the credential store erased every record,
 // and the next start of a connection reads the plugin's records again, of which there are none. It counts as a drop of every plugin's
 // table for the reads and the changes that began before it (marks), so that none of them puts back what it saw or lands on a record
-// that is gone. What a connection holds, which the plugin acknowledged, is not the table's and stays.
+// that is gone. What a connection holds, which the plugin acknowledged, is not the table's and stays. The removals that were owed in this
+// run are gone with the records, and so is what the host remembered of them.
 func (b *credentialBinds) dropAll() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.reset++
 	b.desired = nil
 	b.read = nil
+	b.owing = nil
 }
 
 // readBindings reads the plugin's records of bindings into the table, all of them, unless that was done: the controller asks for it
@@ -596,6 +646,28 @@ func (l *bindingLocks) release(key string, entry *bindingLock) {
 	if entry.users == 0 {
 		delete(l.held, key)
 	}
+}
+
+// tryLock takes the writers' lock of the plugin's connection if no change holds it or waits for it, and says whether it did: a removal
+// that has it reads the table and what the host knows of the plugin's records with no change of the connection able to alter either. An
+// attempt that fails changes nothing: it is not one of those that hold the lock or wait for it.
+func (l *bindingLocks) tryLock(pluginID, connectionID string) (func(), bool) {
+	key := connectionKey(pluginID, connectionID)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.held[key] != nil {
+		return nil, false
+	}
+	if l.held == nil {
+		l.held = make(map[string]*bindingLock)
+	}
+	entry := &bindingLock{slot: make(chan struct{}, 1), users: 1}
+	entry.slot <- struct{}{}
+	l.held[key] = entry
+	return func() {
+		<-entry.slot
+		l.release(key, entry)
+	}, true
 }
 
 // bindingTurn is the turn of a change at the writers' lock of its connection (bindingLocks). The change lets it go when it returns,

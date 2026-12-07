@@ -1,10 +1,11 @@
 import { parseAppError } from './parseAppError';
 import { ErrorTypes } from './types';
 
-// The classes of a connection start that the host refuses because the credential store cannot be read, or because a record that the
-// connection's credentials need is damaged, mirror backend/pkg/apperror/resource.go (CREDENTIAL_STORE_UNREADABLE and
-// CREDENTIAL_RECORD_DAMAGED) and the type in backend/pkg/apperror/types.go. The words of both are the host's: no provider's text is shown
-// under their codes.
+// The classes of a connection start that the host refuses because the credential store cannot be read, because a record that the
+// connection's credentials need is damaged, or because the list of removed connections whose bindings are still to be deleted cannot be
+// used, mirror backend/pkg/apperror/resource.go (CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED and
+// CREDENTIAL_REMOVAL_LIST_UNUSABLE) and the type in backend/pkg/apperror/types.go. The words of all three are the host's: no provider's
+// text is shown under their codes.
 
 const hostWords = {
   CREDENTIAL_STORE_UNREADABLE: {
@@ -16,6 +17,11 @@ const hostWords = {
     title: 'Credential damaged',
     detail:
       "A stored credential for this connection, or the record of which credential it uses, is damaged and cannot be read. Delete the damaged credential, or clear the connection's credential, and choose a credential again.",
+  },
+  CREDENTIAL_REMOVAL_LIST_UNUSABLE: {
+    title: 'Credential bindings unavailable',
+    detail:
+      'Omniview cannot use the list of removed connections whose credential bindings are still to be deleted, so the credentials for this connection are unavailable until it can.',
   },
 } as const;
 

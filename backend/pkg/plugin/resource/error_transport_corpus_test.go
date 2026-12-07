@@ -45,6 +45,7 @@ func TestC02ErrorTransportCorpus(t *testing.T) {
 	}{
 		{apperror.CodeCredentialStoreUnreadable, ErrCredentialStoreUnreadable},
 		{apperror.CodeCredentialRecordDamaged, ErrCredentialRecordDamaged},
+		{apperror.CodeCredentialRemovalListUnusable, ErrCredentialRemovalListUnusable},
 	} {
 		t.Run(host.code, func(t *testing.T) {
 			app := apperror.ForResource(credentialRefusal(t.Context(), host.refusal), "host-request")

@@ -59,3 +59,33 @@ func TestADamagedCredentialRecordIsItsOwnClassWithTheSentenceOfTheClass(t *testi
 		t.Fatalf("the sentence names an action that does not exist: %s", got.Detail)
 	}
 }
+
+// A start that fails because the list of the removals of bindings that are owed cannot be used has a class of its own too, told apart
+// from the store that cannot be read (which it can) and from a record that is damaged, with a sentence of the class that no provider
+// text replaces: it says what is wrong, and names no action that does not exist.
+func TestAnUnusableListOfRemovalsOwedIsItsOwnClassWithTheSentenceOfTheClass(t *testing.T) {
+	got := ForResource(&resource.ResourceOperationError{
+		Code: CodeCredentialRemovalListUnusable, Title: "Provider title", Message: "Provider detail", Suggestions: []string{"Provider suggestion"},
+	}, "request-1")
+	wire := got.Error()
+	if got.Code != "CREDENTIAL_REMOVAL_LIST_UNUSABLE" || got.Type != TypeCredentialStoreUnavailable || got.Status != 424 {
+		t.Fatalf("wrong class for a list of removals that cannot be used: %s", wire)
+	}
+	if strings.Contains(wire, "Provider") {
+		t.Fatalf("a provider's text replaced the sentence of the class: %s", wire)
+	}
+	if got.Title != "Credential bindings unavailable" || !strings.Contains(got.Detail, "cannot use the list of removed connections") {
+		t.Fatalf("the sentence does not say what is wrong: %s", wire)
+	}
+	unreadable := ForResource(&resource.ResourceOperationError{Code: CodeCredentialStoreUnreadable, Title: "t", Message: "m"}, "request-1")
+	damaged := ForResource(&resource.ResourceOperationError{Code: CodeCredentialRecordDamaged, Title: "t", Message: "m"}, "request-1")
+	if got.Detail == unreadable.Detail || got.Code == unreadable.Code || got.Detail == damaged.Detail || got.Code == damaged.Code {
+		t.Fatalf("a list that cannot be used is told as a store that cannot be read or a record that is damaged: %s", wire)
+	}
+	if strings.Contains(got.Detail, "store cannot be read") {
+		t.Fatalf("the sentence says that the store cannot be read, which it can: %s", got.Detail)
+	}
+	if strings.Contains(strings.ToLower(got.Detail), "reset") {
+		t.Fatalf("the sentence names an action that does not exist: %s", got.Detail)
+	}
+}

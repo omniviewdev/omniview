@@ -172,6 +172,7 @@ func TestEveryReasonIsToldWithItsOwnCodeAndASentence(t *testing.T) {
 		ErrCredentialNotFound:       "CREDENTIAL_NOT_FOUND",
 		ErrCredentialPluginNotBound: "CREDENTIAL_PLUGIN_NOT_BOUND",
 		ErrCredentialLimit:          "CREDENTIAL_STORE_FULL",
+		ErrRemovalListUnusable:      apperror.CodeCredentialRemovalListUnusable,
 		context.DeadlineExceeded:    "CREDENTIAL_TIMEOUT",
 	} {
 		remember(code, sentinel.Error())

@@ -627,6 +627,8 @@ func storedFailure(err error) error {
 	switch {
 	case errors.As(err, &invalid), errors.As(err, &unavailable), errors.Is(err, ErrCredentialPluginNotBound):
 		return err
+	case errors.Is(err, ErrRemovalListUnusable):
+		return ErrRemovalListUnusable
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
 	case errors.Is(err, context.DeadlineExceeded):
