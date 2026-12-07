@@ -1082,7 +1082,7 @@ const staleCauses: [string, (client: QueryClient, wrapper: Wrapper) => Promise<v
     const target = mountTarget(wrapper);
     await waitFor(() => expect(target.result.current.data?.targetId).toBe('moved'));
     target.unmount();
-    expect(client.getQueryState(catalogKey.concat(1))?.isInvalidated).toBe(true);
+    expect(client.getQueryState([...catalogKey, 1])?.isInvalidated).toBe(true);
   }],
 ];
 
