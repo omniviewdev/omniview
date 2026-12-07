@@ -39,11 +39,12 @@ export type {
   GraphMark,
   GraphNode,
   GraphNodeState,
+  GraphNoun,
+  GraphNouns,
   GraphOverlayAt,
   GraphSlot,
   GraphSlotSide,
   GraphTime,
   GraphView,
   GraphViewport,
-  GraphWords,
 } from './types';

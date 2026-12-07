@@ -87,49 +87,14 @@ export type GraphEdge = {
  */
 export type GraphViewport = { readonly x: number; readonly y: number; readonly k: number };
 
-/** The words the part says itself, as opposed to the words of the data. Each has an English default; a caller changes any it needs. Counts come in as numbers so a word can take its plural. */
-export type GraphWords = {
-  /** The name of the group of tools in a corner of the canvas. */
-  readonly tools: string;
-  readonly zoomIn: string;
-  readonly zoomOut: string;
-  readonly fit: string;
-  /** Said of the node the graph is about, after its name. */
-  readonly centre: string;
-  readonly selected: string;
-  /** What a "+N" pill stands for: "3 more connections". */
-  readonly more: (count: number) => string;
-  /** The label of a ring when the caller gives none: "1 step", "2 steps". */
-  readonly ring: (step: number) => string;
-  /**
-   * A connection of a node, read from that node: `direction` is `out` when the node is where it starts and `in` when it is where it ends, `other` is the kind and name of the node at the other end. The default puts the node
-   * first for `out` ("Owns Service checkout") and the other node first for `in` ("Service checkout owns"), so the node being read is the one the sentence is about in both.
-   */
-  readonly connection: (label: string | undefined, direction: 'out' | 'in', other: string) => string;
-  /** Said of a removed node: it has nothing to open. */
-  readonly noLive: (kind: string) => string;
-  /** The list's action on a node that may be opened. */
-  readonly open: string;
-  readonly listResource: string;
-  readonly listKind: string;
-  readonly listState: string;
-  readonly listConnections: string;
-  /** The list's connections cell for a node that has none. */
-  readonly noConnections: string;
-  /** The line of a graph's list view: how many nodes and connections it holds. */
-  readonly listSummary: (nodes: number, edges: number) => string;
-  /** What a node's state is called when the caller gave no `stateLabel`. */
-  readonly state: Readonly<Record<GraphNodeState, string>>;
-  /** What a mark is called in words. */
-  readonly mark: Readonly<Record<GraphMark, string>>;
-  readonly retry: string;
-  /** What the busy bar of a graph that is being read is called. */
-  readonly loading: string;
-  /** The name of the group that switches the view. */
-  readonly viewLabel: string;
-  readonly viewGraph: string;
-  readonly viewList: string;
-};
+/** What one kind of thing is called, once and for several, in the caller's words and in lower case ("resource", "resources"): the part puts it in the middle of a sentence and capitalises it where a heading needs it. */
+export type GraphNoun = { readonly noun: string; readonly plural: string };
+
+/**
+ * What the things of a graph are called. The part says how many there are, how many are left out and what the columns of its list are, and what those things are is the caller's to say: a graph of resources and their
+ * connections says "resource" and "connection", and another page's says its own.
+ */
+export type GraphNouns = { readonly node: GraphNoun; readonly edge: GraphNoun };
 
 /** One line of the key: a drawn sample and what it means, in the caller's words. */
 export type GraphLegendEntry =
@@ -174,8 +139,6 @@ type GraphCanvasShared = {
   /** Banners and chips drawn over the canvas, along its top or bottom edge (`overlayAt`). The part adds nothing to them and owns no state of them. */
   readonly overlay?: ReactNode;
   readonly overlayAt?: GraphOverlayAt | undefined;
-  /** Words the part says itself, where the caller needs others than the English ones. */
-  readonly words?: Partial<GraphWords> | undefined;
 } & DataAttributes;
 
 /** The graph, ready to draw. */
@@ -185,6 +148,8 @@ export type GraphCanvasReady = {
   readonly edges: readonly GraphEdge[];
   /** The kinds the nodes name, by key. */
   readonly kinds: Readonly<Record<string, GraphKind>>;
+  /** What the nodes and the connections are called: the counts and headings of the list, and the "3 more connections" a screen reader hears. */
+  readonly nouns: GraphNouns;
   /** The node the graph is about: a double ring and a bold label, in the middle. Without such a node the one on the lowest ring is. */
   readonly centreId: string;
   /** The selected node: an accent halo. One at a time. */

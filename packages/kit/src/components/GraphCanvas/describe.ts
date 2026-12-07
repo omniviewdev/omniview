@@ -1,8 +1,8 @@
 import type { GraphLayout } from './layout';
 import { hiddenOf } from './layout';
 import type { GraphModel } from './model';
-import type { GraphEdge, GraphKind, GraphNode, GraphSlot, GraphWords } from './types';
-import { lowerFirst } from './words';
+import type { GraphEdge, GraphKind, GraphNode, GraphSlot } from './types';
+import { lowerFirst, WORDS, type Words } from './words';
 
 // The graph as text: one row for each node, in reading order, with what it is connected to. The list view draws these rows as a table, and a screen reader hears them one at a time as the keyboard moves between nodes, so the three
 // say the same, because they are made here, once, from the same model and layout.
@@ -37,7 +37,7 @@ export function kindLabel(kinds: Readonly<Record<string, GraphKind>>, node: Grap
 }
 
 /** What follows a node's name in a sentence about its state, or nothing for a node that exists with no word of its own: ", removed Dec 4". */
-function stateSuffix(node: GraphNode, words: GraphWords): string | undefined {
+function stateSuffix(node: GraphNode, words: Words): string | undefined {
   if (node.stateLabel !== undefined && node.stateLabel !== '') {
     return lowerFirst(node.stateLabel);
   }
@@ -45,8 +45,8 @@ function stateSuffix(node: GraphNode, words: GraphWords): string | undefined {
   return node.state === 'present' || node.state === 'group' ? undefined : lowerFirst(words.state[node.state]);
 }
 
-/** One row for each node, in reading order. Each node's connections are by the reading order of the other end, those that start at the node before those that end at it, then by id. */
-export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonly<Record<string, GraphKind>>, words: GraphWords, slots: readonly GraphSlot[] = []): GraphRow[] {
+/** One row for each node, in reading order. Each node's connections are by the reading order of the other end, those that start at the node before those that end at it, then by id. A row does not depend on what the caller calls the things. */
+export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonly<Record<string, GraphKind>>, slots: readonly GraphSlot[] = []): GraphRow[] {
   const rank = new Map(layout.nodes.map((node, index) => [node.id, index] as const));
   const rows: GraphRow[] = [];
   for (const placed of layout.nodes) {
@@ -60,7 +60,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
       for (const edge of edges) {
         const other = model.byId.get(direction === 'out' ? edge.to : edge.from);
         if (other !== undefined) {
-          connections.push({ edge, direction, other, text: words.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`) });
+          connections.push({ edge, direction, other, text: WORDS.connection(edge.label, direction, `${kindLabel(kinds, other)} ${other.label}`) });
         }
       }
     }
@@ -70,8 +70,8 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
       node,
       centre: placed.centre,
       kind: kindLabel(kinds, node),
-      state: node.stateLabel !== undefined && node.stateLabel !== '' ? node.stateLabel : words.state[node.state],
-      mark: node.mark === undefined ? undefined : words.mark[node.mark],
+      state: node.stateLabel !== undefined && node.stateLabel !== '' ? node.stateLabel : WORDS.state[node.state],
+      mark: node.mark === undefined ? undefined : WORDS.mark[node.mark],
       hidden: hiddenOf(node),
       slots: slots.filter((slot) => slot.nodeId === node.id).map((slot) => slot.label),
       connections,
@@ -85,7 +85,7 @@ export function buildRows(model: GraphModel, layout: GraphLayout, kinds: Readonl
  * What a screen reader hears when the keyboard reaches a node, as sentences: the kind and name, that it is the centre, its state if it has one, its mark; that a removed node has nothing to open; each connection with the state of the
  * node at its other end; how many connections are left out; and that it is selected. "Application checkout-api, centre. Owns Release …-7f5b9c6d4. Uses Settings checkout-api-config, last seen Dec 2, 18:12. Selected."
  */
-export function describeRow(row: GraphRow, words: GraphWords, selected: boolean): string {
+export function describeRow(row: GraphRow, words: Words, selected: boolean): string {
   const { node } = row;
   const head = [`${row.kind} ${node.label}`];
   if (row.centre) {
@@ -125,6 +125,6 @@ export function describeRow(row: GraphRow, words: GraphWords, selected: boolean)
 }
 
 /** What a screen reader hears when the keyboard reaches a connection: it read from the node the keyboard came from ("Owns Release …-7f5b9c6d4"), and that it is selected. */
-export function describeConnection(connection: GraphConnectionRow, words: GraphWords, selected: boolean): string {
+export function describeConnection(connection: GraphConnectionRow, words: Words, selected: boolean): string {
   return (selected ? [connection.text, words.selected] : [connection.text]).map((sentence) => (/[.!?]$/.test(sentence) ? sentence : `${sentence}.`)).join(' ');
 }

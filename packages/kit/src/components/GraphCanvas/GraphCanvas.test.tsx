@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GraphEngine, GraphEngineFrame, GraphEngineReport } from './engine';
-import { SAMPLE_KINDS, neighbourhoodGraph } from './exampleGraphs';
+import { SAMPLE_KINDS, SAMPLE_NOUNS, neighbourhoodGraph } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 const graph = neighbourhoodGraph();
-const ready = () => ({ state: 'ready' as const, label: 'Graph, around checkout-api', nodes: graph.nodes, edges: graph.edges, kinds: SAMPLE_KINDS, centreId: 'app', onSelect: vi.fn() });
+const ready = () => ({ state: 'ready' as const, label: 'Graph, around checkout-api', nodes: graph.nodes, edges: graph.edges, kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, centreId: 'app', onSelect: vi.fn() });
 
 /** An application with one connection to its settings, and three connections left out of the application. */
 const small = (): { readonly nodes: GraphNode[]; readonly edges: GraphEdge[] } => ({
@@ -98,6 +98,21 @@ describe('GraphCanvas', () => {
     expect(rows).toEqual(graphRows({ nodes: graph.nodes, edges: graph.edges, kinds: SAMPLE_KINDS, centreId: 'app' }).map((row) => row.node.id));
     expect(container.querySelectorAll('li[data-ov-direction="out"]').length).toBe(graph.edges.length);
     expect(container.querySelectorAll('li[data-ov-direction="in"]').length).toBe(graph.edges.length);
+  });
+
+  it('names the things in the caller’s nouns: the list says how many there are and heads its columns with them, and the connections left out are counted in them, in the singular for one', () => {
+    const nouns = { node: { noun: 'service', plural: 'services' }, edge: { noun: 'dependency', plural: 'dependencies' } };
+    const { nodes, edges } = small();
+    const { container, rerender } = render(<GraphCanvas {...ready()} nodes={nodes} edges={edges} nouns={nouns} view="list" />);
+    expect(screen.getByText('2 services and 1 dependency')).toBeTruthy();
+    expect([...container.querySelectorAll('thead th')].map((heading) => heading.textContent)).toEqual(['Service', 'Kind', 'State', 'Dependencies']);
+    expect(container.querySelector('tbody tr[data-ov-id="app"]')?.textContent).toContain('3 more dependencies');
+    rerender(<GraphCanvas {...ready()} nodes={nodes.map((node) => (node.id === 'app' ? { ...node, hiddenConnections: 1 } : node))} edges={edges} nouns={nouns} view="list" />);
+    expect(container.querySelector('tbody tr[data-ov-id="app"]')?.textContent).toContain('1 more dependency');
+    expect(container.querySelector('tbody tr[data-ov-id="app"]')?.textContent).not.toContain('1 more dependencies');
+    rerender(<GraphCanvas {...ready()} nodes={nodes} edges={edges} nouns={nouns} />);
+    fireEvent.keyDown(canvasOf(container), { key: 'Home' });
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('3 more dependencies');
   });
 
   it('moves the focus with the arrow keys and says where it is in words', () => {
@@ -246,8 +261,8 @@ describe('GraphCanvas', () => {
   });
 
   it('says the part has nothing to show only when it is told it is empty', () => {
-    render(<GraphCanvas state="empty" label="Graph" title="No connections yet" hint="Nothing is connected." />);
-    expect(screen.getByText('No connections yet')).toBeTruthy();
+    render(<GraphCanvas state="empty" label="Graph" title="Nothing is connected yet" hint="Nothing is connected." />);
+    expect(screen.getByText('Nothing is connected yet')).toBeTruthy();
   });
 
   it('takes no className or style, and passes data attributes through', () => {

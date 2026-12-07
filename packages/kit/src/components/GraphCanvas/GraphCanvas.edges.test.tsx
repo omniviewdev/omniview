@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
-import { SAMPLE_KINDS } from './exampleGraphs';
+import { SAMPLE_KINDS, SAMPLE_NOUNS } from './exampleGraphs';
 import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
@@ -56,7 +56,7 @@ const small = (): { readonly nodes: GraphNode[]; readonly edges: GraphEdge[] } =
   ],
 });
 
-const ready = () => ({ state: 'ready' as const, label: 'Graph', ...small(), kinds: SAMPLE_KINDS, centreId: 'app', onSelect: vi.fn() });
+const ready = () => ({ state: 'ready' as const, label: 'Graph', ...small(), kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, centreId: 'app', onSelect: vi.fn() });
 
 const canvasOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
 

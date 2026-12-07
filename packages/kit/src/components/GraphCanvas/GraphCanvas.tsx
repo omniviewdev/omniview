@@ -18,10 +18,10 @@ import { layoutGraph, type PlacedNode } from './layout';
 import { buildModel } from './model';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { buildScene } from './scene';
-import type { GraphCanvasProps, GraphLegendEntry, GraphViewport, GraphWords } from './types';
+import type { GraphCanvasProps, GraphLegendEntry, GraphViewport } from './types';
 import { useNodeIcons } from './useNodeIcons';
 import { fitViewport, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
-import { wordsOf } from './words';
+import { WORDS, wordsFor } from './words';
 
 type ReadyProps = Extract<GraphCanvasProps, { readonly state: 'ready' }>;
 
@@ -118,7 +118,7 @@ function keyCovers(nodes: readonly PlacedNode[], viewport: GraphViewport, rect: 
   });
 }
 
-function LoadingBody({ label, words }: { readonly label: string; readonly words: GraphWords }) {
+function LoadingBody({ label }: { readonly label: string }) {
   const [shapes, setShapes] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -131,7 +131,7 @@ function LoadingBody({ label, words }: { readonly label: string; readonly words:
   return (
     <div className={styles.loading} role="group" aria-label={label} aria-busy="true">
       <div className={styles.bar}>
-        <ProgressBar label={words.loading} value="indeterminate" />
+        <ProgressBar label={WORDS.loading} value="indeterminate" />
       </div>
       {shapes ? (
         <svg className={styles.skeleton} viewBox="0 0 320 200" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
@@ -147,16 +147,22 @@ function LoadingBody({ label, words }: { readonly label: string; readonly words:
   );
 }
 
-function ReadyBody({ canvas, label, words }: { readonly canvas: ReadyProps; readonly label: string; readonly words: GraphWords }) {
-  const { nodes, edges, kinds, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', steps = 2, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
+function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
+  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', steps = 2, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
   const time = canvas.time ?? 'live';
   const viewportProp = canvas.viewport;
+  // The words that name the things are made from the caller's nouns, and again only when one of the four changes, not whenever the caller makes a new object of the same ones.
+  const nodeNoun = nouns.node.noun;
+  const nodePlural = nouns.node.plural;
+  const edgeNoun = nouns.edge.noun;
+  const edgePlural = nouns.edge.plural;
+  const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
   const model = useMemo(() => buildModel(nodes, edges, centreId), [nodes, edges, centreId]);
   const placed = useMemo(() => layoutGraph(model, layout, steps), [model, layout, steps]);
   const { icons, onImageError } = useNodeIcons(model, kinds);
-  const scene = useMemo(() => buildScene(model, placed, kinds, icons, (step) => ringLabels?.[step] ?? words.ring(step), slots), [model, placed, kinds, icons, ringLabels, words, slots]);
+  const scene = useMemo(() => buildScene(model, placed, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots), [model, placed, kinds, icons, ringLabels, slots]);
   const hit = useMemo(() => buildHitIndex(placed), [placed]);
-  const rows = useMemo(() => buildRows(model, placed, kinds, words, slots), [model, placed, kinds, words, slots]);
+  const rows = useMemo(() => buildRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
   const rowsById = useMemo(() => new Map(rows.map((row) => [row.node.id, row] as const)), [rows]);
   const edgeIds = useMemo(() => new Set(model.edges.map((edge) => edge.id)), [model]);
   const edgesSelectable = onSelectEdge !== undefined;
@@ -655,7 +661,7 @@ function ReadyBody({ canvas, label, words }: { readonly canvas: ReadyProps; read
             label={label}
             rows={rows}
             kinds={kinds}
-            words={words}
+            nouns={nouns}
             selectedId={selectedId}
             selectedEdgeId={selectedEdgeId}
             onSelect={select}
@@ -755,10 +761,10 @@ function ReadyBody({ canvas, label, words }: { readonly canvas: ReadyProps; read
       </div>
       <div className={styles.tools}>
         <GraphControls
-          label={words.tools}
-          zoomInLabel={words.zoomIn}
-          zoomOutLabel={words.zoomOut}
-          fitLabel={words.fit}
+          label={WORDS.tools}
+          zoomInLabel={WORDS.zoomIn}
+          zoomOutLabel={WORDS.zoomOut}
+          fitLabel={WORDS.fit}
           onZoomIn={() => {
             zoomBy(ZOOM_STEP);
           }}
@@ -797,18 +803,17 @@ function ReadyBody({ canvas, label, words }: { readonly canvas: ReadyProps; read
 /**
  * A graph canvas: a node and a ring for each thing and its neighbours, a line for each connection, laid out the same way for the same input, with pan and zoom, a keyboard model, a text alternative
  * (`view="list"`), a key, and room for the banners a host draws over it. It owns the picture and what the person does to it (viewport, focus, hover), and nothing else: the data, the selection (a node or a connection), the view
- * and the words are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
+ * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
  *
  * The part is in one of four states (`state`): `loading`, `empty`, `failed` or `ready`. A host may supply another drawing engine (`engine`) for very large graphs; it draws the scene the part makes, and when it cannot, the
  * part draws the graph itself. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function GraphCanvas(props: GraphCanvasProps) {
-  const { label, time = 'live', overlay, overlayAt = 'top', words: overrides, ...rest } = props;
-  const words = useMemo(() => wordsOf(overrides), [overrides]);
+  const { label, time = 'live', overlay, overlayAt = 'top', ...rest } = props;
   const legend = props.state === 'ready' && props.legend !== undefined;
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="graph-canvas" data-ov-state={props.state} data-ov-time={time} data-ov-legend={legend ? 'true' : undefined}>
-      {props.state === 'loading' ? <LoadingBody label={label} words={words} /> : null}
+      {props.state === 'loading' ? <LoadingBody label={label} /> : null}
       {props.state === 'empty' ? (
         <div className={styles.centred}>
           <EmptyState icon="waypoints" title={props.title} hint={props.hint} compact />
@@ -822,7 +827,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
             title={props.title}
             actions={
               <Button size="compact" onClick={props.onRetry}>
-                {words.retry}
+                {WORDS.retry}
               </Button>
             }
           >
@@ -830,7 +835,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
           </Notice>
         </div>
       ) : null}
-      {props.state === 'ready' ? <ReadyBody canvas={props} label={label} words={words} /> : null}
+      {props.state === 'ready' ? <ReadyBody canvas={props} label={label} /> : null}
       {overlay ? (
         <div className={styles.overlay} data-ov-at={overlayAt}>
           {overlay}

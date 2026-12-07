@@ -1,8 +1,7 @@
 import { buildRows, type GraphRow } from './describe';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
-import type { GraphEdge, GraphKind, GraphLayoutKind, GraphNode, GraphSlot, GraphWords } from './types';
-import { wordsOf } from './words';
+import type { GraphEdge, GraphKind, GraphLayoutKind, GraphNode, GraphSlot } from './types';
 
 export type GraphRowsInput = {
   readonly nodes: readonly GraphNode[];
@@ -15,7 +14,6 @@ export type GraphRowsInput = {
   readonly steps?: number | undefined;
   /** The canvas's slots: each is a note on the row of its node. */
   readonly slots?: readonly GraphSlot[] | undefined;
-  readonly words?: Partial<GraphWords> | undefined;
 };
 
 /**
@@ -23,7 +21,7 @@ export type GraphRowsInput = {
  * and `GraphList` are made from these rows, so a host that shows the nodes and connections in a table of its own gets the same ones the picture draws, and in the same order. The input is the canvas's: the same nodes,
  * connections, kinds, centre, layout, steps and slots.
  */
-export function graphRows({ nodes, edges, kinds, centreId, layout = 'rings', steps = 2, slots, words }: GraphRowsInput): GraphRow[] {
+export function graphRows({ nodes, edges, kinds, centreId, layout = 'rings', steps = 2, slots }: GraphRowsInput): GraphRow[] {
   const model = buildModel(nodes, edges, centreId);
-  return buildRows(model, layoutGraph(model, layout, steps), kinds, wordsOf(words), slots);
+  return buildRows(model, layoutGraph(model, layout, steps), kinds, slots);
 }

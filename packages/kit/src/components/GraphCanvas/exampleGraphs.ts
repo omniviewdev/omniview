@@ -1,4 +1,4 @@
-import type { GraphEdge, GraphKind, GraphNode } from '@omniviewdev/kit';
+import type { GraphEdge, GraphKind, GraphNode, GraphNouns } from '@omniviewdev/kit';
 
 // The graphs of the examples and of the tests: neutral (an application, its releases and instances, its settings and credential, the host an instance runs on) and made without a random number, so that a graph is the same on every
 // visit and in every run. Development only: this module is in the examples entry's graph and never in the root entry.
@@ -12,6 +12,9 @@ export const SAMPLE_KINDS: Readonly<Record<string, GraphKind>> = {
   host: { label: 'Host', hue: 'amber', glyph: 'server' },
   route: { label: 'Route', hue: 'green', glyph: 'split' },
 };
+
+/** What the things of the sample graphs are called, in the caller's words: the list says "12 resources and 11 connections", and a screen reader "3 more connections". */
+export const SAMPLE_NOUNS: GraphNouns = { node: { noun: 'resource', plural: 'resources' }, edge: { noun: 'connection', plural: 'connections' } };
 
 export type SampleGraph = { readonly nodes: readonly GraphNode[]; readonly edges: readonly GraphEdge[] };
 

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import {
+  Button,
   GraphCanvas,
   GraphControls,
   GraphKey,
@@ -16,7 +17,7 @@ import {
   type VisualSource,
 } from '@omniviewdev/kit';
 import styles from './GraphCanvas.examples.module.css';
-import { SAMPLE_KINDS, basicGraph, chainGraph, compareGraph, generatedGraph, neighbourhoodGraph, statesGraph, type SampleGraph } from './exampleGraphs';
+import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, neighbourhoodGraph, statesGraph, type SampleGraph } from './exampleGraphs';
 
 // A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
 // and the credential it uses, and the host an instance runs on.
@@ -73,7 +74,7 @@ function Explore({ graph, label, layout, steps, time, legend, overlay, selected,
   const [nodes, setNodes] = useState<readonly GraphNode[]>(graph.nodes);
   return (
     <div className={styles.column}>
-      <GraphViewToggle view={view} onViewChange={setView} />
+      <GraphViewToggle label="View" view={view} onViewChange={setView} />
       <div className={size === 'tall' ? `${styles.stage} ${styles.tall}` : size === 'narrow' ? `${styles.stage} ${styles.narrow}` : styles.stage}>
         <GraphCanvas
           state="ready"
@@ -81,6 +82,7 @@ function Explore({ graph, label, layout, steps, time, legend, overlay, selected,
           nodes={nodes}
           edges={graph.edges}
           kinds={SAMPLE_KINDS}
+          nouns={SAMPLE_NOUNS}
           centreId={centreOf(graph)}
           selectedId={selectedId}
           selectedEdgeId={selectedEdge}
@@ -193,7 +195,7 @@ export const Loading = () => (
 /** Nothing to show, and it is known to be everything. */
 export const Empty = () => (
   <div className={styles.stage}>
-    <GraphCanvas state="empty" label="Graph, empty" title="No connections yet" hint="This resource is not connected to anything the graph shows." />
+    <GraphCanvas state="empty" label="Graph, empty" title="Nothing is connected yet" hint="This resource is not connected to anything the graph shows." />
   </div>
 );
 
@@ -245,14 +247,33 @@ export const Icons = () => {
   );
 };
 
-/** Fifty nodes: every label is drawn. */
-export const Fifty = () => <Explore graph={generatedGraph(50)} label="Graph, 50 resources." size="tall" steps={2} />;
+/** A large graph, drawn when it is asked for: a page that shows every example should not pay for thousands of shapes until someone wants to see them. */
+function Large({ count }: { readonly count: number }) {
+  const [drawn, setDrawn] = useState(false);
+  const total = count.toLocaleString('en-US');
+  if (!drawn) {
+    return (
+      <Button
+        onClick={() => {
+          setDrawn(true);
+        }}
+      >
+        {`Draw ${total} nodes`}
+      </Button>
+    );
+  }
 
-/** Three hundred nodes: only the centre, the selection, the focus and the hover are named, and the baseline still pans and zooms at the frame rate. */
-export const ThreeHundred = () => <Explore graph={generatedGraph(300)} label="Graph, 300 resources." size="tall" steps={2} />;
+  return <Explore graph={generatedGraph(count)} label={`Graph, ${total} resources.`} size="tall" steps={2} />;
+}
 
-/** A thousand nodes: the size where a host that needs more supplies an engine. */
-export const Thousand = () => <Explore graph={generatedGraph(1000)} label="Graph, 1,000 resources." size="tall" steps={2} />;
+/** Fifty nodes, drawn when asked for: every label is drawn. */
+export const Fifty = () => <Large count={50} />;
+
+/** Three hundred nodes, drawn when asked for: only the centre, the selection, the focus and the hover are named, and the baseline still pans and zooms at the frame rate. */
+export const ThreeHundred = () => <Large count={300} />;
+
+/** A thousand nodes, drawn when asked for: the size where a host that needs more supplies an engine. */
+export const Thousand = () => <Large count={1000} />;
 
 // An engine that cannot start: the canvas draws the graph itself and tells the host why.
 const BROKEN: GraphEngine = {

@@ -848,6 +848,7 @@ export type GraphCanvasReady = {
     readonly nodes: readonly GraphNode[];
     readonly edges: readonly GraphEdge[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
+    readonly nouns: GraphNouns;
     readonly centreId: string;
     readonly selectedId?: string | undefined;
     readonly selectedEdgeId?: string | undefined;
@@ -1034,7 +1035,7 @@ export type GraphListProps = {
     readonly label: string;
     readonly rows: readonly GraphRow[];
     readonly kinds: Readonly<Record<string, GraphKind>>;
-    readonly words: GraphWords;
+    readonly nouns: GraphNouns;
     readonly selectedId?: string | undefined;
     readonly selectedEdgeId?: string | undefined;
     readonly onSelect: (id: string) => void;
@@ -1084,6 +1085,18 @@ export type GraphNodeShapeProps = {
 
 // @public
 export type GraphNodeState = 'present' | 'removed' | 'last-seen' | 'unknown' | 'unavailable' | 'group';
+
+// @public
+export type GraphNoun = {
+    readonly noun: string;
+    readonly plural: string;
+};
+
+// @public
+export type GraphNouns = {
+    readonly node: GraphNoun;
+    readonly edge: GraphNoun;
+};
 
 // @public
 export type GraphOverlayAt = 'top' | 'bottom';
@@ -1153,7 +1166,6 @@ export type GraphRowsInput = {
     readonly layout?: GraphLayoutKind | undefined;
     readonly steps?: number | undefined;
     readonly slots?: readonly GraphSlot[] | undefined;
-    readonly words?: Partial<GraphWords> | undefined;
 };
 
 // @public
@@ -1280,36 +1292,8 @@ export function GraphViewToggle(input: GraphViewToggleProps): JSX.Element;
 export type GraphViewToggleProps = {
     readonly view: GraphView;
     readonly onViewChange: (view: GraphView) => void;
-    readonly words?: Partial<Pick<GraphWords, 'viewLabel' | 'viewGraph' | 'viewList'>> | undefined;
+    readonly label: string;
 } & DataAttributes;
-
-// @public
-export type GraphWords = {
-    readonly tools: string;
-    readonly zoomIn: string;
-    readonly zoomOut: string;
-    readonly fit: string;
-    readonly centre: string;
-    readonly selected: string;
-    readonly more: (count: number) => string;
-    readonly ring: (step: number) => string;
-    readonly connection: (label: string | undefined, direction: 'out' | 'in', other: string) => string;
-    readonly noLive: (kind: string) => string;
-    readonly open: string;
-    readonly listResource: string;
-    readonly listKind: string;
-    readonly listState: string;
-    readonly listConnections: string;
-    readonly noConnections: string;
-    readonly listSummary: (nodes: number, edges: number) => string;
-    readonly state: Readonly<Record<GraphNodeState, string>>;
-    readonly mark: Readonly<Record<GraphMark, string>>;
-    readonly retry: string;
-    readonly loading: string;
-    readonly viewLabel: string;
-    readonly viewGraph: string;
-    readonly viewList: string;
-};
 
 // @public
 export function HandleLabel(input: HandleLabelProps): JSX.Element;

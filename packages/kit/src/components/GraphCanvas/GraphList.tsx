@@ -7,7 +7,8 @@ import { RovingGroup } from '../RovingGroup';
 import type { GraphRow } from './describe';
 import styles from './GraphList.module.css';
 import { kindOf } from './scene';
-import type { GraphKind, GraphWords } from './types';
+import type { GraphKind, GraphNouns } from './types';
+import { wordsFor } from './words';
 
 /** The tone of a glyph in a list that matches the hue of its node: the data palette's names for the brand tones the tile has. */
 const TONES = { blue: 'blue', green: 'green', amber: 'orange', red: 'red', purple: 'purple', cyan: 'teal', gray: 'neutral' } as const satisfies Record<DataColor, KindTileTone>;
@@ -18,7 +19,8 @@ export type GraphListProps = {
   /** One row for each node of the graph, in reading order (`graphRows`). */
   readonly rows: readonly GraphRow[];
   readonly kinds: Readonly<Record<string, GraphKind>>;
-  readonly words: GraphWords;
+  /** What the nodes and the connections are called: the summary line and two of the headings. */
+  readonly nouns: GraphNouns;
   readonly selectedId?: string | undefined;
   /** The selected connection: its button in the rows at both of its ends is pressed. */
   readonly selectedEdgeId?: string | undefined;
@@ -38,7 +40,8 @@ export type GraphListProps = {
  * connections left out has a command that asks for them: what the picture does by pointer is here by button. The buttons are one Tab stop (the arrows move between them). Props are closed: no `className`, no `style`;
  * `data-*` passes through.
  */
-export function GraphList({ label, rows, kinds, words, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
+export function GraphList({ label, rows, kinds, nouns, selectedId, selectedEdgeId, onSelect, onSelectEdge, onActivate, onExpand, ...rest }: GraphListProps) {
+  const words = wordsFor(nouns);
   const connections = rows.reduce((sum, row) => sum + row.connections.filter((connection) => connection.direction === 'out').length, 0);
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="list">
