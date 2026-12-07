@@ -75,12 +75,24 @@ Send `POST /v1/control` with a `devcontract.Request` v1 envelope. Unknown envelo
 | `settings.bulk` | scope plus `values` object keyed by setting ID |
 | `operation.get` | `{"operationID":"id","includeOutput":false}` |
 | `operation.wait` | `{"operationID":"id","timeoutMS":30000}` |
+| `credentials.status` | `{}` |
+| `credentials.declarations`, `credentials.list` | `{"pluginID":"plugin-id"}` |
+| `credentials.create` | `{"pluginID":"plugin-id","type":"type-id","label":"label","material":{"field":"text"}}` |
+| `credentials.replace` | `{"pluginID":"plugin-id","credentialID":"id","material":{"field":"text"}}` |
+| `credentials.rename` | `{"pluginID":"plugin-id","credentialID":"id","label":"label"}` |
+| `credentials.delete` | `{"pluginID":"plugin-id","credentialID":"id"}` |
+| `credentials.bindings` | `{"pluginID":"plugin-id","connectionID":""}`; an empty connection lists every connection |
+| `credentials.bind` | `{"pluginID":"plugin-id","connectionID":"id","slot":"slot","credentialID":"id","apply":"now"}`; `apply` is `now` or `next-start` |
+| `credentials.unbind` | `{"pluginID":"plugin-id","connectionID":"id","slot":"slot","apply":"now"}` |
+| `credentials.reset` | `{"erase":"every-stored-credential-and-binding-of-every-plugin"}` |
 
 The envelope generation targets the host; rebuild and dependency-watch parameter generations target the managed plugin. Obtain the latter from dev status. `plugin.dev.dependencies` requires an explicit `enabled` boolean and invokes the canonical generation-checked backend watcher, so the workspace supervisor can transfer dependency-invalidation ownership without a second watcher or a no-op acknowledgment. Wait for the returned operation to succeed before claiming ownership; stale/stopped instances fail. Installed plugin operations target the manager's installed records, never marketplace publisher listings. Archive inputs remain caller-owned. There is no arbitrary filesystem-read, shell, Go-method, bound-method, or cancellation endpoint.
 
 Mutations return `accepted` and an operation ID, then progress through `running` to `succeeded`, `failed`, or host-shutdown `cancelled`. Completion means the underlying manager/provider returned, and development startup/rebuild/link also completed actual capability-aware readiness. Wait accepts 1–30000 milliseconds, with omitted/zero selecting 30000; a wait timeout returns the current operation status and timeout error without cancelling the mutation. A terminal `failed` or `cancelled` result carrying a timeout error is returned immediately, not retried as a pending long poll. Operations use the host lifetime, not the HTTP request lifetime. At most 1024 operations are retained; completed operations may be evicted when capacity is required, while active operations are never evicted.
 
 The native-free `NewClient(endpoint, token, workspaceID, generation)` client provides `Call`, bounded `Wait`, and `Close` for idle connection cleanup. It checks response identity/request correlation and reconstructs local exit codes omitted from JSON. Interrupted waits preserve the operation ID/current known status. Exit codes are success 0, usage 2, missing target 3, conflict 4, runtime/dependency failure 5, unauthorized 6, and timeout 7.
+
+The credential operations call the host's credential service, the service that the application registers with Wails, through `host.NewCredentials(credentialService)` set on `adapters.Credentials` as `adapters.Extensions` is; without it each answers `credentials_unavailable`, exit 3. Reads answer at once and changes are accepted operations like every other change. Parameters are held to the schema of their operation and to nothing else: the service validates every value, and a refusal reaches the client as the service's own `CREDENTIAL_*` code and sentence, with the exit status of the code's class (2 a value that is not valid, 3 a credential or plugin that is missing, 5 a store that cannot be used, 7 a deadline). Results are the service's answers: metadata, IDs and fixed codes. `material` is the text of each field of a credential; the adapter hands it to the service in the service's own material type, and no response, error, retained operation diagnostic or log of the route holds it (an operation keeps of a refusal only its code and sentence). The route exists only where control does (the `devcontrol` build tag and a development instance), and it is not the audit gateway's allowlisted Wails route, which keeps denying credential writes.
 
 ## Transactional plugin inventory
 

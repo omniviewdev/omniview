@@ -82,6 +82,8 @@ type Adapters struct {
 	Dev        Dev
 	Settings   Settings
 	Extensions Extensions
+	// Credentials is optional, as Extensions is: without it every credential operation answers ErrCredentialsUnavailable.
+	Credentials Credentials
 }
 type Config struct {
 	Descriptor devcontract.InstanceDescriptor

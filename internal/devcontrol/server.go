@@ -262,6 +262,9 @@ func safeError(err error) *devcontract.Error {
 	if errors.As(err, &commit) && commit.Validation {
 		return devcontract.Fail(settingsValidationExit, "validation_failed", "setting value did not pass validation")
 	}
+	if failure := credentialFailure(err); failure != nil {
+		return failure
+	}
 	var e *devcontract.Error
 	if errors.As(err, &e) {
 		switch e.Code {
@@ -319,6 +322,26 @@ func safeError(err error) *devcontract.Error {
 		return devcontract.Fail(5, "cancelled", "operation was cancelled by host shutdown")
 	}
 	return devcontract.Fail(5, "operation_failed", "operation failed; inspect the local host diagnostics")
+}
+
+// credentialFailure is what control says of a refusal of the credential service: its code and its sentence, as the service gave them, which
+// hold nothing of the failure behind them. It is nil for any other error, which is told as every other operation's is.
+func credentialFailure(err error) *devcontract.Error {
+	var refusal *CredentialError
+	switch {
+	case errors.As(err, &refusal):
+		return credentialError(refusal.Code, refusal.Message)
+	case errors.Is(err, ErrCredentialsUnavailable):
+		return credentialError("credentials_unavailable", "credential operations are not available on this host")
+	}
+	return nil
+}
+
+// credentialError is an error of the credential operations, with the exit status of its class. Its code is the service's, and not one of
+// control's typed codes that a supervisor restores from a status (the scan of typed constructors in internal/devworkspace), so it is made
+// as a value and not with devcontract.Fail.
+func credentialError(code, message string) *devcontract.Error {
+	return &devcontract.Error{Code: code, Message: message, Details: nil, Exit: credentialExit(code)}
 }
 func safeMessage(code string) string {
 	switch code {
