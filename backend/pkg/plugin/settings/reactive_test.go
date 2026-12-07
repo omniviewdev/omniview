@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -117,24 +118,125 @@ func TestSubscriptionOfAnotherPluginIsNotCalled(t *testing.T) {
 	require.Empty(t, other.all())
 }
 
-func TestNoHandlerRunsAfterThePluginStops(t *testing.T) {
+// gatedProvider is a plugin whose commit persists under a lock, as the SDK's does, and then lets a test hold the commit
+// before it returns: the window in which a later commit overtakes an earlier one.
+type gatedProvider struct {
+	*mockSettingsProvider
+	mu        sync.Mutex
+	calls     int
+	persisted chan struct{} // receives once per gated commit, when it has persisted
+	hold      map[int]chan struct{}
+}
+
+func (g *gatedProvider) CommitSettings(ctx context.Context, vals map[string]any, persist pkgsettings.PersistFunc) (pkgsettings.CommitResult, error) {
+	g.mu.Lock()
+	g.calls++
+	call := g.calls
+	hold := g.hold[call]
+	err := persist(vals)
+	for k, v := range vals {
+		s := g.settings[k]
+		s.Value = v
+		g.settings[k] = s
+	}
+	g.mu.Unlock()
+	if err != nil {
+		return pkgsettings.CommitResult{}, err
+	}
+	if hold != nil {
+		g.persisted <- struct{}{}
+		<-hold
+	}
+	return pkgsettings.CommitResult{Committed: true, Applied: true}, nil
+}
+
+func gatedController(t *testing.T) (*controller, *gatedProvider) {
+	t.Helper()
+	g := &gatedProvider{
+		mockSettingsProvider: newMockProvider(map[string]pkgsettings.Setting{"theme": {ID: "theme", Value: "light", Default: "light"}}),
+		persisted:            make(chan struct{}, 4),
+		hold:                 map[int]chan struct{}{},
+	}
+	ctrl := &controller{
+		logger:         logging.NewNop().Named("test"),
+		store:          openTestStore(t),
+		clients:        map[string]Provider{"p1": g},
+		hydrated:       make(map[string]bool),
+		schemaCache:    make(map[string]map[string]pkgsettings.Setting),
+		pendingChanges: make(map[string][]pendingChange),
+	}
+	ctrl.hydratePlugin(t.Context(), "p1", g, ctrl.logger)
+	require.True(t, ctrl.hydrated["p1"])
+	t.Cleanup(func() { ctrl.react.retire("p1", true) })
+	return ctrl, g
+}
+
+// Two commits of one plugin race: the first persists, the second persists and returns, and only then does the first return.
+// Whatever order they come back in, the subscriber ends on the value the plugin holds.
+func TestCommitsThatReturnOutOfOrderStillDeliverTheFinalValue(t *testing.T) {
+	ctrl, g := gatedController(t)
+	var all seen
+	defer ctrl.Subscribe("p1", pkgsettings.Keys("theme"), all.handler)()
+	g.hold[2] = make(chan struct{}) // call 1 was the hydration
+
+	first := make(chan error, 1)
+	go func() {
+		_, err := ctrl.CommitSettings(t.Context(), "p1", map[string]any{"theme": "a"}, func(v map[string]any) error { return ctrl.store.PatchPluginSettings("p1", v) })
+		first <- err
+	}()
+	<-g.persisted // the first commit persisted and is held
+	_, err := ctrl.CommitSettings(t.Context(), "p1", map[string]any{"theme": "b"}, func(v map[string]any) error { return ctrl.store.PatchPluginSettings("p1", v) })
+	require.NoError(t, err)
+	close(g.hold[2])
+	require.NoError(t, <-first)
+	flushReactions(t, ctrl)
+
+	got := all.all()
+	require.NotEmpty(t, got, "the change was delivered")
+	last, _ := got[len(got)-1].set.Get("theme")
+	require.Equal(t, "b", last.New, "the last delivery carries the value the plugin holds")
+	first0, _ := got[0].set.Get("theme")
+	require.Equal(t, "light", first0.Old)
+}
+
+// A commit that is still returning when its plugin stops and starts again belongs to the generation that ended: it tells nobody
+// of the new one.
+func TestACommitOfAnEndedGenerationTellsNoSubscriberOfTheNewOne(t *testing.T) {
+	ctrl, g := gatedController(t)
+	var all seen
+	defer ctrl.Subscribe("p1", pkgsettings.AnyKey(), all.handler)()
+	g.hold[2] = make(chan struct{})
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := ctrl.CommitSettings(t.Context(), "p1", map[string]any{"theme": "stale"}, func(v map[string]any) error { return ctrl.store.PatchPluginSettings("p1", v) })
+		done <- err
+	}()
+	<-g.persisted
+	require.NoError(t, ctrl.OnPluginStop("p1", pluginMeta("p1")))
+	ctrl.mu.Lock()
+	ctrl.clients["p1"] = g
+	ctrl.mu.Unlock()
+	ctrl.hydratePlugin(t.Context(), "p1", g, ctrl.logger)
+	close(g.hold[2])
+	require.NoError(t, <-done)
+	flushReactions(t, ctrl)
+
+	require.Empty(t, all.all(), "the new generation starts from its own baseline")
+}
+
+func TestStoppingAPluginEndsItsRunningHandlerBeforeTheStopReturnsAndStartsNoneAfter(t *testing.T) {
 	ctrl, _ := reactiveController(t)
 	entered := make(chan struct{})
-	var after, ended sync.WaitGroup
-	after.Add(1)
-	ended.Add(1)
-	var calls int
-	var mu sync.Mutex
+	var ended atomic.Bool
+	var calls atomic.Int32
 	cancel := ctrl.Subscribe("p1", pkgsettings.AnyKey(), func(ctx context.Context, _ string, _ pkgsettings.ChangeSet) {
-		mu.Lock()
-		calls++
-		first := calls == 1
-		mu.Unlock()
-		if first {
-			close(entered)
-			<-ctx.Done() // the stop releases a handler that waits on the plugin
-			ended.Done()
+		if calls.Add(1) > 1 {
+			return
 		}
+		close(entered)
+		<-ctx.Done() // only the stop releases a handler that waits on the plugin
+		ended.Store(true)
 	})
 	defer cancel()
 
@@ -142,14 +244,13 @@ func TestNoHandlerRunsAfterThePluginStops(t *testing.T) {
 	<-entered
 	ctrl.commitFor(t, map[string]any{"theme": "blue"}) // pending behind the running handler
 	require.NoError(t, ctrl.OnPluginStop("p1", pluginMeta("p1")))
-	ended.Wait() // OnPluginStop returned, so the handler has returned
+	require.True(t, ended.Load(), "OnPluginStop returned before the handler did")
 
-	// the plugin is gone: a late commit result must not revive a handler
-	ctrl.publishIfRunning("p1", pkgsettings.NewChangeSet(map[string]pkgsettings.Change{"theme": {Old: "blue", New: "red"}}))
-	mu.Lock()
-	defer mu.Unlock()
-	require.Equal(t, 1, calls)
-	after.Done()
+	ctrl.react.mu.Lock()
+	_, notifier := ctrl.react.notifiers["p1"]
+	ctrl.react.mu.Unlock()
+	require.False(t, notifier, "a stopped plugin keeps no notifier")
+	require.Equal(t, int32(1), calls.Load(), "the pending change was dropped with the plugin")
 }
 
 func TestSubscriptionSurvivesPluginRestart(t *testing.T) {
