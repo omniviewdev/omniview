@@ -417,23 +417,12 @@ describe('the filter list through the real toolbar and table', () => {
     const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} selectionHint={hint} />);
     const loadingHeads = heads();
     expect(loadingHeads[0]).toBe('select');
-    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} selectionHint={hint} retained />);
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} selectionHint={hint} />);
     expect(heads()).toEqual(loadingHeads);
     expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
   });
 
-  it('offers no row menu and no page command on the rows of an earlier read', () => {
-    const rowMenu = () => [{ kind: 'action' as const, id: 'open', label: 'Open it', onSelect: () => undefined }];
-    const definition = { ...DEFINITION, rowMenu, commands: { primary: { id: 'make', label: 'Make an item', onSelect: () => undefined } } };
-    const { rerender } = render(<ListPage kind="filter-list" definition={definition} source={source()} />);
-    expect(screen.getByRole('button', { name: 'Make an item' })).toBeInTheDocument();
-    expect(document.querySelector('tbody tr[aria-haspopup], tbody tr[data-ov-menu]')).not.toBeNull();
-    rerender(<ListPage kind="filter-list" definition={definition} source={{ ...source(), refreshing: true }} retained />);
-    expect(screen.queryByRole('button', { name: 'Make an item' })).toBeNull();
-    expect(document.querySelector('tbody tr[aria-haspopup], tbody tr[data-ov-menu]')).toBeNull();
-  });
-
-  it('says it is refreshing in the footer, beside the rows it keeps, while a retained list is read again', () => {
+  it('says it is refreshing in the footer, beside the rows it keeps, while a list is read again', () => {
     render(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} />);
     expect(names()).toHaveLength(5);
     expect(screen.getByText('Refreshing…')).toBeVisible();

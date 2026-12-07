@@ -9,7 +9,7 @@ import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import styles from './ListPage.module.css';
 import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
-import type { OfferedAction } from './retained';
+import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
 import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
@@ -31,8 +31,6 @@ type ListMenus<TRow> = {
    * The host gives it only while the rows load or are being read again, and only from what the page offered; a page that offered none draws no column.
    */
   readonly selectionHint?: readonly OfferedAction[] | undefined;
-  /** Host-only: the rows are those of an earlier read (`retained.ts`), shown while the new one runs: the page offers no command, menu or selection on them. */
-  readonly retained?: boolean | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
 };
@@ -543,7 +541,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
       settled={settled}
       verifyFilter={verifyFilter}
       commands={{
-        ...(actionRows === undefined || collection.retained === true ? undefined : menus === undefined ? definition.commands : menus.commands),
+        ...(actionRows === undefined ? undefined : menus === undefined ? definition.commands : menus.commands),
         utility,
       }}
       operation={operation}
@@ -564,7 +562,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, selectionHint, retained,
+  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -724,7 +722,7 @@ function ListCollection<TRow>({
   return (
     <DataView<TRow>
       label={definition.title}
-      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined || retained === true ? undefined : extendMenu} menuRevision={menuScope} operation={operation} />}
+      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={menuScope} operation={operation} />}
       quickFilters={quickFilters}
       toolbar={toolbarContent}
       toolbarLayout={compact ? 'compact' : undefined}
@@ -738,7 +736,7 @@ function ListCollection<TRow>({
         onSortChange,
         rowsAreImmutable: true,
         selection,
-        rowMenu: actionRows === undefined || retained === true || (definition.rowMenu === undefined && extendRowMenu === undefined && (!ready || rowItems === undefined)) ? undefined : rowMenu,
+        rowMenu: actionRows === undefined || (definition.rowMenu === undefined && extendRowMenu === undefined && (!ready || rowItems === undefined)) ? undefined : rowMenu,
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,

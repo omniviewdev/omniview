@@ -9,12 +9,15 @@ The host list page drew its filter toolbar only once the source was readable, th
 
 ## Decisions
 
-- One toolbar. `FilterListToolbar` is mounted from the first frame with `pending`; the kit's `DataView` provides pending to `SearchField` and `ListFilterBar` (context), so plugin authors pass nothing. The search takes a draft while pending and applies it when the rows land; focus and draft survive. One name, `pending`, across `DataTable`, `SearchField`, `ListFilterBar`, `CollectionFooter`.
-- The selection column and lane are recalled per list from what the page offered when it was last ready (`recallOffered`), never predicted from what the host could offer any page. A first visit has no memory and the column appears with the rows.
+- One toolbar. `FilterListToolbar` is mounted from the first frame with `pending`; the kit's `DataView` provides pending to `SearchField` and `ListFilterBar` (context), so plugin authors pass nothing. The search takes a draft while pending and applies it when the rows land; focus and draft survive. One name, `pending`, across `DataTable`, `SearchField` and `ListFilterBar`; the footer uses `withoutCount`.
+- The selection column is kept while rows load or are read again, from what the page offered when it was last ready (`ui-next/page/offered.ts`: a fact per list, keyed by plugin, generation, connection, page and scope; 48 lists; no rows). A first visit in a session has no memory and the column arrives with the rows.
 - Rows: a kit `lead` column makes rows as tall as the tile (28 px), so the probe, the placeholders and the virtualizer agree.
-- Retained rows (`ui-next/page/retained.ts`): entries hold rows, `complete` and the evidence (no source). Keyed and fenced by plugin generation and connection, cleared on connection removal and generation change. Shown one frame after the first paint, only while the source is loading, its evidence is neither unavailable nor denied, and its key is pending, the same, or it has received nothing. No menu, header command, outlet, selection or delete on them.
-- Service worker rejected, with the platform-independent reasons first (calls are RPC POSTs with call ids; rows are events; a URL cache replays mutations and skips connection and epoch fencing). See `loading-states.md`.
+- No row cache and no service worker (reasons and the condition for revisiting in `loading-states.md`). The cache that was built (rows per list, fenced by generation and connection, shown one frame after the first paint) measured as a wash: first paint the same, rows 20 to 60 ms earlier, settle 45 to 210 ms later (16 runs, homelab, load 19 to 33).
 - `LoadingRegion` is not in this change (no consumer); a stacked change gives it detail pages.
+
+## Backend catalog
+
+- **TANGENTIAL** (plugin contract): the selection column of a first visit. Whether a list page offers selection is known only when its rows are (the plugin's `deleteTarget` is built from the rows and the catalog's `delete` capability, both after the first frame), so the column and its 44 px of header shift arrive with the rows once per list per session. Fix: a static declaration on the list page entry (for example `ListPageV1.selection: 'resources'`) that the host reads before any data, with the plugin declaring it per kind. Location: `ui-next/plugins/contract/v1.ts` (host) and the plugin's `ui/src/contract/v1.ts`, `kinds/useKindPage.ts`. Interim: the per-list memory above (`offered.ts`).
 
 ## Measurements (homelab, 208 pods, native WebKit, Xvfb 1440x900; shared machine, load average 19 to 33, `uptime` before and after each series in the run logs)
 
@@ -35,7 +38,7 @@ First visits: Nodes cold shows the toolbar growing by 28 px and the selection co
 
 Row height: placeholder `tr` 28 px, real `tr` 28 px, probe 28 px after (24, 28, 24 before).
 
-Cache memory: 20,000 row objects of a Pod-like shape are 13.5 MB in Node, held by the plugin whether or not the cache holds them; an entry is the array of references, 156 KB at the cap, and nothing else (no source, no closure).
+The per-list memory holds no rows (a few action labels per list).
 
 ## Not verified
 

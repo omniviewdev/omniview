@@ -1,5 +1,5 @@
 // Measures one kind switch in the running app, as the body of an async function for the MCP `js_eval` tool. Replace __KIND__ (sidebar item text), __DELAY__ (ms added to the source-view data calls; 0 installs nothing)
-// and __FORGET__ (true shows no retained rows, for the A/B of the cache; needs the local `window.__vlNoRetain` edit of retained.ts).
+// and __FORGET__ (unused; kept so the same sed works on older runs).
 // Reports, in ms from the click: first paint of the new page's title (a frame whose title is the kind's), chrome (toolbar, table header), first placeholder, first rows, the data events the app received, and the layout:
 // the box of every chrome part and the x of every table header in every frame against the final ones (WebKit has no layout-shift entries).
 const KIND = __KIND__, DELAY = __DELAY__, FORGET = __FORGET__;
@@ -12,8 +12,6 @@ if (DELAY > 0 && !window.__vlFetch) {
     return /resource\.ServiceWrapper\.(OpenSourceView|Enumerate|SyncSourceView)/.test(body) ? p.then((r) => new Promise((res) => setTimeout(() => res(r), DELAY))) : p;
   };
 } else if (DELAY === 0 && window.__vlFetch) { window.fetch = window.__vlFetch; window.__vlFetch = undefined; }
-// FORGET true switches the retained rows off for the visit (a local edit of `retained.ts` that reads `window.__vlNoRetain`; not part of the product), for the A/B of the cache.
-window.__vlNoRetain = FORGET;
 const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.x * 10) / 10, Math.round(r.y * 10) / 10, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]; };
 const snap = () => {
   const v = q('[data-ov-view]');

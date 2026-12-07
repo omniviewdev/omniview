@@ -1,7 +1,7 @@
 import { ErrorBody, LinkProvider, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { DetailPage, forgetOtherGenerations, forgetRetained, headingOf, ListPage, recallOffered, rememberOffered, useRetainedSource, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
+import { DetailPage, headingOf, ListPage, recallOffered, rememberOffered, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ListStatusPage } from '../../page/ListPage';
 import {
@@ -743,28 +743,9 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, panelHost, chosen, ask]);
   const view = page.usePage(context);
   const { frame } = view;
-  // A list read before in this connection draws its last rows after its first paint while the new read runs (retained.ts); every plugin gets it, with nothing to write. Fenced by the plugin's generation.
-  const generation = entry.generation ?? '';
-  const retainScope = useMemo(() => connection === undefined ? undefined : { plugin: entry.id, generation, connection }, [entry.id, generation, connection]);
-  const listKey = useMemo(() => retainScope === undefined ? undefined : JSON.stringify([retainScope.plugin, retainScope.generation, retainScope.connection, pageId, chosen ?? null]), [retainScope, pageId, chosen]);
-  const { source, retained } = useRetainedSource(retainScope, listKey, view.source);
-  useLayoutEffect(() => {
-    forgetOtherGenerations(entry.id, generation);
-  }, [entry.id, generation]);
-  useEffect(() => {
-    if (connections === undefined || retainScope === undefined) {
-      return undefined;
-    }
-
-    // A connection that is removed takes the rows read in it.
-    const check = () => {
-      if (!connections.store.getSnapshot().connections.some((row) => row.plugin === entry.id && row.key === retainScope.connection)) {
-        forgetRetained(JSON.stringify([retainScope.plugin, retainScope.generation, retainScope.connection]));
-      }
-    };
-
-    return connections.store.subscribe(check);
-  }, [connections, entry.id, retainScope]);
+  const source = view.source;
+  // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
+  const listKey = useMemo(() => connection === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', connection, pageId, chosen ?? null]), [entry.id, entry.generation, connection, pageId, chosen]);
   const { refresh, refreshing, state } = source;
   const { deleteTarget, selectionIdentity } = view;
   const ready = state.kind === 'ready' && !refreshing;
@@ -803,30 +784,25 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
     };
   }, [commands, deletion, selectionIdentity, selectionScope]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
-  const selectionHint = useMemo(() => state.kind === 'loading' || refreshing || retained ? recallOffered(listKey) : undefined, [state.kind, refreshing, retained, listKey]);
+  const selectionHint = useMemo(() => state.kind === 'loading' || refreshing ? recallOffered(listKey) : undefined, [state.kind, refreshing, listKey]);
   useLayoutEffect(() => {
-    if (listKey !== undefined && state.kind === 'ready' && !refreshing && !retained) {
+    if (listKey !== undefined && state.kind === 'ready' && !refreshing) {
       rememberOffered(listKey, selectionOptions?.actions.map(({ id, label, icon, tone }) => ({ id, label, icon, tone })) ?? []);
     }
-  }, [listKey, state.kind, refreshing, retained, selectionOptions]);
+  }, [listKey, state.kind, refreshing, selectionOptions]);
   const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
-  // The rows of an earlier read are shown, not acted on: no menu, outlet, header command or delete is bound to them.
-  const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (shownRows, draw, scope, visibleRows, verifyFilter) => {
-    const rows = retained ? undefined : shownRows;
-    return (
-      <>
-        {deletion === undefined || rows === undefined || (scope === undefined && state.kind !== 'ready') ? null : (
-          <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
-            bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
-        )}
-        <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}
-          plugins={plugins} context={context} verifyFilter={verifyFilter}>
-          {draw}
-        </ListWithMenus>
-      </>
-    );
-  };
-
+  const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
+    <>
+      {deletion === undefined || rows === undefined || (scope === undefined && state.kind !== 'ready') ? null : (
+        <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
+          bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
+      )}
+      <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}
+        plugins={plugins} context={context} verifyFilter={verifyFilter}>
+        {draw}
+      </ListWithMenus>
+    </>
+  );
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
     frames.publish(routeKey(route), frame);
@@ -837,11 +813,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       return <ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} />;
     }
 
-    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} retained={retained} legacyFilterScope={memory.legacyFilterScope}
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
       selection={selectionOptions} withMenus={withMenus} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} retained={retained} selection={selectionOptions} withMenus={withMenus} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */
