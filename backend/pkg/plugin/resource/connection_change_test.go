@@ -465,3 +465,38 @@ func TestRetiredConnectionListenerCannotBorrowReplacementGeneration(t *testing.T
 		})
 	}
 }
+
+func TestRediscoverConnectionsPublishesNewAndRemovedConnectionsToWindows(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider(profileTestConnection("kept", "A"), profileTestConnection("gone", "A"))
+	registerMockPlugin(ctrl, "plugin", provider)
+	_, err := ctrl.LoadConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	before := len(emitter.EventsWithKey("plugin/connection/sync"))
+
+	discovered := []types.Connection{profileTestConnection("kept", "A"), profileTestConnection("added", "A")}
+	provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) { return discovered, nil }
+	// A real plugin's discovery also replaces the inventory it lists.
+	provider.NativeConnectionsFunc = func(context.Context) ([]types.Connection, error) { return discovered, nil }
+	require.NoError(t, ctrl.RediscoverConnections(testInvocationContext(), "plugin"))
+
+	listed, err := ctrl.ListConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	ids := make([]string, 0, len(listed))
+	for _, connection := range listed {
+		ids = append(ids, connection.ID)
+	}
+	require.ElementsMatch(t, []string{"kept", "added"}, ids, "the removed connection is gone and the new one is listed")
+	require.Len(t, emitter.EventsWithKey("plugin/connection/sync"), before+1, "the windows are told once")
+}
+
+func TestRediscoverConnectionsReportsFailureAndKeepsWindowsQuiet(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider(profileTestConnection("kept", "A"))
+	registerMockPlugin(ctrl, "plugin", provider)
+	provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+		return nil, errors.New("discovery failed")
+	}
+	require.Error(t, ctrl.RediscoverConnections(testInvocationContext(), "plugin"))
+	require.Empty(t, emitter.EventsWithKey("plugin/connection/sync"))
+}

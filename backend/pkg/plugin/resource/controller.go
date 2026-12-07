@@ -90,6 +90,10 @@ type Controller interface {
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
 	SetCrashCallback(cb func(pluginID string))
+	// RediscoverConnections runs the plugin's connection discovery again and tells every window the result: new connections
+	// appear, and ones the plugin no longer finds are retired as for any other discovery change. It is what a setting that declares
+	// the connection discovery effect asks for.
+	RediscoverConnections(ctx context.Context, pluginID string) error
 	// RetireSourceOwner releases a native window's sources and scope value watches without exposing a browser binding.
 	RetireSourceOwner(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error

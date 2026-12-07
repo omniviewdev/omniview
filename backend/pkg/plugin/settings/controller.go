@@ -29,6 +29,7 @@ const (
 type Controller interface {
 	internaltypes.Controller
 	settingsservice.Plugins
+	Reactive
 	ChangeOverrides(ctx context.Context, pluginID string, change OverrideChange) (ConnectionView, error)
 	ConnectionSettings(pluginID, connection string) (ConnectionView, error)
 	ResetOverrides(ctx context.Context, pluginID string) error
@@ -67,6 +68,7 @@ type controller struct {
 	hydrating      map[string]bool
 	slots          sync.Map // plugin ID to its *overridesSlot: the lock and the state of its connection settings table
 	changed        func(pluginID string)
+	react          reactor // subscriptions to committed changes, and the values last in effect
 }
 
 // NewController returns a new Controller instance.
@@ -225,7 +227,7 @@ func (c *controller) hydratePlugin(
 			return c.store.SavePluginSettings(pluginID, merged)
 		}
 	}
-	result, err := client.CommitSettings(ctx, merged, persist)
+	result, err := client.CommitSettings(pkgsettings.WithBaseline(ctx), merged, persist)
 	if err != nil || !result.Applied {
 		if err == nil {
 			err = errors.New("hydration application uncertain")
@@ -251,6 +253,7 @@ func (c *controller) hydratePlugin(
 	}
 	c.baseline[pluginID] = baseline
 	c.mu.Unlock()
+	c.react.baseline(pluginID, merged)
 	c.notify(pluginID) // for a page that read the plugin as not running while it started
 
 	// 7. Drain pending changes
@@ -318,7 +321,7 @@ func (c *controller) drainPendingChanges(
 	c.pendingMu.Unlock()
 
 	for _, p := range pending {
-		result, err := c.commit(p.ctx, client, p.settings, p.persist)
+		result, err := c.commit(p.ctx, pluginID, client, p.settings, p.persist)
 		if p.done != nil {
 			p.done <- commitOutcome{result: result, err: err}
 		}
@@ -365,6 +368,8 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.hydrated[pluginID] = false
 	c.mu.Unlock()
 	c.notify(pluginID)
+	// No handler runs for a plugin that stopped: running ones are released and awaited.
+	c.react.retire(pluginID, true)
 
 	// Discard any pending changes (plugin is no longer running).
 	c.failPendingChanges(pluginID, errors.New("plugin stopped"))
@@ -393,6 +398,7 @@ func (c *controller) OnPluginDestroy(pluginID string, _ config.PluginMeta) error
 
 	// Discard any pending changes
 	c.failPendingChanges(pluginID, errors.New("plugin destroyed"))
+	c.react.retire(pluginID, true)
 
 	c.mu.Lock()
 	delete(c.hydrated, pluginID)
@@ -457,7 +463,7 @@ func (c *controller) CommitSettings(
 	c.mu.RUnlock()
 	if hydrated {
 		c.pendingMu.Unlock()
-		return c.commit(ctx, client, values, persist)
+		return c.commit(ctx, plugin, client, values, persist)
 	}
 	cloned := make(map[string]any, len(values))
 	for id, value := range values {
@@ -495,6 +501,7 @@ func (c *controller) CommitSettings(
 
 func (c *controller) commit(
 	ctx context.Context,
+	pluginID string,
 	client Provider,
 	values map[string]any,
 	persist pkgsettings.PersistFunc,
@@ -505,7 +512,31 @@ func (c *controller) commit(
 	if persist == nil {
 		return pkgsettings.CommitResult{}, errors.New("settings persistence unavailable")
 	}
-	return client.CommitSettings(ctx, values, persist)
+	// The change is what the persisted values differ by from the ones last in effect. Persistence runs inside
+	// the plugin's own commit, so the commits of one plugin are recorded in the order they apply.
+	var moved pkgsettings.ChangeSet
+	recorded := func(normalized map[string]any) error {
+		if err := persist(normalized); err != nil {
+			return err
+		}
+		moved = c.react.record(pluginID, normalized)
+		return nil
+	}
+	result, err := client.CommitSettings(ctx, values, recorded)
+	if err == nil && result.Committed {
+		c.publishIfRunning(pluginID, moved)
+	}
+	return result, err
+}
+
+// publishIfRunning tells the subscribers of a plugin about a change, unless the plugin stopped meanwhile.
+func (c *controller) publishIfRunning(pluginID string, moved pkgsettings.ChangeSet) {
+	c.mu.RLock()
+	_, running := c.clients[pluginID]
+	c.mu.RUnlock()
+	if running {
+		c.react.publish(pluginID, moved)
+	}
 }
 
 // Snapshot projects saved values through authoritative plugin schema. Unknown

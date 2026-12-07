@@ -337,3 +337,14 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	c.scheduleAutoConnect(pluginID, connections, types.ConnectionAutoConnectTriggerConnectionDiscovered)
 	return connections, nil
 }
+
+// RediscoverConnections loads the plugin's connections again, then tells every window and starts the connections that are to start
+// on discovery, as the refresh of a watched source does.
+func (c *controller) RediscoverConnections(ctx context.Context, pluginID string) error {
+	if _, err := c.LoadConnections(ctx, pluginID); err != nil {
+		return err
+	}
+	c.emitConnectionSync(pluginID)
+	c.scheduleAutoConnect(pluginID, c.getConnections(pluginID), types.ConnectionAutoConnectTriggerConnectionDiscovered)
+	return nil
+}

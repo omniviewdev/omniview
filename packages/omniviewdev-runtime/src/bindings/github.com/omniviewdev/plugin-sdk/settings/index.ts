@@ -3,6 +3,7 @@
 
 export {
     Category,
+    Effect,
     Setting,
     SettingFileSelection,
     SettingOption,
