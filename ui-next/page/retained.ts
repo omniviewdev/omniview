@@ -123,8 +123,8 @@ function worthKeeping(source: ListSource<unknown>): boolean {
 }
 
 /**
- * Whether the plugin's present evidence lets an earlier read be shown: a list with no evidence, or one whose access is neither unavailable nor denied and whose context is the one that is still being
- * resolved (`pending`) or the one the rows were read under. Anything else is the plugin saying the earlier rows are not the current authority's.
+ * Whether the plugin's present evidence lets an earlier read be shown: a list with no evidence, or one whose access is neither unavailable nor denied and which has either received nothing (it names no publication), or names the one still
+ * being resolved (`pending`), or the one the rows were read under. Anything else is the plugin saying the earlier rows are not the current authority's.
  */
 function mayShow(source: ListSource<unknown>, earlier: Held): boolean {
   const { filtering } = source as Filtering;
@@ -132,8 +132,9 @@ function mayShow(source: ListSource<unknown>, earlier: Held): boolean {
     return earlier.filtering === undefined;
   }
 
+  // Evidence that has received nothing names no publication, so its key (which changes with every read that is resolved) cannot contradict the earlier one.
   return filtering.access !== 'unavailable' && filtering.access !== 'denied'
-    && (filtering.contextKey === 'pending' || filtering.contextKey === earlier.filtering?.contextKey);
+    && (filtering.received === 'none' || filtering.contextKey === 'pending' || filtering.contextKey === earlier.filtering?.contextKey);
 }
 
 export type Retained<TSource> = {

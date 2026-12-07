@@ -81,12 +81,14 @@ describe('useRetainedSource', () => {
 
   it('shows earlier rows only while the plugin\'s evidence allows it: not unavailable or denied access, and only a pending or the same context', () => {
     visit('c', 'a', filtered(rows(2))).unmount();
-    for (const evidence of [{ access: 'unavailable' }, { access: 'denied' }, { contextKey: 'other' }] as const) {
+    for (const evidence of [{ access: 'unavailable' }, { access: 'denied' }, { received: 'snapshot', contextKey: 'other' }] as const) {
       const { result } = visit('c', 'a', filtered([], { kind: 'loading' }, { received: 'none', ...evidence }));
       expect(result.current.retained).toBe(false);
     }
 
     expect(visit('c', 'a', filtered([], { kind: 'loading' }, { received: 'none', access: 'stale', contextKey: 'ctx' })).result.current.retained).toBe(true);
+    // Nothing received names no publication: a key resolved after the visit began does not hide the rows.
+    expect(visit('c', 'a', filtered([], { kind: 'loading' }, { received: 'none', contextKey: 'sha256-v1:resolved:7' })).result.current.retained).toBe(true);
     // A list with evidence is never shown for one that has none, nor the reverse.
     expect(visit('c', 'a', loading).result.current.retained).toBe(false);
   });
