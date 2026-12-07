@@ -1,4 +1,4 @@
-//go:build darwin && cgo && !production && !server
+//go:build darwin && cgo && wkperf && !production && !server
 
 package main
 

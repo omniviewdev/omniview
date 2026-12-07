@@ -154,6 +154,10 @@ func generatedBindingIDs(t testing.TB) map[uint32]string {
 func TestPolicyMatchesGeneratedBindings(t *testing.T) {
 	computed := make(map[uint32]string)
 	for _, fqn := range reflectedFQNs(t) {
+		// The profiling binding exists only in a build with the wkperf tag, and the committed bindings are generated without it: the page calls it by name.
+		if strings.HasPrefix(fqn, "github.com/omniviewdev/omniview/internal/wkperf.") {
+			continue
+		}
 		computed[auditgate.MethodID(fqn)] = fqn
 	}
 	generated := generatedBindingIDs(t)

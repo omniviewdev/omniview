@@ -1,4 +1,4 @@
-//go:build !darwin || !cgo || production || server
+//go:build !darwin || !cgo || !wkperf || production || server
 
 package main
 
@@ -14,7 +14,7 @@ var wkperfInspectorUnsupported sync.Once
 
 func startWKPerfInspector(_ *application.WebviewWindow, _ string, _ bool) {
 	wkperfInspectorUnsupported.Do(func() {
-		fmt.Fprintln(os.Stderr, "wkperf inspector: requires a macOS desktop development build with cgo")
+		fmt.Fprintln(os.Stderr, "wkperf inspector: requires a macOS desktop development build with cgo and the wkperf tag")
 	})
 }
 

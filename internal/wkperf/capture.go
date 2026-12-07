@@ -1,3 +1,5 @@
+//go:build wkperf
+
 package wkperf
 
 import (

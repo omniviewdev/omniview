@@ -26,7 +26,7 @@ pass `--script /path/to/workload.js` to `wkperf-wails record --webkit`, or set
 `Runtime.evaluate` and `Runtime.awaitPromise`. A client
 holding that endpoint can run JavaScript in the Omniview page, including use of
 its Wails bindings. Do not give the URL to an untrusted process or run workload
-scripts from an untrusted source. Production and server builds omit the bridge.
+scripts from an untrusted source. Only the profiling build (`task build:wkperf`) contains the bridge; production, server and ordinary development builds omit it.
 
 ## What provides the transport
 

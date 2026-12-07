@@ -168,7 +168,7 @@ func boundServiceTypes() []any {
 		(*mcprelay.ServiceWrapper)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
-		(*wkperf.Service)(nil), // registered only for opt-in profiling
+		(*wkperf.Service)(nil), // registered only by a build with the wkperf tag, and only for opt-in profiling
 	}
 }
 
@@ -965,7 +965,7 @@ func main() {
 		)
 	}
 	if perf != nil {
-		services = append(services, application.NewService(&wkperf.Service{Recorder: perf}))
+		services = append(services, application.NewService(perf.Service()))
 	}
 
 	registered := make([]any, 0, len(services))

@@ -1,12 +1,12 @@
 # Opt-in WKWebView profiling
 
-The profiling experiment leaves the normal host, diagnostics capture API and Wails dependency unchanged unless explicitly enabled. Run the same binary with the variables unset for the overhead control. The `wkperf` recorder lives in the separate profiling repository; this page specifies the application side of that interface.
+The profiling experiment leaves the normal host, diagnostics capture API and Wails dependency unchanged unless explicitly enabled. Profiling is compiled in only by the profiling build (`task build:wkperf`: the `wkperf` Go tag and `OMNIVIEW_WKPERF=1` for the frontend). Every other build, release and server builds included, carries inert stubs: no recorder, no loopback listener, no profiling binding, no injected script and no page hook, whatever the environment says. Such a build ignores the controls (with a warning on stderr when one is set) and still removes the `OMNIVIEW_WKPERF_` namespace from the environment. Run the same profiling binary with the variables unset for the overhead control. The `wkperf` recorder lives in the separate profiling repository; this page specifies the application side of that interface.
 
 The page's side is the new UI's: the host injects the probe (`internal/wkperf/boot.js`) into the HTML before any module, and `ui-next/main.tsx` hands it the window's Wails runtime and marks the first render and commit (`ui-next/perf/wkperf.tsx`). The old shell (`ui/`) has no hook, and a build of it records only the host's own marks. The probe is host only: no shared module exports it and no plugin reads it.
 
 ## Run
 
-1. Build a real macOS host from this worktree. For WebKit inspection, use a normal cgo desktop development build (`task darwin:build DEV=true`) in a named native workspace, with its matching `.app` bundle and workspace manifest. Do not use the `server` or `production` build tags for inspector capture. See [development instance profiles](development-instance-profiles.md). For startup without WebKit inspection, a packaged native build also supports the trace and Go listener.
+1. Build a real macOS host from this worktree with the profiling build (`task build:wkperf`), a cgo desktop development build, in a named native workspace, with its matching `.app` bundle and workspace manifest. Do not use the `server` or `production` build tags: they carry no recorder and no inspector. A packaged or release build cannot be profiled, because `RELEASE` ignores the tag. See [development instance profiles](development-instance-profiles.md). The trace and the Go listener work in any profiling build; the WebKit inspector and the native samplers need macOS with cgo.
 2. Run `uptime` before a timed capture and record the load. Launch the bundle executable directly, preserving the selected workspace or an isolated test profile, with the following opt-ins. The recorder can set these itself. Each path must be absolute and initially absent; use a private directory made with `mktemp -d`.
 
    | Environment | Purpose |
@@ -99,12 +99,14 @@ Only in-window `wails.bridge.<stage>:<id>` measures are converted to begin/end N
 pnpm install --frozen-lockfile
 task packages
 GOWORK=off task bindings
-GOWORK=off go test ./internal/wkperf ./internal/instance ./internal/auditgate . \
+GOWORK=off go test -tags wkperf ./internal/wkperf ./internal/instance ./internal/auditgate . \
   -run 'TestOptInAndListener|TestBridgeTransactionTrace|TestBootMiddleware|TestWKPerfControlsRemainHostOnly|TestEveryBoundMethodIsClassified|TestStartupAuditCheckCoversRegisteredServices|TestBoundServiceTypesDeclareEveryRegisteredService|TestPolicyMatchesGeneratedBindings'
 pnpm exec tsc -p tsconfig.app.json --noEmit
 node --test internal/wkperf/boot.test.mjs
-task darwin:build DEV=true
+task build:wkperf
 ```
+
+The untagged build (`GOWORK=off go build .`) must stay free of the recorder: `go list -tags production -deps . | grep internal/wkperf` lists only the stub package, and `GOWORK=off task bindings` (no tag) generates no `internal/wkperf` binding.
 
 For the patched client integration test, set `WKPERF_PATCHED_WAILS_CALLS` to the patched runtime's built `dist/calls.js` and run the same `node --test` command. The test uses actual patched `ByName` and a controlled fetch responder, not WKWebView IPC.
 

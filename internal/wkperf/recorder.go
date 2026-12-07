@@ -1,3 +1,5 @@
+//go:build wkperf
+
 // Package wkperf provides opt-in, session-local evidence for native profiling.
 package wkperf
 
@@ -352,3 +354,6 @@ func (s *Service) Echo(ctx context.Context, tx, request string, responseBytes in
 	}
 	return result, s.Recorder.write(events[0], events[1])
 }
+
+// Service returns the profiling binding for this recorder.
+func (r *Recorder) Service() *Service { return &Service{Recorder: r} }

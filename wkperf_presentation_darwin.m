@@ -1,4 +1,4 @@
-//go:build darwin && cgo && !production && !server
+//go:build darwin && cgo && wkperf && !production && !server
 
 #import <AppKit/AppKit.h>
 #import <WebKit/WebKit.h>
