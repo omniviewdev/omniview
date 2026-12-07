@@ -74,8 +74,14 @@ describe('ViewFrame edge', () => {
         this.record = { callback, root: options?.root as Element | null | undefined, target: undefined, disconnected: false };
         watched.push(this.record);
       }
-      observe(target: Element) { this.record.target = target; }
-      disconnect() { this.record.disconnected = true; }
+
+      observe(target: Element) {
+        this.record.target = target; 
+      }
+
+      disconnect() {
+        this.record.disconnected = true; 
+      }
     });
   }
 
@@ -93,9 +99,13 @@ describe('ViewFrame edge', () => {
     expect(watch?.root).toBe(body);
     expect(watch?.target?.parentElement).toBe(body);
     expect(chrome?.hasAttribute('data-ov-scrolled')).toBe(false);
-    act(() => { watch?.callback([{ isIntersecting: false }]); });
+    act(() => {
+      watch?.callback([{ isIntersecting: false }]); 
+    });
     expect(chrome?.hasAttribute('data-ov-scrolled')).toBe(true);
-    act(() => { watch?.callback([{ isIntersecting: true }]); });
+    act(() => {
+      watch?.callback([{ isIntersecting: true }]); 
+    });
     expect(chrome?.hasAttribute('data-ov-scrolled')).toBe(false);
   });
 

@@ -370,20 +370,20 @@ export function Home({ entries, recent, groups, connections, empty, menu, announ
         </Stack>
       )}
     >
-    <div className={styles.home}>
-      <div className={styles.grid}>
-        {entries.length === 0 ? null : (
-          <div className={styles.main} data-home-part="main">
-            <Plugins entries={entries} onOpen={onOpenPlugin} />
-          </div>
-        )}
-        <Side recent={recent} groups={groups} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} />
+      <div className={styles.home}>
+        <div className={styles.grid}>
+          {entries.length === 0 ? null : (
+            <div className={styles.main} data-home-part="main">
+              <Plugins entries={entries} onOpen={onOpenPlugin} />
+            </div>
+          )}
+          <Side recent={recent} groups={groups} menu={menu} state={connections} onOpen={onOpenConnection} onRetry={onRetry} />
+        </div>
+        {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
+        <div className={styles.said} aria-live="polite" aria-atomic="true" data-home-part="announcement">
+          <span key={announcement?.serial}>{announcement?.text}</span>
+        </div>
       </div>
-      {/* The page's one live region: there from the first render and empty until something is told (one that appears with its text is not reliably announced). It carries `aria-live` and no role, so that a page that has a status of its own is found by that role; a sentence told twice in a row is two nodes. */}
-      <div className={styles.said} aria-live="polite" aria-atomic="true" data-home-part="announcement">
-        <span key={announcement?.serial}>{announcement?.text}</span>
-      </div>
-    </div>
     </ViewFrame>
   );
 }

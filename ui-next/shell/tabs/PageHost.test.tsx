@@ -327,7 +327,9 @@ describe('a page whose one scroller shows several views (a view frame\'s tabs)',
     }, [view]);
     return (
       <>
-        <button type="button" onClick={() => { setView('b'); }}>Other view</button>
+        <button type="button" onClick={() => {
+          setView('b'); 
+        }}>Other view</button>
         <div ref={body} role="region" aria-label="Sections" data-ov-view={view}><p key={view}>{`view ${view}`}</p></div>
       </>
     );
