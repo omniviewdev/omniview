@@ -1,0 +1,130 @@
+/* The strip and what is drawn on it: the track, the coverage band, the change bars, the ticks. Every colour is a kit token, so the strip
+   follows the theme; a hatch is a pattern of the strip's own svg (the pattern fills are attributes, as CSS may not name a url). */
+@layer ov.components {
+  .root {
+    /* The vertical plan of the strip. The part sets these from its geometry table (stripContext.ts); these are the standard size. */
+    --_height: 90px;
+    --_top: 24px;
+    --_bottom: 69px;
+    --_line-top: 22px;
+    --_thumb-top: 55px;
+
+    position: relative;
+    display: block;
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 240px;
+    block-size: var(--_height);
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .svg {
+    display: block;
+    overflow: hidden;
+  }
+
+  .overlay {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .track {
+    fill: var(--ov-bg-inline);
+  }
+
+  .now {
+    stroke: var(--ov-fg-secondary);
+    stroke-width: 1;
+  }
+
+  .text {
+    fill: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .textDim {
+    fill: var(--ov-fg-secondary);
+  }
+
+  .observed {
+    fill: var(--ov-tint-blue);
+    stroke: var(--ov-info-border);
+    stroke-width: 1;
+  }
+
+  .partial {
+    stroke: var(--ov-info-border);
+    stroke-width: 1;
+  }
+
+  .gap {
+    fill: var(--ov-bg-island);
+    stroke: var(--ov-border-raised);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+  }
+
+  .wash {
+    fill: var(--ov-hover-row);
+  }
+
+  .before {
+    stroke: var(--ov-border-control);
+    stroke-width: 1;
+  }
+
+  .boundary {
+    stroke: var(--ov-border-raised);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+  }
+
+  .placeholder {
+    fill: none;
+    stroke: var(--ov-border-raised);
+    stroke-width: 1;
+    stroke-dasharray: 2 2;
+  }
+
+  .bar {
+    fill: var(--ov-link);
+    opacity: 0.85;
+  }
+
+  .barUndated {
+    stroke: var(--ov-link);
+    stroke-width: 1;
+  }
+
+  .tick {
+    stroke: var(--ov-border-control);
+    stroke-width: 1;
+  }
+
+  .tickMajor {
+    stroke: var(--ov-border-raised);
+    stroke-width: 1;
+  }
+
+  .patternBefore {
+    stroke: var(--ov-border-raised);
+    stroke-width: 1;
+  }
+
+  .patternPartialFill {
+    fill: var(--ov-tint-blue);
+  }
+
+  .patternPartialLine {
+    stroke: var(--ov-info-border);
+    stroke-width: 1;
+  }
+
+  .patternUndated {
+    stroke: var(--ov-link);
+    stroke-width: 1;
+  }
+}

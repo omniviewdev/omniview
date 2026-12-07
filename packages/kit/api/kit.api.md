@@ -102,6 +102,26 @@ export type CardGridProps<T> = {
 } & CardGridContent<T> & DataAttributes;
 
 // @public
+export function ChangeDensity(input: ChangeDensityProps): JSX.Element;
+
+// @public (undocumented)
+export type ChangeDensityProps = {
+    readonly buckets: readonly TimeBucket[];
+    readonly bucketMinutes?: number | undefined;
+} & DataAttributes;
+
+// @public
+export function ChangeStepper(input: ChangeStepperProps): JSX.Element;
+
+// @public (undocumented)
+export type ChangeStepperProps = {
+    readonly onPrevious: () => void;
+    readonly onNext: () => void;
+    readonly previousDisabledReason?: string | undefined;
+    readonly nextDisabledReason?: string | undefined;
+} & DataAttributes;
+
+// @public
 export function Checkbox(input: CheckboxProps): JSX.Element;
 
 // @public (undocumented)
@@ -247,6 +267,32 @@ export type ConfirmSubject = {
 };
 
 // @public
+export function CoverageLegend(input: CoverageLegendProps): JSX.Element;
+
+// @public
+export type CoverageLegendEntry = 'observed' | 'partial' | 'not-observed' | 'before-start' | 'changes' | 'undated-changes';
+
+// @public (undocumented)
+export type CoverageLegendProps = {
+    readonly entries?: readonly CoverageLegendEntry[] | undefined;
+    readonly label?: string | undefined;
+    readonly onToggleList?: (() => void) | undefined;
+    readonly listShown?: boolean | undefined;
+    readonly listId?: string | undefined;
+} & DataAttributes;
+
+// @public
+export function CoverageTrack(input: CoverageTrackProps): JSX.Element;
+
+// @public (undocumented)
+export type CoverageTrackProps = {
+    readonly bands: readonly TimeBand[] | undefined;
+    readonly zone?: TimeZoneMode | undefined;
+    readonly timeZone?: string | undefined;
+    readonly loading?: boolean | undefined;
+} & DataAttributes;
+
+// @public
 export function createLogViewControls(): LogViewControls;
 
 // @public
@@ -379,8 +425,17 @@ export type DataViewState = {
     readonly action?: FormAction | undefined;
 };
 
+// @public
+export function dateFromInstant(instant: TimeInstant): Date;
+
 // @public (undocumented)
 export const DEFAULT_DENSITY: Density;
+
+// @public
+export const DEFAULT_LEGEND_ENTRIES: readonly CoverageLegendEntry[];
+
+// @public
+export const DEFAULT_RANGE_PRESETS: readonly RangePresetOption[];
 
 // @public (undocumented)
 export const DEFAULT_TEXT_SIZE: TextSize;
@@ -574,6 +629,17 @@ export type FileButtonProps = {
 } & DataAttributes;
 
 // @public
+export function FollowLive(input: FollowLiveProps): JSX.Element;
+
+// @public (undocumented)
+export type FollowLiveProps = {
+    readonly following: boolean;
+    readonly onFollowingChange: (following: boolean) => void;
+    readonly disabledReason?: string | undefined;
+    readonly iconOnly?: boolean | undefined;
+} & DataAttributes;
+
+// @public
 export type FormAction = {
     readonly label: string;
     readonly onSelect: () => void;
@@ -600,6 +666,20 @@ export type FormCancel = {
     readonly label: string;
     readonly onSelect: () => void;
 };
+
+// @public
+export function HandleLabel(input: HandleLabelProps): JSX.Element;
+
+// @public (undocumented)
+export type HandleLabelProps = {
+    readonly children: string;
+    readonly marker?: string | undefined;
+    readonly tone?: HandleLabelTone | undefined;
+    readonly note?: string | undefined;
+} & DataAttributes;
+
+// @public
+export type HandleLabelTone = 'neutral' | 'a' | 'b';
 
 // @public
 export function hoverCard(key: string | undefined, options?: {
@@ -724,6 +804,9 @@ export type InspectorPanelRow = {
     readonly mono?: boolean | undefined;
     readonly copyLabel?: string | undefined;
 };
+
+// @public
+export function instantFromDate(date: Date): TimeInstant;
 
 // @public
 export const isIconName: (name: string) => name is IconName;
@@ -1509,6 +1592,24 @@ export type QuickFiltersProps = {
 export type RadiusRole = 'mark' | 'control' | 'tab' | 'popup' | 'island';
 
 // @public
+export type RangePresetOption = {
+    readonly value: string;
+    readonly label: string;
+};
+
+// @public
+export function RangePresets(input: RangePresetsProps): JSX.Element;
+
+// @public (undocumented)
+export type RangePresetsProps = {
+    readonly value: string;
+    readonly onValueChange: (value: string) => void;
+    readonly options?: readonly RangePresetOption[] | undefined;
+    readonly label?: string | undefined;
+    readonly select?: boolean | undefined;
+} & DataAttributes;
+
+// @public
 export function Rating(input: RatingProps): JSX.Element | null;
 
 // @public (undocumented)
@@ -2028,6 +2129,155 @@ export type TileVisual = {
 export type TileVisualMode = 'mask' | 'image';
 
 // @public
+export function TimeAxis(props: TimeAxisProps): JSX.Element;
+
+// @public (undocumented)
+export type TimeAxisProps = {
+    readonly label: string;
+    readonly range: TimeSpan;
+    readonly bands?: readonly TimeBand[] | undefined;
+    readonly density?: readonly TimeBucket[] | undefined;
+    readonly bucketMinutes?: number | undefined;
+    readonly value: TimeInstant | 'live';
+    readonly compareWith?: TimeInstant | 'live' | undefined;
+    readonly now: TimeInstant;
+    readonly zone: TimeZoneMode;
+    readonly timeZone?: string | undefined;
+    readonly size?: TimeSize | undefined;
+    readonly busy?: boolean | undefined;
+    readonly loading?: boolean | undefined;
+    readonly disabled?: TimeDisabled | undefined;
+    readonly collapsed?: boolean | undefined;
+    readonly onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
+    readonly restIn?: TimeRestRules | undefined;
+    readonly note?: string | undefined;
+    readonly changeAt?: ((from: TimeInstant, direction: 'previous' | 'next') => TimeInstant | undefined) | undefined;
+    readonly followLive?: boolean | undefined;
+    readonly rangePreset?: string | undefined;
+    readonly rangePresets?: readonly RangePresetOption[] | undefined;
+    readonly onPreview?: ((at: TimeInstant | undefined, end: TimeEnd, where: TimeCoverage | undefined) => void) | undefined;
+    readonly onCommit: (end: TimeEnd, at: TimeInstant | 'live', where: TimeCoverage) => void;
+    readonly onZoneChange?: ((zone: TimeZoneMode) => void) | undefined;
+    readonly onRangeChange?: ((preset: string) => void) | undefined;
+    readonly onRetry?: (() => void) | undefined;
+} & DataAttributes;
+
+// @public
+export type TimeBand = {
+    readonly kind: 'observed';
+    readonly span: TimeSpan;
+} | {
+    readonly kind: 'partial';
+    readonly span: TimeSpan;
+    readonly note?: string | undefined;
+} | {
+    readonly kind: 'not-observed';
+    readonly span: TimeSpan;
+    readonly reason?: string | undefined;
+} | {
+    readonly kind: 'before-start';
+    readonly span: TimeSpan;
+    readonly note?: string | undefined;
+};
+
+// @public
+export type TimeBucket = {
+    readonly from: TimeInstant;
+    readonly count: number;
+    readonly dated?: boolean | undefined;
+};
+
+// @public
+export type TimeCoverage = {
+    readonly state: 'observed';
+} | {
+    readonly state: 'partial';
+    readonly span: TimeSpan;
+    readonly note: string;
+}
+/** `lastKnown` is the last instant before the gap at which the history was watching: the state to show for a time inside it. */
+| {
+    readonly state: 'not-observed';
+    readonly span: TimeSpan;
+    readonly reason: string;
+    readonly lastKnown: TimeInstant;
+} | {
+    readonly state: 'before-start';
+    readonly span: TimeSpan;
+    readonly note: string;
+}
+/** No band covers the instant, or no bands were given. */
+| {
+    readonly state: 'unknown';
+};
+
+// @public
+export type TimeDisabled = {
+    readonly reason: string;
+    readonly action?: {
+        readonly label: string;
+        readonly onPress: () => void;
+    } | undefined;
+};
+
+// @public
+export type TimeEnd = 'value' | 'compareWith';
+
+// @public
+export type TimeInstant = string;
+
+// @public
+export function TimeRange(props: TimeRangeProps): JSX.Element;
+
+// @public (undocumented)
+export type TimeRangeProps = Omit<TimeAxisProps, 'value' | 'compareWith' | 'onCommit' | 'onPreview' | 'followLive'> & {
+    readonly window: TimeSpan;
+    readonly onWindowCommit: (window: TimeSpan) => void;
+    readonly onWindowPreview?: ((window: TimeSpan | undefined) => void) | undefined;
+    readonly title?: string | undefined;
+};
+
+// @public
+export type TimeRestRules = {
+    readonly gaps?: boolean | undefined;
+    readonly beforeStart?: boolean | undefined;
+};
+
+// @public
+export type TimeSize = 'standard' | 'compact';
+
+// @public
+export type TimeSpan = {
+    readonly from: TimeInstant;
+    readonly to: TimeInstant;
+};
+
+// @public
+export function TimeStrip(input: TimeStripProps): JSX.Element;
+
+// @public (undocumented)
+export type TimeStripProps = {
+    readonly range: TimeSpan;
+    readonly size?: TimeSize | undefined;
+    readonly now?: TimeInstant | undefined;
+    readonly label?: string | undefined;
+    readonly children?: ReactNode;
+    readonly overlay?: ReactNode;
+} & DataAttributes;
+
+// @public
+export function TimeTicks(input: TimeTicksProps): JSX.Element;
+
+// @public (undocumented)
+export type TimeTicksProps = {
+    readonly zone?: TimeZoneMode | undefined;
+    readonly timeZone?: string | undefined;
+} & DataAttributes;
+
+// @public
+export type TimeZoneMode = 'local' | 'utc';
+
+// @public
 export function tip(text: string | undefined, options?: TipOptions): TipAttributes;
 
 // @public
@@ -2158,6 +2408,17 @@ export type WorkspaceToolbarProps = {
     readonly label: string;
     readonly children: ReactNode;
     readonly end?: ReactNode;
+} & DataAttributes;
+
+// @public
+export function ZoneToggle(input: ZoneToggleProps): JSX.Element;
+
+// @public (undocumented)
+export type ZoneToggleProps = {
+    readonly zone: TimeZoneMode;
+    readonly onZoneChange: (zone: TimeZoneMode) => void;
+    readonly localName: string;
+    readonly label?: string | undefined;
 } & DataAttributes;
 
 // Warnings were encountered during analysis:

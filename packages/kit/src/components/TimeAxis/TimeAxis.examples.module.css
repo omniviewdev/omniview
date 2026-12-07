@@ -1,0 +1,27 @@
+/* The boxes the examples of the time parts sit in. A strip takes the width of its box, so the box is what the example sizes. */
+@layer ov.components {
+  .stage {
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 960px;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .narrow {
+    box-sizing: border-box;
+    inline-size: 360px;
+    max-inline-size: 100%;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-12);
+    padding: var(--ov-spacing-12);
+  }
+}
