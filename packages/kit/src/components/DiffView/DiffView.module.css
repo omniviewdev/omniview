@@ -1,0 +1,320 @@
+@layer ov.components {
+  /* The comparison of two versions: the two ends in a header that stays in view, then one group for each kind of fact. It fills the room it is given and
+     scrolls inside it. It is a size container, so a changed value reads on one line when the part is wide (`auto`), whatever the window is. */
+  .root {
+    display: flex;
+    box-sizing: border-box;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    container-type: inline-size;
+    min-width: 0;
+    max-height: 100%;
+    margin: 0;
+    overflow: hidden auto;
+    padding: var(--ov-spacing-8);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .ends {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    display: grid;
+    box-sizing: border-box;
+    flex: none;
+    grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-bg-inline);
+  }
+
+  .end {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .end > small {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .end > b {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .endState {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .to {
+    display: inline-flex;
+    justify-content: center;
+    color: var(--ov-fg-muted);
+  }
+
+  .groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .rows {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-block: var(--ov-spacing-2);
+  }
+
+  /* A row: the sign, then the key with its word, then the values. A nested value is a block of rows inside the row, under a line that shows whose they are. */
+  .row {
+    display: grid;
+    box-sizing: border-box;
+    grid-template-columns: 20px minmax(0, 1fr);
+    column-gap: var(--ov-spacing-4);
+    align-items: start;
+    min-width: 0;
+    padding-block: var(--ov-spacing-4);
+  }
+
+  .row + .row {
+    box-shadow: inset 0 1px 0 var(--ov-border-subtle);
+  }
+
+  .mark {
+    display: grid;
+    box-sizing: border-box;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-control);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .mark[data-ov-status='added'] {
+    border-color: var(--ov-success-border);
+    background-color: var(--ov-success-bg);
+    color: var(--ov-success-fg);
+  }
+
+  .mark[data-ov-status='removed'] {
+    border-color: var(--ov-error-border);
+    background-color: var(--ov-error-bg);
+    color: var(--ov-error-fg);
+  }
+
+  .mark[data-ov-status='changed'] {
+    border-color: var(--ov-warning-border);
+    background-color: var(--ov-warning-bg);
+    color: var(--ov-warning-fg);
+  }
+
+  .main {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+  }
+
+  .keyline {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .key {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .key[data-ov-code],
+  .val[data-ov-code] {
+    font-family: var(--ov-font-code);
+    font-size: var(--ov-fs-12);
+    font-variant-ligatures: none;
+  }
+
+  .word {
+    margin-inline-start: auto;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    white-space: nowrap;
+  }
+
+  /* Before and after: stacked, the old above the new, each tinted and each with its word read; inline, on one line with an arrow between. */
+  .values {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+  }
+
+  .arrow {
+    display: none;
+    color: var(--ov-fg-muted);
+  }
+
+  .root[data-ov-arrangement='inline'] .values {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+  }
+
+  .root[data-ov-arrangement='inline'] .arrow {
+    display: inline;
+  }
+
+  @container (min-width: 480px) {
+    .root[data-ov-arrangement='auto'] .values {
+      flex-flow: row wrap;
+      align-items: center;
+      gap: var(--ov-spacing-6);
+    }
+
+    .root[data-ov-arrangement='auto'] .arrow {
+      display: inline;
+    }
+  }
+
+  .val {
+    display: block;
+    min-width: 0;
+    padding: var(--ov-spacing-2) var(--ov-spacing-6);
+    border-radius: var(--ov-radius-mark);
+    color: var(--ov-fg);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .val[data-ov-side='before'] {
+    background-color: var(--ov-error-bg);
+  }
+
+  .val[data-ov-side='after'] {
+    background-color: var(--ov-success-bg);
+  }
+
+  .rest {
+    color: var(--ov-fg-muted);
+  }
+
+  .unknown {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+
+  .note {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--ov-spacing-6);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  .nested {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-inline-start: var(--ov-spacing-4);
+    padding-inline-start: var(--ov-spacing-8);
+    border-inline-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .caption {
+    padding-block: var(--ov-spacing-2);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The unchanged facts, listed on request: muted rows, a key and its value, with no sign and no tint. */
+  .kept {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .keptRow {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding-block: var(--ov-spacing-2);
+    color: var(--ov-fg-muted);
+  }
+
+  .keptRow > .key {
+    flex: none;
+  }
+
+  .toggle {
+    padding-inline: var(--ov-spacing-4);
+  }
+
+  .state {
+    display: grid;
+    min-height: 90px;
+    place-items: center;
+  }
+
+  .skeleton {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    padding: var(--ov-spacing-4);
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .skeleton {
+    visibility: hidden;
+    animation: reveal 0s linear 250ms forwards;
+  }
+
+  @keyframes reveal {
+    to {
+      visibility: visible;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .skeleton {
+      visibility: visible;
+      animation: none;
+    }
+  }
+
+  .bar {
+    display: block;
+    width: var(--_w, 100%);
+    height: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  .hidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

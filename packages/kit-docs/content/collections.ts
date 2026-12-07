@@ -131,4 +131,38 @@ export const entries = {
       'The grid has no Tab stop or state. It holds the whole collection in the page, so window a collection of thousands instead.',
     ],
   },
+  HistoryList: {
+    category: 'Collections',
+    summary: 'Read the versions of one thing over time, newest first, with every stretch in which nothing was observed kept in line.',
+    guidance: [
+      'Pass rows in the order to be read, newest first. The list never sorts. Instants are TimeInstant text, as the host’s history client returns them (decimal microseconds since the epoch); from a Date, use instantFromDate.',
+      'Give every stretch in which nothing was observed its own gap row. A gap is never folded and never reads as “nothing changed”: it says that changes in that time are unknown, not absent.',
+      'A change that was found after a gap, with no known time, uses between instead of at and sits at its gap. The start of the history is its own row.',
+      'Use state="loading" for the first read, state="empty" with why (observed, not-observed or before-start) and your own words, state="failed" with onRetry, and truncated for a partial result. The footer says how many of how many.',
+      'Comparing is a mode: pass compare and onCompareChange and Space marks version A and then B. The caller keeps the marks and draws the DiffView.',
+      'Pass zone (local or utc) and timeZone the way you pass them to TimeAxis, so the day groups and clocks read in the zone the screen uses. Use ChangeList for the changes of many things.',
+    ],
+  },
+  ChangeList: {
+    category: 'Collections',
+    summary: 'Scan the changes of many things in a window, grouped by day, with the same gap and truncation rows as HistoryList.',
+    guidance: [
+      'Each row names its subject (a type and a name) and says what changed; a row’s visual takes the same visual reference a resource glyph takes.',
+      'The list draws only the rows around the viewport once it holds a few hundred. Give every row a stable id, and keep the rows array stable across renders.',
+      'Set noun and plural for the footer and the states, for example “event” and “events”.',
+      'Pass onSelect to make rows choosable, onGapActivate to move the time to the start of a gap, and truncated with onLoadMore when more rows exist than were read.',
+      'Use HistoryList for the versions of one thing; the two share one row, gap, state and keyboard model.',
+    ],
+  },
+  DiffView: {
+    category: 'Collections',
+    summary: 'Compare two versions of one thing as groups of added, removed and changed facts, with unchanged facts counted and listed on request.',
+    guidance: [
+      'Compare each group’s two records with diffRecords: objects key by key, lists as sequences, and the kind of a value must match (1 and "1" are different). Pass the result as a group and add a note to a row for what you know that the records do not say.',
+      'A value that is not recorded is a cell with kind "unknown" and a reason. It is never drawn as equal, as empty or as removed.',
+      'Fail as a whole: when either version could not be read, use state="failed". Never draw half a comparison.',
+      'Mark an end that was not observed with state "not-observed". An empty comparison with such an end says so instead of saying there are no differences.',
+      'Keep showUnchanged in the caller with onShowUnchangedChange when the choice must persist, and answer onShowOmitted by giving the group more rows.',
+    ],
+  },
 } satisfies Record<string, Guide>;

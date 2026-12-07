@@ -1,0 +1,427 @@
+@layer ov.components {
+  /* The two lists of changes. One column that fills the room it is given: the list is the part that scrolls, and the footer is the last line. The
+     time column is 56 px at the base text size and grows with it, so a clock never wraps. */
+  .root {
+    --_time: calc(56px * var(--ov-text-scale));
+
+    display: flex;
+    box-sizing: border-box;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The list: it scrolls and holds the focus, and the active row is what the focus is on. Its height is the room it is given, and never more than
+     the window's, so that a list in a box with no height of its own still scrolls and is windowed. The browser does not anchor the scroll to a row:
+     the list moves the window itself, and two corrections of one move would fight. */
+  .scroller {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 100vh;
+    overflow: hidden auto;
+    overflow-anchor: none;
+    overscroll-behavior: contain;
+  }
+
+  .scroller:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .window {
+    min-width: 0;
+  }
+
+  .spacer {
+    height: var(--_height, 0px);
+  }
+
+  /* A day header. It sticks to the top while its day scrolls under it, so it is opaque. The probe is the same box, never seen: the list measures it
+     to know how much of the top the header covers. */
+  .day,
+  .probe {
+    display: flex;
+    box-sizing: border-box;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-4);
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .day {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+  }
+
+  .probe {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .dayLabel {
+    color: var(--ov-fg);
+    font-weight: 600;
+  }
+
+  .daySummary {
+    min-width: 0;
+    text-align: end;
+  }
+
+  /* A row of the list: a time, the rail with its mark, the body, and (in a list that can compare) the end of a comparison it is marked as. A gap and the
+     start of the history are rows of the same columns. */
+  .item,
+  .gap,
+  .start {
+    position: relative;
+    display: grid;
+    box-sizing: border-box;
+    grid-template-columns: var(--_time) 20px minmax(0, 1fr);
+    column-gap: var(--ov-spacing-8);
+    align-items: start;
+    min-width: 0;
+    padding: var(--ov-spacing-6) var(--ov-spacing-12);
+  }
+
+  .root[data-ov-marks] .item,
+  .root[data-ov-marks] .gap,
+  .root[data-ov-marks] .start {
+    grid-template-columns: var(--_time) 20px minmax(0, 1fr) 20px;
+  }
+
+  .item[aria-selected] {
+    cursor: pointer;
+  }
+
+  .item:hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .item[aria-selected='true'],
+  .item[aria-selected='true']:hover {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  /* While the list has the focus, the active row says so: the stronger selection fill and a ring, as the picker's rows do. */
+  .scroller:focus-visible [data-ov-active] {
+    outline: 1px solid var(--ov-accent);
+    outline-offset: -1px;
+  }
+
+  .scroller:focus-visible .item[data-ov-active] {
+    background-color: var(--ov-selection-active);
+  }
+
+  .time {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    text-align: end;
+    white-space: nowrap;
+  }
+
+  /* The rail: a line that joins the marks of a day, from the middle of the first mark to the middle of the last. The line runs into the 6 px of the row's
+     padding above and below, so that it is one line from row to row. */
+  .rail {
+    position: relative;
+    display: flex;
+    align-self: stretch;
+    justify-content: center;
+  }
+
+  .rail::before {
+    content: '';
+    position: absolute;
+    inset-block: -6px;
+    inset-inline-start: 50%;
+    width: 1px;
+    background-color: var(--ov-border-control);
+    transform: translateX(-0.5px);
+  }
+
+  [data-ov-first] .rail::before {
+    inset-block-start: 8px;
+  }
+
+  [data-ov-last] .rail::before {
+    inset-block-end: auto;
+    height: 14px;
+  }
+
+  /* The mark: a sign in a ring. The sign and the word of the kind are its meaning; the colour only helps. First seen has no colour of its own. */
+  .mark {
+    position: relative;
+    z-index: 0;
+    display: grid;
+    box-sizing: border-box;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: 50%;
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .item[aria-selected='true'] .mark {
+    background-color: var(--ov-selection-inactive);
+  }
+
+  .item[data-ov-kind='created'] .mark {
+    border-color: var(--ov-success-fg);
+    color: var(--ov-success-fg);
+  }
+
+  .item[data-ov-kind='removed'] .mark {
+    border-color: var(--ov-error-fg);
+    color: var(--ov-error-fg);
+  }
+
+  .item[data-ov-kind='updated'] .mark {
+    border-color: var(--ov-warning-fg);
+    color: var(--ov-warning-fg);
+  }
+
+  .item[data-ov-kind='relationship'] .mark {
+    border-color: var(--ov-link);
+    color: var(--ov-link);
+  }
+
+  /* A change of unknown time has a dashed ring: its place is the gap it was found after, and the mark does not claim a time. */
+  .item[data-ov-dated='false'] .mark {
+    border-style: dashed;
+  }
+
+  .body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-6);
+    min-width: 0;
+  }
+
+  .glyph {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .what {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .what > b {
+    font-weight: 600;
+  }
+
+  .sub {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    overflow-wrap: anywhere;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4);
+    margin-block-start: var(--ov-spacing-2);
+  }
+
+  /* Dense: the headline and the chips share a line and wrap together. A line of its own is still a line of its own (a change found after a gap says so). */
+  .root[data-ov-density='dense'] .body {
+    flex-flow: row wrap;
+    align-items: center;
+    gap: var(--ov-spacing-2) var(--ov-spacing-8);
+  }
+
+  .root[data-ov-density='dense'] .chips {
+    margin: 0;
+  }
+
+  .root[data-ov-density='dense'] .sub {
+    flex-basis: 100%;
+  }
+
+  /* The end of a comparison a row is marked as: A, in the accent; B, in the second data colour. The letter is the meaning. */
+  .meta {
+    display: flex;
+    justify-content: center;
+  }
+
+  .badge {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background-color: var(--ov-accent);
+    color: var(--ov-fg-over-accent);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .badge[data-ov-ab='B'] {
+    background-color: var(--ov-chart-purple);
+    color: var(--ov-fg-on-data);
+  }
+
+  /* A gap is hatched and fenced by dashed rules: time nobody saw. The start of the history is hatched the other way: time that was never recorded. Neither is
+     a row that can be chosen, and neither is ever folded away. */
+  .gap,
+  .start {
+    padding-block: var(--ov-spacing-8);
+    border-block: 1px dashed var(--ov-border-control);
+  }
+
+  .gap {
+    background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--ov-hover-row) 6px 7px);
+  }
+
+  .start {
+    background-image: repeating-linear-gradient(45deg, transparent 0 6px, var(--ov-hover-row) 6px 7px);
+  }
+
+  .gap .mark,
+  .start .mark {
+    border-style: dotted;
+    color: var(--ov-fg-muted);
+  }
+
+  .gapTitle {
+    font-weight: 600;
+  }
+
+  .gapDetail {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The footer: the one line under the list, as the collection footer is: 12/16 muted tabular text, the count first and the caller's words and commands at
+     the end. A count that is a part of more is a warning. */
+  .footer {
+    display: flex;
+    box-sizing: border-box;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-12);
+    min-width: 0;
+    min-height: 33px;
+    padding: var(--ov-spacing-4) var(--ov-spacing-12);
+    border-top: 1px solid var(--ov-border-subtle);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .count[data-ov-tone='warning'] {
+    color: var(--ov-warning-fg);
+  }
+
+  .footerEnd {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    margin-inline-start: auto;
+  }
+
+  .note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The skeleton of the first read: static bars in the shape of the rows (a time, a mark and a line), with no shimmer. It appears 250 ms after it mounts, so a
+     read that is fast never flashes one, and at once when the person asked for less motion. */
+  .skeleton {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .skeleton {
+    visibility: hidden;
+    animation: reveal 0s linear 250ms forwards;
+  }
+
+  @keyframes reveal {
+    to {
+      visibility: visible;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .skeleton {
+      visibility: visible;
+      animation: none;
+    }
+  }
+
+  .skeletonRow {
+    display: grid;
+    grid-template-columns: var(--_time) 20px minmax(0, 1fr);
+    column-gap: var(--ov-spacing-8);
+    align-items: center;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+  }
+
+  .bar {
+    display: block;
+    width: var(--_w, 100%);
+    height: 8px;
+    border-radius: var(--ov-radius-mark);
+    background-color: var(--ov-progress-track);
+  }
+
+  /* No rows, in words: the room the list had, and the state centred in it. */
+  .state {
+    display: grid;
+    flex: 1 1 auto;
+    place-items: center;
+    min-height: 150px;
+    padding: var(--ov-spacing-12);
+  }
+
+  .failure {
+    padding: var(--ov-spacing-8);
+  }
+}
