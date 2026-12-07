@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TabPanel, Tabs } from '../Tabs';
 import { ViewFrame } from './ViewFrame';
 
@@ -49,4 +49,62 @@ describe('ViewFrame', () => {
     rerender(<ViewFrame label="Items" resetKey="b">y</ViewFrame>);
     expect(body.scrollTop).toBe(0);
   });
+
+  it('names the body by its view, so that a host keeps an offset for each view', () => {
+    render(<ViewFrame label="Items" resetKey="events">x</ViewFrame>);
+    expect(screen.getByRole('region', { name: 'Items' }).getAttribute('data-ov-view')).toBe('events');
+  });
+
+  it('marks a body that reaches over the parent\'s inline padding', () => {
+    render(<ViewFrame label="Items" bleed>x</ViewFrame>);
+    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-bleed')).toBe(true);
+  });
 });
+
+describe('ViewFrame edge', () => {
+  type Callback = (entries: Array<{ isIntersecting: boolean }>) => void;
+  const watched: Array<{ callback: Callback; root: Element | null | undefined; target: Element | undefined; disconnected: boolean }> = [];
+
+  function install() {
+    vi.stubGlobal('IntersectionObserver', class {
+      readonly record: (typeof watched)[number];
+      constructor(callback: Callback, options?: IntersectionObserverInit) {
+        this.record = { callback, root: options?.root as Element | null | undefined, target: undefined, disconnected: false };
+        watched.push(this.record);
+      }
+      observe(target: Element) { this.record.target = target; }
+      disconnect() { this.record.disconnected = true; }
+    });
+  }
+
+  afterEach(() => {
+    watched.length = 0;
+    vi.unstubAllGlobals();
+  });
+
+  it('draws the edge under the chrome only while the body is scrolled, watching a sentinel at the body\'s start', () => {
+    install();
+    const { container } = render(<ViewFrame label="Items" header={<h1>Title</h1>}>x</ViewFrame>);
+    const chrome = container.querySelector('[data-ov-part="view-frame-chrome"]');
+    const body = screen.getByRole('region', { name: 'Items' });
+    const [watch] = watched;
+    expect(watch?.root).toBe(body);
+    expect(watch?.target?.parentElement).toBe(body);
+    expect(chrome?.hasAttribute('data-ov-scrolled')).toBe(false);
+    act(() => { watch?.callback([{ isIntersecting: false }]); });
+    expect(chrome?.hasAttribute('data-ov-scrolled')).toBe(true);
+    act(() => { watch?.callback([{ isIntersecting: true }]); });
+    expect(chrome?.hasAttribute('data-ov-scrolled')).toBe(false);
+  });
+
+  it('watches nothing in a body that does not scroll, and lets go of the sentinel when it unmounts', () => {
+    install();
+    const filled = render(<ViewFrame label="Items" fill>x</ViewFrame>);
+    expect(watched).toHaveLength(0);
+    filled.unmount();
+    const scrolling = render(<ViewFrame label="Items">x</ViewFrame>);
+    scrolling.unmount();
+    expect(watched[0]?.disconnected).toBe(true);
+  });
+});
+
