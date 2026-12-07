@@ -1,0 +1,342 @@
+/* The frame of the time axis and the window: the controls row, the readout, the handles over the strip, the list a person can ask for.
+   The strip itself and the layers it carries are in layers.module.css. Colours are kit tokens, so every rule follows the theme. */
+@layer ov.components {
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    line-height: var(--ov-lh-16);
+  }
+
+  .root[data-ov-size='compact'] {
+    gap: 0;
+    padding-block: var(--ov-spacing-4);
+  }
+
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+    min-block-size: var(--ov-control-height);
+  }
+
+  .readout {
+    display: flex;
+    flex: 1 1 160px;
+    align-items: baseline;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .title {
+    flex: none;
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .detail {
+    min-inline-size: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .reading {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .end {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--ov-spacing-8);
+    margin-inline-start: auto;
+  }
+
+  .details {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8) var(--ov-spacing-16);
+    padding-block: var(--ov-spacing-4);
+  }
+
+  /* The box that takes the pointer: a press anywhere on the track picks a time, and a drag goes on outside it. */
+  .scrub {
+    /* The strip inside sets its own geometry (stripContext.ts); these are the standard size, and the rules below read them. */
+    --_height: 90px;
+    --_top: 24px;
+    --_bottom: 69px;
+    --_line-top: 22px;
+    --_thumb-top: 55px;
+
+    position: relative;
+    min-inline-size: 0;
+    cursor: pointer;
+  }
+
+  .scrub[data-ov-holding='true'] {
+    cursor: grabbing;
+  }
+
+  .scrub[data-ov-disabled='true'] {
+    cursor: default;
+  }
+
+  .off {
+    box-sizing: border-box;
+    block-size: 40px;
+    border: 1px dotted var(--ov-border-raised);
+    border-radius: var(--ov-radius-mark);
+    opacity: 0.6;
+  }
+
+  /* The overlay elements are placed by values the part sets on each one (a position and a width in pixels); these are the left edge and no width. */
+  .handle,
+  .ghost,
+  .labelSlot,
+  .between,
+  .outside,
+  .brush {
+    --_x: 0px;
+    --_from: 0px;
+    --_span: 0px;
+  }
+
+  /* One handle: a line through the strip, a thumb on the coverage band, and (apart, in .labels) the pill that says its time. */
+  .handle {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: 0;
+    transform: translateX(var(--_x));
+    pointer-events: none;
+  }
+
+  .line {
+    position: absolute;
+    inset-block-start: var(--_line-top);
+    inset-block-end: calc(var(--_height) - var(--_bottom));
+    inset-inline-start: -1px;
+    inline-size: 2px;
+    background-color: var(--ov-accent);
+  }
+
+  .handle[data-ov-tone='b'] .line {
+    background-color: var(--ov-chart-purple);
+  }
+
+  /* A handle that is being moved and not yet read draws its line dashed, and the place it was read at stays as a plain line. */
+  .handle[data-ov-previewing='true'] .line {
+    background-color: transparent;
+    border-inline-start: 2px dashed var(--ov-accent);
+    opacity: 0.7;
+  }
+
+  .handle[data-ov-previewing='true'][data-ov-tone='b'] .line {
+    border-inline-start-color: var(--ov-chart-purple);
+  }
+
+  .thumb {
+    position: absolute;
+    inset-block-start: var(--_thumb-top);
+    inset-inline-start: -12px;
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-4);
+    inline-size: 24px;
+    block-size: 18px;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-fg-over-accent);
+    color: var(--ov-bg-island);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    cursor: grab;
+    outline-offset: 1px;
+    pointer-events: auto;
+  }
+
+  .thumb:focus-visible {
+    outline: 2px solid var(--ov-accent);
+  }
+
+  .handle[data-ov-tone='b'] .thumb:focus-visible {
+    outline-color: var(--ov-chart-purple);
+  }
+
+  .thumb[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .grip {
+    inline-size: 1px;
+    block-size: 6px;
+    background-color: var(--ov-border-raised);
+  }
+
+  .ghost {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    inline-size: 0;
+    transform: translateX(var(--_x));
+    pointer-events: none;
+  }
+
+  .ghostLine {
+    position: absolute;
+    inset-block-start: var(--_line-top);
+    inset-block-end: calc(var(--_height) - var(--_bottom));
+    inset-inline-start: -1px;
+    inline-size: 2px;
+    background-color: var(--ov-accent);
+  }
+
+  .ghost[data-ov-tone='b'] .ghostLine {
+    background-color: var(--ov-chart-purple);
+  }
+
+  /* The time between the two handles of a comparison. */
+  .between {
+    position: absolute;
+    inset-block-start: var(--_top);
+    inset-block-end: calc(var(--_height) - var(--_bottom));
+    inset-inline-start: var(--_from);
+    inline-size: var(--_span);
+    background-color: var(--ov-selection-active);
+    opacity: 0.45;
+    pointer-events: none;
+  }
+
+  /* The labels sit in the row above the track, each centred over its handle, kept inside the strip. */
+  .labelSlot {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    transform: translateX(calc(var(--_x) - 50%));
+    pointer-events: none;
+  }
+
+  /* The window: the time outside it is dimmed, the time inside is tinted, and a grip stands at each end. */
+  .outside {
+    position: absolute;
+    inset-block-start: var(--_top);
+    inset-block-end: calc(var(--_height) - var(--_bottom));
+    inset-inline-start: var(--_from);
+    inline-size: var(--_span);
+    background-color: var(--ov-bg-island);
+    opacity: 0.62;
+    pointer-events: none;
+  }
+
+  .brush {
+    position: absolute;
+    inset-block-start: var(--_top);
+    inset-block-end: calc(var(--_height) - var(--_bottom));
+    inset-inline-start: var(--_from);
+    inline-size: var(--_span);
+    background-color: var(--ov-selection-active);
+    opacity: 0.5;
+    pointer-events: none;
+  }
+
+  .windowGrip {
+    position: absolute;
+    inset-block-start: calc(var(--_thumb-top) - 1px);
+    inset-inline-start: -5px;
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-2);
+    inline-size: 10px;
+    block-size: 20px;
+    border: 1px solid var(--ov-border-raised);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--ov-fg-over-accent);
+    cursor: ew-resize;
+    outline-offset: 1px;
+    pointer-events: auto;
+  }
+
+  .windowGrip:focus-visible {
+    outline: 2px solid var(--ov-accent);
+  }
+
+  .windowGrip[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .windowGrip .grip {
+    block-size: 8px;
+  }
+
+  /* The coverage and the busiest times as tables, for a person who asks for the strip as a list. */
+  .list {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    padding-block: var(--ov-spacing-4);
+    color: var(--ov-fg);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .table {
+    inline-size: 100%;
+    border-collapse: collapse;
+    font-variant-numeric: tabular-nums;
+    text-align: start;
+  }
+
+  .table caption {
+    padding-block: var(--ov-spacing-4);
+    font-weight: 600;
+    text-align: start;
+  }
+
+  .table th,
+  .table td {
+    padding: var(--ov-spacing-2) var(--ov-spacing-8);
+    border-block-end: 1px solid var(--ov-border-subtle);
+    text-align: start;
+  }
+
+  .table th {
+    color: var(--ov-fg-muted);
+    font-weight: 600;
+  }
+
+  /* A word for assistive technology that draws nothing (the mock's `.visually-hidden`). */
+  .hidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the visually hidden box takes its own pixel back (the mock's rule) */
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+}

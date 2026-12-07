@@ -20,6 +20,7 @@
     "!dist/components/SourceChips/ExampleStage.d.ts",
     "!dist/components/SourceChips/fixedFeed.d.ts",
     "!dist/components/SourceChips/sourceCatalog.d.ts",
+    "!dist/components/TimeAxis/scenario.d.ts",
     "LICENSE",
     "NOTICE"
   ],
