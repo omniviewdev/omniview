@@ -587,7 +587,11 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
     if (typed.current) {
       // The draft is committed against what is applied now (the draft's own record of it is from before the list loaded), so a text typed and then cleared still clears a saved search.
       if (search.draft !== applied.text) {
-        setSearchProblem(commit({ ...applied, text: search.draft }));
+        const problem = commit({ ...applied, text: search.draft });
+        // A refusal is said after this commit, not in it.
+        queueMicrotask(() => {
+          setSearchProblem(problem);
+        });
       }
 
       typed.current = false;
