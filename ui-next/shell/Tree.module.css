@@ -1,7 +1,7 @@
 /* The sidebar tree (ch12 SB1; the mock's H.tree): a flat list, rows of 24 px, a 26 px step per level, 5 px of selection clearance inside the
    pane and 7 px of row padding, so text sits on a 12 px rail. Those two numbers and the step are the mock's geometry, drawn as track sizes. */
 @layer ov.shell {
-  /* The list is the sidebar's scroll owner (S15). Its 5 px side tracks are the selection clearance. */
+  /* The list is the sidebar's scroll owner (S15). Its scrollbar is the app's one (`global.css`): `scroll` reserves its 8 px lane always, with a transparent track, so the rows never move when the list starts or stops overflowing. Its 5 px side tracks are the selection clearance. */
   .tree {
     display: grid;
     flex: 1 1 auto;

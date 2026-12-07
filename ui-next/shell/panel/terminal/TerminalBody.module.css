@@ -48,8 +48,7 @@
     background-color: var(--ov-bg-editor);
   }
 
-  /* The scrollbar is the shell's: the platform's overlay one, nothing painted at rest, thin while it is shown (written rule: scrollbar mode, appearance and size are the platform's, ch03 section on scroll ownership; the
-     shell reserves no lane, `scrollbar-gutter: auto`, S15). The emulator draws its own, 14 px wide in inline styles, so it is made thin and rounded here and is not drawn at all while there is nothing to scroll to
+  /* The shell's scrollbar is the app's one slim themed scrollbar (`global.css`, decision R21), which replaced the platform's overlay one; the terminal does not use it. The emulator draws its own, 14 px wide in inline styles, so it is made thin and rounded here and is not drawn at all while there is nothing to scroll to
      (`data-scrollable`, set by the adapter once the buffer holds more than the screen): a full-height slider over a screen that does not scroll is a block of grey. The slider's colour is the emulator's own, the text colour at
      20% (40% on hover, 50% pressed), so it follows the theme. It is shown on scroll and on hover by the emulator (opacity), as the platform's is. The inline widths are beaten without `!important` (the built stylesheet may carry
      none, `scripts/ui-flavour.test.mjs`): a maximum size wins over an inline size, and a margin moves the slider whatever its inline offset. */
