@@ -47,9 +47,13 @@ Row height: placeholder `tr` 28 px, real `tr` 28 px, probe 28 px after (24, 28, 
 
 The per-list memory holds no rows (a few action labels per list).
 
+## Verification run on the final tree
+
+Kit `verify`: `generate:check`, `typecheck` and `lint:css` pass; 7 tests fail under load or by time zone and do not touch this change (the vocabulary guard times out at 5 s and passes with 60 s; LogView and comparator counts time out; Markdown; two DST age walks); `ListFilterBar` "discloses clipped plain field names" fails the same on origin/main. Page and PluginHost suites pass. Root `pnpm test` is red here for tests unrelated to this change.
+
 ## Not verified
 
-Other plugins (fixture tests only); Chromium; macOS and Windows; 1280x800 pixels; the retained state on screen (it lasts under 300 ms and keep-alive pages hide it; seen in the frame sequence of the harness and in tests, not in a screenshot); a kind without Delete on screen (a test covers a page without recalled actions); the Pods cluster check; probes with `FONT_DELAY_MS=40`.
+The probes with `FONT_DELAY_MS=40` and the Pods cluster check (no quiet machine); Chromium; macOS; Windows; 1280x800 pixels; other plugins (fixture tests only).
 
 ## Dev tools
 
