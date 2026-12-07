@@ -186,9 +186,9 @@ describe('the detail page of a route', () => {
     expect(screen.getByRole('tab', { name: /Notes\s*2/ })).toBeInTheDocument();
     // A pane: the header and the strip are the frame's chrome, and the tab's panel is the one scroll region.
     expect(document.querySelector('[data-page-slot]')).toHaveAttribute('data-layout', 'pane');
-    const panel = screen.getByRole('tabpanel');
+    const panel = document.querySelector<HTMLElement>('[data-ov-part="tab-panel"]')!;
     expect(panel.parentElement?.getAttribute('data-ov-part')).toBe('view-frame-body');
-    expect(panel.parentElement?.contains(screen.getByRole('tablist'))).toBe(false);
+    expect(panel.parentElement?.contains(document.querySelector('[data-ov-part="view-frame-tabs"]'))).toBe(false);
     expect(panel.parentElement?.contains(screen.getByRole('heading', { level: 1 }))).toBe(false);
   });
 

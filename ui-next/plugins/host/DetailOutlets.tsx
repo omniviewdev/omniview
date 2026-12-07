@@ -195,7 +195,7 @@ function DetailOutlets({ strip, owner, ...host }: Pick<DetailHost, 'route' | 'ta
 
   const selectedId = selected?.id ?? strip.selected;
   return <DetailFocus id={strip.id} selected={selectedId}>
-    <ViewFrame header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
+    <ViewFrame label={strip.label} header={strip.header} fill={!selected && strip.fill} resetKey={selectedId} tabs={<Tabs id={strip.id} label={strip.label} tabs={point ? [...strip.tabs, ...faces] : strip.tabs} selected={selectedId} data-extension-slot={requests[0]?.point} onSelect={id => {
       const peer = faces.find(face => face.id === id);
       if (peer && point && scope) {
         if (scope.current() && scope.authority.eligible(point.placement).includes(peer.binding) && scope.current()) {

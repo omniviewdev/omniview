@@ -2,28 +2,20 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './ViewFrame.module.css';
 
-type ViewFrameBody =
-  | {
-    /** The strip of the view's tabs: fixed chrome, drawn under the header. Its `TabPanel` goes in `children`, which is then the scroll region. */
-    readonly tabs: ReactNode;
-    readonly label?: undefined;
-  }
-  | {
-    readonly tabs?: undefined;
-    /** Names the scroll region ("Settings"). The region is a labelled, focusable `region`, so a keyboard reaches its scrolling. With `tabs`, the tab panel is that stop instead. */
-    readonly label: string;
-  };
-
 export type ViewFrameProps = {
+  /** Names the scroll region ("Settings", "Item sections"): it is a labelled `region`, so a reader finds it and a host can keep where it is scrolled. */
+  readonly label: string;
   /** Fixed chrome: the page header, and any toolbar that belongs to every state of the view. It never scrolls and its layout never changes with the body. */
   readonly header?: ReactNode;
   /** The body does not scroll: its one child fills it and owns its own scrolling (a table, an editor, a log). Use it for a tab that is a virtualized collection. */
   readonly fill?: boolean | undefined;
+  /** The strip of the view's tabs: fixed chrome, drawn under the header. Its `TabPanel` goes in `children`, which is then the scroll region, and the panel (not the region) is the keyboard's stop. */
+  readonly tabs?: ReactNode;
   /** Names what the scroll region shows (the selected tab's id). When it changes the region is scrolled back to its start, so a tab never opens at the offset of the one before it. */
   readonly resetKey?: string | undefined;
   /** The scroll region: the active tab's content, or the view's content. */
   readonly children?: ReactNode;
-} & ViewFrameBody & DataAttributes;
+} & DataAttributes;
 
 /**
  * The frame of a large view: a fixed chrome region (`header`, `tabs`) over ONE scroll region (`children`). The chrome never scrolls away, and its layout does not change when the body's
@@ -40,7 +32,10 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
   useLayoutEffect(() => {
     if (shown.current !== resetKey) {
       shown.current = resetKey;
-      body.current?.scrollTo({ top: 0, left: 0 });
+      if (body.current !== null) {
+        body.current.scrollTop = 0;
+        body.current.scrollLeft = 0;
+      }
     }
   }, [resetKey]);
   const focusable = tabs === undefined;
@@ -53,8 +48,8 @@ export function ViewFrame({ header, tabs, label, fill, resetKey, children, ...re
         className={styles.body}
         data-ov-part="view-frame-body"
         data-ov-fill={fill === true ? '' : undefined}
-        role={focusable ? 'region' : undefined}
-        aria-label={focusable ? label : undefined}
+        role="region"
+        aria-label={label}
         tabIndex={focusable && fill !== true ? 0 : undefined}
       >
         {children}

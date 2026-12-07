@@ -29,6 +29,7 @@ export const WithTabs = () => {
   return (
     <div className={styles.box}>
       <ViewFrame
+        label="Item sections"
         header={<PageHeader title="checkout" level={2} commands={{ primary: { id: 'edit', label: 'Edit', onSelect: () => undefined } }} />}
         tabs={<Tabs id="frame-tabs" label="Item sections" tabs={TABS} selected={selected} onSelect={setSelected} />}
       >

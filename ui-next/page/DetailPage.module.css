@@ -1,6 +1,15 @@
 /* The detail page's own rules, host composition: layer ov.shell, above the kit's parts. The geometry is the mock's: 12 px under the page header (its margin), the strip's own 40 px
    row, and the Overview's `.readable-pair`, two columns that wrap by the page's own width (680 px and 300 px basis, 12 px apart), never by the viewport's. */
 @layer ov.shell {
+  /* The page fills its pane and holds the frame, whose scroll region is the one thing that scrolls. */
+  .page {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+    min-inline-size: 0;
+  }
+
   .top {
     min-width: 0;
   }

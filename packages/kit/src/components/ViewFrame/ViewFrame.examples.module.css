@@ -1,11 +1,13 @@
-/* A bounded box for the examples: a real view is given its height by the page it sits in. */
-.box {
-  box-sizing: border-box;
-  block-size: 360px;
-  inline-size: 100%;
-  border: 1px solid var(--ov-border-subtle);
-}
+@layer ov.components {
+  /* A bounded box for the examples: a real view is given its height by the page it sits in. */
+  .box {
+    box-sizing: border-box;
+    block-size: 360px;
+    inline-size: 100%;
+    border: 1px solid var(--ov-border-subtle);
+  }
 
-.row {
-  padding-block: var(--ov-spacing-4);
+  .row {
+    padding-block: var(--ov-spacing-4);
+  }
 }

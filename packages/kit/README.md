@@ -56,6 +56,29 @@ Use `menuTrigger(menu, record.id, 'context')` on a keyboard-reachable element fo
 
 The **Menu** section of `/?screen=parts` demonstrates toolbar overflow, grouped launch targets, nested commands, tab context actions, checked settings, and a virtualized 20,000-record table.
 
+## Large views: one scroll region
+
+A view that can be longer than the window (a detail page with tabs, a settings page, a plugin's page of sections) has **fixed chrome** and **one scroll region**. The chrome is the title, the actions, the tabs and any toolbar; it never scrolls away and its layout does not change when the tab changes or the content grows. The scroll region is the active tab's content. Never let the page scroll the chrome with it, and never nest a second scroller around a section.
+
+Build it with `ViewFrame`, not with your own CSS: the min-height chain, the reserved scrollbar lane and the bottom inset are the part's.
+
+```tsx
+<ViewFrame
+  label="Sections"
+  header={<PageHeader title={name} commands={commands} />}
+  tabs={<Tabs id={id} label="Sections" tabs={tabs} selected={selected} onSelect={select} />}
+  resetKey={selected}
+>
+  <TabPanel id={id} selected={selected}>{section}</TabPanel>
+</ViewFrame>
+```
+
+- `label` names the scroll region. With no tabs the region is a Tab stop, so the keyboard scrolls it; with tabs the tab panel is the stop.
+- A section that is a virtualized table, an editor or a log owns its scrolling: set `fill`, and the frame adds no scrollbar of its own.
+- A collection page (rows, quick filters, toolbar, footer) is `DataView`, which already keeps its chrome fixed and scrolls the table.
+- The frame fills its parent. In the host, a page that uses it declares `layout: 'pane'`; a page that does not is a document and scrolls whole.
+- `resetKey` scrolls the region to its start when the tab changes, so a tab never opens at the offset of the one before it.
+
 ## Commands
 
 ```sh
