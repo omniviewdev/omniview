@@ -456,10 +456,10 @@ func TestTheHostsCallbackServiceRefusesWhatABoundPluginAsksOfIt(t *testing.T) {
 
 func TestTheHostsCallbackServiceRefusesEveryCallWithThePermissionDeniedClassWhenItHoldsNothing(t *testing.T) {
 	service := credentialhost.NewGeneration(credentialPluginID, nil)
-	_, err := service.Get(t.Context(), []byte("reference"))
+	_, err := service.Get(t.Context(), []byte("reference"), nil)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	require.Equal(t, codes.PermissionDenied, status.Code(service.Invalidate(t.Context(), []byte("reference"), []byte("handle"), 1, credential.TargetRejected)))
-	_, stream, err := service.Watch(t.Context(), []byte("reference"))
+	_, stream, err := service.Watch(t.Context(), []byte("reference"), nil)
 	require.Equal(t, codes.PermissionDenied, status.Code(err))
 	require.Nil(t, stream)
 	_, err = service.Prompt(t.Context(), "operation", credential.ApprovalPendingPrompt{})
@@ -843,6 +843,33 @@ func requireFailedCredentialLoad(t *testing.T, pm *pluginManager, err error, rea
 	require.False(t, bound, "a bind that failed is not kept")
 }
 
+// The features that plugin-sdk v0.31.0 added are each negotiated by both peers. The host offers none of them: a plugin that
+// needs one is refused at the bind, and the SDK sends the host no target, audience, parameter or AWS credential.
+func TestTheHostOffersNoneOfTheCredentialFeaturesOfSDKv031(t *testing.T) {
+	notOffered := []protocol.Feature{
+		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters,
+		protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials,
+	}
+	for _, feature := range notOffered {
+		require.NotContains(t, credentialOffer(), feature)
+	}
+}
+
+// The SDK refuses a declaration of the reserved issuer before the host sees it, so the host's check is not reached through a
+// bind; it stays, as the host's own guard against a lease that cannot be told from one of its store.
+func TestTheHostRefusesAnIssuerOfTheNameThatItReserves(t *testing.T) {
+	declared := func(ids ...string) credential.Inventory {
+		var inventory credential.Inventory
+		for _, id := range ids {
+			inventory.Issuers = append(inventory.Issuers, credential.IssuerDeclaration{ID: id})
+		}
+		return inventory
+	}
+	require.True(t, declaresReservedIssuer(declared("robot", storedLeaseIssuer)))
+	require.False(t, declaresReservedIssuer(declared("robot")))
+	require.False(t, declaresReservedIssuer(credential.Inventory{}))
+}
+
 func TestABindThatFailsInAnyStepFailsTheLoadAndEndsTheProcess(t *testing.T) {
 	require.Equal(t, credentialCanary, devdiag.Redact(credentialCanary), "the redactor leaves the canary alone, so that its absence from the logs says something")
 	for _, test := range []struct {
@@ -858,8 +885,10 @@ func TestABindThatFailsInAnyStepFailsTheLoadAndEndsTheProcess(t *testing.T) {
 		{credentialModeNegotiateError, bindNegotiationRefused, UnloadFailed, []string{"negotiate"}},
 		// The host does not go on to bind a plugin whose declarations it refused.
 		{credentialModeForeignDeclarations, bindDeclarationsRefused, UnloadFailed, []string{"negotiate", "declarations"}},
-		// Nor one that declares an issuer under the name that a lease of a credential that a user entered carries.
-		{credentialModeReservedIssuer, bindIssuerReserved, UnloadFailed, nil},
+		// Nor one that declares an issuer under the name that a lease of a credential that a user entered carries. The SDK
+		// refuses that declaration itself, in the host's client, before declaresReservedIssuer is asked (see
+		// TestTheHostRefusesAnIssuerOfTheNameThatItReserves for the host's own check).
+		{credentialModeReservedIssuer, bindDeclarationsRefused, UnloadFailed, []string{"negotiate", "declarations"}},
 		// The plugin that stalls has the bind and never answers it: the test ends the bind as a deadline does.
 		{credentialModeStall, bindTimedOut, UnloadTimedOut, []string{"negotiate", "declarations", "bind"}},
 	} {

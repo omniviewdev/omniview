@@ -225,12 +225,12 @@ func TestLeaseCacheTheCacheIsTheLeaseSourceOfAGeneration(t *testing.T) {
 			gone = source.Ref
 		}
 	}
-	snapshot, stream, err := gen.Watch(t.Context(), api)
+	snapshot, stream, err := gen.Watch(t.Context(), api, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, stream.Close()) }()
 	require.Equal(t, credential.StatusIssuing, snapshot.Status)
 
-	first, err := gen.Get(t.Context(), api)
+	first, err := gen.Get(t.Context(), api, nil)
 	require.NoError(t, err)
 	require.Equal(t, "tok-1", token(first))
 	require.NotEqual(t, refBytes, len(first.Handle), "a handle is never as long as a reference, so it is never equal to one")
@@ -251,7 +251,7 @@ func TestLeaseCacheTheCacheIsTheLeaseSourceOfAGeneration(t *testing.T) {
 	replaced, err := recv(t, stream)
 	require.NoError(t, err)
 	require.Equal(t, credential.StatusActive, replaced.Status)
-	second, err := gen.Get(t.Context(), api)
+	second, err := gen.Get(t.Context(), api, nil)
 	require.NoError(t, err)
 	require.Equal(t, "tok-2", token(second))
 	require.Equal(t, replaced.Revision, second.Revision)
@@ -262,7 +262,7 @@ func TestLeaseCacheTheCacheIsTheLeaseSourceOfAGeneration(t *testing.T) {
 	parked, err := recv(t, stream)
 	require.NoError(t, err)
 	require.Equal(t, credential.StatusNeedsInteraction, parked.Status, "the replacement was rejected as well: a person has to act")
-	_, err = gen.Get(t.Context(), api)
+	_, err = gen.Get(t.Context(), api, nil)
 	var failure *credential.FailureError
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, credential.ErrInteractionRequired, failure.Kind, "and the plugin is told to sign in, naming its slot")
@@ -275,18 +275,18 @@ func TestLeaseCacheTheCacheIsTheLeaseSourceOfAGeneration(t *testing.T) {
 	require.Equal(t, credential.StatusIssuing, reissuing.Status)
 	_, err = recv(t, stream)
 	require.NoError(t, err)
-	third, err := gen.Get(t.Context(), api)
+	third, err := gen.Get(t.Context(), api, nil)
 	require.NoError(t, err)
 	require.Equal(t, "tok-3", token(third))
 	gen.ReleaseLease(third)
 
-	_, err = gen.Get(t.Context(), gone)
+	_, err = gen.Get(t.Context(), gone, nil)
 	require.ErrorAs(t, err, &failure)
 	require.Equal(t, credential.ErrCredentialRequired, failure.Kind, "a recipe that does not exist is a credential that is required")
 	require.Equal(t, "gone", failure.Slot)
 	rig.issuer.failWith(errors.New(canarySource))
 	rig.clock.skip(2 * time.Hour) // the lease is over
-	_, err = gen.Get(t.Context(), api)
+	_, err = gen.Get(t.Context(), api, nil)
 	require.Equal(t, codes.Internal, status.Code(err), "any other failure is an internal one")
 	requireNoText(t, err, "what the plugin is told")
 	require.Equal(t, 3, rig.issuer.leasesMade())
@@ -300,7 +300,7 @@ func TestLeaseCacheAWatchThatNobodyReadsDoesNotHoldUpTheCacheAndIsEndedWithResou
 	gen := NewGeneration(testPlugin, rig.cache)
 	t.Cleanup(gen.Close)
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": rig.id})
-	_, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref)
+	_, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, stream.Close()) }()
 	held := rig.lease()

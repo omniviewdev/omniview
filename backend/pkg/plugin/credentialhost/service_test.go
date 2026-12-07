@@ -56,7 +56,7 @@ type getResult struct {
 func getInTheBackground(gen *Generation, ref []byte) <-chan getResult {
 	answer := make(chan getResult, 1)
 	go func() {
-		lease, err := gen.Get(context.Background(), ref)
+		lease, err := gen.Get(context.Background(), ref, nil)
 		answer <- getResult{lease, err}
 	}()
 	return answer
@@ -77,7 +77,7 @@ func requireNoText(t *testing.T, v any, what string) {
 func TestGetReturnsTheCurrentLeaseOfTheBoundCredential(t *testing.T) {
 	b := bindOne(t)
 
-	lease, err := b.gen.Get(t.Context(), b.ref)
+	lease, err := b.gen.Get(t.Context(), b.ref, nil)
 
 	require.NoError(t, err)
 	require.EqualValues(t, 1, lease.Revision)
@@ -129,7 +129,7 @@ func TestGetIsRefusedWithTheClassOfWhatTheSourceCouldNotServe(t *testing.T) {
 			b := bindOne(t)
 			b.source.leaseErr = test.fault
 
-			lease, err := b.gen.Get(t.Context(), b.ref)
+			lease, err := b.gen.Get(t.Context(), b.ref, nil)
 
 			require.Error(t, err)
 			test.check(t, err)
@@ -204,7 +204,7 @@ func TestAReferenceThatIsAHandleIsRefusedAsALease(t *testing.T) {
 			b := bindOne(t)
 			carry(t, b)
 
-			lease, err := b.gen.Get(t.Context(), b.ref)
+			lease, err := b.gen.Get(t.Context(), b.ref, nil)
 
 			require.Equal(t, codes.Internal, status.Code(err), "references and handles are separate namespaces")
 			require.Nil(t, lease.Material)
@@ -325,7 +325,7 @@ func TestInvalidateFindsOutThatItsReferenceWasRevokedWhileItWasForwarded(t *test
 func TestAWatchStartsWithTheCurrentRevisionAndStatusAndThenFollowsReplacements(t *testing.T) {
 	b := bindOne(t)
 	b.source.replace("cred", "handle-2", "material-2") // the watch starts after the second revision
-	first, stream, err := b.gen.Watch(t.Context(), b.ref)
+	first, stream, err := b.gen.Watch(t.Context(), b.ref, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, stream.Close()) }()
 	require.Equal(t, credential.Replacement{Revision: 2, Status: credential.StatusActive}, first, "the current revision and status")
@@ -358,7 +358,7 @@ func TestAWatchKeepsOnlyWhatIsNewerThanItsSnapshot(t *testing.T) {
 	gen := NewGeneration(testPlugin, earlySource{source})
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 
-	first, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref)
+	first, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, stream.Close()) }()
 
@@ -370,7 +370,7 @@ func TestAWatchKeepsOnlyWhatIsNewerThanItsSnapshot(t *testing.T) {
 
 func TestAWatchThatOverflowsEndsWithResourceExhaustedAndReleasesItsSubscription(t *testing.T) {
 	b := bindOne(t)
-	_, stream, err := b.gen.Watch(t.Context(), b.ref)
+	_, stream, err := b.gen.Watch(t.Context(), b.ref, nil)
 	require.NoError(t, err)
 	for range watchQueue {
 		b.source.replace("cred", "h", "m")
@@ -386,7 +386,7 @@ func TestAWatchThatOverflowsEndsWithResourceExhaustedAndReleasesItsSubscription(
 	require.Equal(t, codes.ResourceExhausted, status.Code(err), "what is queued is dropped: the reader resubscribes for a new snapshot")
 	_, _, _, open := b.source.counts()
 	require.Zero(t, open, "the subscription at the source is ended")
-	first, again, err := b.gen.Watch(t.Context(), b.ref)
+	first, again, err := b.gen.Watch(t.Context(), b.ref, nil)
 	require.NoError(t, err, "and the reference is not the worse for it")
 	require.EqualValues(t, 1+2*watchQueue, first.Revision)
 	require.NoError(t, again.Close())
@@ -413,7 +413,7 @@ func TestAWatchThatOverflowsBeforeItIsReturnedIsRefusedWithTheClassOfAnOverflow(
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 	ref := set.Sources()[0].Ref
 
-	first, stream, err := gen.Watch(t.Context(), ref)
+	first, stream, err := gen.Watch(t.Context(), ref, nil)
 
 	require.Nil(t, stream)
 	require.Zero(t, first, "nothing is handed out")
@@ -431,7 +431,7 @@ func TestAWatchEndsWhenItsReaderGivesUp(t *testing.T) {
 	t.Run("the context is cancelled", func(t *testing.T) {
 		b := bindOne(t)
 		ctx, cancel := context.WithCancel(t.Context())
-		_, stream, err := b.gen.Watch(ctx, b.ref)
+		_, stream, err := b.gen.Watch(ctx, b.ref, nil)
 		require.NoError(t, err)
 		answer := make(chan error, 1)
 		go func() {
@@ -451,7 +451,7 @@ func TestAWatchEndsWhenItsReaderGivesUp(t *testing.T) {
 		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 		defer cancel()
 
-		_, stream, err := b.gen.Watch(ctx, b.ref)
+		_, stream, err := b.gen.Watch(ctx, b.ref, nil)
 
 		require.Nil(t, stream, "no stream is handed to a reader that has gone")
 		require.Equal(t, codes.DeadlineExceeded, status.Code(err))
@@ -461,7 +461,7 @@ func TestAWatchEndsWhenItsReaderGivesUp(t *testing.T) {
 	})
 	t.Run("the stream is closed", func(t *testing.T) {
 		b := bindOne(t)
-		_, stream, err := b.gen.Watch(t.Context(), b.ref)
+		_, stream, err := b.gen.Watch(t.Context(), b.ref, nil)
 		require.NoError(t, err)
 		answer := make(chan error, 1)
 		go func() {
@@ -500,7 +500,7 @@ func TestAWatchOnACredentialTheSourceCannotSubscribeIsRefusedWithAClass(t *testi
 			b := bindOne(t)
 			b.source.subscribeErr = test.fault
 
-			_, stream, err := b.gen.Watch(t.Context(), b.ref)
+			_, stream, err := b.gen.Watch(t.Context(), b.ref, nil)
 
 			require.Nil(t, stream)
 			test.check(t, err)
@@ -525,7 +525,7 @@ func TestARevocationWhileASubscriptionIsBeingMadeEndsItAndReleasesTheSource(t *t
 	}
 	answer := make(chan watched, 1)
 	go func() {
-		_, stream, err := b.gen.Watch(context.Background(), b.ref)
+		_, stream, err := b.gen.Watch(context.Background(), b.ref, nil)
 		answer <- watched{stream, err}
 	}()
 	awaitSignal(t, parked.entered, "the Watch is subscribing at the source")
@@ -567,7 +567,7 @@ func TestSubscribingAndRevokingTwoHundredTimesLeavesNoGoroutineAndNoSubscription
 
 	for i := range 200 {
 		set := prepareAndCommit(t, gen, "conn", slots)
-		_, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref)
+		_, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref, nil)
 		require.NoError(t, err)
 		reader := make(chan error, 1)
 		go func() {
@@ -605,7 +605,7 @@ func TestRetiringAGenerationEndsEveryOpenWatchAndTheirSubscriptions(t *testing.T
 	var streams []credential.ReplacementStream
 	for i := range 5 {
 		set := prepareAndCommit(t, gen, fmt.Sprintf("conn-%d", i), map[string]CredentialID{"api": "cred"})
-		_, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref)
+		_, stream, err := gen.Watch(t.Context(), set.Sources()[0].Ref, nil)
 		require.NoError(t, err)
 		streams = append(streams, stream)
 	}
@@ -648,7 +648,7 @@ func TestAHandlerParkedInASourceDoesNotHoldUpAnythingElse(t *testing.T) {
 	// test by naming the operation that is blocked, not with the timeout of the package. The handler is let go by the test's
 	// own goroutine.
 	usable := func(g *Generation, ref []byte) error {
-		lease, err := g.Get(context.Background(), ref)
+		lease, err := g.Get(context.Background(), ref, nil)
 		lease.Wipe()
 		return err
 	}
@@ -666,7 +666,7 @@ func TestAHandlerParkedInASourceDoesNotHoldUpAnythingElse(t *testing.T) {
 		{"a Get of another connection", func() error { return usable(gen, fast.Sources()[0].Ref) }},
 		{"a Get of another plugin's Generation", func() error { return usable(elsewhere, other.Sources()[0].Ref) }},
 		{"a Watch of another connection, and its Close", func() error {
-			_, stream, err := gen.Watch(t.Context(), fast.Sources()[0].Ref)
+			_, stream, err := gen.Watch(t.Context(), fast.Sources()[0].Ref, nil)
 			if err != nil {
 				return err
 			}
@@ -747,7 +747,7 @@ func (g *getters) get() {
 			return
 		default:
 		}
-		lease, err := g.gen.Get(context.Background(), *g.current.Load())
+		lease, err := g.gen.Get(context.Background(), *g.current.Load(), nil)
 		lease.Wipe()
 		if err != nil && status.Code(err) != codes.PermissionDenied {
 			g.unexpected.Add(1)
@@ -877,11 +877,11 @@ func TestEveryCallOfTheLeaseSourceSaysWhoIsAskingAndCarriesTheContextOfTheCall(t
 	marker := "the context of the call"
 	ctx := context.WithValue(t.Context(), markerKey{}, marker)
 
-	lease, err := b.gen.Get(ctx, b.ref)
+	lease, err := b.gen.Get(ctx, b.ref, nil)
 	require.NoError(t, err)
 	lease.Wipe()
 	require.NoError(t, b.gen.Invalidate(ctx, b.ref, []byte(canaryHandle), 1, credential.TargetRejected))
-	_, stream, err := b.gen.Watch(ctx, b.ref)
+	_, stream, err := b.gen.Watch(ctx, b.ref, nil)
 	require.NoError(t, err)
 	require.NoError(t, stream.Close())
 
@@ -916,7 +916,7 @@ func TestAWatchWhoseContextEndsAfterTheSourceRegisteredItReleasesTheRegistration
 	set := prepareAndCommit(t, gen, "conn", map[string]CredentialID{"api": "cred"})
 	ref := set.Sources()[0].Ref
 
-	first, stream, err := gen.Watch(ctx, ref)
+	first, stream, err := gen.Watch(ctx, ref, nil)
 
 	require.Nil(t, stream)
 	require.Zero(t, first, "nothing is handed out")

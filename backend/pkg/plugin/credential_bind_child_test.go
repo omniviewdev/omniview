@@ -62,8 +62,9 @@ const (
 	credentialModeNegotiateError = "negotiate-error"
 	// credentialModeForeignDeclarations declares a type of another plugin's namespace.
 	credentialModeForeignDeclarations = "foreign-declarations"
-	// credentialModeReservedIssuer serves the credential capability through the SDK and declares an issuer under the name that
-	// the host reserves to the credentials that users enter by hand.
+	// credentialModeReservedIssuer declares, by hand, an issuer under the name that the host reserves to the credentials that
+	// users enter by hand. The SDK refuses to register an issuer of that name, so the plugin is one that does not go through
+	// the SDK: the host's check stands on its own.
 	credentialModeReservedIssuer = "reserved-issuer"
 	// credentialModeStall never answers the bind.
 	credentialModeStall = "stall"
@@ -97,8 +98,6 @@ func TestCredentialBindChildProcess(t *testing.T) {
 	switch mode {
 	case credentialModeSDK, credentialModeClosed:
 		serveCredentialThroughTheSDK(t, id, "robot", mode == credentialModeClosed)
-	case credentialModeReservedIssuer:
-		serveCredentialThroughTheSDK(t, id, storedLeaseIssuer, false)
 	case credentialModeSources:
 		serveCredentialSources(t, id)
 	default:
@@ -176,11 +175,15 @@ func (f *credentialForeign) Declarations(context.Context, *pb.Version) (*pb.Inve
 		owner = "someone-else"
 	}
 	token := owner + ".token/v1"
-	return &pb.Inventory{
+	inventory := &pb.Inventory{
 		Version: protocol.Version,
 		Types:   []*pb.Type{{Id: token, Fields: []*pb.Field{{Name: "token", Secret: true, Required: true}}}},
 		Slots:   []*pb.Slot{{Name: "api", Accepts: []string{token}}},
-	}, nil
+	}
+	if f.mode == credentialModeReservedIssuer {
+		inventory.Issuers = []*pb.Issuer{{Id: storedLeaseIssuer, Produces: token, RevocationClass: string(credential.TTLBound)}}
+	}
+	return inventory, nil
 }
 
 func (f *credentialForeign) Bind(ctx context.Context, _ *pb.BindRequest) (*pb.Version, error) {

@@ -25,7 +25,7 @@ import (
 // sdkGet is what the SDK does with a Get that returned a lease: it copies the material it sends, and then gives the lease
 // back, once. It returns the copy, which the plugin is given, and the error of the Get.
 func sdkGet(gen *Generation, ref []byte) ([]byte, error) {
-	lease, err := gen.Get(context.Background(), ref)
+	lease, err := gen.Get(context.Background(), ref, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +83,7 @@ func TestALeaseTheRegistryRefusesIsGivenBackToTheSourceByTheRegistryOnce(t *test
 		b := bindOne(t)
 		lend(b, b.ref, false)
 
-		lease, err := b.gen.Get(t.Context(), b.ref)
+		lease, err := b.gen.Get(t.Context(), b.ref, nil)
 
 		require.Equal(t, codes.Internal, status.Code(err))
 		require.Nil(t, lease.Material)
@@ -248,7 +248,7 @@ func TestALeaseIsGivenBackWithNoLockOfTheRegistryHeld(t *testing.T) {
 // with it, after the close as before it: the generation does not hold the lease, and does not refuse to forward its release.
 func TestTheReleaseOfALeaseReachesTheSourceAfterTheGenerationIsClosed(t *testing.T) {
 	b := bindOne(t)
-	lease, err := b.gen.Get(t.Context(), b.ref)
+	lease, err := b.gen.Get(t.Context(), b.ref, nil)
 	require.NoError(t, err)
 
 	b.gen.Close()
@@ -271,10 +271,10 @@ func TestAGenerationWithNoLeaseSourceGivesNothingBack(t *testing.T) {
 // the handle, though the lease is still in the caller's hands, whatever the call came to (a Get, a Watch, a rejection).
 func TestTheRegistryHoldsNoCopyOfALeaseWhileTheCallerHoldsIt(t *testing.T) {
 	b := bindOne(t)
-	lease, err := b.gen.Get(t.Context(), b.ref)
+	lease, err := b.gen.Get(t.Context(), b.ref, nil)
 	require.NoError(t, err)
 	defer b.gen.ReleaseLease(lease)
-	_, stream, err := b.gen.Watch(t.Context(), b.ref)
+	_, stream, err := b.gen.Watch(t.Context(), b.ref, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, stream.Close()) }()
 	require.NoError(t, b.gen.Invalidate(t.Context(), b.ref, []byte(canaryHandle), 1, credential.TargetRejected))

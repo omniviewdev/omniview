@@ -272,13 +272,13 @@ func TestRetiringABindFencesTheSDKBeforeTheRegistryIsClosedAndNeitherIsDoneWithA
 	}
 	fake.mu.Lock()
 	fake.fenceHook = func() {
-		lease, getErr := gen.Get(context.Background(), ref)
+		lease, getErr := gen.Get(context.Background(), ref, nil)
 		gen.ReleaseLease(lease)
 		_, bound := boundCredentialOf(pm, credentialPluginID)
 		note(fmt.Sprintf("fence: the registry serves %t, the bind is in the holder %t", getErr == nil, bound))
 	}
 	fake.stopHook = func() {
-		_, getErr := gen.Get(context.Background(), ref)
+		_, getErr := gen.Get(context.Background(), ref, nil)
 		note(fmt.Sprintf("stop: the registry serves %t", getErr == nil))
 	}
 	fake.mu.Unlock()

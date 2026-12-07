@@ -327,7 +327,7 @@ func (c *attachChain) generation() *credentialhost.Generation {
 }
 
 func (c *attachChain) served(ref []byte) bool {
-	lease, err := c.generation().Get(c.t.Context(), ref)
+	lease, err := c.generation().Get(c.t.Context(), ref, nil)
 	lease.Wipe()
 	return err == nil
 }
