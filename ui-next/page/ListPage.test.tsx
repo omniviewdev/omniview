@@ -228,7 +228,8 @@ describe('ListPage: Clear filters (one, in the toolbar)', () => {
 describe('ListPage: the states of the body', () => {
   it('says it is loading, in a busy status, while the first rows are on their way, with no number on the chips and a count of what is loaded', () => {
     const { container } = render(page({ rows: [], state: { kind: 'loading' }, complete: false }));
-    expect(screen.getByRole('status', { name: 'Loading Items' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Items' })).toHaveAttribute('aria-busy', 'true');
     const strip = screen.getByRole('group', { name: 'Item state' });
     expect(within(strip).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['All', 'Running', 'Failed', 'Done']);
     expect(footer(container)).toBe('0 Items loaded');

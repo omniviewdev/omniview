@@ -975,3 +975,44 @@ it('keeps a selected loaded count when the draft narrows suggestions', () => {
   const selected = editor.getByRole('checkbox', { name: 'worker-01', checked: true });
   expect(within(selected.closest('label')!.parentElement!).getByText('2 loaded')).toBeTruthy();
 });
+
+describe('a pending bar', () => {
+  const pendingBar = (pending: boolean) => (
+    <ListFilterBar
+      label="Search and filter items"
+      search={<SearchField label="Search items" value="" onValueChange={() => undefined} pending={pending} />}
+      fields={FIELDS}
+      pinned={PINS}
+      onPinnedChange={() => undefined}
+      renderEditor={() => <div>editor</div>}
+      onRemoveField={() => undefined}
+      onClear={() => undefined}
+      pending={pending}
+    />
+  );
+
+  it('keeps the Filter command and the pinned fields where they will be, unavailable and still Tab stops, and opens no panel', () => {
+    mockFacetLane(300);
+    render(pendingBar(true));
+    const add = screen.getByRole('button', { name: 'Add filter' });
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.tabIndex).toBe(0);
+    fireEvent.click(add);
+    fireEvent.keyDown(add, { key: 'ArrowDown' });
+    const facet = screen.getAllByRole('button').find((button) => button.hasAttribute('data-ov-filter-field'))!;
+    expect(facet.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(facet);
+    fireEvent.keyDown(facet, { key: 'ArrowDown' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens its panel again once it is no longer pending', () => {
+    mockFacetLane(300);
+    const { rerender } = render(pendingBar(true));
+    rerender(pendingBar(false));
+    const add = screen.getByRole('button', { name: 'Add filter' });
+    expect(add.hasAttribute('aria-disabled')).toBe(false);
+    fireEvent.click(add);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});

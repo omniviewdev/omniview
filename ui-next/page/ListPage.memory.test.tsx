@@ -324,7 +324,7 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     scrollTo(120, 230);
     settle(SCROLL_SETTLE_MS);
     rerender(scoped('none'));
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getAllByRole('row')).toHaveLength(1);
     rerender(scoped('snapshot'));
     expect([region().scrollTop, region().scrollLeft]).toEqual([120, 230]);
     fireEvent.scroll(region());
@@ -359,7 +359,7 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     const memory = memoryOf({ scroll: { top: 400, left: 0 } }).memory;
     contentHeight = 0;
     const { rerender } = render(page(memory, { state: { kind: 'loading' }, rows: [], complete: false }));
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getAllByRole('row')).toHaveLength(1);
     expect(region().scrollTop).toBe(0);
     contentHeight = 2000;
     rerender(page(memory));

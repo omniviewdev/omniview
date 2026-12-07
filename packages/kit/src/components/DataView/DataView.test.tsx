@@ -211,48 +211,47 @@ describe('DataView, the rows', () => {
 describe('DataView, loading (design 13 ES2, plan 1.4)', () => {
   const loading = () => render(view({ state: { kind: 'loading' }, footer: { shown: 0, total: { kind: 'unknown' }, noun: 'item', plural: 'items' } }));
 
-  it('keeps the header, the strip, the toolbar and the footer, and puts the skeleton where the rows will be', () => {
+  it('keeps the header, the strip, the toolbar, the footer and the table header, and puts the placeholder rows where the rows will be', () => {
     loading();
     expect(screen.getByRole('heading', { name: 'Items' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Item state' })).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Tools' })).toBeTruthy();
     expect(screen.getByText('0 items loaded')).toBeTruthy();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Name', 'Status']);
   });
 
   it('is a busy status named for what loads, in the one named region of the view', () => {
     loading();
-    const skeleton = screen.getByRole('status', { name: 'Loading Items' });
-    expect(skeleton.getAttribute('aria-busy')).toBe('true');
+    const status = screen.getByRole('status', { name: 'Loading Items' });
     const region = screen.getByRole('region', { name: 'Items' });
+    expect(region.getAttribute('aria-busy')).toBe('true');
     expect(region.getAttribute('tabindex')).toBe('0');
-    expect(region.contains(skeleton)).toBe(true);
+    expect(region.contains(status)).toBe(true);
     expect(screen.getAllByRole('region')).toHaveLength(1);
   });
 
-  it('has the final column count: a head row of bars and eight rows, one bar for each column', () => {
+  it('draws eight placeholder rows, one bar for each column, inside the table', () => {
     const { container } = loading();
-    const rows = container.querySelectorAll('[data-ov-skeleton-row]');
-    expect(rows).toHaveLength(9);
-    expect(rows[0]?.hasAttribute('data-ov-head')).toBe(true);
+    const rows = container.querySelectorAll('table [data-ov-placeholder]');
+    expect(rows).toHaveLength(8);
     for (const row of rows) {
-      expect(row.children).toHaveLength(2);
+      expect(row.querySelectorAll('td > span')).toHaveLength(2);
     }
   });
 
   it('counts the selection column when the table has one', () => {
     const { container } = render(view({ state: { kind: 'loading' }, table: { rows: [], getRowKey: (row) => row.key, columns, selection: { selected: new Set(), onToggle: () => undefined, label: (row) => row.name } } }));
-    expect(container.querySelector('[data-ov-skeleton-row]')?.children).toHaveLength(3);
+    expect(container.querySelector('[data-ov-placeholder]')?.children).toHaveLength(3);
   });
 
-  it('draws the same bars every time: a skeleton is a static placeholder, never a shimmer', () => {
+  it('draws the same bars every time: a placeholder is static, never a shimmer', () => {
     const first = loading();
-    const widths = [...first.container.querySelectorAll<HTMLElement>('[data-ov-skeleton-row] > span')].map((bar) => bar.getAttribute('style'));
+    const widths = [...first.container.querySelectorAll<HTMLElement>('[data-ov-placeholder] > td > span')].map((bar) => bar.getAttribute('style'));
     first.unmount();
     const second = loading();
-    expect([...second.container.querySelectorAll<HTMLElement>('[data-ov-skeleton-row] > span')].map((bar) => bar.getAttribute('style'))).toEqual(widths);
-    // The mock's widths: 40 + ((row x 37 + column x 53) mod 51) percent, the head row's columns counted from 7 (core.js `H.skeleton`).
-    expect(widths[0]).toBe('--_w: 54%;');
+    expect([...second.container.querySelectorAll<HTMLElement>('[data-ov-placeholder] > td > span')].map((bar) => bar.getAttribute('style'))).toEqual(widths);
+    // The mock's widths: 40 + ((row x 37 + column x 53) mod 51) percent.
+    expect(widths[0]).toBe('--_w: 40%;');
   });
 });
 

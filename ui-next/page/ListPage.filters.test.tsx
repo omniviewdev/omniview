@@ -239,7 +239,7 @@ describe('structured list refresh', () => {
       expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Loading' })).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(retry);
       expect(nextRefresh).not.toHaveBeenCalled();
-      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.getAllByRole('row')).toHaveLength(1);
 
       const deniedRetry = vi.fn();
       rerender(page({
@@ -354,7 +354,7 @@ describe('the filter list through the real toolbar and table', () => {
     const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
     expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
     expect(screen.queryByText('0 Items')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryAllByRole('row').filter((row) => !row.hasAttribute('data-ov-placeholder') && row.closest('tbody') !== null)).toEqual([]);
 
     rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'page', enumeration: 'partial' }, [])} />);
     expect(screen.getByText('No Items loaded in the selected scope yet')).toBeVisible();
@@ -365,6 +365,37 @@ describe('the filter list through the real toolbar and table', () => {
     rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
     expect(screen.getByText('No Items match')).toBeVisible();
     expect(screen.getByText('0 of 5 Items')).toBeVisible();
+  });
+
+  it('draws the search lane, the filters and the table header at once while the list loads, and the lane takes text once the rows are here', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
+    expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
+    expect((search() as HTMLInputElement).readOnly).toBe(true);
+    expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    expect((search() as HTMLInputElement).readOnly).toBe(false);
+    expect(screen.getByRole('button', { name: 'Add filter' }).hasAttribute('aria-disabled')).toBe(false);
+    expect(names()).toHaveLength(5);
+  });
+
+  it('says a view that is reopening is loading, not that its data is stale: no error flashes while the source says it is on its way', () => {
+    const reopening: ListFilterSource<Item> = { ...source({ access: 'stale', received: 'none' }, []), state: { kind: 'loading' }, complete: false };
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={reopening} />);
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Items data is stale')).toBeNull();
+
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...reopening, state: { kind: 'failed', message: 'Current results are not available.' } }} />);
+    expect(screen.getByText('Items data is stale')).toBeInTheDocument();
+  });
+
+  it('says it is refreshing in the footer, beside the rows it keeps, while a retained list is read again', () => {
+    render(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} />);
+    expect(names()).toHaveLength(5);
+    expect(screen.getByText('Refreshing…')).toBeVisible();
   });
 
   it('keeps descriptions and counts separate from option names before and after counts arrive', () => {
@@ -468,8 +499,9 @@ describe('the filter list through the real toolbar and table', () => {
     const pending = source({ received: 'none', enumeration: 'unknown', contextKey: 'pending' });
     rerender(<ListPage kind="filter-list" definition={definition} source={pending} />);
     expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('searchbox')).toHaveProperty('readOnly', true);
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getAllByRole('row')).toHaveLength(1);
 
     const replacement = source({ contextKey: 'items/west' }, [{ name: 'zeta', state: 'running', node: 'Worker-02' }]);
     rerender(<ListPage kind="filter-list" definition={definition} source={replacement} />);

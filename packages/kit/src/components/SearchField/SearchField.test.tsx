@@ -219,6 +219,29 @@ describe('SearchField', () => {
   });
 });
 
+describe('a pending SearchField', () => {
+  it('keeps its place and the focus, takes no text, and says it is busy', () => {
+    const onValueChange = vi.fn();
+    render(field({ pending: true, onValueChange }));
+    const input = screen.getByRole('searchbox', { name: 'Search items' });
+    expect(input.getAttribute('aria-busy')).toBe('true');
+    expect((input as HTMLInputElement).readOnly).toBe(true);
+    expect(input.tabIndex).toBe(0);
+    input.focus();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it('shows no clear button, and is an editable field again when it stops being pending', () => {
+    const { rerender } = render(field({ pending: true, value: 'abc' }));
+    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    rerender(field({ value: 'abc' }));
+    const input = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search items' });
+    expect(input.readOnly).toBe(false);
+    expect(input.hasAttribute('aria-busy')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
+  });
+});
+
 describe('the examples of SearchField', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 

@@ -227,7 +227,7 @@ describe('a filter list under contributionV1', () => {
     replace(entry(filtered('pending', 'none').page, 'filtered-pending'));
     go('widgets');
     expect(screen.getByRole('status', { name: 'Loading Widgets' })).toBeInTheDocument();
-    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.getByRole('searchbox')).toHaveProperty('readOnly', true);
     expect(store.selectors.tab(store.getSnapshot(), id)?.pageState).toEqual({ search: 'alpha' });
     go('widget', { name: 'alpha' });
 
@@ -279,8 +279,8 @@ describe('a filter list under contributionV1', () => {
       expect(refreshButton).toHaveFocus();
       expect(refreshButton).toHaveAttribute('aria-disabled', 'true');
       expect(screen.getByText('Refreshing…')).toBeVisible();
-      expect(screen.queryByRole('table')).toBeNull();
-      expect(screen.queryByRole('searchbox')).toBeNull();
+      expect(screen.getAllByRole('row')).toHaveLength(1);
+      expect(screen.getByRole('searchbox')).toHaveProperty('readOnly', true);
       expect(screen.queryByRole('button', { name: 'Act on widgets' })).toBeNull();
 
       // A fresh publication may have a new binding; that does not replace the page-level utility.
