@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,12 +30,16 @@ const maxPayload = 1 << 20
 //go:embed boot.js
 var bootScript string
 
-// BootScript is the trusted inline source to insert before frontend scripts.
+// pageStatus is what the page is told of the recorder, for the window's profiling indicator: where the trace is written and where the profiling listener is, never the token that opens it.
+type pageStatus struct {
+	Trace    string `json:"trace"`
+	Listener string `json:"listener"`
+}
+
+// BootScript is the trusted inline source to insert before frontend scripts: the probe, with the recorder's status as the page may know it.
 func (r *Recorder) BootScript(inspectorRequested bool) string {
-	if inspectorRequested {
-		return "<script>" + bootScript + "(true);</script>"
-	}
-	return "<script>" + bootScript + "(false);</script>"
+	status, _ := json.Marshal(pageStatus{Trace: r.tracePath, Listener: r.listenerURL}) // Two strings cannot fail; JSON's HTML escaping keeps a path from ending the script.
+	return "<script>" + bootScript + "(" + strconv.FormatBool(inspectorRequested) + "," + string(status) + ");</script>"
 }
 
 type ClockReading struct {
@@ -60,22 +65,24 @@ type processEvidence struct {
 }
 
 type Recorder struct {
-	zero      time.Time
-	pid       int
-	file      *os.File
-	encoder   *json.Encoder
-	mu        sync.Mutex
-	writeErr  error
-	server    *http.Server
-	readyPath string
-	readyFile os.FileInfo
-	captures  captures
+	zero        time.Time
+	pid         int
+	file        *os.File
+	encoder     *json.Encoder
+	mu          sync.Mutex
+	writeErr    error
+	server      *http.Server
+	tracePath   string
+	listenerURL string
+	readyPath   string
+	readyFile   os.FileInfo
+	captures    captures
 }
 
 // Start starts nothing if neither opt-in path is set.
 func Start(tracePath, readyPath string) (*Recorder, error) {
 	if tracePath == "" && readyPath == "" {
-		return nil, nil
+		return nil, nil //nolint:nilnil // The nil Recorder is the disabled one: every method of it does nothing.
 	}
 	zero := time.Now()
 	if !filepath.IsAbs(tracePath) || (readyPath != "" && (!filepath.IsAbs(readyPath) || filepath.Clean(readyPath) == filepath.Clean(tracePath))) {
@@ -85,7 +92,7 @@ func Start(tracePath, readyPath string) (*Recorder, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Recorder{zero: zero, pid: os.Getpid(), file: file, encoder: json.NewEncoder(file)}
+	r := &Recorder{zero: zero, pid: os.Getpid(), file: file, encoder: json.NewEncoder(file), tracePath: tracePath}
 	r.emit(hostEvent{ClockReading: r.clockAt(zero), Stage: "host.main.entry", Phase: "mark"})
 	r.emit(hostEvent{ClockReading: r.clockAt(time.Now()), Stage: "process.host", Phase: "mark", Detail: r.process()})
 	if readyPath != "" {
@@ -240,7 +247,7 @@ func (r *Recorder) listen(readyPath string) error {
 		_ = listener.Close()
 		return err
 	}
-	r.readyPath, r.readyFile = readyPath, info
+	r.readyPath, r.readyFile, r.listenerURL = readyPath, info, "http://"+addr
 	go func() {
 		if err := r.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			fmt.Fprintln(os.Stderr, "wkperf listener:", err)

@@ -201,6 +201,8 @@ export type PluginHostProps = {
    * dimension it declared is a control, and a page and the sidebar of a connection are told what was chosen in it (`ContextV1.scope`). Absent: the window keeps no choice, every such face is the text the plugin wrote, and no page is told a scope (a test of another part).
    */
   readonly scopes?: WindowScopes | undefined;
+  /** What the window's owner adds to the status bar, beside the bell (`ShellProps.statusItems`): the profiling build's indicator. Absent: nothing. */
+  readonly statusItems?: ReactNode;
 };
 
 type Host = {
@@ -1708,7 +1710,7 @@ function useSidebarMenuNavigation(
   }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation]);
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, activity, networker, userActivation, ports: portsOptions, windows, scopes }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const authority = useContext(ExtensionAuthorityContext);
   const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes));
@@ -2253,6 +2255,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         palette={host.palette}
         notices={host.notices}
         settings={host.settings}
+        statusItems={statusItems}
       />
       {navigationDialog}
       {terminals.prompt}

@@ -4,6 +4,8 @@ The profiling experiment leaves the normal host, diagnostics capture API and Wai
 
 The page's side is the new UI's: the host injects the probe (`internal/wkperf/boot.js`) into the HTML before any module, and `ui-next/main.tsx` hands it the window's Wails runtime and marks the first render and commit (`ui-next/perf/wkperf.tsx`). The old shell (`ui/`) has no hook, and a build of it records only the host's own marks. The probe is host only: no shared module exports it and no plugin reads it.
 
+A profiling build of the new UI says so in the status bar, after the path and before the notification bell (`ui-next/perf/WkPerfIndicator.tsx`; drawn only where the `OMNIVIEW_WKPERF_BUILD` Vite define is true, so no other build contains it). The status reads `Profiling` while the host records and `Profiling off` for the same binary launched with no controls, the overhead control. Its tooltip lists the trace file, the profiling listener's loopback address (never its token) and whether the native Inspector was asked for, as the boot script wrote them when the host started: what was requested at launch, not the state of a capture.
+
 ## Run
 
 1. Build a real macOS host from this worktree with the profiling build (`task build:wkperf`), a cgo desktop development build, in a named native workspace, with its matching `.app` bundle and workspace manifest. Do not use the `server` or `production` build tags: they carry no recorder and no inspector. A packaged or release build cannot be profiled, because `RELEASE` ignores the tag. See [development instance profiles](development-instance-profiles.md). The trace and the Go listener work in any profiling build; the WebKit inspector and the native samplers need macOS with cgo.
@@ -100,7 +102,7 @@ pnpm install --frozen-lockfile
 task packages
 GOWORK=off task bindings
 GOWORK=off go test -tags wkperf ./internal/wkperf ./internal/instance ./internal/auditgate . \
-  -run 'TestOptInAndListener|TestBridgeTransactionTrace|TestBootMiddleware|TestWKPerfControlsRemainHostOnly|TestEveryBoundMethodIsClassified|TestStartupAuditCheckCoversRegisteredServices|TestBoundServiceTypesDeclareEveryRegisteredService|TestPolicyMatchesGeneratedBindings'
+  -run 'TestOptInAndListener|TestBridgeTransactionTrace|TestBootScriptTellsThePage|TestBootMiddleware|TestWKPerfControlsRemainHostOnly|TestEveryBoundMethodIsClassified|TestMainRecordsTheLaunchEnvironment|TestStartupAuditCheckCoversRegisteredServices|TestBoundServiceTypesDeclareEveryRegisteredService|TestPolicyMatchesGeneratedBindings'
 pnpm exec tsc -p tsconfig.app.json --noEmit
 node --test internal/wkperf/boot.test.mjs
 task build:wkperf

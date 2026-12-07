@@ -1,4 +1,4 @@
-(inspectorRequested => {
+((inspectorRequested, hostStatus) => {
   if (window.__omniviewWKPerf) return;
   const prefix = 'github.com/omniviewdev/omniview/internal/wkperf.Service.';
   const wailsMeasureName = /^(wails\.bridge\.(?:serialize|fetch|receive-json|parse-json|receive-text)):([A-Za-z0-9_-]{21})$/;
@@ -212,7 +212,14 @@
     }, { once: true });
   }
 
+  // What the window's profiling indicator shows (ui-next/perf/WkPerfIndicator.tsx): where the host writes the trace and where its profiling listener is, and whether the native Inspector was requested.
+  const status = Object.freeze({
+    trace: typeof hostStatus?.trace === 'string' ? hostStatus.trace : '',
+    listener: typeof hostStatus?.listener === 'string' ? hostStatus.listener : '',
+    inspector: inspectorRequested === true,
+  });
   window.__omniviewWKPerf = Object.freeze({
+    status,
     get attached() { return attached; },
     mark,
     markWebKitClock,

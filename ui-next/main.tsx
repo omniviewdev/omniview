@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { WindowAppearance } from './appearance';
 import { TooltipStress } from './parts/TooltipStress';
-import { attachWkPerf, WkPerfCommit } from './perf/wkperf';
+import { attachWkPerf, WkPerfCommit, wkperfStatusItem } from './perf/wkperf';
 import { PluginHostScreen } from './plugins';
 import { createQueryClient } from './queryClient';
 import { isNativeWindow, resolveWindowKind, WindowKindScreen } from './shell';
@@ -19,6 +19,8 @@ import { watchMarketplaceCache } from './shell/plugins-page/marketplace';
 
 // Only a profiler-launched host has a probe in the page (docs/development-wkperf.md): `undefined` otherwise.
 const wkperf = attachWkPerf();
+// The status bar's sign that the build profiles: `undefined` in every build but the profiling build.
+const statusItems = wkperfStatusItem();
 
 // What the window shows comes from the plugins: with no parameter and no hash it opens the first page a loaded plugin contributes, and a plugin names its own
 // route (a native window cannot take a parameter; docs/ui-next/slices/n19-plugin-seam.md, 2.2). `?screen=` picks one of the host's own pages, which exist for
@@ -63,7 +65,7 @@ function Screen() {
   return (
     <WindowAppearance>
       <WindowKindScreen native={isNativeWindow()} resolve={windowKind} settings={<SettingsWindow />}>
-        <PluginHostScreen />
+        <PluginHostScreen statusItems={statusItems} />
       </WindowKindScreen>
     </WindowAppearance>
   );

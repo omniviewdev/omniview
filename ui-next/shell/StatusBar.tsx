@@ -1,5 +1,5 @@
 import { Icon, Text } from '@omniviewdev/kit';
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import type { Platform } from './core/chords';
 import { dispositionOf, type Route } from './core/tabs';
 import { Bell } from './notices/Bell';
@@ -30,10 +30,10 @@ function ParentCrumb({ label, route, platform }: { readonly label: string; reado
 }
 
 /**
- * The status bar holds the panel toggle, the active tab's path (S61) and the notification bell. Only parents with a route are controls;
- * label-only ancestors and the current page are text. The tab model owns the path and refreshes it on a tab switch or a new description.
+ * The status bar holds the panel toggle, the active tab's path (S61), the items the host adds (`items`) and the notification bell. Only parents with a route are controls;
+ * label-only ancestors and the current page are text. The tab model owns the path and refreshes it on a tab switch or a new description. The host's items are drawn as given, after the path: the bar knows nothing of what they are.
  */
-export function StatusBar({ platform }: { readonly platform: Platform }) {
+export function StatusBar({ platform, items }: { readonly platform: Platform; readonly items?: ReactNode }) {
   const store = useTabs();
   const crumbs = useBreadcrumb(store)?.crumbs ?? [];
   const panel = useMaybePanel();
@@ -64,6 +64,7 @@ export function StatusBar({ platform }: { readonly platform: Platform }) {
           })}
         </ol>
       </nav>
+      {items}
       {centre === undefined ? null : <Bell centre={centre} />}
     </footer>
   );

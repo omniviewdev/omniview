@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,4 +206,35 @@ func TestBridgeTransactionTrace(t *testing.T) {
 	}
 	require.NoError(t, scan.Err())
 	require.Equal(t, []string{"bridge.go.http/begin", "bridge.go.handler/begin", "bridge.go.handler/end", "bridge.go.http/end", "clock.anchor/mark"}, stages)
+}
+
+func TestBootScriptTellsThePageWhereTheHostRecordsAndListensButNeverTheToken(t *testing.T) {
+	// Two directories whose joined path would end the script if it were written as it is.
+	dir := filepath.Join(t.TempDir(), "<", "script><b>")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	require.Contains(t, dir, "</script>")
+	tracePath, readyPath := filepath.Join(dir, "trace.ndjson"), filepath.Join(dir, "ready.json")
+	r, err := Start(tracePath, readyPath)
+	require.NoError(t, err)
+	t.Cleanup(r.Close)
+	data, err := os.ReadFile(readyPath)
+	require.NoError(t, err)
+	var ready readiness
+	require.NoError(t, json.Unmarshal(data, &ready))
+
+	script := r.BootScript(true)
+	require.Equal(t, 1, strings.Count(script, "</script>"), "only the script's own closing tag")
+	require.NotContains(t, script, ready.Token)
+	call := script[strings.LastIndex(script, bootScript)+len(bootScript):]
+	require.True(t, strings.HasPrefix(call, "(true,"), call)
+	var status pageStatus
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimPrefix(call, "(true,"), ");</script>")), &status))
+	require.Equal(t, pageStatus{Trace: tracePath, Listener: ready.URL}, status)
+
+	// With no listener the page is told none, and the Inspector request is the caller's.
+	quiet, err := Start(filepath.Join(dir, "quiet.ndjson"), "")
+	require.NoError(t, err)
+	t.Cleanup(quiet.Close)
+	require.Contains(t, quiet.BootScript(false), `(false,{"trace":`)
+	require.Contains(t, quiet.BootScript(false), `,"listener":""});</script>`)
 }

@@ -5,13 +5,14 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 
-const boot = `${readFileSync(new URL('./boot.js', import.meta.url), 'utf8')}(false);`;
+const source = readFileSync(new URL('./boot.js', import.meta.url), 'utf8');
+const boot = `${source}(false);`;
 const callID = 'AbCdEf0123456789_xY-z';
 
-function bootRecorder(Observer = PerformanceObserver) {
+function bootRecorder(Observer = PerformanceObserver, script = boot) {
   const window = { addEventListener() {}, location: { origin: 'https://wkperf.example' } };
   const document = { addEventListener() {} };
-  runInNewContext(boot, { window, document, performance, PerformanceObserver: Observer, console, setTimeout, clearTimeout });
+  runInNewContext(script, { window, document, performance, PerformanceObserver: Observer, console, setTimeout, clearTimeout });
   return { window, document, recorder: window.__omniviewWKPerf };
 }
 
@@ -119,6 +120,20 @@ test('runs unsupported workload without claiming measurements', async () => {
   assert.ok(ran);
   assert.equal(report.status, 'unsupported');
   assert.equal(report.stages, 0);
+});
+
+test('tells the page where the host records and listens and whether the Inspector was asked for, and nothing else the host sent', () => {
+  const { recorder } = bootRecorder(PerformanceObserver, `${source}(true, {"trace":"/private/wkperf/trace.ndjson","listener":"http://127.0.0.1:50321","token":"capability"});`);
+  assert.deepEqual(JSON.parse(JSON.stringify(recorder.status)), { trace: '/private/wkperf/trace.ndjson', listener: 'http://127.0.0.1:50321', inspector: true });
+  assert.ok(Object.isFrozen(recorder.status));
+  assert.doesNotMatch(JSON.stringify(recorder), /capability/);
+});
+
+test('a host with no listener leaves its address empty, and a status of the wrong type is not believed', () => {
+  const none = bootRecorder(PerformanceObserver, `${source}(false, {"trace":"/private/wkperf/trace.ndjson","listener":""});`).recorder;
+  assert.deepEqual(JSON.parse(JSON.stringify(none.status)), { trace: '/private/wkperf/trace.ndjson', listener: '', inspector: false });
+  const wrong = bootRecorder(PerformanceObserver, `${source}(1, {"trace":7,"listener":null});`).recorder;
+  assert.deepEqual(JSON.parse(JSON.stringify(wrong.status)), { trace: '', listener: '', inspector: false });
 });
 
 const patchedCalls = process.env.WKPERF_PATCHED_WAILS_CALLS;
