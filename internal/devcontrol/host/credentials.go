@@ -84,6 +84,28 @@ func (c *credentials) Reset(ctx context.Context, p devcontrol.CredentialResetPar
 	return status, refusal(err)
 }
 
+func (c *credentials) Issuers(context.Context) (any, error) {
+	return c.service.ListCredentialIssuers(), nil
+}
+
+func (c *credentials) Candidates(ctx context.Context, p devcontrol.CredentialCandidatesParams) (any, error) {
+	candidates, err := c.service.ListCredentialCandidates(ctx, p.IssuerPlugin, p.Issuer)
+	return candidates, refusal(err)
+}
+
+func (c *credentials) CreateIssued(ctx context.Context, p devcontrol.CredentialCreateIssuedParams) (any, error) {
+	info, err := c.service.CreateIssuedCredential(ctx, p.PluginID, plugin.CreateIssuedCredentialRequest{
+		IssuerPlugin: p.IssuerPlugin, Issuer: p.Issuer, Label: p.Label,
+		Parameters: plugin.IssuedParameters{Candidate: p.Parameters.Candidate, MaxLeaseSeconds: p.Parameters.MaxLeaseSeconds},
+	})
+	return info, refusal(err)
+}
+
+func (c *credentials) ResetRecipe(ctx context.Context, p devcontrol.CredentialResetRecipeParams) (any, error) {
+	reset, err := c.service.ResetIssuedCredential(ctx, p.PluginID, p.CredentialID)
+	return reset, refusal(err)
+}
+
 // serviceMaterial is the material in the form that the service takes, which only its own decoder makes. The copy of it that is made on
 // the way is wiped once it is decoded; the strings of the decoded material cannot be, as the service says of its own.
 func serviceMaterial(fields devcontrol.CredentialMaterial) (plugin.CredentialMaterial, error) {

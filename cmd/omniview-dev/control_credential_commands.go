@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -22,10 +23,12 @@ import (
 // The credentials commands drive the host's credential service through the development control endpoint, as every other control command
 // reaches the host: the target is selected and authenticated the same way, and only a development instance has the endpoint. Their answers
 // are for people unless --json asks for the response envelope. Material is read from a file or from standard input and from nowhere else,
-// and is never printed: no flag, positional argument or environment variable takes it.
+// and is never printed: no flag, positional argument or environment variable takes it. The parameters of an issued credential are read the
+// same way, and a refusal of what is read never quotes it.
 
 const (
-	// maxCredentialMaterialBytes bounds what is read as material, as the control protocol bounds a request.
+	// maxCredentialMaterialBytes bounds what is read as material, or as the parameters of an issued credential, as the control protocol
+	// bounds a request.
 	maxCredentialMaterialBytes = 1 << 20
 	// credentialInputExit is the exit status of input that a command cannot use, as a usage error is.
 	credentialInputExit = 2
@@ -49,6 +52,10 @@ const (
 	credentialsBind         = "credentials.bind"
 	credentialsUnbind       = "credentials.unbind"
 	credentialsReset        = "credentials.reset"
+	credentialsIssuers      = "credentials.issuers"
+	credentialsCandidates   = "credentials.candidates"
+	credentialsCreateIssued = "credentials.create-issued"
+	credentialsResetRecipe  = "credentials.reset-recipe"
 	// operationAccepted and operationRunning are the statuses of an operation that has not ended.
 	operationAccepted = "accepted"
 	operationRunning  = "running"
@@ -61,9 +68,17 @@ const credentialMaterialHelp = "Material is the text of each field of the creden
 	"type it into a shell command to supply the standard input, which the shell keeps in its history: use a file that only you can read,\n" +
 	"or a command that prints it."
 
+// issuedParametersHelp is what the help of the command that takes the parameters of an issued credential says of them.
+const issuedParametersHelp = "The parameters are what the issuer is asked for with every lease, as one JSON object of text values read from the file\n" +
+	"named by --parameters-file, or from standard input when that is -, for example {\"candidate\":\"KEY\",\"maxLeaseSeconds\":\"3600\"}.\n" +
+	"candidate is the key of one of the candidates that credentials candidates lists. maxLeaseSeconds is the longest that a lease may live,\n" +
+	"from 2 to 86400, and is the host's default of an hour when it is left out or 0. They are read as material is, from a file or from\n" +
+	"standard input and from nowhere else, and a refusal of what is read never quotes it."
+
 // credentialFlags are the values of the flags of one credentials command.
 type credentialFlags struct {
 	plugin, credential, connection, slot, kind, label, apply, erase, materialFile string
+	issuerPlugin, issuer, parametersFile                                          string
 	confirmed                                                                     bool
 }
 
@@ -76,7 +91,7 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 	case credentialsDeclarations:
 		leaf.Short = "Show the credential types a plugin accepts and the slots of its connections"
 	case credentialsList:
-		leaf.Short = "List the credentials stored for a plugin, without their material"
+		leaf.Short = "List the credentials of a plugin, stored and issued, without their material"
 	case credentialsCreate:
 		leaf.Short = "Store a credential for a plugin"
 		leaf.Long = leaf.Short + ".\n\n" + credentialMaterialHelp +
@@ -88,13 +103,13 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 	case credentialsRename:
 		leaf.Short = "Give a stored credential another label"
 	case credentialsDelete:
-		leaf.Short = "Delete a stored credential"
+		leaf.Short = "Delete a credential, stored or issued"
 		leaf.Long = leaf.Short + ".\n\nA connection bound to it is refused its next start until its slot is bound to another credential " +
 			"or cleared. Deleting it does not revoke it at the service that issued it."
 	case credentialsBindings:
 		leaf.Short = "List the credential bindings of a plugin, or of one of its connections"
 	case credentialsBind:
-		leaf.Short = "Bind a stored credential to a slot of a connection"
+		leaf.Short = "Bind a credential, stored or issued, to a slot of a connection"
 		leaf.Long = leaf.Short + ".\n\n--apply " + devcontrol.CredentialApplyNow + " restarts a connection that runs, on the binding, at once. --apply " +
 			devcontrol.CredentialApplyNextStart + " leaves it as it is until it is started again. The binding is saved whatever the restart comes to."
 	case credentialsUnbind:
@@ -106,6 +121,27 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 		leaf.Long = leaf.Short + " in this development instance, and the files that the host keeps beside the store. It is the way out of a store " +
 			"that cannot be used for a reason that only a person ends. It cannot be undone, so it must be confirmed twice: --erase names what is " +
 			"erased, exactly " + devcontrol.CredentialEraseEverything + ", and --yes confirms it."
+	case credentialsIssuers:
+		leaf.Short = "List the issuers that plugins declare, and whether the host serves them"
+		leaf.Long = leaf.Short + ".\n\nAn issuer makes the short-lived credentials of its plugin. Only a plugin that runs with credential support is " +
+			"listed. The host serves an issuer that takes no other credential as input, asks no person and makes leases that end of themselves; " +
+			"for any other the reason is shown, and no credential can be made of it. Use candidates to see what an issuer that is served offers."
+	case credentialsCandidates:
+		leaf.Short = "List what an issuer offers to make a credential of"
+		leaf.Long = leaf.Short + ".\n\nNothing is issued by it. The key of a candidate is the candidate that create-issued names in its parameters. " +
+			"The issuer's plugin must be running, and the issuer one that credentials issuers lists as served."
+	case credentialsCreateIssued:
+		leaf.Short = "Make a credential that a plugin issues, for the connections of a plugin"
+		leaf.Long = leaf.Short + ".\n\n" + issuedParametersHelp + "\nNothing is issued by it: it keeps a recipe, and the host asks the issuer for a lease " +
+			"when a connection that is bound to the credential starts, and renews the lease before it ends. --plugin is the plugin whose " +
+			"connections use the credential, which must be running and have a slot that takes the type that the issuer makes; --issuer-plugin and " +
+			"--issuer name the issuer, as credentials issuers lists it. Bind the credential to a slot with bind, as one that was entered."
+	case credentialsResetRecipe:
+		leaf.Short = "Make the host ask the issuer again for a credential that it stopped asking for"
+		leaf.Long = leaf.Short + ".\n\nThe host stops asking when the issuer needs a person or refuses what it was asked, or when the target " +
+			"rejected a lease and then its replacement: list shows such a credential as needs-attention. Deal with the cause first. This only " +
+			"tells the host to try again, and it stops again if the same thing happens. A credential that the host had not stopped asking for " +
+			"is left as it is, and the command says so."
 	}
 }
 
@@ -130,11 +166,13 @@ func bindCredentialControlCommand(command *controlCommand, flags *pflag.FlagSet,
 }
 
 func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credentialFlags) {
-	if operation != credentialsStatus && operation != credentialsReset {
+	if operation != credentialsStatus && operation != credentialsReset && operation != credentialsIssuers && operation != credentialsCandidates {
 		flags.StringVar(&f.plugin, "plugin", "", "plugin ID")
 	}
 	applyUsage := devcontrol.CredentialApplyNow + " or " + devcontrol.CredentialApplyNextStart + ": when a connection that runs takes the change"
 	materialUsage := "JSON object of the field values: a file, or - for standard input"
+	issuerPluginUsage := "ID of the plugin whose issuer is used"
+	issuerUsage := "issuer within that plugin, as credentials issuers lists it"
 	switch operation {
 	case credentialsCreate:
 		flags.StringVar(&f.kind, "type", "", "credential type ID, as credentials declarations lists it")
@@ -162,6 +200,16 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 	case credentialsReset:
 		flags.StringVar(&f.erase, "erase", "", "name what is erased: "+devcontrol.CredentialEraseEverything)
 		flags.BoolVar(&f.confirmed, "yes", false, "confirm the reset")
+	case credentialsCandidates:
+		flags.StringVar(&f.issuerPlugin, "issuer-plugin", "", issuerPluginUsage)
+		flags.StringVar(&f.issuer, "issuer", "", issuerUsage)
+	case credentialsCreateIssued:
+		flags.StringVar(&f.issuerPlugin, "issuer-plugin", "", issuerPluginUsage)
+		flags.StringVar(&f.issuer, "issuer", "", issuerUsage)
+		flags.StringVar(&f.label, "label", "", "label of the credential")
+		flags.StringVar(&f.parametersFile, "parameters-file", "", "JSON object of the parameters: a file, or - for standard input")
+	case credentialsResetRecipe:
+		flags.StringVar(&f.credential, "credential", "", "ID of the issued credential")
 	}
 }
 
@@ -169,8 +217,13 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 // addressed without is there, and nothing else: the credential service validates every value in its own words.
 func credentialParams(operation string, f *credentialFlags, in io.Reader) (any, error) {
 	switch operation {
-	case credentialsStatus:
+	case credentialsStatus, credentialsIssuers:
 		return devcontrol.EmptyParams{}, nil
+	case credentialsCandidates:
+		if err := requireIssuer(f); err != nil {
+			return nil, err
+		}
+		return devcontrol.CredentialCandidatesParams{IssuerPlugin: f.issuerPlugin, Issuer: f.issuer}, nil
 	case credentialsReset:
 		if !f.confirmed {
 			return nil, controlUsage("credentials reset erases every stored credential and binding of every plugin in this development " +
@@ -202,6 +255,13 @@ func credentialParams(operation string, f *credentialFlags, in io.Reader) (any, 
 		return devcontrol.CredentialDeleteParams{PluginID: f.plugin, CredentialID: f.credential}, nil
 	case credentialsBind:
 		return bindCredentialParams(f)
+	case credentialsCreateIssued:
+		return createIssuedCredentialParams(f, in)
+	case credentialsResetRecipe:
+		if err := requireCredentialID(f); err != nil {
+			return nil, err
+		}
+		return devcontrol.CredentialResetRecipeParams{PluginID: f.plugin, CredentialID: f.credential}, nil
 	}
 	return unbindCredentialParams(f)
 }
@@ -262,14 +322,110 @@ func unbindCredentialParams(f *credentialFlags) (any, error) {
 	return devcontrol.CredentialUnbindParams{PluginID: f.plugin, ConnectionID: f.connection, Slot: f.slot, Apply: f.apply}, nil
 }
 
-// readCredentialMaterial reads the material from the file named by path, or from standard input when path is -. Whatever is wrong with
-// what it reads, it says in words that hold none of it: the error of a JSON decoder names the character that it found where it expected
-// another, which is the material, and the path may be the material too, for a person who put it where the path goes.
-func readCredentialMaterial(path string, in io.Reader) (devcontrol.CredentialMaterial, error) {
-	if path == "" {
-		return nil, controlUsage("--material-file is required: a file holding a JSON object of the credential's field values, or - for standard input")
+// requireIssuer checks what an issuer cannot be addressed without: the ID of its plugin, and its name, which is the plugin's own text, so
+// that only its presence is checked.
+func requireIssuer(f *credentialFlags) error {
+	if requireControlID(f.issuerPlugin) != nil {
+		return controlUsage("--issuer-plugin requires a plugin ID")
 	}
-	data, err := readMaterialBytes(path, in, maxCredentialMaterialBytes)
+	if f.issuer == "" {
+		return controlUsage("--issuer is required")
+	}
+	return nil
+}
+
+func createIssuedCredentialParams(f *credentialFlags, in io.Reader) (any, error) {
+	if err := requireIssuer(f); err != nil {
+		return nil, err
+	}
+	if f.label == "" {
+		return nil, controlUsage("--label is required")
+	}
+	parameters, err := readIssuedParameters(f.parametersFile, in)
+	if err != nil {
+		return nil, err
+	}
+	return devcontrol.CredentialCreateIssuedParams{
+		PluginID: f.plugin, IssuerPlugin: f.issuerPlugin, Issuer: f.issuer, Parameters: parameters, Label: f.label,
+	}, nil
+}
+
+// readIssuedParameters reads what an issuer is asked for: the candidate, and the longest lease as a whole number of seconds. What they may
+// be is for the credential service to say. The names are the two that it takes, and text that is not a number cannot be sent as one.
+func readIssuedParameters(path string, in io.Reader) (devcontrol.CredentialIssuedParameters, error) {
+	var parameters devcontrol.CredentialIssuedParameters
+	input := parametersInput()
+	values, err := input.read(path, in)
+	if err != nil {
+		return parameters, err
+	}
+	for name, value := range values {
+		switch name {
+		case "candidate":
+			parameters.Candidate = value
+		case "maxLeaseSeconds":
+			if parameters.MaxLeaseSeconds, err = strconv.ParseInt(value, 10, 64); err != nil {
+				return parameters, input.refuse(input.shape)
+			}
+		default:
+			return parameters, input.refuse(input.shape)
+		}
+	}
+	return parameters, nil
+}
+
+// objectInput is one JSON object of text values that a command reads from the file named by a flag, or from standard input when that is -,
+// and the words of its refusals. Whatever is wrong with what it reads, it says in words that hold none of it: the error of a JSON decoder
+// names the character that it found where it expected another, which is the material, and the path may be the material too, for a person
+// who put it where the path goes.
+type objectInput struct {
+	flag    string // the flag that names the file
+	holds   string // what the file holds, as the refusal of a missing flag says it
+	subject string // what the input is, as the refusal of a missing standard input says it
+	size    string // the refusal of an input that cannot be read, or is too large
+	shape   string // the refusal of an input that is not one JSON object of text values
+}
+
+// materialInput is the material of a credential, as create and replace read it.
+func materialInput() objectInput {
+	return objectInput{
+		flag:    "--material-file",
+		holds:   "a JSON object of the credential's field values",
+		subject: "the credential material",
+		size:    "the credential material cannot be read, or is larger than 1 MiB",
+		shape:   "the credential material must be one JSON object of text values, for example {\"token\":\"...\"}",
+	}
+}
+
+// parametersInput is what an issuer is asked for, as create-issued reads it. It is settings and no secret, and it comes in as material
+// does, so that there is one way in for both: with the same bound, and the same silence about what was read.
+func parametersInput() objectInput {
+	return objectInput{
+		flag:    "--parameters-file",
+		holds:   "a JSON object of the parameters that the issuer is asked for",
+		subject: "the issuer parameters",
+		size:    "the issuer parameters cannot be read, or are larger than 1 MiB",
+		shape: "the issuer parameters must be one JSON object of text values that names only candidate and maxLeaseSeconds, the second a " +
+			"whole number of seconds, for example {\"candidate\":\"KEY\",\"maxLeaseSeconds\":\"3600\"}",
+	}
+}
+
+func (i objectInput) refuse(message string) error {
+	return devcontract.Fail(credentialInputExit, "invalid_params", message)
+}
+
+// readCredentialMaterial reads the material of a credential from the file named by path, or from standard input when path is -.
+func readCredentialMaterial(path string, in io.Reader) (devcontrol.CredentialMaterial, error) {
+	fields, err := materialInput().read(path, in)
+	return devcontrol.CredentialMaterial(fields), err
+}
+
+// read reads the object from the file named by path, or from standard input when path is -.
+func (i objectInput) read(path string, in io.Reader) (map[string]string, error) {
+	if path == "" {
+		return nil, controlUsage(i.flag + " is required: a file holding " + i.holds + ", or - for standard input")
+	}
+	data, err := i.readBytes(path, in, maxCredentialMaterialBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -277,42 +433,36 @@ func readCredentialMaterial(path string, in io.Reader) (devcontrol.CredentialMat
 	var fields map[string]*string
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	if decoder.Decode(&fields) != nil || fields == nil || decoder.Decode(new(any)) != io.EOF {
-		return nil, invalidCredentialMaterial()
+		return nil, i.refuse(i.shape)
 	}
-	material := make(devcontrol.CredentialMaterial, len(fields))
+	values := make(map[string]string, len(fields))
 	for name, value := range fields {
 		if value == nil { // A JSON null is no text.
-			return nil, invalidCredentialMaterial()
+			return nil, i.refuse(i.shape)
 		}
-		material[name] = *value
+		values[name] = *value
 	}
-	return material, nil
+	return values, nil
 }
 
-// invalidCredentialMaterial is the refusal of material that is not one JSON object of text values. It says nothing of what was read.
-func invalidCredentialMaterial() error {
-	return devcontract.Fail(credentialInputExit, "invalid_params", "the credential material must be one JSON object of text values, "+
-		"for example {\"token\":\"...\"}")
-}
-
-// readMaterialBytes reads at most limit bytes of material from the file named by path, or from in when path is -.
-func readMaterialBytes(path string, in io.Reader, limit int64) ([]byte, error) {
+// readBytes reads at most limit bytes of the input from the file named by path, or from in when path is -.
+func (i objectInput) readBytes(path string, in io.Reader, limit int64) ([]byte, error) {
 	source := in
 	if path != "-" {
 		file, err := os.Open(path)
 		if err != nil {
-			return nil, devcontract.Fail(credentialInputExit, "invalid_params", "cannot read the --material-file")
+			return nil, i.refuse("cannot read the " + i.flag)
 		}
 		defer file.Close()
 		source = file
 	}
 	if source == nil {
-		return nil, devcontract.Fail(credentialInputExit, "invalid_params", "standard input is not available for the credential material")
+		return nil, i.refuse("standard input is not available for " + i.subject)
 	}
 	data, err := io.ReadAll(io.LimitReader(source, limit+1))
 	if err != nil || int64(len(data)) > limit {
 		clear(data)
-		return nil, devcontract.Fail(credentialInputExit, "invalid_params", "the credential material cannot be read, or is larger than 1 MiB")
+		return nil, i.refuse(i.size)
 	}
 	return data, nil
 }
@@ -392,6 +542,12 @@ func renderCredentialResult(out io.Writer, operation string, params any, respons
 		return renderResult(response, func(declarations devcontrol.CredentialDeclarations) { printDeclarations(out, declarations) })
 	case credentialsList:
 		return renderResult(response, func(infos []devcontrol.CredentialInfo) { printCredentialList(out, params, infos) })
+	case credentialsIssuers:
+		return renderResult(response, func(issuers []devcontrol.CredentialIssuer) { printIssuers(out, issuers) })
+	case credentialsCandidates:
+		return renderResult(response, func(candidates []devcontrol.CredentialCandidate) { printCandidates(out, params, candidates) })
+	case credentialsResetRecipe:
+		return renderResult(response, func(reset devcontrol.CredentialRecipeReset) { printRecipeReset(out, params, reset) })
 	case credentialsBindings:
 		return renderResult(response, func(bindings []devcontrol.CredentialBinding) { printBindings(out, params, bindings) })
 	case credentialsBind, credentialsUnbind:
@@ -408,11 +564,13 @@ func renderCredentialResult(out io.Writer, operation string, params any, respons
 	return renderResult(response, func(info devcontrol.CredentialInfo) { printCredential(out, credentialChangeWords(operation), info) })
 }
 
-// credentialChangeWords is what a change of a stored credential says that it did.
+// credentialChangeWords is what a change of a credential says that it did.
 func credentialChangeWords(operation string) string {
 	switch operation {
 	case credentialsCreate:
 		return "created"
+	case credentialsCreateIssued:
+		return "created issued"
 	case credentialsReplace:
 		return "replaced the material of"
 	}
@@ -488,22 +646,141 @@ func fieldWords(field devcontrol.CredentialFieldDeclaration) string {
 func printCredentialList(out io.Writer, params any, infos []devcontrol.CredentialInfo) {
 	if len(infos) == 0 {
 		if listed, ok := params.(devcontrol.CredentialPluginParams); ok {
-			fmt.Fprintf(out, "no stored credentials for plugin %s\n", printable(listed.PluginID))
+			fmt.Fprintf(out, "no credentials, stored or issued, for plugin %s\n", printable(listed.PluginID))
 		}
 		return
 	}
 	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
-	fmt.Fprintln(table, "ID\tTYPE\tLABEL\tSTATUS\tREVISION\tUPDATED")
+	fmt.Fprintln(table, "ID\tKIND\tTYPE\tLABEL\tSTATUS\tISSUER\tLEASE\tEXPIRES\tREVISION\tUPDATED")
 	for _, info := range infos {
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%d\t%s\n", printable(info.ID), printable(info.Type), printable(info.Label), printable(info.Status),
-			info.Revision, info.Updated.UTC().Format(time.RFC3339))
+		issuer, lease, expires, revision := "-", "-", "-", strconv.FormatUint(info.Revision, 10)
+		if issued := info.Issued; issued != nil {
+			issuer = printable(issued.IssuerPlugin) + "/" + printable(issued.Issuer)
+			lease, revision = leaseState(issued.Lease), "-"
+			if issued.Lease.Expires != nil {
+				expires = issued.Lease.Expires.UTC().Format(time.RFC3339)
+			}
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", printable(info.ID), kindWords(info.Kind), printable(info.Type),
+			printable(info.Label), printable(info.Status), issuer, lease, expires, revision, info.Updated.UTC().Format(time.RFC3339))
 	}
 	_ = table.Flush()
 }
 
+// kindWords is how a credential comes to be, in words: a record that cannot be read has no kind that is known.
+func kindWords(kind string) string {
+	if kind == "" {
+		return "unknown"
+	}
+	return printable(kind)
+}
+
+// leaseState is the state of a lease in words, with how the last attempt to make or renew it failed when it did.
+func leaseState(lease devcontrol.CredentialLease) string {
+	if lease.Failure == "" {
+		return printable(lease.State)
+	}
+	return printable(lease.State) + " (" + printable(lease.Failure) + ")"
+}
+
 func printCredential(out io.Writer, did string, info devcontrol.CredentialInfo) {
+	if info.Issued != nil {
+		printIssuedCredential(out, did, info, *info.Issued)
+		return
+	}
 	fmt.Fprintf(out, "%s credential %s\n  plugin:   %s\n  type:     %s\n  label:    %s\n  status:   %s\n  revision: %d\n",
 		did, printable(info.ID), printable(info.Plugin), printable(info.Type), printable(info.Label), printable(info.Status), info.Revision)
+}
+
+// printIssuedCredential says what is known of a credential that a plugin issues. A lease that is not held yet is the state of one that was
+// just made, so it says that nothing is issued when it is made: a person who has just made one looks for a lease.
+func printIssuedCredential(out io.Writer, did string, info devcontrol.CredentialInfo, issued devcontrol.CredentialIssuance) {
+	longest := "the host's default"
+	if issued.Parameters.MaxLeaseSeconds != 0 {
+		longest = strconv.FormatInt(issued.Parameters.MaxLeaseSeconds, 10) + " seconds"
+	}
+	fmt.Fprintf(out, "%s credential %s\n  plugin:    %s\n  type:      %s\n  label:     %s\n  status:    %s\n  issuer:    %s/%s\n  candidate: %s\n"+
+		"  max lease: %s\n  lease:     %s\n", did, printable(info.ID), printable(info.Plugin), printable(info.Type), printable(info.Label),
+		printable(info.Status), printable(issued.IssuerPlugin), printable(issued.Issuer), printable(issued.Parameters.Candidate), longest,
+		leaseState(issued.Lease))
+	if issued.Lease.State == "idle" {
+		fmt.Fprintln(out, "nothing is issued yet: the issuer is asked for a lease when a connection that is bound to the credential starts")
+	}
+}
+
+func printIssuers(out io.Writer, issuers []devcontrol.CredentialIssuer) {
+	if len(issuers) == 0 {
+		fmt.Fprintln(out, "no issuers: no plugin that runs with credential support declares one")
+		return
+	}
+	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
+	fmt.Fprintln(table, "PLUGIN\tISSUER\tPRODUCES\tSERVED\tWHY NOT")
+	for _, issuer := range issuers {
+		served, why := "yes", "-"
+		if !issuer.Serving {
+			served, why = "no", issuerReasonWords(issuer.Reason)
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", printable(issuer.Plugin), printable(issuer.Issuer), printable(issuer.Produces), served, why)
+	}
+	_ = table.Flush()
+}
+
+// issuerReasonWords is why the host does not serve an issuer, in the words of the service's three reasons.
+func issuerReasonWords(reason string) string {
+	switch reason {
+	case "needs-input":
+		return "needs-input: it takes other credentials as input, which the host does not give it"
+	case "asks-a-person":
+		return "asks-a-person: it may ask the user to sign in or to answer, and the host has no surface for that"
+	case "revokes":
+		return "revokes: its leases are revoked upstream rather than left to end, which the host does not do"
+	}
+	return dash(printable(reason))
+}
+
+func printCandidates(out io.Writer, params any, candidates []devcontrol.CredentialCandidate) {
+	if len(candidates) == 0 {
+		if asked, ok := params.(devcontrol.CredentialCandidatesParams); ok {
+			fmt.Fprintf(out, "no candidates: issuer %s of plugin %s offers none\n", printable(asked.Issuer), printable(asked.IssuerPlugin))
+		}
+		return
+	}
+	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
+	fmt.Fprintln(table, "KEY\tTYPE\tIDENTITY\tPROVENANCE\tTIER\tTARGET CLAIMS")
+	for _, candidate := range candidates {
+		tier, claims := "-", make([]string, 0, len(candidate.TargetClaims))
+		if candidate.PrivilegeTier != nil {
+			tier = printable(candidate.PrivilegeTier.Scale) + ":" + strconv.FormatUint(uint64(candidate.PrivilegeTier.Ordinal), 10)
+		}
+		for _, claim := range candidate.TargetClaims {
+			claims = append(claims, printable(claim.Kind)+"="+printable(claim.Value))
+		}
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", printable(candidate.Key), printable(candidate.Type), dash(printable(candidate.IdentityLabel)),
+			dash(printable(candidate.Provenance)), tier, dash(strings.Join(claims, ", ")))
+	}
+	_ = table.Flush()
+}
+
+// printRecipeReset says what became of the credential: the host asks the issuer again, or had not stopped asking and left it as it was.
+func printRecipeReset(out io.Writer, params any, reset devcontrol.CredentialRecipeReset) {
+	subject := "the credential"
+	if asked, ok := params.(devcontrol.CredentialResetRecipeParams); ok {
+		subject = fmt.Sprintf("credential %s of plugin %s", printable(asked.CredentialID), printable(asked.PluginID))
+	}
+	if !reset.Reset {
+		fmt.Fprintf(out, "unchanged: the host had not stopped asking the issuer for %s, and it was left as it was\n", subject)
+		return
+	}
+	fmt.Fprintf(out, "reset: the host had stopped asking the issuer for %s, and asks again now\n"+
+		"note: it stops again if the same thing happens; list shows where the lease stands\n", subject)
+}
+
+// dash is a value that is shown as - when it has none.
+func dash(text string) string {
+	if text == "" {
+		return "-"
+	}
+	return text
 }
 
 func printBindings(out io.Writer, params any, bindings []devcontrol.CredentialBinding) {

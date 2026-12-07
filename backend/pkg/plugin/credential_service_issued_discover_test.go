@@ -761,9 +761,11 @@ func TestACallerThatGivesUpLeavesTheAskToTheCallersThatStillWaitAndTheLastOneEnd
 	script := &discoveryScript{answer: held.answer}
 	f.withIssuer(issuerOne, script)
 	giveUp, cancel := context.WithCancel(t.Context())
+	// The caller that gives up begins the ask, and the other comes after the issuer is asked: were it the other that began it, an ask that
+	// ended with the caller that began it would go unseen.
 	leaving := f.listAsync(giveUp)
+	ask := receive(t, held.entered, "the issuer is asked for the caller that will give up")
 	staying := f.listAsync(t.Context())
-	ask := receive(t, held.entered, "the issuer is asked")
 	f.awaitWaiting(t, issuerOne, "k8s", 2)
 
 	cancel()

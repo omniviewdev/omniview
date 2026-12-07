@@ -151,6 +151,7 @@ func addControlCommandsWithExecutor(root *cobra.Command, in io.Reader, execute f
 		"extensions.windows", "extensions.inspect", "extensions.lookup",
 		credentialsStatus, credentialsDeclarations, credentialsList, credentialsCreate, credentialsReplace, credentialsRename, credentialsDelete,
 		credentialsBindings, credentialsBind, credentialsUnbind, credentialsReset,
+		credentialsIssuers, credentialsCandidates, credentialsCreateIssued, credentialsResetRecipe,
 	} {
 		command := &controlCommand{operation: operation}
 		parts := strings.Split(operation, ".")
