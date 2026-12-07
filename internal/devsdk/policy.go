@@ -128,6 +128,11 @@ var reviewedReleases = []Published{
 		ModuleSum: "h1:XS5B7tjWLK9fL3W7Exz6EqpWU8YhCiO71kZ0fJNBDZk=",
 		GoModSum:  "h1:4y3rIPpRzF3N1SvC73cjJX1jcp+cnJ4dikaXuKlZs7E=",
 	},
+	{
+		Module: Module, Version: "v0.31.0",
+		ModuleSum: "h1:966cfSpUVonYChXgyoEEN6UmBGviaCFG/+cn3IzwgME=",
+		GoModSum:  "h1:uyjNU8KLGFQXxUEokSBWb1AEI5MOvur2yTspqfV4ubo=",
+	},
 }
 
 // ReviewedReleases returns a copy of the append-only table of reviewed releases.
