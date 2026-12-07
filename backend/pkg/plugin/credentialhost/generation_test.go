@@ -23,17 +23,17 @@ func requireDenied(t *testing.T, err error, what string) {
 // requireRefusesEverywhere requires that a reference is refused for Get, Invalidate and Watch.
 func requireRefusesEverywhere(t *testing.T, gen *Generation, ref []byte, what string) {
 	t.Helper()
-	_, err := gen.Get(t.Context(), ref)
+	_, err := gen.Get(t.Context(), ref, nil)
 	requireDenied(t, err, what+": Get")
 	requireDenied(t, gen.Invalidate(t.Context(), ref, []byte(canaryHandle), 1, credential.TargetRejected), what+": Invalidate")
-	_, stream, err := gen.Watch(t.Context(), ref)
+	_, stream, err := gen.Watch(t.Context(), ref, nil)
 	require.Nil(t, stream, what+": Watch")
 	requireDenied(t, err, what+": Watch")
 }
 
 func requireUsable(t *testing.T, gen *Generation, ref []byte, what string) {
 	t.Helper()
-	lease, err := gen.Get(t.Context(), ref)
+	lease, err := gen.Get(t.Context(), ref, nil)
 	require.NoError(t, err, what)
 	lease.Wipe()
 }
@@ -121,7 +121,7 @@ func TestARevokedReferenceIsRefusedForGetInvalidateAndAnOpenWatch(t *testing.T) 
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := bindOne(t)
-			first, stream, err := b.gen.Watch(t.Context(), b.ref)
+			first, stream, err := b.gen.Watch(t.Context(), b.ref, nil)
 			require.NoError(t, err)
 			require.Equal(t, credential.Replacement{Revision: 1, Status: credential.StatusActive}, first)
 			_, _, _, open := b.source.counts()
@@ -362,7 +362,7 @@ func TestClosingAGenerationFencesItCompletely(t *testing.T) {
 	b := bindOne(t)
 	other := prepareAndCommit(t, b.gen, "second", map[string]CredentialID{"api": "cred"})
 	pending := prepare(t, b.gen, "third", map[string]CredentialID{"api": "cred"})
-	_, stream, err := b.gen.Watch(t.Context(), b.ref)
+	_, stream, err := b.gen.Watch(t.Context(), b.ref, nil)
 	require.NoError(t, err)
 
 	b.gen.Close()

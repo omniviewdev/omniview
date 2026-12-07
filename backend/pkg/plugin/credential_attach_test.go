@@ -116,7 +116,7 @@ func (f *attachFixture) attached() []credentialAttached {
 // served says whether the registry hands the reference's credential out.
 func (f *attachFixture) served(ref []byte) bool {
 	f.t.Helper()
-	lease, err := f.generation().Get(f.t.Context(), ref)
+	lease, err := f.generation().Get(f.t.Context(), ref, nil)
 	lease.Wipe()
 	return err == nil
 }

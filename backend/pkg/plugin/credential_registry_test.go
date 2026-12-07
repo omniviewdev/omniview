@@ -330,9 +330,9 @@ func (s *countingService) calls() int32 {
 	return s.gets.Load() + s.invalidations.Load() + s.watches.Load() + s.prompts.Load()
 }
 
-func (s *countingService) Get(ctx context.Context, ref []byte) (credential.Lease, error) {
+func (s *countingService) Get(ctx context.Context, ref []byte, target []credential.Claim) (credential.Lease, error) {
 	s.gets.Add(1)
-	return s.HostService.Get(ctx, ref)
+	return s.HostService.Get(ctx, ref, target)
 }
 
 func (s *countingService) Invalidate(ctx context.Context, ref, handle []byte, revision uint64, reason credential.RejectionReason) error {
@@ -340,9 +340,9 @@ func (s *countingService) Invalidate(ctx context.Context, ref, handle []byte, re
 	return s.HostService.Invalidate(ctx, ref, handle, revision, reason)
 }
 
-func (s *countingService) Watch(ctx context.Context, ref []byte) (credential.Replacement, credential.ReplacementStream, error) {
+func (s *countingService) Watch(ctx context.Context, ref []byte, target []credential.Claim) (credential.Replacement, credential.ReplacementStream, error) {
 	s.watches.Add(1)
-	first, stream, err := s.HostService.Watch(ctx, ref)
+	first, stream, err := s.HostService.Watch(ctx, ref, target)
 	if err != nil || s.readerGate == nil {
 		return first, stream, err
 	}
@@ -743,7 +743,7 @@ func TestRetiringABindFencesItsRegistryBeforeTheStopOfItsServiceBegins(t *testin
 		require.NoError(t, gen.Commit(set))
 		refs = append(refs, set.Sources()[0].Ref)
 	}
-	_, stream, err := gen.Watch(t.Context(), refs[1])
+	_, stream, err := gen.Watch(t.Context(), refs[1], nil)
 	require.NoError(t, err)
 	require.Equal(t, 1, book.subscriptions())
 
@@ -756,7 +756,7 @@ func TestRetiringABindFencesItsRegistryBeforeTheStopOfItsServiceBegins(t *testin
 	}
 	handler := make(chan answer, 1)
 	go func() {
-		lease, getErr := gen.Get(context.Background(), refs[0])
+		lease, getErr := gen.Get(context.Background(), refs[0], nil)
 		handler <- answer{lease, getErr}
 	}()
 	receive(t, parked.entered, "the handler is parked in the lease source")
@@ -764,7 +764,7 @@ func TestRetiringABindFencesItsRegistryBeforeTheStopOfItsServiceBegins(t *testin
 	var fencedWhenTheStopBegan atomic.Bool
 	fake.mu.Lock()
 	fake.stopHook = func() {
-		_, getErr := gen.Get(context.Background(), refs[1])
+		_, getErr := gen.Get(context.Background(), refs[1], nil)
 		fencedWhenTheStopBegan.Store(status.Code(getErr) == codes.PermissionDenied)
 	}
 	fake.mu.Unlock()
@@ -776,10 +776,10 @@ func TestRetiringABindFencesItsRegistryBeforeTheStopOfItsServiceBegins(t *testin
 	// re-check before the retirement is outside what this checks: the SDK refuses its reply, which
 	// TestAReplyTheRegistryHasReturnedIsRefusedByTheSDKOnceTheHostHasRetiredTheBind checks.
 	for _, ref := range refs {
-		_, getErr := gen.Get(context.Background(), ref)
+		_, getErr := gen.Get(context.Background(), ref, nil)
 		require.Equal(t, codes.PermissionDenied, status.Code(getErr))
 		require.Equal(t, codes.PermissionDenied, status.Code(gen.Invalidate(t.Context(), ref, []byte("handle-1"), 1, credential.TargetRejected)))
-		_, again, watchErr := gen.Watch(t.Context(), ref)
+		_, again, watchErr := gen.Watch(t.Context(), ref, nil)
 		require.Nil(t, again)
 		require.Equal(t, codes.PermissionDenied, status.Code(watchErr))
 	}
@@ -864,17 +864,17 @@ func TestEveryBindHasARegistryOfItsOwn(t *testing.T) {
 	}
 	serves := func(gen *credentialhost.Generation, ref []byte, what string) {
 		t.Helper()
-		lease, err := gen.Get(t.Context(), ref)
+		lease, err := gen.Get(t.Context(), ref, nil)
 		lease.Wipe()
 		require.NoError(t, err, what)
 	}
 	refuses := func(gen *credentialhost.Generation, ref []byte, what string) {
 		t.Helper()
-		_, err := gen.Get(t.Context(), ref)
+		_, err := gen.Get(t.Context(), ref, nil)
 		require.Equal(t, codes.PermissionDenied, status.Code(err), what)
 		rejected := gen.Invalidate(t.Context(), ref, []byte("handle-1"), 1, credential.TargetRejected)
 		require.Equal(t, codes.PermissionDenied, status.Code(rejected), what)
-		_, stream, err := gen.Watch(t.Context(), ref)
+		_, stream, err := gen.Watch(t.Context(), ref, nil)
 		require.Nil(t, stream, what)
 		require.Equal(t, codes.PermissionDenied, status.Code(err), what)
 	}
@@ -924,10 +924,10 @@ func TestWithNoLeaseSourceTheServiceOfABoundPluginRefusesEveryCallAsItAlwaysDid(
 		require.Equal(t, "rpc error: code = PermissionDenied desc = ", err.Error())
 	}
 
-	_, err = service.Get(t.Context(), []byte("reference"))
+	_, err = service.Get(t.Context(), []byte("reference"), nil)
 	refused(err)
 	refused(service.Invalidate(t.Context(), []byte("reference"), []byte("handle"), 1, credential.TargetRejected))
-	_, stream, err := service.Watch(t.Context(), []byte("reference"))
+	_, stream, err := service.Watch(t.Context(), []byte("reference"), nil)
 	refused(err)
 	require.Nil(t, stream)
 	disposition, err := service.Prompt(t.Context(), "operation", credential.ApprovalPendingPrompt{})
@@ -997,7 +997,7 @@ func TestNothingOfALeaseOrAReferenceReachesALogOrAPrintOfTheHostAndTheRegistryEm
 	set := h.attach("conn-1", map[string]credentialhost.CredentialID{"api": "cred-1"})
 	h.attach("conn-3", map[string]credentialhost.CredentialID{"api": "cred-3"})
 	lines := h.must("start conn-1", "get conn-1", "invalidate conn-1", "watch conn-1", "start conn-3", "get conn-3")
-	_, stream, err := h.gen.Watch(t.Context(), set.Sources()[0].Ref)
+	_, stream, err := h.gen.Watch(t.Context(), set.Sources()[0].Ref, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, stream.Close()) }()
 	pending, err := h.gen.Prepare("conn-2", map[string]credentialhost.CredentialID{"api": "cred-1"})

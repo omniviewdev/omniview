@@ -54,11 +54,11 @@ func requireNoSecret(t *testing.T, secrets [][]byte, text, what string) {
 func TestNothingTheHostHoldsRendersAReferenceAHandleOrMaterial(t *testing.T) {
 	b := bindOne(t)
 	pending := prepare(t, b.gen, "pending", map[string]CredentialID{"api": "cred"})
-	_, stream, err := b.gen.Watch(t.Context(), b.ref)
+	_, stream, err := b.gen.Watch(t.Context(), b.ref, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, stream.Close()) }()
 	require.NoError(t, b.gen.Invalidate(t.Context(), b.ref, []byte(canaryHandle), 1, credential.TargetRejected))
-	lease, err := b.gen.Get(t.Context(), b.ref)
+	lease, err := b.gen.Get(t.Context(), b.ref, nil)
 	require.NoError(t, err)
 	defer lease.Wipe()
 	secrets := secretsOf(b.set, pending)
@@ -112,10 +112,10 @@ func TestNothingAHostErrorSaysCarriesWhatAPluginOrASourceSaid(t *testing.T) {
 	var returned []error
 	for _, fault := range faults {
 		b.source.leaseErr, b.source.rejectErr, b.source.subscribeErr = fault, fault, fault
-		_, err := b.gen.Get(t.Context(), b.ref)
+		_, err := b.gen.Get(t.Context(), b.ref, nil)
 		returned = append(returned, err)
 		returned = append(returned, b.gen.Invalidate(t.Context(), b.ref, []byte(canaryHandle), 1, credential.TargetRejected))
-		_, _, err = b.gen.Watch(t.Context(), b.ref)
+		_, _, err = b.gen.Watch(t.Context(), b.ref, nil)
 		returned = append(returned, err)
 		b.gen.mu.Lock()
 		b.set.bindings[0].rejected = nil

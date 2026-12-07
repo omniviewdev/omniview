@@ -73,7 +73,10 @@ func (g *Generation) requester(b *binding) Requester {
 // The Generation keeps no copy of a lease and wipes none: a lease stays the source's. The one it returns is read, copied
 // and given back by the SDK (ReleaseLease); the one it refuses never reaches the SDK, so it gives that one back itself.
 // Each lease the source returns is given back once, by one of the two, and the source is the only owner of its bytes.
-func (g *Generation) Get(ctx context.Context, ref []byte) (credential.Lease, error) {
+//
+// The target is the origin a consumer reports it will send the credential to. The host negotiates no target feature, so
+// the SDK never passes one: the argument is accepted and ignored until the host pins a credential to its destination.
+func (g *Generation) Get(ctx context.Context, ref []byte, _ []credential.Claim) (credential.Lease, error) {
 	b := g.authorize(ref)
 	if b == nil {
 		return credential.Lease{}, errDenied()
@@ -231,8 +234,9 @@ func (g *Generation) report(ctx context.Context, b *binding, handle []byte, leas
 // revoked or the Generation is closed, and when the reader's context ends or the stream is closed. A stream that ends
 // before it has been returned is answered with the class that ended it, as one that is open is: PermissionDenied for a
 // revocation, ResourceExhausted for an overflow. The reader's context goes to the lease source, and a subscription that
-// the source registered when the context ended is ended before the call returns.
-func (g *Generation) Watch(ctx context.Context, ref []byte) (credential.Replacement, credential.ReplacementStream, error) {
+// the source registered when the context ended is ended before the call returns. The target is accepted and ignored, as
+// Get does.
+func (g *Generation) Watch(ctx context.Context, ref []byte, _ []credential.Claim) (credential.Replacement, credential.ReplacementStream, error) {
 	b, w := g.open(ctx, ref)
 	if b == nil {
 		return credential.Replacement{}, nil, errDenied()

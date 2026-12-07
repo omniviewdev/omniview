@@ -209,7 +209,7 @@ func canonicalDifferences(sdk map[string][]credential.Field) []string {
 	canonical := map[string]string{
 		"TypeBearer": credential.TypeBearer, "TypeBasic": credential.TypeBasic, "TypeX509": credential.TypeX509,
 		"TypeSSHKey": credential.TypeSSHKey, "TypeSSHCert": credential.TypeSSHCert, "TypeOAuthTokenSet": credential.TypeOAuthTokenSet,
-		"TypeOpaque": credential.TypeOpaque,
+		"TypeOpaque": credential.TypeOpaque, "TypeAWSCredentials": credential.TypeAWSCredentials,
 	}
 	var problems []string
 	for _, name := range slices.Sorted(maps.Keys(canonical)) {
@@ -239,7 +239,7 @@ func TestTheCanonicalSchemasTheHostCopiesAreTheSDKs(t *testing.T) {
 
 	require.Empty(t, canonicalDifferences(sdk),
 		"the host's copy of the SDK's canonical schemas is not the SDK's: a type or a field was added, removed or changed")
-	require.Len(t, sdk, 7, "a control: the SDK's table was read, all of it")
+	require.Len(t, sdk, 8, "a control: the SDK's table was read, all of it")
 
 	// A field that the SDK gives a property the host does not copy is a change that the host would not notice.
 	properties := reflect.TypeFor[credential.Field]()
@@ -320,6 +320,7 @@ func TestTheHostsCopyOfACanonicalSchemaAgreesWithWhatTheSDKsConstructorsAndReade
 		{credential.TypeSSHCert, credential.SSHCert([]byte("c"), []byte("k")), func(m credential.Material) error { _, _, err := credential.ReadSSHCert(m); return err }},
 		{credential.TypeOAuthTokenSet, credential.OAuthTokenSet([]byte("a"), []byte("r"), []byte("Bearer")), func(m credential.Material) error { _, _, _, err := credential.ReadOAuthTokenSet(m); return err }},
 		{credential.TypeOpaque, credential.Opaque([]byte("v")), func(m credential.Material) error { _, err := credential.ReadOpaque(m); return err }},
+		{credential.TypeAWSCredentials, credential.AWSCredentials([]byte("k"), []byte("s"), []byte("t")), func(m credential.Material) error { _, _, _, err := credential.ReadAWSCredentials(m); return err }},
 	} {
 		t.Run(c.id, func(t *testing.T) {
 			fields, ok := canonicalCredentialFields(c.id)
