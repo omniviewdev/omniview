@@ -329,7 +329,15 @@ describe('ListPage: selection and row actions', () => {
 
     rerender(scopedPage(selection, { access }));
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+    if (access === 'stale') {
+      // The rows stay with the tools where they were, unavailable, and what was selected is gone.
+      expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
+      expect(checkbox('alpha')).not.toBeChecked();
+      expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
+      expect(screen.queryByText('1 selected')).toBeNull();
+    } else {
+      expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+    }
 
     rerender(scopedPage(selection));
     expect(checkbox('alpha')).not.toBeChecked();
