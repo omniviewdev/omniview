@@ -1,4 +1,4 @@
-import type { AccessRoute, ResourceReference } from './domain';
+import type { AccessRoute, ResourceReference, ScopeEntry } from './domain';
 
 // What the host's graph history answers: how the resources of a connection, and the relationships between them, changed
 // over time. Handwritten beside the host's generated transport types, like `graph.ts`, so that a window never imports a
@@ -75,11 +75,22 @@ export type GraphHistoryNeighbourhoodRequest = {
   readonly maxNodes?: number;
 };
 
-/** What changed in a window, for a connection. */
+/**
+ * What changed among one resource and its neighbours in a window.
+ *
+ * The scope is the resource of `target` and the resources around it, followed as a neighbourhood follows them. In time it
+ * is the union of the neighbourhood as it was at the start of the window and as it was at its end: a resource that was
+ * linked to the target only inside the window, and is no longer linked at its end, is in neither, so its changes may be
+ * missing. A view that shows the result says so. No whole type and no whole connection is a scope.
+ */
 export type GraphHistoryChangesRequest = {
+  /** The connection and the resource. The resource is required. */
   readonly target: GraphHistoryTarget;
-  /** Limits the answer to one resource type. Empty means every type the caller may read. */
-  readonly type?: string;
+  /** How far to follow the edges that point at the resource, and the edges that start at it. At most 5 each; zero and zero is the resource alone. */
+  readonly up?: number;
+  readonly down?: number;
+  /** At most 64 relationships. Empty means all. */
+  readonly relationships?: readonly string[];
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
   /** At most 1000 entries, nodes and edges together. */
@@ -87,9 +98,26 @@ export type GraphHistoryChangesRequest = {
   readonly cursor?: string;
 };
 
-/** Since when, and when not, the populations of a connection were observed. */
+/** A population of a connection: the resources of one type in one scope. */
+export type GraphHistoryUnit = {
+  readonly type: string;
+  /** The identity dimensions of the resources, as their addresses have them. Empty means every scope of the type. */
+  readonly scope?: readonly ScopeEntry[];
+};
+
+/**
+ * Since when, and when not, populations of a connection were observed.
+ *
+ * With `units` the answer is about exactly those, and holds an entry for each that was ever observed, however long ago;
+ * a unit the caller may not read is not found. Without them it discovers what is observed now: the populations that are
+ * being observed or hold a resource that is live, all of them or, with `type`, those of one type. A population that was
+ * observed only in the past is found only when it is named.
+ */
 export type GraphHistoryCoverageRequest = {
   readonly target: GraphHistoryTarget;
+  /** At most 256. Empty asks to discover. */
+  readonly units?: readonly GraphHistoryUnit[];
+  /** Limits discovery to one resource type. Refused together with `units`. */
   readonly type?: string;
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
@@ -233,8 +261,22 @@ export type GraphHistoryCoverageResult = {
   readonly truncation: GraphHistoryTruncation;
 };
 
-/** The result of a statement. A window rejects an envelope version it does not know. */
-export type GraphHistoryStatementResult = { readonly envelopeVersion: number; readonly envelope: unknown };
+/**
+ * What is wrong with a statement the host refused, and where. It describes the statement the caller wrote and holds no
+ * data of the history, no path and no name internal to the host: a window may show it beside the text. `line` and `column`
+ * count from one, `column` in Unicode code points (a JavaScript string counts UTF-16 units, so convert before placing a
+ * marker after a character outside the basic plane); zero means not known.
+ */
+export type GraphHistoryDiagnostic = { readonly message: string; readonly line: number; readonly column: number };
+
+/**
+ * The result of a statement: the envelope, or the diagnostic of its refusal, never both. A statement refused without a
+ * diagnostic is not a result but the host's error for an invalid request. A window rejects an envelope version it does
+ * not know.
+ */
+export type GraphHistoryStatementResult =
+  | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null }
+  | { readonly envelopeVersion: 0; readonly envelope: null; readonly diagnostic: GraphHistoryDiagnostic };
 
 export type GraphHistoryCatalogEntry = { readonly name: string; readonly count: number };
 

@@ -28,8 +28,9 @@ func TestAnUnavailableBackendSaysWhyAndServesNothing(t *testing.T) {
 	failing := map[string]error{
 		"History":       second(backend.History(ctx, graphhistory.HistoryQuery{Allow: allow})),
 		"Neighbourhood": second(backend.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{Allow: allow})),
-		"Changes":       second(backend.Changes(ctx, graphhistory.ChangesQuery{Allow: allow})),
-		"Coverage":      second(backend.Coverage(ctx, graphhistory.CoverageQuery{Allow: allow})),
+		"Changes":       second(backend.Changes(ctx, graphhistory.ChangesQuery{Root: graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "web-0"}, Up: 1, Down: 1, Allow: allow})),
+		"Coverage":      second(backend.Coverage(ctx, graphhistory.CoverageQuery{Environment: "env-1", Units: []graphhistory.Unit{{Type: "pods", Scope: ""}}, Allow: allow})),
+		"Discovery":     second(backend.Coverage(ctx, graphhistory.CoverageQuery{Environment: "env-1", Type: "pods", Allow: allow})),
 		"Statement":     second(backend.Statement(ctx, graphhistory.StatementQuery{Allow: allow})),
 		"Catalog":       second(backend.Catalog(ctx, graphhistory.CatalogQuery{Allow: allow})),
 		"EnsureEnvironment": second(backend.EnsureEnvironment(ctx, graphhistory.EnvironmentSpec{

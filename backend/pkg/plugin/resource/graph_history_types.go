@@ -111,13 +111,21 @@ type GraphHistoryNeighbourhood struct {
 	Truncation graphhistory.Truncation `json:"truncation"`
 }
 
-// GraphHistoryChangesRequest asks what changed in a window.
+// GraphHistoryChangesRequest asks what changed among one resource and its neighbours in a window.
+//
+// The scope is the resource of the target and the resources around it, as a neighbourhood has them. In time, it is the
+// union of the neighbourhood as it was at the start of the window and as it was at its end. A resource that was linked
+// to the target only inside the window, and is no longer linked at its end, is in neither, so its changes may be
+// missing: a view that shows the result says so. No whole type and no whole connection is a scope.
 type GraphHistoryChangesRequest struct {
-	// Target says where to look: one resource when it names one, and otherwise the connection it names. A connection
-	// is required.
+	// Target names the connection and the resource. The resource is required.
 	Target GraphHistoryTarget `json:"target"`
-	// Type limits a call about a connection to one resource type.
-	Type string `json:"type"`
+	// Up and Down are how far to follow the edges that point at the resource and the edges that start at it, from zero to
+	// five. Zero and zero is the resource alone.
+	Up   int `json:"up"`
+	Down int `json:"down"`
+	// Relationships limits the edges followed. Empty follows every relationship.
+	Relationships []string `json:"relationships"`
 	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
 	From graphhistory.Instant `json:"from"`
 	To   graphhistory.Instant `json:"to"`
@@ -154,11 +162,28 @@ type GraphHistoryChanges struct {
 	Truncation graphhistory.Truncation `json:"truncation"`
 }
 
-// GraphHistoryCoverageRequest asks since when, and when not, the populations of a connection were observed.
+// GraphHistoryUnit names a population of a connection: the resources of one type in one scope.
+type GraphHistoryUnit struct {
+	// Type is the resource type token of the plugin's catalog.
+	Type string `json:"type"`
+	// Scope is the identity dimensions of the resources, as their addresses have them. Empty means every scope of the
+	// type.
+	Scope []resourcev2.ScopeEntry `json:"scope"`
+}
+
+// GraphHistoryCoverageRequest asks since when, and when not, populations of a connection were observed.
+//
+// A request that names units asks about exactly those, and the answer holds an entry for each that was ever observed,
+// however long ago. A request that names none asks to discover what is observed now: the populations of the connection
+// that are being observed or hold a resource that is live, all of them or those of one type. A population observed
+// only in the past is not found by discovery: it appears only when named. A unit the caller may not read is not found,
+// as a resource the caller may not read is not.
 type GraphHistoryCoverageRequest struct {
 	// Target names the connection. A connection is required, and a resource is not allowed.
 	Target GraphHistoryTarget `json:"target"`
-	// Type limits the answer to one resource type.
+	// Units are the populations to ask about, at most 256. Empty asks to discover.
+	Units []GraphHistoryUnit `json:"units"`
+	// Type limits discovery to one resource type. It is refused together with units.
 	Type string `json:"type"`
 	// From and To are the window to look for gaps in. Empty To means now.
 	From graphhistory.Instant `json:"from"`
@@ -177,6 +202,20 @@ type GraphHistoryStatementRequest struct {
 	Explain bool `json:"explain"`
 	// MaxRows bounds the rows: 1000 when zero, at most 10000.
 	MaxRows int `json:"maxRows"`
+}
+
+// GraphHistoryStatementResult is the answer to a statement: the envelope of its result, or the diagnostic of its
+// refusal, and never both.
+type GraphHistoryStatementResult struct {
+	// EnvelopeVersion is the version of the envelope. A window rejects a version it does not know. It is zero when the
+	// statement was refused.
+	EnvelopeVersion int `json:"envelopeVersion"`
+	// Envelope is the JSON document of the result, null when the statement was refused.
+	Envelope json.RawMessage `json:"envelope"`
+	// Diagnostic says what is wrong with a statement that was refused, and where. It is null when the statement ran.
+	// A statement refused without a diagnostic is not a result: it is the host's error for an invalid request. A
+	// diagnostic describes the statement the caller wrote and holds nothing else, so a window may show it beside the text.
+	Diagnostic *graphhistory.Diagnostic `json:"diagnostic"`
 }
 
 // GraphHistoryCatalogRequest asks what the history of a connection holds.

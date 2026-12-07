@@ -3,6 +3,7 @@ package resource
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -222,16 +223,24 @@ func validateGraphHistoryNeighbourhood(request GraphHistoryNeighbourhoodRequest)
 	if err := validateGraphHistoryInstant(request.At); err != nil {
 		return err
 	}
-	if request.Up < 0 || request.Up > graphhistory.MaxNeighbourhoodDepth || request.Down < 0 || request.Down > graphhistory.MaxNeighbourhoodDepth {
-		return invalidGraphHistory("Depth must be between zero and five.")
+	if err := validateGraphHistoryReach(request.Up, request.Down, request.Relationships); err != nil {
+		return err
 	}
 	if request.MaxNodes < 0 || request.MaxNodes > graphhistory.MaxNeighbourhoodNodes {
 		return invalidGraphHistory("A neighbourhood holds at most 250 nodes.")
 	}
-	if len(request.Relationships) > graphhistory.MaxRelationshipFilters {
+	return nil
+}
+
+// validateGraphHistoryReach checks how far a call follows the edges around a resource, and along which relationships.
+func validateGraphHistoryReach(up, down int, relationships []string) error {
+	if up < 0 || up > graphhistory.MaxNeighbourhoodDepth || down < 0 || down > graphhistory.MaxNeighbourhoodDepth {
+		return invalidGraphHistory("Depth must be between zero and five.")
+	}
+	if len(relationships) > graphhistory.MaxRelationshipFilters {
 		return invalidGraphHistory("A neighbourhood is limited to at most 64 relationships.")
 	}
-	for _, relationship := range request.Relationships {
+	for _, relationship := range relationships {
 		if relationship == "" || !graphHistoryText(relationship) {
 			return invalidGraphHistory("A relationship is valid text of at most 512 bytes.")
 		}
@@ -264,14 +273,15 @@ func (s *GraphHistoryService) translateNeighbourhood(ctx context.Context, call *
 	return GraphHistoryNeighbourhood{Nodes: nodes, Edges: edges, Coverage: out.Coverage, Truncation: out.Truncation}, nil
 }
 
-// Changes returns what changed in a window for one resource, or for a connection and optionally one type of it, as slim
-// entries in order of time, a page at a time.
+// Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a
+// page at a time. The neighbours are those of the resource as it was at the start of the window and as it was at its
+// end: a resource linked to it only inside the window may be missing.
 func (s *GraphHistoryService) Changes(ctx context.Context, request GraphHistoryChangesRequest) (GraphHistoryChanges, error) {
-	if err := validateGraphHistoryTarget(request.Target, targetEither); err != nil {
+	if err := validateGraphHistoryTarget(request.Target, targetResource); err != nil {
 		return GraphHistoryChanges{}, err
 	}
-	if !graphHistoryText(request.Type) || (request.Target.Reference != nil && request.Type != "") {
-		return GraphHistoryChanges{}, invalidGraphHistory("Name a type only for a call about a connection.")
+	if err := validateGraphHistoryReach(request.Up, request.Down, request.Relationships); err != nil {
+		return GraphHistoryChanges{}, err
 	}
 	if err := validateGraphHistoryWindow(request.From, request.To); err != nil {
 		return GraphHistoryChanges{}, err
@@ -284,12 +294,9 @@ func (s *GraphHistoryService) Changes(ctx context.Context, request GraphHistoryC
 		if err := s.reachOf(ctx, call); err != nil {
 			return err
 		}
-		scope := graphhistory.Ref{Environment: call.reach.Environment, Type: request.Type, Scope: "", Name: ""}
-		if request.Target.Reference != nil {
-			scope = subject(call.reach, *request.Target.Reference)
-		}
 		out, err := s.backend.Changes(ctx, graphhistory.ChangesQuery{
-			Scope: scope, From: request.From, To: request.To, Limit: request.Limit, Cursor: request.Cursor, Allow: call.reach.Allow,
+			Root: subject(call.reach, *request.Target.Reference), Up: request.Up, Down: request.Down, Relationships: request.Relationships,
+			From: request.From, To: request.To, Limit: request.Limit, Cursor: request.Cursor, Allow: call.reach.Allow,
 		})
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
@@ -328,8 +335,9 @@ func (s *GraphHistoryService) translateChanges(ctx context.Context, call *graphH
 	return GraphHistoryChanges{Nodes: nodes, Edges: edges, Next: out.Next, Coverage: out.Coverage, Truncation: out.Truncation}, nil
 }
 
-// Coverage says, for each population of a connection, since when it has been observed and when it was not within a
-// window, so that a view never draws what nobody saw as what did not change.
+// Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
+// been observed and when it was not within a window, so that a view never draws what nobody saw as what did not
+// change. A population that is named must be one the caller may read, and its answer is held to what was named.
 func (s *GraphHistoryService) Coverage(ctx context.Context, request GraphHistoryCoverageRequest) (graphhistory.CoverageResult, error) {
 	if err := validateGraphHistoryTarget(request.Target, targetConnection); err != nil {
 		return graphhistory.CoverageResult{}, err
@@ -337,21 +345,40 @@ func (s *GraphHistoryService) Coverage(ctx context.Context, request GraphHistory
 	if !graphHistoryText(request.Type) {
 		return graphhistory.CoverageResult{}, invalidGraphHistory("A type is valid text of at most 512 bytes.")
 	}
-	if err := validateGraphHistoryWindow(request.From, request.To); err != nil {
+	units, err := graphHistoryUnits(request.Units)
+	if err != nil {
+		return graphhistory.CoverageResult{}, err
+	}
+	if len(units) > 0 && request.Type != "" {
+		return graphhistory.CoverageResult{}, invalidGraphHistory("Name units or a type, not both.")
+	}
+	if err = validateGraphHistoryWindow(request.From, request.To); err != nil {
 		return graphhistory.CoverageResult{}, err
 	}
 	var result graphhistory.CoverageResult
-	err := s.serve(ctx, "graphhistory.Coverage", request.Target, s.readTimeout, true, func(ctx context.Context, call *graphHistoryCall) error {
+	err = s.serve(ctx, "graphhistory.Coverage", request.Target, s.readTimeout, true, func(ctx context.Context, call *graphHistoryCall) error {
 		if err := s.reachOf(ctx, call); err != nil {
 			return err
 		}
+		for _, unit := range units {
+			if !unit.Within(call.reach.Environment, call.reach.Allow) {
+				return s.backendError(ctx, call.operation, graphhistory.ErrNotFound)
+			}
+		}
 		out, err := s.backend.Coverage(ctx, graphhistory.CoverageQuery{
-			Environment: call.reach.Environment, Type: request.Type, From: request.From, To: request.To, Allow: call.reach.Allow,
+			Environment: call.reach.Environment, Units: units, Type: request.Type, From: request.From, To: request.To, Allow: call.reach.Allow,
 		})
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
 		}
-		if err = checkGraphHistoryBounds(len(out.Populations), graphhistory.MaxAllow, out.Coverage); err != nil {
+		maximum := graphhistory.MaxAllow
+		if len(units) > 0 {
+			maximum = len(units)
+		}
+		if err = checkGraphHistoryBounds(len(out.Populations), maximum, out.Coverage); err != nil {
+			return err
+		}
+		if err = checkGraphHistoryNamed(out.Populations, call.reach.Environment, units); err != nil {
 			return err
 		}
 		result = out
@@ -360,16 +387,55 @@ func (s *GraphHistoryService) Coverage(ctx context.Context, request GraphHistory
 	return result, err
 }
 
+// graphHistoryUnits names the units of a request in the history's terms: the scope entries of each become its scope key,
+// which must be the canonical one, so that a unit is the same text whoever wrote it.
+func graphHistoryUnits(units []GraphHistoryUnit) ([]graphhistory.Unit, error) {
+	if len(units) > graphhistory.MaxCoverageUnits {
+		return nil, invalidGraphHistory("A coverage request names at most 256 units.")
+	}
+	named := make([]graphhistory.Unit, len(units))
+	for i, unit := range units {
+		key := graphhistory.ScopeKey(scopeEntries(unit.Scope))
+		if _, err := graphhistory.ParseScopeKey(key); err != nil {
+			return nil, invalidGraphHistory("A scope names each dimension once, with a dimension that is not empty.")
+		}
+		named[i] = graphhistory.Unit{Type: unit.Type, Scope: key}
+	}
+	if err := graphhistory.ValidateUnits(named); err != nil {
+		return nil, invalidGraphHistory("A unit is a type, and a scope, of valid text of at most 512 bytes.")
+	}
+	return named, nil
+}
+
+// checkGraphHistoryNamed refuses an answer to named units that holds a population that was not named. The history is not
+// trusted to have kept to what it was asked about. A request that names no units is not held to anything here.
+func checkGraphHistoryNamed(populations []graphhistory.PopulationCoverage, environment graphhistory.Environment, units []graphhistory.Unit) error {
+	if len(units) == 0 {
+		return nil
+	}
+	for _, coverage := range populations {
+		unit := graphhistory.Unit{Type: coverage.Population.Type, Scope: coverage.Population.Scope}
+		if coverage.Population.Environment != environment || !slices.Contains(units, unit) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a population that was not asked about.")
+		}
+	}
+	return nil
+}
+
 // Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the opaque,
 // versioned envelope of the history. It is for the host's own Graph page: a plugin's views use the typed reads.
-func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistoryStatementRequest) (graphhistory.StatementResult, error) {
+//
+// A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor
+// can show what is wrong beside the text, whether the statement was to run or to be explained. Any other failure is
+// told by its class and nothing else.
+func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistoryStatementRequest) (GraphHistoryStatementResult, error) {
 	if err := validateGraphHistoryTarget(request.Target, targetOptional); err != nil {
-		return graphhistory.StatementResult{}, err
+		return GraphHistoryStatementResult{}, err
 	}
 	if err := validateGraphHistoryStatement(request); err != nil {
-		return graphhistory.StatementResult{}, err
+		return GraphHistoryStatementResult{}, err
 	}
-	var result graphhistory.StatementResult
+	var result GraphHistoryStatementResult
 	err := s.serve(ctx, "graphhistory.Statement", request.Target, s.statementTimeout, true, func(ctx context.Context, call *graphHistoryCall) error {
 		if err := s.reachOf(ctx, call); err != nil {
 			return err
@@ -377,13 +443,55 @@ func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistor
 		out, err := s.backend.Statement(ctx, graphhistory.StatementQuery{
 			Text: request.Text, Params: request.Params, Explain: request.Explain, MaxRows: request.MaxRows, Allow: call.reach.Allow,
 		})
+		if diagnostic, refused := admitGraphHistoryDiagnostic(request.Text, err); refused {
+			result = GraphHistoryStatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic}
+			return nil
+		}
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
 		}
-		result = out
+		result = GraphHistoryStatementResult{EnvelopeVersion: out.EnvelopeVersion, Envelope: out.Envelope, Diagnostic: nil}
 		return nil
 	})
 	return result, err
+}
+
+// admitGraphHistoryDiagnostic returns the diagnostic an error carries when it may be shown, and false when it carries
+// none or none that may. What the history says of a statement reaches a window only through here: its message must be
+// text the host admits to a person, and its position must lie in the statement that was sent. It is not a proof that
+// the message holds no data: that is the rule of [graphhistory.Diagnostic].
+func admitGraphHistoryDiagnostic(text string, err error) (graphhistory.Diagnostic, bool) {
+	diagnostic, carried := graphhistory.DiagnosticOf(err)
+	if !carried {
+		return graphhistory.Diagnostic{Message: "", Line: 0, Column: 0}, false
+	}
+	message, admitted := apperror.PublicText(diagnostic.Message, graphhistory.MaxDiagnosticRunes)
+	if !admitted || !positionInGraphHistoryText(text, diagnostic.Line, diagnostic.Column) {
+		return graphhistory.Diagnostic{Message: "", Line: 0, Column: 0}, false
+	}
+	diagnostic.Message = message
+	return diagnostic, true
+}
+
+// positionInGraphHistoryText reports whether a line and a column, counted from one and zero for unknown, name a place in
+// the text: a line it has, and a column from its first character to just past its last. A column needs a line.
+func positionInGraphHistoryText(text string, line, column int) bool {
+	if line < 0 || column < 0 || (line == 0 && column != 0) {
+		return false
+	}
+	if line == 0 {
+		return true
+	}
+	rest := text
+	for range line - 1 {
+		_, after, found := strings.Cut(rest, "\n")
+		if !found {
+			return false
+		}
+		rest = after
+	}
+	current, _, _ := strings.Cut(rest, "\n")
+	return column == 0 || column <= utf8.RuneCountInString(current)+1
 }
 
 func validateGraphHistoryStatement(request GraphHistoryStatementRequest) error {

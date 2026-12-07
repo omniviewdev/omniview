@@ -117,3 +117,45 @@ func TestAPopulationCoversTheResourcesOfItsTypeAndScope(t *testing.T) {
 		assert.Equal(t, test.covers, test.population.Covers(ref), name)
 	}
 }
+
+func TestAUnitIsPermittedByTheAllowListThatReadsItsTypeAndScope(t *testing.T) {
+	allow := []graphhistory.Population{
+		{Environment: "env-1", Type: "pods", Scope: "namespace=default"},
+		{Environment: "env-1", Type: "services", Scope: ""},
+	}
+
+	for name, test := range map[string]struct {
+		unit      graphhistory.Unit
+		permitted bool
+	}{
+		"the scope an entry names":                  {graphhistory.Unit{Type: "pods", Scope: "namespace=default"}, true},
+		"another scope of that type":                {graphhistory.Unit{Type: "pods", Scope: "namespace=other"}, false},
+		"every scope of a type read in one scope":   {graphhistory.Unit{Type: "pods", Scope: ""}, false},
+		"a scope of a type read in every scope":     {graphhistory.Unit{Type: "services", Scope: "namespace=other"}, true},
+		"every scope of a type read in every scope": {graphhistory.Unit{Type: "services", Scope: ""}, true},
+		"a type the list leaves out":                {graphhistory.Unit{Type: "secrets", Scope: ""}, false},
+	} {
+		assert.Equal(t, test.permitted, test.unit.Within("env-1", allow), name)
+	}
+	assert.False(t, graphhistory.Unit{Type: "pods", Scope: "namespace=default"}.Within("env-2", allow), "another environment")
+	assert.False(t, graphhistory.Unit{Type: "pods", Scope: ""}.Within("env-1", nil), "an empty list permits nothing")
+}
+
+func TestValidateUnitsRefusesWhatACoverageReadMayNotName(t *testing.T) {
+	require.NoError(t, graphhistory.ValidateUnits(nil), "no unit asks to discover")
+	units := make([]graphhistory.Unit, graphhistory.MaxCoverageUnits)
+	for i := range units {
+		units[i] = graphhistory.Unit{Type: "pods", Scope: strings.Repeat("s", i)}
+	}
+	require.NoError(t, graphhistory.ValidateUnits(units), "exactly the most is valid")
+
+	for name, bad := range map[string][]graphhistory.Unit{
+		"one over the most": append(units[:len(units):len(units)], graphhistory.Unit{Type: "pods", Scope: ""}),
+		"no type":           {{Type: "", Scope: ""}},
+		"a long type":       {{Type: strings.Repeat("t", graphhistory.MaxNameBytes+1), Scope: ""}},
+		"a scope with NUL":  {{Type: "pods", Scope: "a=\x00"}},
+		"a bad scope":       {{Type: "pods", Scope: "a=\xff"}},
+	} {
+		require.ErrorIs(t, graphhistory.ValidateUnits(bad), graphhistory.ErrInvalid, name)
+	}
+}
