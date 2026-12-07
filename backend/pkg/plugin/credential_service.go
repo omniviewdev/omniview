@@ -30,6 +30,9 @@ import (
 //     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone.
 //  5. ResetCredentialStore erases every stored credential and binding of every plugin on this installation, the way out of a store
 //     that cannot be used for a reason that only a person ends. It must be asked for by name.
+//  6. ListCredentialIssuers, ListCredentialCandidates, CreateIssuedCredential and ResetIssuedCredential keep the credentials that a
+//     plugin issues (credential_service_issued.go), which ListCredentials lists beside the ones that were entered, and which are bound
+//     to a slot and deleted as those are.
 //
 // Events (credential_service_events.go) say when to read again.
 //
@@ -55,11 +58,14 @@ type CredentialService struct {
 
 // NewCredentialService returns the service over the manager, which tells the windows its events through emitter. The manager's credential
 // records must be wired (SetCredentialRecords) before the service is made: it is told there of each change to a stored credential,
-// whoever makes it.
+// whoever makes it, and of each change of where the lease of an issued credential stands.
 func NewCredentialService(manager Manager, emitter resource.EventEmitter) *CredentialService {
 	s := &CredentialService{manager: manager, emitter: emitter, mu: sync.Mutex{}, told: nil, published: 0}
 	if stored := manager.StoredCredentials(); stored != nil {
 		stored.observe(s.credentialChanged)
+		if issued := manager.IssuedCredentials(); issued != nil {
+			issued.Cache().Observe(s.leaseChanged)
+		}
 	}
 	return s
 }
@@ -85,16 +91,19 @@ func (s *CredentialService) GetCredentialStoreStatus(ctx context.Context) Creden
 	return status
 }
 
-// ListCredentials lists the plugin's stored credentials, oldest first, without their material: the ID, type, label, the time that it was
-// made and last changed, the revision and the status ("ready", "needs-attention", "unreadable" for a record that this host cannot read
-// and "damaged" for one that fails authentication, each of which can be deleted). A plugin that has none, as every plugin has until a
-// user enters one, has an empty list.
+// ListCredentials lists the plugin's credentials, the ones that a user entered and the ones that plugins issue for it, oldest first,
+// without their material: the ID, type, label, the time that it was made and last changed, the revision, the status ("ready",
+// "needs-attention", "unreadable" for a record that this host cannot read and "damaged" for one that fails authentication, each of
+// which can be deleted) and the kind (CredentialKindStored, CredentialKindIssued). A credential that a plugin issues also says which
+// issuer makes it, what the issuer is asked for and where its lease stands (CredentialInfo.Issued); a credential that needs attention
+// is one that the host stopped asking the issuer for (ResetIssuedCredential). A plugin that has none, as every plugin has until a user
+// enters one, has an empty list.
 func (s *CredentialService) ListCredentials(ctx context.Context, pluginID string) ([]CredentialInfo, error) {
 	stored, err := s.stored()
 	if err != nil {
 		return nil, err
 	}
-	infos, err := stored.List(ctx, pluginID)
+	infos, err := s.listed(ctx, stored, pluginID)
 	s.refreshStatus(ctx)
 	if err != nil {
 		return nil, s.failure(err)
@@ -124,13 +133,14 @@ func (s *CredentialService) CreateCredential(
 	now := time.Now().UTC()
 	return s.readBack(ctx, stored, pluginID, id, CredentialInfo{
 		ID: id, Plugin: pluginID, Type: request.Type, Label: request.Label, Created: now, Updated: now, Revision: 1, Status: CredentialReady,
+		Kind: CredentialKindStored, Issued: nil,
 	}), nil
 }
 
 // ReplaceCredentialMaterial replaces what a credential holds with the text that a user entered, and answers what is known of the
 // credential without its material, at its new revision. The credential keeps its type, and the material is checked against it as a new
 // credential's is. A credential that needed attention is ready again. A connection that runs on it reads the replacement without a
-// restart.
+// restart. A credential that a plugin issues holds no material, and is not found here.
 func (s *CredentialService) ReplaceCredentialMaterial(
 	ctx context.Context, pluginID, credentialID string, material CredentialMaterial,
 ) (CredentialInfo, error) {
@@ -148,11 +158,12 @@ func (s *CredentialService) ReplaceCredentialMaterial(
 		return CredentialInfo{}, s.failure(err)
 	}
 	known.ID, known.Plugin, known.Updated, known.Revision, known.Status = id, pluginID, time.Now().UTC(), revision, CredentialReady
+	known.Kind = CredentialKindStored
 	return s.readBack(ctx, stored, pluginID, id, known), nil
 }
 
 // RenameCredential gives a credential another label, and answers what is known of it. It changes nothing that a connection that runs
-// on the credential is told, and the revision stays.
+// on the credential is told, and the revision stays. A credential that a plugin issues is not renamed, and is not found here.
 func (s *CredentialService) RenameCredential(ctx context.Context, pluginID, credentialID, label string) (CredentialInfo, error) {
 	stored, err := s.stored()
 	if err != nil {
@@ -166,12 +177,14 @@ func (s *CredentialService) RenameCredential(ctx context.Context, pluginID, cred
 		return CredentialInfo{}, s.failure(err)
 	}
 	known.ID, known.Plugin, known.Label, known.Updated = id, pluginID, label, time.Now().UTC()
+	known.Kind = CredentialKindStored
 	return s.readBack(ctx, stored, pluginID, id, known), nil
 }
 
 // DeleteCredential removes a credential, including one that the host cannot read. A connection that is bound to it is refused its
 // next start until its slot is bound to another credential or cleared: ListCredentialBindings says which bindings are dangling.
-// Deleting it does not revoke it at the service that issued it.
+// Deleting it does not revoke it at the service that issued it. It deletes a credential that a plugin issues as well: the host drops
+// the lease that it holds of it, and the lease ends of itself.
 func (s *CredentialService) DeleteCredential(ctx context.Context, pluginID, credentialID string) error {
 	stored, err := s.stored()
 	if err != nil {
@@ -337,13 +350,14 @@ func (s *CredentialService) bound(
 	return result, nil
 }
 
-// heldBy is what the plugin has stored, by ID.
+// heldBy is what the plugin has, by ID: the credentials that it entered and the ones that plugins issue for it, which a binding names
+// alike.
 func (s *CredentialService) heldBy(ctx context.Context, pluginID string) (map[credentialhost.CredentialID]CredentialInfo, error) {
 	stored, err := s.stored()
 	if err != nil {
 		return nil, err
 	}
-	infos, err := stored.List(ctx, pluginID)
+	infos, err := s.listed(ctx, stored, pluginID)
 	if err != nil {
 		return nil, err
 	}

@@ -115,6 +115,11 @@ import (
 // and never calls into the source, which is what lets it be called there. The function Subscribe returns ends the subscription
 // and is idempotent. A subscription does not start an attempt: a lease is made when something asks for it.
 //
+// State and observers. State says where the lease of a recipe stands (LeaseState): whether the cache has an entry for it, which
+// status it last told, when the lease that is served ends, whether a renewal is under way, whether the entry needs a person and how
+// the last attempt failed. It asks nobody and starts nothing. Observe makes a function be told of each recipe whose state changed,
+// from a goroutine of the cache's own with no lock held, so that a window can be told to read the state again.
+//
 // Memory. The material of a lease is wiped at once when the lease is replaced, withdrawn or expired (the copies that were handed
 // out are the callers'). The handle and the issuer's private state are kept until nothing holds a copy of the lease any more,
 // which is when the backend is told that the lease is retired (Retire), and are wiped after that. A lease that was made and not
@@ -439,6 +444,10 @@ type LeaseCache struct {
 	retiring sync.WaitGroup
 	// closing makes the calls of Close one at a time, so that a call that finds the cache closed returns when the first is done.
 	closing sync.Mutex
+	// telling counts the goroutine that tells the observer of the recipes whose state changed (Observe), which Close waits for.
+	telling sync.WaitGroup
+	// wake wakes that goroutine when a recipe is waiting to be told of.
+	wake chan struct{}
 
 	mu     sync.Mutex
 	closed bool
@@ -449,6 +458,11 @@ type LeaseCache struct {
 	grants map[[sha256.Size]byte]*grant
 	// forgets counts the calls of Forget, so that the lookup of a recipe that one overtook is made again (entryFor).
 	forgets uint64
+	// observer is told of the recipes whose state changed, and pending are the ones it has not been told of yet, once each, until
+	// the goroutine that tells it has taken them (Observe). watching says that the goroutine runs.
+	observer func(plugin string, id CredentialID)
+	pending  map[entryKey]struct{}
+	watching bool
 }
 
 var _ LeaseSource = (*LeaseCache)(nil)
@@ -473,12 +487,17 @@ func newLeaseCache(backend IssuerBackend, recipes RecipeBook, clk clock) *LeaseC
 		firing:    sync.WaitGroup{},
 		retiring:  sync.WaitGroup{},
 		closing:   sync.Mutex{},
+		telling:   sync.WaitGroup{},
+		wake:      make(chan struct{}, 1),
 		mu:        sync.Mutex{},
 		closed:    false,
 		revision:  0,
 		entries:   make(map[entryKey]*entry),
 		grants:    make(map[[sha256.Size]byte]*grant),
 		forgets:   0,
+		observer:  nil,
+		pending:   make(map[entryKey]struct{}),
+		watching:  false,
 	}
 }
 
@@ -590,6 +609,128 @@ func (c *LeaseCache) Current(_ context.Context, who Requester, id CredentialID) 
 	return LeaseIdentity{Revision: e.cur.revision, HandleDigest: e.cur.digest}, true
 }
 
+// LeaseState is what the cache holds of the lease of one recipe of one plugin when State read it: what a person is told of a
+// credential that a plugin issues. There is no material, handle or reference in it, and reading it changes nothing and starts no
+// attempt.
+type LeaseState struct {
+	// Entry says that the cache has an entry for the recipe. It has none until something asks for a lease of it (Lease, Subscribe)
+	// and none once the entry was evicted for being idle, and every other field is then its zero value.
+	Entry bool
+	// Status is what the subscribers were last told of the entry. A lease that has reached its expiry is told as EXPIRED, whether or
+	// not the function of its expiry has run, as Lease does not serve it either.
+	Status credential.ReplacementStatus
+	// Served says that a lease is served now, and Expires is when it ends of itself. A lease is served until Expires, also while a
+	// renewal of it fails.
+	Served  bool
+	Expires time.Time
+	// Renewing says that the lease that is served is being extended in place now.
+	Renewing bool
+	// Parked says that the entry needs a person, and nothing is attempted for it until Reset.
+	Parked bool
+	// Failure is how the last attempt failed when it did and the entry is not parked: ErrAccessRequired, ErrNotConfigured or
+	// ErrUnavailable, matched with errors.Is. It is nil after an attempt that succeeded, and before any.
+	Failure error
+}
+
+// State says where the lease of the recipe stands (see LeaseState), without asking the recipe book or the backend: a recipe whose
+// entry the cache does not have is a recipe that nothing has asked a lease of.
+func (c *LeaseCache) State(plugin string, id CredentialID) LeaseState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.entries[entryKey{plugin: plugin, id: id}]
+	if e == nil {
+		return LeaseState{Entry: false, Status: "", Served: false, Expires: time.Time{}, Renewing: false, Parked: false, Failure: nil}
+	}
+	state := LeaseState{
+		Entry: true, Status: e.status, Served: false, Expires: time.Time{}, Renewing: false, Parked: e.blocked != nil, Failure: nil,
+	}
+	if e.blocked == nil {
+		state.Failure = e.failed
+	}
+	if g := e.cur; g != nil {
+		if c.clock.Now().Before(g.expiry) {
+			state.Served, state.Expires = true, g.expiry
+			state.Renewing = e.flight != nil && e.flight.kind == renewAttempt
+		} else {
+			state.Status = credential.StatusExpired
+		}
+	}
+	return state
+}
+
+// Observe makes f the function that is told of each recipe whose state changed, with the plugin that has it and its ID, from now on
+// (nil ends it): its entry was made or evicted, a lease was published (a new one, a renewal, a withdrawal, the expiry), an attempt
+// failed, or the recipe was parked or reset. It is not told when a renewal of a lease that is served begins or ends, which is not
+// a change of what a lease is, and a recipe whose state changed more than once before f ran is told once. f is called from a
+// goroutine of the cache's own with none of its locks held, so it may call the cache and may take its time, and it is not called
+// after Close returns; the recipes that were waiting to be told of when the cache was closed are not told of at all.
+func (c *LeaseCache) Observe(f func(plugin string, id CredentialID)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	c.observer = f
+	if f == nil {
+		clear(c.pending)
+		return
+	}
+	if !c.watching {
+		c.watching = true
+		c.telling.Add(1)
+		go c.tell()
+	}
+}
+
+// tell is the goroutine that calls the observer: it takes the recipes that are waiting and tells the observer of each, with no lock
+// held, until the cache is closed. An observer that panics does not end it, or the host.
+func (c *LeaseCache) tell() {
+	defer c.telling.Done()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.wake:
+		}
+		c.mu.Lock()
+		observer := c.observer
+		batch := make([]entryKey, 0, len(c.pending))
+		for key := range c.pending {
+			batch = append(batch, key)
+		}
+		clear(c.pending)
+		c.mu.Unlock()
+		if observer == nil {
+			continue
+		}
+		for _, key := range batch {
+			if c.ctx.Err() != nil {
+				return
+			}
+			c.observed(observer, key)
+		}
+	}
+}
+
+// observed tells the observer of a recipe, and recovers an observer that panics: nothing of what it raised is kept.
+func (c *LeaseCache) observed(observer func(plugin string, id CredentialID), key entryKey) {
+	defer func() { _ = recover() }()
+	observer(key.plugin, key.id)
+}
+
+// noteLocked makes the observer, when there is one, be told that the state of the entry's recipe changed. It does no more than put
+// the recipe in a set and wake the goroutine that tells, so that it is called with the cache's lock held and never blocks.
+func (c *LeaseCache) noteLocked(e *entry) {
+	if c.observer == nil {
+		return
+	}
+	c.pending[e.key] = struct{}{}
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
 // Reject acts only when the lease with this handle and revision is the current one (see Rejection), whatever the caller found
 // before it called, and keeps nothing of the handle. It does not wait for the new issue that it starts.
 func (c *LeaseCache) Reject(_ context.Context, who Requester, id CredentialID, handle []byte, revision uint64) error {
@@ -661,7 +802,7 @@ func (c *LeaseCache) unsubscribe(e *entry, sub *subscription) {
 // Reset ends the parking of a recipe that needs a person: it forgets its failures and rejections and starts an attempt now. An
 // attempt that was under way when the recipe was parked began before the person acted, and what it finds does not answer what
 // they did: it is ended, and the attempt that Reset makes follows it. Reset reports whether the recipe was parked. It is how
-// the host acts on what a person did, which a later change calls.
+// the host acts on what a person did (IssuedCredentials.Reset).
 func (c *LeaseCache) Reset(plugin string, id CredentialID) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -670,6 +811,7 @@ func (c *LeaseCache) Reset(plugin string, id CredentialID) bool {
 		return false
 	}
 	e.blocked, e.failed, e.failures, e.retryAt, e.rejectedAt = nil, nil, 0, time.Time{}, time.Time{}
+	c.noteLocked(e)
 	now := c.clock.Now()
 	e.activity = now
 	if e.cur == nil && e.status != credential.StatusIssuing {
@@ -711,7 +853,7 @@ func (c *LeaseCache) Forget(match func(plugin string, id CredentialID, issuer cr
 }
 
 // Close ends the cache (see Close). It returns when no goroutine of the cache is left, and a call that finds the cache closed
-// returns when the one that closed it has finished. A backend must not call it from a call that the cache is making.
+// returns when the one that closed it has finished. A backend or an observer must not call it from a call that the cache is making.
 func (c *LeaseCache) Close() {
 	c.closing.Lock()
 	defer c.closing.Unlock()
@@ -741,12 +883,13 @@ func (c *LeaseCache) Close() {
 	c.join()
 }
 
-// join waits for every attempt, every timer function that is running and every retirement that a caller began. Nothing is
-// started once the cache is closed.
+// join waits for every attempt, every timer function that is running, every retirement that a caller began and the goroutine that
+// tells the observer. Nothing is started once the cache is closed.
 func (c *LeaseCache) join() {
 	c.flying.Wait()
 	c.firing.Wait()
 	c.retiring.Wait()
+	c.telling.Wait()
 }
 
 // entryFor returns the entry of a recipe, which it makes from the recipe book's answer when there is none. It returns with the
@@ -800,6 +943,7 @@ func (c *LeaseCache) newEntryLocked(key entryKey, recipe Recipe) *entry {
 		activity: c.clock.Now(), clones: 0, subs: make(map[*subscription]struct{}), changed: make(chan struct{}), removed: false,
 	}
 	c.entries[key] = e
+	c.noteLocked(e)
 	c.armIdleLocked(e, idleTimeout)
 	return e
 }
@@ -828,6 +972,7 @@ func (e *entry) nextKind(now time.Time) attemptKind {
 func (c *LeaseCache) publishLocked(e *entry, status credential.ReplacementStatus) uint64 {
 	c.revision++
 	e.revision, e.status = c.revision, status
+	c.noteLocked(e)
 	next := credential.Replacement{Revision: e.revision, Status: status}
 	for sub := range e.subs {
 		sub.notify(next)
@@ -909,6 +1054,7 @@ func (c *LeaseCache) idleCheck(e *entry) {
 		wait = idleTimeout - c.clock.Now().Sub(e.activity)
 		if wait <= 0 {
 			c.removeLocked(e)
+			c.noteLocked(e)
 			cur := e.cur
 			e.cur = nil
 			drop := c.endLocked(cur)
@@ -997,6 +1143,7 @@ func (c *LeaseCache) blockLocked(e *entry) {
 	if e.cur == nil {
 		c.publishLocked(e, credential.StatusNeedsInteraction)
 	}
+	c.noteLocked(e)
 }
 
 // startFlightLocked starts an attempt for the entry, which has none. A renewal names the lease it extends, and carries copies of
@@ -1128,6 +1275,7 @@ func (c *LeaseCache) failLocked(e *entry, err error, now time.Time) {
 		c.scheduleLocked(e, e.retryAt)
 	}
 	c.wakeLocked(e)
+	c.noteLocked(e)
 }
 
 // failureOf is the fixed answer that stands for an error of a backend or of the recipe book: nothing of the error is kept.

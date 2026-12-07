@@ -325,9 +325,9 @@ func TestARecipeThatTheDeclarationsDoNotAdmitIsRefusedWithAFixedReasonAndNothing
 		}, reason: IssuedReasonKey},
 		"an issuer plugin that is not a name": {change: func(_ *issuedFixture, in *NewIssuedCredential) { in.IssuerPlugin = "not a name" }, reason: IssuedReasonKey},
 		"an issuer that is not running":       {change: func(f *issuedFixture, _ *NewIssuedCredential) { f.unbind(issuerOne) }, other: ErrCredentialIssuerNotBound},
-		"an issuer that cannot be asked for its candidates": {change: func(f *issuedFixture, _ *NewIssuedCredential) {
+		"an issuer that fails when it is asked for its candidates": {change: func(f *issuedFixture, _ *NewIssuedCredential) {
 			f.client.discoverErr = errors.New(storedSentinel)
-		}, other: ErrCredentialIssuerNotBound},
+		}, other: ErrCredentialIssuerFailed},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newIssuedFixture(t)
