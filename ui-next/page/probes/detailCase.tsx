@@ -137,7 +137,7 @@ const tabs = staticTabs([{ title: 'orders-api · Item', icon: 'layers', path: ['
 const registration: ShellRegistration = {
   plugin: { name: 'Acme' },
   rail: STATIC_RAIL,
-  layout: 'pane',
+  layout: 'frame',
   sidebar: { label: 'Acme resources', title: 'Resources', nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'entry', label: 'Items', icon: 'box' }] }], open: ['group'], current: 'entry', accent: 'blue' },
   scope: [
     { label: 'Connection', icon: 'server', text: 'north' },
