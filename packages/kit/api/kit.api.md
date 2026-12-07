@@ -3226,7 +3226,6 @@ export type ViewFrameProps = {
     readonly fill?: boolean | undefined;
     readonly tabs?: ReactNode;
     readonly resetKey?: string | undefined;
-    readonly bleed?: boolean | undefined;
     readonly children?: ReactNode;
 } & DataAttributes;
 
