@@ -25,8 +25,8 @@ export type ViewFrameProps = {
 /**
  * The frame of a large view: a fixed chrome region (`header`, `tabs`) over ONE scroll region (`children`). The chrome never scrolls away, and its layout does not change when the body's length does or when the
  * tab changes. While the body is scrolled a 1 px rule shows under the chrome (its space is always there, transparent at the top, so nothing moves). The frame fills its parent and shrinks inside it (a pane:
- * the host's `layout: 'pane'`, or a flex column with a definite height); the min-height chain is the kit's, so a view never writes it. On platforms with classic scrollbars the lane is reserved
- * (`scrollbar-gutter`); where the scrollbar is an overlay, `bleed` puts it at the parent's edge.
+ * the host's `layout: 'pane'`, or a flex column with a definite height); the min-height chain is the kit's, so a view never writes it. The scrollbar is always on, so with a classic scrollbar
+ * the lane is reserved; where the scrollbar is an overlay, `bleed` puts it at the parent's edge.
  *
  * Build a large view with this, not with a scrolling page: put the title, the actions and the tabs in `header` and `tabs`, the active section in `children`. A section that is itself a
  * virtualized table sets `fill` and lets the table scroll; a section that is a document leaves `fill` off and the frame scrolls it. Never nest a second scroller around a section.

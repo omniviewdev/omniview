@@ -32,7 +32,7 @@
     min-inline-size: 0;
   }
 
-  /* The one scroll region. With a classic scrollbar its lane is reserved, so content never shifts when a tab is longer than the viewport; an overlay scrollbar reserves nothing (`bleed` keeps it off the content).
+  /* The one scroll region. The scrollbar is always on (as the shell's own document region is), so with a classic scrollbar content never shifts when a tab is longer than the viewport; an overlay scrollbar takes no room (`bleed` keeps it off the content).
      The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own). */
   .body {
     position: relative;
@@ -42,9 +42,8 @@
     min-block-size: 0;
     padding-block-end: var(--ov-spacing-12);
     overflow-x: auto;
-    overflow-y: auto;
+    overflow-y: scroll;
     overscroll-behavior: contain;
-    scrollbar-gutter: stable;
   }
 
   /* Bleed: the frame brings its own 12 px inline inset, on the chrome and inside the scroll region, and its parent has none (the host's pane drops its own while it holds such a frame), so the scrollbar,
@@ -74,7 +73,6 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    scrollbar-gutter: auto;
   }
 
   .body[data-ov-fill] > * {
