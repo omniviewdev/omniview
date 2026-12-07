@@ -3,6 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { PendingContext } from '../../shared/pending';
 import { CardGrid, type CardGridContent } from '../CardGrid';
 import { CollectionFooter, type CollectionFooterProps } from '../CollectionFooter';
+import { useSelectionHold } from '../CollectionFooter/selectionHold';
 import { DataTable, type DataTableProps } from '../DataTable';
 import type { FormAction } from '../FormActions';
 import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
@@ -18,7 +19,7 @@ import { CardsLoadingBody, EmptyBody, ErrorBody } from './states';
  * - `loading`: the first load: the table's own header and eight placeholder rows as tall as real rows (eight blocks for cards), after 250 ms. The table is the region in this state as in every other, so nothing moves when the rows arrive.
  * - `empty`: nothing to list: the table's header (cards have none) and one line, "No <label>", with its hint and the one action that leads out of it, when there is one.
  * - `no-match`: a search or a filter hid every item: the header, one line, "No <label> match", and the count says how many there were.
- * - `error`: a failure that left nothing to show: one notice in place of the body, with one Retry when `onRetry` is given. No footer: the mock draws none, and the pane keeps the 12 px a footer-less pane keeps at its bottom.
+ * - `error`: a failure that left nothing to show: one notice in place of the body, with one Retry when `onRetry` is given. No footer: the mock draws none, and the pane keeps the 12 px a footer-less pane keeps at its bottom, unless the caller holds a selection, which keeps its footer (and so its count and Clear selection).
  *
  * The full family of collection states (refreshing, stale, partial, failure beside rows) is step 1a.8.
  */
@@ -46,7 +47,7 @@ export type DataViewProps<TRow> = {
   readonly toolbarLayout?: 'compact' | undefined;
   /** The filters in force, as removable chips with a clear command, on a line of their own under the strip and the toolbar. */
   readonly applied?: DataViewApplied | undefined;
-  /** The footer: the collection's one count, and nothing else unless it has something ambient to say (the width note, the state of the data). Not drawn while `state` is a failure with no rows. */
+  /** The footer: the collection's one count, and nothing else unless it has something ambient to say (the width note, the state of the data). Not drawn while `state` is a failure with no rows, nor while `hideFooter` is set, unless `footer.selection` holds rows. */
   readonly footer: CollectionFooterProps;
   /** Withhold the footer while the collection cannot report a count. While it loads the footer is an empty lane, so the pane keeps its height. */
   readonly hideFooter?: boolean | undefined;
@@ -138,12 +139,16 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
   const hasHeader = header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
   // The notice has no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state, loading included.
   const region = table === undefined || state.kind === 'error';
-  // A footer withheld because the collection cannot count yet is still a lane (empty) while it loads, so the pane does not change height when the count arrives.
+  // A selection the caller still holds keeps the footer, in any state: it is where the selection is counted and cleared, and the failure notice is not a reason to leave it holding rows nobody can see.
+  const holding = footer.selection !== undefined && footer.selection.count > 0;
+  // A footer withheld because the collection cannot count yet is still a lane (without its count) while it loads, so the pane does not change height when the count arrives.
   const pendingFooter = hideFooter === true && state.kind === 'loading';
-  const footless = state.kind === 'error' || (hideFooter === true && !pendingFooter);
+  const footless = (state.kind === 'error' || (hideFooter === true && !pendingFooter)) && !holding;
+  // The footer leaves with the selection when the pane draws none, and takes its focused control with it, before it could hand the focus on: the pane does.
+  const hold = useSelectionHold(root, holding, footer.selection?.onFocusLost, footless);
 
   return (
-    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined}>
+    <div {...dataAttributes(rest)} ref={root} className={styles.root} data-ov-state={state.kind} data-ov-view={table === undefined ? 'cards' : 'table'} data-ov-footless={footless ? '' : undefined} onFocus={hold.onFocus} onBlur={hold.onBlur}>
       {hasHeader ? (
         <div className={styles.header} data-ov-part="header">
           {header == null ? null : (
@@ -179,12 +184,12 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
       {footless ? null : (
         <CollectionFooter
           data-ov-part="footer"
-          pending={pendingFooter ? true : undefined}
           shown={footer.shown}
           total={footer.total}
           noun={footer.noun}
           plural={footer.plural}
-          selected={footer.selected}
+          withoutCount={pendingFooter ? true : footer.withoutCount}
+          selection={footer.selection}
           hiddenColumns={footer.hiddenColumns}
           status={footer.status}
         />

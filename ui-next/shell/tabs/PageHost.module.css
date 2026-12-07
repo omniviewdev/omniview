@@ -1,6 +1,6 @@
 /* The island's one tabpanel hosts the mounted pages. React hides all but the tab on screen (`display: none`), so hidden pages cost no layout or paint. */
 @layer ov.shell {
-  /* The page's scroll owner (S15): an explicit one, so a scrollbar lane never appears and disappears under the content. */
+  /* The page's scroll owner (S15): an explicit one, so a scrollbar lane never appears and disappears under the content. The app's one scrollbar (`global.css`) has a transparent track: the reserved 8 px lane is invisible until there is something to scroll to. */
   .page {
     flex: 1 1 auto;
     min-inline-size: 0;

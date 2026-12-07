@@ -73,6 +73,7 @@ export function DataTable<TRow>({
   maxHeight,
   rowMenu,
   pending = false,
+  groupStart,
   ...rest
 }: DataTableProps<TRow>) {
   const regionRef = useRef<HTMLDivElement>(null);
@@ -220,6 +221,7 @@ export function DataTable<TRow>({
           selection={selection}
           pins={pins}
           menu={rowMenu}
+          groupStart={sort === undefined ? groupStart : undefined}
           span={fitted.length}
           placeholder={placeholder}
           onClick={onBodyClick}

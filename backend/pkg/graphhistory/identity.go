@@ -99,6 +99,39 @@ func ValidateAllow(allow []Population) error {
 	return nil
 }
 
+// Unit is a population named without its environment, for a read that is about one environment: a type and a scope key.
+// As in a [Population], the empty scope means every scope of the type.
+type Unit struct {
+	Type  string `json:"type"`
+	Scope string `json:"scope"`
+}
+
+// Within reports whether the allow list permits the unit in the environment: an entry of the environment and type with
+// the same scope, or with every scope. A unit of every scope is permitted only by an entry of every scope, so that
+// naming a unit never reaches wider than the caller may read.
+func (u Unit) Within(environment Environment, allow []Population) bool {
+	for _, population := range allow {
+		if population.Environment == environment && population.Type == u.Type && (population.Scope == "" || population.Scope == u.Scope) {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateUnits refuses a list of units that a coverage read may not use: more than MaxCoverageUnits, a unit with no
+// type, or text that is too long or not valid. An empty list is valid: it asks to discover.
+func ValidateUnits(units []Unit) error {
+	if len(units) > MaxCoverageUnits {
+		return fmt.Errorf("%w: a coverage read names at most %d units", ErrInvalid, MaxCoverageUnits)
+	}
+	for _, unit := range units {
+		if unit.Type == "" || !validText(unit.Type) || !validText(unit.Scope) {
+			return fmt.Errorf("%w: a unit needs a type, and holds text that is too long or not valid", ErrInvalid)
+		}
+	}
+	return nil
+}
+
 func validText(text string) bool {
 	return len(text) <= MaxNameBytes && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }

@@ -27,13 +27,15 @@ type RowProps<TRow> = {
   readonly menu: string | undefined;
   /** The row's identity (`getRowKey`), the context key of the menu. */
   readonly rowKey: string;
+  /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
+  readonly start: boolean;
 };
 
 // A controlled checkbox needs a change handler to be valid, and the table has one handler for every row: the body's. One shared function
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu, rowKey }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
   const cells = (
     <>
@@ -61,8 +63,9 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu,
       })}
     </>
   );
+  const group = start ? 'start' : undefined;
   return menu === undefined ? (
-    <tr className={styles.row} aria-rowindex={index + 2} data-ov-index={index} data-ov-selected={selected === true ? 'true' : undefined}>
+    <tr className={styles.row} aria-rowindex={index + 2} data-ov-index={index} data-ov-selected={selected === true ? 'true' : undefined} data-ov-group={group}>
       {cells}
     </tr>
   ) : (
@@ -71,6 +74,7 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu,
       aria-rowindex={index + 2}
       data-ov-index={index}
       data-ov-selected={selected === true ? 'true' : undefined}
+      data-ov-group={group}
       {...menuTrigger(menu, rowKey, 'context')}
     >
       {cells}

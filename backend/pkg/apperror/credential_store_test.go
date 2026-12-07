@@ -89,3 +89,31 @@ func TestAnUnusableListOfRemovalsOwedIsItsOwnClassWithTheSentenceOfTheClass(t *t
 		t.Fatalf("the sentence names an action that does not exist: %s", got.Detail)
 	}
 }
+
+// A start that fails because the plugin that issues a credential of the connection is not running has a class of its own too, told
+// apart from the store that cannot be read, the record that is damaged and the list that cannot be used, with a sentence of the class
+// that no provider text replaces: it says what is wrong and what to do, and the recovery is to connect again.
+func TestAnUnavailableCredentialIssuerIsItsOwnClassWithTheSentenceOfTheClass(t *testing.T) {
+	got := ForResource(&resource.ResourceOperationError{
+		Code: CodeCredentialIssuerUnavailable, Title: "Provider title", Message: "Provider detail", Suggestions: []string{"Provider suggestion"},
+	}, "request-1")
+	wire := got.Error()
+	if got.Code != "CREDENTIAL_ISSUER_UNAVAILABLE" || got.Type != TypeCredentialStoreUnavailable || got.Status != 424 || got.Recovery != "reconnect" {
+		t.Fatalf("wrong class for an issuer that is not running: %s", wire)
+	}
+	if strings.Contains(wire, "Provider") {
+		t.Fatalf("a provider's text replaced the sentence of the class: %s", wire)
+	}
+	if got.Title != "Credential issuer unavailable" || !strings.Contains(got.Detail, "is not running") || !strings.Contains(got.Detail, "connect again") {
+		t.Fatalf("the sentence does not say what is wrong and what to do: %s", wire)
+	}
+	if got.RequestID != "request-1" {
+		t.Fatalf("correlation is host-owned: %s", wire)
+	}
+	for _, other := range []string{CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged, CodeCredentialRemovalListUnusable} {
+		told := ForResource(&resource.ResourceOperationError{Code: other, Title: "t", Message: "m"}, "request-1")
+		if got.Detail == told.Detail || got.Code == told.Code || got.Title == told.Title {
+			t.Fatalf("an issuer that is not running is told as %s: %s", other, wire)
+		}
+	}
+}

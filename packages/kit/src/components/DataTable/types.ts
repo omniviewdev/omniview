@@ -108,4 +108,9 @@ export type DataTableProps<TRow> = {
    * The placeholders appear 250 ms after they mount (at once under reduced motion), so a fast read never flashes them. Ignored while `rows` holds rows: a refresh keeps the rows it has. A `DataView` sets it while its state is `loading`.
    */
   readonly pending?: boolean | undefined;
+  /**
+   * Whether a row is the first of a group of rows that belong together (the mounts of one volume): each group after the first draws a rule above its first row, inside the row's own height, so the rows stay one
+   * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
+   */
+  readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;

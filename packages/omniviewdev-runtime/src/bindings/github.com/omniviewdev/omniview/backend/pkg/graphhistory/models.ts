@@ -291,6 +291,58 @@ export class CoverageResult {
 }
 
 /**
+ * Diagnostic says what is wrong with a statement, so that an editor can show it beside the text the person wrote. It
+ * is the one text of an implementation that reaches a window, and what makes that safe is a rule the implementation
+ * keeps, not a check the host can make:
+ * 
+ * A diagnostic describes the statement the caller itself wrote, and nothing else. Its message names the fault in the
+ * statement, in one sentence, from what the statement says: it holds no data of the history (no name, label or value
+ * that was read), no file path and no name of the implementation's own, such as a table, a function or a version of its
+ * layout. A fault that cannot be said that way is not given a diagnostic.
+ * 
+ * The host holds what it can check to the shape: it keeps the message only when its own filter for text shown to a
+ * person admits it (which refuses a credential and a path into a home directory), cut to MaxDiagnosticRunes, and the
+ * position only when it lies in the statement. A diagnostic that fails either is treated as none, and the call is the
+ * fixed words for an invalid request, as for any error that carries no diagnostic.
+ */
+export class Diagnostic {
+    /**
+     * Message is one sentence that says what is wrong, at most MaxDiagnosticRunes characters.
+     */
+    "message": string;
+
+    /**
+     * Line and Column say where, counted from one: the line of the statement text, and the character of that line,
+     * as Unicode code points. Zero means not known. A column needs a line.
+     */
+    "line": number;
+    "column": number;
+
+    /** Creates a new Diagnostic instance. */
+    constructor($$source: Partial<Diagnostic> = {}) {
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+        if (!("line" in $$source)) {
+            this["line"] = 0;
+        }
+        if (!("column" in $$source)) {
+            this["column"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Diagnostic instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Diagnostic {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Diagnostic($$parsedSource as Partial<Diagnostic>);
+    }
+}
+
+/**
  * EndReason says why a version ended. A version that is still current has none.
  */
 export enum EndReason {
@@ -590,43 +642,6 @@ export class Setting {
     static createFrom($$source: any = {}): Setting {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new Setting($$parsedSource as Partial<Setting>);
-    }
-}
-
-/**
- * StatementResult is the result of a statement.
- */
-export class StatementResult {
-    /**
-     * EnvelopeVersion is the version of the envelope. The user interface that reads it rejects a version it does not
-     * know, and the host passes it on without looking.
-     */
-    "envelopeVersion": number;
-
-    /**
-     * Envelope is the JSON document of the result. Its own meta carries the coverage and the truncation of the
-     * statement, in the implementation's own words. The host does not read it.
-     */
-    "envelope": json$0.RawMessage;
-
-    /** Creates a new StatementResult instance. */
-    constructor($$source: Partial<StatementResult> = {}) {
-        if (!("envelopeVersion" in $$source)) {
-            this["envelopeVersion"] = 0;
-        }
-        if (!("envelope" in $$source)) {
-            this["envelope"] = null;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new StatementResult instance from a string or object.
-     */
-    static createFrom($$source: any = {}): StatementResult {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new StatementResult($$parsedSource as Partial<StatementResult>);
     }
 }
 

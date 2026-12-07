@@ -36,7 +36,7 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 
 	_, historyErr := service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0")})
 	_, neighbourhoodErr := service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: historyTarget("web-0")})
-	_, changesErr := service.Changes(ctx, GraphHistoryChangesRequest{Target: historyConnection()})
+	_, changesErr := service.Changes(ctx, GraphHistoryChangesRequest{Target: historyTarget("web-0")})
 	_, coverageErr := service.Coverage(ctx, GraphHistoryCoverageRequest{Target: historyConnection()})
 	_, statementErr := service.Statement(ctx, GraphHistoryStatementRequest{Target: historyConnection(), Text: "any statement text"})
 	_, catalogErr := service.Catalog(ctx, GraphHistoryCatalogRequest{Target: historyConnection()})

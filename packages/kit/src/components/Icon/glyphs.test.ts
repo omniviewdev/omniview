@@ -56,11 +56,13 @@ const LANDING_LUCIDE_GLYPHS = [
 ];
 const LANDING_INT_UI_GLYPHS = ['folder', 'folder-plus', 'history', 'pencil', 'pin', 'table'];
 const RATING_GLYPHS = ['star', 'star-filled'];
+// The access chip: the lock that says an access is read-only (Int UI, 16 artboard, one even-odd ink fill; the mock's LuLock).
+const ACCESS_GLYPHS = ['lock'];
 
 describe('the glyph registry', () => {
   it('holds the glyphs slices 1a and 1b and the per-kind lists draw, and no other', () => {
     expect([...names].sort()).toEqual(
-      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS, ...RATING_GLYPHS].sort(),
+      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS, ...RATING_GLYPHS, ...ACCESS_GLYPHS].sort(),
     );
   });
 
@@ -130,7 +132,7 @@ describe('the glyph registry', () => {
     }
   });
 
-  // The two rating glyphs add a 1,000-byte allowance to the preceding 30,977-byte registry budget. The bundle shares their path.
+  // The two rating glyphs add a 1,000-byte allowance to the preceding 30,977-byte registry budget, and the lock a 500-byte one. The bundle shares their path.
   it('keeps the eagerly shipped registry within its byte budget', () => {
     let total = 0;
     for (const name of names) {
@@ -139,7 +141,7 @@ describe('the glyph registry', () => {
       total += bytes;
     }
 
-    expect(total).toBeLessThanOrEqual(31977);
+    expect(total).toBeLessThanOrEqual(32477);
   });
 
   it('centres the ink of the Logs toolbar\'s Wrap lines and Export on the 16 artboard, as the parts probe asks of every glyph (within half a pixel)', () => {

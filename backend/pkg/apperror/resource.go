@@ -34,6 +34,11 @@ const CodeCredentialRecordDamaged = "CREDENTIAL_RECORD_DAMAGED" //nolint:gosec /
 // are the host's own, and the credential service tells the same condition by the same code.
 const CodeCredentialRemovalListUnusable = "CREDENTIAL_REMOVAL_LIST_UNUSABLE" //nolint:gosec // G101: the name of an error class, not a credential.
 
+// CodeCredentialIssuerUnavailable is the class of a connection start that the host refuses because a credential of the connection is
+// issued by a plugin that is not running, so that the host cannot ask it for a lease. The start can be made again once the plugin
+// runs. The words of the class are the host's own.
+const CodeCredentialIssuerUnavailable = "CREDENTIAL_ISSUER_UNAVAILABLE" //nolint:gosec // G101: the name of an error class, not a credential.
+
 type resourceClass struct {
 	uri      string
 	status   int
@@ -98,6 +103,12 @@ func classifyResource(code string) (string, resourceClass) {
 			"Omniview cannot use the list of removed connections whose credential bindings are still to be deleted, so the " +
 				"credentials for this connection are unavailable until it can.",
 		}
+	case CodeCredentialIssuerUnavailable:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "reconnect", "Credential issuer unavailable",
+			"The plugin that issues a credential for this connection is not running, so the credential is unavailable until it is. " +
+				"Check that the plugin is installed and enabled, then connect again.",
+		}
 	default:
 		code = "INTERNAL"
 		c = resourceClass{TypeInternal, 500, "none", "Internal error", "The operation could not be completed."}
@@ -152,7 +163,8 @@ func codeFromType(e *AppError) string {
 // show provider text the provider's own sentence replaces the class's, after
 // PublicText has cleaned it, and the class's stays when there is none or it is
 // refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED,
-// CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED and CREDENTIAL_REMOVAL_LIST_UNUSABLE always use the class's text.
+// CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED, CREDENTIAL_REMOVAL_LIST_UNUSABLE and CREDENTIAL_ISSUER_UNAVAILABLE always use
+// the class's text.
 func ForResource(err error, requestID string) *AppError {
 	if err == nil {
 		return nil
@@ -256,7 +268,7 @@ func providerSentence(roe *resource.ResourceOperationError) string {
 func classTextOnly(code string) bool {
 	switch code {
 	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
-		CodeCredentialRemovalListUnusable:
+		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable:
 		return true
 	}
 	return false

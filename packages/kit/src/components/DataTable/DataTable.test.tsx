@@ -439,8 +439,7 @@ describe('loading', () => {
     expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Name', 'Group', 'Count', 'Note']);
     expect(screen.getByRole('button', { name: 'Name' })).toBeTruthy();
     expect(container.querySelectorAll('tbody [data-ov-placeholder]')).toHaveLength(8);
-    expect(screen.getByRole('region', { name: 'Items' }).getAttribute('aria-busy')).toBe('true');
-    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Loading Items' }).getAttribute('aria-busy')).toBe('true');
   });
 
   it('gives the placeholder rows the cells and the row class of real rows, so the table keeps its height', () => {
@@ -455,7 +454,7 @@ describe('loading', () => {
     const { container } = render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} pending />);
     expect(container.querySelector('[data-ov-placeholder]')).toBeNull();
     expect(names()).toEqual(['item-0', 'item-1', 'item-2']);
-    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('aria-busy')).toBe(false);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('is not loading unless it is told so: no rows is an empty table', () => {

@@ -61,10 +61,12 @@ import (
 //
 // Where the host settles the list: when it starts, before any plugin loads (restoreUninstallRecoveries); when a plugin is
 // installed under an ID on it (settleOwedBeforeInstall); and before any record of an owner is read or written
-// (CredentialRecords.OwnerView), which is the one place a reader gets records from. An owner settles by EraseOwner, and
-// leaves the list, durably, only after EraseOwner answered nil: for a store with no file, which has no record to erase,
-// it answers nil, so a store that a person reset by hand owes nothing, and the owner may write at once. A store that
-// cannot be read now (locked, or none could be had) leaves the list as it is.
+// (CredentialRecords.OwnerView), which is the one place a reader gets records from, and which settles as well the plugin that a
+// recipe it reads, lists or writes names as its issuer (OwnerRecords), so that a plugin installed under an ID inherits no recipe
+// that named the one that was uninstalled. An owner settles by EraseOwner, and leaves the list, durably, only after EraseOwner
+// answered nil: for a store with no file, which has no record to erase, it answers nil, so a store that a person reset by hand
+// owes nothing, and the owner may write at once. A store that cannot be read now (locked, or none could be had) leaves the list
+// as it is.
 //
 // Where the host adds to the list besides an uninstall: a first installation that rolls back (eraseFailedInstall), when its
 // erase cannot be made; a first installation whose rollback cannot stop its candidate, which cannot erase at all
@@ -709,9 +711,14 @@ func (c *CredentialRecords) settleOwner(ctx context.Context, owner string) error
 // settleLocked has the store erase what the owner owes, and takes the owner off the list when it has. The caller holds
 // the lock, which is what keeps two settlements of one owner apart: the later one finds the owner gone from the list
 // and does not erase what the plugin wrote in between. A store that is locked, or whose custody did not answer, is
-// errStoreNotReady and changes nothing. An owner that the store cannot name owns no record, and leaves the list.
+// errStoreNotReady and changes nothing. An owner that the store cannot name owns no record, and leaves the list. The recipes of
+// other plugins that name the owner as their issuer are erased with its records (eraseIssuedBy), so that the owner is not taken off
+// the list while one is left: a plugin installed under its ID inherits none.
 func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore, owner string) error {
 	err := store.EraseOwner(ctx, owner)
+	if err == nil {
+		err = eraseIssuedBy(ctx, store, owner)
+	}
 	switch {
 	case err == nil, errors.Is(err, credentialstore.ErrInvalid):
 		if err = c.owed.remove(owner); err != nil {
@@ -737,29 +744,59 @@ func (c *CredentialRecords) settleLocked(ctx context.Context, store recordStore,
 // error or with ErrRemovalListUnusable, where they cannot be made: no record of a removed connection is read or written over,
 // and no other record is held up by them.
 func (c *CredentialRecords) settled(ctx context.Context, owner string, bindings bool) (recordStore, error) {
+	store, _, err := c.settledOwing(ctx, owner, bindings)
+	return store, err
+}
+
+// settledOwing is settled, and also returns the plugins that the list held when it was looked at, but for the owner, whose erasure
+// it has made. A recipe of the owner's that names one of them as its issuer is read, listed or written only once the erasure of that
+// plugin is made as well, and what was read before it was made is read again (OwnerRecords): the list is read first, so that an
+// erasure that another caller makes meanwhile is not taken for one that was never owed.
+func (c *CredentialRecords) settledOwing(ctx context.Context, owner string, bindings bool) (recordStore, []string, error) {
 	if err := c.mu.enter(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer c.mu.leave()
 	owners, err := c.owed.read()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	store, err := c.storeFor(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if slices.Contains(owners, owner) {
 		if err = c.settleLocked(ctx, store, owner); err != nil {
-			return nil, errors.Join(ErrErasureOwed, err)
+			return nil, nil, errors.Join(ErrErasureOwed, err)
 		}
+		owners = slices.DeleteFunc(owners, func(owed string) bool { return owed == owner })
 	}
 	if bindings {
 		if err = c.settleUnbindsLocked(ctx, store, owner); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return store, nil
+	return store, owners, nil
+}
+
+// settleIssuer has the erasure that an uninstall of the plugin left owed made in the store of a read or a write of a recipe that names
+// the plugin as its issuer, as settled does for the owner of the records: the plugin that is installed under the ID since inherits
+// nothing of what the recipes of its predecessor were made for, and they are erased with its records (eraseIssuedBy). It does nothing
+// when the plugin is not owed an erasure now, which is what a settlement that another caller made leaves, and refuses, with
+// ErrErasureOwed, where it cannot make it.
+func (c *CredentialRecords) settleIssuer(ctx context.Context, store recordStore, issuer string) error {
+	if err := c.mu.enter(ctx); err != nil {
+		return err
+	}
+	defer c.mu.leave()
+	owners, err := c.owed.read()
+	if err != nil || !slices.Contains(owners, issuer) {
+		return err
+	}
+	if err = c.settleLocked(ctx, store, issuer); err != nil {
+		return errors.Join(ErrErasureOwed, err)
+	}
+	return nil
 }
 
 // clearIndexLists says whether the file of the credential store, which cannot be opened with its key now, lists a record under the id: the one
@@ -836,7 +873,9 @@ func indexOwnerValid(owner string) bool {
 
 // OwnerView returns the credential store as one owner's plugin sees it, once what an uninstall of the plugin left owed
 // has been erased. It is the one function that hands records to code that acts for a plugin: every read and every write of
-// an owner's records goes through it, and it refuses (ErrErasureOwed, ErrOwedListUnreadable) where it cannot settle first.
+// an owner's records goes through it, and it refuses (ErrErasureOwed, ErrOwedListUnreadable) where it cannot settle first. A
+// recipe of a credential that a plugin issues names another plugin as its issuer, and is read, listed or written only once what an
+// uninstall of that plugin left owed has been erased as well (OwnerRecords), so that a plugin installed under its ID inherits none.
 //
 // How a later reader cannot get around it: OwnerRecords has no exported field and no constructor but this function, and
 // every one of its methods settles again before it touches the store, so a view obtained before an uninstall and used
@@ -859,9 +898,10 @@ func (c *CredentialRecords) OwnerView(ctx context.Context, owner string) (*Owner
 
 // OwnerRecords is the credential store as one owner sees it: the records of that owner and no other's. Obtain one with
 // OwnerView. Its methods are the store's, with the owner fixed, and each of them first settles an erasure that an
-// uninstall of the owner left owed, or refuses. It does not keep a write from the erase that an uninstall of the owner makes:
-// whoever reads a record to write it back takes the gate of the writes first (CredentialRecords.enterWrites), before it reads, and
-// keeps it until it has written, which is what makes the erase wait for the write and what makes a later write find the owner gone.
+// uninstall of the owner left owed, or refuses; one that reads, lists or writes a recipe settles that of the recipe's issuer too.
+// It does not keep a write from the erase that an uninstall of the owner makes: whoever reads a record to write it back takes the
+// gate of the writes first (CredentialRecords.enterWrites), before it reads, and keeps it until it has written, which is what
+// makes the erase wait for the write and what makes a later write find the owner gone.
 type OwnerRecords struct {
 	records *CredentialRecords
 	owner   string
@@ -869,29 +909,70 @@ type OwnerRecords struct {
 
 // List returns the owner's records of a kind, in order of id, without their secrets. An empty kind matches every kind.
 func (o *OwnerRecords) List(ctx context.Context, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
-	store, err := o.records.settled(ctx, o.owner, listsBindings(kind))
+	store, owing, err := o.records.settledOwing(ctx, o.owner, listsBindings(kind))
 	if err != nil {
 		return nil, err
 	}
-	return store.List(ctx, o.owner, kind)
+	summaries, err := store.List(ctx, o.owner, kind)
+	if err != nil {
+		return nil, err
+	}
+	again, err := o.settleIssuersOf(ctx, store, owing, summaries)
+	if err != nil {
+		return nil, err
+	}
+	if again {
+		return store.List(ctx, o.owner, kind)
+	}
+	return summaries, nil
 }
 
 // ListWithDamaged is List for a reader that has to see a record that cannot be authenticated, to say it is damaged and to remove it
 // (Delete): such a record is listed with Damaged set, and with nothing else of it but its id and its kind, where List fails for it.
 func (o *OwnerRecords) ListWithDamaged(ctx context.Context, kind credentialstore.Kind) ([]credentialstore.Summary, error) {
-	store, err := o.records.settled(ctx, o.owner, listsBindings(kind))
+	store, owing, err := o.records.settledOwing(ctx, o.owner, listsBindings(kind))
 	if err != nil {
 		return nil, err
 	}
-	return store.ListWithDamaged(ctx, o.owner, kind)
+	summaries, err := store.ListWithDamaged(ctx, o.owner, kind)
+	if err != nil {
+		return nil, err
+	}
+	again, err := o.settleIssuersOf(ctx, store, owing, summaries)
+	if err != nil {
+		return nil, err
+	}
+	if again {
+		return store.ListWithDamaged(ctx, o.owner, kind)
+	}
+	return summaries, nil
 }
 
 // Get returns the owner's record with the id. A record of another owner is not found, and nothing of it is returned.
 func (o *OwnerRecords) Get(ctx context.Context, id string) (credentialstore.Record, error) {
-	store, err := o.records.settled(ctx, o.owner, isBindingID(id))
+	store, owing, err := o.records.settledOwing(ctx, o.owner, isBindingID(id))
 	if err != nil {
 		return credentialstore.Record{}, err
 	}
+	record, err := o.getIn(ctx, store, id)
+	if err != nil {
+		return credentialstore.Record{}, err
+	}
+	issuer, owed := o.issuerOwing(owing, record.Kind, record.Meta)
+	if !owed {
+		return record, nil
+	}
+	// The recipe names a plugin that was owed an erasure when this call began, which is made now unless another caller made it, and
+	// the erasure takes the recipes that name the plugin: what was read before it was made is not what the store holds.
+	record.Wipe()
+	if err = o.records.settleIssuer(ctx, store, issuer); err != nil {
+		return credentialstore.Record{}, err
+	}
+	return o.getIn(ctx, store, id)
+}
+
+// getIn is Get in a store that the owner's records have settled.
+func (o *OwnerRecords) getIn(ctx context.Context, store recordStore, id string) (credentialstore.Record, error) {
 	record, err := store.Get(ctx, id)
 	if err != nil {
 		return credentialstore.Record{}, err
@@ -905,9 +986,16 @@ func (o *OwnerRecords) Get(ctx context.Context, id string) (credentialstore.Reco
 
 // Put stores a record as the owner's, whatever owner the record names.
 func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) error {
-	store, err := o.records.settled(ctx, o.owner, record.Kind == credentialstore.KindBinding)
+	store, owing, err := o.records.settledOwing(ctx, o.owner, record.Kind == credentialstore.KindBinding)
 	if err != nil {
 		return err
+	}
+	if issuer, owed := o.issuerOwing(owing, record.Kind, record.Meta); owed {
+		// A recipe for a plugin that is owed an erasure is written once it is made: it would be erased with the rest, and the plugin
+		// installed under the ID would have none.
+		if err = o.records.settleIssuer(ctx, store, issuer); err != nil {
+			return err
+		}
 	}
 	if record.Kind == credentialstore.KindBinding {
 		// After the settlement, which can end the owner's records and so take it out of the owners that hold one: noted before it, the
@@ -918,19 +1006,57 @@ func (o *OwnerRecords) Put(ctx context.Context, record credentialstore.Record) e
 	return store.Put(ctx, record)
 }
 
+// issuerOwing says whether the metadata is a recipe's whose issuer is one of the plugins that were owed an erasure (settledOwing), and
+// which. A recipe that names the owner is not: the owner's own erasure was made first.
+func (o *OwnerRecords) issuerOwing(owing []string, kind credentialstore.Kind, meta map[string]string) (string, bool) {
+	if len(owing) == 0 {
+		return "", false
+	}
+	recipe, issued := decodeIssuedMeta(kind, meta)
+	if !issued || recipe.issuerPlugin == o.owner || !slices.Contains(owing, recipe.issuerPlugin) {
+		return "", false
+	}
+	return recipe.issuerPlugin, true
+}
+
+// settleIssuersOf has the erasure made that each plugin is owed which a recipe among the summaries names as its issuer, and says whether
+// there was one: the erasure takes the recipes that name the plugin, so that what was listed is listed again.
+func (o *OwnerRecords) settleIssuersOf(
+	ctx context.Context, store recordStore, owing []string, summaries []credentialstore.Summary,
+) (bool, error) {
+	var settled []string
+	for _, summary := range summaries {
+		issuer, owed := o.issuerOwing(owing, summary.Kind, summary.Meta)
+		if !owed || slices.Contains(settled, issuer) {
+			continue
+		}
+		if err := o.records.settleIssuer(ctx, store, issuer); err != nil {
+			return false, err
+		}
+		settled = append(settled, issuer)
+	}
+	return len(settled) > 0, nil
+}
+
 // Delete removes the owner's record with the id. A record of another owner is not found, and none of it is removed: the store
 // removes by id alone, so the owner is checked here, by reading the record first. The two calls are not one step. That does
 // not let an owner remove another's record, because an id is the owner's until this removes it and the store refuses a
 // record whose id it holds for another owner; it would, for an id that another owner could be given in the instant between the
 // two calls, which an id that the host makes at random is not. A record that fails authentication cannot be read to say whose it
 // is, and is the owner's if the store lists it among the owner's (it keeps the owner in the clear): it is removed all the same,
-// which is the one way out of a record that nothing can read.
+// which is the one way out of a record that nothing can read. A record that was deleted, with its last steps owed or not, is told to
+// the records' deleted hook (CredentialRecords.deleted) before Delete returns, whoever deleted it: a record that is still in the
+// store, because the delete failed, is not.
 func (o *OwnerRecords) Delete(ctx context.Context, id string) error {
 	store, err := o.records.settled(ctx, o.owner, isBindingID(id))
 	if err != nil {
 		return err
 	}
-	return o.deleteIn(ctx, store, id)
+	err = o.deleteIn(ctx, store, id)
+	if o.records.deleted != nil && (err == nil || errors.Is(err, credentialstore.ErrCommitIncomplete)) {
+		o.records.deleted(o.owner, id)
+	}
+	return err
 }
 
 // deleteIn is Delete in a store that the owner's records have settled.

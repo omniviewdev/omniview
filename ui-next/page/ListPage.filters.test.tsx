@@ -392,15 +392,6 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.getByText('Items data is stale')).toBeInTheDocument();
   });
 
-  it('draws the lane of a selection action the page will offer, unavailable, while the rows load, so the toolbar keeps its height', () => {
-    const hint = [{ id: 'delete', label: 'Delete selected', icon: 'trash' as const, tone: 'danger' as const }];
-    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} selectionHint={hint} />);
-    expect(screen.getByRole('button', { name: 'Delete selected' })).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByRole('group', { name: 'Row selection' })).toBeInTheDocument();
-    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
-    expect(screen.queryByRole('button', { name: 'Delete selected' })).toBeNull();
-  });
-
   it('keeps one toolbar from the first frame: its focus and what was typed while the list loaded survive, and the text is applied when the rows arrive', () => {
     const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
     const input = search();
@@ -432,7 +423,7 @@ describe('the filter list through the real toolbar and table', () => {
   });
 
   it('offers no row menu and no page command on the rows of an earlier read', () => {
-    const rowMenu = () => [{ id: 'open', label: 'Open it', onSelect: () => undefined }];
+    const rowMenu = () => [{ kind: 'action' as const, id: 'open', label: 'Open it', onSelect: () => undefined }];
     const definition: ListFilterDefinition<Item> = { ...DEFINITION, rowMenu, commands: { primary: { id: 'make', label: 'Make an item', onSelect: () => undefined } } } as ListFilterDefinition<Item>;
     const { rerender } = render(<ListPage kind="filter-list" definition={definition} source={source()} />);
     expect(screen.getByRole('button', { name: 'Make an item' })).toBeInTheDocument();

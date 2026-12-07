@@ -1,0 +1,65 @@
+@layer ov.components {
+  /* A row of chips in one line: as tall as a line of text and as wide as the box it is in. It does not clip: the fit keeps the items inside the box, and the ring of a focused chip (2 px off the chip's edge, 2 px thick) is drawn in
+     the padding of the cell the row is in, which is as wide as the ring (4 px, 3 px compact), so a clip box here would cut it. Each item keeps its own width; only the last one that shows may give way to the line. */
+  .root {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+    height: var(--ov-lh-16);
+    vertical-align: top;
+  }
+
+  .item {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    min-width: 0;
+  }
+
+  /* The last item that shows gives way to the line: its chip is cut with an ellipsis (a name in its middle). What it holds is a box with no minimum of its own, so a link in it gives way too. */
+  .item[data-ov-shrink='true'] {
+    flex: 0 1 auto;
+  }
+
+  .item > * {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  /* The `+N` chip is a button for the focus and the card, drawn as the small chip it holds. Its ring sits 1 px off the chip, as the ring of a linked chip does: the 3 px it takes with its width fit the padding of any row. */
+  .more {
+    display: inline-flex;
+    flex: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ov-fg-muted);
+    font: inherit;
+    cursor: default;
+  }
+
+  .more:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 1px;
+  }
+
+  /* What the card lists: the items that did not fit, one under the other, each as the row draws it. */
+  .card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .entry {
+    display: inline-flex;
+    min-width: 0;
+    max-width: 100%;
+  }
+}

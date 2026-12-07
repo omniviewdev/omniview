@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, Text, WorkspaceToolbar, useMenu, type CollectionFooterProps, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, useMenu, type CollectionFooterProps, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -11,7 +11,7 @@ import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilter
 import type { PageMemory } from './memory';
 import type { OfferedAction } from './retained';
 import { refreshReason } from './refresh';
-import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions, type ListSelectionState } from './selection';
+import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
@@ -27,8 +27,8 @@ type ListMenus<TRow> = {
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   /**
-   * The selection actions the page will offer once its rows are here, drawn unavailable while the rows load so that the toolbar has the lane it will have, and nothing under it moves when they arrive. The host gives it only while the rows load or are being read again, and only for what it offers the page;
-   * a page that, once its rows are here, offers none draws none.
+   * What the page offered on its rows the last time it was ready (the selection actions): while the rows load or are read again the table keeps the selection column it will have, so no header or cell moves when they arrive.
+   * The host gives it only while the rows load or are being read again, and only from what the page offered; a page that offered none draws no column.
    */
   readonly selectionHint?: readonly OfferedAction[] | undefined;
   /** Host-only: the rows are those of an earlier read (`retained.ts`), shown while the new one runs: the page offers no command, menu or selection on them. */
@@ -70,39 +70,12 @@ function identityName<TRow>(text: ListPageDefinition<TRow>['columns'][number]['t
   }
 }
 
-type SelectionButtonProps<TRow> = {
-  readonly action: ListSelectionAction<TRow>;
-  readonly reason: string | undefined;
-  readonly takeBatch: ListSelectionState<TRow>['batch'];
-  readonly captureReason: string | undefined;
-  readonly selected: ListSelectionState<TRow>;
-  readonly subscribe: ListSelectionOptions<TRow>['subscribe'];
-};
-
 const noSubscription = () => () => undefined;
 
-function SelectionButton<TRow>({ action, reason, captureReason, selected, takeBatch, subscribe }: SelectionButtonProps<TRow>) {
-  const limit = action.limit;
-  const disabled = reason ?? action.disabledReason ?? (limit !== undefined && selected.count > limit.max ? limit.reason : captureReason);
-  const check = disabled === undefined ? action.blocked : undefined;
-  const blocked = useSyncExternalStore(check === undefined ? noSubscription : subscribe ?? noSubscription, () => check !== undefined && selected.hasBlocked(action.id, check.includes));
-  const unavailable = disabled ?? (blocked ? check?.reason : undefined);
-  return (
-    <Button
-      size="compact"
-      icon={action.icon}
-      tone={action.tone}
-      busy={action.busy}
-      disabledReason={unavailable}
-      data-ov-tip={unavailable}
-      onClick={() => {
-        const batch = takeBatch();
-        if (batch !== undefined) {
-          action.onSelect(batch);
-        }
-      }}
-    >{action.label}</Button>
-  );
+/** Where the focus goes when a selection that held it ends: the toolbar's search, else the list's own region. */
+function focusList(from: Element) {
+  const view = from.closest('[data-ov-view]');
+  (view?.querySelector<HTMLElement>('[data-ov-block="toolbar"] input[type="search"]') ?? view?.querySelector<HTMLElement>('[role="region"]'))?.focus({ preventScroll: true });
 }
 
 type SelectionAuthority = {
@@ -157,8 +130,8 @@ const PENDING_PUBLICATION = { rows: [] as readonly never[], filtering: { context
 const NO_COMMIT = (): undefined => undefined;
 const NO_ROWS: readonly never[] = [];
 const NO_PINS: readonly string[] = [];
-type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status'>;
-const HIDDEN_COUNT: Footer = { shown: 0, total: { kind: 'unknown' } };
+type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status' | 'withoutCount'>;
+const HIDDEN_COUNT: Footer = { shown: 0, total: { kind: 'unknown' }, withoutCount: true };
 
 /** Both list kinds share the header, table, sort, scroll, menus and selection. Only their view controls differ. */
 export function ListPage<TRow>(props: ListPageProps<TRow>) {
@@ -629,18 +602,16 @@ function ListCollection<TRow>({
     return batch === undefined ? undefined : guardBatch(batch, authority, selectionScope);
   };
 
-  const selectionReason = selected.count === 0 ? 'Select rows to use this action.'
-    : !ready ? 'Wait for the list to finish loading.'
-      : selected.unavailable ? 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.'
-        : undefined;
-  // Keep long reasons out of the toolbar so making a selection does not take height from the table.
+  const selectionReason = !ready ? 'Wait for the list to finish loading.'
+    : selected.unavailable ? 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.'
+      : undefined;
+  // A long reason goes in the footer lane (ellipsised), not in a command face, so making a selection does not take height from the table.
   const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
     action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
   )?.limit?.reason ?? selected.captureReason;
   const identityText = enabled ? definition.columns.find(column => column.fit === 'id')?.text : undefined;
-  const hinted = !enabled && selectionHint !== undefined && selectionHint.length !== 0 ? selectionHint : undefined;
-  // While the rows load or are read again the table keeps the selection column it will have (its checkboxes do nothing), so no header or cell moves when the rows arrive.
-  const columnKept = hinted !== undefined || (enabled && !ready);
+  // While the rows load or are read again the table keeps the selection column the page offered when it was last ready (its checkboxes do nothing), so no header or cell moves when the rows arrive.
+  const columnKept = (!enabled && selectionHint !== undefined && selectionHint.length !== 0) || (enabled && !ready);
   const selection = enabled && ready ? {
     selected: selected.checked,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
@@ -663,35 +634,36 @@ function ListCollection<TRow>({
     label: () => 'Select unavailable while the list loads',
     onToggle: () => undefined,
   } : undefined;
-  const selectionTools = hinted !== undefined ? (
-    <>
-      {hinted.map(action => (
-        <Button key={action.id} size="compact" icon={action.icon} tone={action.tone} disabledReason="Wait for the list to finish loading.">{action.label}</Button>
-      ))}
-    </>
-  ) : !enabled ? undefined : (
-    <>
-      {selected.count === 0 ? null : (
-        <>
-          <Text tone="muted">{selected.checked.size} selected</Text>
-          <Button variant="ghost" size="compact" onClick={(event) => {
-            event.currentTarget.closest('[data-ov-block="toolbar"]')?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });
-            selected.clear();
-          }}>Clear selection</Button>
-        </>
-      )}
-      {options.actions.map(action => (
-        <SelectionButton key={action.id} action={action} reason={selectionReason} captureReason={capture?.action === action.id ? selected.captureReason : undefined} selected={selected} takeBatch={takeBatch} subscribe={options.subscribe} />
-      ))}
-    </>
-  );
-  const toolbarContent = compact ? toolbar === undefined && selectionTools === undefined ? undefined : (
-    <>
-      {toolbar}
-      {selectionTools === undefined ? null : <WorkspaceToolbar label="Row selection" end={selectionTools}>{null}</WorkspaceToolbar>}
-    </>
-  ) : toolbar === undefined ? undefined : (
-    <WorkspaceToolbar label={`Search and filter ${definition.title}`} end={selectionTools}>{toolbar}</WorkspaceToolbar>
+  // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
+  const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
+    ?? (action.limit !== undefined && selected.count > action.limit.max ? action.limit.reason : capture?.action === action.id ? selected.captureReason : undefined);
+  const blocked = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined ? '' : options.actions.map(action => (
+    action.blocked !== undefined && disabledOf(action) === undefined && selected.hasBlocked(action.id, action.blocked.includes) ? '1' : '0'
+  )).join(''));
+  const selectionFooter = !enabled ? undefined : {
+    count: selected.count,
+    onClear: (event: MouseEvent<HTMLButtonElement>) => {
+      focusList(event.currentTarget);
+      selected.clear();
+    },
+    onFocusLost: focusList,
+    actions: selected.count === 0 ? undefined : options.actions.map((action, index) => ({
+      id: action.id,
+      label: action.label,
+      icon: action.icon,
+      tone: action.tone,
+      busy: action.busy,
+      disabledReason: disabledOf(action) ?? (blocked[index] === '1' ? action.blocked?.reason : undefined),
+      onSelect: () => {
+        const batch = takeBatch();
+        if (batch !== undefined) {
+          action.onSelect(batch);
+        }
+      },
+    })),
+  };
+  const toolbarContent = compact === true || toolbar === undefined ? toolbar : (
+    <WorkspaceToolbar label={`Search and filter ${definition.title}`}>{toolbar}</WorkspaceToolbar>
   );
 
   const opening = useRef<{ readonly row: TRow; readonly selectionScope: Record<string, unknown> | undefined; readonly dismiss: () => void } | undefined>(undefined);
@@ -769,7 +741,7 @@ function ListCollection<TRow>({
         rowMenu: actionRows === undefined || retained === true || (definition.rowMenu === undefined && extendRowMenu === undefined && (!ready || rowItems === undefined)) ? undefined : rowMenu,
       }}
       footer={{
-        ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other,
+        ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,
         status: footer?.status ?? (selectionStatus === undefined ? undefined : { text: selectionStatus }),
       }}
       hideFooter={footer === undefined}

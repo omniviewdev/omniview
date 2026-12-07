@@ -444,7 +444,9 @@ func (pm *pluginManager) writeBinding(
 }
 
 // admitCredential checks a binding against the plugin's bind and the store, under the gate: the plugin must be bound, its pinned
-// declarations must define the slot, and the credential must be one that the plugin has, of a type that the slot takes.
+// declarations must define the slot, and the credential must be one that the plugin has, of a type that the slot takes. A recipe
+// of a credential that a plugin issues must name an issuer plugin that is installed: it is not running at every moment, and the
+// start of a connection bound to it asks that (bindingsAdmitted), but a recipe whose plugin is gone is a credential that is not there.
 func (pm *pluginManager) admitCredential(
 	ctx context.Context, view *OwnerRecords, pluginID, slot string, id credentialhost.CredentialID,
 ) error {
@@ -452,7 +454,7 @@ func (pm *pluginManager) admitCredential(
 	if err != nil {
 		return err
 	}
-	typesOf, damaged, err := credentialTypesOf(ctx, view)
+	typesOf, recipes, damaged, err := credentialTypesOf(ctx, view)
 	if err != nil {
 		return storedFailure(err)
 	}
@@ -466,7 +468,18 @@ func (pm *pluginManager) admitCredential(
 	case !slotAccepts(inventory, slot, typeID):
 		return &CredentialBindingError{Reason: BindingReasonType}
 	}
+	if recipe, issued := recipes[id]; issued && !pm.pluginKnown(recipe.issuerPlugin) {
+		return ErrCredentialNotFound
+	}
 	return nil
+}
+
+// pluginKnown says whether the manager has a record of the plugin: it is installed, whether or not it is running.
+func (pm *pluginManager) pluginKnown(pluginID string) bool {
+	pm.recordsMu.RLock()
+	defer pm.recordsMu.RUnlock()
+	_, known := pm.records[pluginID]
+	return known
 }
 
 // applyBinding puts a change that is in the records into the table, under the registration of the connection, and restarts the
@@ -583,6 +596,8 @@ func (pm *pluginManager) BindsCredentialSources(pluginID, connectionID string) b
 // bindings for: the start is decided for the connection alone, and provisionally (startWithoutTheKey).
 // A connection that was removed in this run, whose removal of its record of bindings the credential records still owe, has the removal
 // made first, and is refused, as for a store that cannot be read, where it cannot be (ForgetCredentialBindings).
+// A connection that is bound to a recipe whose issuer plugin is not running is refused as resource.ErrCredentialIssuerUnavailable,
+// and one whose issuer no longer declares what the recipe was made for as resource.ErrCredentialRequired (credential_issued.go).
 func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
 	// Not a person's request: it never prompts, and the start is refused as it is for a locked store (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
@@ -652,6 +667,9 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 			}
 			if errors.Is(err, credentialstore.ErrRecordDamaged) {
 				return resource.ErrCredentialRecordDamaged
+			}
+			if errors.Is(err, ErrCredentialIssuerNotBound) {
+				return resource.ErrCredentialIssuerUnavailable
 			}
 			return resource.ErrCredentialStoreUnreadable
 		case !admitted:

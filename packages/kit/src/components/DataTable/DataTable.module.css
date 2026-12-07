@@ -172,6 +172,14 @@
     vertical-align: middle;
   }
 
+  /* The first row of a group draws a rule above itself in the cell's own box (a background, so it takes no height and leaves the pinned edges' shadows alone): the rows of one group read together. */
+  .row[data-ov-group='start'] > .cell {
+    background-image: linear-gradient(var(--ov-border-control), var(--ov-border-control));
+    background-repeat: no-repeat;
+    background-position: top;
+    background-size: 100% 1px;
+  }
+
   /* A cell that holds a command gives back its block padding: a 24 px command in a 24 px row would otherwise make the row 32 px, and a row
      that is taller than the virtualizer thinks drifts out of place (base.css 1317, 1615). */
   .cell:has(> button) {

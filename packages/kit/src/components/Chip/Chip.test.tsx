@@ -340,7 +340,7 @@ describe('the Chip stylesheet', () => {
   });
 
   it('lays a text-only static chip out as a clipped inline block, which is how its text gets an ellipsis', () => {
-    expect(rule('.root[data-ov-shape=\'static\']:not([data-ov-counted=\'true\'])')).toMatchObject({
+    expect(rule('.root[data-ov-shape=\'static\']:not([data-ov-counted=\'true\']):not([data-ov-flexed=\'true\'])')).toMatchObject({
       display: 'inline-block',
       overflow: 'hidden',
       'text-overflow': 'ellipsis',

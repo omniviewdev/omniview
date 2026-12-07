@@ -188,6 +188,9 @@ func (pm *pluginManager) ResetCredentialStore(ctx context.Context) (bool, error)
 	result, err := stored.records.reset(ctx, func() {
 		b.dropAll()
 		stored.publishAllGone()
+		if b.issued != nil {
+			b.issued.forgetAll()
+		}
 	})
 	if err != nil {
 		return result.Begun, storedFailure(err)

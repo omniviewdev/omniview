@@ -8,7 +8,7 @@ vi.mock('@wailsio/runtime', () => ({
 import * as client from './graph-history-client';
 import * as generated from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graphhistoryservice';
 import type { ResourceReference } from './domain';
-import type { GraphHistoryTarget } from './graph-history';
+import type { GraphHistoryChangesRequest, GraphHistoryCoverageRequest, GraphHistoryStatementResult, GraphHistoryTarget } from './graph-history';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryService';
 const reference: ResourceReference = {
@@ -16,6 +16,15 @@ const reference: ResourceReference = {
   incarnation: 'uid-1',
 };
 const target: GraphHistoryTarget = { pluginID: 'kubernetes', route: { connection: 'cluster/雪' }, reference };
+// Typed, so that the type check of this file holds the request shapes: the scope of changes is one resource and how far
+// around it, and a coverage request names units or asks to discover.
+const changes: GraphHistoryChangesRequest = { target, up: 2, down: 1, relationships: ['owner'], from: '1', to: '2', cursor: 'next' };
+const coverage: GraphHistoryCoverageRequest = {
+  target,
+  units: [{ type: 'core::v1::Pod', scope: [{ dimension: 'namespace', value: 'default' }] }, { type: 'core::v1::Node' }],
+  from: '1',
+  to: '2',
+};
 
 beforeEach(() => transport.call.mockReset());
 afterEach(() => vi.clearAllMocks());
@@ -29,8 +38,8 @@ describe('graph history client', () => {
     ['Info', { pluginID: 'kubernetes', route: { connection: 'c' } }],
     ['History', { target, from: '1700000000000000', limit: 50 }],
     ['Neighbourhood', { target, at: '1700000000123456', up: 1, down: 2, relationships: ['owner'], maxNodes: 100 }],
-    ['Changes', { target, type: 'core::v1::Pod', cursor: 'next' }],
-    ['Coverage', { target, from: '1', to: '2' }],
+    ['Changes', changes],
+    ['Coverage', coverage],
     ['Statement', { target, text: 'any statement text', params: { a: 1 }, explain: true, maxRows: 10 }],
     ['Catalog', { target }],
   ] as const)('%s passes its request to the host under its own name and returns the call unchanged', (method, request) => {
@@ -41,5 +50,15 @@ describe('graph history client', () => {
 
     expect(returned).toBe(pending);
     expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.${method}`, request);
+  });
+
+  it('gives a statement result that is the envelope or the diagnostic of its refusal, told apart by the diagnostic', () => {
+    const describeResult = (result: GraphHistoryStatementResult): string =>
+      result.diagnostic === null ? `rows of version ${result.envelopeVersion}` : `${result.diagnostic.message} at ${result.diagnostic.line}:${result.diagnostic.column}`;
+
+    expect(describeResult({ envelopeVersion: 1, envelope: { rows: [] }, diagnostic: null })).toBe('rows of version 1');
+    expect(describeResult({ envelopeVersion: 0, envelope: null, diagnostic: { message: 'RETRUN is not a keyword.', line: 2, column: 1 } })).toBe(
+      'RETRUN is not a keyword. at 2:1',
+    );
   });
 });

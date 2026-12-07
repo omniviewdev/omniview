@@ -1,0 +1,109 @@
+import type { GraphMark, GraphNodeState, GraphNoun, GraphNouns } from './types';
+
+// The words of the graph canvas that are the part's own: its tools, the headings of its list, and the plain sentences a screen reader hears, in the product's voice (plain sentences, sentence case, no storage terms), kept
+// in the kit as the time parts keep theirs. A string a caller should own is a prop and never a word here: what the things are called is `nouns`, the name of the graph is `label`, the name of a kind is its `label`, and
+// a node's state with its time is its `stateLabel`.
+
+/** The words in force for one graph. Counts come in as numbers so that a word can take its plural. */
+export type Words = {
+  readonly tools: string;
+  readonly zoomIn: string;
+  readonly zoomOut: string;
+  readonly fit: string;
+  /** Said of the node the graph is about, after its name. */
+  readonly centre: string;
+  readonly selected: string;
+  /** What a "+N" pill stands for: "3 more connections". */
+  readonly more: (count: number) => string;
+  /** The label of a ring when the caller gives none: "1 step", "2 steps". */
+  readonly ring: (step: number) => string;
+  /**
+   * A connection of a node, read from that node: `direction` is `out` when the node is where it starts and `in` when it is where it ends, `other` is the kind and name of the node at the other end. It puts the node
+   * first for `out` ("Owns Service checkout") and the other node first for `in` ("Service checkout owns"), so the node being read is the one the sentence is about in both.
+   */
+  readonly connection: (label: string | undefined, direction: 'out' | 'in', other: string) => string;
+  /** Said of a removed node: it has nothing to open. */
+  readonly noLive: (kind: string) => string;
+  /** The list's action on a node that may be opened. */
+  readonly open: string;
+  readonly listResource: string;
+  readonly listKind: string;
+  readonly listState: string;
+  readonly listConnections: string;
+  /** The list's connections cell for a node that has none. */
+  readonly noConnections: string;
+  /** The line of a graph's list view: how many nodes and connections it holds. */
+  readonly listSummary: (nodes: number, edges: number) => string;
+  /** What a node's state is called when the caller gave no `stateLabel`. */
+  readonly state: Readonly<Record<GraphNodeState, string>>;
+  /** What a mark is called in words. */
+  readonly mark: Readonly<Record<GraphMark, string>>;
+  readonly retry: string;
+  /** What the busy bar of a graph that is being read is called. */
+  readonly loading: string;
+  /** The two options of the switch between the picture and the list. */
+  readonly viewGraph: string;
+  readonly viewList: string;
+};
+
+/** An English noun is plural unless there is exactly one. */
+const plural = (count: number, one: string, many: string): string => (count === 1 ? one : many);
+
+/** The words that do not depend on what the things are called. */
+export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'listSummary'> = {
+  tools: 'Zoom and fit',
+  zoomIn: 'Zoom in',
+  zoomOut: 'Zoom out',
+  fit: 'Fit to window',
+  centre: 'centre',
+  selected: 'Selected',
+  ring: (step) => `${String(step)} ${plural(step, 'step', 'steps')}`,
+  connection: (label, direction, other) => {
+    if (label === undefined || label.trim() === '') {
+      return direction === 'out' ? `Connected to ${other}` : `${other} connected`;
+    }
+
+    return direction === 'out' ? `${label.charAt(0).toUpperCase()}${label.slice(1)} ${other}` : `${other} ${label}`;
+  },
+  noLive: (kind) => `No current ${kind} to open`,
+  open: 'Open',
+  listKind: 'Kind',
+  listState: 'State',
+  noConnections: 'None',
+  state: {
+    present: 'Exists',
+    removed: 'Removed',
+    'last-seen': 'Last seen',
+    unknown: 'Not observed',
+    unavailable: 'Not shown yet',
+    group: 'Left out',
+  },
+  mark: { added: 'Added', removed: 'Removed', changed: 'Changed' },
+  retry: 'Try again',
+  loading: 'Reading the graph',
+  viewGraph: 'Graph',
+  viewList: 'List',
+};
+
+const upperFirst = (text: string): string => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
+/** The noun for a count: the singular for exactly one, the plural for every other count, zero included. */
+const named = (count: number, noun: GraphNoun): string => plural(count, noun.noun, noun.plural);
+
+/** The words in force for a graph whose things are called `nouns`: the part's own, and the ones made from the caller's nouns. */
+export function wordsFor({ node, edge }: GraphNouns): Words {
+  return {
+    ...WORDS,
+    more: (count) => `${String(count)} more ${named(count, edge)}`,
+    listResource: upperFirst(node.noun),
+    listConnections: upperFirst(edge.plural),
+    listSummary: (nodes, edges) => `${String(nodes)} ${named(nodes, node)} and ${String(edges)} ${named(edges, edge)}`,
+  };
+}
+
+/** A word in the middle of a sentence: "Removed Dec 4" becomes "removed Dec 4", and "DNS" stays "DNS". */
+export function lowerFirst(text: string): string {
+  const first = text.charAt(0);
+  const second = text.charAt(1);
+  return first !== '' && first === first.toUpperCase() && first !== first.toLowerCase() && (second === '' || second === second.toLowerCase()) ? first.toLowerCase() + text.slice(1) : text;
+}

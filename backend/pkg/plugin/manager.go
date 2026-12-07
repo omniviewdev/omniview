@@ -540,6 +540,9 @@ func (pm *pluginManager) Shutdown() {
 	}
 	shutdownSpan.End()
 
+	// The lease cache of the recipes ends when the plugins have: nothing asks it for a lease any more, and its timers and attempts end.
+	pm.credentialBinds.closeIssued()
+
 	if err := pm.pidTracker.Save(); err != nil {
 		pm.logger.Warnw(pm.ctx, "failed to save plugin PID file", "error", err)
 	}

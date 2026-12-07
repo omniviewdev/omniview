@@ -1,0 +1,14 @@
+/* The box the clipping example sits in: 200 px, narrower than the names it holds. A fact is muted text beside the chips. */
+@layer ov.components {
+  .narrow {
+    width: 200px;
+    max-width: 100%;
+  }
+
+  .fact {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+}

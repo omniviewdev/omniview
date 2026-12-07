@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ComponentType, type ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
@@ -224,7 +224,7 @@ describe('DataView, loading (design 13 ES2, plan 1.4)', () => {
     loading();
     const status = screen.getByRole('status', { name: 'Loading Items' });
     const region = screen.getByRole('region', { name: 'Items' });
-    expect(region.getAttribute('aria-busy')).toBe('true');
+    expect(status.getAttribute('aria-busy')).toBe('true');
     expect(region.getAttribute('tabindex')).toBe('0');
     expect(region.contains(status)).toBe(true);
     expect(screen.getAllByRole('region')).toHaveLength(1);
@@ -256,7 +256,7 @@ describe('DataView, loading (design 13 ES2, plan 1.4)', () => {
 });
 
 describe('DataView, the footer while it loads', () => {
-  it('is an empty lane when the footer is withheld, so the pane keeps its height when the count arrives', () => {
+  it('is a lane without a count when the footer is withheld, so the pane keeps its height when the count arrives', () => {
     const { container, rerender } = render(view({ state: { kind: 'loading' }, hideFooter: true }));
     const lane = container.querySelector('[data-ov-part="footer"]');
     expect(lane).not.toBeNull();
@@ -618,6 +618,52 @@ describe('DataView, a failure with no rows (design 15 5.8, 17 K18)', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });
 
+  it('keeps its footer for a selection the caller still holds, so that it can be counted and cleared, and loses it with the selection', () => {
+    const onClear = vi.fn();
+    const failed = { kind: 'error', message: 'The server did not answer.' } as const;
+    const { container, rerender } = render(view({ state: failed, footer: { ...FOOTER, selection: { count: 2, onClear } } }));
+    const footer = container.querySelector<HTMLElement>('[data-ov-part="footer"]');
+    expect(footer).not.toBeNull();
+    expect(within(footer!).getByText('2 selected')).toBeTruthy();
+    expect(root(container).hasAttribute('data-ov-footless')).toBe(false);
+    fireEvent.click(within(footer!).getByRole('button', { name: 'Clear selection' }));
+    expect(onClear).toHaveBeenCalledOnce();
+    rerender(view({ state: failed, footer: { ...FOOTER, selection: { count: 0, onClear } } }));
+    expect(container.querySelector('[data-ov-part="footer"]')).toBeNull();
+    expect(root(container).hasAttribute('data-ov-footless')).toBe(true);
+    rerender(view({ hideFooter: true, footer: { ...FOOTER, withoutCount: true, selection: { count: 1, onClear } } }));
+    expect(container.querySelector('[data-ov-part="footer"]')?.textContent).toContain('1 selected');
+  });
+
+  it('hands the focus on when the footer leaves with the selection it held, from the pane that drew it', () => {
+    const onFocusLost = vi.fn();
+    const failed = { kind: 'error', message: 'The server did not answer.' } as const;
+    const held = (count: number) => view({ state: failed, footer: { ...FOOTER, selection: { count, onClear: vi.fn(), onFocusLost } } });
+    const { container, rerender } = render(held(2));
+    screen.getByRole('button', { name: 'Clear selection' }).focus();
+    rerender(held(0));
+    expect(container.querySelector('[data-ov-part="footer"]')).toBeNull();
+    expect(onFocusLost).toHaveBeenCalledExactlyOnceWith(root(container));
+
+    // The caller may end the selection by dropping `selection` altogether: the callback of the selection that was held still answers.
+    rerender(held(2));
+    screen.getByRole('button', { name: 'Clear selection' }).focus();
+    rerender(view({ state: failed }));
+    expect(onFocusLost).toHaveBeenCalledTimes(2);
+    expect(onFocusLost).toHaveBeenLastCalledWith(root(container));
+
+    // Focus that was elsewhere is left there, and a footer that stays hands it on itself, once.
+    rerender(held(2));
+    rerender(held(0));
+    expect(onFocusLost).toHaveBeenCalledTimes(2);
+    const ready = (count: number) => view({ footer: { ...FOOTER, selection: { count, onClear: vi.fn(), onFocusLost } } });
+    rerender(ready(2));
+    screen.getByRole('button', { name: 'Clear selection' }).focus();
+    rerender(ready(0));
+    expect(onFocusLost).toHaveBeenCalledTimes(3);
+    expect(onFocusLost).toHaveBeenLastCalledWith(container.querySelector('[data-ov-part="footer"]'));
+  });
+
   it('says it once and draws no footer: a failure that leaves no rows has no count to carry (the mock draws none)', () => {
     const { container } = render(view({ state: { kind: 'error', message: 'The server did not answer.', onRetry: vi.fn() } }));
     expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
@@ -728,12 +774,32 @@ describe('DataView, cards (the mock\'s card view of the one collection)', () => 
   });
 });
 
+describe('the selection of the rows', () => {
+  it('lives in the footer: choosing a row adds no row to the pane, and Clear selection takes it away', () => {
+    const { container } = render(<examples.Ready />);
+    const blocks = () => [...container.querySelectorAll('[data-ov-part="header"] > [data-ov-block]')].map((block) => block.getAttribute('data-ov-block'));
+    const before = blocks();
+    cleanup();
+    const selected = render(<examples.SelectedRows />);
+    const footer = selected.container.querySelector<HTMLElement>('[data-ov-part="footer"]');
+    expect(footer).not.toBeNull();
+    expect(within(footer!).getByText('3 selected')).toBeTruthy();
+    expect(within(footer!).getByRole('button', { name: 'Delete selected' })).toBeTruthy();
+    expect([...selected.container.querySelectorAll('[data-ov-part="header"] > [data-ov-block]')].map((block) => block.getAttribute('data-ov-block'))).toEqual(before);
+    expect(selected.container.querySelector('[data-ov-block="toolbar"]')?.textContent).not.toMatch(/selected|Clear selection/);
+    expect(selected.container.querySelectorAll('[data-ov-part]:is([data-ov-part="header"], [data-ov-part="body"], [data-ov-part="footer"])')).toHaveLength(3);
+    fireEvent.click(within(footer!).getByRole('button', { name: 'Clear selection' }));
+    expect(within(footer!).queryByText(/selected/)).toBeNull();
+    expect(within(footer!).queryByRole('button')).toBeNull();
+  });
+});
+
 describe('the examples of DataView', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for the rows and for every state', () => {
     expect(entries.map(([name]) => name).sort()).toEqual(
-      ['AppliedFilters', 'AppliedFiltersNoToolbar', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SwitchingViews', 'ToolbarLane'].sort(),
+      ['AppliedFilters', 'AppliedFiltersNoToolbar', 'Cards', 'CardsEmpty', 'CardsFailure', 'CardsFilteredEmpty', 'CardsLoading', 'CardsRefreshing', 'Empty', 'EmptyWithAction', 'Failure', 'FailureWithoutRetry', 'FilteredEmpty', 'Loaded', 'Loading', 'Ready', 'SelectedRows', 'SwitchingViews', 'ToolbarLane'].sort(),
     );
   });
 

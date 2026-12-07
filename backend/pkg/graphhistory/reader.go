@@ -29,6 +29,10 @@ const (
 	MaxUnobserved = 100
 	// MaxCoverageGaps is the most gaps one population of a coverage result lists.
 	MaxCoverageGaps = 200
+	// MaxCoverageUnits is the most units one coverage read names.
+	MaxCoverageUnits = 256
+	// MaxDiagnosticRunes is the longest message of a [Diagnostic], in characters.
+	MaxDiagnosticRunes = 256
 	// MaxCatalogEntries is the most entries each list of a catalog holds.
 	MaxCatalogEntries = 1000
 	// MaxStatementBytes is the longest statement text.
@@ -60,12 +64,15 @@ type Reader interface {
 	History(ctx context.Context, query HistoryQuery) (HistoryResult, error)
 	// Neighbourhood returns the resources around one resource, in both directions, as of an instant or now.
 	Neighbourhood(ctx context.Context, query NeighbourhoodQuery) (NeighbourhoodResult, error)
-	// Changes returns what changed in a window, for one resource, a type or a whole environment, as slim entries.
+	// Changes returns what changed in a window among one resource and its neighbours, as slim entries. See
+	// [ChangesQuery] for what the neighbours are, in time.
 	Changes(ctx context.Context, query ChangesQuery) (ChangesResult, error)
-	// Coverage returns, for each population of an environment, since when it has been observed and when it was not,
-	// within a window.
+	// Coverage returns, for the populations a query names, or for those it finds when it names none, since when each
+	// has been observed and when it was not, within a window. See [CoverageQuery].
 	Coverage(ctx context.Context, query CoverageQuery) (CoverageResult, error)
-	// Statement runs one bounded, read-only statement and returns its result as an opaque, versioned envelope.
+	// Statement runs one bounded, read-only statement and returns its result as an opaque, versioned envelope. A
+	// statement it refuses is [ErrInvalid], and when the implementation can say what is wrong with the text, the
+	// error is the one [RefuseStatement] returns: see [Diagnostic].
 	Statement(ctx context.Context, query StatementQuery) (StatementResult, error)
 	// Catalog lists the types, relationships and label keys the allowed populations hold, with counts.
 	Catalog(ctx context.Context, query CatalogQuery) (CatalogResult, error)
@@ -253,11 +260,30 @@ type NeighbourhoodResult struct {
 	Truncation Truncation `json:"truncation"`
 }
 
-// ChangesQuery asks what changed in a window.
+// ChangesQuery asks what changed among one resource and its neighbours in a window.
+//
+// The scope of the read is one resource, Root, and the resources around it, followed as [NeighbourhoodQuery] follows
+// them: Up and Down give how far, Relationships which edges, and Allow what may be read. Zero and zero is the resource
+// alone. No whole type and no whole environment is a scope: no implementation can answer for one exactly.
+//
+// In time, the scope is the union of two neighbourhoods of Root: the one as it was at the start of the window (at
+// From, or at the start of the history when From is empty), and the one as it was at its end (at To, or now when To is
+// empty). Each holds at most MaxNeighbourhoodNodes resources. The result holds the changes inside the window of every
+// resource of the union, and of every link between two of them, whether or not the resource was a neighbour of Root
+// while the change happened. A resource that was linked to Root only inside the window, and is no longer linked at its
+// end, is in neither neighbourhood, so its changes may be missing: a result is not every change that touched a
+// neighbour of Root in the window, and a view that shows it says so.
+//
+// The truncation of a result names the bounds that cut either neighbourhood, as that of [NeighbourhoodResult] does,
+// except [CauseDepth]: the depth is what the caller chose as the scope, not a bound that cut it.
 type ChangesQuery struct {
-	// Scope says where to look. The environment is required. A type narrows it to one type, and a name, with the type and
-	// the scope, to one resource. An empty scope key with a type means every scope of the type.
-	Scope Ref `json:"scope"`
+	Root Ref `json:"root"`
+	// Up is how far to follow the edges that point at Root, and Down the edges that start at it, as the edges were
+	// stored: at most MaxNeighbourhoodDepth each.
+	Up   int `json:"up"`
+	Down int `json:"down"`
+	// Relationships limits the edges followed to these stored relationships. Empty follows every relationship.
+	Relationships []string `json:"relationships"`
 	// From is the start of the window, exclusive, and To its end, inclusive. Empty To means now.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
@@ -265,7 +291,8 @@ type ChangesQuery struct {
 	Limit int `json:"limit"`
 	// Cursor continues a result: the Next of the page before it.
 	Cursor string `json:"cursor"`
-	// Allow is what the caller may read.
+	// Allow is what the caller may read. A resource outside it is not in the scope, and a link is in it only when
+	// both of its ends are.
 	Allow []Population `json:"allow"`
 }
 
@@ -309,15 +336,27 @@ type ChangesResult struct {
 	Truncation Truncation `json:"truncation"`
 }
 
-// CoverageQuery asks since when, and when not, the populations of an environment were observed.
+// CoverageQuery asks since when, and when not, populations of an environment were observed.
+//
+// It has two forms. A query that names Units asks about exactly those populations, and the answer holds an entry for
+// each that was ever observed, however long ago; a unit with no entry was never observed. A query that names none asks
+// to discover what is observed: the populations of the environment that are observed now or hold a resource that is
+// live now, all of them or, with Type, those of one type. A population that was observed only in the past is not found
+// by discovery, because nothing marks it now: it appears only when named.
+//
+// Allow is permission, never selection: it limits what either form may return, and it names nothing to ask about.
 type CoverageQuery struct {
 	Environment Environment `json:"environment"`
-	// Type limits the answer to one type. Empty means every type the allow list admits.
+	// Units names the populations to ask about, at most MaxCoverageUnits, each within Allow: see [ValidateUnits]. A
+	// unit named twice is answered once. Empty asks to discover.
+	Units []Unit `json:"units"`
+	// Type limits discovery to one type. It is [ErrInvalid] together with Units.
 	Type string `json:"type"`
 	// From and To are the window to look for gaps in. Empty To means now, and empty From the start of the history.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
-	// Allow is what the caller may read.
+	// Allow is what the caller may read. A unit outside it does not exist for the read, and is [ErrNotFound] as a root
+	// outside it is: the host never asks that.
 	Allow []Population `json:"allow"`
 }
 
