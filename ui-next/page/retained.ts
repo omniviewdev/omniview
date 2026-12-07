@@ -73,7 +73,7 @@ export function recallOffered(key: string | undefined): readonly OfferedAction[]
 
 export function rememberOffered(key: string, actions: readonly OfferedAction[]): void {
   if (!offered.has(key) && offered.size >= MAX_RETAINED_LISTS * 4) {
-    offered.delete(offered.keys().next().value as string);
+    offered.delete(offered.keys().next().value!);
   }
 
   offered.delete(key);
@@ -126,15 +126,14 @@ function worthKeeping(source: ListSource<unknown>): boolean {
  * Whether the plugin's present evidence lets an earlier read be shown: a list with no evidence, or one whose access is neither unavailable nor denied and which has either received nothing (it names no publication), or names the one still
  * being resolved (`pending`), or the one the rows were read under. Anything else is the plugin saying the earlier rows are not the current authority's.
  */
-function mayShow(source: ListSource<unknown>, earlier: Held): boolean {
-  const { filtering } = source as Filtering;
-  if (filtering === undefined) {
+function mayShow(evidence: Pick<Evidence, 'access' | 'received' | 'contextKey'> | undefined, earlier: Held): boolean {
+  if (evidence === undefined) {
     return earlier.filtering === undefined;
   }
 
   // Evidence that has received nothing names no publication, so its key (which changes with every read that is resolved) cannot contradict the earlier one.
-  return filtering.access !== 'unavailable' && filtering.access !== 'denied'
-    && (filtering.received === 'none' || filtering.contextKey === 'pending' || filtering.contextKey === earlier.filtering?.contextKey);
+  return evidence.access !== 'unavailable' && evidence.access !== 'denied'
+    && (evidence.received === 'none' || evidence.contextKey === 'pending' || evidence.contextKey === earlier.filtering?.contextKey);
 }
 
 export type Retained<TSource> = {
@@ -151,17 +150,21 @@ export type Retained<TSource> = {
  */
 export function useRetainedSource<TSource extends ListSource<unknown>>(scope: Scope | undefined, key: string | undefined, source: TSource): Retained<TSource> {
   const loading = source.state.kind === 'loading';
+  const evidence = (source as Filtering).filtering;
+  const hasEvidence = evidence !== undefined;
+  const access = evidence?.access;
+  const received = evidence?.received;
+  const contextKey = evidence?.contextKey;
+  const group = scope === undefined ? undefined : JSON.stringify([scope.plugin, scope.generation, scope.connection]);
   const earlier = useMemo(() => {
     const entry = loading && key !== undefined ? held.get(key) : undefined;
-    return entry !== undefined && scope !== undefined && entry.group === JSON.stringify([scope.plugin, scope.generation, scope.connection]) && mayShow(source, entry) ? entry : undefined;
-  // `source` is read for its evidence only when the plugin's loading state changes.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, key, scope?.plugin, scope?.generation, (source as Filtering).filtering?.access, (source as Filtering).filtering?.contextKey]);
+    return entry !== undefined && entry.group === group && mayShow(hasEvidence ? { access: access ?? '', received: received ?? '', contextKey: contextKey ?? '' } : undefined, entry) ? entry : undefined;
+  }, [loading, key, group, hasEvidence, access, received, contextKey]);
   const { refresh } = source;
   const stale = useMemo(() => earlier === undefined ? undefined : {
     ...source, rows: earlier.rows, complete: earlier.complete, state: { kind: 'ready' as const }, refreshing: true, refresh,
     ...(earlier.filtering === undefined ? {} : { filtering: earlier.filtering }),
-  } as TSource,
+  },
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [earlier, refresh]);
   // The earlier rows are let in after the first paint of the visit: a frame later than the one that painted the chrome and the placeholder rows, so they never delay it.

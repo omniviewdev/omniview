@@ -762,6 +762,7 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
         forgetRetained(JSON.stringify([retainScope.plugin, retainScope.generation, retainScope.connection]));
       }
     };
+
     return connections.store.subscribe(check);
   }, [connections, entry.id, retainScope]);
   const { refresh, refreshing, state } = source;
@@ -813,18 +814,19 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (shownRows, draw, scope, visibleRows, verifyFilter) => {
     const rows = retained ? undefined : shownRows;
     return (
-    <>
-      {deletion === undefined || rows === undefined || (scope === undefined && state.kind !== 'ready') ? null : (
-        <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
-          bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
-      )}
-      <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}
-        plugins={plugins} context={context} verifyFilter={verifyFilter}>
-        {draw}
-      </ListWithMenus>
-    </>
+      <>
+        {deletion === undefined || rows === undefined || (scope === undefined && state.kind !== 'ready') ? null : (
+          <ListDeleteBinding rows={visibleRows} chosen={chosen} scope={scope}
+            bind={bindDelete} clear={clearDelete} verifyFilter={verifyFilter} />
+        )}
+        <ListWithMenus definition={page.definition} rows={rows} menuScope={scope} host={host} entries={entries} view={view}
+          plugins={plugins} context={context} verifyFilter={verifyFilter}>
+          {draw}
+        </ListWithMenus>
+      </>
     );
   };
+
   // Before the first paint, so the scope lane and the tab's words are there with the page; a frame equal to the one held changes nothing.
   useLayoutEffect(() => {
     frames.publish(routeKey(route), frame);

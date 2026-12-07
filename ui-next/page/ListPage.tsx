@@ -30,7 +30,7 @@ type ListMenus<TRow> = {
    * The selection actions the page will offer once its rows are here, drawn unavailable while the rows load so that the toolbar has the lane it will have, and nothing under it moves when they arrive. The host gives it only while the rows load or are being read again, and only for what it offers the page;
    * a page that, once its rows are here, offers none draws none.
    */
-  readonly selectionHint?: ReadonlyArray<OfferedAction> | undefined;
+  readonly selectionHint?: readonly OfferedAction[] | undefined;
   /** Host-only: the rows are those of an earlier read (`retained.ts`), shown while the new one runs: the page offers no command, menu or selection on them. */
   readonly retained?: boolean | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
