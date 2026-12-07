@@ -78,7 +78,7 @@ function SectionView({ section }: { readonly section: DetailSection }) {
     case 'table':
       return (
         <SectionCard title={section.title} meta={meta} actions={actions} data-detail-section={section.id}>
-          <DataTable label={section.title} rows={section.rows} getRowKey={section.getRowKey} columns={section.columns} lines={section.lines} rowsAreImmutable />
+          <DataTable label={section.title} rows={section.rows} getRowKey={section.getRowKey} columns={section.columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />
         </SectionCard>
       );
     case 'tags':

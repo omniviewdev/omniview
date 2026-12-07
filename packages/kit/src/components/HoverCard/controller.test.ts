@@ -1578,6 +1578,55 @@ describe('the Down arrow and the keys inside the card', () => {
   });
 });
 
+describe('Enter and Space on a trigger', () => {
+  it('stay with a trigger that only asks for the Down arrow: a tab selects with them', () => {
+    const { cards } = mount();
+    const { trigger } = tab('a');
+    tabTo(trigger);
+    for (const key of ['Enter', ' ']) {
+      expect(press(key).defaultPrevented, JSON.stringify(key)).toBe(false);
+    }
+
+    expect(cards.getSnapshot()).toBeNull();
+    // Nor are they taken once the card is open: the card shows and the trigger keeps its keys.
+    advance(500);
+    expect(keyOf(cards)).toBe('a');
+    for (const key of ['Enter', ' ']) {
+      expect(press(key).defaultPrevented, JSON.stringify(key)).toBe(false);
+    }
+
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it.each(['Enter', ' '])('enter the card of a trigger that says it has no command of its own, as the Down arrow does: %j', (key) => {
+    const { cards, host } = mount();
+    const { trigger } = tab('a');
+    trigger.setAttribute('data-ov-card-enter', '');
+    tabTo(trigger);
+    const event = press(key);
+    expect(event.defaultPrevented).toBe(true);
+    expect(cards.getSnapshot()).toMatchObject({ key: 'a', entry: 'arrow' });
+    expect(document.activeElement).toBe(controlsOf(host)[0]);
+  });
+
+  it('are left alone on that trigger with a modifier, and when it does not ask for the Down arrow too', () => {
+    const { cards } = mount();
+    const asking = tab('a');
+    asking.trigger.setAttribute('data-ov-card-enter', '');
+    tabTo(asking.trigger);
+    for (const modifier of [{ shiftKey: true }, { altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      expect(press('Enter', modifier).defaultPrevented).toBe(false);
+    }
+
+    expect(cards.getSnapshot()).toBeNull();
+    const plain = tab('b', { arrow: false });
+    plain.trigger.setAttribute('data-ov-card-enter', '');
+    tabTo(plain.trigger);
+    expect(press('Enter').defaultPrevented).toBe(false);
+    expect(cards.getSnapshot()).toBeNull();
+  });
+});
+
 describe('a clamped card', () => {
   type Box = readonly [top: number, bottom: number];
   /** The scrollport of the body, in viewport pixels: 100 px high. */

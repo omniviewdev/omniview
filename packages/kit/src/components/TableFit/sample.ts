@@ -21,7 +21,12 @@ export type FitFont = 'text' | 'small' | 'mono';
 export type TextMeasurer = (text: string, font: FitFont) => number;
 
 /** One run of text in a cell. A cell with two lines (a name over its group) has two runs. */
-export type TextRun = { readonly text: string; readonly font?: FitFont | undefined };
+export type TextRun = {
+  readonly text: string;
+  readonly font?: FitFont | undefined;
+  /** What the cell draws beside the text, in px (the edge, the padding and the glyph of a chip): no measure of the text sees it. */
+  readonly extra?: number | undefined;
+};
 
 /** A column to measure: how to read its text from a row, and how many trailing characters stay whole when it is cut. */
 export type SampledColumn<TRow> = {
@@ -180,7 +185,7 @@ export function measureSample<TRow>(
         }
 
         const font = run.font ?? 'text';
-        textWidth = Math.max(textWidth, width(run.text, font));
+        textWidth = Math.max(textWidth, width(run.text, font) + (run.extra ?? 0));
         const kept = position === 0 ? (column.tail?.(row) ?? 0) : 0;
         if (kept > 0) {
           tailWidth = Math.max(tailWidth, width(run.text.slice(-kept), font));

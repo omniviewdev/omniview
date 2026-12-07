@@ -118,6 +118,8 @@ export type DetailTableSection<TRow> = SectionBase & {
   readonly getRowKey: (row: TRow) => string;
   /** Lines in a row: 1 (default), or 2 for an identity over a second line. */
   readonly lines?: 1 | 2 | undefined;
+  /** Whether a row is the first of a group of rows that belong together (the mounts of one volume): a rule is drawn above each group but the first. A table with groups is not sortable: a sort scatters them. */
+  readonly groupStart?: ((row: TRow) => boolean) | undefined;
 };
 
 /** Chips of a key and a value, labels and annotations as one anatomy: open, a bounded first set and "Show all N" for the rest (design 13 OVW1). */

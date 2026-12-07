@@ -103,4 +103,9 @@ export type DataTableProps<TRow> = {
    * none for a key that no longer names a row.
    */
   readonly rowMenu?: string | undefined;
+  /**
+   * Whether a row is the first of a group of rows that belong together (the mounts of one volume): each group after the first draws a rule above its first row, inside the row's own height, so the rows stay one
+   * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
+   */
+  readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;

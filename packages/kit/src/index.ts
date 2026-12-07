@@ -4,12 +4,14 @@
 // `api/kit.api.md` is the report of exactly this file, and CI fails when the two differ.
 //
 // To add a part, add a directory `src/components/<Part>/` with an `index.ts` (its public exports); never edit this file.
+export * from './components/AccessChip';
 export * from './components/Avatar';
 export * from './components/Button';
 export * from './components/CardGrid';
 export * from './components/ChangeList';
 export * from './components/Checkbox';
 export * from './components/Chip';
+export * from './components/ChipRow';
 export * from './components/CodeEditor';
 export * from './components/CollectionFooter';
 export * from './components/ConfirmDialog';
@@ -33,6 +35,7 @@ export * from './components/IdentityCell';
 export * from './components/InspectorPanel';
 export * from './components/KeyHint';
 export * from './components/KeyValue';
+export * from './components/KindLabel';
 export * from './components/KindTile';
 export * from './components/Link';
 export * from './components/ListFilterBar';
@@ -50,6 +53,7 @@ export * from './components/ProgressBar';
 export * from './components/QuickFilters';
 export * from './components/Rating';
 export * from './components/ResourceCard';
+export * from './components/ResourceChip';
 export * from './components/ResourceGlyph';
 export * from './components/RovingGroup';
 export * from './components/SearchField';

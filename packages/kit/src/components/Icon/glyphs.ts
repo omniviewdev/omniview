@@ -84,6 +84,7 @@ export type IconName =
   | 'list-ordered'
   | 'loader'
   | 'loader-circle'
+  | 'lock'
   | 'log-in'
   | 'minus'
   | 'network'
@@ -250,8 +251,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   'filter-x': { box: 24, layers: [{ d: 'M13.013 3H2l8 9.46V19l4 2v-8.54l.9-1.055M22 3l-5 5M17 3l5 5', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide flask-conical (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuFlaskConical. */
   'flask-conical': { box: 24, layers: [{ d: 'M10 2v7.527a2 2 0 0 1-.211 .896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2M8.5 2h7M7 16h10', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
-  /* Int UI nodes/folder_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolder. The body's fill is a literal of the artwork. */
-  folder: { box: 16, layers: [{ d: 'M8.106 4.346L8.253 4.5H8.467H13C13.828 4.5 14.5 5.172 14.5 6V12.133C14.5 12.953 13.932 13.5 13.367 13.5H2.633C2.068 13.5 1.5 12.953 1.5 12.133V3.867C1.5 3.047 2.068 2.5 2.633 2.5H6.122C6.258 2.5 6.388 2.556 6.483 2.654L8.106 4.346Z', fill: '#43454A', stroke: 'ink' }] },
+  /* Int UI nodes/folder_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolder. Drawn as an outline in the ink colour: the artwork's body fill is the literal #43454A of a dark theme, which is a solid dark shape on a light one. */
+  folder: { box: 16, layers: [{ d: 'M8.106 4.346L8.253 4.5H8.467H13C13.828 4.5 14.5 5.172 14.5 6V12.133C14.5 12.953 13.932 13.5 13.367 13.5H2.633C2.068 13.5 1.5 12.953 1.5 12.133V3.867C1.5 3.047 2.068 2.5 2.633 2.5H6.122C6.258 2.5 6.388 2.556 6.483 2.654L8.106 4.346Z', stroke: 'ink' }] },
   /* Int UI actions/newFolder_dark.svg. Copyright 2000-2023 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolderPlus. The plus (the info blue of the mock, a role here) is redrawn with arcs for its quarter circles, 130 bytes where the mock's cubic curves are 370; the body's fill is a literal of the artwork. */
   'folder-plus': {
     box: 16,
@@ -297,6 +298,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   loader: { box: 24, layers: [{ d: 'M12 2v4M16.2 7.8l2.9-2.9M18 12h4M16.2 16.2l2.9 2.9M12 18v4M4.9 19.1l2.9-2.9M2 12h4M4.9 4.9l2.9 2.9', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide loader-circle (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuLoaderCircle. */
   'loader-circle': { box: 24, layers: [{ d: 'M21 12a9 9 0 1 1-6.219-8.56', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  /* Int UI general/locked_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock keys: LuLock. */
+  lock: { box: 16, layers: [{ d: 'M5 5C5 3.343 6.343 2 8 2C9.657 2 11 3.343 11 5V6C12.105 6 13 6.895 13 8V12C13 13.105 12.105 14 11 14H5C3.895 14 3 13.105 3 12V8C3 6.895 3.895 6 5 6V5ZM10 5V6H6V5C6 3.895 6.895 3 8 3C9.105 3 10 3.895 10 5ZM5 7C4.448 7 4 7.448 4 8V12C4 12.552 4.448 13 5 13H11C11.552 13 12 12.552 12 12V8C12 7.448 11.552 7 11 7H5ZM8 8.5C7.724 8.5 7.5 8.724 7.5 9V11C7.5 11.276 7.724 11.5 8 11.5C8.276 11.5 8.5 11.276 8.5 11V9C8.5 8.724 8.276 8.5 8 8.5Z', fill: 'ink', evenodd: true }] },
   /* Lucide log-in (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuLogIn. */
   'log-in': { box: 24, layers: [{ d: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17L15 12 10 7M15 12H3', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Int UI general/remove_dark.svg. Copyright 2000-2023 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock keys: LuMinus. */

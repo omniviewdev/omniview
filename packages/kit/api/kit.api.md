@@ -11,6 +11,17 @@ import { ReactElement } from 'react';
 import { ReactNode } from 'react';
 
 // @public
+export function AccessChip(input: AccessChipProps): JSX.Element;
+
+// @public (undocumented)
+export type AccessChipProps = {
+    readonly mode: AccessMode;
+} & DataAttributes;
+
+// @public
+export type AccessMode = 'read-only' | 'write-only' | 'read-write';
+
+// @public
 export type AgeFormatter = (date: Date, now: number) => AgeLabel;
 
 // @public
@@ -164,7 +175,26 @@ export function Chip(input: ChipProps): JSX.Element;
 export type ChipProps = StaticChip | ToggleChip | RemovableChip;
 
 // @public
-export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted';
+export function ChipRow(input: ChipRowProps): JSX.Element;
+
+// @public
+export type ChipRowItem = {
+    readonly key: string;
+    readonly node: ReactNode;
+    readonly label: string;
+    readonly chrome?: number | undefined;
+};
+
+// @public (undocumented)
+export type ChipRowProps = {
+    readonly items: readonly ChipRowItem[];
+} & DataAttributes;
+
+// @public
+export function chipRowRun(items: ReadonlyArray<Pick<ChipRowItem, 'label' | 'chrome'>>): TextRun;
+
+// @public
+export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted' | 'neutral';
 
 // @public
 export const CodeEditor: ((props: CodeEditorProps) => JSX.Element) & {
@@ -367,6 +397,7 @@ export type DataTableProps<TRow> = {
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
+    readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
 
 // @public
@@ -1495,7 +1526,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
 
 // @public (undocumented)
 export type IconProps = {
@@ -1598,6 +1629,16 @@ export type KeyValueRow = {
 };
 
 // @public
+export function KindLabel(input: KindLabelProps): JSX.Element;
+
+// @public (undocumented)
+export type KindLabelProps = {
+    readonly children: string;
+    readonly icon: IconName;
+    readonly name?: string | undefined;
+} & DataAttributes;
+
+// @public
 export function KindTile(input: KindTileProps): JSX.Element;
 
 // @public (undocumented)
@@ -1640,6 +1681,7 @@ export type LinkProps = {
     readonly to: LinkTarget;
     readonly children: ReactNode;
     readonly mono?: boolean | undefined;
+    readonly label?: string | undefined;
 } & DataAttributes;
 
 // @public
@@ -2028,6 +2070,7 @@ export function MiddleEllipsis(input: MiddleEllipsisProps): JSX.Element;
 export type MiddleEllipsisProps = {
     readonly children: string;
     readonly tail?: number | undefined;
+    readonly path?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -2407,6 +2450,23 @@ export type ResourceCardProps = {
 
 // @public
 export type ResourceCardTone = 'warning' | 'error';
+
+// @public
+export function ResourceChip(input: ResourceChipProps): JSX.Element;
+
+// @public (undocumented)
+export type ResourceChipProps = {
+    readonly children: string;
+    readonly kind?: string | undefined;
+    readonly icon?: IconName | undefined;
+    readonly type?: string | undefined;
+    readonly visual?: string | undefined;
+    readonly to?: LinkTarget | undefined;
+    readonly mono?: boolean | undefined;
+    readonly tail?: number | undefined;
+    readonly cut?: 'end' | 'middle' | undefined;
+    readonly tip?: string | undefined;
+} & DataAttributes;
 
 // Warning: (ae-forgotten-export) The symbol "Glyph" needs to be exported by the entry point index.d.ts
 //
@@ -2789,6 +2849,7 @@ export type TextProps = {
 export type TextRun = {
     readonly text: string;
     readonly font?: FitFont | undefined;
+    readonly extra?: number | undefined;
 };
 
 // @public (undocumented)

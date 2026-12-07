@@ -1,0 +1,43 @@
+@layer ov.components {
+  /* A reference as a chip: a `Chip` of the small size with the control edge, in a box of its own that holds the words a screen reader reads before the name. The box is as wide as the chip and shrinks with
+     it, so the name (the one part that gives way, in the middle) is cut and the glyph stays. The chip is the plain text colour, and the link's when the box is in a link. */
+  .root {
+    position: relative;
+    display: inline-flex;
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+    vertical-align: top;
+    color: var(--ov-fg);
+  }
+
+  /* A link: the colour of a link for the text, and the name underlined while the pointer is on it, as every other link is. The underline is set on the box, which is in flow, so it reaches the name and
+     leaves the glyph alone. */
+  a > .root {
+    color: var(--ov-link);
+  }
+
+  a:hover > .root {
+    text-decoration: underline;
+  }
+
+  /* The hover of a link chip is the hover of a chip that is a button: the raised edge, and the hover fill layered over the chip's own. */
+  a:hover > .root > [data-ov-shape='static'] {
+    border-color: var(--ov-border-raised);
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  /* The anchor of a link chip is a box that takes the width its line gives it. A flex item's minimum width is the width of its content, so an anchor in a row (a chip row, a stack) would keep the whole chip's width and a long
+     name would be cut hard at the row's edge, with no ellipsis; here it gives way, and the chip inside gives way with it (the rule `Link` has for a name that clips, which a chip's name is not a direct child of). */
+  a:has(> .root) {
+    display: inline-block;
+    min-width: 0;
+    max-width: 100%;
+    vertical-align: top;
+  }
+
+  /* The ring of a focused link chip sits 1 px off its edge: the 3 px it takes with its width fit the padding of a cell of a 24 px row (4 px, 3 px compact), so the clip box of the cell does not cut it. */
+  a:has(> .root):focus-visible {
+    outline-offset: 1px;
+  }
+}

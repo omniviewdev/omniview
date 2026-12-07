@@ -1,4 +1,4 @@
-import { CARD_ANCHOR_ATTRIBUTE, CARD_ARROW_ATTRIBUTE, CARD_ATTRIBUTE, CARD_BINDING_ATTRIBUTE } from './card';
+import { CARD_ANCHOR_ATTRIBUTE, CARD_ARROW_ATTRIBUTE, CARD_ATTRIBUTE, CARD_BINDING_ATTRIBUTE, CARD_ENTER_ATTRIBUTE } from './card';
 import { place } from './placement';
 
 /**
@@ -9,7 +9,7 @@ import { place } from './placement';
  *
  *   open     500 ms after the pointer reaches a trigger, and 500 ms after keyboard `:focus-visible`; at once when another card is already
  *            showing (the card of the next trigger replaces it: no second wait); the Down arrow on a trigger that asks for it (`data-ov-card-arrow`)
- *            opens the card at once and enters it. A detached, hidden or inert trigger cannot open a card, nor can it open over a dialog
+ *            opens the card at once and enters it (Enter and Space too, on a trigger that has no command of its own and says so with `data-ov-card-enter`). A detached, hidden or inert trigger cannot open a card, nor can it open over a dialog
  *            or when there is no card for its key
  *   persist  while the trigger is `:focus-visible` or focus is inside the card, or either is hovered; leaving both closes the card after a 120 ms
  *            grace, so that crossing the 8 px gap to the card, or from one trigger to the next, does not flicker (the stylesheet bridges the gap)
@@ -345,7 +345,7 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
         focusControl(0);
       }
 
-      if (card.attribute === CARD_ATTRIBUTE && card.entry === 'focus' && !announced && announce !== undefined && announce.trim() !== '' && controls().length > 0) {
+      if (card.entry === 'focus' && !announced && announce !== undefined && announce.trim() !== '' && controls().length > 0) {
         announced = true;
         region.textContent = announce;
       }
@@ -596,14 +596,16 @@ export function createHoverCards<Preview = never>(getPreview: (key: string) => P
 
       const bare = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
       if (!host.contains(target)) {
-        // The Down arrow on a trigger that asks for it: the way into the card from the keyboard.
-        if (event.key === 'ArrowDown' && bare && target.getAttribute(CARD_ARROW_ATTRIBUTE) === 'down') {
+        // The Down arrow on a trigger that asks for it (`data-ov-card-arrow`) is the way into the card from the keyboard. A preview a component bound with `useHoverCard` is entered the same way when its trigger asks; one that does not ask
+        // leaves its trigger's keys alone. Enter and Space are the trigger's own commands (a tab selects with them) unless it says, with `data-ov-card-enter`, that it has none and stands only for its card.
+        const enters = event.key === 'ArrowDown' || ((event.key === 'Enter' || event.key === ' ') && target.hasAttribute(CARD_ENTER_ATTRIBUTE));
+        if (enters && bare && target.getAttribute(CARD_ARROW_ATTRIBUTE) === 'down') {
           const candidate = readTrigger(target);
-          if (candidate?.attribute !== CARD_ATTRIBUTE) {
+          if (candidate === null) {
             return;
           }
 
-          if (state?.trigger === target && state.attribute === CARD_ATTRIBUTE && state.key === candidate.key && shown) {
+          if (state?.trigger === target && state.attribute === candidate.attribute && state.key === candidate.key && shown) {
             event.preventDefault();
             event.stopPropagation();
             entered = true;
