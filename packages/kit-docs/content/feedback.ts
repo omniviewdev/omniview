@@ -21,6 +21,16 @@ export const entries = {
       'Indeterminate progress uses a stripe by default. Set indeterminateMotion to sweep for a moving segment. Both respect reduced motion.',
     ],
   },
+  LoadingRegion: {
+    category: 'Primitives',
+    summary: 'A region whose content waits for data: static placeholder on the first load, the earlier content while it refreshes.',
+    guidance: [
+      'Put only what waits for data inside it. The header, tabs, search and commands of the view stay outside, mounted in every state, so nothing moves when the data arrives. In a ViewFrame it is the body.',
+      'Set state to loading on the first read, refreshing while a later read runs over content that is still on screen, and ready otherwise. Keep the content you have: a region that blanks on every refresh moves the page.',
+      'Give a placeholder with the shape of the content when bars are not enough. The region adds the 250 ms delay, so a fast read never flashes one, and the busy status.',
+      'A table loads through DataTable and DataView instead: they keep the header and draw placeholder rows as tall as real rows.',
+    ],
+  },
   KeyHint: {
     category: 'Primitives',
     summary: 'Displays a keyboard shortcut in the surrounding typography and color.',

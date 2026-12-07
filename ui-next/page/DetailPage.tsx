@@ -5,7 +5,7 @@ import {
   ErrorBody,
   KeyValue,
   ListRows,
-  LoadingBody,
+  LoadingRegion,
   PageHeader,
   SectionCard,
   Stack,
@@ -61,8 +61,8 @@ export type DetailPageProps = {
   readonly operationFallback?: PageOperation | undefined;
 };
 
-/** The columns of a loading skeleton: a detail body has no table, so this is only how many bars each row of it holds. */
-const SKELETON_COLUMNS = 3;
+/** The bars of a detail body that is loading: it has no table, so the region draws lines where the content will be, under the header and the tabs, which are already there. */
+const SKELETON_LINES = 8;
 
 /** One section of the Overview, in the kit's section card. A kind the page does not know draws nothing (`overviewColumns` has already left it out). */
 function SectionView({ section }: { readonly section: DetailSection }) {
@@ -168,7 +168,7 @@ function Overview({ content, name, afterMainSections }: OverviewProps) {
 function Body({ body, name, afterMainSections, notFoundAction }: { readonly body: DetailBody; readonly name: string; readonly afterMainSections?: ReactNode; readonly notFoundAction?: FormAction | undefined }) {
   switch (body.kind) {
     case 'loading':
-      return <LoadingBody label={body.label} columns={SKELETON_COLUMNS} />;
+      return <LoadingRegion label={body.label} state="loading" lines={SKELETON_LINES} />;
     case 'not-found':
       return <EmptyBody title={body.title} hint={body.hint} action={notFoundAction} />;
     case 'denied':

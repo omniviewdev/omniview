@@ -1,4 +1,4 @@
-import { CollectionFooter, LoadingBody } from '@omniviewdev/kit';
+import { CollectionFooter, LoadingRegion } from '@omniviewdev/kit';
 import { useLayoutEffect, useRef, useSyncExternalStore, type FocusEvent, type ReactNode } from 'react';
 import { focusTab } from '../focus';
 import { PanelEmpty } from '../PanelEmpty';
@@ -135,7 +135,7 @@ export function PortsBody({ store }: PortsBodyProps) {
   if (view.status === 'loading') {
     content = (
       <div className={styles.scroll} data-loading="">
-        <LoadingBody label="forwarded ports" columns={5} />
+        <LoadingRegion label="forwarded ports" state="loading" lines={6} />
       </div>
     );
   } else if (view.status === 'failed') {

@@ -1797,6 +1797,21 @@ export function LoadingBody(input: {
 }): JSX.Element;
 
 // @public
+export function LoadingRegion(input: LoadingRegionProps): JSX.Element;
+
+// @public (undocumented)
+export type LoadingRegionProps = {
+    readonly label: string;
+    readonly state: LoadingRegionState;
+    readonly lines?: number | undefined;
+    readonly placeholder?: ReactNode;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
+export type LoadingRegionState = 'loading' | 'refreshing' | 'ready';
+
+// @public
 export type LogFeed = {
     readonly subscribe: (listener: () => void) => () => void;
     readonly getSnapshot: () => LogFeedSnapshot;
