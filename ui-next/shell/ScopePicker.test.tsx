@@ -521,7 +521,7 @@ describe('closing', () => {
     view.rerender(laneOf({ ...picker, current: 'south' }, 'south'));
 
     expect(popup()).toBeNull();
-    expect(face()).toHaveAccessibleName('Connection: south');
+    expect(face()).toHaveAccessibleName('Connection: south, Disconnected');
     await waitFor(() => {
       expect(face()).toHaveFocus();
     });
@@ -615,7 +615,7 @@ describe('what the host does after a choice', () => {
     await user.keyboard('{ArrowDown}{Enter}');
 
     await waitFor(() => {
-      expect(face()).toHaveAccessibleName('Connection: south');
+      expect(face()).toHaveAccessibleName('Connection: south, Disconnected');
     });
     expect(before.isConnected).toBe(false);
     await waitFor(() => {

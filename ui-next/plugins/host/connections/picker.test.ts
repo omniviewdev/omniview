@@ -28,6 +28,14 @@ describe('the picker of the connection face', () => {
     expect(picker?.options.map((option) => option.state.role)).toEqual(['healthy', 'attention']);
   });
 
+  it('says since when a connection has not answered, after the line the plugin gave', () => {
+    const lost: HostConnection = { ...connection('acme', 'k1', 'north', 'unreachable', 'The connection was refused.'), since: Date.UTC(2026, 11, 7, 14, 32) };
+    const [option] = pickerOf(input({ connections: [lost] }))?.options ?? [];
+
+    expect(option.state).toEqual({ role: 'error', word: 'Not responding' });
+    expect(option.reason).toMatch(/^The connection was refused\. Since \d{1,2}:32/);
+  });
+
   it('says the plugin\'s secondary text of a connection, and none for a connection the plugin gave none', () => {
     const picker = pickerOf(input({ connections: [connection('acme', 'k1', 'north', 'connected', undefined, 'EKS \u00b7 us-east-1'), connection('acme', 'k2', 'south')] }));
 

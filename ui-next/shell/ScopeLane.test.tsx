@@ -47,6 +47,27 @@ describe('a face without a picker', () => {
   });
 });
 
+describe('a face whose choice is not in a good state', () => {
+  const lost = (state: ShellScopePicker): ShellLaneFace => ({ ...control, picker: state });
+  const option = (role: 'healthy' | 'error', word: string, reason?: string) => ({ id: 'k1', label: 'north', state: { role, word }, reason });
+
+  it('says the state with the kit\'s Status after the value, its word in the name of the button, and the reason in its tip', () => {
+    render(<ScopeLane label="Acme scope" faces={[lost({ ...picker, current: 'k1', options: [option('error', 'Not responding', 'The server did not answer. Since 14:32.')] })]} />);
+    const button = screen.getByRole('button', { name: 'Connection: north, Not responding' });
+
+    expect(button.querySelector('[data-shell-part="scopeFaceState"]')).toHaveTextContent('Not responding');
+    expect(button).toHaveAttribute('data-ov-tip', 'north: Not responding. The server did not answer. Since 14:32.');
+  });
+
+  it('says nothing of a good state, or when no choice is current', () => {
+    const { rerender } = render(<ScopeLane label="Acme scope" faces={[lost({ ...picker, current: 'k1', options: [option('healthy', 'Connected')] })]} />);
+    expect(screen.getByRole('button', { name: 'Connection: north' }).querySelector('[data-shell-part="scopeFaceState"]')).toBeNull();
+
+    rerender(<ScopeLane label="Acme scope" faces={[lost({ ...picker, current: undefined, options: [option('error', 'Not responding')] })]} />);
+    expect(screen.getByRole('button', { name: 'Connection: north' }).querySelector('[data-shell-part="scopeFaceState"]')).toBeNull();
+  });
+});
+
 describe('a face with a picker', () => {
   it('is one native button that is a Tab stop, named by what it is and its value, with a popup it names and says is closed', () => {
     render(<ScopeLane label="Acme scope" faces={[control]} />);

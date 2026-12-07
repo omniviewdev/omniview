@@ -2,7 +2,7 @@ import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v1';
 import { describe, expect, it } from 'vitest';
 import { NAME_MAX } from '../connectionName';
 import type { ConnectionBusy, ConnectionState, HostConnection } from './types';
-import { DETAIL_MAX, detailOf, faceOf, failureOf, labelsOf, nameOf, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, type FailedState } from './words';
+import { DETAIL_MAX, detailOf, faceOf, failureOf, labelsOf, nameOf, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, verdictOfError, verdictOfStatus, type FailedState } from './words';
 
 // The words of a connection (words.ts): what each state is called, what the host's answers (a readiness word, an `apperror` envelope, a status) come to, and the one line a person may be shown about a failure.
 // No runtime and no host: the envelopes are the ones the host sends, and the errors are delivered the way the runtime delivers them.
@@ -409,5 +409,35 @@ describe('refusalOf', () => {
     for (const state of ['connected', 'disconnected', 'unauthorized', 'forbidden', 'certificate', 'unreachable', 'failed'] satisfies ConnectionState[]) {
       expect(refusalOf(north({ state })), state).toBeUndefined();
     }
+  });
+});
+
+describe('verdictOfStatus', () => {
+  it('is healthy for CONNECTED and says nothing of health for a connection the host is still starting or has stopped', () => {
+    expect(verdictOfStatus({ status: 'CONNECTED' })).toEqual({ healthy: true });
+    expect(verdictOfStatus({ status: 'PENDING' })).toBeUndefined();
+    expect(verdictOfStatus({ status: 'DISCONNECTED' })).toBeUndefined();
+  });
+
+  it('is the class of a sign-in or an access problem, and a server that does not answer for any other word', () => {
+    expect(verdictOfStatus({ status: 'UNAUTHORIZED' })).toEqual({ healthy: false, state: 'unauthorized', reason: 'The connection needs you to sign in.' });
+    expect(verdictOfStatus({ status: 'FORBIDDEN' })).toEqual({ healthy: false, state: 'forbidden', reason: 'You do not have access to this connection.' });
+    for (const status of ['ERROR', 'NOT_FOUND', 'FAILED', 'SOMETHING_NEW']) {
+      expect(verdictOfStatus({ status })).toMatchObject({ healthy: false, state: 'unreachable' });
+    }
+  });
+
+  it('says the details of the status when they are a plain line, else its error, else the class\'s sentence', () => {
+    expect(verdictOfStatus({ status: 'ERROR', error: 'Connection Refused', details: 'The connection was refused.' })).toMatchObject({ reason: 'The connection was refused.' });
+    expect(verdictOfStatus({ status: 'ERROR', error: 'Connection Refused' })).toMatchObject({ reason: 'Connection Refused' });
+    expect(verdictOfStatus({ status: 'ERROR', details: 'goroutine 1 [running]:\nmain.main()' })).toMatchObject({ reason: 'The server did not answer.' });
+  });
+});
+
+describe('verdictOfError', () => {
+  it('is the class of the host\'s envelope, and a server that does not answer for what it does not classify', () => {
+    const body = { type: 'omniview:resource/unauthorized', title: 'Authentication required', status: 401, detail: 'Sign in again.', code: 'UNAUTHORIZED', recovery: 'none' };
+    expect(verdictOfError(Object.assign(new Error(JSON.stringify(body)), { cause: body }))).toEqual({ healthy: false, state: 'unauthorized', reason: 'Sign in again.' });
+    expect(verdictOfError(new Error('boom'))).toMatchObject({ healthy: false, state: 'unreachable' });
   });
 });

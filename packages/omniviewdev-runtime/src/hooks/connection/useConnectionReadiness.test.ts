@@ -511,3 +511,76 @@ describe('a start that fails with an error', () => {
     expect(shown(result)).toEqual({ phase: 'error', message: 'The operation could not be completed.' });
   });
 });
+
+describe('the health of a connection that is connected', () => {
+  const refused = status('ERROR', { error: 'Connection Refused', details: 'The connection was refused. Please check the host and try again.' });
+
+  /** A page that uses a connected connection, with the clock the test moves. */
+  async function connected() {
+    vi.useFakeTimers();
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    const hook = renderHook(() => useConnectionReadiness(options));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(hook.result.current.phase).toBe('connected');
+    transport.check.mockClear();
+    return hook;
+  }
+  const tick = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  afterEach(() => { cleanup(); vi.useRealTimers(); });
+
+  it('is asked every 30 seconds while the connection is healthy, and no more', async () => {
+    const { result } = await connected();
+    await tick(29_000);
+    expect(transport.check).not.toHaveBeenCalled();
+    await tick(1_000);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await tick(60_000);
+    expect(transport.check).toHaveBeenCalledTimes(3);
+    expect(result.current.phase).toBe('connected');
+  });
+
+  it('keeps showing it connected after one probe that failed, and shows what the second found, with the plugin\'s line', async () => {
+    const { result } = await connected();
+    transport.check.mockResolvedValue(refused);
+    await tick(30_000);
+    expect(result.current.phase).toBe('connected');
+    await tick(5_000);
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The connection was refused. Please check the host and try again.' });
+  });
+
+  it('asks again with a growing wait, up to a minute, and shows it connected again by itself', async () => {
+    const { result } = await connected();
+    transport.check.mockResolvedValue(refused);
+    await tick(30_000 + 5_000);
+    transport.check.mockClear();
+    await tick(9_999);
+    expect(transport.check).not.toHaveBeenCalled();
+    await tick(1);
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    await tick(20_000 + 40_000 + 60_000);
+    expect(transport.check).toHaveBeenCalledTimes(4);
+
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    await tick(60_000);
+    expect(result.current.phase).toBe('connected');
+    expect(result.current.message).toBeUndefined();
+  });
+
+  it('asks nothing while the window is hidden, nor of a connection that was never connected, nor after the page left', async () => {
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const { unmount } = await connected();
+    await tick(90_000);
+    expect(transport.check).not.toHaveBeenCalled();
+    hidden.mockRestore();
+    unmount();
+    await tick(90_000);
+    expect(transport.check).not.toHaveBeenCalled();
+
+    transport.check.mockResolvedValue(status('DISCONNECTED'));
+    renderHook(() => useConnectionReadiness({ pluginID: 'kubernetes', connectionID: 'other' }));
+    await tick(0);
+    transport.check.mockClear();
+    await tick(120_000);
+    expect(transport.check).not.toHaveBeenCalled();
+  });
+});
