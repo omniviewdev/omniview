@@ -179,6 +179,39 @@ export function unhealthyReason(status: { readonly status: string; readonly erro
   }
 }
 
+/** What a probe of a connection that is connected found: it is healthy, it is not (the class and the line to show), or the answer says nothing about health (the connection is not started, or is still starting). */
+export type Verdict = { readonly healthy: true } | { readonly healthy: false; readonly state: FailedState; readonly reason: string } | undefined;
+
+/**
+ * What the status a probe (`CheckConnection`) RETURNED says of a connection the host lists as connected: CONNECTED is healthy; UNAUTHORIZED and FORBIDDEN are those classes; DISCONNECTED and PENDING say nothing of health (the host's own
+ * list says where the start stands); every other word (ERROR, NOT_FOUND, FAILED, one this does not know) is a server that does not answer, with the status's own line when it is safe to show.
+ */
+export function verdictOfStatus(status: { readonly status: string; readonly error?: string | undefined; readonly details?: string | undefined }): Verdict {
+  const text = status.details !== undefined && status.details !== '' ? status.details : status.error;
+  switch (status.status) {
+    case 'CONNECTED':
+      return { healthy: true };
+    case 'DISCONNECTED':
+    case 'PENDING':
+      return undefined;
+    case 'UNAUTHORIZED':
+      return { healthy: false, state: 'unauthorized', reason: safeReason(text, REASONS.unauthorized) };
+    case 'FORBIDDEN':
+      return { healthy: false, state: 'forbidden', reason: safeReason(text, REASONS.forbidden) };
+    default:
+      return { healthy: false, state: 'unreachable', reason: safeReason(text, REASONS.unreachable) };
+  }
+}
+
+/** What a probe that got no answer in time found. */
+export const NO_ANSWER: Verdict = { healthy: false, state: 'unreachable', reason: REASONS.unreachable };
+
+/** What a probe that threw found: the class of the host's envelope, and a failure it does not classify is a server that does not answer (a connection that was started and cannot be asked is not healthy). */
+export function verdictOfError(error: unknown): Verdict {
+  const { state, reason } = failureOf(error);
+  return { healthy: false, state: state === 'failed' ? 'unreachable' : state, reason };
+}
+
 /** The one line a person may be shown about a verb that threw: the host's own line from its envelope when that is one to show, else `fallback` (the verb's own sentence: what did not happen). */
 export function verbFailure(error: unknown, fallback: string): string {
   return safeReason(parseAppError(error).detail, fallback);

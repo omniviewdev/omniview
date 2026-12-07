@@ -31,6 +31,12 @@ export interface ConnectionReadiness {
 type Snapshot = Pick<ConnectionReadiness, 'phase' | 'message' | 'connection'>;
 type Operation = { kind: 'check' | 'start'; promise: Promise<ConnectionStatus>; version: number };
 type Entry = {
+  /** The timer of the next health probe (see HEALTH below). */
+  probe?: ReturnType<typeof setTimeout>;
+  /** Failed health probes in a row. */
+  failures: number;
+  /** A health probe found the connection no longer healthy: it is probed again, with a growing wait, until it is. */
+  lost: boolean;
   pluginID: string;
   connectionID: string;
   key: string;
@@ -56,7 +62,7 @@ function getEntry(pluginID: string, connectionID: string): Entry {
   const key = JSON.stringify([pluginID, connectionID]);
   let entry = entries.get(key);
   if (!entry) {
-    entry = { pluginID, connectionID, key, snapshot: checking, listeners: new Set(), users: 0, version: 0, generation: ++generation, starts: new Set() };
+    entry = { pluginID, connectionID, key, snapshot: checking, listeners: new Set(), users: 0, failures: 0, lost: false, version: 0, generation: ++generation, starts: new Set() };
     entries.set(key, entry);
   }
   return entry;
@@ -64,8 +70,77 @@ function getEntry(pluginID: string, connectionID: string): Entry {
 
 function publish(entry: Entry, snapshot: Snapshot) {
   if (entry.snapshot.phase === 'connected' && snapshot.phase !== 'connected') entry.generation = ++generation;
+  // A connection that is connected, or that was stopped, is no longer one that was lost: a probe starts afresh.
+  if (snapshot.phase === 'connected' || snapshot.phase === 'disconnected') {
+    entry.lost = false;
+    entry.failures = 0;
+  }
   entry.snapshot = snapshot;
   for (const listener of entry.listeners) listener();
+  armProbe(entry);
+}
+
+// HEALTH. The host's readiness says what the plugin registered, not whether the server still answers, so a connection whose server went away stays connected until something asks. While a page uses a connection, it is asked by itself:
+// every HEALTHY_MS while it is connected, and with a growing wait (RETRY_MS doubling to LOST_MS) once a probe failed and until one succeeds. One failed probe changes nothing shown; the second in a row publishes what the probe found (a
+// phase of `error`, `unauthorized` or `forbidden`, with the plugin's own line), so a blip is not an outage and a pages' state follows the server by itself. Nothing is asked while the window is hidden (the focus and visibility
+// handlers ask when it is shown again), while the plugin is unavailable, or while a check, a start or a stop of the connection is running.
+const HEALTHY_MS = 30_000;
+const RETRY_MS = 5_000;
+const LOST_MS = 60_000;
+const FAILURES_SHOWN = 2;
+
+function probeWait(entry: Entry): number | undefined {
+  if (!entry.users || entry.stop || unavailablePlugins.has(entry.pluginID)) return undefined;
+  if (entry.lost || entry.failures > 0) return Math.min(LOST_MS, RETRY_MS * 2 ** Math.max(0, entry.failures - 1));
+  return entry.snapshot.phase === 'connected' ? HEALTHY_MS : undefined;
+}
+
+function armProbe(entry: Entry) {
+  if (entry.probe !== undefined) clearTimeout(entry.probe);
+  entry.probe = undefined;
+  const wait = probeWait(entry);
+  if (wait === undefined) return;
+  entry.probe = setTimeout(() => {
+    entry.probe = undefined;
+    void probe(entry);
+  }, wait);
+}
+
+async function probe(entry: Entry) {
+  const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden';
+  if (hidden || entry.operation || entry.stop || !entry.users) {
+    armProbe(entry);
+    return;
+  }
+  const version = entry.version;
+  let found: Snapshot;
+  try {
+    const status = await CheckConnection(entry.pluginID, entry.connectionID);
+    found = statusSnapshot(status, status.connection ?? entry.snapshot.connection);
+    // What a probe says of why is its details (a sentence) before its error (a title).
+    found = { ...found, message: safeMessage(status.details || status.error) || found.message };
+  } catch (error) {
+    found = failureSnapshot(error, entry.snapshot.connection);
+  }
+  // What happened meanwhile (an event, a start, a stop, a retry) is newer than the probe.
+  if (entry.version !== version || !entry.users || entry.stop) {
+    armProbe(entry);
+    return;
+  }
+  if (found.phase === 'connected') {
+    entry.failures = 0;
+    if (entry.lost) publish(entry, found);
+    else armProbe(entry);
+    return;
+  }
+  entry.failures++;
+  if (entry.failures >= FAILURES_SHOWN) {
+    entry.lost = true;
+    if (entry.snapshot.phase !== found.phase || entry.snapshot.message !== found.message) publish(entry, found);
+    else armProbe(entry);
+    return;
+  }
+  armProbe(entry);
 }
 
 function invalidate(entry: Entry, snapshot: Snapshot, preserveOperation = false) {
@@ -206,10 +281,13 @@ function retain(entry: Entry) {
   entry.users++;
   activeUsers++;
   listen();
+  armProbe(entry);
   return () => {
     entry.users--;
     activeUsers--;
     if (!entry.users) {
+      if (entry.probe !== undefined) clearTimeout(entry.probe);
+      entry.probe = undefined;
       invalidate(entry, checking);
       if (entries.get(entry.key) === entry) entries.delete(entry.key);
     }

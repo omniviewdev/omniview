@@ -1,7 +1,7 @@
 import { nameText } from '../connectionName';
 import type { ConnectionsApi, StateRecord } from './api';
 import type { ConnectionBusy, ConnectOutcome, HostConnection } from './types';
-import { detailOf, failureOf, labelsOf, NOT_LISTED, nameOf, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness } from './words';
+import { detailOf, failureOf, labelsOf, NOT_LISTED, nameOf, outcomeOfStatus, refusalOf, sameLabels, stateOfReadiness, NO_ANSWER, verdictOfError, verdictOfStatus, type FailedState, type Verdict } from './words';
 
 // What the window knows of the connections of every plugin (HM1), and what it does to learn more: one list, read from the host, with a start of this window that is running shown as connecting. Framework-free, like `pluginStore.ts`:
 // React reads it through `useSyncExternalStore` (`getSnapshot` is the same object until something in it changes), and the host is injected (`ConnectionsApi`), so the rules here are tests with no runtime and no host.
@@ -23,6 +23,12 @@ import { detailOf, failureOf, labelsOf, NOT_LISTED, nameOf, outcomeOfStatus, ref
 //
 // EVENTS. `attach` keeps the window in step with the host while it lives: the host says that something changed (`connection/status`, and `<plugin>/connection/sync` for each plugin), not what, so every event
 // asks for a read, and a burst of them asks for one, 100 ms after the first.
+
+// HEALTH. The host's readiness says what the plugin registered, not whether the server still answers (the SDK's `GetConnectionStatus` never probes the network), so a server that went away stays CONNECTED in the host's list. The store
+// asks each connection the host lists as connected whether it is healthy (`check`, the plugin's own `CheckConnection`), by itself, while it is attached: every `HEALTHY_MS` while it is, and with a growing wait (`RETRY_MS` doubling
+// to `LOST_MS`) while it is not. One failed probe changes nothing shown (a blip is not an outage); the second in a row shows the connection as what the probe found (`unreachable` for a server that does not answer, or the class of
+// the host's error) with the line it gave and the time it was found, and the first probe that finds it healthy shows it connected again. Nothing is asked of a connection that is being started or held by a verb, nor while the window
+// is hidden. The health is this window's own and is laid over the host's list like a start's mark; the host's list is not touched.
 
 /** The state of the window's connections. */
 export type ConnectionsState = {
@@ -76,10 +82,34 @@ export type ConnectionsStoreOptions = {
   readonly onPlugins?: ((listener: () => void) => () => void) | undefined;
   /** Runs `run` after `ms` milliseconds; answers the function that cancels it. Default: `setTimeout` and `clearTimeout`. */
   readonly schedule?: ((run: () => void, ms: number) => () => void) | undefined;
+  /** Runs `run` after `ms` milliseconds, for the probes of HEALTH (their own, so a test of the events counts only the events' timers). Default: `setTimeout` and `clearTimeout`. */
+  readonly probeSchedule?: ((run: () => void, ms: number) => () => void) | undefined;
+  /** Whether the window is shown: no probe runs while it is not, and the wait goes on. Default: the document is not hidden. */
+  readonly visible?: (() => boolean) | undefined;
+  /** The time in milliseconds since the epoch, for when a connection was found not healthy. Default: `Date.now`. */
+  readonly now?: (() => number) | undefined;
 };
 
 /** How long a burst of events is gathered before the one read it asks for. */
 const COALESCE_MS = 100;
+
+/** How long a healthy connection waits for its next probe: two requests a minute for each connected connection. */
+export const HEALTHY_MS = 30_000;
+/** The wait after the first probe that failed, doubled by each failure after it up to `LOST_MS`. */
+export const RETRY_MS = 5_000;
+/** The longest wait between probes of a connection that is not healthy. */
+export const LOST_MS = 60_000;
+/** How long a probe may take before it counts as a failure: a server that never answers is not healthy. */
+export const PROBE_TIMEOUT_MS = 10_000;
+/** Failures in a row that show a connection as not healthy. */
+const FAILURES_SHOWN = 2;
+
+type Health = {
+  /** Failures in a row. */
+  readonly failures: number;
+  /** What the failures found, or undefined while a probe has not failed twice. */
+  readonly lost?: { readonly state: FailedState; readonly reason: string; readonly since: number } | undefined;
+};
 
 const CONNECTED: ConnectOutcome = { status: 'connected' };
 
@@ -126,7 +156,7 @@ function reuse(previous: readonly HostConnection[], next: readonly HostConnectio
 
   const kept = next.map((entry) => {
     const before = held.get(idOf(entry.plugin, entry.key));
-    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.reason === entry.reason && before.busy === entry.busy ? before : entry;
+    return before?.name === entry.name && before.sourceName === entry.sourceName && before.unnamed === entry.unnamed && before.detail === entry.detail && sameLabels(before.labels, entry.labels) && before.state === entry.state && before.reason === entry.reason && before.since === entry.since && before.busy === entry.busy ? before : entry;
   });
   return kept.length === previous.length && kept.every((entry, index) => entry === previous[index]) ? previous : kept;
 }
@@ -162,6 +192,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   const attempts = new Map<string, Promise<ConnectOutcome>>();
   // The verbs that hold a connection while they run (`hold`), by connection: what each is doing to it. A start is not one of them: it is a mark and an attempt.
   const holds = new Map<string, Exclude<ConnectionBusy, 'connecting'>>();
+  // The probes (HEALTH above): what each connection's last probes found, and the timer of the next one.
+  const health = new Map<string, Health>();
+  const probes = new Map<string, () => void>();
+  const probeLater = options.probeSchedule ?? later;
+  const visible = options.visible ?? (() => typeof document === 'undefined' || !document.hidden);
+  const now = options.now ?? Date.now;
   // The loads of a plugin's connections that are running (`reload`), by plugin, and the promise each answers by.
   const reloads = new Map<string, Promise<void>>();
 
@@ -190,7 +226,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
     }
   };
 
-  /** The host's list with the starts of this window that are running shown as connecting, and each connection that a verb holds shown with what the verb is doing (`busy`). Nothing else is laid over what the host said. */
+  /** The host's list with the starts of this window that are running shown as connecting, each connection that a verb holds shown with what the verb is doing (`busy`), and each connection a probe found not healthy shown as what it found. Nothing else is laid over what the host said. */
   const overlay = (): readonly HostConnection[] =>
     host.map((entry): HostConnection => {
       const id = idOf(entry.plugin, entry.key);
@@ -198,9 +234,140 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
         return { ...entry, state: 'connecting', reason: undefined, busy: 'connecting' };
       }
 
+      const lost = entry.state === 'connected' ? health.get(id)?.lost : undefined;
+      const seen = lost === undefined ? entry : { ...entry, state: lost.state, reason: lost.reason, since: lost.since };
       const busy = holds.get(id);
-      return busy === undefined ? entry : { ...entry, busy };
+      return busy === undefined ? seen : { ...seen, busy };
     });
+
+  // THE PROBES (HEALTH above).
+  const running = new Map<string, Promise<void>>();
+  const listed = (plugin: string, key: string): HostConnection | undefined => host.find((entry) => entry.plugin === plugin && entry.key === key);
+  const waitOf = (id: string): number => {
+    const failures = health.get(id)?.failures ?? 0;
+    return failures === 0 ? HEALTHY_MS : Math.min(LOST_MS, RETRY_MS * 2 ** (failures - 1));
+  };
+
+  const arm = (plugin: string, key: string, id: string, ms: number): void => {
+    probes.get(id)?.();
+    probes.set(
+      id,
+      probeLater(() => {
+        probes.delete(id);
+        void probe(plugin, key);
+      }, ms),
+    );
+  };
+
+  /** What the plugin says of the connection, or that it said nothing in time. */
+  const ask = async (plugin: string, key: string): Promise<Verdict> => {
+    let cancel: (() => void) | undefined;
+    const late = new Promise<Verdict>((resolve) => {
+      cancel = probeLater(() => {
+        resolve(NO_ANSWER);
+      }, PROBE_TIMEOUT_MS);
+    });
+    const answer = (async (): Promise<Verdict> => {
+      try {
+        return verdictOfStatus(await api.check(plugin, key));
+      } catch (error) {
+        return verdictOfError(error);
+      }
+    })();
+    try {
+      return await Promise.race([answer, late]);
+    } finally {
+      cancel?.();
+    }
+  };
+
+  const probeNow = async (plugin: string, key: string): Promise<void> => {
+    const id = idOf(plugin, key);
+    probes.get(id)?.();
+    probes.delete(id);
+    if (listed(plugin, key)?.state !== 'connected') {
+      return;
+    }
+
+    if (marks.has(id) || holds.has(id) || !visible()) {
+      arm(plugin, key, id, waitOf(id));
+      return;
+    }
+
+    const verdict = await ask(plugin, key);
+    // What the host says now decides: a connection that was stopped or removed meanwhile is nobody's to arm again (`reconcile` has dropped it).
+    if (attached === 0 || listed(plugin, key)?.state !== 'connected') {
+      return;
+    }
+
+    const before = health.get(id);
+    if (verdict === undefined) {
+      arm(plugin, key, id, waitOf(id));
+      return;
+    }
+
+    if (verdict.healthy) {
+      if (before !== undefined) {
+        health.delete(id);
+        publish();
+      }
+
+      arm(plugin, key, id, HEALTHY_MS);
+      return;
+    }
+
+    const failures = (before?.failures ?? 0) + 1;
+    const lost = failures < FAILURES_SHOWN ? undefined : { state: verdict.state, reason: verdict.reason, since: before?.lost?.since ?? now() };
+    health.set(id, { failures, lost });
+    publish();
+    arm(plugin, key, id, waitOf(id));
+  };
+
+  const probe = async (plugin: string, key: string): Promise<void> => {
+    const id = idOf(plugin, key);
+    const mine = running.get(id) ?? probeNow(plugin, key);
+    running.set(id, mine);
+    try {
+      await mine;
+    } finally {
+      if (running.get(id) === mine) {
+        running.delete(id);
+      }
+    }
+  };
+
+  /** Probes the connections the host lists as connected, and only those: a timer for each, and no memory of a connection that is not. */
+  const reconcile = (): void => {
+    if (attached === 0) {
+      return;
+    }
+
+    const live = new Set<string>();
+    for (const entry of host) {
+      const id = idOf(entry.plugin, entry.key);
+      if (entry.state !== 'connected') {
+        continue;
+      }
+
+      live.add(id);
+      if (!probes.has(id) && !running.has(id)) {
+        arm(entry.plugin, entry.key, id, waitOf(id));
+      }
+    }
+
+    for (const id of [...probes.keys()]) {
+      if (!live.has(id)) {
+        probes.get(id)?.();
+        probes.delete(id);
+      }
+    }
+
+    for (const id of [...health.keys()]) {
+      if (!live.has(id)) {
+        health.delete(id);
+      }
+    }
+  };
 
   const publish = (): void => {
     const connections = reuse(snapshot.connections, overlay());
@@ -222,6 +389,7 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       host = answer;
     }
 
+    reconcile();
     publish();
   };
 
@@ -353,6 +521,12 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
       isDone = true;
       attached -= 1;
       if (attached === 0) {
+        for (const cancel of probes.values()) {
+          cancel();
+        }
+
+        probes.clear();
+        health.clear();
         session?.stop();
         session = undefined;
         // Every read begun so far is over: its answer is not taken, and a call that comes next does not share it.
@@ -374,6 +548,8 @@ export function createConnectionsStore(api: ConnectionsApi, options: Connections
   /** Runs the start that `connect` marked, and settles what the window knows once it ended: the list is read again, and only then does the mark go. The outcome is the start's own, whichever way it ended. */
   const finish = async (plugin: string, key: string, id: string): Promise<ConnectOutcome> => {
     const outcome = await ended(plugin, key);
+    // A start that ran has asked the server itself: what the probes found before it is not what is true now.
+    health.delete(id);
     // The host is not what a read in flight has seen: the start has changed it, so the read below is a new one.
     version += 1;
     await refresh();

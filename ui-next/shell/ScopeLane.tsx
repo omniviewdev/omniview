@@ -1,4 +1,4 @@
-import { Icon, Text, tip } from '@omniviewdev/kit';
+import { Icon, Status, Text, tip } from '@omniviewdev/kit';
 import { useId, useRef, useState } from 'react';
 import type { ShellLaneFace, ShellScopeFace, ShellScopePicker } from './registration';
 import { ScopePicker } from './ScopePicker';
@@ -43,6 +43,9 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
     setOpened(null);
   }
 
+  // The state of the choice the face says, when it is not a good one: a connection that does not answer is said where the person looks, not only in the list behind the chevron. A good state says nothing, as a tab with nothing to report does.
+  const shown = picker.options.find((option) => option.id === picker.current && option.state.role !== 'healthy');
+  const state = shown?.state;
   const open = (anchor: HTMLButtonElement): void => {
     picker.onOpen?.();
     setOpened({ anchor, current: picker.current });
@@ -53,14 +56,14 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
       <button
         type="button"
         className={styles.control}
-        aria-label={`${face.label}: ${face.text}`}
+        aria-label={state === undefined ? `${face.label}: ${face.text}` : `${face.label}: ${face.text}, ${state.word}`}
         aria-haspopup="listbox"
         aria-expanded={opened !== null}
         aria-controls={opened === null ? undefined : popupId}
         aria-describedby={cueId}
         data-shell-part="scopeFace"
         data-scope-face={face.label}
-        {...tip(face.text)}
+        {...tip(shown === undefined ? face.text : `${face.text}: ${state?.word ?? ''}${shown.reason === undefined || shown.reason === '' ? '' : `. ${shown.reason}`}`)}
         onPointerDown={() => {
           pressedOpen.current = opened !== null;
         }}
@@ -84,6 +87,11 @@ function PickerFace({ face, picker, cueId }: { readonly face: ShellLaneFace; rea
         }}
       >
         <Inside face={face} />
+        {state === undefined ? null : (
+          <span className={styles.state} data-shell-part="scopeFaceState">
+            <Status role={state.role}>{state.word}</Status>
+          </span>
+        )}
         <span className={styles.chevron}>
           <Icon name="chevron-down" size={12} />
         </span>

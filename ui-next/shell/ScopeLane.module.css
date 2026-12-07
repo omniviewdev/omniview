@@ -106,6 +106,14 @@
     color: var(--ov-icon);
   }
 
+  /* The state of the choice a face says, when it is not a good one: the kit's Status (glyph and word), after the value and before the chevron. It keeps its width: the value gives its text up first. */
+  .state {
+    flex: 0 0 auto;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
   /* One muted line after a face: 12 px, cut with an ellipsis before it takes the room of the faces and the tabs. */
   .cue {
     /* The first thing the lane gives up when it lacks room: a shrink factor far above the faces' takes all that is missing until the cue is gone, and only then do the faces give their text. */

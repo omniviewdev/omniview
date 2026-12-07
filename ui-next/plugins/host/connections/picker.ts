@@ -26,6 +26,17 @@ export type PickerInput = {
 
 const TITLE = 'Connections';
 
+const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+
+/** Why a connection is in the state it is, and for a connection that stopped answering, since when ("The server did not answer. Since 14:32."). */
+export function reasonOf(connection: HostConnection): string | undefined {
+  if (connection.since === undefined || connection.reason === undefined) {
+    return connection.reason;
+  }
+
+  return `${connection.reason} Since ${clock.format(connection.since)}.`;
+}
+
 /**
  * The picker of the connection face, or `undefined` when the plugin has no connection the window knows (the face is then text, as it always was). The CURRENT option is the one the route names; when the route names none (the
  * plugin chose its first itself) it is the one connection whose name is the face's text, and when two share it, none is: nothing is marked rather than the wrong one.
@@ -41,7 +52,7 @@ export function pickerOf({ plugin, connections, named, text, icon, onOpen, onCho
     label: connection.name,
     detail: connection.detail,
     state: faceOf(connection.state),
-    reason: connection.reason,
+    reason: reasonOf(connection),
     busy: connection.state === 'connecting',
   }));
   const byName = text === undefined ? [] : mine.filter((connection) => connection.name === text);
