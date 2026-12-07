@@ -18,7 +18,7 @@ func TestRemoteShellsReadsNamesAndAbsolutePathsSeparatedBySpacesOrCommas(t *test
 	assert.Equal(t, []string{"fish", "/opt/bin/bash", "ksh93"}, shells)
 
 	for _, value := range []string{"", " , ", "bash;reboot", "$(reboot)", "-i", "bin/bash", "a b c d e f g h i", strings.Repeat("a", 129), "bash\nsh"} {
-		_, err := RemoteShells(value)
-		assert.ErrorIs(t, err, ErrRemoteShells, "%q", value)
+		_, refused := RemoteShells(value)
+		assert.ErrorIs(t, refused, ErrRemoteShells, "%q", value)
 	}
 }

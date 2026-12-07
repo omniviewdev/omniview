@@ -3,9 +3,10 @@ package exec
 import (
 	"testing"
 
-	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	pkgsettings "github.com/omniviewdev/plugin-sdk/settings"
 )
 
 type remoteShellsSetting struct {
@@ -35,18 +36,18 @@ func TestTakeShellReportReadsOnlyAWholeValidReportAtTheStart(t *testing.T) {
 	assert.Empty(t, rest)
 
 	for name, output := range map[string]string{
-		"output before the report":   "$ " + busyboxReport,
-		"no terminator":              "\x1b]6973;omniview-shell;shell=ash;path=/bin/ash",
+		"output before the report":    "$ " + busyboxReport,
+		"no terminator":               "\x1b]6973;omniview-shell;shell=ash;path=/bin/ash",
 		"a terminator past the limit": "\x1b]6973;omniview-shell;shell=ash;path=/bin/" + string(make([]byte, shellReportLimit)) + "\a",
-		"an escape in a value":       "\x1b]6973;omniview-shell;shell=ash\x1b[31m;path=/bin/ash\a",
-		"a space in a value":         "\x1b]6973;omniview-shell;shell=a sh;path=/bin/ash\a",
-		"no path":                    "\x1b]6973;omniview-shell;shell=ash\a",
-		"an empty missing name":      "\x1b]6973;omniview-shell;shell=ash;path=/bin/ash;missing=bash,,zsh\a",
-		"another OSC":                "\x1b]0;title\a",
+		"an escape in a value":        "\x1b]6973;omniview-shell;shell=ash\x1b[31m;path=/bin/ash\a",
+		"a space in a value":          "\x1b]6973;omniview-shell;shell=a sh;path=/bin/ash\a",
+		"no path":                     "\x1b]6973;omniview-shell;shell=ash\a",
+		"an empty missing name":       "\x1b]6973;omniview-shell;shell=ash;path=/bin/ash;missing=bash,,zsh\a",
+		"another OSC":                 "\x1b]0;title\a",
 	} {
 		t.Run(name, func(t *testing.T) {
-			identity, rest := takeShellReport([]byte(output))
-			assert.Nil(t, identity)
+			got, rest := takeShellReport([]byte(output))
+			assert.Nil(t, got)
 			assert.Equal(t, output, string(rest), "output that is not a report stays output")
 		})
 	}

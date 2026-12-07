@@ -206,12 +206,12 @@ var Terminal = settings.Category{
 			Validator: func(value interface{}) settings.ValidationResult {
 				list, ok := value.(string)
 				if !ok {
-					return settings.ValidationResult{Code: "remote_shells_type", Message: "Enter shell names or absolute paths, separated by spaces."}
+					return settings.ValidationResult{Valid: false, Code: "remote_shells_type", Message: "Enter shell names or absolute paths, separated by spaces."}
 				}
 				if _, err := shellenv.RemoteShells(list); err != nil {
-					return settings.ValidationResult{Code: "remote_shells", Message: "Enter one to eight shell names or absolute paths, separated by spaces."}
+					return settings.ValidationResult{Valid: false, Code: "remote_shells", Message: "Enter one to eight shell names or absolute paths, separated by spaces."}
 				}
-				return settings.ValidationResult{Valid: true}
+				return settings.ValidationResult{Valid: true, Code: "", Message: ""}
 			},
 		},
 

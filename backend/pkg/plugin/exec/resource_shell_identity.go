@@ -58,7 +58,7 @@ type ResourceShellIdentity struct {
 	Missing []string `json:"missing,omitempty"`
 }
 
-var shellReportPrefix = []byte("\x1b]6973;omniview-shell;")
+const shellReportPrefix = "\x1b]6973;omniview-shell;"
 
 // shellReportLimit is the most bytes a report may take, terminator included.
 const shellReportLimit = 1024
@@ -66,7 +66,7 @@ const shellReportLimit = 1024
 // takeShellReport reads the report that data starts with, and returns what follows it. Data that does not start with a whole, valid report is
 // returned as it is, with no identity: a terminal draws nothing of an OSC sequence it does not know.
 func takeShellReport(data []byte) (*ResourceShellIdentity, []byte) {
-	if !bytes.HasPrefix(data, shellReportPrefix) {
+	if len(data) < len(shellReportPrefix) || string(data[:len(shellReportPrefix)]) != shellReportPrefix {
 		return nil, data
 	}
 	end := bytes.IndexByte(data[:min(len(data), shellReportLimit)], '\a')
