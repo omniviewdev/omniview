@@ -412,7 +412,7 @@ func (inst *DevServerInstance) setBuildResult(duration time.Duration, buildErr s
 func (inst *DevServerInstance) appendLog(entry LogEntry) {
 	entry.PluginID = inst.pluginID
 	if entry.Timestamp == "" {
-		entry.Timestamp = time.Now().Format(time.RFC3339)
+		entry.Timestamp = time.Now().Format(time.RFC3339Nano)
 	}
 
 	inst.mu.Lock()
