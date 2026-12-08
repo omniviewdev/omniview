@@ -34,6 +34,7 @@
 //                               line-cut         the state lines of the detail's lists are 60 px wide                                           -> layout.cut
 //                               id-wrap          the Id of a credential is a long text that wraps over several lines                            -> layout.id
 //                               chain-hidden     the section of the credentials an issued credential reads is not drawn                         -> scene.chain
+//                               refusal-hidden   the notice of a refused connection under the credential's Used by is not drawn                -> scene.refusal
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -50,6 +51,7 @@
 //   scene.<name>      what a person reads in the scene: in a state with no list, the panel's glyph, title, one line, its tone and its action (only where trying again can help); in the filled store every credential
 //                     (read by scrolling the table through) with its plugin, type, kind, state and the connections that use it, the count under the table, and the first one in the detail
 //   scene.chain       the chain, in the filled store: an issued credential shows the credential it reads (its name and state, the input it fills), a credential shows the issued credentials that read it, and a failure of an input names it and says what helps; no word says Unknown
+//   scene.refusal     a connection the host refused to start on a credential: the credential's detail says why, in one notice inside the detail that names the connection and holds the page's words for the host's code
 //   a11y.axe          axe-core finds no violation in the page, in every scene
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
@@ -80,7 +82,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -212,6 +214,7 @@ Object.assign(CONTROLS, {
     plant: style('[data-cu-part="detail"] dd [data-ov-shape] { display: none !important; } [data-cu-part="detail"] dd::after { content: "issue-ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ"; overflow-wrap: anywhere; font-family: monospace; }'),
   },
   'chain-hidden': { section: 'scenes', scenes: ['filled'], named: 'scene.chain', allowed: ['scene.chain'], plant: style('[data-cu-part="inputs"] { display: none !important; }') },
+  'refusal-hidden': { section: 'refusal', scenes: ['filled'], named: 'scene.refusal', allowed: ['scene.refusal'], plant: style('[data-cu-part="refusal"] { display: none !important; }') },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -901,6 +904,52 @@ async function liveSection(browser, engine, viewportName, viewport, origin) {
   return out;
 }
 
+/** What the detail says of a refusal: the notices, each with its words and its box, and whether it lies inside the detail. */
+const REFUSAL_READ = () => {
+  const detail = document.querySelector('[data-cu-part="detail"]');
+  if (detail === null) return null;
+  const within = detail.getBoundingClientRect();
+  const notices = [...detail.querySelectorAll('[data-cu-part="refusal"]')].map((notice) => {
+    const box = notice.getBoundingClientRect();
+    return { text: (notice.textContent ?? '').replace(/\s+/g, ' ').trim(), w: Math.round(box.width), h: Math.round(box.height), inside: box.left >= within.left - 1 && box.right <= within.right + 1, cut: notice.scrollWidth > notice.clientWidth + 1 };
+  });
+  return { heading: detail.querySelector('h2')?.textContent?.trim() ?? '', notices };
+};
+
+/** A connection the host refused to start on a credential (the fixture lists `review` FAILED with the host's error): the detail of the credential that connection uses says why, in the page's words, and names the connection. */
+async function refusalSection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled', { query: '&refused=review' });
+  try {
+    for (const error of errors) fail('page.error', `refusal: ${error}`);
+    if (!(await page.evaluate(SELECT, 'build token'))) fail('scene.refusal', 'no row "build token" to show in the detail');
+    await sleep(150);
+    if (plant !== undefined) await plant(page);
+    const read = await page.evaluate(REFUSAL_READ);
+    if (SHOTS !== '') {
+      mkdirSync(SHOTS, { recursive: true });
+      await page.mouse.move(1, 1);
+      await page.screenshot({ path: path.join(SHOTS, `refused-${engine}-${viewportName}.png`) });
+    }
+    const lacks = [];
+    if (read === null || read.notices.length !== 1) lacks.push(`${read === null ? 'no detail' : `${read.notices.length} notices`} (wanted one notice of the refusal in the detail of build token)`);
+    else {
+      const [notice] = read.notices;
+      for (const word of ['Review apps', 'Not valid for this server', 'point the connection at the server it was issued for']) {
+        if (!notice.text.includes(word)) lacks.push(`the notice lacks "${word}" (it says "${notice.text}")`);
+      }
+
+      if (notice.h < 20 || !notice.inside || notice.cut) lacks.push(`the notice is ${notice.w} x ${notice.h} px, inside the detail ${String(notice.inside)}, cut ${String(notice.cut)} (wanted 20 px tall or more, inside, not cut)`);
+    }
+
+    if (lacks.length > 0) fail('scene.refusal', lacks.join('; '));
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 
 const dist = buildFixture();
@@ -918,6 +967,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'keyboard') return keyboardSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'idle') return idleSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'reset') return resetSection(browser, engine, viewportName, viewport, origin, plant, scenes ?? RESET_FLOWS);
+  if (section === 'refusal') return refusalSection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }
 

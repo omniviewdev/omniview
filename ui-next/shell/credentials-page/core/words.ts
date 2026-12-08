@@ -130,6 +130,17 @@ export const CONNECTION_UNLISTED = 'Unlisted connection';
 export const CONNECTION_UNREAD = 'Connection';
 export const UNNAMED_CREDENTIAL = 'Unnamed credential';
 
+/**
+ * Why the host refused to start a connection on a credential, by the host's code (`apperror/resource.go`): a title and one line of what to do. The host's own sentences are longer than a line that is safe to show, so the window's connection store keeps the code
+ * and the page words it. Codes of the store's state (`CREDENTIAL_STORE_UNREADABLE`, `CREDENTIAL_REMOVAL_LIST_UNUSABLE`) are the page's panel, not a connection's.
+ */
+export const REFUSALS: Readonly<Record<string, { readonly label: string; readonly line: string }>> = {
+  CREDENTIAL_AUDIENCE_MISMATCH: { label: 'Not valid for this server', line: 'Use another credential, or point the connection at the server it was issued for.' },
+  CREDENTIAL_TARGET_MISMATCH: { label: 'Approved for another server', line: 'If the new server is right, bind the credential again to approve it.' },
+  CREDENTIAL_ISSUER_UNAVAILABLE: { label: 'Its issuer is not running', line: 'Start the plugin that issues it, then connect again.' },
+  CREDENTIAL_RECORD_DAMAGED: { label: 'A credential record is damaged', line: 'Delete the damaged credential, or clear the connection\'s credential.' },
+};
+
 /** The reset of the credential store: its action, the phrase a person types, the dialog and what the main area says of how it ended. The message is the host's own wording of what the reset erases (`resetErases`, `credential_service_errors.go`). */
 export const RESET = Object.freeze({
   action: 'Reset store',

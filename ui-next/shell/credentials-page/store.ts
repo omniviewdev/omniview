@@ -110,7 +110,7 @@ const byName = (a: { readonly name: string; readonly id: string }, b: { readonly
 function namesOf(state: ConnectionsState): ConnectionNames {
   const byKey = new Map<string, ConnectionName>();
   for (const connection of state.connections) {
-    byKey.set(JSON.stringify([connection.plugin, connection.key]), { name: plain(connection.name, BOUNDS.label), face: faceOf(connection.state) });
+    byKey.set(JSON.stringify([connection.plugin, connection.key]), { name: plain(connection.name, BOUNDS.label), face: faceOf(connection.state), code: connection.code });
   }
 
   return { loaded: state.loaded, find: (plugin, key) => byKey.get(JSON.stringify([plugin, key])) };

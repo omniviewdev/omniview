@@ -120,10 +120,19 @@ function UsedBy({ row, select }: { readonly row: Row; readonly select: (key: str
     ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, use.slot === '' ? '' : `Slot ${use.slot}`, '', select)),
     ...row.readBy.map((reader, index) => lineOf(`r${String(index)}:${reader.key}:${reader.input}`, reader.label, reader.face, `Input ${reader.input}`, reader.key, select)),
   ];
+  // A connection the host refused to start on this credential says why, under the list: the line names the connection, and what the page words of the host's code is the message.
+  const refused = row.usedBy.flatMap((use) => (use.refusal === undefined ? [] : [{ use, words: use.refusal }]));
   return (
-    <SectionCard title="Used by" level={3} pad meta={rows.length === 0 ? undefined : String(rows.length)} data-cu-part="used-by">
-      {rows.length === 0 ? <MissingValue name="No connection" /> : <ListRows label="What uses this credential" rows={rows} />}
-    </SectionCard>
+    <>
+      <SectionCard title="Used by" level={3} pad meta={rows.length === 0 ? undefined : String(rows.length)} data-cu-part="used-by">
+        {rows.length === 0 ? <MissingValue name="No connection" /> : <ListRows label="What uses this credential" rows={rows} />}
+      </SectionCard>
+      {refused.map(({ use, words }, index) => (
+        <Notice key={`${String(index)}:${use.connection}`} tone="error" title={use.name} data-cu-part="refusal">
+          {`${words.label}. ${words.line}`}
+        </Notice>
+      ))}
+    </>
   );
 }
 

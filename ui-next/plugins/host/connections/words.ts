@@ -14,8 +14,8 @@ export type FailedState = Extract<ConnectOutcome, { readonly status: 'failed' }>
 /** A failure as the window says it: its class and one line that is safe to show. */
 export type Failure = { readonly state: FailedState; readonly reason: string };
 
-/** What the host's readiness says of a connection: the state and, for a failure the host classified, its line. */
-export type Readiness = { readonly state: ConnectionState; readonly reason: string | undefined };
+/** What the host's readiness says of a connection: the state and, for a failure the host classified, its line and its code. */
+export type Readiness = { readonly state: ConnectionState; readonly reason: string | undefined; readonly code?: string | undefined };
 
 /** The word and the role of each state, one word for each state so that two states are never told apart by a glyph alone. The words are the design mock's. */
 const FACES: Readonly<Record<ConnectionState, StateFace>> = {
@@ -114,9 +114,12 @@ export function failureOf(error: unknown): Failure {
   return describe(parseAppError(error));
 }
 
+/** The host's codes are upper-case identifiers (`CREDENTIAL_AUDIENCE_MISMATCH`): anything else an envelope says in `code` is not one, and is not kept. */
+const CODE = /^[A-Z][A-Z0-9_]{0,63}$/;
+
 /**
- * What the host's readiness word says of a connection (`GetAllConnectionStates`): CONNECTED is connected, PENDING is connecting, FAILED is a failure, by the class of its `error` when the host gave one, and
- * DISCONNECTED, UNKNOWN and any word this does not know are disconnected. The error is read only for a FAILED readiness.
+ * What the host's readiness word says of a connection (`GetAllConnectionStates`): CONNECTED is connected, PENDING is connecting, FAILED is a failure, by the class of its `error` when the host gave one (and its code, for a page that words a class in
+ * its own terms: the line is cut where it is long, the code is not), and DISCONNECTED, UNKNOWN and any word this does not know are disconnected. The error is read only for a FAILED readiness.
  */
 export function stateOfReadiness(readiness: string, error?: AppError): Readiness {
   switch (readiness) {
@@ -125,7 +128,7 @@ export function stateOfReadiness(readiness: string, error?: AppError): Readiness
     case 'PENDING':
       return { state: 'connecting', reason: undefined };
     case 'FAILED':
-      return error === undefined ? { state: 'failed', reason: undefined } : describe(error);
+      return error === undefined ? { state: 'failed', reason: undefined } : { ...describe(error), ...(typeof error.code === 'string' && CODE.test(error.code) ? { code: error.code } : {}) };
     default:
       return { state: 'disconnected', reason: undefined };
   }

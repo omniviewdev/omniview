@@ -323,9 +323,9 @@ export function manualClock(): ManualClock {
 // ---------------------------------------------------------------------------------------------------------------------------
 // The window's connections, as the page reads them.
 
-/** A connection of a plugin as the window lists it. */
-export function connection(plugin: string, key: string, name: string, state: ConnectionState = 'connected'): HostConnection {
-  return { plugin, key, name, state, reason: undefined };
+/** A connection of a plugin as the window lists it; `code` is the host's code for why its start failed, when it classified one. */
+export function connection(plugin: string, key: string, name: string, state: ConnectionState = 'connected', code?: string): HostConnection {
+  return { plugin, key, name, state, reason: undefined, ...(code === undefined ? {} : { code }) };
 }
 
 export type FakeConnections = {

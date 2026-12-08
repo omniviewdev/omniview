@@ -715,6 +715,20 @@ describe('what the host says of a start that failed', () => {
     expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connected', reason: undefined });
   });
 
+  it('keeps the host\'s code of a failure on the connection, leaves the snapshot alone for the same code again, and follows a change of the code', async () => {
+    const world = build();
+    const audience = envelope({ type: 'omniview:credential/store-unavailable', status: 424, code: 'CREDENTIAL_AUDIENCE_MISMATCH', detail: 'The credential that was issued for this connection is not valid for the server that the connection points at, so it was not sent. '.repeat(2) });
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', audience)] });
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'The connection did not start.', code: 'CREDENTIAL_AUDIENCE_MISMATCH' });
+    const before = world.store.getSnapshot();
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', audience)] });
+    expect(world.store.getSnapshot()).toBe(before);
+    await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', { ...audience, code: 'CREDENTIAL_TARGET_MISMATCH' })] });
+    expect(connection(world, 'acme', 'main')?.code).toBe('CREDENTIAL_TARGET_MISMATCH');
+    await loadedWith(world, { acme: [record('main', 'Main', 'CONNECTED')] });
+    expect(connection(world, 'acme', 'main')).not.toHaveProperty('code');
+  });
+
   it('remembers nothing between reads: a list that says DISCONNECTED after a start that failed is disconnected, and the same list read again changes nothing', async () => {
     const world = build();
     await loadedWith(world, { acme: [record('main', 'Main', 'DISCONNECTED')] });
