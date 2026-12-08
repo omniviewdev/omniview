@@ -70,11 +70,11 @@ type ingestSource struct {
 	mu         sync.Mutex
 	stopReason graphhistory.ResetReason
 
-	// What a source tells the others that ask: whether it follows its type, whether it is trying again after an interruption, and
-	// the units it has written. They are the only fields besides the ones above that another goroutine reads.
-	following atomic.Bool
-	retrying  atomic.Bool
-	published atomic.Pointer[[]string]
+	// What a source tells the others that ask: whether it is trying again after an interruption, and what it observes now (see
+	// [ingestObserved]). They are the only fields besides the ones above that another goroutine reads.
+	retrying atomic.Bool
+	watching sync.Mutex
+	observed ingestObserved
 
 	// What follows belongs to the goroutine of the source.
 	baseline  bool
@@ -109,7 +109,7 @@ func newIngestSource(conn *ingestConnection, t ingestType, environment graphhist
 		conn: conn, typ: t, env: environment, revision: revision, origins: origins, claimed: claimed, ctx: ctx, cancel: cancel,
 		done: make(chan struct{}), relist: make(chan struct{}, 1), mu: sync.Mutex{}, stopReason: "",
 		baseline: false, watermark: sourceReadWatermark{epoch: "", revision: 0}, attempt: "", members: make(map[string]ingestMember), units: make(map[string]bool), failures: 0,
-		following: atomic.Bool{}, retrying: atomic.Bool{}, published: atomic.Pointer[[]string]{}, leftOut: 0,
+		retrying: atomic.Bool{}, watching: sync.Mutex{}, observed: ingestObserved{asked: 0, following: false, units: nil, whole: false}, leftOut: 0,
 	}
 }
 
@@ -142,16 +142,104 @@ func (s *ingestSource) reasonOfStop() graphhistory.ResetReason {
 	return s.stopReason
 }
 
+// covers says whether the population the history names is one this source writes: its environment and type, and a scope the source
+// lists. A type written whole has one population, of no scope, so a population of a scope is one that another source writes; the
+// scopes of a type written by scope are those of the last whole listing, and every scope while the source has none.
 func (s *ingestSource) covers(population graphhistory.Population) bool {
-	return population.Environment == s.env && population.Type == s.typ.typ
+	if population.Environment != s.env || population.Type != s.typ.typ {
+		return false
+	}
+	if s.typ.scopes.mode == ingestScopeWhole {
+		return population.Scope == ""
+	}
+	s.watching.Lock()
+	defer s.watching.Unlock()
+	return len(s.observed.units) == 0 || slices.Contains(s.observed.units, population.Scope)
 }
 
-// relistSoon asks the source to list the type again as soon as it can. It never waits.
+// relistSoon asks the source to list the type again as soon as it can, because the history asked. It never waits. What the
+// source observed ends at once, and not when it next looks: the history no longer holds the baseline that a read of the
+// connection rests on, and a listing that is being written now is outdated too (see [ingestSource.listingTaken]).
 func (s *ingestSource) relistSoon() {
+	s.watching.Lock()
+	s.observed.asked++
+	s.observed.following, s.observed.units = false, nil
+	s.watching.Unlock()
 	select {
 	case s.relist <- struct{}{}:
 	default:
 	}
+}
+
+// ingestObserved is what a source observes of its type now, which is all a read of the history asks of it. A source observes the
+// scopes of its type that it holds a complete listing of, which the history took, and only until something outdates the listing: the
+// session fails or loses its place, or says that it now lists only part of the type, the source is reset or ended, or the history
+// asks for the type to be listed again. While the plan of its connection is outdated it observes nothing (see
+// [ingestConnection.planOutdated]). What another connection recorded of the same environment is no part of it.
+type ingestObserved struct {
+	// asked counts the requests of the history to list the type again.
+	asked uint64
+	// following says that the source holds a listing the history took, and that no request has come since it began.
+	following bool
+	// units are the scopes of the type whose listing was complete, sorted and never changed: the populations the source may be
+	// read for. None when the listing was not complete: a session that could not enumerate everything says so, and a
+	// scope a source did not list is a scope it does not observe.
+	units []string
+	// whole says that the session enumerated everything it was asked to and no row it listed was uncertain: the listing is not
+	// partial. A source that follows its type from a listing that was partial observes none of it.
+	whole bool
+}
+
+// requested returns how many times the history asked for the type to be listed again. A listing that begins now is outdated by
+// every request that comes after this number was read.
+func (s *ingestSource) requested() uint64 {
+	s.watching.Lock()
+	defer s.watching.Unlock()
+	return s.observed.asked
+}
+
+// listingTaken says that the history took a listing begun when the given number of requests had been made, whether the session
+// listed everything it was asked to, and the units it was complete for, none when it was not. A listing that a request outdated
+// while it was written observes nothing: the type is listed again.
+func (s *ingestSource) listingTaken(asked uint64, units []string, whole bool) {
+	s.watching.Lock()
+	defer s.watching.Unlock()
+	if s.observed.asked != asked {
+		return
+	}
+	s.observed.following, s.observed.units, s.observed.whole = true, units, whole
+}
+
+// unobserved says that the source observes nothing: it was reset, or it ended.
+func (s *ingestSource) unobserved() {
+	s.watching.Lock()
+	s.observed.following, s.observed.units = false, nil
+	s.watching.Unlock()
+}
+
+// following says whether the source holds a listing of its type that the history took and nothing has outdated.
+func (s *ingestSource) following() bool {
+	s.watching.Lock()
+	defer s.watching.Unlock()
+	return s.observed.following
+}
+
+// listedWhole says whether the listing the source follows its type from was not partial.
+func (s *ingestSource) listedWhole() bool {
+	s.watching.Lock()
+	defer s.watching.Unlock()
+	return s.observed.whole
+}
+
+// observing returns the scopes of its type that the source observes now, and false when it observes none: it is not following
+// from a listing that was complete, it has ended or is ending, or its connection has stopped. The list is never changed.
+func (s *ingestSource) observing() ([]string, bool) {
+	if !s.alive() || s.ctx.Err() != nil {
+		return nil, false
+	}
+	s.watching.Lock()
+	defer s.watching.Unlock()
+	return s.observed.units, s.observed.following && len(s.observed.units) > 0
 }
 
 func (s *ingestSource) population(unit string) graphhistory.Population {
@@ -281,9 +369,7 @@ func (s *ingestSource) follow(interest *sourceInterest) error {
 			s.baseline, s.watermark, s.attempt = next.baseline, next.watermark, next.attempt
 			if next.baseline {
 				s.failures = 0
-				s.following.Store(true)
 				s.retrying.Store(false)
-				s.publishUnits()
 			}
 		}
 		select {
@@ -328,6 +414,12 @@ func (s *ingestSource) pass(ctx context.Context, snapshot *sourceReadSnapshot) (
 	}
 	if s.baseline && coverage.attempt != s.attempt {
 		s.reset(graphhistory.ResetContinuityLost)
+	}
+	if s.baseline && coverage.state != readCoverageComplete && s.listedWhole() {
+		// The session now says that it lists only part of the type, as a plugin reports a credential that lost access. What the
+		// connection reads of the type rested on a listing that was whole and is not any more: the source observes none of it, and
+		// goes on recording what it sees. Coverage that returns to complete is believed again with the next listing.
+		s.listingTaken(s.requested(), nil, false)
 	}
 	if s.baseline {
 		err := s.changes(ctx, snapshot)
@@ -410,6 +502,7 @@ func (l *ingestListing) end(complete bool) error {
 // enumeration was exhaustive, the type is not written scope by scope as its members name them, and no member was
 // uncertain: a row the session kept as stale is not part of what it listed.
 func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
+	asked := s.requested()
 	listing := &ingestListing{source: s, begun: make(map[string]bool), pending: make(map[string][]graphhistory.Upsert)}
 	next := make(map[string]ingestMember, len(s.members))
 	complete := exhaustive && s.typ.scopes.mode != ingestScopeMember
@@ -443,7 +536,19 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 		return err
 	}
 	s.members = next
-	return listing.end(complete && !uncertain)
+	if err = listing.end(complete && !uncertain); err != nil {
+		return err
+	}
+	// A scope of a listing is observed when the session enumerated everything it was asked to and no row was uncertain. The
+	// scopes a type is written by member are the ones its members name: such a listing is never complete for the history, and
+	// a scope that no member names is one the source did not list.
+	whole := exhaustive && !uncertain
+	var units []string
+	if whole {
+		units = slices.Sorted(maps.Keys(listing.begun))
+	}
+	s.listingTaken(asked, units, whole)
+	return nil
 }
 
 // ingestProjected is what the source makes of a member to send it.
@@ -665,8 +770,7 @@ func (s *ingestSource) reset(reason graphhistory.ResetReason) {
 	}
 	clear(s.units)
 	s.baseline, s.attempt, s.watermark = false, "", sourceReadWatermark{epoch: "", revision: 0}
-	s.following.Store(false)
-	s.publishUnits()
+	s.unobserved()
 }
 
 // finish resets what the source wrote, for the reason it ended, and says what to do next.
@@ -707,26 +811,17 @@ func (s *ingestSource) classify(err error) (graphhistory.ResetReason, ingestActi
 	return graphhistory.ResetContinuityLost, ingestRetry
 }
 
-// publishUnits makes the units the source has written known to the ones that ask, as a list that is never changed.
-func (s *ingestSource) publishUnits() {
-	units := slices.Sorted(maps.Keys(s.units))
-	s.published.Store(&units)
-}
-
-// unitKeys returns the units the source has written and not reset, sorted.
-func (s *ingestSource) unitKeys() []string {
-	if units := s.published.Load(); units != nil {
-		return *units
-	}
-	return nil
-}
-
-// status says what the source is doing with its type.
+// status says what the source is doing with its type. A type is incomplete while the source follows it from a listing that was
+// partial: the host records what it sees and the connection reads none of it.
 func (s *ingestSource) status() GraphHistoryTypeState {
 	switch {
 	case !s.alive():
 		return GraphHistoryTypeStopped
-	case s.following.Load():
+	case s.following():
+		if !s.listedWhole() {
+			return GraphHistoryTypeIncomplete
+		}
+
 		return GraphHistoryTypeRecording
 	case s.retrying.Load():
 		return GraphHistoryTypeInterrupted

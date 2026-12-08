@@ -3,7 +3,7 @@ import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { finderNotesOf, foundWordsOf, olderDetailsLine, problemLine, recordedOf, type Say } from '../core/present';
+import { finderNotesOf, foundWordsOf, olderDetailsLine, problemLine, recordedKinds, recordedOf, withoutAccess, type Say } from '../core/present';
 import { addressKeyOf } from '../route';
 import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, typeStateWord } from '../words';
 import { Catalogue } from './Catalogue';
@@ -28,15 +28,26 @@ function optionsOf(state: GraphSnapshot): { readonly value: string; readonly opt
   return { value: current === undefined ? '' : choiceValue(current), options: listed.map((choice) => ({ value: choiceValue(choice), label: choice.name })) };
 }
 
-/** What the host does with the connection, in a word: it follows from the access, and says nothing while the access is still being read or has failed. */
+/**
+ * What the host does with the connection, in a word: it follows from the access and from what the host does with each kind, and says nothing while the access is still being read or has failed. It says "Recording" only of a connection whose kinds
+ * are all recorded, and how many of them are when some are not.
+ */
 function RecordingStatus({ state }: { readonly state: GraphSnapshot }) {
-  switch (state.access.kind) {
-    case 'ready':
-      return <Status role="running">{CONNECTION.recording}</Status>;
+  const { access } = state;
+  switch (access.kind) {
+    case 'ready': {
+      const { recorded, meant } = recordedKinds(access.recording);
+      if (recorded === meant) {
+        return <Status role="running">{CONNECTION.recording}</Status>;
+      }
+
+      return recorded === 0 ? <Status role="progress">{CONNECTION.starting}</Status> : <Status role="running">{CONNECTION.recordingSome(recorded, meant)}</Status>;
+    }
+
     case 'starting':
       return <Status role="progress">{CONNECTION.starting}</Status>;
     case 'unrecordable':
-      return <Status role="stopped">{CONNECTION.unrecordable}</Status>;
+      return <Status role="stopped">{withoutAccess(access.recording) ? CONNECTION.withoutAccess : CONNECTION.unrecordable}</Status>;
     case 'not-connected':
       return <Status role="stopped">{CONNECTION.waiting}</Status>;
     case 'off':

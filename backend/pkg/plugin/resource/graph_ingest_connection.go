@@ -34,6 +34,10 @@ type ingestConnection struct {
 	// mu guards the fields below: it is a leaf lock.
 	mu       sync.Mutex
 	revision string
+	// outdated says that a session read a catalog of another revision than the one the connection planned from, and that no plan
+	// from the new catalog has taken the place of the old since: what the sources of the old plan observe is not known to be what
+	// the catalog says now.
+	outdated bool
 	sources  map[string]*ingestSource
 	// environments holds the handle the sink answered for each environment spec of the connection, so that the sink is
 	// asked once and not at every decision.
@@ -51,7 +55,7 @@ type ingestConnection struct {
 func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	ctx, cancel := context.WithCancel(g.ctx)
 	return &ingestConnection{
-		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "",
+		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "", outdated: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
 		plan: ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, handles: nil,
 	}
@@ -65,10 +69,23 @@ func (c *ingestConnection) wake() {
 	}
 }
 
+// revisionChanged says that a catalog of another revision than the planned one was read, and marks the plan outdated until a plan
+// replaces it.
 func (c *ingestConnection) revisionChanged(revision string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.revision != "" && c.revision != revision
+	changed := c.revision != "" && c.revision != revision
+	if changed {
+		c.outdated = true
+	}
+	return changed
+}
+
+// planOutdated says whether a catalog change was seen and no plan from it has been made since.
+func (c *ingestConnection) planOutdated() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.outdated
 }
 
 // forgetEnvironments drops the handles the sink gave, so that they are asked for again.
@@ -248,7 +265,7 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 // whose plan changed. A type that is replaced is ended before its successor begins, so that a unit has one writer.
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	c.mu.Lock()
-	c.revision = plan.revision
+	c.revision, c.outdated = plan.revision, false
 	c.plan, c.handles = plan, environments
 	held := make(map[string]*ingestSource, len(c.sources))
 	for typ, source := range c.sources {

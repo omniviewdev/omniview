@@ -435,7 +435,7 @@ func TestGraphHistoryNeighbourhoodNamesEveryNodeForTheCallerAndAdmitsItAgain(t *
 				{Source: historyRef("web-0"), Target: historyRef("owner-0"), Relationship: "owned_by", Label: "owned by", From: "1700000000000001", To: ""},
 				{Source: historyRef("web-0"), Target: historyRef("node-0"), Relationship: "runs_on", Label: "runs on", From: "1700000000000002", To: "1700000000000003"},
 			},
-			Coverage:   graphhistory.Coverage{Partial: true, Unobserved: []graphhistory.Population{{Environment: historyEnvironment, Type: "services", Scope: ""}}, UnobservedTotal: 1},
+			Coverage:   graphhistory.Coverage{Partial: true, Unobserved: []graphhistory.Population{{Environment: historyEnvironment, Type: "replicasets", Scope: ""}}, UnobservedTotal: 1},
 			Truncation: graphhistory.Cut(graphhistory.CauseNodes),
 		}, nil
 	}

@@ -1,7 +1,7 @@
 import { Button, EmptyState, KeyValue, ListRows, Notice, Status } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { connectionName, failureRows, problemLine, recordedOf } from '../core/present';
+import { connectionName, failureRows, problemLine, recordedOf, withoutAccess } from '../core/present';
 import { ACCESS, typeStateWord } from '../words';
 import styles from './Page.module.css';
 
@@ -136,12 +136,14 @@ export function AccessScreen({ model, state, openSettings }: ScreenProps) {
           <EmptyState icon={ACCESS.starting.icon} title={ACCESS.starting.title} hint={ACCESS.starting.hint} />
         </Screen>
       );
-    case 'unrecordable':
+    case 'unrecordable': {
+      const words = withoutAccess(access.recording) ? ACCESS.withoutAccess : ACCESS.unrecordable;
       return (
         <Screen>
-          <EmptyState icon={ACCESS.unrecordable.icon} title={ACCESS.unrecordable.title(name)} hint={ACCESS.unrecordable.hint} />
-          <ListRows label={ACCESS.unrecordable.kinds} rows={(recordedOf(state)?.kinds ?? []).map((kind) => ({ id: kind.id, title: kind.label, meta: typeStateWord(kind.state) }))} />
+          <EmptyState icon={words.icon} title={words.title(name)} hint={words.hint} />
+          <ListRows label={words.kinds} rows={(recordedOf(state)?.kinds ?? []).map((kind) => ({ id: kind.id, title: kind.label, meta: typeStateWord(kind.state) }))} />
         </Screen>
       );
+    }
   }
 }

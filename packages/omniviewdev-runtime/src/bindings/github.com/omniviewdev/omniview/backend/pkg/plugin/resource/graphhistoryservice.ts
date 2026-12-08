@@ -7,10 +7,22 @@
  * and since when each population was observed. It is the only way a window reaches the history, and it records nothing:
  * the ingest of the host does.
  * 
- * Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the
- * route's current catalog, the history is asked for the populations the caller may read now, and every resource that
- * comes back is admitted again before it is shown. A result says how far to trust it: the populations that were not
- * observed, whether it reaches before the history starts, and which bound cut it.
+ * A connection reads from the history only what that connection is itself observing now. A population, a type and a scope, is
+ * in the reach of a call only while one of the connection's own sources holds a listing of exactly that population that the
+ * history took, that was whole when it was taken and has stayed whole, and follows it: not starting, not interrupted, not stopped,
+ * not refused by the plugin, not listed in part, not waiting for the history to be listed again, and planned from the catalog as
+ * it is. The history is shared by every connection to the same environment, and sharing changes nothing for what a connection
+ * does not observe: a connection whose credential cannot read a type or a scope reads nothing of it. Inside the populations it
+ * observes it reads everything the history holds, whichever connection recorded it and however long ago: reach is by population,
+ * not by time. The reach is computed for every call from what the sources observe at that moment and is cached nowhere. A call
+ * about a kind of the connection's plan that it does not observe now is answered UNAVAILABLE, which a page may ask again; any
+ * other call that reaches nothing is answered as a call about a type that was never recorded.
+ * 
+ * Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the route's
+ * current catalog, the history is asked for the populations the caller may read now, and the resource a call is about is refused
+ * before the history is asked when it lies outside them. Every resource that comes back is admitted again before it is shown, and
+ * refused when it lies outside those populations. A result says how far to trust it: the populations that were not observed,
+ * whether it reaches before the history starts, and which bound cut it.
  * @module
  */
 
@@ -28,7 +40,7 @@ import * as $models from "./models.js";
 
 /**
  * Catalog lists the resource types, relationships and label keys that what the caller may read holds, with counts,
- * for completion and filters.
+ * for completion and filters. A type the connection does not observe is not listed, and nothing of it is counted.
  */
 export function Catalog(request: $models.GraphHistoryCatalogRequest): $CancellablePromise<graphhistory$0.CatalogResult> {
     return $Call.ByID(2856312479, request).then(($result: any) => {
@@ -39,7 +51,8 @@ export function Catalog(request: $models.GraphHistoryCatalogRequest): $Cancellab
 /**
  * Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a
  * page at a time. The neighbours are those of the resource as it was at the start of the window and as it was at its
- * end: a resource linked to it only inside the window may be missing.
+ * end: a resource linked to it only inside the window may be missing. As for a neighbourhood, a resource that the
+ * connection does not observe, and a relationship that reaches one, is not among them.
  */
 export function Changes(request: $models.GraphHistoryChangesRequest): $CancellablePromise<$models.GraphHistoryChanges> {
     return $Call.ByID(2482236465, request).then(($result: any) => {
@@ -70,7 +83,8 @@ export function CompactionCost(): $CancellablePromise<$models.GraphHistoryCompac
 /**
  * Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
  * been observed and when it was not within a window, so that a view never draws what nobody saw as what did not
- * change. A population that is named must be one the caller may read, and its answer is held to what was named.
+ * change. A population that is named must be one the caller may read, and its answer is held to what was named. The
+ * populations it finds are those the connection observes, and no other the environment holds.
  */
 export function Coverage(request: $models.GraphHistoryCoverageRequest): $CancellablePromise<graphhistory$0.CoverageResult> {
     return $Call.ByID(3072490714, request).then(($result: any) => {
@@ -107,7 +121,9 @@ export function History(request: $models.GraphHistoryRequest): $CancellablePromi
 /**
  * Info says whether the history can be read, and why not when it cannot. A request that names a connection also asks
  * whether recording is on for it; one that names none asks about the history as a whole. An unavailable history is an
- * answer and never an error, so a window can ask before it shows anything.
+ * answer and never an error, so a window can ask before it shows anything. What it says of a connection is what that
+ * connection observes: the start of the history is told only to a connection that reaches something of it, and a connection
+ * that reaches nothing is told nothing of the environment it shares. The size and the settings are those of the whole history.
  */
 export function Info(request: $models.GraphHistoryInfoRequest): $CancellablePromise<$models.GraphHistoryInfo> {
     return $Call.ByID(1506179548, request).then(($result: any) => {
@@ -142,6 +158,9 @@ export function ListOlderDetails(): $CancellablePromise<$models.GraphHistoryConn
 /**
  * Neighbourhood returns the resources around one resource as of an instant, or now, and the edges between them. The
  * first node is the resource itself. Every resource of the answer is admitted again for the caller before it is returned.
+ * A resource of a type, or of a scope, that the connection does not observe is not returned, and nor is a relationship that
+ * reaches one: a view draws no line to a resource it cannot be shown. A resource of a type that the connection does not
+ * observe is answered as a resource of a type that was never recorded.
  */
 export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest): $CancellablePromise<$models.GraphHistoryNeighbourhood> {
     return $Call.ByID(391794985, request).then(($result: any) => {
@@ -165,7 +184,8 @@ export function RemoveOlderDetails(request: $models.GraphHistoryOlderDetailsDeci
 
 /**
  * Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the versioned
- * envelope of the history, which the host checks against the rules of the seam and passes on. It is for the host's own Graph page: a plugin's views use the typed reads.
+ * envelope of the history, which the host checks against the rules of the seam, and against the allow list for every resource
+ * and population it names, and passes on. It is for the host's own Graph page: a plugin's views use the typed reads.
  * 
  * A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor
  * can show what is wrong beside the text, whether the statement was to run or to be explained. Any other failure is

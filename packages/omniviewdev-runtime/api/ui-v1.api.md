@@ -549,7 +549,7 @@ export type GraphHistoryTruncation = {
 };
 
 // @public
-export type GraphHistoryTypeState = 'recording' | 'starting' | 'interrupted' | 'stopped' | 'noEnvironment' | 'overLimit' | 'unsupportedScope';
+export type GraphHistoryTypeState = 'recording' | 'starting' | 'interrupted' | 'stopped' | 'noEnvironment' | 'overLimit' | 'unsupportedScope' | 'incomplete';
 
 // @public
 export type GraphHistoryUnit = {

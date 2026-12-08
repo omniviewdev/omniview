@@ -446,6 +446,77 @@ describe('the Graph page while the host has not started to record', () => {
     expect(screen.queryByText('Not recording')).toBeNull();
   });
 
+  it('says on the screen and in the pane that nothing can be recorded with the connection’s access, though the host names an environment, when every kind is stopped', async () => {
+    const made = mount();
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'stopped', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] }) }));
+      await settle();
+    });
+    await act(async () => {
+      made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget']]));
+      await settle();
+    });
+
+    expect(screen.getByText('Nothing of North can be recorded with its access')).toBeDefined();
+    expect(screen.getByText('Widget')).toBeDefined();
+    expect(screen.getAllByText('Stopped: this connection can’t read it')).toHaveLength(2);
+    expect(screen.getByText('Nothing can be recorded with this connection’s access')).toBeDefined();
+    expect(screen.queryByText('Recording')).toBeNull();
+    expect(screen.queryByText('Nothing can be recorded')).toBeNull();
+  });
+
+  it('says in the pane how many of the kinds are recorded when some are stopped, and "Recording" only when every kind the host means to record is', async () => {
+    const some = mount();
+    await act(async () => {
+      some.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }, { type: 'gadgets', state: 'stopped', partial: false }] }) }));
+      await settle();
+    });
+    expect(screen.getByText('Recording 1 of 3 kinds')).toBeDefined();
+    expect(screen.queryByText('Recording')).toBeNull();
+    cleanup();
+
+    // A kind the host never meant to record is not one it fails to record.
+    const all = mount();
+    await act(async () => {
+      all.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'gadgets', state: 'unsupportedScope', partial: false }] }) }));
+      await settle();
+    });
+    expect(screen.getByText('Recording')).toBeDefined();
+    cleanup();
+
+    const starting = mount();
+    await act(async () => {
+      starting.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] }) }));
+      await settle();
+    });
+    expect(screen.getByText('Starting to record')).toBeDefined();
+    expect(screen.queryByText('Recording')).toBeNull();
+  });
+
+  it('does not say recording of a connection whose kinds are listed only in part, and says so beside each kind', async () => {
+    const made = mount();
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'incomplete', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] }) }));
+      await settle();
+    });
+    await act(async () => {
+      made.kinds.calls[0]?.resolve(new Map([['widgets', 'Widget']]));
+      await settle();
+    });
+
+    expect(screen.getByText('Nothing can be recorded with this connection’s access')).toBeDefined();
+    expect(screen.getByText('Listed in part: not read until the whole list is')).toBeDefined();
+    expect(screen.queryByText('Recording')).toBeNull();
+    cleanup();
+
+    const some = mount();
+    await act(async () => {
+      some.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'incomplete', partial: false }] }) }));
+      await settle();
+    });
+    expect(screen.getByText('Recording 1 of 2 kinds')).toBeDefined();
+  });
+
   it('says in the pane that recording is starting, not that it is off, while the host has not named the environment', async () => {
     const made = mount();
     await act(async () => {
