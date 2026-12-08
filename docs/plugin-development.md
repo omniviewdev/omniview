@@ -1757,7 +1757,8 @@ Plugin state includes its own generation; pass that generation to `plugin dev re
 |-------|-----------|---------|
 | `plugin/devserver/status` | Go -> Frontend | `DevServerState` JSON |
 | `plugin/devserver/log` | Go -> Frontend | `DevBuildLine` JSON |
-| `plugin/devserver/error` | Go -> Frontend | `{ pluginId, errors[] }` JSON |
+| `plugin/devserver/problems` | Go -> Frontend | `{ pluginID, problems[] }` JSON: the plugin's whole current list |
+| `plugin/devtools/changed` | Go -> Frontend | `Snapshot` JSON: every development plugin, its phase, stages, problems and actions |
 | `plugin/dev_reload_start` | Go -> Frontend | Plugin metadata (backward compat) |
 | `plugin/dev_reload_complete` | Go -> Frontend | Plugin metadata (backward compat) |
 | `plugin/dev_reload_error` | Go -> Frontend | Plugin metadata + error string |
