@@ -163,13 +163,18 @@ export type ShellScopePicker = {
 /** A face as the shell draws it: the plugin's (`ShellScopeFace`) and, for the face the host made a control, its picker. A plugin never supplies one: the host copies the members it reads. */
 export type ShellLaneFace = ShellScopeFace & { readonly picker?: ShellScopePicker | undefined };
 
-/** One entry of the window's rail: a place whose sidebar the window can show. The shell knows it by its id, its name and its glyph, and nothing of what stands behind it. */
+/** One entry of the window's rail: a place whose sidebar the window can show. The shell knows it by its id, its name and its mark (an image, else a glyph), and nothing of what stands behind it. */
 export type ShellRailEntry = {
   /** What the host is told when the entry is chosen. */
   readonly id: string;
   /** The entry's accessible name and its tooltip. */
   readonly label: string;
+  /** The glyph that draws while the entry has no image, and when its image cannot be loaded. */
   readonly icon: IconName;
+  /** The entry's own image, a path on the window's origin that the host serves (the plugin's icon). Absent: the entry draws `icon`. */
+  readonly image?: string | undefined;
+  /** What has happened to the place, as a badge on its mark: it is never replaced by one (the plugin that did not load is still drawn as itself). Absent: nothing to say. */
+  readonly status?: StatusRole | undefined;
   /** What is wrong with the place, in a sentence of its own (a plugin that did not load): the tip says it under the name, so the problem is found from the rail by hover, by focus and by a screen reader. */
   readonly problem?: string | undefined;
 };

@@ -53,6 +53,7 @@ export * from './components/Notice';
 export * from './components/NumberInput';
 export * from './components/PageHeader';
 export * from './components/PagedPicker';
+export * from './components/PluginIcon';
 export * from './components/Popover';
 export * from './components/ProgressBar';
 export * from './components/QuickFilters';

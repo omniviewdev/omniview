@@ -333,7 +333,7 @@ export function Header({ row, model, onUninstall, catalog, update, releaseWorkin
   );
 }
 
-const MARKET_TILE: TileSpec = { icon: 'puzzle', accent: undefined };
+const MARKET_TILE: TileSpec = { icon: 'puzzle', accent: undefined, image: undefined, status: undefined };
 
 export function MarketplaceHeader({ plugin, version, action, working, onVersions, onOpenLink }: {
   readonly plugin: CatalogPlugin;

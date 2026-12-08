@@ -44,6 +44,7 @@ describe('installedOf', () => {
       revision: 'fixture-alpha',
       installedAt: '',
       declarationsKnown: true,
+      iconUrl: '',
       description: 'Dashboards and data sources for the alpha service.',
       publisher: 'Fixture Labs',
       license: 'Apache-2.0',
@@ -60,6 +61,13 @@ describe('installedOf', () => {
       releaseChannel: '',
       phase: 'Running',
     });
+  });
+
+  it('keeps the address the host serves the plugin\'s icon at, and none for a plugin that has none: the manifest\'s own text of it is never read', () => {
+    expect(installedOf(entry({ iconUrl: '/_/plugins/alpha/icon?v=0123' })).iconUrl).toBe('/_/plugins/alpha/icon?v=0123');
+    expect(installedOf(entry()).iconUrl).toBe('');
+    expect(installedOf(entry({ iconUrl: undefined })).iconUrl).toBe('');
+    expect(installedOf(entry({ metadata: { icon_url: 'https://example.test/icon.png' } } as unknown as Parameters<typeof entry>[0])).iconUrl).toBe('');
   });
 
   it('names a plugin by its id when its manifest gives no name', () => {

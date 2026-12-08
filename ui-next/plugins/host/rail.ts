@@ -1,4 +1,4 @@
-import { isIconName, type IconName } from '@omniviewdev/kit';
+import { isIconName, type IconName, type StatusRole } from '@omniviewdev/kit';
 import type { RailV1, ShellAccent } from '../contract/v1';
 import { failureWords } from '../loader/failure';
 import type { PluginEntry } from './pluginStore';
@@ -16,10 +16,14 @@ export type RailEntry = {
   /** The entry's accessible name and tooltip: the contribution's `rail.label`, else the plugin's name. */
   readonly label: string;
   readonly icon: IconName;
+  /** The plugin's own icon: where the host serves it (`PluginDescriptor.iconUrl`). It is the entry's mark whenever it is there; `icon` is what draws while it is not, or cannot be loaded. */
+  readonly image?: string | undefined;
   /** The contribution's `rail.order`, if it gave one. */
   readonly order: number | undefined;
   /** The colour of the plugin's glyphs, for the places the window lists the plugin by a tile (the empty window). The rail itself draws every glyph in the icon colour. */
   readonly accent: ShellAccent | undefined;
+  /** What has happened to the plugin, when it is anything but running: the badge on its icon, which is the plugin's own icon and never another in its place (a plugin that did not load is still found by its mark). */
+  readonly status?: StatusRole | undefined;
   /** Only for a plugin that did not load: what the host says of it (the cause, in the host's words), which the entry's tip carries. */
   readonly problem?: string | undefined;
 };
@@ -31,6 +35,7 @@ const entryOf = (entry: PluginEntry & { readonly phase: 'ready' }): RailEntry =>
     id: entry.id,
     label: declared?.label ?? plugin.name,
     icon: declared !== undefined && isIconName(declared.icon) ? declared.icon : DEFAULT_RAIL_ICON,
+    ...(entry.iconUrl === undefined ? {} : { image: entry.iconUrl }),
     order: declared?.order,
     accent: plugin.accent,
   };
@@ -85,15 +90,25 @@ export function inRailOrder(entries: readonly PluginEntry[]): readonly PluginEnt
 /**
  * The plugins that did not load, and the ones that stopped (a crash, a reload: `PluginStore.unload`), one entry each after the ones that contribute, by name: a plugin the window cannot show must
  * still be there to find (a window with nothing saved opens empty, and a failure that only a page names would never be seen). The entry says what happened in its name and carries the cause in its
- * tip; it has no sidebar, so it is never the rail's current entry, and choosing it opens the plugin's page, which names the failure and offers the Retry where asking again can help. The error glyph
- * is for a fault: a plugin that is starting again after a reload keeps the plugin's own (the mock's starting plugin, ch16 S89: nothing failed).
+ * tip; it has no sidebar, so it is never the rail's current entry, and choosing it opens the plugin's page, which names the failure and offers the Retry where asking again can help. It is drawn as the
+ * plugin's own icon with a badge on it for what happened, never as another glyph in its place: the error badge is for a fault, and a plugin that is starting again after a reload has the loader's (the
+ * mock's starting plugin, ch16 S89: nothing failed). The glyph is the host's own (`DEFAULT_RAIL_ICON`) for the plugin that declares no image: its contribution, which names the glyph, is what did not load.
  */
 export function failedOf(entries: readonly PluginEntry[]): readonly RailEntry[] {
   return entries
     .filter((entry): entry is PluginEntry & { readonly phase: 'failed' } => entry.phase === 'failed')
     .map((entry): RailEntry => {
       const words = failureWords(entry.failure);
-      return { id: entry.id, label: `${entry.name}, ${words.label}`, icon: words.faulted ? 'status-error' : DEFAULT_RAIL_ICON, order: undefined, accent: undefined, problem: entry.failure.message };
+      return {
+        id: entry.id,
+        label: `${entry.name}, ${words.label}`,
+        icon: DEFAULT_RAIL_ICON,
+        ...(entry.iconUrl === undefined ? {} : { image: entry.iconUrl }),
+        order: undefined,
+        accent: undefined,
+        status: words.faulted ? 'error' : 'progress',
+        problem: entry.failure.message,
+      };
     })
     .sort(compareRail);
 }

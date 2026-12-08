@@ -21,6 +21,8 @@ export type InstalledPlugin = {
   /** What the plugin's process serves: `ui` alone, or none, is a plugin with no process. Read for a contribution's data calls (`ExtensionSource.backend`), and nothing else. */
   readonly capabilities?: readonly string[] | null;
   readonly incompatible?: unknown;
+  /** Where the host serves the plugin's own icon (`PluginInfo.iconUrl`): an address on the window's origin, made by the host from the image the manifest names, and absent for a plugin that declares none. The window draws it and resolves nothing. */
+  readonly iconUrl?: string | undefined;
   /** The host started with every extension turned off (`OMNIVIEW_DISABLE_UI_EXTENSIONS`): it publishes no source for any plugin, whatever the settings say. The Extensions page says so. */
   readonly extensionsOff?: boolean;
 };
@@ -49,6 +51,7 @@ export function describePlugins(plugins: readonly InstalledPlugin[]): readonly P
           id: plugin.id,
           ...(plugin.hasPage === true && plugin.extension ? { generation: plugin.extension.generation } : {}),
           name: plugin.metadata.name === '' ? plugin.id : plugin.metadata.name,
+          ...(plugin.iconUrl === undefined || plugin.iconUrl === '' ? {} : { iconUrl: plugin.iconUrl }),
           ...(plugin.devMode === true ? { dev: true } : {}),
           ...(waitingForItsDevServer(plugin) ? { pending: true } : {}),
           ...(FAILED_PHASES.has(plugin.phase) ? { failed: true } : {}),

@@ -19,6 +19,10 @@ type PluginInfo struct {
 	Revision          string    `json:"revision"`
 	InstalledAt       time.Time `json:"installedAt,omitzero"`
 	DeclarationsKnown bool      `json:"declarationsKnown"`
+	// IconURL is where the host serves the plugin's own icon, an address on the window's origin: the image the manifest names in `icon_url` (a path in
+	// the package), read from the installed package or from the source of a development link, whether or not the plugin runs. Empty: it declares none,
+	// or its file cannot serve as one. It is made by the inventory reads (ListPlugins, GetPlugin) and by no other call that returns a PluginInfo.
+	IconURL string `json:"iconUrl,omitempty"`
 	// HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
 	// (true or false as the project says; false while it has not, so that nothing is loaded before its first generation; true for a
 	// dev server that is not served by the preset, so that the window loads the page and says why there is none). A route-less

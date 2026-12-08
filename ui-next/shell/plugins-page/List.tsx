@@ -14,7 +14,7 @@ import { Tile } from './Tile';
 const CLOSED_FILTERS: Filters = {};
 const UNWATCHED = () => () => undefined;
 const NO_REVISION = () => 0;
-const CATALOG_TILE: TileSpec = { icon: 'puzzle', accent: undefined };
+const CATALOG_TILE: TileSpec = { icon: 'puzzle', accent: undefined, image: undefined, status: undefined };
 const formatTime = new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeStyle: 'short' });
 
 function moveInstalledFocus(event: KeyboardEvent<HTMLDivElement>): void {

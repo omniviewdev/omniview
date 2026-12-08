@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPluginsModel, type PluginsModel } from './core/model';
@@ -114,9 +114,11 @@ describe('the tile', () => {
     render(<Row model={model} id="alpha" selected={false} />);
 
     // The invented plugin has no loaded interface in the window's store, so it has the host's own glyph and no hue.
-    expect(part('row-tile')).toHaveAttribute('data-size', '24');
-    expect(part('row-tile')).not.toHaveAttribute('data-accent');
+    expect(part('row-tile')).toHaveAttribute('data-ov-size', '24');
+    expect(part('row-tile')).toHaveAttribute('data-ov-tone', 'neutral');
+    expect(part('row-tile')).toHaveAttribute('data-ov-tint', 'true');
     expect(part('row-tile')?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'package');
+    expect(part('row-tile')?.querySelector('img')).toBeNull();
   });
 
   it('says the glyph and the hue the rail has for a plugin whose interface has loaded', async () => {
@@ -124,8 +126,53 @@ describe('the tile', () => {
     const { model } = await opened([inventoryEntry('alpha', {})], entries);
     render(<Row model={model} id="alpha" selected={false} />);
 
-    expect(part('row-tile')).toHaveAttribute('data-accent', 'blue');
+    expect(part('row-tile')).toHaveAttribute('data-ov-tone', 'blue');
     expect(part('row-tile')?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'server');
+  });
+
+  it('is the plugin\'s own icon when the host serves one, wherever its interface is, and the glyph where the icon cannot be loaded', async () => {
+    const { model } = await opened([inventoryEntry('alpha', { iconUrl: '/_/plugins/alpha/icon?v=0123' })]);
+    render(<Row model={model} id="alpha" selected={false} />);
+
+    expect(part('row-tile')?.querySelector('img')).toHaveAttribute('src', '/_/plugins/alpha/icon?v=0123');
+    expect(part('row-tile')?.querySelector('svg')).toBeNull();
+    expect(part('row-tile')).toHaveAttribute('aria-hidden', 'true');
+
+    fireEvent.error(part('row-tile')!.querySelector('img')!);
+    expect(part('row-tile')?.querySelector('img')).toBeNull();
+    expect(part('row-tile')?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'package');
+  });
+});
+
+describe('what the tile says of the plugin\'s state', () => {
+  // The icon stays whatever the state is: the state is a badge on it. A plugin that runs, or that the person turned off, is its own icon and nothing more.
+  const ICON = '/_/plugins/alpha/icon?v=0123';
+  const BADGES: ReadonlyArray<readonly [string, Patch, string | null]> = [
+    ['running', { phase: 'Running' }, null],
+    ['disabled', { enabled: false }, null],
+    ['stopped', { phase: 'Stopped' }, null],
+    ['starting', { phase: 'Starting' }, 'progress'],
+    ['stopping', { phase: 'Stopping' }, 'progress'],
+    ['being removed', { phase: 'Uninstalling' }, 'progress'],
+    ['degraded', { phase: 'Degraded' }, 'attention'],
+    ['failed', { phase: 'Failed' }, 'error'],
+    ['build failed', { phase: 'BuildFailed' }, 'error'],
+  ];
+
+  it.each(BADGES)('a plugin that is %s keeps its own icon and has the badge %s', async (_state, patch, role) => {
+    const { model } = await opened([inventoryEntry('alpha', { ...patch, iconUrl: ICON })]);
+    render(<Row model={model} id="alpha" selected={false} />);
+
+    expect(part('row-tile')?.querySelector('img')).toHaveAttribute('src', ICON);
+    expect(part('row-tile')?.querySelector('[data-ov-role]')?.getAttribute('data-ov-role') ?? null).toBe(role);
+  });
+
+  it('puts the badge on the glyph of a plugin that has no icon, as it does on an icon', async () => {
+    const { model } = await opened([inventoryEntry('alpha', { phase: 'Failed' })]);
+    render(<Row model={model} id="alpha" selected={false} />);
+
+    expect(part('row-tile')?.querySelector('svg[data-ov-glyph="package"]')).not.toBeNull();
+    expect(part('row-tile')?.querySelector('[data-ov-role="error"]')).not.toBeNull();
   });
 });
 

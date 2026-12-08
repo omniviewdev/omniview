@@ -101,6 +101,8 @@ type Manager interface {
 	ReadExtensionAsset(id, generation, role string) (string, error)
 	// ResolveExtensionRead is native broker authority, never a Wails method.
 	ResolveExtensionRead(key extensionread.Binding) (extensionread.Contract, bool)
+	// PluginIcon is the image a plugin declares for itself, for the host's asset handler; never a Wails method.
+	PluginIcon(id string) (IconImage, error)
 	GetPluginMeta(id string) (config.PluginMeta, error)
 	ListPluginMetas() []config.PluginMeta
 	GetPluginProfilingStatuses() []PluginProfilingStatus
@@ -248,6 +250,7 @@ type pluginManager struct {
 	recordsMu           sync.RWMutex
 	records             map[string]*plugintypes.PluginRecord
 	catalog             *Catalog
+	icons               iconCache                                 // the icons the host has described; its own lock
 	extensionInstalls   map[string]*extensionInstall              // recordsMu; bound to one runtime state machine
 	extensionsOff       bool                                      // startup-only emergency override
 	pendingArchiveState map[string]*plugintypes.PluginStateRecord // recordsMu protects durable preimages until archive commit
@@ -949,6 +952,7 @@ func (pm *pluginManager) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 	info, install := pm.extensionInfoLocked(record)
 	pm.recordsMu.RUnlock()
 	pm.addExtensionManifest(&info, install)
+	pm.addIcon(&info)
 	return info, nil
 }
 
@@ -966,6 +970,7 @@ func (pm *pluginManager) ListPlugins() []plugintypes.PluginInfo {
 	pm.recordsMu.RUnlock()
 	for i, install := range installs {
 		pm.addExtensionManifest(&plugins[i], install)
+		pm.addIcon(&plugins[i])
 	}
 	return plugins
 }
