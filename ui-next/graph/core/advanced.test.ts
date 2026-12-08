@@ -421,10 +421,12 @@ describe('the line under the result', () => {
     expect((await footer()).start[0]).toEqual({ value: '1', label: 'row' });
   });
 
-  it('says what it is when it is not whole by a mark with a name: cut (and the count says at least), partly observed, held back by the statement’s own limit, or not known to be complete', async () => {
-    expect((await footer({ complete: false, truncated: ['rows'] })).start).toMatchObject([{ value: '1+', label: 'row' }, { badge: { icon: 'status-warning', tone: 'warning', label: 'Cut' } }]);
+  it('says what it is when it is not whole by a mark with a name: cut (the count itself, at least, in the warning tone, with what cut it as its tip, and no glyph beside it), partly observed, held back by the statement’s own limit (as the number of rows it held the answer to), or not known to be complete', async () => {
+    const cut = (await footer({ complete: false, truncated: ['rows'] })).start;
+    expect(cut).toHaveLength(1);
+    expect(cut[0]).toMatchObject({ value: '1+', label: 'row', tone: 'warning', detail: expect.stringContaining('stopped at its limit') as string });
     expect((await footer({ complete: false, partial: true })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-half', tone: 'warning', label: 'Partly observed' } }]);
-    expect((await footer({ limit_reached: true })).start).toMatchObject([{ value: '1+', label: 'row' }, { badge: { icon: 'sliders-horizontal', label: 'Limit' } }]);
+    expect((await footer({ limit_reached: true }, [...ONE, ...ONE, ...ONE])).start).toMatchObject([{ value: '3+', label: 'rows' }, { badge: { icon: 'sliders-horizontal', count: 3, label: 'Limit' } }]);
     expect((await footer({ complete: false })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-dashed', tone: 'warning', label: 'Not known complete' } }]);
   });
 

@@ -47,4 +47,20 @@
     width: 26px;
     height: 22px;
   }
+
+  /* The sample of the hatched frame of a time in a gap: the band is the pattern, the outer edge the thin line of the canvas. */
+  .frameLine {
+    stroke: var(--ov-warning-border);
+    stroke-width: 1;
+  }
+
+  .frameBand {
+    stroke: none;
+  }
+
+  .frameEdge {
+    fill: none;
+    stroke: var(--ov-warning-border);
+    stroke-width: 1;
+  }
 }

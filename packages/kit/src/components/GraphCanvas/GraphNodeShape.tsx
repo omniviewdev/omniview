@@ -23,6 +23,8 @@ export type GraphNodeShapeProps = {
   readonly bare?: boolean | undefined;
   /** Draw the glyph or picture inside the body. Default yes. */
   readonly showGlyph?: boolean | undefined;
+  /** The canvas shows a time inside a gap, and its frame says that nodes last seen are last seen: they are hatched and carry no clock. A badge of another state (removed, not observed) and the sign of a mark stay. Default no. */
+  readonly inGap?: boolean | undefined;
   /** The id of the hatch pattern that `GraphDefs` defines in the same svg: a node last seen before a gap is hatched with it. */
   readonly hatchId: string;
   /** The id of the mask that `GraphDefs` defines for this node's picture, when it is a monochrome one (`icon.mode` is `mask`). Without it the picture is drawn as it is. */
@@ -43,8 +45,11 @@ const MARK_SIGNS: Readonly<Record<GraphMark, string>> = { added: SIGNS.plus, rem
 
 type Badge = { readonly mark: GraphMark | undefined; readonly sign: string };
 
-/** What the badge in the upper right says: the sign of a comparison mark, else that the node is removed (a minus), last seen before a gap (the clock) or not observed (a question mark). Nothing for the rest. */
-function badgeOf(node: GraphSceneNode): Badge | 'clock' | undefined {
+/**
+ * What the badge in the upper right says: the sign of a comparison mark, else that the node is removed (a minus), last seen before a gap (the clock) or not observed (a question mark). Nothing for the rest. In a gap (`inGap`) every
+ * node that stands is last seen, and the frame of the canvas says so once: the clock would be on all of them and say nothing, so a node last seen has none; a node whose state differs from the others (removed, not observed) keeps its badge.
+ */
+function badgeOf(node: GraphSceneNode, inGap: boolean): Badge | 'clock' | undefined {
   if (node.mark !== undefined) {
     return { mark: node.mark, sign: MARK_SIGNS[node.mark] };
   }
@@ -57,7 +62,7 @@ function badgeOf(node: GraphSceneNode): Badge | 'clock' | undefined {
     return { mark: undefined, sign: SIGNS.question };
   }
 
-  return node.state === 'last-seen' ? 'clock' : undefined;
+  return node.state === 'last-seen' && !inGap ? 'clock' : undefined;
 }
 
 function Picture({ node, maskId, onImageError }: Pick<GraphNodeShapeProps, 'node' | 'maskId' | 'onImageError'>) {
@@ -105,9 +110,9 @@ function Picture({ node, maskId, onImageError }: Pick<GraphNodeShapeProps, 'node
   );
 }
 
-function Shape({ node, selected = false, focused = false, hovered = false, showLabel = true, showSublabel = true, showGlyph = true, bare = false, hatchId, maskId, onImageError, ...rest }: GraphNodeShapeProps) {
+function Shape({ node, selected = false, focused = false, hovered = false, showLabel = true, showSublabel = true, showGlyph = true, bare = false, inGap = false, hatchId, maskId, onImageError, ...rest }: GraphNodeShapeProps) {
   const { centre } = node;
-  const badge = badgeOf(node);
+  const badge = badgeOf(node, inGap);
   const corner = badgeOffset(centre);
   const anchor = labelAnchor(centre, node.labelSide, node.sublabel !== undefined && showSublabel);
   const pill = pillOffset(centre);

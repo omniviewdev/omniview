@@ -18,7 +18,7 @@ export type GraphEdgeState = 'present' | 'removed' | 'last-seen' | 'unavailable'
 /** A mark of a comparison, on a node or a connection: `added` (solid, "+"), `removed` (dashed, "−"), `changed` (dotted, "≠"). A mark is a sign and a line style; colour only repeats it. */
 export type GraphMark = 'added' | 'removed' | 'changed';
 
-/** When the drawn graph is from: now (`live`), a time in the past (`past`: a thin border in the info colour), or a time inside a gap, where only the last known state is drawn (`gap`). */
+/** When the drawn graph is from: now (`live`), a time in the past (`past`: a thin border in the info colour), or a time inside a gap or before the history starts, where only the last known state is drawn (`gap`: a hatched band in the warning colour round the frame, and no clock on the nodes last seen). */
 export type GraphTime = 'live' | 'past' | 'gap';
 
 /** How the nodes are placed: `rings` (the centre in the middle and each step on a dotted ellipse around it) or `layers` (a chain stacked top-down through the centre, everything else on outer rings at the sides). */
@@ -96,10 +96,14 @@ export type GraphNoun = { readonly noun: string; readonly plural: string };
  */
 export type GraphNouns = { readonly node: GraphNoun; readonly edge: GraphNoun };
 
-/** One line of the key: a drawn sample and what it means, in the caller's words. */
+/**
+ * One line of the key: a drawn sample and what it means, in the caller's words. A `frame` is the hatched band round the canvas that shows a time in a gap (`time="gap"`). A node `last-seen` in the key is drawn as the canvas draws it for its time: with the clock,
+ * except in a gap.
+ */
 export type GraphLegendEntry =
   | { readonly kind: 'node'; readonly state: GraphNodeState; readonly mark?: GraphMark | undefined; readonly label: string }
   | { readonly kind: 'edge'; readonly state: GraphEdgeState; readonly mark?: GraphMark | undefined; readonly label: string }
+  | { readonly kind: 'frame'; readonly label: string }
   | { readonly kind: 'more'; readonly label: string; readonly count?: number | undefined };
 
 /** The key: what the rings, badges and lines mean. It opens from a button in the corner of the canvas. */
@@ -134,7 +138,11 @@ type GraphCanvasShared = {
    * the canvas is a group with this name, and it is one Tab stop.
    */
   readonly label: string;
-  /** Default `live`. `past` and `gap` give the canvas the inline background and a thin border in the info colour, and a banner outside the part says why. */
+  /**
+   * Default `live`. `past` and `gap` give the canvas the inline background and a thin border in the info colour, and a banner outside the part says why. `gap` (a time nobody observed, or before the history starts) takes one more signal, a hatched band of
+   * about 10 px in the warning colour round the frame, with the inside left plain so that the labels stay readable; the caller draws what stands as `last-seen`, and a node last seen carries no clock there (it would be on every node). A node whose state
+   * differs from the others (removed, not observed) keeps its badge. The key's samples follow the same rule.
+   */
   readonly time?: GraphTime | undefined;
   /** Banners and chips drawn over the canvas, along its top or bottom edge (`overlayAt`). The part adds nothing to them and owns no state of them. */
   readonly overlay?: ReactNode;

@@ -90,10 +90,13 @@ type ChangeProps = Place & {
 
 /**
  * A change, or a version: its time (a question mark when it is not known), the sign of what happened on the rail, then the headline, the
- * second lines and the chips. A change of unknown time has a dashed sign and says in a line of its own that it was found after a gap.
+ * second lines and the chips. A change of unknown time has a dashed sign and says in a line of its own that it was found after a gap. A
+ * version whose `showTitle` is `false` and that has chips draws the chips as its content and no headline: its rail sign and its chips say
+ * what the headline would, and the headline stays in the row's name.
  */
 export function ChangeRow({ id, entry, row, face, index, size, selected, active, mark, dense, measure }: ChangeProps) {
   const kind = KINDS[row.change];
+  const titled = row.subject !== undefined || row.showTitle !== false || visibleChips(row.chips).shown.length === 0;
   return (
     <div
       ref={measure}
@@ -121,23 +124,25 @@ export function ChangeRow({ id, entry, row, face, index, size, selected, active,
           {kind.sign}
         </span>
       </span>
-      <div className={styles.body} data-ov-part="body">
-        <div className={styles.head}>
-          {dense || row.visual === undefined ? null : (
-            <span className={styles.glyph} data-ov-part="glyph" aria-hidden="true">
-              <ResourceGlyph visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} size={16} />
-            </span>
-          )}
-          <span className={styles.what} data-ov-part="headline" data-ov-clip="">
-            {row.subject === undefined ? (
-              <b>{row.title}</b>
-            ) : (
-              <>
-                <b>{row.subject.type}</b> {row.subject.name}
-              </>
+      <div className={styles.body} data-ov-part="body" data-ov-titled={titled ? undefined : 'false'}>
+        {titled ? (
+          <div className={styles.head}>
+            {dense || row.visual === undefined ? null : (
+              <span className={styles.glyph} data-ov-part="glyph" aria-hidden="true">
+                <ResourceGlyph visual={row.visual.visual} type={row.visual.type} fallback={fallbackOf(row.visual)} size={16} />
+              </span>
             )}
-          </span>
-        </div>
+            <span className={styles.what} data-ov-part="headline" data-ov-clip="">
+              {row.subject === undefined ? (
+                <b>{row.title}</b>
+              ) : (
+                <>
+                  <b>{row.subject.type}</b> {row.subject.name}
+                </>
+              )}
+            </span>
+          </div>
+        ) : null}
         {dense || row.detail === undefined || row.detail === '' ? null : (
           <div className={styles.sub} data-ov-part="detail">
             {row.detail}

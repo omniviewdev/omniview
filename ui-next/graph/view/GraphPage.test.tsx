@@ -223,6 +223,12 @@ describe('the Graph page', () => {
     expect(states().length).toBeGreaterThan(0);
     expect(states().every((state) => state !== 'present')).toBe(true);
     expect(states()).toContain('last-seen');
+    // One signal: the nodes that stand carry no clock (the badge circle), and the key names the frame.
+    expect(document.querySelector('[data-ov-part="graph-canvas"] g[data-ov-state="last-seen"] circle[r="7.5"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Key' }));
+    const key = screen.getByRole('group', { name: 'Key' });
+    expect(within(key).getByText('Time not observed')).toBeDefined();
+    expect(within(key).queryByText('Exists')).toBeNull();
   });
 
   it('finds a resource by the start of its name within a kind, and centres on the one chosen: a new entry in the tab’s history', async () => {

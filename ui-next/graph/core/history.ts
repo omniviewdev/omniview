@@ -192,7 +192,9 @@ function versionRow(entry: VersionEntry): HistoryRow {
   const { version, previous, cause } = entry;
   const groups = comparedWith(version, previous);
   const chips = chipsOf(version, groups, cause);
-  return { kind: 'change', id: entry.id, change: changeOf(cause), ...timeOf(version.from, version.fromGap), title: titleOf(cause), ...(chips.length === 0 ? {} : { chips }) };
+  // A changed version's `≠` and its chips say what its title ("Changed") would; the title stays the row's name. An event (first recorded, returned, recreated) keeps its words.
+  const titled = chips.length === 0 || (cause !== 'changed' && cause !== 'unread');
+  return { kind: 'change', id: entry.id, change: changeOf(cause), ...timeOf(version.from, version.fromGap), title: titleOf(cause), ...(titled ? {} : { showTitle: false }), ...(chips.length === 0 ? {} : { chips }) };
 }
 
 const removalTitle = (last: GraphHistoryVersion): string => (last.endReason === 'absent' ? HISTORY.noLongerListed : HISTORY.removed);

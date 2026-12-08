@@ -1,4 +1,4 @@
-import { adjacentChange, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphNode, type GraphTime } from '@omniviewdev/kit';
+import { adjacentChange, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphLegendEntry, type GraphNode, type GraphTime } from '@omniviewdev/kit';
 import { useId } from 'react';
 import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
@@ -36,14 +36,26 @@ const LEGEND: GraphLegend = {
 };
 
 /** What the key says while two times are compared: what the marks mean. */
-const COMPARE_LEGEND: GraphLegend = {
-  title: CANVAS.key,
-  entries: [
-    { kind: 'node', state: 'present', mark: 'added', label: COMPARE.legend.added },
-    { kind: 'node', state: 'removed', mark: 'removed', label: COMPARE.legend.removed },
-    { kind: 'node', state: 'present', mark: 'changed', label: COMPARE.legend.changed },
-  ],
-};
+const COMPARE_ENTRIES: readonly GraphLegendEntry[] = [
+  { kind: 'node', state: 'present', mark: 'added', label: COMPARE.legend.added },
+  { kind: 'node', state: 'removed', mark: 'removed', label: COMPARE.legend.removed },
+  { kind: 'node', state: 'present', mark: 'changed', label: COMPARE.legend.changed },
+];
+
+/** What the key says in a time nobody observed: the hatched frame, what stands as the last known state (no clock: the frame says it), and the two states that differ from it. */
+const GAP_ENTRIES: readonly GraphLegendEntry[] = [
+  { kind: 'frame', label: CANVAS.keyGap },
+  { kind: 'node', state: 'last-seen', label: CANVAS.keyLastKnown },
+  { kind: 'node', state: 'removed', label: CANVAS.keyRemoved },
+  { kind: 'node', state: 'unknown', label: CANVAS.keyUnresolved },
+];
+
+const LEGENDS = {
+  live: LEGEND,
+  compare: { title: CANVAS.key, entries: COMPARE_ENTRIES },
+  gap: { title: CANVAS.key, entries: GAP_ENTRIES },
+  compareGap: { title: CANVAS.key, entries: [{ kind: 'frame', label: CANVAS.keyGap }, ...COMPARE_ENTRIES] },
+} as const satisfies Record<string, GraphLegend>;
 
 const STEPS = [1, 2, 3, 4, 5].map((count) => ({ value: String(count), label: TOOLBAR.stepOption(count) }));
 
@@ -76,8 +88,8 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
 }
 
 /**
- * A time nobody observed (and one before the history starts) draws the last state that was recorded, and says so on the canvas itself: what stands is drawn as last seen (hatched, with a clock), as the nodes of a kind that was not observed are, its connections dotted, and the frame
- * is hatched in the warning colour (`time="gap"`). A view that is not an observed one is never drawn as one.
+ * A time nobody observed (and one before the history starts) draws the last state that was recorded, and says so once on the canvas itself: the frame is hatched in the warning colour (`time="gap"`), and what stands is drawn as last seen (hatched, its
+ * connections dotted, as the nodes of a kind that was not observed are) with no clock, which the kit leaves out in a gap because it would be on every node. A view that is not an observed one is never drawn as one.
  */
 const LAST_KNOWN = stateWords.label('live', true);
 const lastSeenNodes = (nodes: readonly GraphNode[]): readonly GraphNode[] => nodes.map((node) => (node.state === 'present' ? { ...node, state: 'last-seen' as const, stateLabel: LAST_KNOWN } : node));
@@ -86,6 +98,8 @@ type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; 
 
 function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
   const { scene } = state;
+  const gap = time === 'gap';
+  const legendKey = state.request.compare === undefined ? (gap ? 'gap' : 'live') : gap ? 'compareGap' : 'compare';
   switch (plan.kind) {
     case 'loading':
       return <GraphCanvas state="loading" label={LANDMARK.canvas} time={time} />;
@@ -139,7 +153,7 @@ function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
           selectedEdgeId={state.selection?.kind === 'edge' ? state.selection.id : undefined}
           steps={state.depth}
           fit={String(state.depth)}
-          legend={state.request.compare === undefined ? LEGEND : COMPARE_LEGEND}
+          legend={LEGENDS[legendKey]}
           view={state.ui.display}
           onSelect={(id) => {
             if (id === undefined) {
