@@ -110,3 +110,49 @@ export const ReadOnlyNotSupported = () => (
     <SecretInput presence="unset" changed={false} width="normal" onValueChange={() => undefined} />
   </Field>
 );
+
+/** A secret of several lines (a private key): masked until Show, kept exactly as pasted, with its size under it against the host's limit and Clear for what is typed. Enter is a line break; Ctrl or Cmd with Enter commits. */
+export const MultilineNotSet = () => {
+  const [changed, setChanged] = useState(false);
+  return (
+    <Field label="Private key" layout="stacked" lane>
+      <SecretInput
+        multiline
+        rows={4}
+        maxBytes={65536}
+        presence="unset"
+        changed={changed}
+        width="wide"
+        onValueChange={(text) => {
+          setChanged(text !== '');
+        }}
+        onRevert={() => {
+          setChanged(false);
+        }}
+      />
+    </Field>
+  );
+};
+
+/** A multiline secret is saved and never shown again: an empty read-only field that says "Saved · hidden", and Replace, which opens an empty field for the new one. */
+export const MultilineSet = () => {
+  const [changed, setChanged] = useState(false);
+  return (
+    <Field label="Private key" layout="stacked" lane>
+      <SecretInput
+        multiline
+        rows={4}
+        maxBytes={65536}
+        presence="set"
+        changed={changed}
+        width="wide"
+        onValueChange={(text) => {
+          setChanged(text !== '');
+        }}
+        onRevert={() => {
+          setChanged(false);
+        }}
+      />
+    </Field>
+  );
+};

@@ -7,10 +7,10 @@ import { useEffect, type RefObject } from 'react';
  * person cannot see. No undo is the safe choice; the person who needs the earlier text puts it back from the model's Escape. `beforeinput` is the
  * one cancelable event of both, in Chromium and WebKit.
  */
-export function useRefuseHistory(field: RefObject<HTMLInputElement | HTMLTextAreaElement | null>): void {
+export function useRefuseHistory(field: RefObject<HTMLInputElement | HTMLTextAreaElement | null>, enabled = true): void {
   useEffect(() => {
     const element = field.current;
-    if (element === null) {
+    if (!enabled || element === null) {
       return undefined;
     }
 
@@ -24,5 +24,5 @@ export function useRefuseHistory(field: RefObject<HTMLInputElement | HTMLTextAre
     return () => {
       element.removeEventListener('beforeinput', refuse);
     };
-  }, [field]);
+  }, [field, enabled]);
 }

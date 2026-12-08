@@ -1,6 +1,6 @@
 // The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput, TextArea) on the real ui-next parts page, in WebKit and
 // Chromium, at 1440 x 900 and 1280 x 800, compared with the design mock's settings form (mock-form.json, measured by mock-form-measure.mjs from the
-// case table of form-cases.mjs) and judged by their own rules. Ten sections:
+// case table of form-cases.mjs) and judged by their own rules. Eleven sections:
 //
 //   parity     every case of form-cases.mjs against the mock, in Void and in Light: rectangles to half a pixel in y and in height and a pixel in x
 //              and in width, every colour, border, padding, font and outline exactly; the states each case names are measured with real focus and
@@ -9,6 +9,8 @@
 //              aria-disabled, described by the reason), read-only, the words of a secret, the stepper buttons out of the tab order.
 //   secret     a secret typed with real key presses is in the live input's value and nowhere else in the page (no attribute, no text, no markup, no
 //              storage), with Show on and off, cancelled with Escape, and by Replace; a stored secret is never in the page at all.
+//   mask       the secret of several lines in the engine: a masked field is drawn as bullets (two texts of one shape look the same, and not like nothing; shown, they differ), cannot be copied
+//              from, cut from or (by the part's own handlers) dragged out of, keeps a paste of 64 KiB whole, says its size against the limit, and Enter and Escape do what they say.
 //   multiline  the text area with real key presses and a real paste of 64 KiB (copied and pasted with the keys: WebKit's own paste changes the end of the text): Enter breaks a line, Ctrl or Cmd with Enter does not, Tab leaves, the text is kept
 //              whole, the size line says the lines and bytes against the limit and the one byte past it, and the box never moves.
 //   keyboard   real key presses: Escape and Enter on a draft, the arrows and Page Up of the number field, Tab leaving the number field without
@@ -253,9 +255,15 @@ async function states(page, where) {
   expectControl('SecretInput/NotSet', { placeholder: 'Not set', value: '', valueAttr: false, readOnly: false });
   expectControl('SecretInput/Set', { placeholder: 'Saved · hidden', value: '', valueAttr: false, readOnly: true });
   expectControl('SecretInput/Dirty', { placeholder: 'Changed', value: '', valueAttr: false });
+  expectControl('SecretInput/MultilineNotSet', { tag: 'textarea', placeholder: 'Not set', value: '', valueAttr: false, readOnly: false });
+  expectControl('SecretInput/MultilineSet', { tag: 'textarea', placeholder: 'Saved · hidden', value: '', valueAttr: false, readOnly: true });
   const stored = facts['SecretInput/Set']?.buttons ?? [];
   check(stored.length === 1 && /^Replace/.test(stored[0].name), where, id('SecretInput/Set'), `a stored secret has ${JSON.stringify(stored.map((b) => b.name))}, wanted Replace and nothing that reveals it`);
   check(!stored.some((b) => /show|hide|reveal/i.test(b.name)), where, id('SecretInput/Set'), 'a stored secret offers a way to show it');
+  const storedArea = facts['SecretInput/MultilineSet']?.buttons ?? [];
+  check(storedArea.length === 1 && /^Replace/.test(storedArea[0].name), where, id('SecretInput/MultilineSet'), `a stored secret of several lines has ${JSON.stringify(storedArea.map((b) => b.name))}, wanted Replace and nothing that reveals it`);
+  const freshArea = facts['SecretInput/MultilineNotSet']?.buttons ?? [];
+  check(freshArea.some((b) => /^Show /.test(b.name) && b.disabled === 'true') && freshArea.some((b) => /^Clear /.test(b.name) && b.disabled === 'true'), where, id('SecretInput/MultilineNotSet'), `Show and Clear are not unavailable while nothing is typed: ${JSON.stringify(freshArea)}`);
   const fresh = facts['SecretInput/NotSet']?.buttons ?? [];
   check(fresh.some((b) => /^Show /.test(b.name) && b.disabled === 'true'), where, id('SecretInput/NotSet'), `Show is not unavailable while nothing is typed: ${JSON.stringify(fresh)}`);
 
@@ -338,6 +346,206 @@ async function secret(page, where) {
   await page.keyboard.press('Escape');
   check((await stored.inputValue()) === '' && (await stored.evaluate((el) => el.readOnly)), where, 'secret/replace-cancelled', 'Escape does not put the stored secret back in charge');
   await none('secret/replace-cancelled', 'replace cancelled');
+
+  // of several lines: a key pasted whole, shown, hidden, cleared, cancelled; a stored one is never in the page at all
+  const keyArea = page.locator(example('SecretInput/MultilineNotSet', 'textarea')).first();
+  const pem = `-----BEGIN PRIVATE KEY-----\n${SENTINEL}\n-----END PRIVATE KEY-----\n`;
+  const bullets = (text) => text.replace(/[^\n]/g, '•');
+  await keyArea.click();
+  await page.keyboard.insertText(pem);
+  // Covered, the textarea holds a bullet for each unit and the line breaks, and the secret is in no field of the page, this one included (no exemption).
+  check((await keyArea.inputValue()) === bullets(pem), where, 'secret/area-typed', `the textarea of a covered secret holds ${JSON.stringify((await keyArea.inputValue()).slice(0, 30))}, wanted a bullet for each unit and the line breaks`);
+  await none('secret/area-typed', 'typed');
+  const showArea = page.locator(example('SecretInput/MultilineNotSet', '[data-ov-slot="show"]')).first();
+  await showArea.click();
+  check((await keyArea.getAttribute('data-ov-masked')) === null && (await keyArea.inputValue()) === pem, where, 'secret/area-shown', 'Show does not put what is typed, exactly as it came, in the textarea');
+  await none('secret/area-shown', 'shown', '[data-example="SecretInput/MultilineNotSet"] textarea');
+  await showArea.click();
+  check((await keyArea.getAttribute('data-ov-masked')) === 'true' && (await keyArea.inputValue()) === bullets(pem), where, 'secret/area-hidden', 'Hide does not cover what is typed');
+  await none('secret/area-hidden', 'hidden again');
+  await page.locator(example('SecretInput/MultilineNotSet', 'button[aria-label^="Clear"]')).first().click();
+  check((await keyArea.inputValue()) === '' && (await keyArea.evaluate((el) => el === document.activeElement)), where, 'secret/area-cleared', 'Clear does not empty the field and leave the focus in it');
+  await none('secret/area-cleared', 'cleared');
+  await page.keyboard.insertText(pem);
+  await page.keyboard.press('Escape');
+  check((await keyArea.inputValue()) === '', where, 'secret/area-cancelled', `Escape leaves ${(await keyArea.inputValue()).length} characters in the field`);
+  await none('secret/area-cancelled', 'cancelled');
+  const storedArea = page.locator(example('SecretInput/MultilineSet', 'textarea')).first();
+  check((await storedArea.inputValue()) === '' && (await storedArea.evaluate((el) => el.textContent === '' && !el.hasAttribute('value'))), where, 'secret/area-stored', 'a stored secret of several lines has a value in the page');
+  await page.locator(example('SecretInput/MultilineSet', 'button')).first().click();
+  await page.keyboard.insertText(pem);
+  await none('secret/area-replaced', 'replacing');
+  await page.keyboard.press('Escape');
+  check((await storedArea.inputValue()) === '' && (await storedArea.evaluate((el) => el.readOnly)), where, 'secret/area-replace-cancelled', 'Escape does not put the stored secret back in charge');
+  await none('secret/area-replace-cancelled', 'replace cancelled');
+}
+
+// ---- mask ------------------------------------------------------------------------------------------------------------------
+/** Every word the accessibility tree has for an example, as one text: the browser's own tree for the whole page in Chromium, and the ARIA snapshot of the example in either engine. */
+async function accessibilityText(page, engine, name) {
+  const parts = [await page.locator(`[data-example="${name}"]`).first().ariaSnapshot()];
+  if (engine === 'chromium') {
+    const session = await page.context().newCDPSession(page);
+    await session.send('Accessibility.enable');
+    const { nodes } = await session.send('Accessibility.getFullAXTree');
+    parts.push(JSON.stringify(nodes));
+    await session.detach();
+  }
+
+  return parts.join('\n');
+}
+
+/** A picture of the field with nothing else about it moving: the focus is taken off it, so that there is no caret and no ring. */
+async function picture(page, locator) {
+  await locator.evaluate((el) => el.blur());
+  return locator.screenshot({ animations: 'disabled', caret: 'hide' });
+}
+
+async function mask(page, where, theme, engine) {
+  const name = 'SecretInput/MultilineNotSet';
+  const area = page.locator(example(name, 'textarea')).first();
+  const show = page.locator(example(name, '[data-ov-slot="show"]')).first();
+  const typeIn = async (text) => {
+    await area.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText(text);
+  };
+  const bullets = (text) => text.replace(/[^\n]/g, '•');
+  /** The secret, read as a person can: Show, the textarea's value, Hide. */
+  const revealed = async () => {
+    await show.click();
+    const text = await area.inputValue();
+    await show.click();
+    return text;
+  };
+
+  // The engine draws the mask: two different texts of the same shape look the same while masked and not at all like nothing, and look different once shown.
+  await typeIn('AAAA AAAA\nAAAA AAAA');
+  const first = await picture(page, area);
+  // The same field with its ink taken away is what "drawn as nothing" looks like.
+  const ink = await page.addStyleTag({ content: `[data-example="${name}"] textarea { color: transparent !important; }` });
+  const none = await picture(page, area);
+  await ink.evaluate((element) => element.remove());
+  await typeIn('QWER TYUI\nOPAS DFGH');
+  const second = await picture(page, area);
+  check(first.equals(second), where, 'mask/drawn', 'two different texts are drawn differently while masked: the field draws the text and not a mask');
+  check(!first.equals(none), where, 'mask/bullets', 'a masked text is drawn as nothing: it has no bullets');
+  await show.click();
+  const shownSecond = await picture(page, area);
+  await typeIn('AAAA AAAA\nAAAA AAAA');
+  const shownFirst = await picture(page, area);
+  check(!shownFirst.equals(shownSecond), where, 'mask/shown', 'two different texts are drawn alike once shown: Show does not show them');
+  await show.click();
+
+
+  // What assistive technology and the tools of the system read: a covered field must not hold the secret, whatever it paints (a CSS mask is paint, and Chromium
+  // reports a textarea's text as its accessibility value; a password field reports none). The accessibility tree is read while the text is covered, and the same
+  // read while it is shown must see it, or the first proves nothing. Chromium: the browser's own tree (CDP `Accessibility.getFullAXTree`). WebKit: the ARIA snapshot Playwright
+  // computes from the page, which is the DOM's reading of the tree and not the platform's (`AXValue` of the macOS window is not reachable from here).
+  const secretText = `-----BEGIN PRIVATE KEY-----\n${SENTINEL}\n-----END PRIVATE KEY-----\n`;
+  await typeIn(secretText);
+  const covered = await accessibilityText(page, engine, name);
+  check(!covered.includes(SENTINEL), where, 'mask/ax', `the accessibility tree of a covered secret holds the secret (${engine})`);
+  check(covered.includes('•'), where, 'mask/ax-reads', `the accessibility tree of a covered secret holds no bullets: the read proves nothing (${engine})`);
+  await show.click();
+  const uncovered = await accessibilityText(page, engine, name);
+  check(uncovered.includes(SENTINEL), where, 'mask/ax-sees', `the accessibility tree of a shown secret does not hold it: the read of the covered field proves nothing (${engine})`);
+  await show.click();
+  check((await area.inputValue()) === bullets(secretText), where, 'mask/ax-covered', 'Hide does not cover the secret again');
+
+  // The clipboard: a masked field gives nothing to copy, cut or drag, and one that is shown does (a capture listener at the document sees the event before anything can stop it,
+  // and `defaultPrevented` is read after the press, when every handler has run).
+  await page.evaluate(() => {
+    window.__clip = [];
+    for (const type of ['copy', 'cut']) document.addEventListener(type, (event) => window.__clip.push({ type, example: event.target.closest?.('[data-example]')?.getAttribute('data-example') ?? null, event }), true);
+  });
+  const attempt = async (type) => {
+    await area.click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press(`ControlOrMeta+${type === 'copy' ? 'c' : 'x'}`);
+    return page.evaluate(({ type, name }) => { const entry = window.__clip.filter((item) => item.type === type && item.example === name).at(-1); return entry === undefined ? null : entry.event.defaultPrevented; }, { type, name });
+  };
+  const text = await area.inputValue();
+  check((await attempt('copy')) === true, where, 'mask/copy', 'a masked field can be copied from');
+  check((await attempt('cut')) === true && (await area.inputValue()) === text, where, 'mask/cut', 'a masked field can be cut from');
+  await show.click();
+  check((await attempt('copy')) === false, where, 'mask/copy-shown', 'a shown field cannot be copied from: the check proves nothing');
+  await show.click();
+  await area.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+
+  // A paste of 64 KiB is kept whole, said in the size line, and does not move the box.
+  const read = () => page.evaluate(readArea, name);
+  await area.click();
+  const empty = await read();
+  await paste(page, area, FILL);
+  check((await area.inputValue()) === bullets(FILL), where, 'mask/paste', `a paste of ${FILL.length} bytes leaves a field of ${(await area.inputValue()).length}, wanted a bullet for each`);
+  check((await revealed()) === FILL, where, 'mask/paste-exact', 'a paste of 64 KiB is not the secret, exactly as it was copied');
+  const full = await read();
+  check(full.words === '1,024 lines, 65,536 of 65,536 bytes' && full.invalid === null, where, 'mask/size', `the size line says "${full.words}" and invalid is ${full.invalid}, wanted "1,024 lines, 65,536 of 65,536 bytes" and valid`);
+  check(same([empty.root.w, empty.root.h], [full.root.w, full.root.h]), where, 'mask/stay', `a paste moved the box: ${JSON.stringify(empty.root)} then ${JSON.stringify(full.root)}`);
+  await area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+  await page.keyboard.insertText('x');
+  const over = await read();
+  check(over.words === '1,025 lines, 65,537 of 65,536 bytes, 1 over' && over.invalid === 'true', where, 'mask/over', `a byte past the limit says "${over.words}" and invalid is ${over.invalid}`);
+
+  // Enter is a line break and Ctrl or Cmd with Enter is not (it is the commit); Escape drops it all.
+  await page.keyboard.press('Enter');
+  check((await revealed()).endsWith('x\n'), where, 'mask/enter', 'Enter does not break the line');
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  check((await revealed()).endsWith('x\n') && !(await revealed()).endsWith('x\n\n'), where, 'mask/commit', 'Ctrl or Cmd with Enter breaks a line');
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, TAIL);
+  check((await revealed()) === TAIL, where, 'mask/paste-tail', 'a paste ending in line breaks is not the secret, exactly as it was copied');
+  // Editing in the middle of a covered field: a caret, a deletion and an insertion act on the secret and not on the bullets.
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('abcdef');
+  await area.evaluate((el) => el.setSelectionRange(3, 3));
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText('XY');
+  check((await revealed()) === 'abXYdef', where, 'mask/edit', 'a deletion and an insertion at the caret of a covered field are not the secret edited in place');
+  // A system editing command that works on what the textarea holds (Control+T transposes the two characters around the caret on macOS) writes its result from the
+  // bullets: applied, it would put bullets into the secret. Only the keyboard's text, its line breaks and the deletions the part maps are applied.
+  await area.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.insertText('abcd');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Control+t');
+  const transposed = await revealed();
+  check(transposed === 'abcd', where, 'mask/transpose', `a transposition of a covered field left the secret as ${JSON.stringify(transposed)}, wanted abcd`);
+  // No undo: the engine's undo, over text the part put in the field, would bring back what is not the secret.
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  const undone = await revealed();
+  check(undone === transposed, where, 'mask/undo', `undo changed a covered secret from ${JSON.stringify(transposed)} to ${JSON.stringify(undone)}`);
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  check((await area.inputValue()) === '', where, 'mask/clear-keys', 'select all and delete leave bullets');
+  await paste(page, area, TAIL);
+  await page.keyboard.press('Escape');
+  check((await area.inputValue()) === '' && (await read()).words === '0 lines, 0 of 65,536 bytes', where, 'mask/escape', 'Escape does not drop what is typed and its size');
+
+  // A paste that would take the secret past the limit is refused whole: nothing goes in, and the field says so. The paste that fits goes in first.
+  await area.focus();
+  await paste(page, area, FILL);
+  await area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+  await paste(page, area, 'Q');
+  const refused = await page.evaluate((figure) => document.querySelector(`[data-example="${figure}"] [data-ov-part="refusal"]`)?.textContent ?? null, name);
+  const kept = await revealed();
+  check(kept === FILL && refused === 'Paste refused: 1 byte would make 65,537 of 65,536 bytes, 1 over. Nothing was pasted.', where, 'mask/refuse', `a paste of one byte past the limit leaves ${kept.length} characters of the secret and says ${JSON.stringify(refused)}`);
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, 'A'.repeat(70000));
+  check((await revealed()) === kept, where, 'mask/refuse-whole', 'a paste of 70,000 bytes over the whole secret cut it or went in, instead of being refused whole');
+  await area.focus();
+  await page.keyboard.press('Escape');
+  check((await page.locator(example(name, '[data-ov-part="refusal"]')).count()) === 0, where, 'mask/refuse-gone', 'the words of a refused paste stay after the secret was let go');
 }
 
 
@@ -380,7 +588,7 @@ const FILL = LINE.repeat(1024);
 /** Page side: the boxes of a text area example and its words. */
 function readArea(name) {
   const figure = document.querySelector(`[data-example="${name}"]`);
-  const root = figure?.querySelector('[data-ov-part="textarea"]');
+  const root = figure?.querySelector('[data-ov-part="textarea"], [data-ov-part="secret"]');
   const area = root?.querySelector('textarea');
   const size = root?.querySelector('[data-ov-part="size"]');
   const box = (el) => (el ? (({ left, top, width, height }) => ({ x: left, y: top, w: width, h: height }))(el.getBoundingClientRect()) : null);
@@ -844,6 +1052,70 @@ const CONTROLS = {
     plant: style('[data-example="TextArea/Idle"] textarea { field-sizing: content; }'),
     fault: 'a text area that grows with its text: a paste of 64 KiB pushes the rest of the form away',
   },
+  'secret-area-attribute': {
+    section: 'secret',
+    says: /secret\/area-typed: the typed secret is in the page .*attribute textarea\[data-copy\]/,
+    plant: (page) =>
+      page.evaluate(() => {
+        // Only the field of several lines that was never saved, and only until Show is pressed: the fault trips the check of what was typed and no other.
+        const fresh = '[data-example="SecretInput/MultilineNotSet"]';
+        // The part takes every edit of a covered field itself and fires no `input` event, so the fault copies what `beforeinput` brings.
+        let text = '';
+        let armed = true;
+        document.addEventListener('beforeinput', (event) => {
+          if (armed && event.target instanceof HTMLTextAreaElement && event.target.closest(fresh) !== null && event.data) {
+            text += event.data;
+            event.target.setAttribute('data-copy', text);
+          }
+        }, true);
+        document.addEventListener('click', (event) => {
+          if (event.target instanceof Element && event.target.closest(`${fresh} [data-ov-slot="show"]`) !== null) {
+            armed = false;
+            document.querySelectorAll('[data-copy]').forEach((el) => el.removeAttribute('data-copy'));
+          }
+        }, true);
+      }),
+    fault: 'the typed secret of several lines copied into an attribute of its textarea',
+  },
+  'secret-ax-leak': {
+    section: 'mask',
+    says: /mask\/ax: the accessibility tree of a covered secret holds the secret/,
+    // The secret reaches the accessibility tree and not the paint (a description of the textarea), so that no other assertion of the section sees it.
+    plant: (page) =>
+      page.evaluate(() => {
+        let text = '';
+        const field = () => document.querySelector('[data-example="SecretInput/MultilineNotSet"] textarea');
+        document.addEventListener('beforeinput', (event) => { if (event.target === field() && event.data) { text += event.data; field().setAttribute('aria-roledescription', text); } }, true);
+      }),
+    fault: 'the typed secret of several lines copied into the accessibility role description of its textarea, which paints nothing',
+  },
+  'secret-refuse': {
+    section: 'mask',
+    says: /mask\/refuse:/,
+    // The paste that is meant to be refused goes to the engine, which puts it in the field: the part never sees it.
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="SecretInput/MultilineNotSet"] textarea')?.addEventListener('paste', (event) => { if (event.clipboardData?.getData('text/plain') === 'Q') event.stopPropagation(); })),
+    fault: 'a secret of several lines that lets the engine paste a byte past its limit',
+  },
+  'secret-transpose': {
+    section: 'mask',
+    says: /mask\/transpose:/,
+    // WebKit reports the transposition as an insertion of the bullets it computed. The fault is the part not knowing that a command's key was down: the same insertion arrives
+    // after the key is up (a document listener runs after the part's own, which has forgotten the command by then), and is applied as typing.
+    plant: (page) =>
+      page.evaluate(() => {
+        const field = document.querySelector('[data-example="SecretInput/MultilineNotSet"] textarea');
+        document.addEventListener('keyup', (event) => {
+          if (event.ctrlKey && event.key === 't') field?.dispatchEvent(new InputEvent('beforeinput', { inputType: 'insertText', data: '••', bubbles: true, cancelable: true }));
+        });
+      }),
+    fault: 'a covered secret that applies the bullets of a transposition as typed text',
+  },
+  'secret-copyable': {
+    section: 'mask',
+    says: /mask\/copy: a masked field can be copied from/,
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="SecretInput/MultilineNotSet"] textarea')?.addEventListener('copy', (event) => event.stopPropagation())),
+    fault: 'a masked secret of several lines that can be copied from: a copy handler that stops the part\'s own',
+  },
   // The row (design 16 S126, S127): each plants one fault that one assertion of the row's own sections, or one line of its parity, says.
   'row-glyph-gutter': {
     section: 'row',
@@ -905,7 +1177,7 @@ const CONTROLS = {
 };
 
 // ---- the run ---------------------------------------------------------------------------------------------------------------
-const SECTIONS = { parity, states, secret, multiline, keyboard, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
+const SECTIONS = { parity, states, secret, mask, multiline, keyboard, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
 const wants = (section) => only === null || only.test(section);
 const seconds = {};
 const timed = async (section, run) => {
@@ -929,7 +1201,7 @@ async function runAll(partsUrl) {
 
       await setTheme(page, 'void');
       const where = `${engine}@${viewport}/void`;
-      for (const name of ['states', 'themes', 'secret', 'multiline', 'keyboard', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
+      for (const name of ['states', 'themes', 'secret', 'mask', 'multiline', 'keyboard', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
       for (const message of errors) fail(`${engine}@${viewport}`, 'page', `error: ${message}`);
       await context.close();
     }
