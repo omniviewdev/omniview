@@ -49,6 +49,16 @@ export const entries = {
       'Use mono for identifiers or addresses. Pick short, normal, wide, or fill for the available space. Use readOnly for selectable facts and disabledReason for unavailable edits.',
     ],
   },
+  TextArea: {
+    category,
+    summary: 'Edit several lines of text, such as a certificate chain or notes. Keep draft and applied values separate when edits need an explicit commit.',
+    guidance: [
+      'Provide Field or a standalone label; placeholder is a hint, not a name.',
+      'Update value through onValueChange. Enter is a line break; wire onCommit for Ctrl or Cmd with Enter and onBlur for commit on focus exit. Set dirty and onRevert to restore the applied value on Escape.',
+      'A paste keeps its text and the line breaks at its end, neither trimmed nor added to; line endings become LF. The field takes no undo or redo: the engine’s undo after a paste would bring back text deleted before it, beside the paste. There is no maxLength, because a browser cuts a paste short without saying so. Set maxBytes for a limit written in UTF-8 bytes: the field says “N lines, N of LIMIT bytes” under itself and is invalid past it, with the text left whole. A paste that would take the text past it is refused whole: nothing goes in and an alert says how big the paste was and by how much it would pass. Typing can still pass the limit, and the field then says so.',
+      'Use rows for the lines shown before it scrolls, mono for keys and certificates, and one of short, normal, wide or fill for the width. Use readOnly for selectable facts and disabledReason for unavailable edits.',
+    ],
+  },
   NumberInput: {
     category,
     summary: 'Edit a number with a single-tab-stop spinbutton and pointer step controls. Keep the draft as a string so incomplete input stays editable.',

@@ -3190,6 +3190,31 @@ export { Text_2 as Text }
 // @public (undocumented)
 export const TEXT_SIZES: readonly ["80", "90", "100", "110", "125"];
 
+// @public
+export function TextArea(input: TextAreaProps): JSX.Element;
+
+// @public (undocumented)
+export type TextAreaProps = {
+    readonly value: string;
+    readonly onValueChange: (value: string) => void;
+    readonly onCommit?: ((value: string) => void) | undefined;
+    readonly onBlur?: (() => void) | undefined;
+    readonly onRevert?: (() => void) | undefined;
+    readonly dirty?: boolean | undefined;
+    readonly label?: string | undefined;
+    readonly placeholder?: string | undefined;
+    readonly mono?: boolean | undefined;
+    readonly width?: TextAreaWidth | undefined;
+    readonly rows?: number | undefined;
+    readonly maxBytes?: number | undefined;
+    readonly invalid?: boolean | undefined;
+    readonly readOnly?: boolean | undefined;
+    readonly disabledReason?: string | undefined;
+} & DataAttributes;
+
+// @public
+export type TextAreaWidth = 'short' | 'normal' | 'wide' | 'fill';
+
 // @public (undocumented)
 export type TextElement = 'span' | 'p' | 'h1' | 'h2' | 'h3' | 'h4';
 
