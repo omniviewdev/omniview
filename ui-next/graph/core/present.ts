@@ -1,7 +1,7 @@
 import { MICROS, parseInstant, type RangePresetValue, type StatusSummaryItem, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryDetails, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
+import type { GraphHistoryDetails, GraphHistoryOlderDetails, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 import { MAX_DEPTH } from '../route';
-import { ACCESS, AXIS, BANNER, CANVAS, causeWord, COMPARE, detailsWord, FAILURE, FINDER, HISTORY, ignoredWord, INSPECTOR, STATUS_LINE, stateWords } from '../words';
+import { ACCESS, AXIS, BANNER, CANVAS, causeWord, COMPARE, detailsWord, FAILURE, FINDER, HISTORY, ignoredWord, INSPECTOR, RECORDED, STATUS_LINE, stateWords } from '../words';
 import { MAX_NODES, type GraphSnapshot } from './model';
 import { agoLong, agoShort, momentText, spanText, type ZoneMode } from './time';
 import type { Problem } from './problem';
@@ -387,6 +387,8 @@ export type RecordedRow = {
   readonly partial: boolean;
   readonly details: GraphHistoryDetails | undefined;
   readonly detail: string | undefined;
+  /** What stands of the details the host recorded of the kind before its plugin declared it sensitive: absent when the host has nothing to say. */
+  readonly older: GraphHistoryOlderDetails | undefined;
 };
 
 const detailLineOf = (partial: boolean, details: GraphHistoryDetails | undefined): string | undefined => {
@@ -404,10 +406,34 @@ export function recordedOf(state: GraphSnapshot): { readonly kinds: readonly Rec
   const { recording } = access;
   return {
     kinds: recording.types
-      .map((type) => ({ id: type.type, label: state.kindName(type.type), state: type.state, partial: type.partial, details: type.details, detail: detailLineOf(type.partial, type.details) }))
+      .map((type) => ({ id: type.type, label: state.kindName(type.type), state: type.state, partial: type.partial, details: type.details, detail: detailLineOf(type.partial, type.details), older: type.olderDetails }))
       .sort((a, b) => a.label.localeCompare(b.label)),
     unrecorded: recording.unrecordedRelationships,
   };
+}
+
+/**
+ * The line under "What is recorded" about the older details of a kind, or nothing when there are none: that they are still in the history and a person has yet to choose, that they are being removed, were removed (and when), or are kept by choice.
+ * It says which details by the time the host stopped recording them, and says so when it cannot tell.
+ */
+export function olderDetailsLine(row: Pick<RecordedRow, 'label' | 'older'>, say: Say): string | undefined {
+  const { older } = row;
+  if (older === undefined) {
+    return undefined;
+  }
+
+  const instant = older.stopped === '' ? older.before : older.stopped;
+  const before = instant === '' ? RECORDED.older.beforeUnknown : say.moment(instant);
+  switch (older.state) {
+    case 'awaiting':
+      return older.recorded === undefined ? RECORDED.older.awaitingUnknown(row.label) : RECORDED.older.awaiting(row.label);
+    case 'removing':
+      return RECORDED.older.removing(row.label, before);
+    case 'removed':
+      return RECORDED.older.removed(row.label, before, say.moment(older.finished));
+    case 'kept':
+      return RECORDED.older.kept(row.label, before, older.removed);
+  }
 }
 
 /** What the host keeps of the labels and the facts of the resources of a kind: nothing is said when the history is not ready for the connection, or the host does not follow the kind. */

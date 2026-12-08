@@ -53,7 +53,7 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	return &ingestConnection{
 		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "",
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
-		plan: ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil}, handles: nil,
+		plan: ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, handles: nil,
 	}
 }
 
@@ -121,6 +121,7 @@ func (c *ingestConnection) reconcile() <-chan time.Time {
 	if err != nil {
 		return c.retryLater("graph history could not name an environment", err)
 	}
+	c.noteDetails(plan, environments)
 	c.sync(plan, environments)
 	return nil
 }
@@ -306,11 +307,68 @@ func (c *ingestConnection) stopAll(reason graphhistory.ResetReason) {
 	}
 	c.mu.Lock()
 	clear(c.sources)
-	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil}, nil
+	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, nil
 	c.mu.Unlock()
 }
 
 // sameAs reports whether the source follows the type as the plan describes it now.
 func (s *ingestSource) sameAs(next ingestType, environment graphhistory.Environment) bool {
 	return s.env == environment && reflect.DeepEqual(s.typ, next)
+}
+
+// noteDetails tells the record of the details how the connection is about to record each type, before the sources that do so
+// are started or replaced. It must meet a type before the source that records it as the plugin now declares writes anything: a
+// sensitive type it has no record of is asked of the history as of the instant it was met, and what the new source writes after
+// that is not what the history held before. The instant is the sink's, which stamps the versions, and not the host's.
+func (c *ingestConnection) noteDetails(plan ingestPlan, environments map[string]graphhistory.Environment) {
+	if c.ingest.details == nil {
+		return
+	}
+	seen := make([]detailsSeen, 0, len(plan.types))
+	for _, t := range plan.types {
+		seen = append(seen, detailsSeen{typ: t.typ, name: clampText(plan.names[t.typ], graphhistory.MaxNameBytes), environment: environments[t.typ], mode: t.details})
+	}
+	c.ingest.details.observe(c.key.pluginID, c.key.connection, seen, c.ingest.recordedNow())
+}
+
+// recordedNow is the time the record is told that a plan changed at: what the clock of the sink reads, which stamps the versions of
+// the history, so that what the record keeps of when it met a type, and since when a type records details again, compares with the
+// instants of the versions whatever the clock of the host says. The clock of the host stands in when the sink cannot say.
+func (g *GraphIngest) recordedNow() time.Time {
+	if instant := g.sink.Clock(); instant != "" {
+		if micros, err := instant.Micros(); err == nil {
+			return time.UnixMicro(micros)
+		}
+	}
+	return g.clock.Now()
+}
+
+// connectionRemoved says that a person removed a connection: the record forgets it, so that no question names it.
+func (g *GraphIngest) connectionRemoved(pluginID, connection string) {
+	if g == nil {
+		return
+	}
+	g.details.forget(pluginID, connection)
+}
+
+// sendsDetailsIn reports whether a source of any connection records the details of a type in a history, as of the plan it was started
+// from. Two connections to the same cluster record into the same history, so a removal waits for all of them. A type that a connection does
+// not follow, and a connection that is not connected, send none.
+func (g *GraphIngest) sendsDetailsIn(environment graphhistory.Environment, typ string) bool {
+	if g == nil {
+		return false
+	}
+	g.mu.Lock()
+	held := make([]*ingestConnection, 0, len(g.connections))
+	for _, connection := range g.connections {
+		held = append(held, connection)
+	}
+	g.mu.Unlock()
+	for _, connection := range held {
+		_, _, sources := connection.decided()
+		if source := sources[typ]; source != nil && source.env == environment && source.typ.details != GraphHistoryDetailsSensitive {
+			return true
+		}
+	}
+	return false
 }

@@ -45,6 +45,7 @@ func TestAnUnavailableBackendSaysWhyAndServesNothing(t *testing.T) {
 		"Reset":         backend.Reset(population, graphhistory.ResetStopped),
 		"Usage":         second(backend.Usage(ctx)),
 		"Expire":        second(backend.Expire(ctx, graphhistory.ExpireRequest{Horizon: "1", MaxRows: 1})),
+		"Redact":        second(backend.Redact(ctx, graphhistory.RedactRequest{Population: population, Before: "1", MaxVersions: 1})),
 		"Compact":       backend.Compact(ctx),
 	}
 	for call, err := range failing {
@@ -59,6 +60,7 @@ func TestAnUnavailableBackendHasNothingToFlushOrClose(t *testing.T) {
 	ctx := context.Background()
 	backend := graphhistory.NewUnavailable(graphhistory.ReasonFile)
 	backend.SetEventHandler(func(graphhistory.Event) { t.Error("an unavailable backend raised an event") })
+	assert.Empty(t, backend.Clock(), "it cannot say what its clock reads, so the host uses its own")
 
 	require.NoError(t, backend.Flush(ctx))
 	require.NoError(t, backend.Resume(ctx))

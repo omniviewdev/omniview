@@ -2,6 +2,7 @@ package resource
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -59,6 +60,8 @@ type maintenanceBackend struct {
 	*historyBackend
 	clock *maintenanceClock
 	cost  time.Duration
+	// compactDuring runs inside a compaction, as another goroutine would act while it runs.
+	compactDuring func()
 
 	mu       sync.Mutex
 	usage    graphhistory.Usage
@@ -100,6 +103,9 @@ func (b *maintenanceBackend) Expire(_ context.Context, request graphhistory.Expi
 
 func (b *maintenanceBackend) Compact(context.Context) error {
 	b.note("compact")
+	if b.compactDuring != nil {
+		b.compactDuring()
+	}
 	return nil
 }
 
@@ -267,4 +273,32 @@ func TestGraphHistoryCompactsOnlyWhenAWindowAsks(t *testing.T) {
 	err := host.service.Compact(context.Background())
 	assert.Equal(t, "FORBIDDEN", codeOf(t, err), "a caller that is not a window of the host cannot compact")
 	assert.Empty(t, host.backend.called())
+}
+
+func TestGraphHistoryCompactionCostSaysWhatCompactingNeedsAndWhatTheDiskHas(t *testing.T) {
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	// The space of the file that holds nothing is the history's own and reused by it: it is not the free space of the disk.
+	rig.backend.usage = graphhistory.Usage{FileBytes: 3_000, LogBytes: 500, UsedBytes: 2_000, FreeBytes: 1_000}
+	WithDiskSpace(func() (uint64, error) { return 10_000, nil })(rig.service)
+
+	cost, err := rig.service.CompactionCost(context.Background())
+
+	require.NoError(t, err)
+	assert.Equal(t, GraphHistoryCompactionCost{FileBytes: 3_000, NeededBytes: 6_000, FreeBytes: 10_000, FreeKnown: true}, cost, "compacting may need up to twice the file, and the disk has what the host read of it")
+	assert.Empty(t, rig.backend.called(), "reading what compacting costs compacts nothing")
+	assert.Empty(t, rig.activity.begun, "and begins no activity")
+}
+
+func TestGraphHistoryCompactionCostDoesNotGuessTheFreeSpaceOfADiskItCannotRead(t *testing.T) {
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	rig.backend.usage = graphhistory.Usage{FileBytes: 3_000}
+
+	unwired, err := rig.service.CompactionCost(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, GraphHistoryCompactionCost{FileBytes: 3_000, NeededBytes: 6_000, FreeBytes: 0, FreeKnown: false}, unwired, "without a way to read the disk its free space is unknown")
+
+	WithDiskSpace(func() (uint64, error) { return 99, errors.New("no such disk") })(rig.service)
+	failed, err := rig.service.CompactionCost(context.Background())
+	require.NoError(t, err, "the size of the file is still told")
+	assert.Equal(t, GraphHistoryCompactionCost{FileBytes: 3_000, NeededBytes: 6_000, FreeBytes: 0, FreeKnown: false}, failed, "a figure that came with an error is not given")
 }

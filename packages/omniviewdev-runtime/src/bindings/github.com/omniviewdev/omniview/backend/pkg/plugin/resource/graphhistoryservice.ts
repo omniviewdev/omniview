@@ -48,12 +48,23 @@ export function Changes(request: $models.GraphHistoryChangesRequest): $Cancellab
 }
 
 /**
- * Compact gives the space of deleted history back to the operating system. It holds the writers of the history off for as
- * long as it takes and needs free disk of up to twice the size of the file, so it is done when a person asks, and the
- * activity list shows it while it runs.
+ * Compact gives the space of deleted history back to the operating system, and removes from its files the bytes of details that
+ * were removed from it. It holds the writers of the history off for as long as it takes and needs free disk of up to twice the
+ * size of the file, so it is done when a person asks, and the activity list shows it while it runs.
  */
 export function Compact(): $CancellablePromise<void> {
     return $Call.ByID(931473381);
+}
+
+/**
+ * CompactionCost says what compacting the history asks of the disk, so that a window says it before a person starts a compaction that
+ * holds recording off for as long as it takes: the size of the history's file, the free space compacting may need (up to twice that
+ * size, as Compact says) and the free space the disk has, when the host can read it. It compacts nothing.
+ */
+export function CompactionCost(): $CancellablePromise<$models.GraphHistoryCompactionCost> {
+    return $Call.ByID(32128208).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
@@ -63,7 +74,7 @@ export function Compact(): $CancellablePromise<void> {
  */
 export function Coverage(request: $models.GraphHistoryCoverageRequest): $CancellablePromise<graphhistory$0.CoverageResult> {
     return $Call.ByID(3072490714, request).then(($result: any) => {
-        return $$createType2($result);
+        return $$createType3($result);
     });
 }
 
@@ -78,7 +89,7 @@ export function Coverage(request: $models.GraphHistoryCoverageRequest): $Cancell
  */
 export function Find(request: $models.GraphHistoryFindRequest): $CancellablePromise<$models.GraphHistoryMatches> {
     return $Call.ByID(547288827, request).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -89,7 +100,7 @@ export function Find(request: $models.GraphHistoryFindRequest): $CancellableProm
  */
 export function History(request: $models.GraphHistoryRequest): $CancellablePromise<graphhistory$0.HistoryResult> {
     return $Call.ByID(183067576, request).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -100,7 +111,31 @@ export function History(request: $models.GraphHistoryRequest): $CancellablePromi
  */
 export function Info(request: $models.GraphHistoryInfoRequest): $CancellablePromise<$models.GraphHistoryInfo> {
     return $Call.ByID(1506179548, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
+    });
+}
+
+/**
+ * KeepOlderDetails is a person's choice to keep the details that were recorded of some types of a connection before their plugins
+ * declared them sensitive: they stay in the history, and readable there. It also stops a removal that is under way, which keeps
+ * what it has not removed. A person may still choose to remove them later. It answers what stands of the connection after the
+ * choice.
+ */
+export function KeepOlderDetails(request: $models.GraphHistoryOlderDetailsDecision): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails> {
+    return $Call.ByID(3490915685, request).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+/**
+ * ListOlderDetails says, for every connection the host has something to say of, what stands of the details it recorded of its
+ * types before their plugins declared them sensitive: some await a person's choice, some are being removed, some were removed and
+ * some were kept. A connection with none is not listed, and a connection that is not connected is, while its types are. It reads
+ * the host's record and nothing of the history.
+ */
+export function ListOlderDetails(): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails[]> {
+    return $Call.ByID(49112148).then(($result: any) => {
+        return $$createType8($result);
     });
 }
 
@@ -110,7 +145,21 @@ export function Info(request: $models.GraphHistoryInfoRequest): $CancellableProm
  */
 export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest): $CancellablePromise<$models.GraphHistoryNeighbourhood> {
     return $Call.ByID(391794985, request).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType9($result);
+    });
+}
+
+/**
+ * RemoveOlderDetails is a person's choice to remove the details that were recorded of some types of a connection before their
+ * plugins declared them sensitive. The types are the ones the person was told about, and only they are chosen for. The host
+ * removes the details a few versions at a time, in the loop that maintains the history, and goes on after a restart; a person
+ * who chose to keep them may still choose this. What it removes is the labels and the recorded facts of those versions, and
+ * nothing else: their identities, their times and the relationships stay. It answers what stands of the connection after the
+ * choice.
+ */
+export function RemoveOlderDetails(request: $models.GraphHistoryOlderDetailsDecision): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails> {
+    return $Call.ByID(4176311956, request).then(($result: any) => {
+        return $$createType7($result);
     });
 }
 
@@ -124,16 +173,19 @@ export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest)
  */
 export function Statement(request: $models.GraphHistoryStatementRequest): $CancellablePromise<$models.GraphHistoryStatementResult> {
     return $Call.ByID(4063364541, request).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType10($result);
     });
 }
 
 // Private type creation functions
 const $$createType0 = graphhistory$0.CatalogResult.createFrom;
 const $$createType1 = $models.GraphHistoryChanges.createFrom;
-const $$createType2 = graphhistory$0.CoverageResult.createFrom;
-const $$createType3 = $models.GraphHistoryMatches.createFrom;
-const $$createType4 = graphhistory$0.HistoryResult.createFrom;
-const $$createType5 = $models.GraphHistoryInfo.createFrom;
-const $$createType6 = $models.GraphHistoryNeighbourhood.createFrom;
-const $$createType7 = $models.GraphHistoryStatementResult.createFrom;
+const $$createType2 = $models.GraphHistoryCompactionCost.createFrom;
+const $$createType3 = graphhistory$0.CoverageResult.createFrom;
+const $$createType4 = $models.GraphHistoryMatches.createFrom;
+const $$createType5 = graphhistory$0.HistoryResult.createFrom;
+const $$createType6 = $models.GraphHistoryInfo.createFrom;
+const $$createType7 = $models.GraphHistoryConnectionOlderDetails.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = $models.GraphHistoryNeighbourhood.createFrom;
+const $$createType10 = $models.GraphHistoryStatementResult.createFrom;

@@ -1,0 +1,451 @@
+package resource
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"maps"
+	"os"
+	"slices"
+	"sync"
+
+	"github.com/google/uuid"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
+	"github.com/omniviewdev/omniview/internal/appstate"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+)
+
+// The history cannot say whether a version of a resource ever held details: a version that lost its labels and its facts reads
+// as one that had none. So when a plugin declares a type sensitive after the host recorded details of it, only the host can know
+// that older ones may be in the history, and only the host can remember what the person decided about them. This is that memory.
+//
+// It has two parts. For each type of each connection, how the connection records the details of the type and since when: that is
+// what shows a plugin changing its declaration. And for each type of each history, which is what a pass of removal works on and
+// what two connections to the same cluster share, the question about the older details with the answer to it: the connections
+// it is about, what the person chose, and how far a removal has gone. It lives in a file of the state root, as the host's other
+// durable state does: written whole to a temporary file and renamed over the old one, readable by the current user alone, moved
+// aside when it cannot be read.
+
+const (
+	// graphHistoryDetailsFile is the file of the state root that holds the record.
+	graphHistoryDetailsFile = "graph-history-details.json"
+	// graphHistoryDetailsVersion is the version of the file. Another version is not read.
+	graphHistoryDetailsVersion = 1
+	// graphHistoryDetailsMode is the mode the file is written with.
+	graphHistoryDetailsMode = 0o600
+	// The limits of the record, which a file is read with and the host keeps when it writes one: a file the host wrote is never one it
+	// refuses to read. They bound the connections the settings can name, the types a connection follows (more than the ingest
+	// follows of one connection at once, since a type that left a plan keeps its question), the questions of all histories, the
+	// connections one question is about, and the size of the file the others lead to.
+	graphHistoryDetailsFileBytes   = 8 << 20
+	graphHistoryDetailsConnections = 1024
+	graphHistoryDetailsTypes       = 256
+	graphHistoryDetailsQuestions   = 4096
+	graphHistoryDetailsCovers      = 1024
+	// graphHistoryDetailsPast is how many earlier outcomes of the question about one type the record keeps: the ones a later
+	// question or a later choice replaced.
+	graphHistoryDetailsPast = 8
+)
+
+var (
+	// errDetailsRecord means the file of the record is not one this host reads.
+	errDetailsRecord = errors.New("graph history: the record of details is not valid")
+	// errDetailsNothing means a choice names a type that has no older details to choose about.
+	errDetailsNothing = errors.New("graph history: no older details of this type await a choice")
+	// errDetailsRemoved means a choice to keep older details names a type whose details were removed.
+	errDetailsRemoved = errors.New("graph history: the older details of this type were removed")
+	// errDetailsChanged means a choice names the question a person was shown, and the question is another by now.
+	errDetailsChanged = errors.New("graph history: the older details of this type changed since the person looked")
+)
+
+// detailsKey names one type of one connection.
+type detailsKey struct {
+	plugin     string
+	connection string
+	typ        string
+}
+
+// populationKey names one type of one history: the unit a question and a removal are about, whatever connections reach it.
+type populationKey struct {
+	environment graphhistory.Environment
+	typ         string
+}
+
+// detailsEntry is what the record says of how one connection records one type.
+type detailsEntry struct {
+	Type string `json:"type"`
+	// Name is what the plugin called the type when the host last saw it.
+	Name string `json:"name"`
+	// Environment is the history the connection records the type in, as the history named it.
+	Environment graphhistory.Environment `json:"environment"`
+	// Mode is how the connection last recorded the details of the type, and Since when it began to, as far as the host knows: the
+	// instant it first met the type, or the one it met the plugin's declaration change. A connection that records details again
+	// after a type was sensitive is the one place that says since when the history holds details that the person was not asked
+	// about, and a removal never removes anything recorded from then.
+	Mode  GraphHistoryDetails  `json:"mode"`
+	Since graphhistory.Instant `json:"since"`
+}
+
+// detailsCover is a connection a question is about.
+type detailsCover struct {
+	Plugin     string `json:"plugin"`
+	Connection string `json:"connection"`
+}
+
+// detailsQuestion is the question about the older details of one type of one history, and what was chosen. A question with no older
+// details is a marker: the host met the type sensitive, so a connection that comes to it later has no history to ask about.
+type detailsQuestion struct {
+	Environment graphhistory.Environment `json:"environment"`
+	Type        string                   `json:"type"`
+	// Name is what the plugin called the type when the host last saw it.
+	Name string `json:"name"`
+	// Covers are the connections the question is about, which a choice about it is for. A connection stays one after its type
+	// leaves its plan, or its history changes, for as long as the question is open.
+	Covers []detailsCover `json:"covers,omitempty"`
+	// Probe is set while the host has met the type sensitive with nothing in the record to say how the history holds it, and has not
+	// yet asked the history: it is asked as of this instant, before anything the host records of the type from then. It is kept with
+	// the history, not with a connection, so that a connection that leaves and comes back is not a new sight of the type: the
+	// versions that the host wrote since are not older details, and a question about them would be false.
+	Probe graphhistory.Instant `json:"probe,omitempty"`
+	// Older is the question about the details recorded before the type was declared sensitive, absent when there is none.
+	Older *olderDetails `json:"older,omitempty"`
+	// Next is the question about what was recorded after the instant a removal under way removes before, which is asked when the
+	// removal ends: details that were recorded again, and are withheld again.
+	Next *olderDetails `json:"next,omitempty"`
+	// Past are the outcomes of earlier questions, oldest first.
+	Past []olderDetails `json:"past,omitempty"`
+}
+
+// olderDetails is the question about the details a type had before its plugin declared it sensitive, and what was chosen.
+type olderDetails struct {
+	State GraphHistoryOlderDetailsState `json:"state"`
+	// Recorded is how the host recorded the details until it applied the declaration, empty when it cannot say.
+	Recorded GraphHistoryDetails `json:"recorded,omitempty"`
+	// Stopped is the instant the host applied the declaration, empty when it cannot say.
+	Stopped graphhistory.Instant `json:"stopped,omitempty"`
+	// Decided is the instant the person chose.
+	Decided graphhistory.Instant `json:"decided,omitempty"`
+	// Before is the instant a removal removes the details before. It is fixed once, so that a removal that goes on after a restart
+	// goes on with the same one: when details were recorded again since the question was asked, it is the instant they began to be,
+	// and otherwise the instant the history names at the first step.
+	Before graphhistory.Instant `json:"before,omitempty"`
+	// Removed is how many versions lost their details to the removal.
+	Removed int `json:"removed,omitempty"`
+	// Finished is the instant the removal ended.
+	Finished graphhistory.Instant `json:"finished,omitempty"`
+	// Failure is why the last step of the removal failed, empty when it did not.
+	Failure GraphHistoryRemovalFailure `json:"failure,omitempty"`
+}
+
+// detailsDocument is the file.
+type detailsDocument struct {
+	Version int `json:"version"`
+	// CompactedAt is the instant the host last began a compaction that ended, which is what makes a removal final in the files.
+	CompactedAt graphhistory.Instant `json:"compactedAt,omitempty"`
+	Connections []detailsConnection  `json:"connections"`
+	Questions   []detailsQuestion    `json:"questions"`
+}
+
+// detailsConnection is the entries of one connection.
+type detailsConnection struct {
+	Plugin     string         `json:"plugin"`
+	Connection string         `json:"connection"`
+	Types      []detailsEntry `json:"types"`
+}
+
+// GraphHistoryDetailsRecord is the host's record of how it recorded the details of the types of each connection, and of what a
+// person decided about the details recorded before a plugin declared a type sensitive. It survives a restart. The service
+// reads it, the ingest writes what it observes into it, and the loop that maintains the history removes the details it says
+// to.
+//
+// Its methods may be called on a nil record, which records nothing and says nothing: a host built without a history has none.
+type GraphHistoryDetailsRecord struct {
+	root *appstate.ScopedRoot
+	log  logging.Logger
+
+	mu          sync.Mutex
+	entries     map[detailsKey]*detailsEntry
+	questions   map[populationKey]*detailsQuestion
+	compactedAt graphhistory.Instant
+}
+
+// NewGraphHistoryDetailsRecord opens the record in the state root. A file that cannot be read is moved aside, never copied:
+// the host starts without a record, and asks again about whatever it can no longer rule out. A nil root keeps the record in
+// memory only.
+func NewGraphHistoryDetailsRecord(root *appstate.ScopedRoot, log logging.Logger) *GraphHistoryDetailsRecord {
+	record := &GraphHistoryDetailsRecord{
+		root: root, log: log, mu: sync.Mutex{}, entries: make(map[detailsKey]*detailsEntry), questions: make(map[populationKey]*detailsQuestion), compactedAt: "",
+	}
+	if root == nil {
+		return record
+	}
+	if err := record.load(); err != nil {
+		record.entries, record.questions, record.compactedAt = make(map[detailsKey]*detailsEntry), make(map[populationKey]*detailsQuestion), ""
+		_, quarantineErr := root.Quarantine(graphHistoryDetailsFile)
+		log.Errorw(context.Background(), "graph history could not read its record of details", "errorClass", telemetryutil.ErrorClass(err), "movedAside", quarantineErr == nil)
+	}
+	return record
+}
+
+// load reads the file into the record. A file that is not there is an empty record. What is not a regular file, or is larger than the
+// record may be, is not read: a pipe would wait for a writer, and a file of any size would be read whole.
+func (d *GraphHistoryDetailsRecord) load() error {
+	info, err := d.root.Stat(graphHistoryDetailsFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > graphHistoryDetailsFileBytes {
+		return errDetailsRecord
+	}
+	file, err := d.root.OpenFile(graphHistoryDetailsFile, os.O_RDONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	raw, err := io.ReadAll(io.LimitReader(file, graphHistoryDetailsFileBytes+1))
+	if err != nil {
+		return err
+	}
+	if len(raw) > graphHistoryDetailsFileBytes {
+		return errDetailsRecord
+	}
+	var document detailsDocument
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err = decoder.Decode(&document); err != nil {
+		return err
+	}
+	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
+		return errDetailsRecord
+	}
+	entries, questions, err := recordOf(&document)
+	if err != nil {
+		return err
+	}
+	d.entries, d.questions, d.compactedAt = entries, questions, document.CompactedAt
+	return nil
+}
+
+// recordOf checks a document and returns what it holds.
+func recordOf(document *detailsDocument) (map[detailsKey]*detailsEntry, map[populationKey]*detailsQuestion, error) {
+	if document.Version != graphHistoryDetailsVersion || len(document.Connections) > graphHistoryDetailsConnections || len(document.Questions) > graphHistoryDetailsQuestions ||
+		!validInstantOrNone(document.CompactedAt) {
+		return nil, nil, errDetailsRecord
+	}
+	entries := make(map[detailsKey]*detailsEntry)
+	for i := range document.Connections {
+		connection := &document.Connections[i]
+		if !graphHistoryText(connection.Plugin) || connection.Plugin == "" || !graphHistoryText(connection.Connection) || connection.Connection == "" ||
+			len(connection.Types) > graphHistoryDetailsTypes {
+			return nil, nil, errDetailsRecord
+		}
+		for j := range connection.Types {
+			entry := &connection.Types[j]
+			key := detailsKey{plugin: connection.Plugin, connection: connection.Connection, typ: entry.Type}
+			if _, repeated := entries[key]; repeated || !entry.valid() {
+				return nil, nil, errDetailsRecord
+			}
+			entries[key] = entry
+		}
+	}
+	questions := make(map[populationKey]*detailsQuestion)
+	for i := range document.Questions {
+		question := &document.Questions[i]
+		key := populationKey{environment: question.Environment, typ: question.Type}
+		if _, repeated := questions[key]; repeated || !question.valid() {
+			return nil, nil, errDetailsRecord
+		}
+		questions[key] = question
+	}
+	return entries, questions, nil
+}
+
+func validInstantOrNone(instant graphhistory.Instant) bool {
+	_, err := instant.Micros()
+	return err == nil
+}
+
+func validMode(mode GraphHistoryDetails) bool {
+	switch mode {
+	case GraphHistoryDetailsRecorded, GraphHistoryDetailsUndeclared, GraphHistoryDetailsSensitive:
+		return true
+	}
+	return false
+}
+
+// valid reports whether an entry read from the file is one the host could have written.
+func (e *detailsEntry) valid() bool {
+	return e.Type != "" && graphHistoryText(e.Type) && graphHistoryText(e.Name) && e.Environment != "" && graphhistory.ValidText(string(e.Environment)) &&
+		validMode(e.Mode) && validInstantOrNone(e.Since)
+}
+
+// valid reports whether a question read from the file is one the host could have written.
+func (q *detailsQuestion) valid() bool {
+	if q.Type == "" || !graphHistoryText(q.Type) || !graphHistoryText(q.Name) || q.Environment == "" || !graphhistory.ValidText(string(q.Environment)) ||
+		len(q.Covers) > graphHistoryDetailsCovers || len(q.Past) > graphHistoryDetailsPast || !validInstantOrNone(q.Probe) {
+		return false
+	}
+	if slices.ContainsFunc(q.Covers, func(c detailsCover) bool {
+		return c.Plugin == "" || !graphHistoryText(c.Plugin) || c.Connection == "" || !graphHistoryText(c.Connection)
+	}) {
+		return false
+	}
+	if (q.Older != nil && !q.Older.valid()) || (q.Next != nil && (q.Older == nil || q.Older.State != GraphHistoryOlderDetailsRemoving || !q.Next.valid())) {
+		return false
+	}
+	return !slices.ContainsFunc(q.Past, func(past olderDetails) bool { return !past.valid() })
+}
+
+func (o *olderDetails) valid() bool {
+	switch o.State {
+	case GraphHistoryOlderDetailsAwaiting, GraphHistoryOlderDetailsRemoving, GraphHistoryOlderDetailsRemoved, GraphHistoryOlderDetailsKept:
+	default:
+		return false
+	}
+	switch o.Failure {
+	case "", GraphHistoryRemovalUnavailable, GraphHistoryRemovalLimit, GraphHistoryRemovalTimedOut, GraphHistoryRemovalFailed:
+	default:
+		return false
+	}
+	return (o.Recorded == "" || o.Recorded == GraphHistoryDetailsRecorded || o.Recorded == GraphHistoryDetailsUndeclared) && o.Removed >= 0 &&
+		validInstantOrNone(o.Stopped) && validInstantOrNone(o.Decided) && validInstantOrNone(o.Before) && validInstantOrNone(o.Finished)
+}
+
+// documentLocked returns the file as the record stands, in an order that does not change from one write to the next.
+func (d *GraphHistoryDetailsRecord) documentLocked() detailsDocument {
+	byConnection := make(map[[2]string][]detailsEntry)
+	for key, entry := range d.entries {
+		pair := [2]string{key.plugin, key.connection}
+		byConnection[pair] = append(byConnection[pair], *entry)
+	}
+	document := detailsDocument{
+		Version: graphHistoryDetailsVersion, CompactedAt: d.compactedAt, Connections: make([]detailsConnection, 0, len(byConnection)), Questions: make([]detailsQuestion, 0, len(d.questions)),
+	}
+	for pair, types := range byConnection {
+		slices.SortFunc(types, func(a, b detailsEntry) int { return cmp.Compare(a.Type, b.Type) })
+		document.Connections = append(document.Connections, detailsConnection{Plugin: pair[0], Connection: pair[1], Types: types})
+	}
+	slices.SortFunc(document.Connections, func(a, b detailsConnection) int {
+		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection))
+	})
+	for _, question := range d.questions {
+		document.Questions = append(document.Questions, *question)
+	}
+	slices.SortFunc(document.Questions, func(a, b detailsQuestion) int {
+		return cmp.Or(cmp.Compare(a.Environment, b.Environment), cmp.Compare(a.Type, b.Type))
+	})
+	return document
+}
+
+// withinLimitsLocked reports whether the record is within the limits a file is read with.
+func (d *GraphHistoryDetailsRecord) withinLimitsLocked() bool {
+	connections := make(map[[2]string]int)
+	for key := range d.entries {
+		connections[[2]string{key.plugin, key.connection}]++
+	}
+	if len(connections) > graphHistoryDetailsConnections || len(d.questions) > graphHistoryDetailsQuestions {
+		return false
+	}
+	for _, types := range connections {
+		if types > graphHistoryDetailsTypes {
+			return false
+		}
+	}
+	return !slices.ContainsFunc(slices.Collect(maps.Values(d.questions)), func(q *detailsQuestion) bool { return len(q.Covers) > graphHistoryDetailsCovers })
+}
+
+// trimLocked brings the record within its limits, and reports whether it changed. It drops what the host can observe again, in an order that
+// does not change: the entries of the connections that sort last, which cost a question that the history is asked, and the markers
+// that sort last, which cost the same. A question that is open is never dropped, and a connection past the limit of covers is not
+// added to one.
+func (d *GraphHistoryDetailsRecord) trimLocked() bool {
+	changed := false
+	byConnection := make(map[[2]string][]detailsKey)
+	for key := range d.entries {
+		pair := [2]string{key.plugin, key.connection}
+		byConnection[pair] = append(byConnection[pair], key)
+	}
+	pairs := slices.SortedFunc(maps.Keys(byConnection), func(a, b [2]string) int { return cmp.Or(cmp.Compare(a[0], b[0]), cmp.Compare(a[1], b[1])) })
+	for i, pair := range pairs {
+		keys := byConnection[pair]
+		slices.SortFunc(keys, compareKeys)
+		drop := i >= graphHistoryDetailsConnections
+		for j, key := range keys {
+			if drop || j >= graphHistoryDetailsTypes {
+				delete(d.entries, key)
+				changed = true
+			}
+		}
+	}
+	if len(d.questions) > graphHistoryDetailsQuestions {
+		markers := make([]populationKey, 0, len(d.questions))
+		for key, question := range d.questions {
+			if question.Older == nil && question.Next == nil && len(question.Past) == 0 {
+				markers = append(markers, key)
+			}
+		}
+		slices.SortFunc(markers, comparePopulations)
+		for len(d.questions) > graphHistoryDetailsQuestions && len(markers) > 0 {
+			delete(d.questions, markers[len(markers)-1])
+			markers = markers[:len(markers)-1]
+			changed = true
+		}
+	}
+	return changed
+}
+
+func comparePopulations(a, b populationKey) int {
+	return cmp.Or(cmp.Compare(a.environment, b.environment), cmp.Compare(a.typ, b.typ))
+}
+
+// saveLocked writes the record: whole, to a file of its own, flushed to disk and renamed over the old one, so that a crash
+// leaves the old record or the new one and never half of either.
+func (d *GraphHistoryDetailsRecord) saveLocked() error {
+	if d.root == nil {
+		return nil
+	}
+	if !d.withinLimitsLocked() {
+		return errDetailsRecord
+	}
+	data, err := json.Marshal(d.documentLocked())
+	if err != nil {
+		return err
+	}
+	if len(data) > graphHistoryDetailsFileBytes {
+		return errDetailsRecord
+	}
+	temporary := "graph-history-details-" + uuid.NewString() + ".tmp"
+	file, err := d.root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, graphHistoryDetailsMode)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = d.root.Remove(temporary) }()
+	if _, err = file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err = file.Sync(); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err = file.Close(); err != nil {
+		return err
+	}
+	return d.root.Rename(temporary, graphHistoryDetailsFile)
+}
+
+// saveQuietLocked writes the record and logs a failure: for what the host can observe again if the write is lost, which is
+// everything but a choice.
+func (d *GraphHistoryDetailsRecord) saveQuietLocked() {
+	if err := d.saveLocked(); err != nil {
+		d.log.Warnw(context.Background(), "graph history could not write its record of details", "errorClass", telemetryutil.ErrorClass(err))
+	}
+}

@@ -65,6 +65,7 @@ type ingestSink struct {
 	handler func(graphhistory.Event)
 	failing map[string][]error
 	broken  []string
+	stamp   graphhistory.Instant
 	// live is what the sink says the history holds as the live version of each resource it was given, and opened how many
 	// versions it opened for it: the history opens one when the content it is given differs from the live version's, as
 	// [graphhistory.Upsert] says.
@@ -189,6 +190,19 @@ func (s *ingestSink) Flush(context.Context) error  { return nil }
 func (s *ingestSink) Resume(context.Context) error { return nil }
 func (s *ingestSink) Close(context.Context) error  { return nil }
 
+// Clock is what the test says the clock of the sink reads: nothing until it says, as a sink that cannot say.
+func (s *ingestSink) Clock() graphhistory.Instant {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stamp
+}
+
+func (s *ingestSink) setClock(instant graphhistory.Instant) {
+	s.mu.Lock()
+	s.stamp = instant
+	s.mu.Unlock()
+}
+
 func (s *ingestSink) SetEventHandler(handler func(graphhistory.Event)) {
 	s.mu.Lock()
 	s.handler = handler
@@ -203,11 +217,27 @@ func (s *ingestSettings) NeighbourhoodDepth() int     { return 2 }
 func (s *ingestSettings) RetentionDays() int          { return 30 }
 func (s *ingestSettings) MaxSizeBytes() int64         { return 1 << 30 }
 
-// ingestFakeClock is the time the ingest waits on: a wait ends when the test says so.
+// ingestFakeClock is the time the ingest reads and waits on: a wait ends when the test says so, and the time is the one the test
+// set, a day of a past year, until it moves it.
 type ingestFakeClock struct {
 	mu      sync.Mutex
 	waiters []chan time.Time
 	delays  []time.Duration
+	moved   time.Duration
+}
+
+// Now is the time the test says it is.
+func (c *ingestFakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC).Add(c.moved)
+}
+
+// move sets the time forward.
+func (c *ingestFakeClock) move(by time.Duration) {
+	c.mu.Lock()
+	c.moved += by
+	c.mu.Unlock()
 }
 
 func (c *ingestFakeClock) After(delay time.Duration) <-chan time.Time {

@@ -53,6 +53,15 @@ type Sink interface {
 	// Resume ends a stop for want of disk space: the sink sends the batch it held, and the rest. The host calls it when it
 	// has told the person and there is room.
 	Resume(ctx context.Context) error
+	// Clock returns an instant that fences what the sink has written from what it writes after: it is later than the stamp of
+	// every frame the sink has given so far, and every frame it stamps after the call is stamped later than it, whatever a step of
+	// a clock does. It is the clock the versions are stamped with, and not the host's. The host takes the instants it keeps of what
+	// it recorded from it, such as the moment it first met a type whose plugin declares it sensitive and the moment a type was
+	// recorded with details again, so that they compare with the instants of the versions: the versions that began before such an
+	// instant are the ones written before it, and the history is asked and redacted as of it. It reads no file and waits for no
+	// writer, so the host calls it on the path of a connection that starts. It returns the empty instant when the sink cannot say,
+	// and the host then uses its own clock.
+	Clock() Instant
 	// Close refuses new frames, writes what is queued, resets every population that was written since its last reset,
 	// and releases the files. Called on a [Backend] it ends the backend: every call after it is [ErrClosed]. It may be
 	// called again and returns the same result.

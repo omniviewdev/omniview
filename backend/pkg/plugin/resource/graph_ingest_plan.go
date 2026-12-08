@@ -105,6 +105,9 @@ type ingestPlan struct {
 	skipped  []ingestSkip
 	// unrecorded lists, sorted, the relationship types the catalog declares of which no declaration is recorded.
 	unrecorded []string
+	// names holds what the plugin calls each type the plan records. A source never reads it, so a plugin that renames a type
+	// does not make the type start again.
+	names map[string]string
 }
 
 // ingestHolderIsObject says which end of a relationship holds its edge. The origin of a relationship holds it, as the
@@ -283,6 +286,10 @@ func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.Rel
 		plan.types[i].declarations = ingestDeclarationsOf(plan.types[i].typ, declared, byType, kept)
 	}
 	slices.SortFunc(plan.types, func(a, b ingestType) int { return cmp.Compare(a.typ, b.typ) })
+	plan.names = make(map[string]string, len(plan.types))
+	for _, t := range plan.types {
+		plan.names[t.typ] = byType[t.typ].DisplayName
+	}
 	slices.SortFunc(plan.skipped, func(a, b ingestSkip) int { return cmp.Compare(a.typ, b.typ) })
 	return plan
 }

@@ -62,9 +62,13 @@ func (u unavailable) Flush(context.Context) error                 { return nil }
 func (u unavailable) Resume(context.Context) error                { return nil }
 func (u unavailable) Close(context.Context) error                 { return nil }
 func (u unavailable) SetEventHandler(func(Event))                 {}
+func (u unavailable) Clock() Instant                              { return "" }
 
 func (u unavailable) Usage(context.Context) (Usage, error) { return Usage{}, u.err() }
 func (u unavailable) Expire(context.Context, ExpireRequest) (ExpireResult, error) {
 	return ExpireResult{}, u.err()
+}
+func (u unavailable) Redact(context.Context, RedactRequest) (RedactResult, error) {
+	return RedactResult{}, u.err()
 }
 func (u unavailable) Compact(context.Context) error { return u.err() }
