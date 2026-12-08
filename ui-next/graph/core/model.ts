@@ -311,6 +311,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let selection = remembered.selection;
   let nowMs = clock.now();
   let info: { readonly kind: 'idle' } | { readonly kind: 'loading' } | { readonly kind: 'ready'; readonly value: GraphHistoryInfo } | { readonly kind: 'failed'; readonly problem: Problem } = { kind: 'idle' };
+  /** The instant the person last chose to clear the history of the connection, as the host said it when this page last read what it records of it, or undefined before it read any. Another instant means that what the page drew of the history is of what was deleted. */
+  let clearedSeen: string | undefined;
   let kindNames: ReadonlyMap<string, string> = new Map();
   let graph: GraphView = { kind: 'idle' };
   let coverage: { readonly state: AxisView['coverage']; readonly bands: AxisView['bands']; readonly unitsCut: boolean } = { state: 'idle', bands: undefined, unitsCut: false };
@@ -675,7 +677,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     infoLane.start(key, { pluginID: request.plugin, connection: request.connection }, (outcome) => {
-      info = outcome.ok ? { kind: 'ready', value: outcome.answer } : { kind: 'failed', problem: problemOf(outcome.error) };
+      if (outcome.ok) {
+        const cleared = outcome.answer.recording?.cleared ?? '';
+        // The history was cleared since the page read it: every answer it holds, and every read in flight, is of what was deleted, and none of it is drawn again. The host has no event for it, so this is how a page learns that: by the next time it asks.
+        if (clearedSeen !== undefined && clearedSeen !== cleared) {
+          resetConnection();
+        }
+
+        clearedSeen = cleared;
+        info = { kind: 'ready', value: outcome.answer };
+      } else {
+        info = { kind: 'failed', problem: problemOf(outcome.error) };
+      }
+
       sync();
       emit();
     });
@@ -1133,8 +1147,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     syncCatalog(access);
   }
 
-  /** Forgets what was read for a connection when the page is about another: nothing of one connection is drawn in another. */
-  const resetConnection = (): void => {
+  /** Forgets what was read for a connection when the page is about another, or when its history was cleared: nothing of one connection is drawn in another, and nothing of a history is drawn once it was deleted. */
+  function resetConnection(): void {
     for (const lane of lanes) {
       lane.stop();
     }
@@ -1142,6 +1156,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     findRest?.();
     findRest = undefined;
     info = { kind: 'idle' };
+    clearedSeen = undefined;
     kindNames = new Map();
     graph = { kind: 'idle' };
     graphBase = '';
@@ -1174,7 +1189,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     joins = [];
     carriers = [];
     kindProvider = '';
-  };
+  }
 
   /** Makes `next` what the page shows, and tells the route when the person did it. */
   const move = (next: GraphRequest, how: 'replace' | 'push' | undefined): void => {

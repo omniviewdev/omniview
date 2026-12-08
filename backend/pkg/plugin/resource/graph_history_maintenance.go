@@ -145,8 +145,11 @@ func (s *GraphHistoryService) maintain(ctx context.Context, done chan struct{}) 
 		}
 		s.trim(ctx)
 		wait = graphHistoryLookEvery
-		if s.maintainDetails(ctx) {
-			// A removal gave the loop back after its budget: the retention and the size limit were looked at, and it goes on after the shortest pause.
+		// A clearing goes before a removal of details: it takes the questions of the history it clears out of the record, which cancels a
+		// removal of that history before the removal takes another step.
+		clearing := s.maintainClears(ctx)
+		if s.maintainDetails(ctx) || clearing {
+			// A clearing or a removal gave the loop back after its budget: the retention and the size limit were looked at, and it goes on after the shortest pause.
 			wait = graphHistoryPauseLeast
 		}
 	}

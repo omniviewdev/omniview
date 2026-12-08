@@ -46,6 +46,7 @@ func TestAnUnavailableBackendSaysWhyAndServesNothing(t *testing.T) {
 		"Usage":         second(backend.Usage(ctx)),
 		"Expire":        second(backend.Expire(ctx, graphhistory.ExpireRequest{Horizon: "1", MaxRows: 1})),
 		"Redact":        second(backend.Redact(ctx, graphhistory.RedactRequest{Population: population, Before: "1", MaxVersions: 1})),
+		"Clear":         second(backend.Clear(ctx, graphhistory.ClearRequest{Environment: "env-1", Before: "1", MaxRows: 1})),
 		"Compact":       backend.Compact(ctx),
 	}
 	for call, err := range failing {

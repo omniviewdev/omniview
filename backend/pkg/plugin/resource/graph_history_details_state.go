@@ -60,6 +60,7 @@ func (d *GraphHistoryDetailsRecord) observe(plugin, connection string, seen []de
 	present := make(map[string]bool, len(seen))
 	for _, one := range seen {
 		present[one.typ] = true
+		changed = d.knowHistoryLocked(plugin, connection, one.environment) || changed
 		key := detailsKey{plugin: plugin, connection: connection, typ: one.typ}
 		entry := d.entries[key]
 		if entry == nil || entry.Environment != one.environment {
@@ -289,7 +290,7 @@ func (d *GraphHistoryDetailsRecord) probes() []detailsProbe {
 	defer d.mu.Unlock()
 	var found []detailsProbe
 	for population, question := range d.questions {
-		if question.Probe != "" && d.withheldLocked(question) {
+		if question.Probe != "" && d.withheldLocked(question) && !d.clearingLocked(population.environment) {
 			found = append(found, detailsProbe{environment: population.environment, typ: population.typ, at: question.Probe})
 		}
 	}
@@ -440,7 +441,8 @@ type detailsPass struct {
 	before graphhistory.Instant
 }
 
-// nextRemoval returns the first removal the person chose that is not finished and is not among skip, in a fixed order.
+// nextRemoval returns the first removal the person chose that is not finished and is not among skip, in a fixed order. A history that
+// is being cleared has none: the clearing deletes what a removal would, and the history is closed.
 func (d *GraphHistoryDetailsRecord) nextRemoval(skip map[populationKey]bool) (detailsPass, bool) {
 	var none detailsPass
 	if d == nil {
@@ -451,7 +453,7 @@ func (d *GraphHistoryDetailsRecord) nextRemoval(skip map[populationKey]bool) (de
 	var found *detailsQuestion
 	var foundKey populationKey
 	for key, question := range d.questions {
-		if question.Older == nil || question.Older.State != GraphHistoryOlderDetailsRemoving || skip[key] {
+		if question.Older == nil || question.Older.State != GraphHistoryOlderDetailsRemoving || skip[key] || d.clearingLocked(key.environment) {
 			continue
 		}
 		if found == nil || comparePopulations(key, foundKey) < 0 {
@@ -581,7 +583,7 @@ func (d *GraphHistoryDetailsRecord) compacted(began time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.compactedAt = graphhistory.InstantOf(began)
-	if len(d.entries) > 0 || len(d.questions) > 0 {
+	if len(d.entries) > 0 || len(d.questions) > 0 || len(d.clears) > 0 {
 		d.saveQuietLocked()
 	}
 }
@@ -607,9 +609,11 @@ func (d *GraphHistoryDetailsRecord) prune(recorded func(plugin, connection strin
 	}
 }
 
-// forget takes a connection that a person removed out of the record: its entries, and its place in the questions it was one of the
-// connections of, so that no notice names a connection that is gone. A question stays with the history it is about, as the details
-// are still in it, and a connection that comes to the history later is told of them.
+// forget takes a connection that a person removed out of the record: its entries, the histories it recorded into, and its place in the
+// questions it was one of the connections of and in the clearings that were chosen for it, so that no notice names a connection that is
+// gone. A question stays with the history it is about, as the details are still in it, and a connection that comes to the history later
+// is told of them. A clearing stays whatever its covers are: it is of the history, and the marker that says the history was cleared is
+// what a window that read it compares with.
 func (d *GraphHistoryDetailsRecord) forget(plugin, connection string) {
 	if d == nil {
 		return
@@ -623,11 +627,22 @@ func (d *GraphHistoryDetailsRecord) forget(plugin, connection string) {
 			changed = true
 		}
 	}
+	for history := range d.histories {
+		if history.Plugin == plugin && history.Connection == connection {
+			delete(d.histories, history)
+			changed = true
+		}
+	}
 	gone := detailsCover{Plugin: plugin, Connection: connection}
 	for _, question := range d.questions {
 		held := len(question.Covers)
 		question.Covers = slices.DeleteFunc(question.Covers, func(cover detailsCover) bool { return cover == gone })
 		changed = changed || len(question.Covers) != held
+	}
+	for _, cleared := range d.clears {
+		held := len(cleared.Covers)
+		cleared.Covers = slices.DeleteFunc(cleared.Covers, func(cover detailsCover) bool { return cover == gone })
+		changed = changed || len(cleared.Covers) != held
 	}
 	if changed {
 		d.saveQuietLocked()

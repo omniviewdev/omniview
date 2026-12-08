@@ -28,7 +28,29 @@ describe('GraphHistoryGuide', () => {
     expect(said.getByText('Nothing is recorded until you turn a connection on.')).toBeInTheDocument();
     expect(said.getByText(/recorded, and read, only as far as its own access reaches: a kind of resource it cannot read is left out\./)).toBeInTheDocument();
     expect(said.getByText(/including what other connections to the same system recorded and what was recorded before its own access began\./)).toBeInTheDocument();
-    for (const state of ['Awaiting choice:', 'Removing:', 'Waiting:', 'Paused:', 'Removed:', 'Removed, not compacted:', 'Kept:', 'Not known:', 'Same history:', 'Sensitive:', 'No access:', 'Can’t record:']) {
+    for (const state of [
+      'Awaiting choice:',
+      'Removing:',
+      'Waiting:',
+      'Paused:',
+      'Removed:',
+      'Removed, not compacted:',
+      'Kept:',
+      'Not known:',
+      'Same history:',
+      'Sensitive:',
+      'No access:',
+      'Can’t record:',
+      // The clearing of a history: what is deleted while it goes on, what stopped it, what is left in the files, whom a choice is for, where the choice is made, and what a lost record may have lost.
+      'Clearing:',
+      'Clearing paused:',
+      'Partly cleared:',
+      'Cleared:',
+      'Cleared, not compacted:',
+      'Also clears for:',
+      'More:',
+      'Record lost:',
+    ]) {
       expect(said.getByText(new RegExp(`^${state}`))).toBeInTheDocument();
     }
 

@@ -1,6 +1,6 @@
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
-import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
-import { screen } from '@testing-library/react';
+import type { GraphHistoryConnectionClear, GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
+import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expectNoProse } from '../../../testing/prose';
 import { category, hostSnapshot, setting } from '../model/testing';
@@ -27,6 +27,20 @@ const type = (name: string, state: GraphHistoryOlderDetails['state'], rest: Part
   ...rest,
 });
 const entry = (connectionId: string, types: readonly GraphHistoryOlderDetails[]): GraphHistoryConnectionOlderDetails => ({ pluginID: 'acme', connection: connectionId, types: [...types] });
+const clearing = (connection: string, rest: Partial<GraphHistoryConnectionClear> = {}): GraphHistoryConnectionClear => ({
+  pluginID: 'acme',
+  connection,
+  state: 'idle',
+  clearable: true,
+  histories: 1,
+  also: [],
+  removed: 0,
+  finished: '',
+  stoppable: false,
+  stopping: false,
+  compacted: false,
+  ...rest,
+});
 
 const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
   setting('connections', 'text', 'Recorded connections', 'The connections whose history is recorded, none until turned on. Managed with the list on this page.', '[]'),
@@ -38,11 +52,12 @@ const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
 const snapshot = (): HostSnapshot => {
   const base = hostSnapshot();
   const connections = history.settings.connections;
-  const recorded = JSON.stringify(['c1', 'c2', 'c3', 'c4'].map((connection) => ({ plugin: 'acme', connection })));
+  const recorded = JSON.stringify(['c1', 'c2', 'c3', 'c4', 'c5'].map((connection) => ({ plugin: 'acme', connection })));
   return { ...base, categories: { ...base.categories, graphHistory: { ...history, settings: { ...history.settings, ...(connections === undefined ? {} : { connections: { ...connections, value: recorded } }) } } } };
 };
 
-// What the host's services answer: every state of the older details at once, which is the page a person found full of alerts, and a connection (c3) whose access reaches no kind of its resources.
+// What the host's services answer: every state of the older details at once, which is the page a person found full of alerts, every state of the clearing of a history (one to clear, one that failed and may be stopped, one cleared and not
+// compacted, one cleared and compacted, one that was stopped), a record the host lost, and a connection (c3) whose access reaches no kind of its resources.
 vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   ...(await importOriginal<typeof RuntimeApi>()),
   GraphHistoryClient: {
@@ -54,6 +69,15 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
     ],
     RemoveOlderDetails: async () => entry('c1', []),
     KeepOlderDetails: async () => entry('c1', []),
+    ListClearable: async () => [
+      clearing('c1', { also: [{ pluginID: 'acme', connection: 'c4' }] }),
+      clearing('c2', { state: 'clearing', removed: 3000, failure: 'timedOut', stoppable: true }),
+      clearing('c3', { state: 'cleared', removed: 12, finished: MARCH, clearable: false }),
+      clearing('c4', { state: 'cleared', removed: 40, finished: MARCH, compacted: true, also: [{ pluginID: 'acme', connection: 'c1' }] }),
+      clearing('c5', { state: 'stopped', removed: 40, finished: MARCH }),
+    ],
+    ClearHistory: async () => clearing('c1', { state: 'clearing' }),
+    RecordLoss: async () => ({ unreadable: MARCH }),
     Compact: async () => undefined,
     CompactionCost: async () => ({ fileBytes: 14_000_000_000, neededBytes: 28_000_000_000, freeBytes: 21_000_000_000, freeKnown: true }),
     Info: async (request: { readonly route: { readonly connection: string } }) => ({
@@ -66,7 +90,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
     }),
   },
   ResourceClient: {
-    GetAllConnectionStates: async () => ({ acme: ['c1', 'c2', 'c3', 'c4'].map((id) => ({ connection: { id, name: `Connection ${id}` } })) }),
+    GetAllConnectionStates: async () => ({ acme: ['c1', 'c2', 'c3', 'c4', 'c5'].map((id) => ({ connection: { id, name: `Connection ${id}` } })) }),
   },
   SettingsService: {
     GetSnapshot: async () => snapshot(),
@@ -101,7 +125,7 @@ describe('the Resource history page', () => {
     expect(screen.getByRole('img', { name: 'About Graph depth' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'About resource history' })).toHaveLength(1);
     // The disk has less free than compacting may need: red, with its mark.
-    expect(screen.getByRole('img', { name: 'Not enough room' })).toBeInTheDocument();
+    expect((await screen.findAllByRole('img', { name: 'Not enough room' })).length).toBeGreaterThanOrEqual(1);
     // The one connection whose access reaches nothing is marked, in two words, on its own row.
     const marks = await screen.findAllByRole('img', { name: 'No access' });
     expect(marks).toHaveLength(1);
@@ -114,5 +138,21 @@ describe('the Resource history page', () => {
     const tinted = [...page.querySelectorAll('[data-ov-part="older-row"][data-ov-tone="warning"]')].map((row) => row.getAttribute('data-ov-state'));
     expect(tinted).toEqual(['awaiting']);
     expect(page.querySelector('[data-ov-part="older-row"][data-ov-state="removing"] [data-ov-glyph="pause"]')).not.toBeNull();
+    // Every state of the clearing is a line under its connection's row, and the rows that can be cleared have the small control that opens their menu: a mark for each state and no sentence (`expectNoProse(page)` above holds them all).
+    expect(await screen.findAllByRole('button', { name: /^More about / }), 'the history that was cleared and records again can be cleared, as the one nothing was chosen for, and the one that was stopped').toHaveLength(3);
+    expect(screen.queryByRole('button', { name: 'Clear' }), 'no row has a button of its own for it').toBeNull();
+    expect([...page.querySelectorAll('[data-ov-part="clear-line"]')].map((line) => line.getAttribute('data-ov-state'))).toEqual(['clearing', 'cleared', 'cleared', 'stopped']);
+    expect(page.querySelector('[data-ov-part="clear-line"][data-ov-state="clearing"] [data-ov-glyph="pause"]')).not.toBeNull();
+    expect(screen.getByRole('img', { name: 'Cleared, not compacted' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Partly cleared' })).toBeInTheDocument();
+    // The record the host lost is one mark on the section.
+    expect(await screen.findAllByRole('img', { name: 'Record lost' })).toHaveLength(1);
+    const connections = screen.getByRole('list', { name: 'Connections of acme' });
+    const rowOf = (name: string): HTMLElement => within(connections).getByText(name).closest('li') ?? connections;
+    expect(within(rowOf('Connection c1')).getByRole('button', { name: 'More about Connection c1' })).toBeInTheDocument();
+    // The clearing that failed so many times that it may be stopped offers Stop beside Retry, in the row of its connection.
+    expect(within(rowOf('Connection c2')).getByRole('button', { name: 'Stop' })).toHaveAccessibleDescription('Stop clearing the recorded history of Connection c2');
+    expect(within(rowOf('Connection c2')).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expectNoProse(page);
   });
 });

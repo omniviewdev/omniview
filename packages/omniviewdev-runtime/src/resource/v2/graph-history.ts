@@ -153,6 +153,54 @@ export type GraphHistoryCompactionCost = {
 };
 
 /**
+ * What stands of the clearing of the history a connection recorded into. A person chooses to clear a history, which deletes everything recorded in it for good, and the host does it a few rows at a time.
+ *
+ * - `idle`: the history is not being cleared and nothing that was cleared waits for a compaction.
+ * - `clearing`: the person chose to clear it and the host is clearing it. Nothing is read from the history and no connection records into it until the host has finished, and then each connection that records it lists its resources again. `removed` says how many rows have been deleted so far, and `failure` why the clearing stopped, when it did.
+ * - `cleared`: the host cleared it. What it recorded since is what the history holds. The bytes of what was deleted may stay in the files of the history until it is compacted, which `compacted` says.
+ * - `stopped`: the person stopped a clearing that could not go on, and the host opened the history again as it was: what the clearing had deleted stays deleted, what it had not is there and is read. `removed` says how many rows were deleted. The bytes of what was deleted may stay in the files until the history is compacted, which `compacted` says.
+ */
+export type GraphHistoryClearState = 'idle' | 'clearing' | 'cleared' | 'stopped';
+
+/** What the host says of the history one connection recorded into, for a window to offer to clear it and to say how far a clearing has gone. The host keeps which histories a connection recorded into whether its recording is on or off, so a person who turned recording off can still delete what was recorded. A connection the host knows no history of is not listed. */
+export type GraphHistoryConnectionClear = {
+  readonly pluginID: string;
+  readonly connection: string;
+  readonly state: GraphHistoryClearState;
+  /** True when the host knows a history the connection recorded into, which is what a choice to clear is about. False for a connection that is listed for the history it was cleared of and recorded nothing since. */
+  readonly clearable: boolean;
+  /** How many histories a choice to clear from this connection clears: every one the host knows it recorded into, which is one but for a connection whose types are in other environments. A window says how many when it is more than one. Zero for a connection that is listed for the history it was cleared of and recorded nothing since. */
+  readonly histories: number;
+  /** The other connections that have the same history, whether they record now or not, and whose recorded history is cleared with this one's. A window names every one in the question it asks. Empty when this connection is the only one. */
+  readonly also: readonly GraphHistoryCoveredConnection[];
+  /** The number of rows deleted of the history so far, or in all when the host has finished. */
+  readonly removed: number;
+  /** The instant the host finished clearing the history. Empty until the state is `cleared`. */
+  readonly finished: GraphHistoryInstant;
+  /** Why a clearing that is not finished stopped. Absent when it did not. */
+  readonly failure?: GraphHistoryRemovalFailure;
+  /** True when a person may stop the clearing: it has failed several looks in a row, or its last look found the history unavailable, and nobody chose to stop it yet. Stopping opens the history again as it is, partly cleared. */
+  readonly stoppable: boolean;
+  /** True when a person chose to stop the clearing and the history has not been told yet: it is told at the first look the history can answer. A window draws it as a delivery under way and offers no second stop. */
+  readonly stopping: boolean;
+  /** True when the history was compacted after the clearing ended, so that what was deleted is gone from its files too. */
+  readonly compacted: boolean;
+};
+
+/** A person's choice to clear the history a connection recorded into. `also` names the other connections that were shown as sharing it: every one that has it, and no other, or the host refuses the choice and deletes nothing. */
+export type GraphHistoryClearRequest = {
+  /** The connection. A connection is required, and a resource is not allowed. */
+  readonly target: GraphHistoryTarget;
+  readonly also: readonly GraphHistoryCoveredConnection[];
+};
+
+/** Whether the host lost its record of the choices a person made about older details and of the clearings that were under way: it found the file unreadable, moved it aside and began another. It cannot know which clearing was under way, and does not hold histories closed on the chance, so a history that was being cleared is read as it was left. */
+export type GraphHistoryRecordLoss = {
+  /** The instant the host found the record unreadable and began a new one. Empty when it never did. */
+  readonly unreadable: GraphHistoryInstant;
+};
+
+/**
  * What the host records of the labels and the facts of the resources of a type it follows, beyond what it records of every type: identity, incarnation,
  * revision and relationships. The plugin of the type decides it, and the host applies what the plugin declares from the next observation on.
  *
@@ -174,6 +222,8 @@ export type GraphHistoryRecording = {
   readonly connected: boolean;
   /** True when the history has named the environment of the connection, which every read needs. */
   readonly environment: boolean;
+  /** The instant the person chose to clear the history this connection records into, while it is being cleared and after; empty when none was chosen. A window that drew what it read from the history before this instant draws it no more: the history holds what was recorded since. While the history is being cleared `environment` is false. */
+  readonly cleared?: GraphHistoryInstant;
   readonly types: readonly GraphHistoryRecordedType[];
   /** The relationship types the plugin declares of which the host records no edge: selectors, and ones the plugin resolves itself. */
   readonly unrecordedRelationships: readonly string[];

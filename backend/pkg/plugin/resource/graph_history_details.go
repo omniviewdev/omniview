@@ -11,6 +11,8 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -24,18 +26,26 @@ import (
 // as one that had none. So when a plugin declares a type sensitive after the host recorded details of it, only the host can know
 // that older ones may be in the history, and only the host can remember what the person decided about them. This is that memory.
 //
-// It has two parts. For each type of each connection, how the connection records the details of the type and since when: that is
-// what shows a plugin changing its declaration. And for each type of each history, which is what a pass of removal works on and
+// It has four parts. For each type of each connection, how the connection records the details of the type and since when: that is
+// what shows a plugin changing its declaration. For each type of each history, which is what a pass of removal works on and
 // what two connections to the same cluster share, the question about the older details with the answer to it: the connections
-// it is about, what the person chose, and how far a removal has gone. It lives in a file of the state root, as the host's other
-// durable state does: written whole to a temporary file and renamed over the old one, readable by the current user alone, moved
-// aside when it cannot be read.
+// it is about, what the person chose, and how far a removal has gone. For each connection, the histories it recorded into, whether
+// its recording is on or off now: that is what lets a person who turned recording off delete what was recorded, and say whom that
+// is for. And for each history a person chose to clear, how far the clearing has gone: a clearing that a restart cut is the one thing
+// here that must not be forgotten, because the history it names is closed to readers and to the sources that write into it until it
+// ends. It lives in a file of the state root, as the host's other durable state does: written whole to a temporary file and renamed
+// over the old one, readable by the current user alone, moved aside when it cannot be read.
 
 const (
 	// graphHistoryDetailsFile is the file of the state root that holds the record.
 	graphHistoryDetailsFile = "graph-history-details.json"
-	// graphHistoryDetailsVersion is the version of the file. Another version is not read.
-	graphHistoryDetailsVersion = 1
+	// graphHistoryDetailsVersion is the version of the file the host writes. It reads this version and the one before it, and writes this one the
+	// next time it saves, so a file of the earlier version needs no step of its own. Another version is not read: the file is moved aside, as one that
+	// cannot be read is, which is what a build that knows an earlier version of the file does with this one.
+	graphHistoryDetailsVersion = 2
+	// graphHistoryDetailsVersionEarlier is the version a host wrote before it kept which histories a connection recorded into and the clearings of
+	// them. A file of it holds none of that, and a file that says it is of this version and holds some is not one a host wrote.
+	graphHistoryDetailsVersionEarlier = 1
 	// graphHistoryDetailsMode is the mode the file is written with.
 	graphHistoryDetailsMode = 0o600
 	// The limits of the record, which a file is read with and the host keeps when it writes one: a file the host wrote is never one it
@@ -47,6 +57,14 @@ const (
 	graphHistoryDetailsTypes       = 256
 	graphHistoryDetailsQuestions   = 4096
 	graphHistoryDetailsCovers      = 1024
+	// graphHistoryDetailsHistories is how many pairs of a connection and a history the record keeps, which is more than the connections
+	// and the histories each of them reaches: a connection that records into more is not offered to clear the ones past the limit.
+	graphHistoryDetailsHistories = 4096
+	// graphHistoryDetailsOverflowed is how many histories the record keeps that it could not name every connection of.
+	graphHistoryDetailsOverflowed = graphHistoryDetailsHistories
+	// graphHistoryDetailsClears is how many histories the record keeps a clearing of: one for each, the last. A history that is cleared
+	// again replaces its entry, and past the limit the entries that ended are dropped, the oldest first.
+	graphHistoryDetailsClears = 1024
 	// graphHistoryDetailsPast is how many earlier outcomes of the question about one type the record keeps: the ones a later
 	// question or a later choice replaced.
 	graphHistoryDetailsPast = 8
@@ -146,9 +164,15 @@ type olderDetails struct {
 type detailsDocument struct {
 	Version int `json:"version"`
 	// CompactedAt is the instant the host last began a compaction that ended, which is what makes a removal final in the files.
-	CompactedAt graphhistory.Instant `json:"compactedAt,omitempty"`
-	Connections []detailsConnection  `json:"connections"`
-	Questions   []detailsQuestion    `json:"questions"`
+	CompactedAt graphhistory.Instant       `json:"compactedAt,omitempty"`
+	Connections []detailsConnection        `json:"connections"`
+	Questions   []detailsQuestion          `json:"questions"`
+	Clears      []detailsClear             `json:"clears"`
+	Histories   []detailsHistory           `json:"histories"`
+	Overflowed  []graphhistory.Environment `json:"overflowed"`
+	// UnreadableAt is the instant the host found the record before this one unreadable and began this one, which it moved the old one aside from. A clearing
+	// that was under way, and a choice about older details, may have been lost with it.
+	UnreadableAt graphhistory.Instant `json:"unreadableAt,omitempty"`
 }
 
 // detailsConnection is the entries of one connection.
@@ -158,10 +182,13 @@ type detailsConnection struct {
 	Types      []detailsEntry `json:"types"`
 }
 
-// GraphHistoryDetailsRecord is the host's record of how it recorded the details of the types of each connection, and of what a
-// person decided about the details recorded before a plugin declared a type sensitive. It survives a restart. The service
-// reads it, the ingest writes what it observes into it, and the loop that maintains the history removes the details it says
-// to.
+// clearingSet is a set of histories that are being cleared.
+type clearingSet map[graphhistory.Environment]struct{}
+
+// GraphHistoryDetailsRecord is the host's record of how it recorded the details of the types of each connection, of what a
+// person decided about the details recorded before a plugin declared a type sensitive, and of the histories a person chose to clear.
+// It survives a restart. The service reads it, the ingest writes what it observes into it, and the loop that maintains the history
+// removes the details it says to and clears the histories it says to.
 //
 // Its methods may be called on a nil record, which records nothing and says nothing: a host built without a history has none.
 type GraphHistoryDetailsRecord struct {
@@ -171,7 +198,23 @@ type GraphHistoryDetailsRecord struct {
 	mu          sync.Mutex
 	entries     map[detailsKey]*detailsEntry
 	questions   map[populationKey]*detailsQuestion
+	clears      map[graphhistory.Environment]*detailsClear
+	histories   map[detailsHistory]struct{}
 	compactedAt graphhistory.Instant
+	// clearingNow is the histories that are being cleared, as of the last change of the clearings: a set that is read without the lock. Every
+	// decision of a connection asks whether a history is being cleared, under a lock of its own, and the lock above is held across the write of
+	// the file, which waits for the disk: a read must not wait behind a write.
+	clearingNow atomic.Pointer[clearingSet]
+	// overflowed is the histories that some connection recorded into and the record could not name it of, because it keeps no more pairs of a
+	// connection and a history than graphHistoryDetailsHistories. A choice to clear one of them would delete that connection's recordings without
+	// its name, so none is made. It is in the file, so that a restart does not forget it.
+	overflowed map[graphhistory.Environment]struct{}
+	// untracked is set when even the overflowed histories could not be kept: every choice is refused until the record is opened again, which finds
+	// the connections that are connected, and meets the overflow again for as long as it holds.
+	untracked bool
+	// unreadableAt is the instant the host found the record before this one unreadable: a history that was being cleared when that happened is read as
+	// it was left, because the host cannot know which, and the record says so for a window to tell the person. It is in the file.
+	unreadableAt graphhistory.Instant
 }
 
 // NewGraphHistoryDetailsRecord opens the record in the state root. A file that cannot be read is moved aside, never copied:
@@ -179,15 +222,22 @@ type GraphHistoryDetailsRecord struct {
 // memory only.
 func NewGraphHistoryDetailsRecord(root *appstate.ScopedRoot, log logging.Logger) *GraphHistoryDetailsRecord {
 	record := &GraphHistoryDetailsRecord{
-		root: root, log: log, mu: sync.Mutex{}, entries: make(map[detailsKey]*detailsEntry), questions: make(map[populationKey]*detailsQuestion), compactedAt: "",
+		root: root, log: log, mu: sync.Mutex{}, entries: make(map[detailsKey]*detailsEntry), questions: make(map[populationKey]*detailsQuestion),
+		clears: make(map[graphhistory.Environment]*detailsClear), histories: make(map[detailsHistory]struct{}), compactedAt: "", clearingNow: atomic.Pointer[clearingSet]{},
+		overflowed: make(map[graphhistory.Environment]struct{}), untracked: false, unreadableAt: "",
 	}
 	if root == nil {
 		return record
 	}
 	if err := record.load(); err != nil {
-		record.entries, record.questions, record.compactedAt = make(map[detailsKey]*detailsEntry), make(map[populationKey]*detailsQuestion), ""
+		record.entries, record.questions, record.clears, record.compactedAt = make(map[detailsKey]*detailsEntry), make(map[populationKey]*detailsQuestion), make(map[graphhistory.Environment]*detailsClear), ""
+		record.histories = make(map[detailsHistory]struct{})
+		record.overflowed = make(map[graphhistory.Environment]struct{})
+		// The host cannot know which histories were being cleared, and it does not hold them all closed on the chance: it says that the record was lost.
+		record.unreadableAt = graphhistory.InstantOf(time.Now())
 		_, quarantineErr := root.Quarantine(graphHistoryDetailsFile)
 		log.Errorw(context.Background(), "graph history could not read its record of details", "errorClass", telemetryutil.ErrorClass(err), "movedAside", quarantineErr == nil)
+		record.saveQuietLocked()
 	}
 	return record
 }
@@ -226,32 +276,42 @@ func (d *GraphHistoryDetailsRecord) load() error {
 	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
 		return errDetailsRecord
 	}
-	entries, questions, err := recordOf(&document)
+	entries, questions, clears, err := recordOf(&document)
 	if err != nil {
 		return err
 	}
-	d.entries, d.questions, d.compactedAt = entries, questions, document.CompactedAt
+	histories, err := historiesOf(&document)
+	if err != nil {
+		return err
+	}
+	overflowed, err := overflowedOf(&document)
+	if err != nil {
+		return err
+	}
+	d.entries, d.questions, d.clears, d.histories, d.overflowed, d.compactedAt = entries, questions, clears, histories, overflowed, document.CompactedAt
+	d.unreadableAt = document.UnreadableAt
+	d.publishClearingLocked()
 	return nil
 }
 
 // recordOf checks a document and returns what it holds.
-func recordOf(document *detailsDocument) (map[detailsKey]*detailsEntry, map[populationKey]*detailsQuestion, error) {
-	if document.Version != graphHistoryDetailsVersion || len(document.Connections) > graphHistoryDetailsConnections || len(document.Questions) > graphHistoryDetailsQuestions ||
-		!validInstantOrNone(document.CompactedAt) {
-		return nil, nil, errDetailsRecord
+func recordOf(document *detailsDocument) (map[detailsKey]*detailsEntry, map[populationKey]*detailsQuestion, map[graphhistory.Environment]*detailsClear, error) {
+	if !readableVersion(document) || len(document.Connections) > graphHistoryDetailsConnections || len(document.Questions) > graphHistoryDetailsQuestions ||
+		len(document.Clears) > graphHistoryDetailsClears || !validInstantOrNone(document.CompactedAt) || !validInstantOrNone(document.UnreadableAt) {
+		return nil, nil, nil, errDetailsRecord
 	}
 	entries := make(map[detailsKey]*detailsEntry)
 	for i := range document.Connections {
 		connection := &document.Connections[i]
 		if !graphHistoryText(connection.Plugin) || connection.Plugin == "" || !graphHistoryText(connection.Connection) || connection.Connection == "" ||
 			len(connection.Types) > graphHistoryDetailsTypes {
-			return nil, nil, errDetailsRecord
+			return nil, nil, nil, errDetailsRecord
 		}
 		for j := range connection.Types {
 			entry := &connection.Types[j]
 			key := detailsKey{plugin: connection.Plugin, connection: connection.Connection, typ: entry.Type}
 			if _, repeated := entries[key]; repeated || !entry.valid() {
-				return nil, nil, errDetailsRecord
+				return nil, nil, nil, errDetailsRecord
 			}
 			entries[key] = entry
 		}
@@ -261,11 +321,31 @@ func recordOf(document *detailsDocument) (map[detailsKey]*detailsEntry, map[popu
 		question := &document.Questions[i]
 		key := populationKey{environment: question.Environment, typ: question.Type}
 		if _, repeated := questions[key]; repeated || !question.valid() {
-			return nil, nil, errDetailsRecord
+			return nil, nil, nil, errDetailsRecord
 		}
 		questions[key] = question
 	}
-	return entries, questions, nil
+	clears := make(map[graphhistory.Environment]*detailsClear)
+	for i := range document.Clears {
+		cleared := &document.Clears[i]
+		if _, repeated := clears[cleared.Environment]; repeated || !cleared.valid() {
+			return nil, nil, nil, errDetailsRecord
+		}
+		clears[cleared.Environment] = cleared
+	}
+	return entries, questions, clears, nil
+}
+
+// readableVersion reports whether the host reads a document of its version: the current one, and the one before it, which had none of what the clearings
+// added.
+func readableVersion(document *detailsDocument) bool {
+	switch document.Version {
+	case graphHistoryDetailsVersion:
+		return true
+	case graphHistoryDetailsVersionEarlier:
+		return len(document.Clears) == 0 && len(document.Histories) == 0 && len(document.Overflowed) == 0 && document.UnreadableAt == ""
+	}
+	return false
 }
 
 func validInstantOrNone(instant graphhistory.Instant) bool {
@@ -328,6 +408,7 @@ func (d *GraphHistoryDetailsRecord) documentLocked() detailsDocument {
 	}
 	document := detailsDocument{
 		Version: graphHistoryDetailsVersion, CompactedAt: d.compactedAt, Connections: make([]detailsConnection, 0, len(byConnection)), Questions: make([]detailsQuestion, 0, len(d.questions)),
+		Clears: make([]detailsClear, 0, len(d.clears)), Histories: make([]detailsHistory, 0, len(d.histories)), Overflowed: environmentsOf(d.overflowed), UnreadableAt: d.unreadableAt,
 	}
 	for pair, types := range byConnection {
 		slices.SortFunc(types, func(a, b detailsEntry) int { return cmp.Compare(a.Type, b.Type) })
@@ -342,7 +423,27 @@ func (d *GraphHistoryDetailsRecord) documentLocked() detailsDocument {
 	slices.SortFunc(document.Questions, func(a, b detailsQuestion) int {
 		return cmp.Or(cmp.Compare(a.Environment, b.Environment), cmp.Compare(a.Type, b.Type))
 	})
+	for _, cleared := range d.clears {
+		document.Clears = append(document.Clears, *cleared)
+	}
+	slices.SortFunc(document.Clears, func(a, b detailsClear) int { return cmp.Compare(a.Environment, b.Environment) })
+	for history := range d.histories {
+		document.Histories = append(document.Histories, history)
+	}
+	slices.SortFunc(document.Histories, func(a, b detailsHistory) int {
+		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection), cmp.Compare(a.Environment, b.Environment))
+	})
 	return document
+}
+
+// unreadableSince is the instant the host found its record unreadable and began a new one, empty when it never did.
+func (d *GraphHistoryDetailsRecord) unreadableSince() graphhistory.Instant {
+	if d == nil {
+		return ""
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.unreadableAt
 }
 
 // withinLimitsLocked reports whether the record is within the limits a file is read with.
@@ -351,7 +452,7 @@ func (d *GraphHistoryDetailsRecord) withinLimitsLocked() bool {
 	for key := range d.entries {
 		connections[[2]string{key.plugin, key.connection}]++
 	}
-	if len(connections) > graphHistoryDetailsConnections || len(d.questions) > graphHistoryDetailsQuestions {
+	if len(connections) > graphHistoryDetailsConnections || len(d.questions) > graphHistoryDetailsQuestions || len(d.clears) > graphHistoryDetailsClears || len(d.histories) > graphHistoryDetailsHistories || len(d.overflowed) > graphHistoryDetailsOverflowed {
 		return false
 	}
 	for _, types := range connections {
@@ -399,7 +500,7 @@ func (d *GraphHistoryDetailsRecord) trimLocked() bool {
 			changed = true
 		}
 	}
-	return changed
+	return d.trimClearsLocked() || changed
 }
 
 func comparePopulations(a, b populationKey) int {
