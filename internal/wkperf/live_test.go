@@ -473,48 +473,60 @@ func TestAWatchThatIsAskedAgainOutlivesItsLease(t *testing.T) {
 	h.r.watch("window-1", h.at(5))
 	require.True(t, h.p.tick(h.at(9)), "the lease of the second ask runs to 13")
 	require.True(t, h.p.tick(h.at(12)))
-	require.False(t, h.p.tick(h.at(14)), "and then no window asked")
+	require.False(t, h.p.tick(h.at(14)), "and then no page asked")
 }
 
-func TestAWindowThatStopsShowingTheDetailEndsItAtOnceAndNotWhenItsLeaseRunsOut(t *testing.T) {
+func TestAPageThatStopsShowingTheDetailEndsItAtOnceAndNotWhenItsLeaseRunsOut(t *testing.T) {
 	h := newTicks(t)
-	h.r.watch("window-1", h.at(0))
+	h.r.watch("lease-1", h.at(0))
 	require.True(t, h.p.tick(h.at(1)))
 
-	h.r.unwatch("window-1")
+	h.r.unwatch("lease-1")
 
-	require.False(t, h.p.tick(h.at(2)), "one second into a lease of eight, the window said it stopped looking")
+	require.False(t, h.p.tick(h.at(2)), "one second into a lease of eight, the page said it stopped looking")
 	require.False(t, h.p.tick(h.at(3)))
 }
 
-func TestEachWindowHoldsALeaseOfItsOwnSoOneStoppingDoesNotEndTheOthers(t *testing.T) {
+func TestEachLeaseIsItsOwnSoOneEndingDoesNotEndTheOthers(t *testing.T) {
 	h := newTicks(t)
-	h.r.watch("window-1", h.at(0))
-	h.r.watch("window-2", h.at(0))
+	h.r.watch("lease-1", h.at(0))
+	h.r.watch("lease-2", h.at(0))
 
-	h.r.unwatch("window-1")
-	require.True(t, h.p.tick(h.at(1)), "the second window still looks")
-	h.r.unwatch("window-2")
-	require.False(t, h.p.tick(h.at(2)), "and now none does")
+	h.r.unwatch("lease-1")
+	require.True(t, h.p.tick(h.at(1)), "the second lease is still held")
+	h.r.unwatch("lease-2")
+	require.False(t, h.p.tick(h.at(2)), "and now none is")
 
-	// A window that stops without having looked, or stops twice, changes nothing.
-	h.r.unwatch("window-3")
-	h.r.unwatch("window-2")
+	// A lease that is ended without having been held, or twice, changes nothing.
+	h.r.unwatch("lease-3")
+	h.r.unwatch("lease-2")
 	require.False(t, h.p.tick(h.at(3)))
 }
 
-func TestTheLeasesAreBoundedWhateverThePagesCallThemselves(t *testing.T) {
-	r := startRecorder(t)
-	for window := range 5 * maxWindows {
-		r.watch(string(rune('A'+window)), r.zero.Add(time.Duration(window)*time.Millisecond))
-	}
-	require.LessOrEqual(t, len(r.live.leases), maxWindows)
-	require.Contains(t, r.live.leases, string(rune('A'+5*maxWindows-1)), "the newest window holds a lease: the one that was to end first made room")
+func TestTheEndOfALeaseThatRunsLateDoesNotEndTheLeaseOfTheOpenThatFollowedIt(t *testing.T) {
+	h := newTicks(t)
+	// The panel opened, closed, and opened again at once: the calls of each run on their own in the host, so the Unwatch of the first open can run after the Watch of the second.
+	h.r.watch("lease-1", h.at(0))
+	h.r.watch("lease-2", h.at(1))
+	h.r.unwatch("lease-1")
 
-	// A window with no name, or one too long to be a name, is given none.
+	require.True(t, h.p.tick(h.at(2)), "the open that is on screen keeps its detail coming")
+	h.r.unwatch("lease-2")
+	require.False(t, h.p.tick(h.at(3)))
+}
+
+func TestTheLeasesAreBoundedWhateverThePagesCallThem(t *testing.T) {
+	r := startRecorder(t)
+	for lease := range 5 * maxLeases {
+		r.watch(string(rune('A'+lease)), r.zero.Add(time.Duration(lease)*time.Millisecond))
+	}
+	require.LessOrEqual(t, len(r.live.leases), maxLeases)
+	require.Contains(t, r.live.leases, string(rune('A'+5*maxLeases-1)), "the newest lease is held: the one that was to end first made room")
+
+	// A lease with no name, or one too long to be a name, is given none.
 	r.watch("", r.zero)
-	r.watch(strings.Repeat("w", maxWindowID+1), r.zero)
-	require.LessOrEqual(t, len(r.live.leases), maxWindows)
+	r.watch(strings.Repeat("w", maxLeaseID+1), r.zero)
+	require.LessOrEqual(t, len(r.live.leases), maxLeases)
 	require.NotContains(t, r.live.leases, "")
 }
 

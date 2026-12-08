@@ -27,12 +27,12 @@ const (
 	StatusEvent = "wkperf/status"
 	// publishInterval is the one tick of the publisher, and an event is never sent but on a tick: the slowest the page learns of a change, and the fastest it is told anything. At most one event a second.
 	publishInterval = time.Second
-	// watchLease is how long one watching call keeps the detail coming for the window that made it. A page that shows the detail asks again before it ends and ends it when it stops showing the detail; a page that is gone does not, and its lease runs out.
+	// watchLease is how long one watching call keeps the detail coming for the lease it names. A page that shows the detail asks again before it ends and ends the lease when it stops showing the detail; a page that is gone does not, and its lease runs out.
 	watchLease = 8 * time.Second
-	// maxWindows is the most leases the recorder holds, so that no page can grow them: a lease for one more window takes the place of the one that ends first.
-	maxWindows = 16
-	// maxWindowID is the longest name of a window the recorder takes.
-	maxWindowID = 64
+	// maxLeases is the most leases the recorder holds, so that no page can grow them: a lease that is new takes the place of the one that ends first.
+	maxLeases = 16
+	// maxLeaseID is the longest name of a lease the recorder takes.
+	maxLeaseID = 64
 	// historyLen is the samples one series keeps, one a second: the last minute.
 	historyLen = 60
 )
@@ -457,9 +457,9 @@ func (r *Recorder) number(status Status) Status {
 	return status
 }
 
-// watch gives a window a lease on the detail from now, or renews the one it holds. A window with no usable name is given none.
-func (r *Recorder) watch(window string, now time.Time) {
-	if window == "" || len(window) > maxWindowID {
+// watch gives the lease named a lease on the detail from now, or renews it. A page names each open of its detail with a lease of its own, so that the end of one cannot end the next. A lease with no usable name is given none.
+func (r *Recorder) watch(lease string, now time.Time) {
+	if lease == "" || len(lease) > maxLeaseID {
 		return
 	}
 	at := int64(now.Sub(r.zero))
@@ -469,46 +469,46 @@ func (r *Recorder) watch(window string, now time.Time) {
 	if l.leases == nil {
 		l.leases = make(map[string]int64)
 	}
-	if _, held := l.leases[window]; !held && len(l.leases) >= maxWindows {
+	if _, held := l.leases[lease]; !held && len(l.leases) >= maxLeases {
 		l.makeRoom(at)
 	}
-	l.leases[window] = at + int64(watchLease)
+	l.leases[lease] = at + int64(watchLease)
 }
 
 // makeRoom frees one lease: the leases that ended go, and when every one still runs, the one that ends first. The caller holds the live lock.
 func (l *liveState) makeRoom(at int64) {
 	oldest := ""
-	for window, until := range l.leases {
+	for lease, until := range l.leases {
 		if until <= at {
-			delete(l.leases, window)
+			delete(l.leases, lease)
 		} else if oldest == "" || until < l.leases[oldest] {
-			oldest = window
+			oldest = lease
 		}
 	}
-	if len(l.leases) >= maxWindows {
+	if len(l.leases) >= maxLeases {
 		delete(l.leases, oldest)
 	}
 }
 
-// unwatch ends the lease of a window that stopped showing the detail: the detail stops with the next tick, unless another window still holds a lease.
-func (r *Recorder) unwatch(window string) {
+// unwatch ends the lease named, for a page that stopped showing the detail: the detail stops with the next tick, unless another lease is held.
+func (r *Recorder) unwatch(lease string) {
 	l := &r.live
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	delete(l.leases, window)
+	delete(l.leases, lease)
 }
 
-// watching says whether a window holds a lease on the detail now. The leases that ended are dropped as they are found.
+// watching says whether a lease on the detail is held now. The leases that ended are dropped as they are found.
 func (r *Recorder) watching(now time.Time) bool {
 	at := int64(now.Sub(r.zero))
 	l := &r.live
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	for window, until := range l.leases {
+	for lease, until := range l.leases {
 		if at < until {
 			return true
 		}
-		delete(l.leases, window)
+		delete(l.leases, lease)
 	}
 	return false
 }
@@ -593,17 +593,18 @@ func (s *Service) Status() Status {
 	return s.Recorder.number(s.Recorder.status(time.Now()))
 }
 
-// Watch is the recorder's status now, and a lease on the detail for the window named: StatusEvent comes once a second for the next few seconds, however little changes. A window that shows the detail asks again before the lease ends
-// and calls Unwatch when it stops showing it. The name is the window's own, so that one window that stops showing the detail does not end the lease of another.
-func (s *Service) Watch(window string) Status {
+// Watch is the recorder's status now, and a lease on the detail by the name given: StatusEvent comes once a second for the next few seconds, however little changes. A page names each open of its detail with a lease of its own (its
+// window's name and a count of its opens), asks again before the lease ends, and calls Unwatch for it when it stops showing the detail, after the last Watch of the lease has answered: the host runs each call on its own, and an Unwatch
+// that ran before a Watch would leave the lease of that Watch standing.
+func (s *Service) Watch(lease string) Status {
 	now := time.Now()
-	s.Recorder.watch(window, now)
+	s.Recorder.watch(lease, now)
 	return s.Recorder.number(s.Recorder.status(now))
 }
 
-// Unwatch ends the lease of the window named, for a window that stopped showing the detail.
-func (s *Service) Unwatch(window string) {
-	s.Recorder.unwatch(window)
+// Unwatch ends the lease named, for a page that stopped showing the detail.
+func (s *Service) Unwatch(lease string) {
+	s.Recorder.unwatch(lease)
 }
 
 // RevealTrace shows the trace file in the file manager. It takes no path: the file is the recorder's own, so no page can use it to show another.
