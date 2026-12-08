@@ -225,8 +225,9 @@ func identities(plugins []Plugin) []string {
 // Actions
 // ============================================================================
 
-// Start starts a stopped plugin's dev server and build, loads it and waits
-// until every stage it needs is ready.
+// Start starts the dev server and the build of a plugin that has none (it is
+// stopped, or its start failed), loads it and waits until every stage it
+// needs is ready.
 func (s *Service) Start(ctx context.Context, id string) (Plugin, error) {
 	return s.run(ctx, id, ActionStart, s.start)
 }
@@ -356,13 +357,18 @@ func (s *Service) run(ctx context.Context, id string, action Action, do func(con
 
 // unavailable says why a plugin does not offer an action now; empty when it does.
 func unavailable(plugin Plugin, action Action) string {
+	startable := false
 	for _, offered := range plugin.Actions {
 		if offered.Action == action {
 			return offered.Disabled
 		}
+		startable = startable || offered.Action == ActionStart
 	}
-	if plugin.Phase == PhaseStopped {
+	switch {
+	case plugin.Phase == PhaseStopped:
 		return "The plugin is stopped: start it first."
+	case startable:
+		return "No dev server runs for the plugin: start it first."
 	}
 	return "The plugin is running: stop it first."
 }

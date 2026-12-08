@@ -102,22 +102,21 @@ func TestResourceGroupResolvedToolPolicyAndTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, a.Approve(bound))
 	require.Error(t, a.Dispatch(bound, func(callCtx context.Context) error {
-		confirm, err := a.resolveResourceGroup(callCtx, real, []byte(`{"dimension":"namespace"}`))
-		require.NoError(t, err, "group policy must not consult the resolved tool override")
+		confirm, resolveErr := a.resolveResourceGroup(callCtx, real, []byte(`{"dimension":"namespace"}`))
+		require.NoError(t, resolveErr, "group policy must not consult the resolved tool override")
 		require.False(t, confirm)
 		target := invocation.Target{Provider: "alpha", Connection: "cluster-a", Scope: map[string]string{"dimension": "namespace"}}
-		_, err = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues", target)
-		require.NoError(t, err, "resolved tool override must not revoke the selected group")
+		_, admitErr := invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues", target)
+		require.NoError(t, admitErr, "resolved tool override must not revoke the selected group")
 		target.Scope["dimension"] = "other"
-		_, err = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues", target)
-		require.Error(t, err, "resolved scope must remain exact")
-		_, err = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues",
+		_, admitErr = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues", target)
+		require.Error(t, admitErr, "resolved scope must remain exact")
+		_, admitErr = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues",
 			invocation.Target{Provider: "alpha", Connection: "cluster-b"})
-		require.Error(t, err, "resolved target must remain exact")
+		require.Error(t, admitErr, "resolved target must remain exact")
 		cfg.Global.Preset = PresetNone
 		a.UpdatePolicy(cfg)
-		err = a.approveResolvedResource(callCtx)
-		require.Error(t, err, "group policy changes revoke the call")
+		require.Error(t, a.approveResolvedResource(callCtx), "group policy changes revoke the call")
 		return nil
 	}))
 }

@@ -62,7 +62,7 @@ export function Restart(id: string): $CancellablePromise<$models.Plugin> {
 }
 
 /**
- * Start starts a stopped development plugin and waits until it is ready.
+ * Start starts a development plugin that is stopped or whose start failed, and waits until it is ready.
  */
 export function Start(id: string): $CancellablePromise<$models.Plugin> {
     return $Call.ByID(2051707653, id).then(($result: any) => {

@@ -3,6 +3,7 @@ package devtools
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -55,8 +56,8 @@ func (t *Tools) Tools() []sdktools.Tool {
 				"what their source builds, the stages of their lifecycle, their last build, their problems and the actions each offers now.",
 			nil, readOnly(), t.list),
 		t.tool("dev_load", "Load a development plugin",
-			"Start a stopped development plugin: its dev server and its build, then load it. Waits until every stage it needs is ready "+
-				"and returns the plugin; a failure returns the plugin with its phase, error and problems.",
+			"Start a development plugin that is stopped or whose start failed: its dev server and its build, then load it. Waits until "+
+				"every stage it needs is ready and returns the plugin; a failure returns the plugin with its phase, error and problems.",
 			pluginArgument(), mutation(false), t.action(ActionStart)),
 		t.tool("dev_unload", "Unload a development plugin",
 			"Stop a development plugin: its dev server, its build watcher and its backend. It stays linked; dev_load starts it again.",
@@ -109,16 +110,25 @@ func mutation(destructive bool) sdktools.Annotations {
 	return sdktools.Annotations{ReadOnly: new(false), Destructive: new(destructive), Idempotent: new(false), OpenWorld: new(false)}
 }
 
+// argument is the schema of one argument: its JSON type, what it means and
+// its bounds.
+func argument(kind, description string, bounds map[string]any) map[string]any {
+	schema := map[string]any{"type": kind, "description": description}
+	maps.Copy(schema, bounds)
+	return schema
+}
+
 func pluginArgument() map[string]any {
 	return map[string]any{
-		"plugin_id": map[string]any{"type": "string", "minLength": 1, "description": "ID of a development plugin; dev_plugins lists them."},
+		"plugin_id": argument("string", "ID of a development plugin; dev_plugins lists them.", map[string]any{"minLength": 1}),
 	}
 }
 
 func logArguments() map[string]any {
 	arguments := pluginArgument()
-	arguments["after"] = map[string]any{"type": "integer", "minimum": 0, "description": "Return the lines after this line number; omit for the last lines."}
-	arguments["limit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": maxToolLogLines, "description": fmt.Sprintf("Most lines to return; %d when omitted.", defaultLogLines)}
+	arguments["after"] = argument("integer", "Return the lines after this line number; omit for the last lines.", map[string]any{"minimum": 0})
+	arguments["limit"] = argument("integer", fmt.Sprintf("Most lines to return; %d when omitted.", defaultLogLines),
+		map[string]any{"minimum": 1, "maximum": maxToolLogLines})
 	return arguments
 }
 

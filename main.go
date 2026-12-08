@@ -934,11 +934,10 @@ func main() {
 		HostTools: []mcprelay.HostTools{devTools.MCPTools()},
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
 		Names: func(pluginID string) string {
-			meta, err := pluginManager.GetPluginMeta(pluginID)
-			if err != nil {
-				return ""
+			if meta, metaErr := pluginManager.GetPluginMeta(pluginID); metaErr == nil {
+				return meta.Name
 			}
-			return meta.Name
+			return ""
 		},
 	})
 

@@ -89,7 +89,7 @@ func (r *Relay) callHost(ctx context.Context, t ToolInfo, argsJSON []byte) (*sdk
 	}
 	var instance any
 	if err := json.Unmarshal(argsJSON, &instance); err != nil {
-		return sdktools.ErrorResult("arguments must be a JSON object"), nil
+		return sdktools.ErrorResult("arguments must be a JSON object: %v", err), nil
 	}
 	if err := call.schema.Validate(instance); err != nil {
 		return sdktools.ErrorResult("arguments do not match the tool's schema: %v", err), nil

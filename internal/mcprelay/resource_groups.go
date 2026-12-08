@@ -32,7 +32,12 @@ type resourceGroupOperation struct {
 	routeLane                    bool
 }
 
+// schemaDescription is the key of what a JSON schema says of the value it describes.
+const schemaDescription = "description"
+
 // resourceGroupOperations are the operations of the grouped tools, by group.
+//
+//nolint:goconst,exhaustruct // A table: each row names its operation as the catalog does and leaves unset the fields it does not use.
 func resourceGroupOperations() []resourceGroupOperation {
 	return []resourceGroupOperation{
 		{name: "catalog", group: "discover", operation: "resource.Catalog", readOnly: true, routeLane: true},
@@ -65,7 +70,7 @@ func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
 		properties := map[string]any{
 			"connection_id": map[string]any{"type": "string", "minLength": 1},
 			"operation":     map[string]any{"type": "string"},
-			"resource_type": map[string]any{"type": "string", "minLength": 1, "description": "Exact resource type from the " + pluginName + " resource catalog."},
+			"resource_type": map[string]any{"type": "string", "minLength": 1, schemaDescription: "Exact resource type from the " + pluginName + " resource catalog."},
 			"arguments":     map[string]any{"type": "object", "description": "Arguments for the selected live resource tool, excluding connection_id."},
 		}
 		var alternatives []any
@@ -159,7 +164,7 @@ func parseResourceGroupArguments(op resourceGroupOperation, raw []byte) (resourc
 // the grouped tool's own plugin. The returned arguments have been checked
 // against that binding's complete MCP schema.
 //
-//nolint:cyclop,gocognit // One pass keeps the selection and its checks in one place.
+//nolint:cyclop,gocognit,gocyclo // One pass keeps the selection and its checks in one place.
 func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID string, raw []byte, catalog []ToolInfo) (ToolInfo, []byte, error) {
 	request, err := parseResourceGroupArguments(op, raw)
 	if err != nil {
@@ -297,10 +302,10 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	if _, err := parseResourceGroupArguments(op, argsJSON); err != nil {
+	if _, err = parseResourceGroupArguments(op, argsJSON); err != nil {
 		return errorResult(err.Error()), nil
 	}
-	if _, err := r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != "UNSUPPORTED" {
+	if _, err = r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != "UNSUPPORTED" {
 		return nil, err
 	}
 	route := ResourceRoute{PluginID: t.PluginID, PluginName: t.PluginName, Route: resourcev2.AccessRoute{Connection: connection.ID}}
@@ -311,7 +316,8 @@ func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connectio
 	}
 	finalizeCatalog(catalog)
 	if op.operation == "resource.Catalog" {
-		encoded, err := json.Marshal(map[string]any{"tools": resourceGroupCatalogDescriptors(t.PluginID, catalog)})
+		var encoded []byte
+		encoded, err = json.Marshal(map[string]any{"tools": resourceGroupCatalogDescriptors(t.PluginID, catalog)})
 		if err != nil {
 			return nil, err
 		}

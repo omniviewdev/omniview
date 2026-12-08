@@ -1,6 +1,7 @@
 package devserver
 
 import (
+	"sort"
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
@@ -139,6 +140,8 @@ func newLogEntry(source, level, message string) LogEntry {
 }
 
 // DevServerProblemsPayload is a plugin's whole current list of problems.
+//
+//nolint:revive // Named like the package's other DevServer types, under which the bindings publish them to the windows.
 type DevServerProblemsPayload struct {
 	PluginID string    `json:"pluginID"`
 	Problems []Problem `json:"problems"`
@@ -259,19 +262,15 @@ func (rb *LogRingBuffer) Last(n int) []LogEntry {
 }
 
 // After returns at most limit entries whose Seq is greater than seq, oldest
-// first, and whether more such entries remain. Sequence numbers are
-// contiguous in the ring, so the first entry is found by arithmetic.
+// first, and whether more such entries remain. Sequence numbers rise through
+// the ring, so the first entry after seq is found by bisection.
 func (rb *LogRingBuffer) After(seq uint64, limit int) ([]LogEntry, bool) {
 	if rb.count == 0 || limit <= 0 {
 		return nil, false
 	}
-	oldest := rb.entries[rb.head].Seq
-	if seq >= oldest+uint64(rb.count)-1 {
+	skip := sort.Search(rb.count, func(i int) bool { return rb.entries[(rb.head+i)%rb.cap].Seq > seq })
+	if skip == rb.count {
 		return nil, false
-	}
-	skip := 0
-	if seq >= oldest {
-		skip = int(seq - oldest + 1) // below count: the newest is after seq
 	}
 	n := min(rb.count-skip, limit)
 	result := make([]LogEntry, n)
