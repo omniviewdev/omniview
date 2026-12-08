@@ -1,0 +1,88 @@
+import { PluginManager } from '@omniviewdev/runtime/api';
+import { PluginCapability } from '@omniviewdev/runtime/models';
+import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
+import * as CredentialService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
+import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
+import { eventOf, EVENTS } from './core/read';
+import type { CredentialsClient } from './core/types';
+
+// The credential service as the page reads it: the generated binding, over the seam the page is written against (`CredentialsClient`). Only the READS are here: the page of this slice changes nothing. Plugin code runs in this realm and imports
+// `@omniviewdev/runtime` and its entries, so a binding exported from any of them is one every plugin can call: this one is not exported from them, and is imported from here, as the host's other private bindings are (`shell/settings/visualService.ts`). That keeps
+// the calls out of the shared modules; it is NOT an access check, and the credential service cannot tell the host's page from a plugin's code. The audit gate keeps denying the methods that change a credential to a remote view-only browser; these reads are allowed.
+
+/** A call of the generated binding: a promise that can be cancelled. */
+type Cancellable<T> = Promise<T> & { readonly cancel: () => Promise<void> };
+
+/** Gives a started call up when the signal says: the call is cancelled (the host's context ends, and a read that waits on the keychain's prompt stops waiting), and what it rejects with is the cancellation. */
+async function abortable<T>(call: Cancellable<T>, signal: AbortSignal): Promise<T> {
+  const cancel = (): void => {
+    void call.cancel().catch(() => undefined);
+  };
+
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    return await call;
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+/** The events that say the inventory of installed plugins may have changed: the ones the window's own inventory reads again after (`useInstalledPlugins`, Settings' list of plugins), and a plugin that began to run. */
+const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/enablement_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_reload_complete', 'plugin/recovered', 'plugin/unloaded'] as const;
+
+export const credentialsClient: CredentialsClient = {
+  // A signal that has ended starts no call: the check comes before the call, which begins as it is made.
+  status: async (signal) => {
+    signal.throwIfAborted();
+    return abortable(CredentialService.GetCredentialStoreStatus(), signal);
+  },
+  credentials: async (plugin, signal) => {
+    signal.throwIfAborted();
+    return abortable(CredentialService.ListCredentials(plugin), signal);
+  },
+  bindings: async (plugin, connection, signal) => {
+    signal.throwIfAborted();
+    return abortable(CredentialService.ListCredentialBindings(plugin, connection), signal);
+  },
+  // The manifest is the source of truth for the capability (`declaresCredential`, `credential_bind.go`): what a running process advertises cannot widen what the installed plugin was declared to do.
+  plugins: async (signal) => {
+    signal.throwIfAborted();
+    return ((await PluginManager.ListPlugins()) ?? [])
+      .filter(({ metadata }) => {
+        // A list Go sent as `null` is empty.
+        const capabilities = metadata.capabilities as readonly string[] | null | undefined;
+        return capabilities?.includes(PluginCapability.CapabilityCredential) === true;
+      })
+      .map(({ id, metadata, enabled, phase }) => ({ id, name: metadata.name, running: enabled && phase === 'Running' }));
+  },
+  onEvent: (listener) => {
+    const stops = Object.values(EVENTS).map((name) =>
+      Events.On(name, ({ data }) => {
+        const event = eventOf(name, data);
+        if (event !== undefined) {
+          listener(event);
+        }
+      }),
+    );
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  },
+  onInventoryChanged: (listener) => {
+    const stops = INVENTORY_EVENTS.map((name) => Events.On(name, listener));
+    // A normal reload completes with this transition, not with a dev-install or inventory event.
+    stops.push(Events.On(STATE_CHANGE_EVENT, ({ data }) => {
+      if (readRunning(data) !== undefined) {
+        listener();
+      }
+    }));
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+    };
+  },
+  onReconnect: (listener) => onEventsReconnect(listener),
+};

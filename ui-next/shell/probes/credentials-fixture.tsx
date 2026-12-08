@@ -1,0 +1,112 @@
+// The real window with the real Credentials page over the credential service in memory, for the probe (credentials-probe.mjs): the product's own `PluginHost` (the shell, the rail, the tab model, the palette and its command "Credentials",
+// the page host) around a plugin store of the four plugins of the world, a fake host for the window's connections (the real connection store reads it), and `createCredentialsPage` over the twin (`credentials-page/testing.ts`) registered in
+// place of the production page (`registerHostPage`). What is invented is the host: the credential service, its events and the connections. A second HTML entry that the probe builds on its own; `vite build` of the channel never reaches it.
+//
+//   ?scene=filled     the world the page is drawn over: none (no plugin offers credentials), empty, locked, nokeychain, damaged, filled (entered and issued credentials, bindings, a dangling and a damaged entry, each lease state)
+//   ?now=<ms>         the instant the world's leases are told from (default: now)
+//   ?hold=credentials:atlas   a call the service keeps until `window.__twin.release()`: `<call>` or `<call>:<plugin>`
+//   #/host/credentials   the address of the page: the window opens it as it opens any link (the palette's command "Credentials" is the other way, and the one a person uses)
+//   #/host/blank         another page, to take the Credentials page off the screen
+//
+// What the page exposes to the probe: `window.__twin` (the service: `calls`, `emit`, `hold`, `release`, `pending`, `listeners`, `set`, `world`), `window.__lease(plugin, id, patch)` (moves a lease in what the service holds, and says nothing)
+// and `window.__scene`.
+import '@omniviewdev/kit/styles.css';
+import '../../global.css';
+import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { useLayoutEffect, type ReactNode } from 'react';
+import { createRoot } from 'react-dom/client';
+import type { ConnectionsApi } from '../../plugins/host/connections';
+import type { StateRecord } from '../../plugins/host/connections/api';
+import { registerHostPage } from '../../plugins/host/hostPages';
+import { describePlugins, type InstalledPlugin } from '../../plugins/host/inventory';
+import { PluginHost } from '../../plugins/host/PluginHost';
+import { PluginStore, type LoaderDeps } from '../../plugins/host/pluginStore';
+import { useHashLink } from '../../plugins/host/route';
+import { acme } from '../../plugins/testing';
+import { createQueryClient } from '../../queryClient';
+import { createCredentialsPage } from '../credentials-page/CredentialsPage';
+import { createTwin, FILLED_CONNECTIONS, withLease, worlds, type Call } from '../credentials-page/testing';
+
+const params = new URLSearchParams(window.location.search);
+const SCENE = params.get('scene') ?? 'filled';
+const scenes = worlds(Number(params.get('now') ?? Date.now()));
+const world = scenes[SCENE];
+if (world === undefined) {
+  throw new Error(`?scene= must be one of ${Object.keys(scenes).join(', ')}`);
+}
+
+const twin = createTwin(world);
+const held = params.get('hold');
+if (held !== null) {
+  const [name, plugin] = held.split(':');
+  twin.hold(name as Call['name'], plugin);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The window: its plugin store over the plugins of the world (interfaces that load at once), and its connections over a fake host.
+
+const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => ({ id: plugin.id, origin: 'external', enabled: true, phase: 'Running', metadata: { name: plugin.name, version: '1.0.0' }, capabilities: ['credential'] }));
+const loader: LoaderDeps = {
+  importBundle: async (id) => ({ contributionV1: acme({ plugin: { name: id }, rail: { icon: 'box' } }) }),
+  clearBundle: () => undefined,
+  log: () => undefined,
+};
+const store = new PluginStore(loader, 5, async () => true);
+
+const READINESS: Readonly<Record<string, string>> = { connected: 'CONNECTED', connecting: 'PENDING', disconnected: 'DISCONNECTED' };
+
+/** What the host lists of the connections of every plugin that has any. */
+function listed(): Record<string, StateRecord[]> {
+  const byPlugin: Record<string, StateRecord[]> = {};
+  for (const entry of FILLED_CONNECTIONS) {
+    byPlugin[entry.plugin] = [...(byPlugin[entry.plugin] ?? []), { connection: { id: entry.key, name: entry.name }, readiness: READINESS[entry.state] ?? 'FAILED' }];
+  }
+
+  return byPlugin;
+}
+
+const connections: ConnectionsApi = {
+  states: async () => listed(),
+  start: async () => ({ status: 'CONNECTED' }),
+  check: async () => ({ status: 'CONNECTED' }),
+  stop: async () => undefined,
+  remove: async () => undefined,
+  rename: async () => undefined,
+  load: async () => undefined,
+  onStatus: () => () => undefined,
+  onSync: () => () => undefined,
+};
+
+function Screen(): ReactNode {
+  const link = useHashLink();
+  useLayoutEffect(() => {
+    for (const plugin of describePlugins(installed)) {
+      void store.load(plugin);
+    }
+  }, []);
+  return <PluginHost plugins={store} inventory="ready" link={link} connections={connections} onRetry={() => undefined} onRetryInventory={() => undefined} />;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The pages, in place of the production page, and the probe's handles.
+
+registerHostPage(createCredentialsPage({ client: twin.client }));
+registerHostPage({ id: 'blank', title: 'Blank', icon: 'key-round', Page: () => <p data-fixture="blank">Another page</p> });
+
+Reflect.set(window, '__twin', twin);
+Reflect.set(window, '__scene', SCENE);
+Reflect.set(window, '__lease', (plugin: string, id: string, patch: Parameters<typeof withLease>[3]): void => {
+  twin.set(withLease(twin.world(), plugin, id, patch));
+});
+
+createRoot(document.getElementById('root')!).render(
+  <QueryClientProvider client={createQueryClient()}>
+    <ThemeProvider themeId={params.get('theme') ?? undefined}>
+      <MenuHost>
+        <Screen />
+      </MenuHost>
+      <TooltipHost />
+    </ThemeProvider>
+  </QueryClientProvider>,
+);

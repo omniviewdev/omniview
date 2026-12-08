@@ -1,0 +1,428 @@
+import type { ConnectionState, HostConnection } from '../../plugins/host/connections';
+import { REASON_CODES } from './core/words';
+import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireCredential, WireLease, WireStatus } from './core/types';
+import type { ConnectionSource, Schedule } from './store';
+
+// The credential service in memory, for tests and probes; nothing in the product imports this file. It answers as the host's service does where the page depends on it: the status never waits on a prompt and a list may; a store that cannot be used
+// refuses a list with the host's envelope for its reason (a build with no keychain answers every list empty, as the service does); an issued credential carries its lease; a list of the bindings of every connection names a damaged record without a
+// connection, and a list for one connection names it. What the host tells the window is told by `emit`, and what a call is waiting on is let go by `release`, so a test decides what happens between two reads.
+
+/** The status of a store that can be used. */
+export const USABLE: WireStatus = { usable: true, reason: '', recovery: 'none' };
+
+/** A store that is not usable, with the words of its reason: the recovery the host gives each. */
+export function unusable(reason: string, recovery: 'retry' | 'user'): WireStatus {
+  return { usable: false, reason, recovery };
+}
+
+const LOCKED = unusable('custody-locked', 'retry');
+const NO_KEYCHAIN = unusable('no-custody', 'user');
+
+const AT = '2026-12-01T09:30:00.000Z';
+
+/** A credential that was entered. */
+export function stored(over: Partial<WireCredential> & { readonly id: string }): WireCredential {
+  return { type: 'core.bearer/v1', label: over.id, created: AT, updated: AT, revision: 1, status: 'ready', kind: 'stored', ...over };
+}
+
+/** A credential a plugin issues, with where its lease stands. `status` follows the lease as the host's does: it needs attention when the lease does. */
+export function issued(over: Partial<WireCredential> & { readonly id: string; readonly lease?: Partial<WireLease> }): WireCredential {
+  const { lease, ...rest } = over;
+  const state = lease?.state ?? 'idle';
+  return {
+    type: 'core.bearer/v1', label: over.id, created: AT, updated: AT, revision: 0, status: state === 'needs-attention' ? 'needs-attention' : 'ready', kind: 'issued',
+    issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'renewable', maxLeaseSeconds: 0 }, lease: { state, failure: '', ...lease } },
+    ...rest,
+  };
+}
+
+/** A record the host cannot read, or one that fails authentication: nothing but its id and a time is known. */
+export function record(id: string, status: 'unreadable' | 'damaged'): WireCredential {
+  return { id, type: '', label: '', created: AT, updated: AT, revision: 0, status, kind: '' };
+}
+
+/** The world with the lease of one issued credential moved, as the host's cache moves it: the credential needs attention when its lease does. */
+export function withLease(world: World, plugin: string, id: string, lease: Partial<WireLease>): World {
+  const credentials = (world.credentials[plugin] ?? []).map((entry) => {
+    if (entry.id !== id || entry.issued === undefined || entry.issued === null) {
+      return entry;
+    }
+
+    const moved = { ...entry.issued.lease, ...lease };
+    return { ...entry, status: moved.state === 'needs-attention' ? 'needs-attention' : 'ready', issued: { ...entry.issued, lease: moved } };
+  });
+  return { ...world, credentials: { ...world.credentials, [plugin]: credentials } };
+}
+
+/** A binding of a connection's slot to a credential; `exists` is whether the plugin still has the credential. */
+export function bound(connection: string, slot: string, credential: string, over: Partial<WireBinding> = {}): WireBinding {
+  return { connection, slot, credential, exists: true, status: 'ready', damaged: false, ...over };
+}
+
+/** A connection's record of bindings that fails authentication, as the list of every connection says it: no connection, no slot, no credential. */
+export const DAMAGED_RECORD: WireBinding = { connection: '', slot: '', credential: '', exists: false, status: '', damaged: true };
+
+/** The sentences the host puts in the envelope of a refusal (`credential_service_errors.go`), for the reasons the tests and the probe use: the page shows none of them (it has words of its own), and reads the CODE. */
+const HOST_SENTENCES: Readonly<Record<string, string>> = {
+  'custody-locked': 'The system keychain is locked, so credentials cannot be read or saved. Unlock it, then try again.',
+  'no-custody': 'Omniview has no keychain to protect credentials with right now, so they cannot be read or saved.',
+  io: 'Omniview could not read or write the credential store. The change may or may not have been made: reload the list to check before you try again.',
+  damaged: 'The credential store file is damaged, so the stored credentials cannot be used on this installation.',
+};
+
+/** The envelope the host rejects a call with when the store cannot be used (`credential_service_errors.go`): a type, the stable code of the reason, a title and the host's sentence. */
+export function storeError(reason: string): Error {
+  const code = Object.entries(REASON_CODES).find(([, candidate]) => candidate === reason)?.[0] ?? 'CREDENTIAL_STORE_UNAVAILABLE';
+  return new Error(JSON.stringify({ type: 'omniview:credential/store-unavailable', code, title: 'Credential store unavailable', status: 424, detail: HOST_SENTENCES[reason] ?? 'The credential store cannot be used right now. Try again; if it keeps failing, restart Omniview.' }));
+}
+
+/** A refusal as the host words it for a code that is not the store's (a deadline, a failure it does not classify). */
+export function refusal(type: string, code: string, status: number, detail: string): Error {
+  return new Error(JSON.stringify({ type, code, title: 'Credential operation failed', status, detail }));
+}
+
+const abortError = (): Error => new DOMException('The operation was aborted.', 'AbortError');
+
+export type World = {
+  readonly status: WireStatus;
+  readonly plugins: readonly CredentialPlugin[];
+  /** The credentials of each plugin, oldest first. */
+  readonly credentials: Readonly<Record<string, readonly WireCredential[]>>;
+  /** The bindings of each plugin, as the list of every connection says them. */
+  readonly bindings: Readonly<Record<string, readonly WireBinding[]>>;
+  /** The connections, by plugin, whose record of bindings is damaged: a list for one of them says so. */
+  readonly damaged?: Readonly<Record<string, readonly string[]>> | undefined;
+};
+
+export type Call = { readonly name: 'status' | 'credentials' | 'bindings' | 'plugins'; readonly plugin?: string | undefined; readonly connection?: string | undefined };
+
+export type Twin = {
+  readonly client: CredentialsClient;
+  /** Every call the page has made, in order. */
+  readonly calls: Call[];
+  /** What the host tells the window. */
+  readonly emit: (event: CredentialEvent) => void;
+  /** The inventory changed, as the host says it. */
+  readonly emitInventory: () => void;
+  /** The events connection dropped and came back. */
+  readonly emitReconnect: () => void;
+  /** Changes what the service holds, and says nothing: a window that asks next reads it. */
+  readonly set: (patch: Partial<World>) => void;
+  readonly world: () => World;
+  /** Makes the next call of a kind (and of a plugin, when named) wait until `release` or until it is cancelled. */
+  readonly hold: (name: Call['name'], plugin?: string) => void;
+  /** Makes every call of a kind (and of a plugin, when named) reject with `error`, until it is given none. */
+  readonly fail: (name: Call['name'], plugin: string | undefined, error: Error | undefined) => void;
+  /** Lets the held calls go, and holds no more of that kind. */
+  readonly release: (name?: Call['name']) => void;
+  /** How many calls are pending now, and the most that ever were at once. */
+  readonly pending: () => number;
+  readonly peak: () => number;
+  /** How many handlers are listening now. */
+  readonly listeners: () => { readonly events: number; readonly inventory: number; readonly reconnect: number };
+};
+
+/** The credential service in memory over `initial`. */
+export function createTwin(initial: World): Twin {
+  let world = initial;
+  const calls: Call[] = [];
+  const events = new Set<(event: CredentialEvent) => void>();
+  const inventory = new Set<() => void>();
+  const reconnect = new Set<() => void>();
+  const held = new Set<string>();
+  const failing = new Map<string, Error>();
+  const gates = new Set<{ readonly name: string; readonly go: () => void }>();
+  let inflight = 0;
+  let most = 0;
+
+  /** A call: counted while it is pending, held when the test says so, and ended at once by its signal. */
+  async function serve<T>(call: Call, signal: AbortSignal, answer: () => T): Promise<T> {
+    signal.throwIfAborted();
+    calls.push(call);
+    inflight += 1;
+    most = Math.max(most, inflight);
+    try {
+      if (held.has(call.name) || (call.plugin !== undefined && held.has(`${call.name}:${call.plugin}`))) {
+        await new Promise<void>((resolve, reject) => {
+          const gate = { name: call.name, go: resolve };
+          gates.add(gate);
+          signal.addEventListener('abort', () => {
+            gates.delete(gate);
+            reject(abortError());
+          }, { once: true });
+        });
+      }
+
+      signal.throwIfAborted();
+      const error = failing.get(`${call.name}:${call.plugin ?? ''}`) ?? failing.get(call.name);
+      if (error !== undefined) {
+        throw error;
+      }
+
+      return answer();
+    } finally {
+      inflight -= 1;
+    }
+  }
+
+  /** Whether the store can be read now: usable, or a build with no keychain, whose lists are empty. */
+  const readable = (): 'yes' | 'empty' | 'no' => (world.status.usable ? 'yes' : world.status.reason === 'no-custody' && world.status.recovery === 'user' ? 'empty' : 'no');
+
+  const client: CredentialsClient = {
+    status: async (signal) => serve({ name: 'status' }, signal, () => world.status),
+    credentials: async (plugin, signal) => serve({ name: 'credentials', plugin }, signal, () => {
+      const state = readable();
+      if (state === 'no') {
+        throw storeError(world.status.reason);
+      }
+
+      return state === 'empty' ? [] : [...(world.credentials[plugin] ?? [])];
+    }),
+    bindings: async (plugin, connection, signal) => serve({ name: 'bindings', plugin, connection }, signal, () => {
+      const state = readable();
+      if (state === 'no') {
+        throw storeError(world.status.reason);
+      }
+
+      if (state === 'empty') {
+        return [];
+      }
+
+      const all = world.bindings[plugin] ?? [];
+      if (connection === '') {
+        return [...all];
+      }
+
+      const own = all.filter((binding) => !binding.damaged && binding.connection === connection);
+      return world.damaged?.[plugin]?.includes(connection) === true ? [{ ...DAMAGED_RECORD, connection }] : own;
+    }),
+    plugins: async (signal) => serve({ name: 'plugins' }, signal, () => [...world.plugins]),
+    onEvent: (listener) => {
+      events.add(listener);
+      return () => {
+        events.delete(listener);
+      };
+    },
+    onInventoryChanged: (listener) => {
+      inventory.add(listener);
+      return () => {
+        inventory.delete(listener);
+      };
+    },
+    onReconnect: (listener) => {
+      reconnect.add(listener);
+      return () => {
+        reconnect.delete(listener);
+      };
+    },
+  };
+
+  return {
+    client,
+    calls,
+    emit: (event) => {
+      for (const listener of [...events]) {
+        listener(event);
+      }
+    },
+    emitInventory: () => {
+      for (const listener of [...inventory]) {
+        listener();
+      }
+    },
+    emitReconnect: () => {
+      for (const listener of [...reconnect]) {
+        listener();
+      }
+    },
+    set: (patch) => {
+      world = { ...world, ...patch };
+    },
+    world: () => world,
+    hold: (name, plugin) => {
+      held.add(plugin === undefined ? name : `${name}:${plugin}`);
+    },
+    fail: (name, plugin, error) => {
+      const key = plugin === undefined ? name : `${name}:${plugin}`;
+      if (error === undefined) {
+        failing.delete(key);
+      } else {
+        failing.set(key, error);
+      }
+    },
+    release: (name) => {
+      for (const key of [...held]) {
+        if (name === undefined || key === name || key.startsWith(`${name}:`)) {
+          held.delete(key);
+        }
+      }
+
+      for (const gate of [...gates]) {
+        if (name === undefined || gate.name === name) {
+          gates.delete(gate);
+          gate.go();
+        }
+      }
+    },
+    pending: () => inflight,
+    peak: () => most,
+    listeners: () => ({ events: events.size, inventory: inventory.size, reconnect: reconnect.size }),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The store's two timers, on a table a test fires.
+
+/** The wait on a burst of events and the wait on a read, held as a table so that no test waits on the wall clock: a test fires the timer it means, by its delay. */
+export type ManualClock = {
+  readonly schedule: Schedule;
+  readonly pending: () => number;
+  readonly delays: () => number[];
+  readonly fire: (ms: number) => void;
+};
+
+export function manualClock(): ManualClock {
+  const due = new Map<number, { readonly run: () => void; readonly ms: number }>();
+  let next = 1;
+  return {
+    schedule: (run, ms) => {
+      const id = next;
+      next += 1;
+      due.set(id, { run, ms });
+      return () => {
+        due.delete(id);
+      };
+    },
+    pending: () => due.size,
+    delays: () => [...due.values()].map(({ ms }) => ms),
+    fire: (ms) => {
+      for (const [id, timer] of [...due]) {
+        if (timer.ms === ms) {
+          due.delete(id);
+          timer.run();
+        }
+      }
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The window's connections, as the page reads them.
+
+/** A connection of a plugin as the window lists it. */
+export function connection(plugin: string, key: string, name: string, state: ConnectionState = 'connected'): HostConnection {
+  return { plugin, key, name, state, reason: undefined };
+}
+
+export type FakeConnections = {
+  readonly source: ConnectionSource;
+  readonly set: (list: readonly HostConnection[], loaded?: boolean) => void;
+  readonly listeners: () => number;
+};
+
+/** The window's connection store, as far as the page reads it: a list a test changes. */
+export function fakeConnections(initial: readonly HostConnection[] = [], loaded = true): FakeConnections {
+  let state = { loaded, failed: false, connections: initial };
+  const listeners = new Set<() => void>();
+  return {
+    source: {
+      getSnapshot: () => state,
+      subscribe: (listener) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
+    set: (list, ready = true) => {
+      state = { loaded: ready, failed: false, connections: list };
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+    listeners: () => listeners.size,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The worlds the page is drawn over in its probes and its tests. The names are invented: the host knows no plugin.
+
+const MINUTE = 60_000;
+
+const ISSUER: CredentialPlugin = { id: 'delta-vault', name: 'Delta Vault', running: true };
+
+/**
+ * A store holding everything the page has a word for: entered and issued credentials, each lease state, a credential that needs attention, a record the host cannot read and one that fails authentication, a binding whose credential is gone, a
+ * connection's damaged record of bindings, and a plugin with nothing yet. `now` is the instant the leases are counted from.
+ */
+export function filled(now: number): World {
+  const at = (minutes: number): string => new Date(now + minutes * MINUTE).toISOString();
+  return {
+    status: USABLE,
+    plugins: [
+      { id: 'atlas', name: 'Atlas Deploy', running: true },
+      { id: 'borealis', name: 'Borealis Registry', running: true },
+      { id: 'cirrus', name: 'Cirrus Metrics', running: false },
+      ISSUER,
+    ],
+    credentials: {
+      atlas: [
+        stored({ id: 'cr-ci-token', label: 'ci-token', type: 'core.bearer/v1', created: '2026-11-20T08:00:00.000Z', updated: '2026-12-02T10:15:00.000Z', revision: 3 }),
+        stored({ id: 'cr-dev-login', label: 'dev-login', type: 'core.basic/v1', created: '2026-11-21T08:00:00.000Z', updated: '2026-11-21T08:00:00.000Z' }),
+        stored({ id: 'cr-mesh-cert', label: 'mesh client certificate', type: 'core.x509/v1', status: 'needs-attention', created: '2026-11-22T08:00:00.000Z', updated: '2026-12-03T07:45:00.000Z', revision: 2 }),
+        issued({ id: 'cr-active', label: 'deploy token', lease: { state: 'active', expires: at(42) }, created: '2026-11-25T08:00:00.000Z' }),
+        issued({ id: 'cr-renewing', label: 'build token', lease: { state: 'renewing', expires: at(7) }, created: '2026-11-25T09:00:00.000Z' }),
+        issued({ id: 'cr-idle', label: 'nightly job', lease: { state: 'idle' }, created: '2026-11-26T08:00:00.000Z' }),
+        issued({ id: 'cr-issuing', label: 'preview token', lease: { state: 'issuing' }, created: '2026-11-26T09:00:00.000Z' }),
+        issued({ id: 'cr-expired', label: 'audit token', lease: { state: 'expired', expires: at(-3) }, created: '2026-11-26T10:00:00.000Z' }),
+        issued({ id: 'cr-parked', label: 'release token', lease: { state: 'needs-attention', failure: 'access-required' }, created: '2026-11-27T08:00:00.000Z' }),
+        issued({ id: 'cr-away', label: 'archive token', lease: { state: 'issuer-unavailable', failure: 'unavailable' }, created: '2026-11-27T09:00:00.000Z', issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'fixed', maxLeaseSeconds: 300 }, lease: { state: 'issuer-unavailable', failure: 'unavailable' } } }),
+        record('cr-record-unreadable', 'unreadable'),
+        record('cr-record-damaged', 'damaged'),
+      ],
+      borealis: [stored({ id: 'cr-registry', label: 'registry key', type: 'core.opaque/v1', created: '2026-11-23T08:00:00.000Z' })],
+      cirrus: [],
+    },
+    bindings: {
+      atlas: [
+        bound('production', 'api', 'cr-ci-token'),
+        bound('staging', 'api', 'cr-ci-token'),
+        bound('production', 'deploy', 'cr-active'),
+        bound('review', 'api', 'cr-renewing'),
+        bound('legacy', 'api', 'cr-removed', { exists: false, status: '' }),
+        bound('sandbox', 'api', 'cr-record-damaged', { exists: true, status: 'damaged' }),
+        DAMAGED_RECORD,
+      ],
+      borealis: [bound('registry', 'login', 'cr-registry')],
+      cirrus: [],
+    },
+    damaged: { atlas: ['sandbox'] },
+  };
+}
+
+export const FILLED_CONNECTIONS: readonly HostConnection[] = [
+  connection('atlas', 'production', 'Production', 'connected'),
+  connection('atlas', 'staging', 'Staging', 'disconnected'),
+  connection('atlas', 'review', 'Review apps', 'unauthorized'),
+  connection('atlas', 'sandbox', 'Sandbox', 'failed'),
+  connection('borealis', 'registry', 'Main registry', 'connected'),
+];
+
+/** The worlds, by the name the probe's address gives them. */
+export function worlds(now: number): Readonly<Record<string, World>> {
+  const none: World = { status: USABLE, plugins: [], credentials: {}, bindings: {} };
+  const empty: World = { status: USABLE, plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }, ISSUER], credentials: { atlas: [] }, bindings: { atlas: [] } };
+  return {
+    // Nothing to list: no plugin declares the capability.
+    none,
+    // Plugins that declare it, with nothing stored.
+    empty,
+    // The store is locked by the keychain: the host says trying again can help.
+    locked: { ...empty, status: LOCKED },
+    // A build with no keychain: only another build ends it, and the lists are empty.
+    nokeychain: { ...empty, status: NO_KEYCHAIN },
+    // A store whose file is damaged: only a person ends it.
+    damaged: { ...empty, status: unusable('damaged', 'user') },
+    filled: filled(now),
+  };
+}
