@@ -32,6 +32,15 @@ import (
 //	secret    sealed with the record: u8 layout, 1 | u16 connection length | connection | u8 slot count, 1 to 32 |
 //	          for each slot, in byte order of the names: u8 name length | name | u8 credential length | credential ID
 //
+// The pin. A slot whose binding has been used by a consumer that reported a target is pinned to that target (credential_pin.go), and the
+// pin is part of the record. A record that holds a pin is in format "2", whose layout is the one above with the pin of each slot after
+// its credential ID: u8 origin count, 0 to 32 | for each origin, in byte order: u16 length | origin. A record that holds none is in
+// format "1", byte for byte as it was before pins existed. So a host that does not know format "2" reads every binding that has no pin
+// as it always did, and reads a pinned one as a record of a layout that it does not know, which it has always been able to meet: the
+// start of that connection is refused as one that cannot be told what it is bound to, the record is not changed, and the other
+// connections of the plugin and every other record of the store are read as before. A person who binds or clears the connection on that
+// host writes it in format "1", with no pin, which is what it means for a person to bind a connection again.
+//
 // What names a connection or a slot is in the secret and not in Meta, which the store cannot wipe and which a dump may show; the
 // secret holds no material and no reference, only the ids of what is bound to what. A connection with no binding has no record,
 // and the store holds nothing for a host that never bound one: the first binding makes the store file, as the first credential
@@ -56,12 +65,20 @@ import (
 // the door refuses it.
 
 const (
-	// bindingFormat is the layout of a record, in its meta and in its secret.
+	// bindingFormat is the layout of a record that holds no pin, in its meta and in its secret.
 	bindingFormat = "1"
 	// bindingMetaFormat is the one key of the meta of a record.
 	bindingMetaFormat = "format"
-	// bindingSecretLayout is the first byte of the secret.
+	// bindingSecretLayout is the first byte of the secret of a record that holds no pin.
 	bindingSecretLayout byte = 1
+	// bindingFormatPinned and bindingSecretPinned are the layout of a record that holds the pin of at least one slot, in its meta and in
+	// its secret.
+	bindingFormatPinned      = "2"
+	bindingSecretPinned byte = 2
+	// maxPinOrigins and maxPinOriginBytes are the SDK's limits of the claims of a target (at most 32 of at most 512 bytes), which the
+	// host cannot import: a pin is made of the claims of a target that the SDK admitted.
+	maxPinOrigins     = 32
+	maxPinOriginBytes = 512
 	// bindingIDPrefix and bindingIDBytes make the id of a record: the prefix, and that many bytes of the digest in hexadecimal.
 	// The prefix holds a character that the id of a credential (26 letters and digits) never has, so that the two never meet.
 	bindingIDPrefix = "bind-"
@@ -104,15 +121,26 @@ func bindingRecordIDShaped(id string) bool {
 
 // encodeBindingSecret is the secret of the record of a connection that is bound to slots, which must hold at least one and at
 // most maxCredentialSources, each named and bound to a credential, a name and an ID of less than 256 bytes (a slot's name has at
-// most 128, and the ID of a credential is 26 characters).
-func encodeBindingSecret(connection string, slots map[string]credentialhost.CredentialID) []byte {
+// most 128, and the ID of a credential is 26 characters), and the pins of those of them that are pinned. A secret with no pin is in
+// the first layout, and one with a pin is in the second, with the pin of every slot after its credential (appendBindingPin).
+func encodeBindingSecret(connection string, slots map[string]credentialhost.CredentialID, pins bindingPins) []byte {
 	names := slices.Sorted(maps.Keys(slots))
+	layout := bindingSecretLayout
+	if len(pins) != 0 {
+		layout = bindingSecretPinned
+	}
 	size := bindingLenSize8 + bindingLenSize16 + len(connection) + bindingLenSize8
 	for _, name := range names {
 		size += bindingLenSize8 + len(name) + bindingLenSize8 + len(slots[name])
+		if layout == bindingSecretPinned {
+			size += bindingLenSize8
+			for _, origin := range pins[name] {
+				size += bindingLenSize16 + len(origin)
+			}
+		}
 	}
 	out := make([]byte, 0, size)
-	out = append(out, bindingSecretLayout)
+	out = append(out, layout)
 	out = binary.BigEndian.AppendUint16(out, uint16(len(connection))) //nolint:gosec // G115: a connection has at most maxBindingConnectionBytes bytes.
 	out = append(out, connection...)
 	out = append(out, byte(len(names))) //nolint:gosec // G115: a connection has at most maxCredentialSources bindings.
@@ -122,37 +150,93 @@ func encodeBindingSecret(connection string, slots map[string]credentialhost.Cred
 		out = append(out, name...)
 		out = append(out, byte(len(id))) //nolint:gosec // G115: an ID is shorter than 256 bytes.
 		out = append(out, id...)
+		if layout == bindingSecretPinned {
+			out = appendBindingPin(out, pins[name])
+		}
 	}
 	return out
 }
 
-// decodeBindingSecret reads the secret of a record, and is strict: it is a secret that encodeBindingSecret could have made, and
-// nothing else is. The connection and the slots are copies, so the secret may be wiped.
-func decodeBindingSecret(secret []byte) (string, map[string]credentialhost.CredentialID, bool) {
-	cur := storedCursor{b: secret, bad: false}
-	if cur.u8() != int(bindingSecretLayout) {
-		return "", nil, false
+// appendBindingPin writes the pin of one slot in the second layout: its origins, counted, each with its length.
+func appendBindingPin(out []byte, pin bindingPin) []byte {
+	out = append(out, byte(len(pin))) //nolint:gosec // G115: a pin has at most maxPinOrigins origins.
+	for _, origin := range pin {
+		out = binary.BigEndian.AppendUint16(out, uint16(len(origin))) //nolint:gosec // G115: an origin has at most maxPinOriginBytes bytes.
+		out = append(out, origin...)
 	}
+	return out
+}
+
+// connectionBindings is what the record of one connection holds: the connection, the credential that each of its slots is bound to
+// and the pin of each slot that is pinned (none when no slot is).
+type connectionBindings struct {
+	connection string
+	slots      map[string]credentialhost.CredentialID
+	pins       bindingPins
+}
+
+// decodeBindingSecret reads the secret of a record, and is strict: it is a secret that encodeBindingSecret could have made, and
+// nothing else is. A secret in the second layout holds a pin, and one in the first holds none. The connection, the slots and the pins
+// are copies, so the secret may be wiped.
+func decodeBindingSecret(secret []byte) (connectionBindings, bool) {
+	none := connectionBindings{connection: "", slots: nil, pins: nil}
+	cur := storedCursor{b: secret, bad: false}
+	layout := cur.u8()
 	connection := string(cur.take(bindingU16(&cur)))
 	count := cur.u8()
-	if cur.bad || !validBindingConnection(connection) || count == 0 || count > maxCredentialSources {
-		return "", nil, false
+	if cur.bad || (layout != int(bindingSecretLayout) && layout != int(bindingSecretPinned)) || !validBindingConnection(connection) ||
+		count == 0 || count > maxCredentialSources {
+		return none, false
 	}
 	slots := make(map[string]credentialhost.CredentialID, count)
+	pins := make(bindingPins)
 	previous := ""
 	for range count {
 		name := string(cur.take(cur.u8()))
 		id := credentialhost.CredentialID(cur.take(cur.u8()))
-		if cur.bad || name == "" || id == "" || (len(slots) > 0 && name <= previous) {
-			return "", nil, false
+		pin, readable := readBindingPin(&cur, layout == int(bindingSecretPinned))
+		if cur.bad || name == "" || id == "" || !readable || (len(slots) > 0 && name <= previous) {
+			return none, false
 		}
 		previous = name
 		slots[name] = id
+		if pin != nil {
+			pins[name] = pin
+		}
 	}
-	if cur.bad || len(cur.b) != 0 {
-		return "", nil, false
+	if cur.bad || len(cur.b) != 0 || (layout == int(bindingSecretPinned) && len(pins) == 0) {
+		return none, false
 	}
-	return connection, slots, true
+	if len(pins) == 0 {
+		pins = nil
+	}
+	return connectionBindings{connection: connection, slots: slots, pins: pins}, true
+}
+
+// readBindingPin reads the pin of one slot from the cursor of a secret in the second layout, and none from one in the first. It is
+// strict as the rest of the secret is: its origins are in the canonical form that the SDK admits for a target, in byte order and
+// each once, so that what it reads is what a target compares with. It says no for a pin that encodeBindingSecret could not have made.
+func readBindingPin(cur *storedCursor, present bool) (bindingPin, bool) {
+	if !present {
+		return nil, true
+	}
+	count := cur.u8()
+	if cur.bad || count > maxPinOrigins {
+		return nil, false
+	}
+	var pin bindingPin
+	for range count {
+		size := bindingU16(cur)
+		origin := string(cur.take(size))
+		if cur.bad || size == 0 || size > maxPinOriginBytes || (len(pin) > 0 && origin <= pin[len(pin)-1]) {
+			return nil, false
+		}
+		if claim, err := credential.Origin(origin); err != nil || claim.Value != origin {
+			return nil, false
+		}
+		pin = append(pin, origin)
+	}
+	return pin, true
 }
 
 // bindingU16 reads a length of two bytes from the cursor, as storedCursor reads one of one byte and one of four.
@@ -177,36 +261,45 @@ func slotDeclared(inventory credential.Inventory, slot string) bool {
 }
 
 // credentialTypesOf is the type of each credential that the view's plugin has, as the metadata of its record says: one read of
-// the store, with no secret. A record that is not in a layout that this host reads is left out, so that it can be bound to
-// nothing. A record that fails authentication does not fail the read: it is left out as well, and its id is in the second answer, so
-// that what is bound to it is told from what is bound to a credential that is gone.
+// the store, with no secret. The recipes of the credentials that plugins issue (credential_issued.go) are among them, with the type
+// that their issuer produces, and are told again as the second answer, for the check of their issuer. A record that is not in a
+// layout that this host reads is left out, so that it can be bound to nothing. A record that fails authentication does not fail
+// the read: it is left out as well, and its id is in the third answer, so that what is bound to it is told from what is bound to a
+// credential that is gone.
 func credentialTypesOf(ctx context.Context, view *OwnerRecords) (
-	map[credentialhost.CredentialID]string, map[credentialhost.CredentialID]struct{}, error,
+	map[credentialhost.CredentialID]string, map[credentialhost.CredentialID]issuedMeta, map[credentialhost.CredentialID]struct{}, error,
 ) {
 	summaries, err := view.ListWithDamaged(ctx, credentialstore.KindCredential)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	typesOf := make(map[credentialhost.CredentialID]string, len(summaries))
+	recipes := make(map[credentialhost.CredentialID]issuedMeta)
 	damaged := make(map[credentialhost.CredentialID]struct{})
 	for _, summary := range summaries {
+		id := credentialhost.CredentialID(summary.ID)
 		if summary.Damaged {
-			damaged[credentialhost.CredentialID(summary.ID)] = struct{}{}
+			damaged[id] = struct{}{}
 			continue
 		}
 		if meta, ok := decodeStoredMeta(summary.Kind, summary.Meta); ok {
-			typesOf[credentialhost.CredentialID(summary.ID)] = meta.typeID
+			typesOf[id] = meta.typeID
+		} else if recipe, issued := decodeIssuedMeta(summary.Kind, summary.Meta); issued {
+			typesOf[id], recipes[id] = recipe.typeID, recipe
 		}
 	}
-	return typesOf, damaged, nil
+	return typesOf, recipes, damaged, nil
 }
 
 // bindingsAdmitted says whether every credential that a set binds is one that the plugin has, of a type that its slot takes, by
-// what the store says now. A credential that is gone and one that was never the plugin's (the door does not tell them apart) are a
-// no: the start that asked is refused, and is not started on the set that was attached before. A credential that is the plugin's and
-// fails authentication is not a no, and is told apart: the error is credentialstore.ErrRecordDamaged, for the start to be refused as
-// one whose credential is damaged. A store that cannot be read says nothing of the credentials: the error that it answered with
-// comes back, for the start to be refused as one that cannot read it.
+// what the store says now, and, for a recipe, whose issuer still declares what it was made for, the names of its inputs included (the
+// record of a recipe that has inputs is read whole for them). A credential that is gone and one
+// that was never the plugin's (the door does not tell them apart) are a no: the start that asked is refused, and is not started on
+// the set that was attached before. A credential that is the plugin's and fails authentication is not a no, and is told apart: the
+// error is credentialstore.ErrRecordDamaged, for the start to be refused as one whose credential is damaged. A recipe whose issuer
+// plugin is not running is not a no either: the error is ErrCredentialIssuerNotBound, for the start to be refused as one whose
+// issuer is unavailable, which a no of another credential of the set takes the place of. A store that cannot be read says nothing
+// of the credentials: the error that it answered with comes back, for the start to be refused as one that cannot read it.
 func (pm *pluginManager) bindingsAdmitted(
 	ctx context.Context, stored *StoredCredentials, pluginID string, inventory credential.Inventory,
 	desired map[string]credentialhost.CredentialID,
@@ -215,11 +308,11 @@ func (pm *pluginManager) bindingsAdmitted(
 	if err != nil {
 		return false, err
 	}
-	typesOf, damaged, err := credentialTypesOf(ctx, view)
+	typesOf, recipes, damaged, err := credentialTypesOf(ctx, view)
 	if err != nil {
 		return false, err
 	}
-	admitted := true
+	admitted, issuerDown := true, false
 	for slot, id := range desired {
 		if _, isDamaged := damaged[id]; isDamaged {
 			return false, credentialstore.ErrRecordDamaged
@@ -227,9 +320,40 @@ func (pm *pluginManager) bindingsAdmitted(
 		typeID, found := typesOf[id]
 		if !found || !slotAccepts(inventory, slot, typeID) {
 			admitted = false
+			continue
+		}
+		if recipe, issued := recipes[id]; issued {
+			switch process, bound := pm.credentialBinds.processOf(recipe.issuerPlugin); {
+			case !bound:
+				issuerDown = true
+			default:
+				declared, declares := issuerDeclared(process.declarations, recipe.issuer)
+				if !declares || !recipeServed(declared, recipe) {
+					admitted = false
+					continue
+				}
+				if recipe.inputCount == 0 {
+					continue
+				}
+				// Only the number of the inputs is in the listing: an issuer that renamed an input and kept their number serves no
+				// recipe that names the old one, which every lease would be refused for, so that the start is refused as well.
+				declaring, readErr := pm.IssuedCredentials().declaresRecipe(ctx, view, id, declared)
+				if readErr != nil {
+					return false, readErr
+				}
+				if !declaring {
+					admitted = false
+				}
+			}
 		}
 	}
-	return admitted, nil
+	switch {
+	case !admitted:
+		return false, nil
+	case issuerDown:
+		return false, ErrCredentialIssuerNotBound
+	}
+	return true, nil
 }
 
 // errBindingsMoved says that a read of the plugin's bindings, or a change of them, was overtaken: an uninstall dropped the table, or
@@ -403,9 +527,18 @@ func (b *credentialBinds) boundTo(pluginID, connectionID string) map[string]cred
 	return maps.Clone(b.desired[pluginID][connectionID])
 }
 
+// pinsOf is the pins of the plugin's connection, by slot: a copy of the map, which the caller may change, holding the pins that the table
+// holds, which are never changed in place.
+func (b *credentialBinds) pinsOf(pluginID, connectionID string) bindingPins {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return maps.Clone(b.pins[pluginID][connectionID])
+}
+
 // runsOnAnotherSet says whether the plugin's process holds, for the connection, a set that is not the one that the table binds it to:
 // what the plugin acknowledged is on record (credentialAttachment), and a connection that is bound to something and has none on record
-// is taken to hold another, as one that is bound to nothing and holds nothing is not.
+// is taken to hold another, as one that is bound to nothing and holds nothing is not. A set that a change of the connection's bindings
+// has ended since it was attached is another, though it binds the same credentials: the change was the approval of a server.
 func (b *credentialBinds) runsOnAnotherSet(pluginID, connectionID string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -414,12 +547,15 @@ func (b *credentialBinds) runsOnAnotherSet(pluginID, connectionID string) bool {
 	if len(desired) == 0 {
 		return attached && len(held.slots) != 0
 	}
-	return !attached || !maps.Equal(held.slots, desired)
+	return !attached || !maps.Equal(held.slots, desired) || b.approvedAt[pluginID][connectionID] > held.generation
 }
 
-// setBoundLocked makes slots what the plugin's connection is bound to: none binds nothing. The table is replaced, never changed in
-// place, so that what a start read of it stays what it read. Caller holds mu.
-func (b *credentialBinds) setBoundLocked(pluginID, connectionID string, slots map[string]credentialhost.CredentialID) {
+// setBoundLocked makes slots what the plugin's connection is bound to, and pins what its slots are pinned to: none binds nothing. The
+// table is replaced, never changed in place, so that what a start read of it stays what it read. Caller holds mu.
+func (b *credentialBinds) setBoundLocked(
+	pluginID, connectionID string, slots map[string]credentialhost.CredentialID, pins bindingPins,
+) {
+	b.setPinsLocked(pluginID, connectionID, pins)
 	if len(slots) == 0 {
 		delete(b.desired[pluginID], connectionID)
 		if len(b.desired[pluginID]) == 0 {
@@ -434,6 +570,25 @@ func (b *credentialBinds) setBoundLocked(pluginID, connectionID string, slots ma
 		b.desired[pluginID] = make(map[string]map[string]credentialhost.CredentialID)
 	}
 	b.desired[pluginID][connectionID] = slots
+}
+
+// setPinsLocked makes pins what the plugin's connection is pinned to: none pins nothing. As the bindings are, the pins are replaced and
+// never changed in place. Caller holds mu.
+func (b *credentialBinds) setPinsLocked(pluginID, connectionID string, pins bindingPins) {
+	if len(pins) == 0 {
+		delete(b.pins[pluginID], connectionID)
+		if len(b.pins[pluginID]) == 0 {
+			delete(b.pins, pluginID)
+		}
+		return
+	}
+	if b.pins == nil {
+		b.pins = make(map[string]map[string]bindingPins)
+	}
+	if b.pins[pluginID] == nil {
+		b.pins[pluginID] = make(map[string]bindingPins)
+	}
+	b.pins[pluginID][connectionID] = pins
 }
 
 // movedLocked counts a change of the plugin's table, and a drop of it when dropped. Caller holds mu.
@@ -455,7 +610,8 @@ func (b *credentialBinds) movedLocked(pluginID string, dropped bool) {
 // It answers false when the table was changed or dropped meanwhile, which a read that is not repeated would put back over. What the starts
 // of the plugin's connections decided from the clear index of a store that could not be opened (provisional) is no longer asked once it holds.
 func (b *credentialBinds) install(
-	pluginID string, loaded map[string]map[string]credentialhost.CredentialID, unreadable map[string]bindingRecord, dropped, changed uint64,
+	pluginID string, loaded map[string]map[string]credentialhost.CredentialID, pins map[string]bindingPins,
+	unreadable map[string]bindingRecord, dropped, changed uint64,
 ) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -470,6 +626,14 @@ func (b *credentialBinds) install(
 		}
 		b.desired[pluginID] = loaded
 	}
+	if len(pins) == 0 {
+		delete(b.pins, pluginID)
+	} else {
+		if b.pins == nil {
+			b.pins = make(map[string]map[string]bindingPins)
+		}
+		b.pins[pluginID] = pins
+	}
 	if b.read == nil {
 		b.read = make(map[string]map[string]bindingRecord)
 	}
@@ -478,18 +642,37 @@ func (b *credentialBinds) install(
 	return true
 }
 
-// apply makes slots what the plugin's connection is bound to, after the records were made to say so. It is the one place that a
-// change reaches the table, and runs under the registration of the connection: it takes no lock but mu, and makes no call. The record
-// is the host's own now, whether or not it could be read before. It answers errBindingsMoved when the plugin's table was dropped
-// since the change began.
-func (b *credentialBinds) apply(pluginID, connectionID string, slots map[string]credentialhost.CredentialID, dropped uint64) error {
+// apply makes slots what the plugin's connection is bound to, and pins what they are pinned to, after the records were made to say so. It
+// is the place that a change of a binding reaches the table (the first use of a binding that records its pin is the other: setPins), and
+// runs under the registration of the connection: it takes no lock but mu, and makes no call. The record is the host's own now, whether or
+// not it could be read before. It moves the generation of the connection's bindings (approveLocked), so that the set that is attached to
+// it is no longer current. It answers errBindingsMoved when the plugin's table was dropped since the change began.
+func (b *credentialBinds) apply(
+	pluginID, connectionID string, slots map[string]credentialhost.CredentialID, pins bindingPins, dropped uint64,
+) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.dropped[pluginID]+b.reset != dropped {
 		return errBindingsMoved
 	}
-	b.setBoundLocked(pluginID, connectionID, slots)
+	b.setBoundLocked(pluginID, connectionID, slots, pins)
+	b.approveLocked(pluginID, connectionID)
 	delete(b.read[pluginID], bindingRecordID(pluginID, connectionID))
+	b.movedLocked(pluginID, false)
+	return nil
+}
+
+// setPins makes pins what the plugin's connection is pinned to, after the records were made to say so: the first use of a binding that
+// carried a target records its pin (credential_pin.go). dropped is the mark of the plugin's table that the write was made under, and a
+// table that was dropped since (its uninstall, or a reset) takes nothing: errBindingsMoved. It counts as a change of the table for the
+// reads that began before it, which are made again and do not put back a table without the pin.
+func (b *credentialBinds) setPins(pluginID, connectionID string, pins bindingPins, dropped uint64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.dropped[pluginID]+b.reset != dropped {
+		return errBindingsMoved
+	}
+	b.setPinsLocked(pluginID, connectionID, pins)
 	b.movedLocked(pluginID, false)
 	return nil
 }
@@ -501,6 +684,9 @@ func (b *credentialBinds) drop(pluginID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.desired, pluginID)
+	delete(b.approvedAt, pluginID)
+	delete(b.pins, pluginID)
+	delete(b.targetRefused, pluginID)
 	delete(b.read, pluginID)
 	delete(b.owing, pluginID)
 	delete(b.provisional, pluginID)
@@ -518,6 +704,9 @@ func (b *credentialBinds) dropAll() {
 	defer b.mu.Unlock()
 	b.reset++
 	b.desired = nil
+	b.approvedAt = nil
+	b.pins = nil
+	b.targetRefused = nil
 	b.read = nil
 	b.owing = nil
 	b.provisional = nil
@@ -537,54 +726,59 @@ func (pm *pluginManager) readBindings(ctx context.Context, stored *StoredCredent
 			return nil
 		}
 		dropped, changed := b.marks(pluginID)
-		loaded, unreadable, err := pm.loadBindingRecords(ctx, stored, pluginID)
+		loaded, pins, unreadable, err := pm.loadBindingRecords(ctx, stored, pluginID)
 		if err != nil {
 			return err
 		}
-		if b.install(pluginID, loaded, unreadable, dropped, changed) {
+		if b.install(pluginID, loaded, pins, unreadable, dropped, changed) {
 			return nil
 		}
 	}
 	return errBindingsMoved
 }
 
-// loadBindingRecords is what the records hold of the plugin's bindings, by connection, and the ids of the records that could not be
-// read, with why: a record that fails authentication is remembered as damaged, which refuses the start of its connection and no other.
+// loadBindingRecords is what the records hold of the plugin's bindings, by connection, with the pins of those that are pinned, and the
+// ids of the records that could not be read, with why: a record that fails authentication is remembered as damaged, which refuses the
+// start of its connection and no other.
 func (pm *pluginManager) loadBindingRecords(
 	ctx context.Context, stored *StoredCredentials, pluginID string,
-) (map[string]map[string]credentialhost.CredentialID, map[string]bindingRecord, error) {
+) (map[string]map[string]credentialhost.CredentialID, map[string]bindingPins, map[string]bindingRecord, error) {
 	view, err := stored.records.OwnerView(ctx, pluginID)
 	if errors.Is(err, ErrErasureOwed) {
-		return nil, nil, nil
+		return nil, nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	summaries, err := view.ListWithDamaged(ctx, credentialstore.KindBinding)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	loaded := make(map[string]map[string]credentialhost.CredentialID, len(summaries))
+	pins := make(map[string]bindingPins)
 	unreadable := make(map[string]bindingRecord)
 	for _, summary := range summaries {
 		if summary.Damaged {
 			unreadable[summary.ID] = bindingRecordDamaged
 			continue
 		}
-		connection, slots, state, readErr := readBinding(ctx, view, pluginID, summary.ID)
+		read, state, readErr := readBinding(ctx, view, pluginID, summary.ID)
 		if readErr != nil {
-			return nil, nil, readErr
+			return nil, nil, nil, readErr
 		}
 		switch state {
 		case bindingRecordUnreadable, bindingRecordDamaged:
 			unreadable[summary.ID] = state
 		case bindingRecordRead:
-			loaded[connection] = slots
+			loaded[read.connection] = read.slots
+			if read.pins != nil {
+				pins[read.connection] = read.pins
+			}
 		case bindingRecordGone:
 			// The record was removed since it was listed: nothing is bound by it.
 		}
 	}
-	return loaded, unreadable, nil
+	return loaded, pins, unreadable, nil
 }
 
 // listBindings is the plugin's bindings as the records hold them, by connection and slot, or those of one connection: ids and
@@ -609,7 +803,7 @@ func listBindings(ctx context.Context, view *OwnerRecords, pluginID, connectionI
 		}
 	}
 	for _, id := range ids {
-		connection, slots, state, err := readBinding(ctx, view, pluginID, id)
+		read, state, err := readBinding(ctx, view, pluginID, id)
 		if err != nil {
 			return nil, err
 		}
@@ -619,9 +813,9 @@ func listBindings(ctx context.Context, view *OwnerRecords, pluginID, connectionI
 		if state != bindingRecordRead {
 			continue
 		}
-		for slot, credentialID := range slots {
+		for slot, credentialID := range read.slots {
 			listed = append(listed, CredentialBinding{
-				Plugin: pluginID, Connection: connection, Slot: slot, Credential: credentialID, Damaged: false,
+				Plugin: pluginID, Connection: read.connection, Slot: slot, Credential: credentialID, Damaged: false,
 			})
 		}
 	}
@@ -639,32 +833,40 @@ func damagedBinding(pluginID, connectionID string) CredentialBinding {
 	return CredentialBinding{Plugin: pluginID, Connection: connectionID, Slot: "", Credential: "", Damaged: true}
 }
 
-// readBinding reads the record of the plugin under the id. A record that is not in the layout above, or whose id is not the one its
-// connection makes, is unreadable: it is neither taken for the connection's bindings nor taken for no bindings. A record that
-// fails authentication is damaged, which is unreadable and is told apart. A record that is not there, or was removed since it was
-// listed, is gone; one that the store could not read is the store's error.
-func readBinding(
-	ctx context.Context, view *OwnerRecords, pluginID, id string,
-) (string, map[string]credentialhost.CredentialID, bindingRecord, error) {
+// readBinding reads the record of the plugin under the id. A record that is not in a layout above, or whose id is not the one its
+// connection makes, is unreadable: it is neither taken for the connection's bindings nor taken for no bindings. A record whose meta
+// and secret do not name the same layout is one of those. A record that fails authentication is damaged, which is unreadable and is
+// told apart. A record that is not there, or was removed since it was listed, is gone; one that the store could not read is the
+// store's error.
+func readBinding(ctx context.Context, view *OwnerRecords, pluginID, id string) (connectionBindings, bindingRecord, error) {
+	none := connectionBindings{connection: "", slots: nil, pins: nil}
 	record, err := view.Get(ctx, id)
 	if errors.Is(err, credentialstore.ErrNotFound) {
-		return "", nil, bindingRecordGone, nil
+		return none, bindingRecordGone, nil
 	}
 	if errors.Is(err, credentialstore.ErrRecordDamaged) {
-		return "", nil, bindingRecordDamaged, nil
+		return none, bindingRecordDamaged, nil
 	}
 	if err != nil {
-		return "", nil, bindingRecordGone, err
+		return none, bindingRecordGone, err
 	}
 	defer record.Wipe()
-	if record.Kind != credentialstore.KindBinding || len(record.Meta) != 1 || record.Meta[bindingMetaFormat] != bindingFormat {
-		return "", nil, bindingRecordUnreadable, nil
+	if record.Kind != credentialstore.KindBinding || len(record.Meta) != 1 {
+		return none, bindingRecordUnreadable, nil
 	}
-	connection, slots, ok := decodeBindingSecret(record.Secret())
-	if !ok || bindingRecordID(pluginID, connection) != id {
-		return "", nil, bindingRecordUnreadable, nil
+	decoded, ok := decodeBindingSecret(record.Secret())
+	if !ok || record.Meta[bindingMetaFormat] != bindingFormatOf(decoded.pins) || bindingRecordID(pluginID, decoded.connection) != id {
+		return none, bindingRecordUnreadable, nil
 	}
-	return connection, slots, bindingRecordRead, nil
+	return decoded, bindingRecordRead, nil
+}
+
+// bindingFormatOf is the layout of the record that holds pins: the second when it holds any, and the first when it holds none.
+func bindingFormatOf(pins bindingPins) string {
+	if len(pins) != 0 {
+		return bindingFormatPinned
+	}
+	return bindingFormat
 }
 
 // bindingLocks orders the changes of the bindings of one connection: a change reads what the connection is bound to and writes the
@@ -740,9 +942,11 @@ func (l *bindingLocks) tryLock(pluginID, connectionID string) (func(), bool) {
 }
 
 // bindingTurn is the turn of a change at the writers' lock of its connection (bindingLocks). The change lets it go when it returns,
-// unless its caller gave up while it waited for the registration of the connection: the goroutine that finishes the change has it
-// then, and lets it go when the table is made, so that no other change of the connection reads the table before it. It is used by
-// the goroutine that makes the change, until the change gives it away, and by the goroutine that is given it after that.
+// or earlier, once the change is in the table and a restart of the connection that it asks for is to be made (let goes once, so that
+// the return does not let it go again), unless its caller gave up while it waited for the registration of the connection: the goroutine
+// that finishes the change has it then, and lets it go when the table is made, so that no other change of the connection reads the table
+// before it. It is used by the goroutine that makes the change, until the change gives it away, and by the goroutine that is given it
+// after that.
 type bindingTurn struct {
 	unlock func()
 	left   bool
@@ -750,6 +954,7 @@ type bindingTurn struct {
 
 func (t *bindingTurn) let() {
 	if !t.left {
+		t.left = true
 		t.unlock()
 	}
 }
@@ -809,12 +1014,13 @@ func (b *credentialBinds) readRecords(ctx context.Context, read func() error) er
 	}
 }
 
-// persistBinding makes the record of the plugin's connection hold slots, or removes it when there are none, and answers what
-// StoredCredentials.write answers: nil when the store has the change and owes nothing, ErrCredentialCommitIncomplete when it has
-// the change and owes its last steps, and the store's error when it does not. A change that failed with a failure that does not
-// say whether it was made (the store's ErrIO) is read back, and was made when the record is as asked. The caller holds the gate.
+// persistBinding makes the record of the plugin's connection hold slots and the pins of those of them that are pinned, or removes it when
+// there are no slots, and answers what StoredCredentials.write answers: nil when the store has the change and owes nothing,
+// ErrCredentialCommitIncomplete when it has the change and owes its last steps, and the store's error when it does not. A change that
+// failed with a failure that does not say whether it was made (the store's ErrIO) is read back, and was made when the record is as
+// asked. The caller holds the gate.
 func persistBinding(
-	ctx context.Context, view *OwnerRecords, pluginID, connectionID string, slots map[string]credentialhost.CredentialID,
+	ctx context.Context, view *OwnerRecords, pluginID, connectionID string, slots map[string]credentialhost.CredentialID, pins bindingPins,
 ) error {
 	id := bindingRecordID(pluginID, connectionID)
 	var err error
@@ -824,22 +1030,22 @@ func persistBinding(
 		}
 	} else {
 		record := credentialstore.Record{
-			ID: id, Owner: "", Kind: credentialstore.KindBinding, Meta: map[string]string{bindingMetaFormat: bindingFormat},
+			ID: id, Owner: "", Kind: credentialstore.KindBinding, Meta: map[string]string{bindingMetaFormat: bindingFormatOf(pins)},
 			Updated: time.Time{},
-		}.WithSecret(encodeBindingSecret(connectionID, slots))
+		}.WithSecret(encodeBindingSecret(connectionID, slots, pins))
 		defer record.Wipe()
 		err = owesSteps(view.Put(ctx, record))
 	}
-	if errors.Is(err, credentialstore.ErrIO) && recordHolds(ctx, view, pluginID, connectionID, slots) {
+	if errors.Is(err, credentialstore.ErrIO) && recordHolds(ctx, view, pluginID, connectionID, slots, pins) {
 		return nil
 	}
 	return err
 }
 
-// recordHolds says whether the store has the plugin's record of the connection as it is asked to be: holding exactly slots, or,
-// for none, not there.
+// recordHolds says whether the store has the plugin's record of the connection as it is asked to be: holding exactly slots and pins,
+// or, for no slots, not there.
 func recordHolds(
-	ctx context.Context, view *OwnerRecords, pluginID, connectionID string, slots map[string]credentialhost.CredentialID,
+	ctx context.Context, view *OwnerRecords, pluginID, connectionID string, slots map[string]credentialhost.CredentialID, pins bindingPins,
 ) bool {
 	record, err := view.Get(ctx, bindingRecordID(pluginID, connectionID))
 	if errors.Is(err, credentialstore.ErrNotFound) {
@@ -849,6 +1055,6 @@ func recordHolds(
 		return false
 	}
 	defer record.Wipe()
-	connection, held, ok := decodeBindingSecret(record.Secret())
-	return ok && connection == connectionID && maps.Equal(held, slots)
+	held, ok := decodeBindingSecret(record.Secret())
+	return ok && held.connection == connectionID && maps.Equal(held.slots, slots) && maps.EqualFunc(held.pins, pins, slices.Equal[bindingPin])
 }

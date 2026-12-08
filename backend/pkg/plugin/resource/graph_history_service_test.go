@@ -2,11 +2,13 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,6 +30,7 @@ type historyBackend struct {
 	info          func() (graphhistory.Info, error)
 	history       func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error)
 	neighbourhood func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
+	find          func(graphhistory.FindQuery) (graphhistory.FindResult, error)
 	changes       func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
 	coverage      func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
 	statement     func(graphhistory.StatementQuery) (graphhistory.StatementResult, error)
@@ -79,6 +82,19 @@ func (b *historyBackend) Neighbourhood(_ context.Context, query graphhistory.Nei
 		return b.Backend.Neighbourhood(context.Background(), query)
 	}
 	return b.neighbourhood(query)
+}
+
+func (b *historyBackend) Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error) {
+	b.count()
+	if b.entered != nil {
+		b.entered <- struct{}{}
+		<-ctx.Done()
+		return graphhistory.FindResult{}, ctx.Err()
+	}
+	if b.find == nil {
+		return b.Backend.Find(context.Background(), query)
+	}
+	return b.find(query)
 }
 
 func (b *historyBackend) Changes(_ context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
@@ -167,12 +183,24 @@ func historyReach(located ...string) (graphHistoryReachFunc, *int) {
 	}, &calls
 }
 
+// historySettings answers the graph history settings from memory.
+type historySettings struct {
+	enabled bool
+	depth   int
+}
+
+func (s *historySettings) Enabled(string, string) bool { return s.enabled }
+func (s *historySettings) NeighbourhoodDepth() int     { return s.depth }
+func (s *historySettings) RetentionDays() int          { return 30 }
+func (s *historySettings) MaxSizeBytes() int64         { return 1 << 30 }
+
 // historyFixture is the service under test, with what it was given.
 type historyFixture struct {
 	service   *GraphHistoryService
 	backend   *historyBackend
 	admitted  *[]invocation.Target
 	validated *[]string
+	settings  *historySettings
 	locates   *int
 }
 
@@ -187,6 +215,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	backend := newHistoryBackend()
 	var admitted []invocation.Target
 	var validated []string
+	settings := &historySettings{enabled: true, depth: 2}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
 		admitted = append(admitted, target)
 		if options.deny != nil && options.deny(target) {
@@ -201,10 +230,10 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 		}
 		return nil
 	}
-	service := NewGraphHistoryService(validate, invocation.NewScope(invocation.TrustedUI), boundary, backend, logging.Default())
+	service := NewGraphHistoryService(validate, invocation.NewScope(invocation.TrustedUI), boundary, backend, settings, nil, nil, logging.Default())
 	reach, locates := historyReach(options.located...)
 	service.reach = reach
-	return historyFixture{service: service, backend: backend, admitted: &admitted, validated: &validated, locates: locates}
+	return historyFixture{service: service, backend: backend, admitted: &admitted, validated: &validated, settings: settings, locates: locates}
 }
 
 // codeOf returns the class of the error a window would be shown.
@@ -231,7 +260,24 @@ func TestGraphHistoryInfoAnswersEveryStateOfTheBackendAndTheConnection(t *testin
 	require.NoError(t, err)
 	assert.True(t, info.Available)
 	assert.Equal(t, graphhistory.Instant("1700000000000000"), info.HistoryStart, "the history start of the environment of the connection")
+	assert.Equal(t, 2, info.NeighbourhoodDepth, "the depth a graph view starts with is the person's setting")
+	fixture.settings.depth = 4
+	info, err = fixture.service.Info(ctx, connection)
+	require.NoError(t, err)
+	assert.Equal(t, 4, info.NeighbourhoodDepth, "a change of the setting is read at the next call")
 
+	fixture.settings.enabled = false
+	info, err = fixture.service.Info(ctx, connection)
+	require.NoError(t, err)
+	assert.False(t, info.Available)
+	assert.Equal(t, graphhistory.ReasonOff, info.Reason, "recording is off for this connection")
+	assert.Empty(t, info.Version, "an unavailable history says nothing but why")
+	info, err = fixture.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}})
+	require.NoError(t, err)
+	assert.True(t, info.Available, "a connection that is off does not make the history as a whole unavailable")
+	assert.Equal(t, 4, info.NeighbourhoodDepth, "and the history as a whole also says the depth")
+
+	fixture.settings.enabled = true
 	fixture.backend.info = func() (graphhistory.Info, error) {
 		return graphhistory.Info{Available: false, Reason: graphhistory.ReasonFile}, nil
 	}
@@ -251,7 +297,7 @@ func TestGraphHistoryReadsAnswerUnavailableWhileTheHistoryIsUnavailable(t *testi
 
 	_, historyErr := fixture.service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0")})
 	_, neighbourhoodErr := fixture.service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: historyTarget("web-0")})
-	_, changesErr := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: historyConnection()})
+	_, changesErr := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: historyTarget("web-0")})
 	_, coverageErr := fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: historyConnection()})
 	_, statementErr := fixture.service.Statement(ctx, GraphHistoryStatementRequest{Target: historyConnection(), Text: "any statement text"})
 	_, catalogErr := fixture.service.Catalog(ctx, GraphHistoryCatalogRequest{Target: historyConnection()})
@@ -263,6 +309,16 @@ func TestGraphHistoryReadsAnswerUnavailableWhileTheHistoryIsUnavailable(t *testi
 		assert.Equal(t, "UNAVAILABLE", codeOf(t, err), name)
 	}
 	assert.Zero(t, fixture.backend.readCount(), "nothing was asked of a history that is unavailable")
+}
+
+func TestGraphHistoryReadsAreRefusedForAConnectionThatIsOff(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.settings.enabled = false
+
+	_, err := fixture.service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
+
+	assert.Equal(t, "UNAVAILABLE", codeOf(t, err), "Info said so, so the read agrees")
+	assert.Zero(t, fixture.backend.readCount())
 }
 
 func TestGraphHistoryAsksForTheCallersPopulationsAndNamesTheResourceByItsIdentity(t *testing.T) {
@@ -295,6 +351,26 @@ func TestGraphHistoryAsksForTheCallersPopulationsAndNamesTheResourceByItsIdentit
 	require.Len(t, result.Versions, 1)
 }
 
+func TestGraphHistoryNamesTheLabelsWhoseValuesTheHostWithholdsAndNeverAnswersNull(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+		return graphhistory.HistoryResult{Versions: []graphhistory.Version{
+			{From: "1700000000000003", Labels: map[string]string{"app": "web", "empty": ""}, WithheldLabels: []string{"owner", "token"}},
+			{From: "1700000000000001", Labels: map[string]string{"app": "web"}, WithheldLabels: nil},
+		}}, nil
+	}
+
+	result, err := fixture.service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
+
+	require.NoError(t, err)
+	require.Len(t, result.Versions, 2)
+	assert.Equal(t, []string{"owner", "token"}, result.Versions[0].WithheldLabels, "the keys of the labels whose values are withheld reach the window")
+	assert.Contains(t, result.Versions[0].Labels, "empty", "a label with an empty value is a label whose value is recorded, and is not a withheld one")
+	encoded, err := json.Marshal(result.Versions[1])
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"withheldLabels":[]`, "a history that withholds nothing may answer none, and a window reads an array")
+}
+
 func TestGraphHistoryAdmitsTheTargetBeforeItAsksForAnything(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{
 		deny: func(target invocation.Target) bool { return target.Object == "secret-pod" },
@@ -323,7 +399,7 @@ func TestGraphHistoryRefusesAReferenceThatIsNotCurrentForItsRoute(t *testing.T) 
 func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.Host), invocation.NewBoundary(nil), fixture.backend, logging.Default())
+		invocation.NewScope(invocation.Host), invocation.NewBoundary(nil), fixture.backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
 
 	_, err := service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
 	_, connectionErr := service.Coverage(context.Background(), GraphHistoryCoverageRequest{Target: historyConnection()})
@@ -336,7 +412,7 @@ func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
 func TestGraphHistoryHasNoReachUntilTheIngestGivesIt(t *testing.T) {
 	backend := newHistoryBackend()
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, logging.Default())
+		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
 
 	_, err := service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
 
@@ -359,7 +435,7 @@ func TestGraphHistoryNeighbourhoodNamesEveryNodeForTheCallerAndAdmitsItAgain(t *
 				{Source: historyRef("web-0"), Target: historyRef("owner-0"), Relationship: "owned_by", Label: "owned by", From: "1700000000000001", To: ""},
 				{Source: historyRef("web-0"), Target: historyRef("node-0"), Relationship: "runs_on", Label: "runs on", From: "1700000000000002", To: "1700000000000003"},
 			},
-			Coverage:   graphhistory.Coverage{Partial: true, Unobserved: []graphhistory.Population{{Environment: historyEnvironment, Type: "services", Scope: ""}}, UnobservedTotal: 1},
+			Coverage:   graphhistory.Coverage{Partial: true, Unobserved: []graphhistory.Population{{Environment: historyEnvironment, Type: "replicasets", Scope: ""}}, UnobservedTotal: 1},
 			Truncation: graphhistory.Cut(graphhistory.CauseNodes),
 		}, nil
 	}
@@ -450,7 +526,7 @@ func TestGraphHistoryNeighbourhoodRefusesAnEdgeBetweenNodesItDidNotReturn(t *tes
 	assert.Equal(t, "INTERNAL", codeOf(t, err))
 }
 
-func TestGraphHistoryChangesNameEveryResourceOnceAndAdmitEachOnce(t *testing.T) {
+func TestGraphHistoryChangesAskAboutOneResourceAndItsNeighboursAndAdmitEachResourceOnce(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{located: []string{"web-0", "web-1", "owner-0"}})
 	var asked graphhistory.ChangesQuery
 	fixture.backend.changes = func(query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
@@ -470,23 +546,50 @@ func TestGraphHistoryChangesNameEveryResourceOnceAndAdmitEachOnce(t *testing.T) 
 	}
 
 	result, err := fixture.service.Changes(context.Background(), GraphHistoryChangesRequest{
-		Target: historyConnection(), Type: "pods", From: "1700000000000000", To: "1700000000000009", Limit: 5, Cursor: "c",
+		Target: historyTarget("web-0"), Up: 2, Down: 1, Relationships: []string{"owned_by"},
+		From: "1700000000000000", To: "1700000000000009", Limit: 5, Cursor: "c",
 	})
 
 	require.NoError(t, err)
-	assert.Equal(t, graphhistory.Ref{Environment: historyEnvironment, Type: "pods", Scope: "", Name: ""}, asked.Scope, "a call about a connection and a type: every scope, no name")
+	assert.Equal(t, historyRef("web-0"), asked.Root, "the scope is exactly the resource that was named, with the environment of its connection")
+	assert.Equal(t, 2, asked.Up)
+	assert.Equal(t, 1, asked.Down)
+	assert.Equal(t, []string{"owned_by"}, asked.Relationships)
+	assert.Equal(t, graphhistory.Instant("1700000000000000"), asked.From)
+	assert.Equal(t, graphhistory.Instant("1700000000000009"), asked.To)
 	assert.Equal(t, 5, asked.Limit)
 	assert.Equal(t, "c", asked.Cursor)
+	assert.Len(t, asked.Allow, 2, "the history is asked for what the caller may read")
 	require.Len(t, result.Nodes, 3)
 	require.Len(t, result.Edges, 1)
 	assert.Equal(t, "more", result.Next)
 	assert.Equal(t, "owner-0", result.Edges[0].Target.Reference.Address.ID)
 	assert.Equal(t, 3, *fixture.locates, "three resources are named: web-0, web-1 and owner-0, each once however many changes name it")
-	assert.ElementsMatch(t, []string{"web-0", "web-1", "owner-0"}, *fixture.validated, "and each is checked once")
+	assert.ElementsMatch(t, []string{"web-0", "web-0", "web-1", "owner-0"}, *fixture.validated, "the target is checked for the call, and each resource of the answer once, however many changes name it")
 
 	_, err = fixture.service.Changes(context.Background(), GraphHistoryChangesRequest{Target: historyTarget("web-0")})
 	require.NoError(t, err)
-	assert.Equal(t, historyRef("web-0"), asked.Scope, "a call about one resource asks about exactly it")
+	assert.Zero(t, asked.Up, "no depth asks about the resource alone")
+	assert.Zero(t, asked.Down)
+	assert.Empty(t, asked.Relationships)
+}
+
+func TestGraphHistoryChangesFailWholeWhenAResourceOfTheAnswerIsRefusedOnTheSecondLook(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{
+		located: []string{"web-0", "owner-0"},
+		deny:    func(target invocation.Target) bool { return target.Object == "owner-0" },
+	})
+	fixture.backend.changes = func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
+		return graphhistory.ChangesResult{Nodes: []graphhistory.NodeChange{
+			{Kind: graphhistory.ChangeModified, At: "1700000000000002", Ref: historyRef("web-0")},
+			{Kind: graphhistory.ChangeModified, At: "1700000000000003", Ref: historyRef("owner-0")},
+		}}, nil
+	}
+
+	result, err := fixture.service.Changes(context.Background(), GraphHistoryChangesRequest{Target: historyTarget("web-0"), Up: 1})
+
+	assert.Equal(t, "FORBIDDEN", codeOf(t, err))
+	assert.Empty(t, result.Nodes, "no part of an answer that was refused is shown")
 }
 
 func TestGraphHistoryCoverageStatementAndCatalogPassTheirAnswersOnUnread(t *testing.T) {
@@ -530,7 +633,183 @@ func TestGraphHistoryCoverageStatementAndCatalogPassTheirAnswersOnUnread(t *test
 	assert.Equal(t, "1700000000000002", string(coverageResult.Populations[0].Gaps[0].From))
 	assert.Equal(t, 1, statementResult.EnvelopeVersion)
 	assert.JSONEq(t, `{"version":1,"rows":[]}`, string(statementResult.Envelope), "the host passes the envelope on without reading it")
+	assert.Nil(t, statementResult.Diagnostic, "a statement that ran has no diagnostic")
 	assert.Equal(t, "pods", catalogResult.Types[0].Name)
+}
+
+// namedCoverage answers every unit it is asked about with one population, as the history does for units that were observed.
+func namedCoverage(asked *graphhistory.CoverageQuery) func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
+	return func(query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
+		*asked = query
+		result := graphhistory.CoverageResult{Populations: []graphhistory.PopulationCoverage{}}
+		for _, unit := range query.Units {
+			result.Populations = append(result.Populations, graphhistory.PopulationCoverage{
+				Population: graphhistory.Population{Environment: query.Environment, Type: unit.Type, Scope: unit.Scope}, ObservedSince: "1700000000000001",
+			})
+		}
+		return result, nil
+	}
+}
+
+func TestGraphHistoryCoverageAsksAboutTheUnitsItIsGivenAndNothingElse(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	var asked graphhistory.CoverageQuery
+	fixture.backend.coverage = namedCoverage(&asked)
+
+	result, err := fixture.service.Coverage(context.Background(), GraphHistoryCoverageRequest{
+		Target: historyConnection(), From: "1700000000000000",
+		Units: []GraphHistoryUnit{
+			{Type: "pods", Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "default"}}},
+			{Type: "replicasets", Scope: nil},
+		},
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, []graphhistory.Unit{{Type: "pods", Scope: "namespace=default"}, {Type: "replicasets", Scope: ""}}, asked.Units,
+		"a unit is a type and the scope key of its dimensions, and the empty scope is every scope")
+	assert.Empty(t, asked.Type)
+	assert.Equal(t, historyEnvironment, asked.Environment)
+	assert.Len(t, asked.Allow, 2, "the allow list is sent as permission beside the units, not instead of them")
+	require.Len(t, result.Populations, 2)
+	assert.Equal(t, "namespace=default", result.Populations[0].Population.Scope)
+}
+
+func TestGraphHistoryCoverageDiscoversWhenNoUnitIsNamed(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	var asked graphhistory.CoverageQuery
+	fixture.backend.coverage = namedCoverage(&asked)
+
+	result, err := fixture.service.Coverage(context.Background(), GraphHistoryCoverageRequest{Target: historyConnection(), Type: "pods"})
+
+	require.NoError(t, err)
+	assert.Empty(t, asked.Units, "no unit asks the history to discover what is observed, of the type")
+	assert.Equal(t, "pods", asked.Type)
+	assert.Empty(t, result.Populations)
+}
+
+func TestGraphHistoryCoverageRefusesAUnitTheCallerMayNotReadBeforeAskingTheHistory(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.service.reach = func(context.Context, GraphHistoryTarget) (graphHistoryReach, error) {
+		return graphHistoryReach{
+			Environment: historyEnvironment,
+			Allow:       []graphhistory.Population{{Environment: historyEnvironment, Type: "pods", Scope: "namespace=default"}},
+		}, nil
+	}
+	var asked graphhistory.CoverageQuery
+	fixture.backend.coverage = namedCoverage(&asked)
+	scope := func(namespace string) []resourcev2.ScopeEntry {
+		return []resourcev2.ScopeEntry{{Dimension: "namespace", Value: namespace}}
+	}
+
+	for name, units := range map[string][]GraphHistoryUnit{
+		"another type":  {{Type: "secrets", Scope: scope("default")}},
+		"another scope": {{Type: "pods", Scope: scope("kube-system")}},
+		"every scope of a type that the caller may read in one": {{Type: "pods", Scope: nil}},
+		"one that may be read and one that may not":             {{Type: "pods", Scope: scope("default")}, {Type: "pods", Scope: scope("kube-system")}},
+	} {
+		_, err := fixture.service.Coverage(context.Background(), GraphHistoryCoverageRequest{Target: historyConnection(), Units: units})
+		assert.Equal(t, "NOT_FOUND", codeOf(t, err), name+": answered as a population that was never observed")
+	}
+	assert.Zero(t, fixture.backend.readCount(), "a unit outside the reach is never asked about")
+
+	_, err := fixture.service.Coverage(context.Background(), GraphHistoryCoverageRequest{Target: historyConnection(), Units: []GraphHistoryUnit{{Type: "pods", Scope: scope("default")}}})
+	require.NoError(t, err, "the unit within the reach is read")
+}
+
+func TestGraphHistoryCoverageRefusesAnAnswerThatHoldsAPopulationThatWasNotNamed(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.backend.coverage = func(query graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
+		return graphhistory.CoverageResult{Populations: []graphhistory.PopulationCoverage{
+			{Population: graphhistory.Population{Environment: query.Environment, Type: "replicasets", Scope: ""}},
+		}}, nil
+	}
+
+	result, err := fixture.service.Coverage(context.Background(), GraphHistoryCoverageRequest{Target: historyConnection(), Units: []GraphHistoryUnit{{Type: "pods"}}})
+
+	assert.Equal(t, "INTERNAL", codeOf(t, err), "the history is not trusted to have kept to the units it was asked about")
+	assert.Empty(t, result.Populations)
+}
+
+// refusal is the answer of a history to a statement it refuses, with the diagnostic it gives.
+func refusal(diagnostic graphhistory.Diagnostic) func(graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+	return func(graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+		return graphhistory.StatementResult{}, graphhistory.RefuseStatement(diagnostic)
+	}
+}
+
+func TestGraphHistoryStatementAnswersARefusalWithItsDiagnosticAndNoEnvelope(t *testing.T) {
+	const text = "MATCH (n)\nRETRUN n"
+	diagnostic := graphhistory.Diagnostic{Message: "RETRUN is not a keyword; did you mean RETURN?", Line: 2, Column: 1}
+	for _, explain := range []bool{false, true} {
+		fixture := newHistoryFixture(t, fixtureOptions{})
+		fixture.backend.statement = refusal(diagnostic)
+
+		result, err := fixture.service.Statement(context.Background(), GraphHistoryStatementRequest{Target: historyConnection(), Text: text, Explain: explain})
+
+		require.NoError(t, err, "a refusal of the text is an answer for an editor, not a failure of the call (explain: %v)", explain)
+		require.NotNil(t, result.Diagnostic)
+		assert.Equal(t, diagnostic, *result.Diagnostic)
+		assert.Zero(t, result.EnvelopeVersion)
+		assert.Nil(t, result.Envelope)
+		wire, marshalErr := json.Marshal(result)
+		require.NoError(t, marshalErr)
+		assert.JSONEq(t, `{"envelopeVersion":0,"envelope":null,"diagnostic":{"message":"RETRUN is not a keyword; did you mean RETURN?","line":2,"column":1}}`, string(wire))
+	}
+}
+
+func TestGraphHistoryStatementShowsADiagnosticOnlyWhenItIsSafeToShow(t *testing.T) {
+	const text = "MATCH (n)\nRETURN n"
+	const path = "/Users/someone/.omniview/graph/graph.db"
+	for name, test := range map[string]struct {
+		returned error
+		shown    *graphhistory.Diagnostic
+		code     string
+	}{
+		"a position at the end of a line":      {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Unexpected end.", Line: 2, Column: 9}), &graphhistory.Diagnostic{Message: "Unexpected end.", Line: 2, Column: 9}, ""},
+		"a fault with no position":             {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "A statement reads, and does not write."}), &graphhistory.Diagnostic{Message: "A statement reads, and does not write."}, ""},
+		"a line without a column":              {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Unknown label.", Line: 1}), &graphhistory.Diagnostic{Message: "Unknown label.", Line: 1}, ""},
+		"a message on many lines is one":       {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Unexpected\n\ttoken."}), &graphhistory.Diagnostic{Message: "Unexpected token."}, ""},
+		"wrapped with other text":              {errors.Join(errors.New(path), graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Unexpected token."})), &graphhistory.Diagnostic{Message: "Unexpected token."}, ""},
+		"a message that names a path":          {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Cannot read " + path + "."}), nil, "INVALID_REQUEST"},
+		"an empty message":                     {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: " \n "}), nil, "INVALID_REQUEST"},
+		"a line past the text":                 {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Unexpected token.", Line: 3, Column: 1}), nil, "INVALID_REQUEST"},
+		"a column past the line":               {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Unexpected token.", Line: 1, Column: 11}), nil, "INVALID_REQUEST"},
+		"a column without a line":              {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Unexpected token.", Column: 1}), nil, "INVALID_REQUEST"},
+		"a negative line":                      {graphhistory.RefuseStatement(graphhistory.Diagnostic{Message: "Unexpected token.", Line: -1}), nil, "INVALID_REQUEST"},
+		"an invalid request that says nothing": {graphhistory.ErrInvalid, nil, "INVALID_REQUEST"},
+		"an invalid request that wraps a file": {errors.Join(errors.New(path), graphhistory.ErrInvalid), nil, "INVALID_REQUEST"},
+		"another failure that has words":       {errors.New("syntax error near " + path), nil, "INTERNAL"},
+	} {
+		fixture := newHistoryFixture(t, fixtureOptions{})
+		returned := test.returned
+		fixture.backend.statement = func(graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
+			return graphhistory.StatementResult{}, returned
+		}
+
+		result, err := fixture.service.Statement(context.Background(), GraphHistoryStatementRequest{Target: historyConnection(), Text: text})
+
+		if test.shown != nil {
+			require.NoError(t, err, name)
+			require.NotNil(t, result.Diagnostic, name)
+			assert.Equal(t, *test.shown, *result.Diagnostic, name)
+			continue
+		}
+		assert.Equal(t, test.code, codeOf(t, err), name)
+		assert.Nil(t, result.Diagnostic, name)
+		assert.NotContains(t, err.Error(), path, name+": nothing but a diagnostic of the statement is shown, and a path never is")
+		assert.NotContains(t, err.Error(), "syntax error", name)
+	}
+}
+
+func TestGraphHistoryStatementCutsALongDiagnosticToItsBound(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.backend.statement = refusal(graphhistory.Diagnostic{Message: strings.Repeat("a long fault ", 100)})
+
+	result, err := fixture.service.Statement(context.Background(), GraphHistoryStatementRequest{Target: historyConnection(), Text: "q"})
+
+	require.NoError(t, err)
+	require.NotNil(t, result.Diagnostic)
+	assert.LessOrEqual(t, utf8.RuneCountInString(result.Diagnostic.Message), graphhistory.MaxDiagnosticRunes)
 }
 
 func TestGraphHistoryHoldsEveryRequestToItsBounds(t *testing.T) {
@@ -612,16 +891,32 @@ func TestGraphHistoryHoldsEveryRequestToItsBounds(t *testing.T) {
 			_, err := fixture.service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: target, Relationships: []string{""}})
 			return err
 		},
+		"changes of a connection": func() error {
+			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: noReference})
+			return err
+		},
 		"changes without a connection": func() error {
 			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: noConnection})
 			return err
 		},
-		"changes of a resource and a type": func() error {
-			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: target, Type: "pods"})
+		"changes over a depth of five": func() error {
+			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: target, Down: 6})
+			return err
+		},
+		"changes with a negative depth": func() error {
+			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: target, Up: -1})
+			return err
+		},
+		"changes over 64 relationships": func() error {
+			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: target, Relationships: make([]string, 65)})
+			return err
+		},
+		"changes with an empty relationship": func() error {
+			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: target, Relationships: []string{""}})
 			return err
 		},
 		"changes over 1000 entries": func() error {
-			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: noReference, Limit: 1001})
+			_, err := fixture.service.Changes(ctx, GraphHistoryChangesRequest{Target: target, Limit: 1001})
 			return err
 		},
 		"coverage of a resource": func() error {
@@ -630,6 +925,31 @@ func TestGraphHistoryHoldsEveryRequestToItsBounds(t *testing.T) {
 		},
 		"coverage without a connection": func() error {
 			_, err := fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: noConnection})
+			return err
+		},
+		"coverage of units and a type": func() error {
+			_, err := fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: connection, Type: "pods", Units: []GraphHistoryUnit{{Type: "pods"}}})
+			return err
+		},
+		"coverage of over 256 units": func() error {
+			_, err := fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: connection, Units: make([]GraphHistoryUnit, graphhistory.MaxCoverageUnits+1)})
+			return err
+		},
+		"coverage of a unit with no type": func() error {
+			_, err := fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: connection, Units: []GraphHistoryUnit{{Type: ""}}})
+			return err
+		},
+		"coverage of a unit that is too long": func() error {
+			_, err := fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: connection, Units: []GraphHistoryUnit{{Type: long}}})
+			return err
+		},
+		"coverage of a scope that names a dimension twice": func() error {
+			scope := []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "a"}, {Dimension: "namespace", Value: "b"}}
+			_, err := fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: connection, Units: []GraphHistoryUnit{{Type: "pods", Scope: scope}}})
+			return err
+		},
+		"coverage of a scope with an empty dimension": func() error {
+			_, err := fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: connection, Units: []GraphHistoryUnit{{Type: "pods", Scope: []resourcev2.ScopeEntry{{Dimension: "", Value: "a"}}}}})
 			return err
 		},
 		"an empty statement": func() error {
@@ -677,7 +997,13 @@ func TestGraphHistoryAcceptsRequestsAtTheirBounds(t *testing.T) {
 		return graphhistory.NeighbourhoodResult{Nodes: []graphhistory.Node{{Ref: historyRef("web-0")}}}, nil
 	}
 	fixture.backend.statement = func(graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
-		return graphhistory.StatementResult{EnvelopeVersion: 1, Envelope: []byte(`{}`)}, nil
+		return graphhistory.StatementResult{EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Envelope: []byte(`{"version":1}`)}, nil
+	}
+	fixture.backend.changes = func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
+		return graphhistory.ChangesResult{}, nil
+	}
+	fixture.backend.coverage = func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error) {
+		return graphhistory.CoverageResult{}, nil
 	}
 	fixture.service.reach, _ = historyReach("web-0")
 	ctx := context.Background()
@@ -689,6 +1015,17 @@ func TestGraphHistoryAcceptsRequestsAtTheirBounds(t *testing.T) {
 		Target: historyTarget("web-0"), Up: graphhistory.MaxNeighbourhoodDepth, Down: graphhistory.MaxNeighbourhoodDepth,
 		MaxNodes: graphhistory.MaxNeighbourhoodNodes, Relationships: make64Relationships(),
 	})
+	require.NoError(t, err)
+	_, err = fixture.service.Changes(ctx, GraphHistoryChangesRequest{
+		Target: historyTarget("web-0"), Up: graphhistory.MaxNeighbourhoodDepth, Down: graphhistory.MaxNeighbourhoodDepth,
+		Relationships: make64Relationships(), Limit: graphhistory.MaxChangeEntries,
+	})
+	require.NoError(t, err)
+	units := make([]GraphHistoryUnit, graphhistory.MaxCoverageUnits)
+	for i := range units {
+		units[i] = GraphHistoryUnit{Type: "pods", Scope: []resourcev2.ScopeEntry{{Dimension: "namespace", Value: strings.Repeat("n", i+1)}}}
+	}
+	_, err = fixture.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: historyConnection(), Units: units})
 	require.NoError(t, err)
 	_, err = fixture.service.Statement(ctx, GraphHistoryStatementRequest{
 		Target: historyConnection(), Text: strings.Repeat("q", graphhistory.MaxStatementBytes), MaxRows: graphhistory.MaxStatementRows,

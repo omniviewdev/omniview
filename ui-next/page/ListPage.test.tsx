@@ -87,6 +87,15 @@ describe('ListPage: the composition', () => {
     expect(footer(container)).toBe('5 Items');
   });
 
+  it('tells a page which row was clicked, for a page that shows it beside the list, and draws nothing of its own for it', () => {
+    const activated = vi.fn();
+    render(<ListPage definition={definition} source={source()} onRowActivate={activated} />);
+    fireEvent.click(within(screen.getByRole('table')).getByText('beta-one'));
+    expect(activated).toHaveBeenCalledTimes(1);
+    expect(activated.mock.calls[0]).toEqual([ITEMS[2]]);
+    expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
+  });
+
   it('is a pure function of its definition and its source: another list is another page, with nothing of the first left', () => {
     const { rerender } = render(page());
     rerender(page({ rows: [item('z', 'zeta', 'Done')] }));
@@ -413,8 +422,8 @@ describe('ListPage: what it draws, counted', () => {
     const header = container.querySelector<HTMLElement>('[data-ov-part="header"]')!;
     // under the page header: the row, the h1, the commands group, the Refresh button with its glyph (svg and path) and the slot
     expect(header.querySelector('header')?.querySelectorAll('*').length).toBe(7);
-    // under the footer: the count's cluster and the count
-    expect(container.querySelector('[data-ov-part="footer"]')?.querySelectorAll('*').length).toBe(2);
+    // under the footer: the start group, the count's cluster and the count
+    expect(container.querySelector('[data-ov-part="footer"]')?.querySelectorAll('*').length).toBe(3);
     expect(container.querySelector('[data-ov-slot]')).not.toBeNull();
   });
 });

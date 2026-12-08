@@ -13,9 +13,15 @@ type BodyProps<TRow> = {
   readonly rowHeight: number;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   readonly selection: DataTableSelection<TRow> | undefined;
+  /** Why the selection cannot be used, when it cannot: each row's checkbox says so and does nothing. */
+  readonly reason: string | undefined;
+  /** The id of the element that holds the reason, for `aria-describedby`. */
+  readonly reasonId: string;
   readonly pins: Pins;
   /** The id of the view's row menu, when rows open one. */
   readonly menu: string | undefined;
+  /** Whether a row is the first of a group: it draws a rule above itself. Undefined when the rows are not grouped (or are sorted, which scatters the groups). */
+  readonly groupStart: ((row: TRow) => boolean) | undefined;
   /** The count of cell slots: the columns, and the selection column when there is one. */
   readonly span: number;
   /** The table's one click handler. */
@@ -26,7 +32,7 @@ type BodyProps<TRow> = {
  * The rows in the window, in normal flow between two spacer rows that stand for the rows above and below it (plan 3.3 item 2; the
  * layout the measurement chose, `docs/ui-next/baseline/`). The body has one click handler for all rows.
  */
-export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, pins, menu, span, onClick }: BodyProps<TRow>) {
+export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, reason, reasonId, pins, menu, groupStart, span, onClick }: BodyProps<TRow>) {
   const first = items[0];
   const last = items.at(-1);
   const above = first === undefined ? 0 : first.start;
@@ -47,10 +53,14 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
             index={item.index}
             selected={selection === undefined ? undefined : selection.selected.has(row.id)}
             selectLabel={selection === undefined ? '' : selection.label(row.original)}
+            selectReason={reason}
+            selectReasonId={reasonId}
             columns={columns}
             pins={pins}
             menu={menu}
             rowKey={row.id}
+            // The first row of the table has the header above it: the rule is for the rows that follow a row of another group.
+            start={item.index > 0 && groupStart?.(row.original) === true}
           />
         );
       })}

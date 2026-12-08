@@ -89,3 +89,85 @@ func TestAnUnusableListOfRemovalsOwedIsItsOwnClassWithTheSentenceOfTheClass(t *t
 		t.Fatalf("the sentence names an action that does not exist: %s", got.Detail)
 	}
 }
+
+// A start that fails because the plugin that issues a credential of the connection is not running has a class of its own too, told
+// apart from the store that cannot be read, the record that is damaged and the list that cannot be used, with a sentence of the class
+// that no provider text replaces: it says what is wrong and what to do, and the recovery is to connect again.
+func TestAnUnavailableCredentialIssuerIsItsOwnClassWithTheSentenceOfTheClass(t *testing.T) {
+	got := ForResource(&resource.ResourceOperationError{
+		Code: CodeCredentialIssuerUnavailable, Title: "Provider title", Message: "Provider detail", Suggestions: []string{"Provider suggestion"},
+	}, "request-1")
+	wire := got.Error()
+	if got.Code != "CREDENTIAL_ISSUER_UNAVAILABLE" || got.Type != TypeCredentialStoreUnavailable || got.Status != 424 || got.Recovery != "reconnect" {
+		t.Fatalf("wrong class for an issuer that is not running: %s", wire)
+	}
+	if strings.Contains(wire, "Provider") {
+		t.Fatalf("a provider's text replaced the sentence of the class: %s", wire)
+	}
+	if got.Title != "Credential issuer unavailable" || !strings.Contains(got.Detail, "is not running") || !strings.Contains(got.Detail, "connect again") {
+		t.Fatalf("the sentence does not say what is wrong and what to do: %s", wire)
+	}
+	if got.RequestID != "request-1" {
+		t.Fatalf("correlation is host-owned: %s", wire)
+	}
+	for _, other := range []string{CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged, CodeCredentialRemovalListUnusable} {
+		told := ForResource(&resource.ResourceOperationError{Code: other, Title: "t", Message: "m"}, "request-1")
+		if got.Detail == told.Detail || got.Code == told.Code || got.Title == told.Title {
+			t.Fatalf("an issuer that is not running is told as %s: %s", other, wire)
+		}
+	}
+}
+
+// A start that fails because the connection now points at another server than the one its credential was approved for has a class of
+// its own, with a sentence of the class that no provider text replaces: it says what happened and that binding the credential again
+// approves the new server.
+func TestACredentialThatWasApprovedForAnotherServerIsItsOwnClassWithTheSentenceOfTheClass(t *testing.T) {
+	got := ForResource(&resource.ResourceOperationError{
+		Code: CodeCredentialTargetMismatch, Title: "Provider title", Message: "Provider detail", Suggestions: []string{"Provider suggestion"},
+	}, "request-1")
+	wire := got.Error()
+	if got.Code != "CREDENTIAL_TARGET_MISMATCH" || got.Type != TypeCredentialStoreUnavailable || got.Status != 424 || got.Recovery != "none" {
+		t.Fatalf("wrong class for a credential that was approved for another server: %s", wire)
+	}
+	if strings.Contains(wire, "Provider") {
+		t.Fatalf("a provider's text replaced the sentence of the class: %s", wire)
+	}
+	if got.Title != "Credential not approved for this server" || !strings.Contains(got.Detail, "points at a different server") ||
+		!strings.Contains(got.Detail, "bind the credential to the connection again") {
+		t.Fatalf("the sentence does not say what happened and what to do: %s", wire)
+	}
+	for _, other := range []string{CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged, CodeCredentialIssuerUnavailable} {
+		told := ForResource(&resource.ResourceOperationError{Code: other, Title: "t", Message: "m"}, "request-1")
+		if got.Detail == told.Detail || got.Code == told.Code || got.Title == told.Title {
+			t.Fatalf("a credential that was approved for another server is told as %s: %s", other, wire)
+		}
+	}
+}
+
+// A start that fails because the issuer of the connection's credential did not attest the server that the connection points at has a
+// class of its own, told apart from the one of a credential that was approved for another server: binding the credential again does not
+// change what the issuer attested, so its sentence says that the credential is not valid for the server and never tells the person to
+// bind it again.
+func TestACredentialThatItsIssuerDidNotMakeForTheServerIsItsOwnClassAndNeverAdvisesBindingAgain(t *testing.T) {
+	got := ForResource(&resource.ResourceOperationError{
+		Code: CodeCredentialAudienceMismatch, Title: "Provider title", Message: "Provider detail", Suggestions: []string{"Provider suggestion"},
+	}, "request-1")
+	wire := got.Error()
+	if got.Code != "CREDENTIAL_AUDIENCE_MISMATCH" || got.Type != TypeCredentialStoreUnavailable || got.Status != 424 || got.Recovery != "none" {
+		t.Fatalf("wrong class for a credential that its issuer did not make for the server: %s", wire)
+	}
+	if strings.Contains(wire, "Provider") {
+		t.Fatalf("a provider's text replaced the sentence of the class: %s", wire)
+	}
+	if got.Title != "Credential not valid for this server" || !strings.Contains(got.Detail, "is not valid for the server") ||
+		!strings.Contains(got.Detail, "does not change that") {
+		t.Fatalf("the sentence does not say what is wrong: %s", wire)
+	}
+	if strings.Contains(got.Detail, "approve") || strings.Contains(got.Detail, "bind the credential") {
+		t.Fatalf("the sentence advises what cannot help: %s", wire)
+	}
+	pinned := ForResource(&resource.ResourceOperationError{Code: CodeCredentialTargetMismatch, Title: "t", Message: "m"}, "request-1")
+	if got.Detail == pinned.Detail || got.Code == pinned.Code || got.Title == pinned.Title {
+		t.Fatalf("a credential that its issuer did not make for the server is told as one that was approved for another: %s", wire)
+	}
+}

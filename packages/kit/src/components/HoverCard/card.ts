@@ -4,6 +4,8 @@ export const CARD_ATTRIBUTE = 'data-ov-card';
 export const CARD_BINDING_ATTRIBUTE = 'data-ov-card-binding';
 /** `"down"` on a trigger whose card can be reached with the Down arrow: it opens the card at once and moves the focus into it. */
 export const CARD_ARROW_ATTRIBUTE = 'data-ov-card-arrow';
+/** On a trigger that is only the card's, with no command of its own (a `+N` chip): Enter and Space enter the card as the Down arrow does. Without it they stay with the trigger (a tab selects with them). Needs `data-ov-card-arrow="down"` too. */
+export const CARD_ENTER_ATTRIBUTE = 'data-ov-card-enter';
 /** On the ancestor of a trigger that the card is placed against and never covers (a tab with its close button), when it is not the trigger itself. */
 export const CARD_ANCHOR_ATTRIBUTE = 'data-ov-card-anchor';
 

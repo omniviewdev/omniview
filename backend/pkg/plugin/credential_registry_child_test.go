@@ -87,7 +87,7 @@ func serveCredentialSources(t *testing.T, id string) {
 			{ID: id + ".jwt/v1", Extends: credential.TypeBearer, Validate: valid, Fields: []credential.Field{{Name: "audience"}}},
 		},
 		Slots: []credential.Slot{{
-			Name: "api", Accepts: []string{token, id + ".login/v1", id + ".jwt/v1", credential.TypeBearer, credential.TypeBasic},
+			Name: "api", Accepts: []string{token, id + ".login/v1", id + ".jwt/v1", credential.TypeBearer, credential.TypeBasic, credential.TypeAWSCredentials},
 		}},
 	}))
 	controller, err := resourcev2.NewController(resourcev2.Config[credentialConsumerClient]{
@@ -133,10 +133,23 @@ func serveCredentialSources(t *testing.T, id string) {
 	plugin.Serve()
 }
 
+// credentialChildTargetEnv names a file that holds the origin that the plugin tells the host it sends its credential to. It is read each
+// time a client is made, so that a test can point the connection at another server between two starts, and a plugin that has none
+// names no target, as a plugin that is older than the feature does.
+const credentialChildTargetEnv = "OMNIVIEW_CREDENTIAL_TEST_TARGET_FILE"
+
 // create is the managed client's start: it takes the source of the slot, and fails the start when the slot has none. When the
 // host names a file (credentialChildCreatedEnv) it is written down, a line for each client, as the plugin sees the start.
 func (c *credentialConsumer) create(ctx context.Context, connection types.Connection) (*credentialConsumerClient, error) {
-	source, err := credential.SourceFor(ctx, "api")
+	options := reportedTarget()
+	source, err := credential.SourceFor(ctx, "api", options...)
+	if err == nil && len(options) != 0 {
+		// A plugin that says where it sends its credential takes it when it starts, as the Kubernetes plugin does, so that a host that
+		// refuses the target fails the start.
+		var lease credential.Lease
+		lease, err = source.Get(ctx)
+		lease.Wipe()
+	}
 	if file := os.Getenv(credentialChildCreatedEnv); file != "" {
 		if handle, openErr := os.OpenFile(file, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); openErr == nil {
 			_, _ = fmt.Fprintf(handle, "%s=%s\n", connection.ID, credentialConsumerClass(err))
@@ -150,6 +163,23 @@ func (c *credentialConsumer) create(ctx context.Context, connection types.Connec
 	c.sources[connection.ID] = source
 	c.mu.Unlock()
 	return &credentialConsumerClient{source: source}, nil
+}
+
+// reportedTarget is the target that the file of credentialChildTargetEnv names, as the option of the source, or none.
+func reportedTarget() []credential.SourceOption {
+	file := os.Getenv(credentialChildTargetEnv)
+	if file == "" {
+		return nil
+	}
+	address, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	claim, err := credential.Origin(strings.TrimSpace(string(address)))
+	if err != nil {
+		return nil
+	}
+	return []credential.SourceOption{credential.WithTarget(claim)}
 }
 
 // credentialCloseBindConnection is the connection whose check closes the plugin's side of the bind, as a plugin that loses

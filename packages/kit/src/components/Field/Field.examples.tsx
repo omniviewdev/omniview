@@ -44,6 +44,13 @@ export const WithHelp = () => (
   </Field>
 );
 
+/** The explanation kept off the page: an `info` glyph after the label whose tip says it, on hover and on keyboard focus. The control is described by it, so a screen reader reads it with the control, and the page has no line for it. */
+export const WithInfo = () => (
+  <Field label="API URL" layout="stacked" info="The address of the API, with its scheme.">
+    <Draft initial="https://api.example.test" />
+  </Field>
+);
+
 /** The line a field says when it has nothing else to say: muted, no glyph. The lane is 16 px high whether it says something or not, so what comes and goes in it moves nothing. */
 export const LaneHint = () => (
   <Field label="Name" layout="stacked" message={{ kind: 'hint', text: 'Letters and digits.' }}>
@@ -337,6 +344,16 @@ export const RowWithNumberInput = () => {
   const [size, setSize] = useState('14');
   return (
     <Field layout="row" label="Font size" help="The size of the text in the editor, in pixels." lane>
+      <NumberInput value={size} min={8} max={32} unit="px" onValueChange={setSize} />
+    </Field>
+  );
+};
+
+/** The same in a settings row: the glyph follows the title, the unit follows the number, and the row has no description line. */
+export const InfoInRow = () => {
+  const [size, setSize] = useState('14');
+  return (
+    <Field layout="row" label="Font size" info="From 8 to 32 pixels." lane>
       <NumberInput value={size} min={8} max={32} unit="px" onValueChange={setSize} />
     </Field>
   );

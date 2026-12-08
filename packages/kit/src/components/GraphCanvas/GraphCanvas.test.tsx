@@ -1,0 +1,468 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import type { GraphEngine, GraphEngineFrame, GraphEngineReport } from './engine';
+import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, generatedGraph, neighbourhoodGraph, reachGraph, type SampleGraph } from './exampleGraphs';
+import { CHAR_WIDTH } from './geometry';
+import { GraphCanvas } from './GraphCanvas';
+import { layoutGraph } from './layout';
+import { buildModel } from './model';
+import { graphRows } from './rows';
+import { buildScene } from './scene';
+import { fitContent, fitViewport } from './viewport';
+import type { GraphEdge, GraphNode } from './types';
+
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 800 });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 500 });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {
+        return undefined;
+      }
+
+      unobserve() {
+        return undefined;
+      }
+
+      disconnect() {
+        return undefined;
+      }
+    },
+  );
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  if (typeof window.PointerEvent === 'undefined') {
+    vi.stubGlobal(
+      'PointerEvent',
+      class extends MouseEvent {
+        readonly pointerId: number;
+        readonly pointerType: string;
+        constructor(type: string, init: PointerEventInit = {}) {
+          super(type, init);
+          this.pointerId = init.pointerId ?? 1;
+          this.pointerType = init.pointerType ?? 'mouse';
+        }
+      },
+    );
+  }
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const graph = neighbourhoodGraph();
+const ready = () => ({ state: 'ready' as const, label: 'Graph, around checkout-api', nodes: graph.nodes, edges: graph.edges, kinds: SAMPLE_KINDS, nouns: SAMPLE_NOUNS, centreId: 'app', onSelect: vi.fn() });
+
+/** An application with one connection to its settings, and three connections left out of the application. */
+const small = (): { readonly nodes: GraphNode[]; readonly edges: GraphEdge[] } => ({
+  nodes: [
+    { id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true, hiddenConnections: 3 },
+    { id: 'cfg', kind: 'settings', label: 'checkout-api-config', step: 1, state: 'present', live: true },
+  ],
+  edges: [{ id: 'e1', from: 'app', to: 'cfg', label: 'uses', state: 'present' }],
+});
+
+const canvasOf = (container: HTMLElement): HTMLElement => container.querySelector<HTMLElement>('[aria-roledescription="graph"]')!;
+const drawnIds = (container: HTMLElement): string[] => [...container.querySelectorAll('svg g[data-ov-hue]')].map((shape) => shape.getAttribute('data-ov-id') ?? '').sort();
+
+/** Where a node is on the screen: its own translation, then the pan and zoom of the group it is in. */
+function screenOf(container: HTMLElement, id: string): { readonly clientX: number; readonly clientY: number } {
+  const shape = container.querySelector(`svg g[data-ov-hue][data-ov-id="${id}"]`)!;
+  const own = /translate\(([^ ]+) ([^)]+)\)/.exec(shape.getAttribute('transform') ?? '')!;
+  const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')!;
+  const [x, y] = [Number(own[1]), Number(own[2])];
+  const [tx, ty, k] = [Number(outer[1]), Number(outer[2]), Number(outer[3])];
+  return { clientX: tx + k * x, clientY: ty + k * y };
+}
+
+const press = (element: HTMLElement, point: { readonly clientX: number; readonly clientY: number }) => {
+  fireEvent.pointerDown(element, { ...point, pointerId: 1, pointerType: 'mouse', button: 0 });
+  fireEvent.pointerUp(element, { ...point, pointerId: 1, pointerType: 'mouse', button: 0 });
+};
+
+describe('GraphCanvas', () => {
+  it('draws a shape for each node in a group that is one Tab stop, named by the caller, with the drawing hidden from assistive technology', () => {
+    const { container } = render(<GraphCanvas {...ready()} />);
+    const group = screen.getByRole('group', { name: 'Graph, around checkout-api' });
+    expect(group.getAttribute('tabindex')).toBe('0');
+    expect(drawnIds(container)).toEqual(graph.nodes.map((node) => node.id).sort());
+    expect(group.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('holds exactly the nodes of the picture in its list, in the same order as the reading order of the layout, and every connection from both ends', () => {
+    const { container, rerender } = render(<GraphCanvas {...ready()} />);
+    const drawn = drawnIds(container);
+    rerender(<GraphCanvas {...ready()} view="list" />);
+    const rows = [...container.querySelectorAll('tbody tr')].map((row) => row.getAttribute('data-ov-id') ?? '');
+    expect([...rows].sort()).toEqual(drawn);
+    const model = buildModel(graph.nodes, graph.edges, 'app');
+    expect(rows).toEqual(layoutGraph(model, 'rings', 2).nodes.map((node) => node.id));
+    expect(rows).toEqual(graphRows({ nodes: graph.nodes, edges: graph.edges, kinds: SAMPLE_KINDS, centreId: 'app' }).map((row) => row.node.id));
+    expect(container.querySelectorAll('li[data-ov-direction="out"]').length).toBe(graph.edges.length);
+    expect(container.querySelectorAll('li[data-ov-direction="in"]').length).toBe(graph.edges.length);
+  });
+
+  it('names the things in the caller’s nouns: the list says how many there are and heads its columns with them, and the connections left out are counted in them, in the singular for one', () => {
+    const nouns = { node: { noun: 'service', plural: 'services' }, edge: { noun: 'dependency', plural: 'dependencies' } };
+    const { nodes, edges } = small();
+    const { container, rerender } = render(<GraphCanvas {...ready()} nodes={nodes} edges={edges} nouns={nouns} view="list" />);
+    expect(screen.getByText('2 services and 1 dependency')).toBeTruthy();
+    expect([...container.querySelectorAll('thead th')].map((heading) => heading.textContent)).toEqual(['Service', 'Kind', 'State', 'Dependencies']);
+    expect(container.querySelector('tbody tr[data-ov-id="app"]')?.textContent).toContain('3 more dependencies');
+    rerender(<GraphCanvas {...ready()} nodes={nodes.map((node) => (node.id === 'app' ? { ...node, hiddenConnections: 1 } : node))} edges={edges} nouns={nouns} view="list" />);
+    expect(container.querySelector('tbody tr[data-ov-id="app"]')?.textContent).toContain('1 more dependency');
+    expect(container.querySelector('tbody tr[data-ov-id="app"]')?.textContent).not.toContain('1 more dependencies');
+    rerender(<GraphCanvas {...ready()} nodes={nodes} edges={edges} nouns={nouns} />);
+    fireEvent.keyDown(canvasOf(container), { key: 'Home' });
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('3 more dependencies');
+  });
+
+  it('moves the focus with the arrow keys and says where it is in words', () => {
+    const { nodes, edges } = small();
+    const { container } = render(<GraphCanvas {...ready()} nodes={nodes} edges={edges} />);
+    const group = canvasOf(container);
+    const layout = layoutGraph(buildModel(nodes, edges, 'app'), 'rings', 2);
+    const [from, to] = [layout.byId.get('app')!, layout.byId.get('cfg')!];
+    const arrow = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y) ? (to.x > from.x ? 'ArrowRight' : 'ArrowLeft') : to.y > from.y ? 'ArrowDown' : 'ArrowUp';
+    fireEvent.keyDown(group, { key: 'Home' });
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('checkout-api');
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('centre');
+    fireEvent.keyDown(group, { key: arrow });
+    expect(screen.getAllByRole('status')[0]?.textContent).toContain('checkout-api-config');
+  });
+
+  it('selects on Enter, opens on a second Enter, clears on Escape, and asks for the other view on L', () => {
+    const { nodes, edges } = small();
+    const props = ready();
+    const onActivate = vi.fn();
+    const onViewChange = vi.fn();
+    const { container, rerender } = render(<GraphCanvas {...props} nodes={nodes} edges={edges} onActivate={onActivate} onViewChange={onViewChange} />);
+    const group = canvasOf(container);
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(props.onSelect).toHaveBeenLastCalledWith('app');
+    expect(onActivate).not.toHaveBeenCalled();
+    rerender(<GraphCanvas {...props} nodes={nodes} edges={edges} selectedId="app" onActivate={onActivate} onViewChange={onViewChange} />);
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith('app');
+    fireEvent.keyDown(group, { key: 'Escape' });
+    expect(props.onSelect).toHaveBeenLastCalledWith(undefined);
+    fireEvent.keyDown(group, { key: 'l' });
+    expect(onViewChange).toHaveBeenCalledExactlyOnceWith('list');
+  });
+
+  it('does not take Escape when nothing is selected, so a dialog round it can close', () => {
+    const { nodes, edges } = small();
+    const props = ready();
+    const { container } = render(<GraphCanvas {...props} nodes={nodes} edges={edges} />);
+    const proceeded = fireEvent.keyDown(canvasOf(container), { key: 'Escape' });
+    expect(proceeded).toBe(true);
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('asks for the connections left out of the focused node on +', () => {
+    const { nodes, edges } = small();
+    const onExpand = vi.fn();
+    const { container } = render(<GraphCanvas {...ready()} nodes={nodes} edges={edges} onExpand={onExpand} />);
+    fireEvent.keyDown(canvasOf(container), { key: '+' });
+    expect(onExpand).toHaveBeenCalledExactlyOnceWith('app');
+  });
+
+  it('selects the node that is clicked, opens one that is live on a double click, and clears the selection on the background', () => {
+    const props = ready();
+    const onActivate = vi.fn();
+    const { container } = render(<GraphCanvas {...props} onActivate={onActivate} />);
+    const group = canvasOf(container);
+    press(group, screenOf(container, 'app'));
+    expect(props.onSelect).toHaveBeenLastCalledWith('app');
+    fireEvent.doubleClick(group, screenOf(container, 'app'));
+    expect(onActivate).toHaveBeenCalledExactlyOnceWith('app');
+    press(group, { clientX: 1, clientY: 1 });
+    expect(props.onSelect).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('does not select when the pointer moved: that was a pan', () => {
+    const props = ready();
+    const { container } = render(<GraphCanvas {...props} />);
+    const group = canvasOf(container);
+    const at = screenOf(container, 'app');
+    fireEvent.pointerDown(group, { ...at, pointerId: 1, pointerType: 'mouse', button: 0 });
+    fireEvent.pointerMove(group, { clientX: at.clientX + 40, clientY: at.clientY + 10, pointerId: 1, pointerType: 'mouse' });
+    fireEvent.pointerUp(group, { clientX: at.clientX + 40, clientY: at.clientY + 10, pointerId: 1, pointerType: 'mouse', button: 0 });
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('reports the viewport on every change when the caller keeps it, zooming about the pointer', () => {
+    const onViewportChange = vi.fn();
+    const { container } = render(<GraphCanvas {...ready()} viewport={{ x: 0, y: 0, k: 1 }} onViewportChange={onViewportChange} />);
+    fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+    expect(onViewportChange.mock.calls[0]?.[0].k).toBeGreaterThan(1);
+  });
+
+  it('reports a wheel zoom once, after the wheel has been still', () => {
+    vi.useFakeTimers();
+    const onViewportChange = vi.fn();
+    const { container } = render(<GraphCanvas {...ready()} onViewportChange={onViewportChange} />);
+    const group = canvasOf(container);
+    fireEvent.wheel(group, { deltaY: -100, clientX: 400, clientY: 250 });
+    fireEvent.wheel(group, { deltaY: -100, clientX: 400, clientY: 250 });
+    expect(onViewportChange).not.toHaveBeenCalled();
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves the viewport at once when reduced motion is asked for, and over frames otherwise', () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => frames.push(callback));
+    vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    const onViewportChange = vi.fn();
+    const { rerender } = render(<GraphCanvas {...ready()} animate onViewportChange={onViewportChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(onViewportChange).not.toHaveBeenCalled();
+    act(() => {
+      frames.shift()?.(0);
+    });
+    act(() => {
+      frames.shift()?.(1000);
+    });
+    expect(onViewportChange).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    rerender(<GraphCanvas {...ready()} animate onViewportChange={onViewportChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }));
+    expect(onViewportChange).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
+  it('shows the key from a button and the banners the caller passes', () => {
+    render(<GraphCanvas {...ready()} legend={{ title: 'Key', entries: [{ kind: 'node', state: 'removed', label: 'Removed' }] }} overlay={<p>Showing 24 Oct</p>} overlayAt="bottom" />);
+    expect(screen.queryByText('Removed')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Key' }));
+    expect(screen.getByText('Removed')).toBeTruthy();
+    expect(screen.getByText('Showing 24 Oct').parentElement?.getAttribute('data-ov-at')).toBe('bottom');
+  });
+
+  it('is busy while loading and draws the grey shapes only after a quarter of a second', () => {
+    vi.useFakeTimers();
+    const { container } = render(<GraphCanvas state="loading" label="Graph, loading" />);
+    expect(screen.getByRole('group', { name: 'Graph, loading' }).getAttribute('aria-busy')).toBe('true');
+    const before = container.querySelectorAll('svg').length;
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(container.querySelectorAll('svg').length).toBe(before + 1);
+  });
+
+  it('replaces the canvas with the error, and retries on the button', () => {
+    const onRetry = vi.fn();
+    render(<GraphCanvas state="failed" label="Graph" message="The service did not answer." onRetry={onRetry} />);
+    expect(screen.getByRole('alert').textContent).toContain('The service did not answer.');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('says the part has nothing to show only when it is told it is empty', () => {
+    render(<GraphCanvas state="empty" label="Graph" title="Nothing is connected yet" hint="Nothing is connected." />);
+    expect(screen.getByText('Nothing is connected yet')).toBeTruthy();
+  });
+
+  it('is a glyph, a title and one action when it has no sentence', () => {
+    const onSelect = vi.fn();
+    render(<GraphCanvas state="empty" label="Graph" icon="history" title="History starts Dec 4" action={{ label: 'Go to start', onSelect }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to start' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('History starts Dec 4')).toBeTruthy();
+  });
+
+  it('takes no className or style, and passes data attributes through', () => {
+    // @ts-expect-error the props are closed: there is no className
+    render(<GraphCanvas {...ready()} className="x" />);
+    const { container } = render(<GraphCanvas {...ready()} data-testid="canvas" />);
+    expect(container.querySelector('[data-testid="canvas"]')).not.toBeNull();
+  });
+});
+
+describe('GraphCanvas with a drawing engine', () => {
+  const frames: GraphEngineFrame[] = [];
+  let report: GraphEngineReport | undefined;
+  const destroyed = vi.fn();
+  const engine = (input?: 'part' | 'engine'): GraphEngine => ({
+    name: 'test',
+    input,
+    mount: (host) => {
+      report = host.report;
+      return {
+        render: (frame) => {
+          frames.push(frame);
+        },
+        destroy: destroyed,
+      };
+    },
+  });
+
+  it('gives the engine the scene and the theme, and draws no shapes itself while it works', () => {
+    frames.length = 0;
+    const { container, unmount } = render(<GraphCanvas {...ready()} engine={engine()} />);
+    expect(frames.at(-1)?.scene.nodes.length).toBe(graph.nodes.length);
+    expect(frames.at(-1)?.palette).toBeDefined();
+    expect(container.querySelectorAll('svg g[data-ov-hue]').length).toBe(0);
+    unmount();
+    expect(destroyed).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws the graph itself, and says why once, when the engine cannot start', () => {
+    const onEngineFailure = vi.fn();
+    const broken: GraphEngine = {
+      name: 'broken',
+      mount: () => {
+        throw new Error('no context');
+      },
+    };
+    const { container } = render(<GraphCanvas {...ready()} engine={broken} onEngineFailure={onEngineFailure} />);
+    expect(onEngineFailure).toHaveBeenCalledExactlyOnceWith('no context');
+    expect(drawnIds(container)).toEqual(graph.nodes.map((node) => node.id).sort());
+  });
+
+  it('draws the graph itself when the engine fails on a frame', () => {
+    const onEngineFailure = vi.fn();
+    const failing: GraphEngine = {
+      name: 'failing',
+      mount: () => ({
+        render: () => {
+          throw new Error('lost');
+        },
+        destroy: () => undefined,
+      }),
+    };
+    const { container } = render(<GraphCanvas {...ready()} engine={failing} onEngineFailure={onEngineFailure} />);
+    expect(onEngineFailure).toHaveBeenCalledExactlyOnceWith('lost');
+    expect(drawnIds(container)).toEqual(graph.nodes.map((node) => node.id).sort());
+  });
+
+  it('leaves the pointer to an engine that handles it, and still takes its reports and the keyboard', () => {
+    const props = ready();
+    const { container } = render(<GraphCanvas {...props} engine={engine('engine')} />);
+    press(canvasOf(container), { clientX: 1, clientY: 1 });
+    expect(props.onSelect).not.toHaveBeenCalled();
+    act(() => {
+      report?.select('cfg');
+    });
+    expect(props.onSelect).toHaveBeenLastCalledWith('cfg');
+    fireEvent.keyDown(canvasOf(container), { key: 'Home' });
+    fireEvent.keyDown(canvasOf(container), { key: 'Enter' });
+    expect(props.onSelect).toHaveBeenLastCalledWith('app');
+  });
+});
+
+/** The scale the graph is drawn at: the pan and zoom of the group the nodes are in. */
+const scaleOf = (container: HTMLElement): number => {
+  const shape = container.querySelector('svg g[data-ov-hue]')!;
+  return Number(/scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')![1]);
+};
+
+const withGraph = (graph: SampleGraph) => ({ ...ready(), nodes: graph.nodes, edges: graph.edges });
+
+/** The box of these tests is 800 by 500 (see `beforeAll`); a test that needs another sets the width for its own run. */
+const BOX = { width: 800, height: 500 };
+
+describe('GraphCanvas: fitting the graph to its box', () => {
+  it('fits what is drawn, not the empty rings round it, and draws the words of the connections at three steps', () => {
+    const graph = reachGraph();
+    const { container } = render(<GraphCanvas {...withGraph(graph)} steps={4} />);
+    const layout = layoutGraph(buildModel(graph.nodes, graph.edges, 'app'), 'rings', 4);
+    expect(scaleOf(container)).toBeGreaterThan(fitViewport(layout.bounds, BOX).k);
+    expect(scaleOf(container)).toBeGreaterThanOrEqual(0.6);
+    expect(screen.getAllByText('runs on').length).toBeGreaterThan(0);
+  });
+
+  it('does not shrink a graph that is drawn with its words below the smallest readable scale, and fits a crowded one whole', () => {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!;
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 400 });
+    try {
+      const labelled = render(<GraphCanvas {...withGraph(reachGraph())} steps={3} />);
+      expect(scaleOf(labelled.container)).toBeCloseTo(0.5, 5);
+      fireEvent.click(screen.getByRole('button', { name: 'Fit to window' }));
+      expect(scaleOf(labelled.container)).toBeLessThan(0.5);
+      labelled.unmount();
+      const crowded = generatedGraph(160);
+      const whole = render(<GraphCanvas {...withGraph(crowded)} centreId="n0" steps={2} />);
+      expect(scaleOf(whole.container)).toBeLessThan(0.5);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
+    }
+  });
+
+  it('fits again when its key changes, and when its nodes change until the person has moved it', () => {
+    const small = basicGraph();
+    const large = reachGraph();
+    const { container, rerender } = render(<GraphCanvas {...withGraph(small)} steps={1} fit="now" />);
+    const first = scaleOf(container);
+    rerender(<GraphCanvas {...withGraph(large)} steps={3} fit="now" />);
+    const second = scaleOf(container);
+    expect(second).toBeCloseTo(fitContent(layoutGraph(buildModel(large.nodes, large.edges, 'app'), 'rings', 3).content, BOX, true).k, 5);
+    expect(second).not.toBeCloseTo(first, 3);
+    fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
+    const moved = scaleOf(container);
+    expect(moved).toBeGreaterThan(second);
+    rerender(<GraphCanvas {...withGraph(small)} steps={1} fit="now" />);
+    expect(scaleOf(container)).toBeCloseTo(moved, 5);
+    rerender(<GraphCanvas {...withGraph(small)} steps={1} fit="later" />);
+    expect(scaleOf(container)).toBeCloseTo(first, 5);
+  });
+
+  it('counts a fit made with the tool as not moved: the graph then follows its nodes again', () => {
+    const { container, rerender } = render(<GraphCanvas {...withGraph(basicGraph())} steps={1} />);
+    fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to window' }));
+    rerender(<GraphCanvas {...withGraph(reachGraph())} steps={3} />);
+    const layout = layoutGraph(buildModel(reachGraph().nodes, reachGraph().edges, 'app'), 'rings', 3);
+    expect(scaleOf(container)).toBeCloseTo(fitContent(layout.content, BOX, true).k, 5);
+  });
+});
+
+describe('GraphCanvas: what a fit shows', () => {
+  it('holds the label of each ring, which is drawn on its ellipse, so that a label at the edge is not cut', () => {
+    const nodes: GraphNode[] = [
+      { id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'checkout', step: 0, state: 'present' },
+      { id: 'rel', kind: 'release', label: 'checkout-api-bf88945f4', sublabel: 'checkout', step: 1, state: 'present' },
+      { id: 'i1', kind: 'instance', label: 'checkout-api-bf88…f4-b5xfn', sublabel: 'checkout', step: 2, state: 'present' },
+      { id: 'i2', kind: 'instance', label: 'checkout-api-bf88…f4-rxd97', sublabel: 'checkout', step: 2, state: 'present' },
+    ];
+    const edges: GraphEdge[] = [
+      { id: 'e1', from: 'app', to: 'rel', label: 'owns', state: 'present' },
+      { id: 'e2', from: 'rel', to: 'i1', label: 'owns', state: 'present' },
+      { id: 'e3', from: 'rel', to: 'i2', label: 'owns', state: 'present' },
+    ];
+    const model = buildModel(nodes, edges, 'app');
+    const layout = layoutGraph(model, 'rings', 2);
+    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), (step) => `${String(step)} steps`);
+    expect(scene.rings).toHaveLength(2);
+    for (const ring of scene.rings) {
+      const half = (ring.label.length * CHAR_WIDTH) / 2;
+      expect(scene.content.x0).toBeLessThanOrEqual(ring.labelAt.x - half);
+      expect(scene.content.x1).toBeGreaterThanOrEqual(ring.labelAt.x + half);
+      expect(scene.content.y0).toBeLessThanOrEqual(ring.labelAt.y - 8);
+      expect(scene.content.y1).toBeGreaterThanOrEqual(ring.labelAt.y + 8);
+    }
+  });
+
+  it('does not hold the label of a ring with no node on it, which would pull the nodes off the middle of the box', () => {
+    const nodes: GraphNode[] = [{ id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'checkout', step: 0, state: 'present' }];
+    const model = buildModel(nodes, [], 'app');
+    const layout = layoutGraph(model, 'rings', 3);
+    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), (step) => `${String(step)} steps`);
+    expect(scene.rings).toHaveLength(3);
+    expect(layout.rings.every((ring) => !ring.populated)).toBe(true);
+    expect(scene.content).toEqual(layout.content);
+  });
+});
+
+describe('GraphCanvas: the largest a fit makes a graph', () => {
+  it('draws a single node at its own size, not as a poster', () => {
+    const { container } = render(<GraphCanvas {...ready()} nodes={[{ id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present' }]} edges={[]} />);
+    expect(scaleOf(container)).toBe(1);
+  });
+});

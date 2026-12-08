@@ -21,7 +21,7 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 	require.NoError(t, err)
 	service := NewGraphHistoryService(
 		func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, logging.Default(),
+		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default(),
 	)
 	ctx := context.Background()
 	connection := GraphHistoryInfoRequest{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "c1"}}
@@ -36,12 +36,13 @@ func TestGraphHistoryServiceOverTheBackendOfABuildWithoutHistory(t *testing.T) {
 
 	_, historyErr := service.History(ctx, GraphHistoryRequest{Target: historyTarget("web-0")})
 	_, neighbourhoodErr := service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: historyTarget("web-0")})
-	_, changesErr := service.Changes(ctx, GraphHistoryChangesRequest{Target: historyConnection()})
+	_, findErr := service.Find(ctx, GraphHistoryFindRequest{Target: historyConnection(), Type: "pods"})
+	_, changesErr := service.Changes(ctx, GraphHistoryChangesRequest{Target: historyTarget("web-0")})
 	_, coverageErr := service.Coverage(ctx, GraphHistoryCoverageRequest{Target: historyConnection()})
 	_, statementErr := service.Statement(ctx, GraphHistoryStatementRequest{Target: historyConnection(), Text: "any statement text"})
 	_, catalogErr := service.Catalog(ctx, GraphHistoryCatalogRequest{Target: historyConnection()})
 	for name, readErr := range map[string]error{
-		"History": historyErr, "Neighbourhood": neighbourhoodErr, "Changes": changesErr,
+		"History": historyErr, "Neighbourhood": neighbourhoodErr, "Find": findErr, "Changes": changesErr,
 		"Coverage": coverageErr, "Statement": statementErr, "Catalog": catalogErr,
 	} {
 		assert.Equal(t, "UNAVAILABLE", codeOf(t, readErr), name)

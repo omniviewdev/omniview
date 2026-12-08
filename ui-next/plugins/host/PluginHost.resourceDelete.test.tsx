@@ -241,11 +241,11 @@ describe('plugin list selection commands', () => {
       deletion, selectionActions: [copyNames], headerOutlet: deletion === 'current',
     });
 
-    const copy = await screen.findByRole('button', { name: 'Copy selected names' });
-    expect(copy).toHaveAccessibleDescription('Select rows to use this action.');
+    await screen.findByRole('checkbox', { name: 'Select beta' });
+    expect(screen.queryByRole('button', { name: 'Copy selected names' })).not.toBeInTheDocument();
     await user.click(selected('beta'));
     await user.click(selected('alpha'));
-    await user.click(copy);
+    await user.click(screen.getByRole('button', { name: 'Copy selected names' }));
     expect(await navigator.clipboard.readText()).toBe('alpha\nbeta');
 
     if (deletion === 'current') {

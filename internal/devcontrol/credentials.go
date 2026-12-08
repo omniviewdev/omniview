@@ -62,6 +62,10 @@ type Credentials interface {
 	Bind(context.Context, CredentialBindParams) (any, error)
 	Unbind(context.Context, CredentialUnbindParams) (any, error)
 	Reset(context.Context, CredentialResetParams) (any, error)
+	Issuers(context.Context) (any, error)
+	Candidates(context.Context, CredentialCandidatesParams) (any, error)
+	CreateIssued(context.Context, CredentialCreateIssuedParams) (any, error)
+	ResetRecipe(context.Context, CredentialResetRecipeParams) (any, error)
 }
 
 // CredentialPluginParams addresses what one plugin declares or has stored.
@@ -126,6 +130,39 @@ type CredentialResetParams struct {
 	Erase string `json:"erase"`
 }
 
+// CredentialCandidatesParams names an issuer of a plugin that runs, whose candidates are asked for.
+type CredentialCandidatesParams struct {
+	IssuerPlugin string `json:"issuerPlugin"`
+	Issuer       string `json:"issuer"`
+}
+
+// CredentialIssuedParameters are what an issuer is asked for each time that it makes a lease of an issued credential: the key of one of
+// the candidates that it offers, and the longest that a lease may live in seconds, where 0 is the host's default.
+type CredentialIssuedParameters struct {
+	Candidate       string `json:"candidate"`
+	MaxLeaseSeconds int64  `json:"maxLeaseSeconds"`
+}
+
+// CredentialCreateIssuedParams is a credential that the issuer of one plugin makes for the connections of another: the issuer, what it is
+// asked for, the values of the typed parameters that it declares, the credentials that fill the inputs that it declares (by the name of the
+// input, each the ID of a credential of the issuer's plugin), and a label. Nothing is issued by it: the host asks the issuer for a lease
+// when a connection that is bound to it starts. The values are settings and no secret, so they are plain text here, unlike material.
+type CredentialCreateIssuedParams struct {
+	PluginID         string                     `json:"pluginID"`
+	IssuerPlugin     string                     `json:"issuerPlugin"`
+	Issuer           string                     `json:"issuer"`
+	Parameters       CredentialIssuedParameters `json:"parameters"`
+	IssuerParameters map[string]string          `json:"issuerParameters,omitempty"`
+	Inputs           map[string]string          `json:"inputs,omitempty"`
+	Label            string                     `json:"label"`
+}
+
+// CredentialResetRecipeParams names an issued credential that the host stopped asking its issuer for.
+type CredentialResetRecipeParams struct {
+	PluginID     string `json:"pluginID"`
+	CredentialID string `json:"credentialID"`
+}
+
 // The answers of the service as a client reads them, with the fields that a client prints. A test of the host adapter holds each of them to
 // the type of the service that it stands for.
 
@@ -136,16 +173,94 @@ type CredentialStoreStatus struct {
 	Recovery string `json:"recovery"`
 }
 
-// CredentialInfo is a stored credential without its material.
+// CredentialInfo is a credential, entered or issued by a plugin, without its material. Kind says which, and Issued is there only for an
+// issued one.
 type CredentialInfo struct {
-	ID       string    `json:"id"`
-	Plugin   string    `json:"plugin"`
-	Type     string    `json:"type"`
-	Label    string    `json:"label"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
-	Revision uint64    `json:"revision"`
-	Status   string    `json:"status"`
+	ID       string              `json:"id"`
+	Plugin   string              `json:"plugin"`
+	Type     string              `json:"type"`
+	Label    string              `json:"label"`
+	Created  time.Time           `json:"created"`
+	Updated  time.Time           `json:"updated"`
+	Revision uint64              `json:"revision"`
+	Status   string              `json:"status"`
+	Kind     string              `json:"kind"`
+	Issued   *CredentialIssuance `json:"issued,omitempty"`
+}
+
+// CredentialIssuance is what an issued credential has beyond what every credential has: its issuer, what the issuer is asked for, the values
+// of the typed parameters that it was made with, the credentials that fill its inputs, and where its lease stands.
+type CredentialIssuance struct {
+	IssuerPlugin     string                     `json:"issuerPlugin"`
+	Issuer           string                     `json:"issuer"`
+	Parameters       CredentialIssuedParameters `json:"parameters"`
+	IssuerParameters map[string]string          `json:"issuerParameters"`
+	Inputs           map[string]string          `json:"inputs"`
+	Lease            CredentialLease            `json:"lease"`
+}
+
+// CredentialLease is where the lease of an issued credential stands: its state as a fixed word, when the lease that is served ends (absent
+// while none is served), how the last attempt to make or renew one failed (empty when it did not), and the input that the wait is for
+// (empty when it is for none).
+type CredentialLease struct {
+	State   string     `json:"state"`
+	Expires *time.Time `json:"expires,omitempty"`
+	Failure string     `json:"failure"`
+	Input   string     `json:"input"`
+}
+
+// CredentialIssuerParameter is a typed parameter that an issuer declares, which a credential of the issuer is made with a value for when
+// Required, and may be made with one for when it is not. Format is the issuer's hint of what the value is like, and may be empty.
+type CredentialIssuerParameter struct {
+	Name     string `json:"name"`
+	Required bool   `json:"required"`
+	Format   string `json:"format"`
+}
+
+// CredentialIssuerInput is an input that an issuer declares, which a credential of the issuer is made with a credential for: one of the types
+// that Accepts lists.
+type CredentialIssuerInput struct {
+	Name    string   `json:"name"`
+	Accepts []string `json:"accepts"`
+}
+
+// CredentialIssuer is an issuer that a plugin that runs declares. Serving says whether the host serves it, and Reason why not when it does
+// not. Parameters are the typed parameters that it declares, and Inputs the inputs.
+type CredentialIssuer struct {
+	Plugin     string                      `json:"plugin"`
+	Issuer     string                      `json:"issuer"`
+	Produces   string                      `json:"produces"`
+	Serving    bool                        `json:"serving"`
+	Reason     string                      `json:"reason"`
+	Parameters []CredentialIssuerParameter `json:"parameters"`
+	Inputs     []CredentialIssuerInput     `json:"inputs"`
+}
+
+// CredentialPrivilegeTier orders the candidates of one issuer within the scale that the issuer names.
+type CredentialPrivilegeTier struct {
+	Scale   string `json:"scale"`
+	Ordinal uint32 `json:"ordinal"`
+}
+
+// CredentialTargetClaim is a statement of the issuer about the target that a candidate is for. It is not proof of anything.
+type CredentialTargetClaim struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+// CredentialCandidate is one thing that an issuer offers to make a credential of; Key is what an issued credential asks for.
+type CredentialCandidate struct {
+	Key           string                   `json:"key"`
+	Type          string                   `json:"type"`
+	IdentityLabel string                   `json:"identityLabel"`
+	Provenance    string                   `json:"provenance"`
+	PrivilegeTier *CredentialPrivilegeTier `json:"privilegeTier,omitempty"`
+	TargetClaims  []CredentialTargetClaim  `json:"targetClaims"`
+}
+
+// CredentialRecipeReset says whether the host had stopped asking the issuer for the credential, and asks again now.
+type CredentialRecipeReset struct {
+	Reset bool `json:"reset"`
 }
 
 // CredentialFieldDeclaration is one field of a credential type that a user enters.
@@ -222,9 +337,13 @@ func credentialExit(code string) int {
 	case "CREDENTIAL_TYPE_INVALID", "CREDENTIAL_LABEL_INVALID", "CREDENTIAL_TOO_MANY_FIELDS", "CREDENTIAL_FIELD_UNKNOWN",
 		"CREDENTIAL_FIELD_MISSING", "CREDENTIAL_FIELD_TOO_LARGE", "CREDENTIAL_TOO_LARGE", "CREDENTIAL_ARGUMENT_INVALID",
 		"CREDENTIAL_BINDING_CONNECTION_INVALID", "CREDENTIAL_BINDING_SLOT_UNKNOWN", "CREDENTIAL_BINDING_TYPE_MISMATCH",
-		"CREDENTIAL_BINDING_TOO_MANY_SLOTS", "CREDENTIAL_BINDING_APPLY_INVALID", "CREDENTIAL_RESET_NOT_CONFIRMED":
+		"CREDENTIAL_BINDING_TOO_MANY_SLOTS", "CREDENTIAL_BINDING_APPLY_INVALID", "CREDENTIAL_RESET_NOT_CONFIRMED",
+		"CREDENTIAL_ISSUER_INVALID", "CREDENTIAL_CANDIDATE_INVALID", "CREDENTIAL_ISSUED_ARGUMENT_INVALID", "CREDENTIAL_LEASE_CAP_INVALID",
+		"CREDENTIAL_ISSUER_PARAMETER_UNKNOWN", "CREDENTIAL_ISSUER_PARAMETER_MISSING", "CREDENTIAL_ISSUER_PARAMETER_INVALID",
+		"CREDENTIAL_ISSUER_INPUT_UNKNOWN", "CREDENTIAL_ISSUER_INPUT_MISSING", "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID",
+		"CREDENTIAL_ISSUER_INPUT_TYPE_INVALID", "CREDENTIAL_ISSUER_INPUT_DEPTH":
 		return credentialInvalidExit
-	case "CREDENTIAL_NOT_FOUND", "CREDENTIAL_PLUGIN_NOT_BOUND", "credentials_unavailable":
+	case "CREDENTIAL_NOT_FOUND", "CREDENTIAL_PLUGIN_NOT_BOUND", "CREDENTIAL_ISSUER_NOT_RUNNING", "credentials_unavailable":
 		return credentialMissingExit
 	case "CREDENTIAL_TIMEOUT":
 		return credentialTimeoutExit

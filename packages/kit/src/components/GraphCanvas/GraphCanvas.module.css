@@ -1,0 +1,158 @@
+@layer ov.components {
+  /* The canvas: a box that fills what it is given. The drawing and the engine's box fill it; the tools, the key, and the banners the caller passes sit over it. A canvas that shows the past is the inline background with a thin
+     border in the info colour, so it is not mistaken for the live one. */
+  .root {
+    position: relative;
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-13);
+  }
+
+  .root[data-ov-time='past'],
+  .root[data-ov-time='gap'] {
+    background-color: var(--ov-bg-inline);
+    box-shadow: inset 0 0 0 1px var(--ov-info-border);
+  }
+
+  /* A time nobody observed, or before the history starts: the frame takes the warning colour and the ground is hatched, as the strip of the axis hatches such a time, so that a last known state is never taken for an observed one. */
+  .root[data-ov-time='gap'] {
+    background-image: repeating-linear-gradient(135deg, var(--ov-warning-border) 0 1px, transparent 1px 10px);
+    box-shadow: inset 0 0 0 1px var(--ov-warning-border);
+  }
+
+  .viewport {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    cursor: grab;
+    outline: none;
+    touch-action: none;
+  }
+
+  .viewport:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .viewport[data-ov-over='node'],
+  .viewport[data-ov-over='pill'] {
+    cursor: pointer;
+  }
+
+  .viewport[data-ov-dragging='true'] {
+    cursor: grabbing;
+  }
+
+  .engine {
+    position: absolute;
+    inset: 0;
+  }
+
+  .tools {
+    position: absolute;
+    top: var(--ov-spacing-8);
+    right: var(--ov-spacing-8);
+  }
+
+  .key {
+    position: absolute;
+    bottom: var(--ov-spacing-8);
+    left: var(--ov-spacing-8);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-4);
+  }
+
+  /* Banners the caller passes: along the top (clear of the tools) or the bottom (clear of the key), taking no pointer themselves. */
+  .overlay {
+    position: absolute;
+    left: var(--ov-spacing-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    pointer-events: none;
+  }
+
+  .overlay > * {
+    pointer-events: auto;
+  }
+
+  .overlay[data-ov-at='top'] {
+    top: var(--ov-spacing-8);
+    right: 48px;
+  }
+
+  .overlay[data-ov-at='bottom'] {
+    right: var(--ov-spacing-8);
+    bottom: var(--ov-spacing-8);
+  }
+
+  .root[data-ov-legend='true'] .overlay[data-ov-at='bottom'] {
+    bottom: 44px;
+  }
+
+  /* What is said to a screen reader and not shown. */
+  .live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .listBox {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* ---- the states that are not a graph ---- */
+  .centred {
+    display: grid;
+    box-sizing: border-box;
+    place-items: center;
+    width: 100%;
+    height: 100%;
+    padding: var(--ov-spacing-16);
+  }
+
+  .loading {
+    position: absolute;
+    inset: 0;
+  }
+
+  .bar {
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+  }
+
+  .skeleton {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .ghostNode {
+    fill: var(--ov-bg-inline);
+    stroke: var(--ov-border-subtle);
+    stroke-width: 1.5;
+  }
+
+  .ghostLine {
+    fill: none;
+    stroke: var(--ov-border-subtle);
+    stroke-width: 1.25;
+  }
+}

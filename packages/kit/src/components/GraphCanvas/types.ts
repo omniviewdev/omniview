@@ -1,0 +1,212 @@
+import type { ReactNode } from 'react';
+import type { DataAttributes } from '../../shared/dataAttributes';
+import type { VisualRef } from '../../shared/visualRef';
+import type { DataColor } from '../../theme/dataColor';
+import type { IconName } from '../Icon';
+import type { GraphEngine } from './engine';
+
+/**
+ * What a node says about the thing it stands for. `present` exists in the graph's own time; `removed` is gone (dashed ring, no live action); `last-seen` was seen before a
+ * gap and not known since (hatched fill, clock badge); `unknown` is known by name only: it could not be observed, or only a connection names it and nothing was recorded of what it is (dotted ring, "?");
+ * `unavailable` is connected but not shown yet (dotted ring, no arrow on its connection); `group` stands for several things that were left out, with a count.
+ */
+export type GraphNodeState = 'present' | 'removed' | 'last-seen' | 'unknown' | 'unavailable' | 'group';
+
+/** What a connection says: `present`, `removed` (dashed), `last-seen` (dotted), `unavailable` (dotted, no arrow: it exists but is not shown yet). */
+export type GraphEdgeState = 'present' | 'removed' | 'last-seen' | 'unavailable';
+
+/** A mark of a comparison, on a node or a connection: `added` (solid, "+"), `removed` (dashed, "−"), `changed` (dotted, "≠"). A mark is a sign and a line style; colour only repeats it. */
+export type GraphMark = 'added' | 'removed' | 'changed';
+
+/** When the drawn graph is from: now (`live`), a time in the past (`past`: a thin border in the info colour), or a time inside a gap, where only the last known state is drawn (`gap`). */
+export type GraphTime = 'live' | 'past' | 'gap';
+
+/** How the nodes are placed: `rings` (the centre in the middle and each step on a dotted ellipse around it) or `layers` (a chain stacked top-down through the centre, everything else on outer rings at the sides). */
+export type GraphLayoutKind = 'rings' | 'layers';
+
+/** The graph drawn (`graph`) or the same data as a table (`list`), which is the text alternative. */
+export type GraphView = 'graph' | 'list';
+
+/** The look of one kind of node. The part knows no kind: the caller names each, gives its hue from the data palette and its glyph from the registry (the fallback when no visual resolves). */
+export type GraphKind = {
+  /** The kind's name in the caller's words ("Service"): the list's Kind column and what a screen reader hears before the label. */
+  readonly label: string;
+  readonly hue: DataColor;
+  readonly glyph: IconName;
+};
+
+/** One node. The part draws it, never fetches it. */
+export type GraphNode = {
+  /** Unique in the graph. A node whose id was already used is ignored. */
+  readonly id: string;
+  /** A key of the `kinds` record. */
+  readonly kind: string;
+  /** The name, drawn beside the node and cut in the middle when it is long. The whole text is what a screen reader and the list read. */
+  readonly label: string;
+  /** A second, muted line ("3 replicas", "Removed Dec 4"). */
+  readonly sublabel?: string | undefined;
+  /**
+   * The ring the node is on: 0 is the centre and 1, 2, … are the steps around it. A neighbourhood puts a node at the number of steps it is from the centre; a caller may group by role
+   * instead. Only the centre is at 0: another node at 0 is drawn on ring 1.
+   */
+  readonly step: number;
+  readonly state: GraphNodeState;
+  /** The state in the caller's words, with the time ("Removed Dec 4, 14:24:33", "Last seen Dec 2, 18:12"): what the list's State column and a screen reader say. Absent, the part says its default word for the state. */
+  readonly stateLabel?: string | undefined;
+  /** A mark of a comparison. It is drawn as a ring, a sign and a colour, and said in words. */
+  readonly mark?: GraphMark | undefined;
+  /** Drawn faded, for what is not the point right now (a filter did not match it). It stays selectable. */
+  readonly dimmed?: boolean | undefined;
+  /** How many connections of this node are left out. More than 0 draws the "+N" pill; pressing it asks to show them (`onExpand`). */
+  readonly hiddenConnections?: number | undefined;
+  /** It exists now, so it may be opened: `onActivate` is called for such a node only. A removed node is never live. */
+  readonly live?: boolean | undefined;
+  /**
+   * What the host resolved for this thing, in the kit's icon terms: the key of its own visual, the key of its type, and a fallback glyph. They are read through the window's `VisualSourceProvider`, as `ResourceGlyph` does,
+   * so the picture or glyph a person assigned is drawn, with the type's default under it, then `fallback`, then the glyph of the node's kind. Without a provider the kind's glyph is drawn.
+   */
+  readonly visual?: VisualRef | undefined;
+};
+
+/** One connection, drawn from `from` to `to` with an arrow at `to`. An edge that names a node the graph does not hold, or the same node twice, is ignored. */
+export type GraphEdge = {
+  /** Unique in the graph. */
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  /** The word on the line ("owns", "uses"). It is the caller's. The list reads it with the nodes it joins. */
+  readonly label?: string | undefined;
+  readonly state: GraphEdgeState;
+  readonly mark?: GraphMark | undefined;
+  readonly dimmed?: boolean | undefined;
+};
+
+/**
+ * A pan and zoom: a point of the graph at `(wx, wy)` is drawn at `(x + k * wx, y + k * wy)` pixels from the top-left of the drawing. Plain numbers, so a host can keep one, restore it and compare it. The part keeps
+ * `k` between 0.05 and 4.
+ */
+export type GraphViewport = { readonly x: number; readonly y: number; readonly k: number };
+
+/** What one kind of thing is called, once and for several, in the caller's words and in lower case ("resource", "resources"): the part puts it in the middle of a sentence and capitalises it where a heading needs it. */
+export type GraphNoun = { readonly noun: string; readonly plural: string };
+
+/**
+ * What the things of a graph are called. The part says how many there are, how many are left out and what the columns of its list are, and what those things are is the caller's to say: a graph of resources and their
+ * connections says "resource" and "connection", and another page's says its own.
+ */
+export type GraphNouns = { readonly node: GraphNoun; readonly edge: GraphNoun };
+
+/** One line of the key: a drawn sample and what it means, in the caller's words. */
+export type GraphLegendEntry =
+  | { readonly kind: 'node'; readonly state: GraphNodeState; readonly mark?: GraphMark | undefined; readonly label: string }
+  | { readonly kind: 'edge'; readonly state: GraphEdgeState; readonly mark?: GraphMark | undefined; readonly label: string }
+  | { readonly kind: 'more'; readonly label: string; readonly count?: number | undefined };
+
+/** The key: what the rings, badges and lines mean. It opens from a button in the corner of the canvas. */
+export type GraphLegend = {
+  /** The button's name and the key's heading ("Key", "Compared"). */
+  readonly title: string;
+  readonly entries: readonly GraphLegendEntry[];
+  /** Start with the key open. Default closed. */
+  readonly defaultOpen?: boolean | undefined;
+};
+
+/** Where banners drawn over the canvas sit: along its top (the default) or its bottom. */
+export type GraphOverlayAt = 'top' | 'bottom';
+
+/** Which side of its node a slot sits on. */
+export type GraphSlotSide = 'above' | 'below' | 'left' | 'right';
+
+/**
+ * A pill that says a node has no connections on one side ("No dependants"): a dashed outline with the caller's words, placed on that side of the node. It is part of the picture (the fit includes it), of the list (a note in the
+ * node's row) and of the node's description. Above and below suit a node whose label is at its side or below it; left and right suit the centre.
+ */
+export type GraphSlot = {
+  readonly id: string;
+  readonly nodeId: string;
+  readonly side: GraphSlotSide;
+  readonly label: string;
+};
+
+type GraphCanvasShared = {
+  /**
+   * The accessible name of the graph, in the caller's words: what is drawn, how much, around what, and when ("Graph, 8 resources and 7 connections, centred on checkout-api. 2 steps. Showing now."). Required in every state:
+   * the canvas is a group with this name, and it is one Tab stop.
+   */
+  readonly label: string;
+  /** Default `live`. `past` and `gap` give the canvas the inline background and a thin border in the info colour, and a banner outside the part says why. */
+  readonly time?: GraphTime | undefined;
+  /** Banners and chips drawn over the canvas, along its top or bottom edge (`overlayAt`). The part adds nothing to them and owns no state of them. */
+  readonly overlay?: ReactNode;
+  readonly overlayAt?: GraphOverlayAt | undefined;
+} & DataAttributes;
+
+/** The graph, ready to draw. */
+export type GraphCanvasReady = {
+  readonly state: 'ready';
+  readonly nodes: readonly GraphNode[];
+  readonly edges: readonly GraphEdge[];
+  /** The kinds the nodes name, by key. */
+  readonly kinds: Readonly<Record<string, GraphKind>>;
+  /** What the nodes and the connections are called: the counts and headings of the list, and the "3 more connections" a screen reader hears. */
+  readonly nouns: GraphNouns;
+  /** The node the graph is about: a double ring and a bold label, in the middle. Without such a node the one on the lowest ring is. */
+  readonly centreId: string;
+  /** The selected node: an accent halo. One at a time. */
+  readonly selectedId?: string | undefined;
+  /**
+   * The selected connection: its line takes the accent. A node or a connection is selected, not both: selecting one asks the caller to clear the other (`onSelectEdge(undefined)` or `onSelect(undefined)`).
+   */
+  readonly selectedEdgeId?: string | undefined;
+  /** Pills that say a node has no connections on one side. */
+  readonly slots?: readonly GraphSlot[] | undefined;
+  /** How the nodes are placed. Default `rings`. The same input always gives the same positions. */
+  readonly layout?: GraphLayoutKind | undefined;
+  /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
+  readonly steps?: number | undefined;
+  /** What makes the graph fit again. The part fits the graph to its box when it first has a size, when the centre or this key changes, and when the nodes change while the person has not moved the graph (a fit by the tool counts as not moved). A caller that changes what the graph shows without changing its centre (the time, the steps) changes the key. */
+  readonly fit?: string | undefined;
+  /** The label of each ring, by step, in the caller's words. Without one the ring says "1 step", "2 steps". */
+  readonly ringLabels?: Readonly<Record<number, string>> | undefined;
+  readonly legend?: GraphLegend | undefined;
+  /** `graph` (default) draws the picture; `list` draws the same nodes and connections as a table. The caller owns it; the part asks to change it with `L`. */
+  readonly view?: GraphView | undefined;
+  /** Pan and zoom, when the caller keeps them. Without it the part keeps them (see `fit` for when it fits the graph again) and reports them when a gesture is done. */
+  readonly viewport?: GraphViewport | undefined;
+  /** Lets a change of the graph and a fit move what is drawn instead of replacing it. Ignored when the person asks for reduced motion. Default off. */
+  readonly animate?: boolean | undefined;
+  /** What the canvas says politely when it changes, for a screen reader ("Showing 250 of at least 612 resources"). */
+  readonly status?: string | undefined;
+  /** A fourth tool beside zoom and fit: a command that opens this graph somewhere else ("Open in Graph"). */
+  readonly openElsewhere?: { readonly label: string; readonly onOpen: () => void } | undefined;
+  /** Another drawing engine (see `GraphEngine`). Absent, or after it reports a failure, the part draws the graph itself. */
+  readonly engine?: GraphEngine | undefined;
+  /** A node was selected (a node, or `undefined` for none): click, Enter on the focused node, Escape, or a choice in the list. */
+  readonly onSelect: (id: string | undefined) => void;
+  /**
+   * A connection was selected, or none (`undefined`): a click on its line or its word, `Enter` on the connection the keyboard is on (`C` moves it along the focused node's connections), or its button in the list. Without it
+   * connections cannot be selected: the pointer passes them by and `C` does nothing.
+   */
+  readonly onSelectEdge?: ((id: string | undefined) => void) | undefined;
+  /** A node that is `live` was activated: double-click, Enter on the node that is already selected, or "Open" in the list. */
+  readonly onActivate?: ((id: string) => void) | undefined;
+  /** The "+N" pill of a node was pressed (or `+` on the focused node, or its button in the list): show what was left out. */
+  readonly onExpand?: ((id: string) => void) | undefined;
+  /** The person asked for the other view (`L`). */
+  readonly onViewChange?: ((view: GraphView) => void) | undefined;
+  /** The pan or zoom changed, once a gesture or a key is done. */
+  readonly onViewportChange?: ((viewport: GraphViewport) => void) | undefined;
+  /** The engine failed (or could not start) and the part draws the graph itself from now on, with the reason. */
+  readonly onEngineFailure?: ((reason: string) => void) | undefined;
+};
+
+/**
+ * The part is in one of four states, and says so: the graph is being read (`loading`), has nothing to show (`empty`, said only when coverage is complete), could not be read (`failed`, which replaces the canvas), or is ready.
+ * No state keeps the previous graph under it. An empty or failed canvas is a glyph, a title and at most one action: the sentence of each (`hint`, `message`) is optional, and a surface that carries no prose leaves it out. `icon`
+ * picks the glyph of an empty canvas, so that two empty canvases are told apart by what they draw (the default is the graph's own), and `action` is the one way out of it ("Go to start").
+ */
+export type GraphCanvasProps =
+  | (GraphCanvasShared & { readonly state: 'loading' })
+  | (GraphCanvasShared & { readonly state: 'empty'; readonly title: string; readonly hint?: string | undefined; readonly icon?: IconName | undefined; readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined })
+  | (GraphCanvasShared & { readonly state: 'failed'; readonly title?: string | undefined; readonly message?: string | undefined; readonly onRetry: () => void })
+  | (GraphCanvasShared & GraphCanvasReady);

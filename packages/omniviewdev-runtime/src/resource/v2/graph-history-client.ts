@@ -4,12 +4,17 @@ import type {
   GraphHistoryCatalogRequest,
   GraphHistoryChanges,
   GraphHistoryChangesRequest,
+  GraphHistoryCompactionCost,
+  GraphHistoryConnectionOlderDetails,
   GraphHistoryCoverageRequest,
   GraphHistoryCoverageResult,
+  GraphHistoryFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
+  GraphHistoryMatches,
   GraphHistoryNeighbourhood,
   GraphHistoryNeighbourhoodRequest,
+  GraphHistoryOlderDetailsDecision,
   GraphHistoryRequest,
   GraphHistoryStatementRequest,
   GraphHistoryStatementResult,
@@ -35,6 +40,10 @@ export function History(request: GraphHistoryRequest): CancellablePromise<GraphH
 export function Neighbourhood(request: GraphHistoryNeighbourhoodRequest): CancellablePromise<GraphHistoryNeighbourhood> {
   return Call.ByName(`${service}.Neighbourhood`, request);
 }
+/** The resources of one type whose names begin with a prefix, as of an instant, a page at a time. Cancel the call to stop the read. */
+export function Find(request: GraphHistoryFindRequest): CancellablePromise<GraphHistoryMatches> {
+  return Call.ByName(`${service}.Find`, request);
+}
 /** What changed in a window, for a connection. */
 export function Changes(request: GraphHistoryChangesRequest): CancellablePromise<GraphHistoryChanges> {
   return Call.ByName(`${service}.Changes`, request);
@@ -50,4 +59,24 @@ export function Statement(request: GraphHistoryStatementRequest): CancellablePro
 /** The types, relationships and label keys the history of a connection holds. */
 export function Catalog(request: GraphHistoryCatalogRequest): CancellablePromise<GraphHistoryCatalog> {
   return Call.ByName(`${service}.Catalog`, request);
+}
+/** Gives the space of deleted history back to the disk. It holds recording off for as long as it takes and needs up to twice the size of the history free, so it is called only when a person asks. */
+export function Compact(): CancellablePromise<void> {
+  return Call.ByName(`${service}.Compact`);
+}
+/** What stands of the details the host recorded of each type before its plugin declared it sensitive, for every connection it has something to say of: some await a person's choice, some are being removed, some were removed and some were kept. */
+export function ListOlderDetails(): CancellablePromise<GraphHistoryConnectionOlderDetails[]> {
+  return Call.ByName(`${service}.ListOlderDetails`);
+}
+/** A person's choice to remove the details recorded of some types of a connection before their plugins declared them sensitive. The types are the ones the person was told about. The host removes them a few versions at a time and goes on after a restart. Answers what stands of the connection after the choice. */
+export function RemoveOlderDetails(request: GraphHistoryOlderDetailsDecision): CancellablePromise<GraphHistoryConnectionOlderDetails> {
+  return Call.ByName(`${service}.RemoveOlderDetails`, request);
+}
+/** A person's choice to keep the details recorded of some types of a connection before their plugins declared them sensitive: they stay readable in the history. It also stops a removal that is under way. Answers what stands of the connection after the choice. */
+export function KeepOlderDetails(request: GraphHistoryOlderDetailsDecision): CancellablePromise<GraphHistoryConnectionOlderDetails> {
+  return Call.ByName(`${service}.KeepOlderDetails`, request);
+}
+/** What compacting the history asks of the disk: the size of its file, the free space compacting may need (up to twice that) and the free space of the disk that holds it, when the host can read it. Compacts nothing. */
+export function CompactionCost(): CancellablePromise<GraphHistoryCompactionCost> {
+  return Call.ByName(`${service}.CompactionCost`);
 }

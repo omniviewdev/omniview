@@ -14,22 +14,30 @@ type Source = {
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
 };
 
-/** The expanded state of a trigger and the region it opens: whether it is open, the flip, and the ids that tie the two together. Internal to `SectionCard` and `Disclosure`. */
+/** The expanded state of a trigger and the region it opens: whether it is open, the flip, the set (which says nothing when it changes nothing), and the ids that tie the two together. Internal to `SectionCard`, `Disclosure` and `Popover`. */
 export function useExpanded({ open: controlled, defaultOpen, onOpenChange }: Source) {
   const base = useId();
   const [own, setOwn] = useState(defaultOpen === true);
   const open = controlled ?? own;
+  const set = (next: boolean) => {
+    if (next === open) {
+      return;
+    }
+
+    if (controlled === undefined) {
+      setOwn(next);
+    }
+
+    onOpenChange?.(next);
+  };
+
   return {
     open,
+    set,
     triggerId: `${base}-trigger`,
     bodyId: `${base}-body`,
     toggle: () => {
-      const next = !open;
-      if (controlled === undefined) {
-        setOwn(next);
-      }
-
-      onOpenChange?.(next);
+      set(!open);
     },
   };
 }

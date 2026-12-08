@@ -228,9 +228,10 @@ func (e *CredentialsUnavailableError) Error() string {
 // Is makes every CredentialsUnavailableError match ErrCredentialsUnavailable.
 func (*CredentialsUnavailableError) Is(target error) bool { return target == ErrCredentialsUnavailable }
 
-// CredentialInfo is what is known of a stored credential without its material: it has no field that could hold a secret or a
-// handle, so that nothing that lists credentials can carry one. Its status is the one that the metadata of the record says (see
-// StoredCredentials.List).
+// CredentialInfo is what is known of a credential without its material: it has no field that could hold a secret or a handle, so that
+// nothing that lists credentials can carry one. Its status is the one that the metadata of the record says (see
+// StoredCredentials.List). The credential that a plugin issues is told with the same fields, and what is its own is in Issued
+// (credential_service_issued.go).
 type CredentialInfo struct {
 	ID      credentialhost.CredentialID `json:"id"`
 	Plugin  string                      `json:"plugin"`
@@ -238,9 +239,14 @@ type CredentialInfo struct {
 	Label   string                      `json:"label"`
 	Created time.Time                   `json:"created"`
 	Updated time.Time                   `json:"updated"`
-	// Revision counts the changes of the credential (see the record above), and is 0 for an unreadable one.
+	// Revision counts the changes of the credential (see the record above), and is 0 for an unreadable one, and for one that a plugin
+	// issues, which nothing changes.
 	Revision uint64           `json:"revision"`
 	Status   CredentialStatus `json:"status"`
+	// Kind says how the credential comes to be, and is empty for a record that is unreadable or damaged, whose kind is not known.
+	Kind CredentialKind `json:"kind"`
+	// Issued is what is known of a credential that a plugin issues beyond what every credential has, and is absent for any other.
+	Issued *CredentialIssuance `json:"issued,omitempty"`
 }
 
 // NewCredential is what Create is given: the type, the user's label and the material. The material is the caller's, and Create
@@ -305,6 +311,10 @@ type StoredCredentials struct {
 	// observer is told of each change that is made to a credential, by tell, once the writer has let go of the gate of the writes.
 	// It is guarded by mu, and is called with no lock held.
 	observer func(CredentialChangedPayload)
+	// replaced is told of each stored credential whose material was replaced, with the plugin that has it and its ID, in the same way as the
+	// observer is told: the recipes of its issuers that read it as an input may be served now (IssuedCredentials.parentReplaced). It is set
+	// before plugin operations begin (SetCredentialRecords), and is nil for credentials that no recipe is made over.
+	replaced func(owner string, id credentialhost.CredentialID)
 
 	mu sync.Mutex
 	// seq counts what was published. A subscription reads the store with no lock and registers only if nothing was published
@@ -325,7 +335,7 @@ var _ credentialhost.LeaseSource = (*StoredCredentials)(nil)
 
 func newStoredCredentials(records *CredentialRecords, pinned func(string) (credential.Inventory, bool)) *StoredCredentials {
 	return &StoredCredentials{
-		records: records, pinned: pinned, now: time.Now, observer: nil, mu: sync.Mutex{}, seq: 0,
+		records: records, pinned: pinned, now: time.Now, observer: nil, replaced: nil, mu: sync.Mutex{}, seq: 0,
 		watching: make(map[credentialhost.CredentialID]map[*storedWatch]struct{}),
 	}
 }
@@ -356,6 +366,9 @@ func (s *StoredCredentials) tell(change *CredentialChangedPayload) {
 	s.mu.Unlock()
 	if observer != nil {
 		observer(*change)
+	}
+	if s.replaced != nil && change.Change == CredentialChangeReplaced {
+		s.replaced(change.PluginID, change.CredentialID)
 	}
 }
 
@@ -504,7 +517,8 @@ func (s *StoredCredentials) Rename(ctx context.Context, pluginID string, id cred
 // leases are answered with ErrNotConfigured from here on. A credential whose record is not in a layout that the host reads, or that
 // fails authentication, is deleted all the same, which is what its listing is for. Deleting does not revoke the credential at the
 // service that issued it. ErrCredentialCommitIncomplete says that it was deleted, and that the store owes its last steps: its
-// watchers are told all the same.
+// watchers are told all the same. A recipe of a credential that a plugin issues (credential_issued.go) is a record of the plugin's, and
+// is deleted as any other is: the lease cache forgets it, as the door tells it of every record that is deleted.
 func (s *StoredCredentials) Delete(ctx context.Context, pluginID string, id credentialhost.CredentialID) error {
 	var told CredentialChangedPayload
 	defer s.tell(&told)
@@ -544,7 +558,10 @@ func (s *StoredCredentials) Delete(ctx context.Context, pluginID string, id cred
 // in a layout that the host reads is listed as unreadable, and one that fails authentication as damaged, each with its id (and its
 // time, for the first), so that the user can delete it. The status of a credential is the one that its metadata records: List does
 // not read the secret, so it does not say whether the material can be read, and a record whose secret is not in a layout that this
-// build reads is refused at Lease all the same.
+// build reads is refused at Lease all the same. A recipe of a credential that a plugin issues (credential_issued.go) was not entered,
+// and is in a layout of its own: it is not listed here, as unreadable or at all (IssuedCredentials.List lists it). A recipe whose
+// record fails authentication cannot be told from any other record that does, and is listed as damaged, with its id, as every such
+// record is.
 func (s *StoredCredentials) List(ctx context.Context, pluginID string) ([]CredentialInfo, error) {
 	view, err := s.records.OwnerView(ctx, pluginID)
 	if err != nil {
@@ -556,14 +573,12 @@ func (s *StoredCredentials) List(ctx context.Context, pluginID string) ([]Creden
 	}
 	infos := make([]CredentialInfo, 0, len(summaries))
 	for _, summary := range summaries {
+		if isIssuedSummary(summary) {
+			continue
+		}
 		infos = append(infos, infoOfSummary(summary))
 	}
-	slices.SortFunc(infos, func(a, b CredentialInfo) int {
-		if c := a.Created.Compare(b.Created); c != 0 {
-			return c
-		}
-		return strings.Compare(string(a.ID), string(b.ID))
-	})
+	slices.SortFunc(infos, compareInfos)
 	return infos, nil
 }
 
@@ -573,20 +588,28 @@ func infoOfSummary(summary credentialstore.Summary) CredentialInfo {
 	if summary.Damaged {
 		return CredentialInfo{
 			ID: credentialhost.CredentialID(summary.ID), Plugin: summary.Owner, Type: "", Label: "", Created: time.Time{},
-			Updated: time.Time{}, Revision: 0, Status: CredentialDamaged,
+			Updated: time.Time{}, Revision: 0, Status: CredentialDamaged, Kind: "", Issued: nil,
 		}
 	}
 	meta, ok := decodeStoredMeta(summary.Kind, summary.Meta)
 	if !ok {
 		return CredentialInfo{
 			ID: credentialhost.CredentialID(summary.ID), Plugin: summary.Owner, Type: "", Label: "", Created: time.Time{},
-			Updated: summary.Updated, Revision: 0, Status: CredentialUnreadable,
+			Updated: summary.Updated, Revision: 0, Status: CredentialUnreadable, Kind: "", Issued: nil,
 		}
 	}
 	return CredentialInfo{
 		ID: credentialhost.CredentialID(summary.ID), Plugin: summary.Owner, Type: meta.typeID, Label: meta.label,
-		Created: meta.created, Updated: summary.Updated, Revision: meta.revision, Status: meta.status,
+		Created: meta.created, Updated: summary.Updated, Revision: meta.revision, Status: meta.status, Kind: CredentialKindStored, Issued: nil,
 	}
+}
+
+// compareInfos orders credentials as the list does: oldest first, and by ID when they were made at the same time.
+func compareInfos(a, b CredentialInfo) int {
+	if c := a.Created.Compare(b.Created); c != 0 {
+		return c
+	}
+	return strings.Compare(string(a.ID), string(b.ID))
 }
 
 // checked checks a material against what the plugin pinned of its declarations, and returns the fields to keep. The plugin
@@ -700,12 +723,17 @@ func (s *StoredCredentials) fetch(ctx context.Context, view *OwnerRecords, id cr
 	return record, nil
 }
 
-// load reads the owner's credential, which the caller wipes. A record that is not there, or is another plugin's, is
+// load reads the owner's credential, which the caller wipes. A record that is not there, or is another plugin's, or is the recipe of a
+// credential that a plugin issues (credential_issued.go), which holds no material to read or replace and no label that this changes, is
 // credentialstore.ErrNotFound; one that is not in the layout above is errStoredUnreadable.
 func (s *StoredCredentials) load(ctx context.Context, view *OwnerRecords, id credentialhost.CredentialID) (*storedCredential, error) {
 	record, err := s.fetch(ctx, view, id)
 	if err != nil {
 		return nil, err
+	}
+	if _, issued := decodeIssuedMeta(record.Kind, record.Meta); issued {
+		record.Wipe()
+		return nil, credentialstore.ErrNotFound
 	}
 	return decodeStored(record)
 }

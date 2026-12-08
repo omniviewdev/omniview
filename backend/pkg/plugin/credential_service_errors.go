@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 )
 
 // The refusals of the credential API, as the frontend is given them: every one is an apperror.AppError, with a type, a stable code,
@@ -19,17 +21,19 @@ import (
 //
 // The codes, by the class that the type says:
 //
-//	omniview:validation (422)                      the credential, the label, a field, a binding, an argument or a reset that was not asked for by name is not valid
+//	omniview:validation (422)                      the credential, the label, a field, a binding, an issuer, a candidate, a parameter of an issuer, a cap of leases, an argument or a reset that was not asked for by name is not valid
 //	omniview:resource/not-found (404)              the plugin has no such credential
-//	omniview:plugin/not-loaded (404)               the plugin is not running with credential support (stopped, or its version declares none)
+//	omniview:plugin/not-loaded (404)               the plugin is not running with credential support (stopped, or its version declares none), or the plugin that issues a credential does not run
+//	omniview:resource/forbidden (403)              the plugin that issues a credential needs access that the host cannot give it
+//	omniview:resource/provider-error (502)         the plugin that issues a credential failed to answer, or its answer was refused as invalid
 //	omniview:resource/limit (429)                  the store holds as many records as it can
 //	omniview:credential/store-unavailable (424)    the store cannot be used (one code for each reason of CredentialsUnavailableError), and
 //	                                               the list of removals owed cannot be used, which the store being usable does not mend
 //	omniview:cancelled, omniview:resource/timeout  the caller gave up, or its deadline passed
 //	omniview:internal (500)                        anything else, with a sentence that says nothing of it
 //
-// TestEveryReasonOfTheCredentialAPIHasWords fails when a StoredReason or a BindingReason is added without a row here, and the lint of
-// exhaustive maps (golangci-lint, exhaustive) does as well.
+// TestEveryReasonOfTheCredentialAPIHasWords fails when a StoredReason, a BindingReason or an IssuedReason is added without a row here, and
+// the lint of exhaustive maps (golangci-lint, exhaustive) does as well.
 
 // credentialText is what a user reads of a refusal: the class, the stable code, the title and the sentence. named is the sentence
 // for a refusal that names a field of the type, with the name where it has %q; it is empty for a refusal that names none.
@@ -171,11 +175,53 @@ func bindingReasonWords() map[BindingReason]credentialText {
 	}
 }
 
+// issuedReasonWords is the words of every reason of an IssuedCredentialError, one row for each IssuedReason there is.
+func issuedReasonWords() map[IssuedReason]credentialText {
+	return map[IssuedReason]credentialText{
+		IssuedReasonIssuer: invalidWords("CREDENTIAL_ISSUER_INVALID", "Issuer not accepted",
+			"That plugin does not offer that issuer, or Omniview does not serve it: an issuer that asks the user or revokes what it "+
+				"made is not served. Choose one of the issuers that the list shows as served.", ""),
+		IssuedReasonCandidate: invalidWords("CREDENTIAL_CANDIDATE_INVALID", "Candidate not offered",
+			"The issuer does not offer that candidate. Reload its candidates and choose one of them.", ""),
+		IssuedReasonKey: invalidWords("CREDENTIAL_ISSUED_ARGUMENT_INVALID", "Not a valid issuer or candidate",
+			"The plugin, the issuer or the candidate is not text of the kind and size that Omniview admits. Reload the lists and try again.",
+			""),
+		IssuedReasonMaxTTL: invalidWords("CREDENTIAL_LEASE_CAP_INVALID", "Lease cap not valid",
+			fmt.Sprintf("The longest lease must be 0, for the default, or from %d to %d seconds. Enter another number of seconds.",
+				credentialhost.MinLeaseTTL/time.Second, credentialhost.MaxLeaseTTL/time.Second), ""),
+		IssuedReasonParameterUnknown: invalidWords("CREDENTIAL_ISSUER_PARAMETER_UNKNOWN", "Parameter not defined",
+			"A value was given for a parameter that the issuer does not take. Give values only for the parameters that the issuer lists.",
+			""),
+		IssuedReasonParameterMissing: invalidWords("CREDENTIAL_ISSUER_PARAMETER_MISSING", "Parameter required",
+			"The issuer needs a value for a parameter that was not given. Enter a value for each parameter that the issuer requires.",
+			`The parameter %q is required. Enter a value for it.`),
+		IssuedReasonParameterInvalid: invalidWords("CREDENTIAL_ISSUER_PARAMETER_INVALID", "Parameter not valid",
+			fmt.Sprintf("A parameter's value must be 1 to %d bytes of printable text on one line. Enter another value.", maxIssuerParameterBytes),
+			fmt.Sprintf(`The value of %%q must be 1 to %d bytes of printable text on one line. Enter another value.`, maxIssuerParameterBytes)),
+		IssuedReasonInputUnknown: invalidWords("CREDENTIAL_ISSUER_INPUT_UNKNOWN", "Input not defined",
+			"A credential was given for an input that the issuer does not have. Give credentials only for the inputs that the issuer lists.",
+			""),
+		IssuedReasonInputMissing: invalidWords("CREDENTIAL_ISSUER_INPUT_MISSING", "Input required",
+			"The issuer needs a credential for an input that was not given. Choose a credential for each input that the issuer lists.",
+			`The input %q needs a credential. Choose one of the issuer plugin's credentials for it.`),
+		IssuedReasonInputCredential: invalidWords("CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID", "Credential not accepted",
+			"The credential for an input is not one that the issuer's plugin has entered. Reload its credentials and choose one of them.",
+			`The credential for the input %q is not one that the issuer's plugin has entered. Reload its credentials and choose one of them.`),
+		IssuedReasonInputType: invalidWords("CREDENTIAL_ISSUER_INPUT_TYPE_INVALID", "Credential of another type",
+			"The credential for an input is of a type that the input does not take. Choose a credential of a type that the input takes.",
+			`The credential for the input %q is of a type that the input does not take. Choose a credential of a type that it takes.`),
+		IssuedReasonInputDepth: invalidWords("CREDENTIAL_ISSUER_INPUT_DEPTH", "Chain of credentials too long",
+			fmt.Sprintf("A credential that is issued from credentials that are issued is at most %d steps from one that was entered. "+
+				"Choose a credential that is nearer.", maxChainDepth), ""),
+	}
+}
+
 // otherWords is the words of a refusal that is not one of a reason: the credential that the plugin does not have, the plugin that has
-// no bind, a store that holds as many records as it can, a list of removals owed that cannot be used (a refusal of its own, and not a
-// reason: no status carries it, and so the generated bindings do not), a choice of when a binding applies that is not one, a reset of
-// the store that was not asked for by name, a deadline, and the failure that none of them is, which is told in words that say nothing
-// of it.
+// no bind, the plugin that issues a credential and does not run (and the one that runs and fails to answer, needs access that the host
+// cannot give, or answers what the SDK's client refuses), a store that holds as many records as it can, a list of removals owed that
+// cannot be used (a refusal of its own, and not a reason: no status carries it, and so the generated bindings do not), a choice of when
+// a binding applies that is not one, a reset of the store that was not asked for by name, a deadline, and the failure that none of
+// them is, which is told in words that say nothing of it.
 func otherWords(code string) credentialText {
 	switch code {
 	case "CREDENTIAL_NOT_FOUND":
@@ -188,6 +234,34 @@ func otherWords(code string) credentialText {
 			kind: apperror.TypePluginNotLoaded, status: http.StatusNotFound, code: code, title: "Credential support not available",
 			detail: "The plugin is not running with credential support, so its credentials cannot be created or replaced and its " +
 				"bindings cannot be changed until it is. Uninstalling the plugin removes them.",
+			named: "",
+		}
+	case "CREDENTIAL_ISSUER_NOT_RUNNING":
+		return credentialText{
+			kind: apperror.TypePluginNotLoaded, status: http.StatusNotFound, code: code, title: "Credential issuer not running",
+			detail: "The plugin that issues this credential is not running, so it cannot be asked for it. Check that the plugin is " +
+				"installed and enabled, then try again.",
+			named: "",
+		}
+	case "CREDENTIAL_ISSUER_FAILED":
+		return credentialText{
+			kind: apperror.TypeResourceProvider, status: http.StatusBadGateway, code: code, title: "Credential issuer failed",
+			detail: "The plugin that issues this credential did not answer, or answered with an error. Try again in a moment, and if it " +
+				"keeps failing, check the issuer plugin.",
+			named: "",
+		}
+	case "CREDENTIAL_ISSUER_ACCESS_REQUIRED":
+		return credentialText{
+			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "Credential issuer needs access",
+			detail: "The plugin that issues this credential needs access that Omniview cannot give it: a grant, a sign-in or a " +
+				"credential. Provide it where the plugin asks for it, then try again.",
+			named: "",
+		}
+	case "CREDENTIAL_ISSUER_ANSWER_INVALID":
+		return credentialText{
+			kind: apperror.TypeResourceProvider, status: http.StatusBadGateway, code: code, title: "Credential issuer answer refused",
+			detail: "The answer of the plugin that issues this credential was not valid, and Omniview refused it. This is a defect of " +
+				"the issuer plugin: update it, or report it to its author.",
 			named: "",
 		}
 	case "CREDENTIAL_STORE_FULL":
@@ -249,6 +323,7 @@ func frontendErrorFor(err error, keychain bool) error {
 	var invalid *CredentialInvalidError
 	var unavailable *CredentialsUnavailableError
 	var binding *CredentialBindingError
+	var issued *IssuedCredentialError
 	switch {
 	case errors.Is(err, context.Canceled):
 		return apperror.Cancelled()
@@ -266,10 +341,22 @@ func frontendErrorFor(err error, keychain bool) error {
 		if text, ok := bindingReasonWords()[binding.Reason]; ok {
 			return credentialAppError(err, text, "")
 		}
+	case errors.As(err, &issued):
+		if text, ok := issuedReasonWords()[issued.Reason]; ok {
+			return credentialAppError(err, text, issued.Parameter)
+		}
 	case errors.Is(err, ErrCredentialNotFound):
 		return credentialAppError(err, otherWords("CREDENTIAL_NOT_FOUND"), "")
 	case errors.Is(err, ErrCredentialPluginNotBound):
 		return credentialAppError(err, otherWords("CREDENTIAL_PLUGIN_NOT_BOUND"), "")
+	case errors.Is(err, ErrCredentialIssuerNotBound):
+		return credentialAppError(err, otherWords("CREDENTIAL_ISSUER_NOT_RUNNING"), "")
+	case errors.Is(err, ErrCredentialIssuerFailed):
+		return credentialAppError(err, otherWords("CREDENTIAL_ISSUER_FAILED"), "")
+	case errors.Is(err, ErrCredentialIssuerAccessRequired):
+		return credentialAppError(err, otherWords("CREDENTIAL_ISSUER_ACCESS_REQUIRED"), "")
+	case errors.Is(err, ErrCredentialIssuerAnswerInvalid):
+		return credentialAppError(err, otherWords("CREDENTIAL_ISSUER_ANSWER_INVALID"), "")
 	case errors.Is(err, ErrCredentialLimit):
 		return credentialAppError(err, otherWords("CREDENTIAL_STORE_FULL"), "")
 	case errors.Is(err, ErrCredentialResetNotConfirmed):

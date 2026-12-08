@@ -1,0 +1,85 @@
+@layer ov.components {
+  /* The groups of choices, one above the other, 12 px apart, in the UI face at the body size: the list draws no edge and no fill, so the pane it is in owns them. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    min-width: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  /* A group is a fieldset reset to a box with no edge: its heading is the legend, muted, 12/16 and semibold, 4 px above its rows. */
+  .group {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .legend {
+    margin-block-end: var(--ov-spacing-4);
+    padding: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+  }
+
+  .items {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .item {
+    min-width: 0;
+  }
+
+  /* A row is one label: the box (a 24 px target), the glyph, the name, the note and the count, so a click on any of them toggles. It is as high as its box, and the name wraps when it is long. */
+  .label {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+    min-height: 24px;
+    cursor: pointer;
+  }
+
+  .label[data-ov-locked='true'] {
+    color: var(--ov-fg-disabled);
+    cursor: default;
+  }
+
+  .name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .note {
+    flex: none;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* The count is the last thing of the row, at its end, in the figures of a table so that the counts of a group line up. */
+  .count {
+    flex: none;
+    margin-inline-start: auto;
+    padding-inline-start: var(--ov-spacing-8);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+}

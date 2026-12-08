@@ -1,0 +1,500 @@
+@layer ov.components {
+  /* The shapes a graph is drawn with, in the units of the scene (one unit is one pixel at zoom 1; the scene scales them); the paint is tokens only. A node's kind sets two private
+     properties, its hue (the ink of the ring and the glyph) and its tint (the body), and its state changes the ring: solid exists, dashed is removed, hatched was last seen before a gap, dotted could not be observed or is not shown
+     yet. A comparison mark is a sign, a line style and a colour, never a colour alone. Text carries a halo of the canvas colour so that a line passing under it does not cut it; a canvas that shows the past is the inline
+     colour, so the halo follows it. Nothing here receives the pointer: the part hit-tests by geometry. */
+  .ring {
+    fill: none;
+    stroke: var(--ov-border-control);
+    stroke-width: 1;
+    stroke-dasharray: 2 5;
+    pointer-events: none;
+  }
+
+  .ringLabel,
+  .label,
+  .edgeLabel {
+    stroke: var(--ov-bg-island);
+    paint-order: stroke;
+    stroke-linejoin: round;
+    pointer-events: none;
+  }
+
+  [data-ov-time='past'] .ringLabel,
+  [data-ov-time='past'] .label,
+  [data-ov-time='past'] .edgeLabel,
+  [data-ov-time='gap'] .ringLabel,
+  [data-ov-time='gap'] .label,
+  [data-ov-time='gap'] .edgeLabel {
+    stroke: var(--ov-bg-inline);
+  }
+
+  .ringLabel {
+    fill: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    stroke-width: 4;
+    text-anchor: middle;
+  }
+
+  /* ---- connections ---- */
+  .edge {
+    --_ink: var(--ov-fg-secondary);
+
+    pointer-events: none;
+  }
+
+  .line {
+    fill: none;
+    stroke: var(--_ink);
+    stroke-width: 1.25;
+  }
+
+  .arrow {
+    fill: var(--_ink);
+  }
+
+  .edge[data-ov-state='removed'] .line {
+    stroke-dasharray: 5 4;
+  }
+
+  .edge[data-ov-state='unavailable'] .line {
+    stroke-dasharray: 2 4;
+    stroke-linecap: round;
+  }
+
+  .edge[data-ov-state='last-seen'] .line {
+    stroke-dasharray: 1 3;
+    stroke-linecap: round;
+  }
+
+  .edge[data-ov-mark='added'] {
+    --_ink: var(--ov-success-fg);
+  }
+
+  .edge[data-ov-mark='removed'] {
+    --_ink: var(--ov-error-fg);
+  }
+
+  .edge[data-ov-mark='changed'] {
+    --_ink: var(--ov-warning-fg);
+  }
+
+  .edge[data-ov-mark='added'] .line {
+    stroke-width: 2;
+  }
+
+  .edge[data-ov-mark='removed'] .line {
+    stroke-width: 2;
+    stroke-dasharray: 6 4;
+  }
+
+  .edge[data-ov-mark='changed'] .line {
+    stroke-width: 2.25;
+    stroke-dasharray: 1.5 4;
+    stroke-linecap: round;
+  }
+
+  /* A line that touches the selected node. */
+  .edge[data-ov-selected='true'] {
+    --_ink: var(--ov-accent);
+  }
+
+  .edge[data-ov-selected='true'] .line {
+    stroke-width: 2;
+  }
+
+  .edge[data-ov-dimmed='true'] {
+    opacity: 0.35;
+  }
+
+  .edgeLabel {
+    fill: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    stroke-width: 5;
+    text-anchor: middle;
+  }
+
+  .edgeLabel[data-ov-selected='true'] {
+    fill: var(--ov-fg);
+  }
+
+  .edgeLabel[data-ov-dimmed='true'] {
+    opacity: 0.35;
+  }
+
+  /* ---- nodes ---- */
+  .node {
+    --_hue: var(--ov-fg-muted);
+    --_tint: var(--ov-tint-gray);
+
+    pointer-events: none;
+  }
+
+  .node[data-ov-hue='blue'] {
+    --_hue: var(--ov-link);
+    --_tint: var(--ov-tint-blue);
+  }
+
+  .node[data-ov-hue='green'] {
+    --_hue: var(--ov-success-fg);
+    --_tint: var(--ov-tint-green);
+  }
+
+  .node[data-ov-hue='amber'] {
+    --_hue: var(--ov-warning-fg);
+    --_tint: var(--ov-tint-amber);
+  }
+
+  .node[data-ov-hue='red'] {
+    --_hue: var(--ov-error-fg);
+    --_tint: var(--ov-tint-red);
+  }
+
+  .node[data-ov-hue='purple'] {
+    --_hue: var(--ov-chart-purple);
+    --_tint: var(--ov-tint-purple);
+  }
+
+  .node[data-ov-hue='cyan'] {
+    --_hue: var(--ov-chart-teal);
+    --_tint: var(--ov-tint-cyan);
+  }
+
+  .node[data-ov-hue='gray'] {
+    --_hue: var(--ov-fg-muted);
+    --_tint: var(--ov-tint-gray);
+  }
+
+  .node[data-ov-dimmed='true'] {
+    opacity: 0.58;
+  }
+
+  .body {
+    fill: var(--_tint);
+    stroke: var(--_hue);
+    stroke-width: 1.5;
+  }
+
+  /* Seen before a gap and not known since: the hatching is a second circle over the body (a pattern is an attribute, not a colour). */
+  .hatch {
+    stroke: none;
+  }
+
+  .hatchLine {
+    stroke: var(--ov-fg-secondary);
+    stroke-width: 1;
+  }
+
+  .glyph {
+    color: var(--_hue);
+  }
+
+  .glyph[data-ov-tone='orange'] {
+    color: var(--ov-brand-orange);
+  }
+
+  .glyph[data-ov-tone='green'] {
+    color: var(--ov-brand-green);
+  }
+
+  .glyph[data-ov-tone='blue'] {
+    color: var(--ov-brand-blue);
+  }
+
+  .glyph[data-ov-tone='purple'] {
+    color: var(--ov-brand-purple);
+  }
+
+  .glyph[data-ov-tone='pink'] {
+    color: var(--ov-brand-pink);
+  }
+
+  .glyph[data-ov-tone='red'] {
+    color: var(--ov-brand-red);
+  }
+
+  .glyph[data-ov-tone='teal'] {
+    color: var(--ov-brand-teal);
+  }
+
+  .glyph path[data-ov-fill='success'] {
+    fill: var(--ov-icon-success);
+  }
+
+  .glyph path[data-ov-fill='error'] {
+    fill: var(--ov-icon-error);
+  }
+
+  .glyph path[data-ov-fill='info'] {
+    fill: var(--ov-icon-info);
+  }
+
+  .glyph path[data-ov-fill='warning'] {
+    fill: var(--ov-icon-warning);
+  }
+
+  .glyph path[data-ov-fill='warning-mark'] {
+    fill: var(--ov-icon-warning-mark);
+  }
+
+  .glyph path[data-ov-stroke='chevron'] {
+    stroke: var(--ov-icon-chevron);
+  }
+
+  .glyph path[data-ov-stroke='success'] {
+    stroke: var(--ov-icon-success);
+  }
+
+  .node[data-ov-state='removed'] .body {
+    fill: var(--ov-bg-island);
+    stroke: var(--ov-fg-secondary);
+    stroke-dasharray: 3.5 3;
+  }
+
+  [data-ov-time='past'] .node[data-ov-state='removed'] .body,
+  [data-ov-time='gap'] .node[data-ov-state='removed'] .body,
+  [data-ov-time='past'] .node[data-ov-state='unknown'] .body,
+  [data-ov-time='gap'] .node[data-ov-state='unknown'] .body,
+  [data-ov-time='past'] .node[data-ov-state='unavailable'] .body,
+  [data-ov-time='gap'] .node[data-ov-state='unavailable'] .body,
+  [data-ov-time='past'] .node[data-ov-state='group'] .body,
+  [data-ov-time='gap'] .node[data-ov-state='group'] .body {
+    fill: var(--ov-bg-inline);
+  }
+
+  .node[data-ov-state='removed'] .glyph {
+    color: var(--ov-fg-secondary);
+  }
+
+  .node[data-ov-state='unknown'] .body {
+    fill: var(--ov-bg-island);
+    stroke: var(--ov-fg-secondary);
+    stroke-dasharray: 1 3.5;
+    stroke-linecap: round;
+    stroke-width: 2;
+  }
+
+  .node[data-ov-state='unavailable'] .body {
+    fill: var(--ov-bg-island);
+    stroke: var(--ov-fg-secondary);
+    stroke-dasharray: 2 3.5;
+    stroke-linecap: round;
+    stroke-width: 1.5;
+  }
+
+  .node[data-ov-state='group'] .body {
+    fill: var(--ov-bg-island);
+    stroke: var(--ov-border-raised);
+    stroke-width: 1.5;
+  }
+
+  .node[data-ov-state='unknown'] .glyph,
+  .node[data-ov-state='unavailable'] .glyph,
+  .node[data-ov-state='group'] .glyph {
+    color: var(--ov-fg-muted);
+  }
+
+  .node[data-ov-state='removed'] .label,
+  .node[data-ov-state='unknown'] .label,
+  .node[data-ov-state='unavailable'] .label {
+    fill: var(--ov-fg-muted);
+  }
+
+  /* ---- rings round a node: the centre's second ring, the mark of a comparison, the selection and the keyboard focus ---- */
+  .centreRing {
+    fill: none;
+    stroke: var(--_hue);
+    stroke-width: 1;
+  }
+
+  .markRing {
+    fill: none;
+    stroke-width: 2;
+  }
+
+  .node[data-ov-mark='added'] .markRing {
+    stroke: var(--ov-success-fg);
+  }
+
+  .node[data-ov-mark='removed'] .markRing {
+    stroke: var(--ov-error-fg);
+    stroke-dasharray: 4 3;
+  }
+
+  .node[data-ov-mark='changed'] .markRing {
+    stroke: var(--ov-warning-fg);
+    stroke-dasharray: 1.5 3;
+    stroke-linecap: round;
+  }
+
+  .halo {
+    fill: none;
+    stroke: var(--ov-accent);
+    stroke-width: 2;
+  }
+
+  .focusRing {
+    fill: none;
+    stroke: var(--ov-fg);
+    stroke-width: 2;
+    stroke-dasharray: 5 3;
+  }
+
+  /* ---- the badge in a node's upper right: the sign of a mark, the clock of a node last seen before a gap, the "?" of one that was not observed ---- */
+  .badgeBg {
+    fill: var(--ov-bg-island);
+  }
+
+  [data-ov-time='past'] .badgeBg,
+  [data-ov-time='gap'] .badgeBg {
+    fill: var(--ov-bg-inline);
+  }
+
+  .badge {
+    fill: var(--ov-bg-island);
+    stroke: var(--ov-fg-secondary);
+    stroke-width: 1.5;
+  }
+
+  .badge[data-ov-mark='added'] {
+    fill: var(--ov-success-bg);
+    stroke: var(--ov-success-fg);
+  }
+
+  .badge[data-ov-mark='removed'] {
+    fill: var(--ov-error-bg);
+    stroke: var(--ov-error-fg);
+  }
+
+  .badge[data-ov-mark='changed'] {
+    fill: var(--ov-warning-bg);
+    stroke: var(--ov-warning-fg);
+  }
+
+  .badgeGlyph {
+    color: var(--ov-fg-muted);
+  }
+
+  .sign {
+    fill: none;
+    stroke: var(--ov-fg-muted);
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .sign[data-ov-mark='added'] {
+    stroke: var(--ov-success-fg);
+  }
+
+  .sign[data-ov-mark='removed'] {
+    stroke: var(--ov-error-fg);
+  }
+
+  .sign[data-ov-mark='changed'] {
+    stroke: var(--ov-warning-fg);
+  }
+
+  /* ---- labels ---- */
+  .label {
+    fill: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    stroke-width: 4;
+  }
+
+  .label[data-ov-anchor='start'] {
+    text-anchor: start;
+  }
+
+  .label[data-ov-anchor='middle'] {
+    text-anchor: middle;
+  }
+
+  .label[data-ov-anchor='end'] {
+    text-anchor: end;
+  }
+
+  .label[data-ov-strong='true'] {
+    font-weight: 600;
+  }
+
+  .sub {
+    fill: var(--ov-fg-muted);
+  }
+
+  /* ---- the "+N" pill ---- */
+  .pillBg {
+    fill: var(--ov-bg-popup);
+    stroke: var(--ov-border-raised);
+    stroke-width: 1;
+  }
+
+  .pillText {
+    fill: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+
+  .pill[data-ov-hovered='true'] .pillBg {
+    stroke: var(--ov-accent);
+  }
+
+  /* ---- a connection the pointer is over, the selected one, and the one the keyboard is on ---- */
+  .edge[data-ov-hovered='true'] .line {
+    stroke-width: 2.25;
+  }
+
+  .edge[data-ov-picked='true'] {
+    --_ink: var(--ov-accent);
+  }
+
+  .edge[data-ov-picked='true'] .line {
+    stroke-width: 2.75;
+  }
+
+  .focusLine {
+    fill: none;
+    stroke: var(--ov-fg);
+    stroke-width: 7;
+    stroke-dasharray: 5 3;
+    stroke-linecap: round;
+    opacity: 0.35;
+  }
+
+  .edgeLabel[data-ov-hovered='true'] {
+    fill: var(--ov-fg);
+  }
+
+  .edgeLabel[data-ov-picked='true'] {
+    fill: var(--ov-accent);
+    font-weight: 600;
+  }
+
+  /* ---- the pill that says a node has no connections on one side ---- */
+  .slotBg {
+    fill: var(--ov-bg-island);
+    stroke: var(--ov-border-raised);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+  }
+
+  [data-ov-time='past'] .slotBg,
+  [data-ov-time='gap'] .slotBg {
+    fill: var(--ov-bg-inline);
+  }
+
+  .slotText {
+    fill: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    text-anchor: middle;
+    dominant-baseline: central;
+  }
+}

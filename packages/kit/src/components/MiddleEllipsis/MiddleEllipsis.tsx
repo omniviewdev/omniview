@@ -5,12 +5,38 @@ import styles from './MiddleEllipsis.module.css';
 const SPLIT_FROM = 13;
 const MIN_TAIL = 6;
 const MAX_TAIL = 12;
+/** What stays whole of a path, at most: its last segments from a slash (the last segment alone when it is longer than this). */
+const MAX_PATH_TAIL = 24;
+
+/**
+ * How many characters of a path stay whole: its last segment, and the one before it while the two together are not longer than `MAX_PATH_TAIL`, from the slash that opens each. Undefined when the path has no slash to cut at. The
+ * trailing slash of a directory is not a boundary.
+ */
+function pathTail(characters: readonly string[]): number | undefined {
+  let keep: number | undefined;
+  for (let index = characters.length - (characters.at(-1) === '/' ? 2 : 1); index > 0; index -= 1) {
+    if (characters[index] !== '/') {
+      continue;
+    }
+
+    const length = characters.length - index;
+    if (keep !== undefined && length > MAX_PATH_TAIL) {
+      break;
+    }
+
+    keep = length;
+  }
+
+  return keep;
+}
 
 export type MiddleEllipsisProps = {
   /** The name. Whatever is cut on screen, it reads once and whole. */
   readonly children: string;
   /** How many trailing characters stay whole when the name is cut: the part that tells siblings apart (`-7x5nx`). Without it a third of the name stays, from 6 to 12 characters. */
   readonly tail?: number | undefined;
+  /** The name is a path: what stays whole is its last segments, from a slash, up to 24 characters, so a segment is never cut through its middle. `tail` wins when it is given. */
+  readonly path?: boolean | undefined;
 } & DataAttributes;
 
 /**
@@ -25,7 +51,7 @@ export type MiddleEllipsisProps = {
  * (`alertmanager-5d5bcf5596 -qxv45`) and a selection copies with a line break between, so they hold no text: each is hidden from assistive
  * technology and draws its half from an attribute in the stylesheet, and the name is real text in one element of its own that takes no room.
  */
-export function MiddleEllipsis({ children, tail, ...rest }: MiddleEllipsisProps) {
+export function MiddleEllipsis({ children, tail, path, ...rest }: MiddleEllipsisProps) {
   // Characters, not code units: a pair is never split.
   const characters = Array.from(children);
   if (characters.length < SPLIT_FROM) {
@@ -36,7 +62,8 @@ export function MiddleEllipsis({ children, tail, ...rest }: MiddleEllipsisProps)
     );
   }
 
-  const wanted = tail !== undefined && Number.isInteger(tail) && tail > 0 ? tail : Math.min(MAX_TAIL, Math.max(MIN_TAIL, Math.floor(characters.length / 3)));
+  const given = tail !== undefined && Number.isInteger(tail) && tail > 0 ? tail : undefined;
+  const wanted = given ?? (path === true ? pathTail(characters) : undefined) ?? Math.min(MAX_TAIL, Math.max(MIN_TAIL, Math.floor(characters.length / 3)));
   const keep = Math.min(characters.length - 1, wanted);
 
   return (

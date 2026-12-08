@@ -259,6 +259,7 @@ const MATRIX: Readonly<Record<string, Row>> = {
   DefaultTail: { text: 'a-long-name-with-no-tail-rule-at-all-1234567', shape: 'split', halves: ['a-long-name-with-no-tail-rule-at', '-all-1234567'] },
   TwelveCharacters: { text: 'exactly-12ch', shape: 'plain' },
   ThirteenCharacters: { text: 'exactly-13chr', shape: 'split', halves: ['exactly', '-13chr'] },
+  Path: { text: '/etc/ssl/orders/certificates/chain', shape: 'split', halves: ['/etc/ssl/orders', '/certificates/chain'] },
 };
 
 describe('MiddleEllipsis examples: the a11y matrix', () => {

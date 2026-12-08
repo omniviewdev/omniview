@@ -12,13 +12,15 @@ type PopupOptions = {
   readonly onAway: () => void;
   /** The popup is placed again when this changes: what it holds changed its height. */
   readonly layoutKey: unknown;
+  /** The edge of the anchor the popup lines up with: its start (default) or its end. */
+  readonly align?: 'start' | 'end' | undefined;
 };
 
 /**
  * What a popup of the kit does round its content: it goes into the top layer (so it works inside a dialog and is not cut by an ancestor), it is placed against its anchor with the menus' placement, and it goes when something else is
  * used. A popup in an engine without the Popover API is a fixed box. The popup is drawn only once it is placed: until then `placement` is undefined, and the focus goes in when it is not.
  */
-export function usePopup({ anchor, width, onAway, layoutKey }: PopupOptions) {
+export function usePopup({ anchor, width, onAway, layoutKey, align = 'start' }: PopupOptions) {
   const popup = useRef<HTMLDivElement>(null);
   const [placement, setPlacement] = useState<PopupPlacement>();
   const away = useEffectEvent(onAway);
@@ -46,7 +48,7 @@ export function usePopup({ anchor, width, onAway, layoutKey }: PopupOptions) {
     const wide = Math.min(Math.max(width, Math.round(rect.width)), Math.max(0, viewport.clientWidth - 2 * MARGIN));
     // The popup's own height is what is measured: the list inside it has a height that follows the window (its stylesheet), so it is never cut by a height this gives it.
     const placed = placeMenu(
-      { kind: 'trigger', rect, align: 'start' },
+      { kind: 'trigger', rect, align },
       { width: wide, height: element.getBoundingClientRect().height },
       { width: viewport.clientWidth, height: viewport.clientHeight },
       win?.getComputedStyle(element).direction === 'rtl',
@@ -56,7 +58,7 @@ export function usePopup({ anchor, width, onAway, layoutKey }: PopupOptions) {
   });
   useLayoutEffect(() => {
     place();
-  }, [anchor, width, layoutKey]);
+  }, [anchor, width, layoutKey, align]);
 
   // The popup goes when something else is used: the focus is not taken back then, it is where the reader put it. When the page moves under it (a scroll that moves the anchor, the window changing size) it is placed
   // again and stays open: what the user was doing is not finished by that, and it is not applied.

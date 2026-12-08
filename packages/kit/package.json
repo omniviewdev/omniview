@@ -14,6 +14,7 @@
     "!dist/examples.d.ts",
     "!dist/generated/examples.d.ts",
     "!dist/components/**/*.examples.d.ts",
+    "!dist/components/GraphCanvas/exampleGraphs.d.ts",
     "!dist/components/LogView/ExampleStage.d.ts",
     "!dist/components/LogView/syntheticFeed.d.ts",
     "!dist/components/PagedPicker/exampleCatalog.d.ts",

@@ -746,3 +746,67 @@ func TestWithNoCredentialHookTheProviderIsAskedWhatItAlwaysWas(t *testing.T) {
 	require.Equal(t, bare, hooked)
 	require.Equal(t, bareEvents, hookedEvents)
 }
+
+// refusingSources is a hook that has refused, for the start that is under way, a use of the connection's credential for the target that
+// its plugin reported (CredentialRefusals), and says why once.
+type refusingSources struct {
+	*fakeCredentialSources
+	why TargetRefusal
+}
+
+func (r *refusingSources) TakeTargetRefusal(string, string) TargetRefusal {
+	why := r.why
+	r.why = TargetNotRefused
+	return why
+}
+
+// A start that the plugin failed as forbidden, because the host refused its credential for the server that the connection points at, is
+// told in the host's own words, with the class that says why: as the access that is denied would not be. The plugin may fail the start with
+// an error or answer a status, and both fail the start as an error of the host's class; a start that was forbidden for any other reason, with
+// no refusal of the host's to tell, is the provider's own, as an error and as a status.
+func TestAStartThatTheHostRefusedForItsTargetFailsAsAnErrorOfTheHostsOwnClassWhateverHowThePluginFailedIt(t *testing.T) {
+	forbiddenStatus := func(context.Context, string) (types.ConnectionStatus, error) {
+		return types.ConnectionStatus{Status: types.ConnectionStatusForbidden}, nil
+	}
+	for name, tc := range map[string]struct {
+		why  TargetRefusal
+		code string
+	}{
+		"a pin":       {why: TargetRefusedByPin, code: apperror.CodeCredentialTargetMismatch},
+		"an audience": {why: TargetRefusedByAudience, code: apperror.CodeCredentialAudienceMismatch},
+	} {
+		for how, arrange := range map[string]func(*hookHarness){
+			"an error": func(h *hookHarness) { h.failWith(resourcev2.NewError("FORBIDDEN", "")) },
+			"a status": func(h *hookHarness) { h.setStart(forbiddenStatus) },
+		} {
+			t.Run(name+" through "+how, func(t *testing.T) {
+				h := newHookHarness(t, listedConnection("c1", "One", "https://one"))
+				h.ctrl.SetCredentialSources(&refusingSources{fakeCredentialSources: h.hook, why: tc.why})
+				arrange(h)
+
+				status, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1")
+
+				var failure *resourcev2.ResourceOperationError
+				require.ErrorAs(t, err, &failure)
+				require.Equal(t, tc.code, failure.Code)
+				require.Equal(t, types.ConnectionStatus{}, status, "the caller is given the error and no status")
+			})
+		}
+	}
+
+	t.Run("a start that was forbidden for another reason", func(t *testing.T) {
+		h := newHookHarness(t, listedConnection("c1", "One", "https://one"))
+		h.ctrl.SetCredentialSources(&refusingSources{fakeCredentialSources: h.hook, why: TargetNotRefused})
+		h.setStart(forbiddenStatus)
+
+		status, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1")
+
+		require.NoError(t, err, "the status of a provider is returned as it always was")
+		require.Equal(t, types.ConnectionStatusForbidden, status.Status)
+		h.failWith(resourcev2.NewError("FORBIDDEN", ""))
+		_, err = h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1")
+		var failure *resourcev2.ResourceOperationError
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, "FORBIDDEN", failure.Code, "and so is its error")
+	})
+}

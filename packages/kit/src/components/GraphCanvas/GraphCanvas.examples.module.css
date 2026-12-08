@@ -1,0 +1,51 @@
+/* The boxes the examples sit in. The canvas fills the box it is given, so each example gives it the size of the pane a graph lives in: a page's body, an inspector's width, or a tall pane for the large graphs. */
+@layer ov.components {
+  .stage {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 420px;
+    overflow: hidden;
+    border: 1px solid var(--ov-border-subtle);
+  }
+
+  .tall {
+    height: 600px;
+  }
+
+  .narrow {
+    width: 360px;
+    max-width: 100%;
+    height: 240px;
+  }
+
+  .column {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    width: 100%;
+    min-width: 0;
+  }
+
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-16);
+    align-items: flex-start;
+  }
+
+  .sample {
+    padding: var(--ov-spacing-12);
+    border: 1px solid var(--ov-border-subtle);
+    background-color: var(--ov-bg-island);
+  }
+
+  /* The parts page lays its examples out in cells of about 200 px, which is less than a pane for a graph needs: the canvas examples take the whole row, and the small samples of the tools and the key two cells. */
+  [data-example^='GraphCanvas/'] {
+    grid-column: 1 / -1;
+  }
+
+  [data-example='GraphCanvas/Controls'],
+  [data-example='GraphCanvas/Key'] {
+    grid-column: span 3;
+  }
+}

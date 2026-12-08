@@ -28,6 +28,8 @@ const credentialServiceFQN = "github.com/omniviewdev/omniview/backend/pkg/plugin
 func credentialClasses() map[string]auditgate.Decision {
 	return map[string]auditgate.Decision{
 		"CreateCredential":          auditgate.Deny,
+		"CreateIssuedCredential":    auditgate.Deny,
+		"ResetIssuedCredential":     auditgate.Deny,
 		"ReplaceCredentialMaterial": auditgate.Deny,
 		"RenameCredential":          auditgate.Deny,
 		"DeleteCredential":          auditgate.Deny,
@@ -38,6 +40,8 @@ func credentialClasses() map[string]auditgate.Decision {
 		"ListCredentials":           auditgate.Allow,
 		"ListCredentialBindings":    auditgate.Allow,
 		"GetCredentialStoreStatus":  auditgate.Allow,
+		"ListCredentialIssuers":     auditgate.Allow,
+		"ListCredentialCandidates":  auditgate.Allow,
 	}
 }
 
@@ -129,7 +133,7 @@ func TestTheCredentialEventsAreClassifiedExactly(t *testing.T) {
 	require.NoError(t, err)
 	want := map[string]bool{
 		plugin.EventCredentialChanged: false, plugin.EventCredentialBindingChanged: false, plugin.EventCredentialStoreStatusChanged: false,
-		plugin.EventCredentialStoreReset: false,
+		plugin.EventCredentialStoreReset: false, plugin.EventCredentialLeaseChanged: false,
 	}
 	for _, rule := range policy.EventRules() {
 		if _, ok := want[rule.Name]; ok {

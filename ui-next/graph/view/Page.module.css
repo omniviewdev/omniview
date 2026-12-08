@@ -1,0 +1,370 @@
+/* The Graph page's frame: the pane to find and filter, the graph with its time axis, and the details, side by side, each an island over the window's colour (`layout: 'split'`: the shell paints no island of its own). The shell insets every page 12 px
+   inside its island; this page takes the inset back, as the Plugins page does (`PluginsPage.module.css`), so each pane keeps its own padding and the details run to the frame. The 5 px gutters are tracks, as the shell's own gutters are. With
+   no graph to draw (the history is off, nothing is recorded, a connection is to be chosen) the page is two panes: the connection beside the state. */
+@layer ov.shell {
+  .page {
+    position: relative;
+    inset-block-start: calc(-1 * var(--ov-spacing-12));
+    inset-inline-start: calc(-1 * var(--ov-spacing-12));
+    display: grid;
+    flex: none;
+    grid-template-columns: 320px 5px minmax(0, 1fr);
+    box-sizing: border-box;
+    inline-size: calc(100% + 2 * var(--ov-spacing-12));
+    block-size: calc(100% + var(--ov-spacing-12));
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  .page[data-panes='three'] {
+    grid-template-columns: 320px 5px minmax(0, 1fr) 5px 360px;
+  }
+
+  .page > :first-child {
+    grid-column: 1;
+  }
+
+  .page > :nth-child(2) {
+    grid-column: 3;
+  }
+
+  .page > :nth-child(3) {
+    grid-column: 5;
+  }
+
+  /* A pane is an island: the window's content colour, the island's radius, and its own scroll. */
+  .explorer,
+  .centre,
+  .details {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: hidden;
+    border-radius: var(--ov-radius-island);
+    background-color: var(--ov-surface-content);
+    color: var(--ov-fg);
+  }
+
+  /* The left pane: the connection stays where it is, and the finder, the filters and what is recorded scroll under it. */
+  .head {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-12);
+  }
+
+  .scroll {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    min-block-size: 0;
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) var(--ov-spacing-12);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  .section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* The kit's search field is a field of a row: it takes the width its row gives it (`flex: 1 1 220px`). In a column that basis is a height, and the field is 220 px tall with its text at the top of it, so the field has a row of its own here. */
+  .field {
+    display: flex;
+    min-inline-size: 0;
+  }
+
+  .note {
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* The centre: the toolbar, the notices, the graph (which takes what is left), the axis and the status line. */
+  .toolbar {
+    flex: none;
+    padding: var(--ov-spacing-12) var(--ov-spacing-12) var(--ov-spacing-8);
+  }
+
+  .banners {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+  }
+
+  .canvas {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 280px;
+    padding: 0 var(--ov-spacing-12);
+  }
+
+  .canvas > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* A comparison: the pane keeps the changes between the two times, with their counts, in the height it has; the list scrolls inside it. */
+  .changes {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-block-size: 0;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  .counts {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  .changesList {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  .changesList > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .failure {
+    flex: none;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
+  }
+
+  .axis {
+    flex: none;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
+  }
+
+  .status {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-4) var(--ov-spacing-16);
+    padding: var(--ov-spacing-8) var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  /* A state of the page: the history is off, nothing is recorded, a connection is to be chosen. Centred in the pane, with the way out under it. */
+  .screen {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-16);
+    min-block-size: 0;
+    padding: var(--ov-spacing-24);
+    overflow: auto;
+  }
+
+  .screen > * {
+    max-inline-size: 560px;
+  }
+
+  .screenCompact {
+    display: flex;
+    justify-content: center;
+    padding-block: var(--ov-spacing-12);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    justify-content: center;
+  }
+
+  /* The right pane: the details of what is selected, or the sentence that says nothing is. */
+  .details > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* The strip that chooses the view, over the panel it switches: the panel takes what the pane has left and lays its content out as the pane does. */
+  .views {
+    flex: none;
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) 0;
+  }
+
+  .centre > [data-graph-panel] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  /* The History view's list: the kit's list scrolls inside the box it is given. */
+  .versions {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 280px;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  .versions > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* The comparison in the pane of a version takes the height its rows need: the pane's body scrolls, and the part (which scrolls inside the box it is given) must not be squeezed to fit into it. */
+  .diff {
+    flex: none;
+    min-inline-size: 0;
+  }
+
+  .relations {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .relation {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .relationWord {
+    flex: none;
+    min-inline-size: 84px;
+    color: var(--ov-fg-muted);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .block {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* A row of marks: glyphs and counts with names, which wrap when the pane is narrow. */
+  .marks {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* A heading with a mark after it: "Relationships" and the glyph for the kinds that are not recorded. */
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* The labels recorded by name only: the lock first, then the names. */
+  .withheld {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .more {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* What the details popover draws beside a sentence: the hatch of a time nobody observed, and the rings of the canvas, as they are drawn there. */
+  .swatch {
+    display: inline-block;
+    box-sizing: border-box;
+    inline-size: 16px;
+    block-size: 12px;
+    border: 1px solid var(--ov-fg-muted);
+  }
+
+  .swatch[data-graph-swatch='hatch'] {
+    background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
+  }
+
+  .swatch[data-graph-swatch='ring'] {
+    border-radius: 50%;
+    background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
+  }
+
+  .swatch[data-graph-swatch='dashed'] {
+    border-style: dashed;
+    border-radius: 50%;
+  }
+
+  .swatch[data-graph-swatch='dotted'] {
+    border-style: dotted;
+    border-radius: 50%;
+  }
+
+  /* The Advanced view: the editor has the height of a few lines of a statement, the notes and the result take what is left, and the line under the result is the status line. The result is the answer's table, or the state that is not one. */
+  .editor {
+    flex: none;
+    box-sizing: border-box;
+    block-size: 208px;
+    margin: 0 var(--ov-spacing-12) var(--ov-spacing-8);
+    overflow: hidden;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .results {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 160px;
+    padding: 0 var(--ov-spacing-12);
+  }
+
+  .results > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* The answer of an earlier statement, while the text in the editor is another: dimmed, and marked out of date in the toolbar. */
+  .results[data-graph-stale='true'] {
+    opacity: 0.6;
+  }
+
+  .catalogueMarks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    align-items: center;
+    padding-block-end: var(--ov-spacing-8);
+  }
+}

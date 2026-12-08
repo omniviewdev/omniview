@@ -21,25 +21,41 @@ type RowProps<TRow> = {
   readonly selected: boolean | undefined;
   /** The accessible name of the row's checkbox. */
   readonly selectLabel: string;
+  /** Why the row's checkbox cannot be used, when it cannot: it is `aria-disabled` with this as its description and its tip, and does nothing. */
+  readonly selectReason: string | undefined;
+  /** The id of the table's one element that holds the reason, for `aria-describedby`. */
+  readonly selectReasonId: string;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   readonly pins: Pins;
   /** The id of the view's menu, when rows open one: the row is its context trigger, keyed by the row's identity. */
   readonly menu: string | undefined;
   /** The row's identity (`getRowKey`), the context key of the menu. */
   readonly rowKey: string;
+  /** The first row of a group (`groupStart` of the table): it draws a rule above itself. */
+  readonly start: boolean;
 };
 
 // A controlled checkbox needs a change handler to be valid, and the table has one handler for every row: the body's. One shared function
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu, rowKey }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
   const cells = (
     <>
       {selected === undefined ? null : (
         <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined}>
-          <input type="checkbox" className={styles.check} checked={selected} onChange={noop} aria-label={selectLabel} data-ov-select="" />
+          <input
+            type="checkbox"
+            className={styles.check}
+            checked={selected}
+            onChange={noop}
+            aria-label={selectLabel}
+            aria-disabled={selectReason === undefined ? undefined : 'true'}
+            aria-describedby={selectReason === undefined ? undefined : selectReasonId}
+            data-ov-tip={selectReason}
+            data-ov-select=""
+          />
         </td>
       )}
       {columns.map((column, position) => {
@@ -61,8 +77,9 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu,
       })}
     </>
   );
+  const group = start ? 'start' : undefined;
   return menu === undefined ? (
-    <tr className={styles.row} aria-rowindex={index + 2} data-ov-index={index} data-ov-selected={selected === true ? 'true' : undefined}>
+    <tr className={styles.row} aria-rowindex={index + 2} data-ov-index={index} data-ov-selected={selected === true ? 'true' : undefined} data-ov-group={group}>
       {cells}
     </tr>
   ) : (
@@ -71,6 +88,7 @@ function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu,
       aria-rowindex={index + 2}
       data-ov-index={index}
       data-ov-selected={selected === true ? 'true' : undefined}
+      data-ov-group={group}
       {...menuTrigger(menu, rowKey, 'context')}
     >
       {cells}

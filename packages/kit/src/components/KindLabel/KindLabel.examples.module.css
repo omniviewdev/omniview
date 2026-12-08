@@ -1,0 +1,7 @@
+/* The box the clipping example sits in: 96 px, narrower than the word it holds. */
+@layer ov.components {
+  .narrow {
+    width: 96px;
+    max-width: 100%;
+  }
+}

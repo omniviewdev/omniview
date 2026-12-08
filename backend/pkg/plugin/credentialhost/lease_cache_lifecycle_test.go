@@ -287,7 +287,7 @@ func TestLeaseCacheTheCacheIsTheLeaseSourceOfAGeneration(t *testing.T) {
 	rig.issuer.failWith(errors.New(canarySource))
 	rig.clock.skip(2 * time.Hour) // the lease is over
 	_, err = gen.Get(t.Context(), api, nil)
-	require.Equal(t, codes.Internal, status.Code(err), "any other failure is an internal one")
+	require.Equal(t, codes.Unavailable, status.Code(err), "a credential that cannot be issued now is an unavailable one")
 	requireNoText(t, err, "what the plugin is told")
 	require.Equal(t, 3, rig.issuer.leasesMade())
 }

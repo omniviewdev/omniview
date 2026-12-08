@@ -254,7 +254,11 @@ func TestLeaseCacheWhenTheLeaseRunsOutWithNoReplacementEXPIREDIsPublishedAndLeas
 			rig.walk(2 * time.Second)
 
 			expired := watch.told()
-			require.Equal(t, []credential.ReplacementStatus{credential.StatusExpired}, statuses(expired))
+			ended := credential.StatusExpired
+			if !tc.retries {
+				ended = credential.StatusNeedsInteraction // what a recipe that is parked waits for is a person
+			}
+			require.Equal(t, []credential.ReplacementStatus{ended}, statuses(expired))
 			require.Greater(t, expired[0].Revision, active.Revision)
 			_, ok := rig.current()
 			require.False(t, ok)

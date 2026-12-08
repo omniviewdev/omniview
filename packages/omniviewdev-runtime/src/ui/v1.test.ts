@@ -7,6 +7,8 @@ import * as curated from './v1';
 const VALUES = [
   'ErrorTypes',
   'connectionVisualKey',
+  'coverageUnitsOf',
+  'createHistoryDouble',
   'extensionRootOf',
   'folderVisualKey',
   'isCancelledError',
@@ -15,9 +17,14 @@ const VALUES = [
   'openLogSession',
   'parseAppError',
   'pluginData',
+  'populationOf',
   'resolveResourceSchema',
+  'resourceKeyOf',
   'resourceVisualKey',
+  'scopeKeyOf',
+  'sortedScope',
   'typeVisualKey',
+  'unobservedSet',
   'useConnectionMetadata',
   'useConnectionReadiness',
   'useConnections',
@@ -32,8 +39,8 @@ const VALUES = [
 
 // These names belong only to this entry. Its useConnectionMetadata wraps the main entry's positional function.
 const ONLY_HERE: readonly string[] = [
-  'connectionVisualKey', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'pluginData', 'resolveResourceSchema',
-  'resourceVisualKey', 'typeVisualKey', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
+  'connectionVisualKey', 'coverageUnitsOf', 'createHistoryDouble', 'extensionRootOf', 'folderVisualKey', 'listConnections', 'openLogSession', 'pluginData', 'populationOf', 'resolveResourceSchema',
+  'resourceKeyOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'useConnectionMetadata', 'useVisual', 'useWatchedVisual', 'visualSource',
 ];
 
 describe('@omniviewdev/runtime/ui/v1', () => {

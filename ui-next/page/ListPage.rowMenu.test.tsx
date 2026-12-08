@@ -201,6 +201,21 @@ describe('ListPage: selection and row actions', () => {
     expect(beta).not.toBeChecked();
   });
 
+  it('draws the selection in the footer and no row of its own between the toolbar and the table', () => {
+    render(scopedPage({ actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: vi.fn() }] }));
+    const view = document.querySelector<HTMLElement>('[data-ov-view]')!;
+    const toolbarBlocks = view.querySelectorAll('[data-ov-block="toolbar"]');
+    expect(toolbarBlocks).toHaveLength(1);
+    fireEvent.click(checkbox('alpha'));
+    expect(view.querySelectorAll('[data-ov-block="toolbar"]')).toHaveLength(1);
+    expect(screen.queryByRole('group', { name: 'Row selection' })).not.toBeInTheDocument();
+    const footer = within(view.querySelector<HTMLElement>('[data-ov-part="footer"]')!);
+    expect(footer.getByText('1 selected')).toBeVisible();
+    expect(footer.getByRole('button', { name: 'Clear selection' })).toBeVisible();
+    expect(footer.getByRole('button', { name: 'Inspect selected' })).toBeVisible();
+    expect(within(toolbarBlocks[0] as HTMLElement).queryByRole('button', { name: /Clear selection|Inspect selected/ })).not.toBeInTheDocument();
+  });
+
   it('clears selection on applied facets and search, while the header selects only matching rows and sort stays in force', () => {
     vi.useFakeTimers();
     const inspect = vi.fn<(batch: ListSelectionBatch<Item>) => void>();
@@ -226,7 +241,7 @@ describe('ListPage: selection and row actions', () => {
     expect(screen.queryByRole('checkbox', { name: 'Select beta' })).toBeNull();
     expect(checkbox('alpha')).not.toBeChecked();
     expect(headerCheckbox()).not.toBePartiallyChecked();
-    expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
     expect(nameHeader()).toHaveAttribute('aria-sort', 'descending');
     fireEvent.click(headerCheckbox());
     fireEvent.click(inspectButton());
@@ -314,17 +329,26 @@ describe('ListPage: selection and row actions', () => {
 
     rerender(scopedPage(selection, { access }));
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+    if (access === 'stale') {
+      // The rows stay with their column, unavailable, and what was selected is gone: the footer has no selection to offer commands for.
+      expect(checkbox('alpha')).toHaveAttribute('aria-disabled', 'true');
+      expect(checkbox('alpha')).not.toBeChecked();
+      expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
+      expect(screen.queryByText('1 selected')).toBeNull();
+    } else {
+      expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+    }
 
     rerender(scopedPage(selection));
     expect(checkbox('alpha')).not.toBeChecked();
-    expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
     expect(inspect.mock.calls[0][0].current()).toBeUndefined();
     expect(captureRow.mock.calls[0][0].current()).toBeUndefined();
 
     fireEvent.click(checkbox('alpha'));
     rerender(scopedPage(selection, { contextKey: 'west' }));
     expect(checkbox('alpha')).not.toBeChecked();
-    expect(inspectButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
   });
 });

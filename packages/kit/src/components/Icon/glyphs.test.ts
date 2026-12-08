@@ -56,11 +56,15 @@ const LANDING_LUCIDE_GLYPHS = [
 ];
 const LANDING_INT_UI_GLYPHS = ['folder', 'folder-plus', 'history', 'pencil', 'pin', 'table'];
 const RATING_GLYPHS = ['star', 'star-filled'];
+// The access chip: the lock that says an access is read-only (Int UI, 16 artboard, one even-odd ink fill; the mock's LuLock).
+const ACCESS_GLYPHS = ['lock'];
+// The glyphs of the less-text vocabulary: the small i of a details popover, a ring drawn in dashes (named and not recorded), a ring with its right half filled (a record that is partly there) and a filled dot (live). Lucide, 24 artboard, one ink stroke of 2 each; the dot is drawn for the kit.
+const VOCABULARY_GLYPHS = ['circle-dashed', 'circle-half', 'dot', 'info'];
 
 describe('the glyph registry', () => {
   it('holds the glyphs slices 1a and 1b and the per-kind lists draw, and no other', () => {
     expect([...names].sort()).toEqual(
-      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS, ...RATING_GLYPHS].sort(),
+      [...SLICE_1A, ...KIND_GLYPHS, ...LOG_TOOLBAR_GLYPHS, ...LOG_WRAP_EXPORT_GLYPHS, ...FORM_GLYPHS, ...HOME_GLYPHS, ...CENTRE_LUCIDE_GLYPHS, ...CENTRE_INT_UI_GLYPHS, ...SHELL_LUCIDE_GLYPHS, ...SHELL_INT_UI_GLYPHS, ...ASKED_LUCIDE_GLYPHS, ...ASKED_INT_UI_GLYPHS, ...LANDING_LUCIDE_GLYPHS, ...LANDING_INT_UI_GLYPHS, ...RATING_GLYPHS, ...ACCESS_GLYPHS, ...VOCABULARY_GLYPHS].sort(),
     );
   });
 
@@ -122,15 +126,15 @@ describe('the glyph registry', () => {
     }
   });
 
-  it('costs one svg and one path per paint: two elements, three for the two-tone status glyphs, for the key (a filled dot), for the bell (a clapper at its own stroke width), for the terminal screen (a filled frame and a prompt at its own stroke width) and for the table (a filled frame and its rules), four for the new-folder glyph (a plus, a body and an outline)', () => {
-    const twoTone = ['bell', 'key-round', 'square-terminal', 'status-error', 'status-info', 'status-success', 'status-warning', 'table'];
+  it('costs one svg and one path per paint: two elements, three for the two-tone status glyphs, for the key (a filled dot), for the bell (a clapper at its own stroke width), for the terminal screen (a filled frame and a prompt at its own stroke width), for the table (a filled frame and its rules) and for the half-filled ring (a ring and its filled half), four for the new-folder glyph (a plus, a body and an outline)', () => {
+    const twoTone = ['bell', 'circle-half', 'key-round', 'square-terminal', 'status-error', 'status-info', 'status-success', 'status-warning', 'table'];
     for (const name of names) {
       const elements = 1 + GLYPHS[name].layers.length;
       expect(elements, name).toBe(name === 'folder-plus' ? 4 : twoTone.includes(name) ? 3 : 2);
     }
   });
 
-  // The two rating glyphs add a 1,000-byte allowance to the preceding 30,977-byte registry budget. The bundle shares their path.
+  // The two rating glyphs add a 1,000-byte allowance to the preceding 30,977-byte registry budget, and the lock a 500-byte one; the four glyphs of the less-text vocabulary add 1,100 more. The bundle shares their path.
   it('keeps the eagerly shipped registry within its byte budget', () => {
     let total = 0;
     for (const name of names) {
@@ -139,7 +143,7 @@ describe('the glyph registry', () => {
       total += bytes;
     }
 
-    expect(total).toBeLessThanOrEqual(31977);
+    expect(total).toBeLessThanOrEqual(33577);
   });
 
   it('centres the ink of the Logs toolbar\'s Wrap lines and Export on the 16 artboard, as the parts probe asks of every glyph (within half a pixel)', () => {

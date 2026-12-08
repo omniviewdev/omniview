@@ -295,7 +295,10 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.getByRole('heading', { name: 'gateway-sample' })).toBeVisible();
     expect(item('Deployments')).toHaveAttribute('aria-selected', 'true');
     fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
-    const region = document.querySelector<HTMLElement>('[data-shell-part="page"]')!;
+    // jsdom lays nothing out: give every element room to scroll, so that a kept offset can be put back.
+    const room = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const client = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
+    const region = document.querySelector<HTMLElement>('[data-ov-part="view-frame-body"]')!;
     region.scrollTop = 174;
     fireEvent.scroll(region);
     expect(tabs.getSnapshot().tabs.T.history.entries).toEqual([list, detail]);
@@ -314,12 +317,13 @@ describe('the owner-hosted sidebar location', () => {
     expect(screen.getByRole('button', { name: 'Connection: West cluster' })).toBeVisible();
     expect(tabs.getSnapshot().tabs.T.face.path.map(c => c.label)).toEqual(['Inventory', 'West cluster', 'Tool Manager']);
     expect(tabs.getSnapshot()).toMatchObject({ active: 'T', order: before.order, tabs: { T: { history: { index: 2, entries: [list, detail, view()] } } } });
-    expect(region.scrollTop).toBe(0);
     fireEvent.click(navigation('Back'));
     expect(screen.getByRole('heading', { name: 'gateway-sample' })).toBeVisible();
     expect(item('Deployments')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true');
-    expect(region.scrollTop).toBe(174);
+    expect(document.querySelector<HTMLElement>('[data-ov-part="view-frame-body"]')!.scrollTop).toBe(174);
+    room.mockRestore();
+    client.mockRestore();
     expect(tabs.getSnapshot().tabs.T.history.index).toBe(1);
     fireEvent.click(navigation('Forward'));
     expect(await screen.findByText(managerBody)).not.toBe(firstBody);

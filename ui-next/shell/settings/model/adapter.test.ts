@@ -138,7 +138,7 @@ describe('what is not drawn, and why', () => {
   });
 
   it('omits settings that have dedicated controls instead of exposing their wire text', () => {
-    expect(Object.keys(NOT_DRAWN)).toEqual(['terminal.nativeApplication', 'extensions.disabled', 'resourceVisuals.configuration']);
+    expect(Object.keys(NOT_DRAWN)).toEqual(['terminal.nativeApplication', 'extensions.disabled', 'resourceVisuals.configuration', 'graphHistory.connections']);
     expect(kindOf('terminal.nativeApplication')).toBeUndefined();
     expect(reason('terminal.nativeApplication')).toBe('picker');
   });

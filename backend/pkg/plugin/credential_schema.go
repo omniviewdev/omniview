@@ -62,8 +62,8 @@ func canonicalCredentialFields(id string) ([]credential.Field, bool) {
 	case credential.TypeOpaque:
 		return []credential.Field{credentialField("value", true, true, "bytes", false)}, true
 	case credential.TypeAWSCredentials:
-		// The host does not negotiate credential.aws-credentials.v1, so no plugin can declare this type or be served it; the
-		// schema is copied so that the host's table is the SDK's.
+		// A plugin may declare this type, accept it in a slot or issue it, because the host negotiates credential.aws-credentials.v1;
+		// the schema is copied so that the host's table is the SDK's.
 		return []credential.Field{
 			credentialField("access_key_id", false, true, "aws-access-key-id", false),
 			credentialField("secret_access_key", true, true, "aws-secret-access-key", false),

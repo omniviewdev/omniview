@@ -21,6 +21,35 @@ export const entries = {
       'Indeterminate progress uses a stripe by default. Set indeterminateMotion to sweep for a moving segment. Both respect reduced motion.',
     ],
   },
+  StaleIndicator: {
+    category: 'Primitives',
+    summary: 'The warning glyph a page shows when its rows may be out of date.',
+    guidance: [
+      'Name what may be out of date and what to do about it in label. The glyph draws no text; label is its accessible name and its tooltip.',
+      'Mount it for as long as the data is out of date. It appears once it has stayed mounted for graceMs (STALE_GRACE_MS by default), so a change that finishes sooner is never seen. Pass graceMs={0} when the caller already knows how long the data has been stale.',
+      'Keep the rows on screen; the indicator never replaces them. It is a Tab stop so a keyboard can show its tip, and the focus passes to the next control when it goes.',
+      'It is not a live region. Say the label once in the page\'s own status when it appears.',
+    ],
+  },
+  Sparkline: {
+    category: 'Primitives',
+    summary: 'A line of recent samples, as small as a line of text, for the trend of a value beside its number.',
+    guidance: [
+      'It is an image: give it a label that says what the line is and what it spans, such as “Host CPU, last minute”. It draws no text and its name does not repeat the newest value: print the number beside it in a Readout, so a screen reader does not hear it twice.',
+      'Pass the samples oldest first. The newest is on the right edge and carries a dot. A value that is not a finite number is a gap in the line, never a zero; one sample is a dot and none is the baseline, so a row keeps its shape while it waits for data. Give capacity, the length of a full series, so that a series that is not full grows from the right and the time scale never stretches.',
+      'The scale is zero by default, so lines of one kind of load compare; give max for a value with a natural top, such as 100 for a percent of one core, or the next hundred above the peak for a load that can pass it. Use scale="fit" for a value that hardly moves, a size that creeps, where the slope is the news; its range is never less than a tenth of the value, so a change of a hair stays small.',
+      'Tone colors the line with the state it is about: info, success, warning or error, never to tell two series apart. It is never the only cue. The width is 48, 64 or 96 px and the height is a line of text; nothing moves.',
+    ],
+  },
+  Readout: {
+    category: 'Primitives',
+    summary: 'A number in a slot of fixed width, so the values of a column, or of a row of lines, end at the same edge.',
+    guidance: [
+      'Use it for a value with its unit that sits in a column or beside a line: “12%”, “196 MiB”, “54 /s”. Put it before the Sparkline it belongs to: the number is read first, it sets the baseline of the row, and the lines start at the same place in every row.',
+      'The slot is short (six characters, the default), medium (nine) or long (twelve): wide enough for the longest value of its kind. The figures are tabular and end at the slot’s end edge, so the values line up by their last digit. A longer value widens its slot and is never cut.',
+      'It holds one line of text and is not interactive. For a label with its value use KeyValue; for a number a person edits use NumberInput.',
+    ],
+  },
   KeyHint: {
     category: 'Primitives',
     summary: 'Displays a keyboard shortcut in the surrounding typography and color.',
@@ -34,8 +63,11 @@ export const entries = {
     summary: 'An inline message in a box tinted by its tone.',
     guidance: [
       'Pick tone for the status glyph and colors: info, success, warning, or error. Write the message as a string; an optional title leads it.',
+      'Pass icon to say what the notice is about with a glyph of its own in place of the tone’s (eye-off before the time of a view nobody observed): the tone still colours it, and the title or the description says it in words. Use the same glyph for the same meaning everywhere.',
       'Add live="alert" for a problem that appears after an action, or "status" for a result. Without live, the notice is plain content.',
       'Put at most two compact Buttons in actions, such as Retry.',
+      'Keep the message to one sentence that stands alone, and put the rest in details (a label such as “More” and the text): the notice stays one line until the person opens it. Pass open and onOpenChange to own whether it is open.',
+      'Pass dismiss (a label and onDismiss) to let the person close a note. The notice does not close itself: stop drawing it, and keep that where it is not to come back. Never make a warning dismissible: it says what the person has to know.',
     ],
   },
 } satisfies Record<string, Guide>;

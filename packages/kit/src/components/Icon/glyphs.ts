@@ -46,6 +46,8 @@ export type IconName =
   | 'chevron-up'
   | 'circle'
   | 'circle-check'
+  | 'circle-dashed'
+  | 'circle-half'
   | 'circle-minus'
   | 'clipboard-check'
   | 'clock'
@@ -55,6 +57,7 @@ export type IconName =
   | 'copy'
   | 'cpu'
   | 'database'
+  | 'dot'
   | 'download'
   | 'ellipsis'
   | 'eraser'
@@ -75,6 +78,7 @@ export type IconName =
   | 'history'
   | 'hourglass'
   | 'house'
+  | 'info'
   | 'key-round'
   | 'layers'
   | 'layout-grid'
@@ -84,6 +88,7 @@ export type IconName =
   | 'list-ordered'
   | 'loader'
   | 'loader-circle'
+  | 'lock'
   | 'log-in'
   | 'minus'
   | 'network'
@@ -216,6 +221,10 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   circle: { box: 24, layers: [{ d: 'M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide circle-check (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuCircleCheck. */
   'circle-check': { box: 24, layers: [{ d: 'M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM9 12l2 2 4-4', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  /* Lucide circle-dashed (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). A ring drawn in eight dashes: what is named and not recorded. */
+  'circle-dashed': { box: 24, layers: [{ d: 'M10.1 2.182a10 10 0 0 1 3.8 0M13.9 21.818a10 10 0 0 1-3.8 0M17.609 3.721a10 10 0 0 1 2.69 2.7M2.182 13.9a10 10 0 0 1 0-3.8M20.279 17.609a10 10 0 0 1-2.7 2.69M21.818 10.1a10 10 0 0 1 0 3.8M3.721 6.391a10 10 0 0 1 2.7-2.69M6.391 20.279a10 10 0 0 1-2.69-2.7', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  /* Lucide contrast (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE), drawn with its right half filled: a record that is partly there. */
+  'circle-half': { box: 24, layers: [{ d: 'M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12Z', stroke: 'ink', width: 2, cap: 'round', join: 'round' }, { d: 'M12 18a6 6 0 0 0 0-12z', fill: 'ink', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide circle-minus (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuCircleMinus. */
   'circle-minus': { box: 24, layers: [{ d: 'M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM8 12h8', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide clipboard-check (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuClipboardCheck. */
@@ -234,6 +243,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   cpu: { box: 24, layers: [{ d: 'M6 4H18A2 2 0 0 1 20 6V18A2 2 0 0 1 18 20H6A2 2 0 0 1 4 18V6A2 2 0 0 1 6 4ZM10 9H14A1 1 0 0 1 15 10V14A1 1 0 0 1 14 15H10A1 1 0 0 1 9 14V10A1 1 0 0 1 10 9ZM15 2v2M15 20v2M2 15h2M2 9h2M20 15h2M20 9h2M9 2v2M9 20v2', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide database (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuDatabase. */
   database: { box: 24, layers: [{ d: 'M3 5A9 3 0 1 0 21 5A9 3 0 1 0 3 5ZM3 5V19A9 3 0 0 0 21 19V5M3 12A9 3 0 0 0 21 12', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  /* A filled dot, drawn for the kit: the live mark. The paint is the text colour of its context, so a tone gives it a colour. */
+  dot: { box: 24, layers: [{ d: 'M7 12A5 5 0 1 0 17 12A5 5 0 1 0 7 12Z', fill: 'ink' }] },
   /* Int UI general/moreHorizontal_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock keys: LuEllipsis. */
   ellipsis: { box: 16, layers: [{ d: 'M2 8A1 1 0 1 0 4 8A1 1 0 1 0 2 8ZM7 8A1 1 0 1 0 9 8A1 1 0 1 0 7 8ZM12 8A1 1 0 1 0 14 8A1 1 0 1 0 12 8Z', fill: 'ink' }] },
   /* Lucide eraser (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuEraser. */
@@ -250,8 +261,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   'filter-x': { box: 24, layers: [{ d: 'M13.013 3H2l8 9.46V19l4 2v-8.54l.9-1.055M22 3l-5 5M17 3l5 5', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide flask-conical (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuFlaskConical. */
   'flask-conical': { box: 24, layers: [{ d: 'M10 2v7.527a2 2 0 0 1-.211 .896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2M8.5 2h7M7 16h10', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
-  /* Int UI nodes/folder_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolder. The body's fill is a literal of the artwork. */
-  folder: { box: 16, layers: [{ d: 'M8.106 4.346L8.253 4.5H8.467H13C13.828 4.5 14.5 5.172 14.5 6V12.133C14.5 12.953 13.932 13.5 13.367 13.5H2.633C2.068 13.5 1.5 12.953 1.5 12.133V3.867C1.5 3.047 2.068 2.5 2.633 2.5H6.122C6.258 2.5 6.388 2.556 6.483 2.654L8.106 4.346Z', fill: '#43454A', stroke: 'ink' }] },
+  /* Int UI nodes/folder_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolder. Drawn as an outline in the ink colour: the artwork's body fill is the literal #43454A of a dark theme, which is a solid dark shape on a light one. */
+  folder: { box: 16, layers: [{ d: 'M8.106 4.346L8.253 4.5H8.467H13C13.828 4.5 14.5 5.172 14.5 6V12.133C14.5 12.953 13.932 13.5 13.367 13.5H2.633C2.068 13.5 1.5 12.953 1.5 12.133V3.867C1.5 3.047 2.068 2.5 2.633 2.5H6.122C6.258 2.5 6.388 2.556 6.483 2.654L8.106 4.346Z', stroke: 'ink' }] },
   /* Int UI actions/newFolder_dark.svg. Copyright 2000-2023 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock key: LuFolderPlus. The plus (the info blue of the mock, a role here) is redrawn with arcs for its quarter circles, 130 bytes where the mock's cubic curves are 370; the body's fill is a literal of the artwork. */
   'folder-plus': {
     box: 16,
@@ -279,6 +290,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   hourglass: { box: 24, layers: [{ d: 'M5 22h14M5 2h14M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide house (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuHouse. */
   house: { box: 24, layers: [{ d: 'M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  /* Lucide info (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). The small i of a details popover. */
+  info: { box: 24, layers: [{ d: 'M2 12A10 10 0 1 0 22 12A10 10 0 1 0 2 12ZM12 16v-4M12 8h.01', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide key-round (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuKeyRound. */
   'key-round': { box: 24, layers: [{ d: 'M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z', stroke: 'ink', width: 2, cap: 'round', join: 'round' }, { d: 'M16 7.5A.5 .5 0 1 0 17 7.5A.5 .5 0 1 0 16 7.5Z', fill: 'ink', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide layers (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuLayers. */
@@ -297,6 +310,8 @@ export const GLYPHS: Readonly<Record<IconName, Glyph>> = {
   loader: { box: 24, layers: [{ d: 'M12 2v4M16.2 7.8l2.9-2.9M18 12h4M16.2 16.2l2.9 2.9M12 18v4M4.9 19.1l2.9-2.9M2 12h4M4.9 4.9l2.9 2.9', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Lucide loader-circle (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuLoaderCircle. */
   'loader-circle': { box: 24, layers: [{ d: 'M21 12a9 9 0 1 1-6.219-8.56', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
+  /* Int UI general/locked_dark.svg. Copyright 2000-2022 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock keys: LuLock. */
+  lock: { box: 16, layers: [{ d: 'M5 5C5 3.343 6.343 2 8 2C9.657 2 11 3.343 11 5V6C12.105 6 13 6.895 13 8V12C13 13.105 12.105 14 11 14H5C3.895 14 3 13.105 3 12V8C3 6.895 3.895 6 5 6V5ZM10 5V6H6V5C6 3.895 6.895 3 8 3C9.105 3 10 3.895 10 5ZM5 7C4.448 7 4 7.448 4 8V12C4 12.552 4.448 13 5 13H11C11.552 13 12 12.552 12 12V8C12 7.448 11.552 7 11 7H5ZM8 8.5C7.724 8.5 7.5 8.724 7.5 9V11C7.5 11.276 7.724 11.5 8 11.5C8.276 11.5 8.5 11.276 8.5 11V9C8.5 8.724 8.276 8.5 8 8.5Z', fill: 'ink', evenodd: true }] },
   /* Lucide log-in (ISC; the glyphs Lucide derives from Feather carry Feather's MIT notice, see NOTICE). Mock key: LuLogIn. */
   'log-in': { box: 24, layers: [{ d: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17L15 12 10 7M15 12H3', stroke: 'ink', width: 2, cap: 'round', join: 'round' }] },
   /* Int UI general/remove_dark.svg. Copyright 2000-2023 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. Mock keys: LuMinus. */

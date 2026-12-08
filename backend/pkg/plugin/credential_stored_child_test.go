@@ -189,6 +189,39 @@ func TestACredentialOfACanonicalTypeIsServedAsTheSDKChecksItOverTheSDKsAdapter(t
 		"the SDK took both leases, which it checks against its own schema of each type (the second has no token field to digest)")
 }
 
+// A credential of the AWS type, which the SDK admits only of a host that negotiated it, is entered for a slot that accepts it, checked
+// against the schema that the host copies of the type, and served as the SDK checks it. Nothing of the key is in what a refusal says.
+func TestACredentialOfTheAWSTypeIsEnteredForASlotThatAcceptsItAndServedAsTheSDKChecksItOverTheSDKsAdapter(t *testing.T) {
+	const secret = "aws-secret-canary-4c1d"
+	c := startStoredChild(t)
+	temporary := c.enter(credential.TypeAWSCredentials, "temporary keys",
+		credential.AWSCredentials([]byte("AKIAEXAMPLE"), []byte(secret), []byte("session-token-example")))
+	permanent := c.enter(credential.TypeAWSCredentials, "permanent keys", credential.AWSCredentials([]byte("AKIAEXAMPLE"), []byte(secret), nil))
+	c.attach("conn-1", map[string]credentialhost.CredentialID{"api": temporary})
+	c.attach("conn-2", map[string]credentialhost.CredentialID{"api": permanent})
+
+	require.Equal(t, []string{
+		"start conn-1=ok", "get conn-1=ok:1:" + digestOf(""),
+		"start conn-2=ok", "get conn-2=ok:1:" + digestOf(""),
+	}, c.must("start conn-1", "get conn-1", "start conn-2", "get conn-2"),
+		"the SDK took both leases, which it checks against its own schema of the type (which has no token field to digest)")
+	c.source.mu.Lock()
+	require.Len(t, c.source.made, 2)
+	require.Len(t, c.source.made[0].fields, 3, "the three fields of the type")
+	require.Len(t, c.source.made[1].fields, 2, "and the one that is optional is not there when it was not entered")
+	c.source.mu.Unlock()
+
+	_, err := c.f.stored.Create(t.Context(), credentialPluginID, NewCredential{
+		Type: credential.TypeAWSCredentials, Label: "no secret", Material: credential.Material{"access_key_id": []byte(secret)},
+	})
+	var invalid *CredentialInvalidError
+	require.ErrorAs(t, err, &invalid)
+	require.Equal(t, StoredReasonFieldMissing, invalid.Reason, "the schema is the SDK's: both keys are needed")
+	require.Equal(t, "secret_access_key", invalid.Field)
+	require.NotContains(t, err.Error(), secret)
+	require.NotContains(t, frontendError(err).Error(), secret, "and what the frontend is told says nothing of the key")
+}
+
 func TestWhatAUserMayEnterIsWhatThePluginDeclaredOrAcceptsAndCheckedAgainstItsRealDeclarations(t *testing.T) {
 	c := startStoredChild(t)
 	ctx := t.Context()

@@ -282,7 +282,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       // A page of the host's own (the Plugins page, Home): no scope, no path and no plugin name (ch16 X7). Plugins is a singleton tab of the whole window (ch16 S9); Home is an ordinary tab, and several may exist.
       const hosted = hostPageOf(route);
       if (hosted !== undefined) {
-        return { title: hosted.title, icon: hosted.icon, singleton: hosted.singleton !== false, path: [] };
+        return { title: hosted.titleOf?.(route) ?? hosted.title, icon: hosted.icon, singleton: hosted.singleton !== false, path: [] };
       }
 
       const entry = entryOf(route.plugin);
@@ -356,8 +356,11 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       };
     },
     availability: (route) => {
-      if (hostPageOf(route) !== undefined) {
-        return { state: 'available' };
+      const hosted = hostPageOf(route);
+      if (hosted !== undefined) {
+        // graph-history: remove at publication (`HostPageDefinition.unavailable`).
+        const reason = hosted.unavailable?.();
+        return reason === undefined ? { state: 'available' } : { state: 'unavailable', reason };
       }
 
       const entry = entryOf(route.plugin);
@@ -419,6 +422,9 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
 
       return page === route.contribution && params === route.params ? route : { plugin: route.plugin, contribution: page, params };
     },
+    // A saved tab of a host page the window does not offer (the Graph page, in a build with no graph history) is not brought back, and neither is an entry of a tab's history that names it: a window that has no page does not draw one.
+    // graph-history: remove at publication (`HostPageDefinition.unavailable`).
+    restore: (route) => (hostPageOf(route)?.unavailable?.() === undefined ? route : false),
     // A saved tab's face, as the host lets it stand: a build before the names saved the key in it, and a tab drawn while its plugin loads must say none (`restoredFace`).
     restoreFace: (face, route) => restoredFace(face, route, names),
     // The window opens no page of its own (decision A17: it is empty, and the session brings back what the user had): a home is a plugin's, asked for by its id.

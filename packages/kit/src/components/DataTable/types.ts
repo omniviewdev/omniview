@@ -73,6 +73,11 @@ export type DataTableSelection<TRow> = {
       readonly onToggle: () => void;
     }
     | undefined;
+  /**
+   * Why the checkboxes cannot be used now (the rows may be out of date). The column and every checkbox stay where they are, so that nothing moves when selecting goes and comes back: each is `aria-disabled` and still a Tab stop, with the reason as its description and its tip, and a press
+   * or Space changes nothing and does not call `onToggle`. A blank reason is no reason. Print the same reason where the user reads the page (design 14 P2).
+   */
+  readonly disabledReason?: string | undefined;
 };
 
 export type DataTableProps<TRow> = {
@@ -103,4 +108,9 @@ export type DataTableProps<TRow> = {
    * none for a key that no longer names a row.
    */
   readonly rowMenu?: string | undefined;
+  /**
+   * Whether a row is the first of a group of rows that belong together (the mounts of one volume): each group after the first draws a rule above its first row, inside the row's own height, so the rows stay one
+   * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
+   */
+  readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;

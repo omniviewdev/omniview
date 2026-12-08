@@ -45,7 +45,7 @@ Anatomy, in DOM order, with measured rectangles `x, y, w, h` in CSS px [ran: app
 | Page title `Pods` | 306,92,918,28 | 306,92,508,28 | page + `PageHeader` | `MOCK shell-page-kit.js:214-248`; ch12 PH1–PH3 |
 | Quick filters | 306,132,1117,28 | 306,132,707,28 | page + `QuickFilters` | `MOCK shell-page-kit.js:302-311`; ch13 QF1 |
 | Toolbar (search; facets `All nodes`, `All controllers`; Columns) | 306,168,1117,28 | 306,168,707,28 | page + kit | `MOCK k8s-resources.js:601-612`; ch12 TB1, ch17 K23 B3 |
-| Selection bar (only while rows are selected) | 306,204.. | same | kit part | `MOCK core.js:770-772`; ch14 SEL1 |
+| Selection bar (only while rows are selected) | 306,204.. | same | kit part | `MOCK core.js:770-772`; ch14 SEL1. Superseded in the app: no row of its own; the count, `Clear selection` and the commands live in the footer lane (`CollectionFooter` `selection`), which keeps its height |
 | Table header | 306,204,1117,25 | 306,204,707,25 | kit `DataTable` | `MOCK core.js:1297-1303`; ch13 H1–H4 |
 | Table row (two-line identity) | 306,229,1117,40 | 306,229,707,40 | kit `DataTable` | `MOCK k8s-resources.js:621`; ch13 D2, T2 |
 | Footer (`89 Pods`, 33 px with its separator) | text at 318,839,47,16 | text at 318,659,47,16 | kit | `MOCK core.js:937-940`; ch13 G1–G5 |
@@ -67,7 +67,7 @@ Column widths as fitted by the mock (they sum to the content width): 1440 wide s
 | Table: Name over namespace, Ready, Status, Restarts, Age; sortable; live | A | `DataTable` | 1.3 |
 | Footer `N Pods` | A | `CollectionFooter` | `view.count` |
 | States: loading (text), disconnected with Connect, failure | A (plain) | 1a.7 | readiness phases |
-| Selection column and bar with `Copy names` and `Clear selection` only | B | kit | host `key`; no other command exists |
+| Selection column, and `Copy names` and `Clear selection` in the footer, only | B | kit | host `key`; no other command exists |
 | Facets `All nodes`, `All controllers`; Columns chooser and the 15 hidden columns | B | kit | `spec.nodeName`, controller owner, … |
 | CPU and Memory (current value, capacity bar only with limits), shown when the catalog advertises a metric | B | `MetricCell` | runtime metric hooks (2.2) |
 | Skeleton, empty, no match, failure with rows, refreshing, partial | B | `CollectionState` | 1.4 |
@@ -100,7 +100,7 @@ Quick filters (counted over the rows after search and facets, before the chosen 
 | No match | header kept, `No Pods match`, `0 of N Pods`, one Clear filters | ch13 ES2 |
 | Failure without rows | a notice in place of the rows, one Retry only if retry exists; no duplicate in the footer | ch17 K18, K24; ch15 §5.8 |
 | Failure with rows | rows kept; the footer says `Load failed` or `Access denied` with Retry | ch17 K18; ch13 FT1 |
-| Refreshing, stale, partial | previous rows kept; footer `Refreshing…` (at least 700 ms after an explicit Refresh), `Stale`, `Partial results` | ch17 K18.3 |
+| Refreshing, stale, partial | previous rows kept; footer `Refreshing…` (at least 700 ms after an explicit Refresh), `Partial results`. Stale: the rows stay, nothing may be done to them (the selection column and the header's commands stay in place, unavailable), and once they have stayed stale for 10 s the page header shows the warning glyph alone, with a tooltip, beside Refresh, and the footer says `N loaded`, not `Stale` (E13) | ch17 K18.3 |
 | Disconnected (real data only) | not a list state in the mock: a known connection that is not connected goes to its settings page where Connect lives (`MOCK shell-kubernetes.js` Recovery, K8) | ch17 K8 |
 
 ### 1.5 Where the mock, its chapters and real data disagree
@@ -121,6 +121,7 @@ The errata pass (N10) is pending. Each item is for the lead; 1a follows the prop
 | E10 | Acquisition: ch17 K23 B3 says bounded pages of 256 with an explicit Load more; the runtime's collection mode, which the old table uses, acquires everything, and its first row waits for the complete snapshot: 0.7 s at 1,025 real Pods, 2.7 s at 5,025 [ran]. The N8 baseline's in-page fake backend reaches the first row of 5,000 records in 179 to 197 ms, so a fake backend hides about 2.5 s of real delivery. | `useResources.ts:300-307`; `K8S …/ResourceTable/index.tsx:198-207`; `docs/ui-next/baseline/2026-11-16.md` | **Owner decision (2026-11-16, A10): a bounded first set.** The first set (256 rows, the runtime's batch size) paints first; the count and the sort order are provisional until loading completes, and while it loads the footer says `N Pods loaded` (the mock's count-unknown wording, `MOCK core.js:1875-1884`; `N shown · M loaded` when a filter hides rows). The runtime publishes a collection only when its snapshot is complete (`useResources.ts:300-307`), so PR 1a.2 chooses the mechanism by measurement: partial snapshots from the collection hook (a runtime change, through the owner of the hooks) or a first explicit page (`collection: false`, `pageSize: 256`) beside the collection. Either keeps the fenced chain: hooks only. |
 | E11 | The Controller facet is the controller-true owner; the old table uses `ownerReferences[0]`. | ch17 K61; `K8S …/corev1/Pod/Table.tsx:45-49` | The controller owner (tier B). |
 | E12 | The mock's acquisition scope is a read parameter; the old product reads all namespaces and filters client-side. | `MOCK k8s-resources.js:169-170`; `K8S …/ResourceTable/index.tsx:188-206` | All namespaces, client-side filter (tier B). |
+| E13 | The mock and ch17 K18.3 say a stale list says `Stale` in its footer (`CollectionFooter` `status`); the page has no text for the state. | `MOCK k8s-resources.js` footer; `packages/kit/src/components/CollectionFooter/CollectionFooter.tsx` `status` | **Owner decision (2026-12-07): an indicator with no text.** The page header shows the kit's `StaleIndicator` (the warning glyph, its label as tooltip and name) beside Refresh after a 10 s grace (`STALE_GRACE_MS`), so that a change of page or a Refresh does not flash it; the footer keeps its count (`N loaded`). |
 
 ## 2. The seams
 

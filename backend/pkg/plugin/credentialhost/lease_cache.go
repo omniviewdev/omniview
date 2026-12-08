@@ -8,6 +8,8 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -63,19 +65,39 @@ import (
 //	nothing has used an entry for 10 m  it is evicted (see Eviction)
 //
 // Failures. What a failure comes to is decided by what the backend answered, matched with errors.Is. The text of an error is
-// never kept, wrapped or logged: the cache keeps one of three fixed answers.
+// never kept, wrapped or logged: the cache keeps one of five fixed answers.
 //
 //	ErrSignInRequired    the issuer needs a person. No attempt is made until Reset. With no lease the status is NEEDS_INTERACTION
-//	                     at once. A lease that is served is served until it expires, and then EXPIRED is published. Lease
-//	                     answers ErrSignInRequired
+//	                     at once. A lease that is served is served until it expires, and then NEEDS_INTERACTION is published.
+//	                     Lease answers ErrSignInRequired
+//	ErrPermanent         what the issuer made, or what it was asked, is refused for good: the same attempt will be refused again,
+//	                     and every attempt that the issuer carries out makes a lease upstream that nothing serves. The entry is
+//	                     parked at the first such failure, and is as an entry that needs a person (ErrSignInRequired) in every
+//	                     other way: it needs attention
+//	ErrAccessRequired    the issuer needs a grant or an approval that a person gives elsewhere. Attempted again after a backoff, in
+//	                     case it was given. Lease answers ErrAccessRequired
 //	ErrNotConfigured     the issuer cannot issue the recipe (it no longer has it). Attempted again after a backoff. Lease
 //	                     answers ErrNotConfigured
-//	anything else        the issuer failed or did not answer in time, or the cache refused what it returned. Attempted again
-//	                     after a backoff. Lease answers ErrUnavailable
+//	anything else        the issuer failed or did not answer in time, the cache refused what it returned, or the backend panicked.
+//	                     Attempted again after a backoff. Lease answers ErrUnavailable
+//
+// An input of the recipe (Recipe.Inputs) fails an attempt in one of two ways that the backend tells with an InputError, which says which
+// input. The credential that it names is gone (InputGone), which is for good, because an id is never made again: the entry is parked
+// (ParkInputGone), and Lease answers as for a credential that is not configured. The credential cannot be used until a person acts
+// (InputSignIn): it needs attention, or the store that holds it is locked. That ends of itself when the person has, so the entry is
+// not parked: it is attempted again after a backoff, and Lease answers as for an issuer that needs a sign-in.
 //
 // An entry that needs a person is parked, as is one whose replacement the target rejected (see Rejection). A lease that is still
 // good is served while the attempts to renew it fail, and what Lease answers once it has run out, and EXPIRED has been published,
 // is the answer of the table. An entry that has no lease because its lease was withdrawn is ISSUING until the next lease lands.
+// A recipe whose cap is below the least cap that can be served (MinLeaseTTL) is refused as ErrNotConfigured when its entry is made: no
+// lease of it could ever be served.
+//
+// Parking. A parked entry answers ErrSignInRequired to every caller, whatever parked it, but the one that is parked for a credential
+// that is gone, which answers as a credential that is not configured; what a person is told is why (ParkReason): the issuer needs a
+// person, the issuer refused what it was asked or what it made for good, the target rejected a lease and then its replacement, or the
+// credential of an input is gone. What parked the entry stays its reason until Reset, but for the last: a credential that is deleted takes
+// the place of whatever parked the entry, as no person can put right for the recipe what the issuer wanted or refused once its input is gone.
 //
 // Rejection. Reject acts only when the lease it names (by its revision and its handle) is the current one: a lease that has run
 // out is not, whether or not the function of its expiry has run. The first rejection of an entry withdraws that lease (ISSUING
@@ -91,6 +113,14 @@ import (
 // lease that the cache renews of itself is not one. A parked entry stays until Reset: forgetting it would let the rejections that
 // parked it begin again.
 //
+// Forget. Forget ends the entries that a match picks out, as Close ends all of them, and leaves the cache running: the recipe was
+// deleted, or the plugin that has it, or the issuer that it names, was uninstalled. Their subscribers are told that the credential
+// is gone (UNBOUND), a lease that is served is withdrawn and retired once the copies that are out are given back, and an attempt
+// that is under way is ended and what it returns is dropped. A call of Lease that follows asks the recipe book again, and so does
+// one that is asking it when Forget runs: what the book said may be the recipe that Forget has just ended, which is no entry yet
+// for Forget to find. InputGone ends the lease of the entries whose recipes name a credential that was deleted in the same way, and
+// keeps them, parked. InputReplaced sets the entries that a replacement of it can help going again (ParkRefused).
+//
 // Revisions. Every change that a subscriber is told of takes the next revision of one counter that the cache owns and nothing
 // lowers, for every entry: an entry that is evicted and made again takes revisions above those of the one it replaces, which a
 // plugin's SDK remembers for the credential's reference. The revision of a lease is the one it was published at.
@@ -100,6 +130,11 @@ import (
 // and never calls into the source, which is what lets it be called there. The function Subscribe returns ends the subscription
 // and is idempotent. A subscription does not start an attempt: a lease is made when something asks for it.
 //
+// State and observers. State says where the lease of a recipe stands (LeaseState): whether the cache has an entry for it, which
+// status it last told, when the lease that is served ends, whether a renewal is under way, whether the entry needs a person and how
+// the last attempt failed. It asks nobody and starts nothing. Observe makes a function be told of each recipe whose state changed,
+// from a goroutine of the cache's own with no lock held, so that a window can be told to read the state again.
+//
 // Memory. The material of a lease is wiped at once when the lease is replaced, withdrawn or expired (the copies that were handed
 // out are the callers'). The handle and the issuer's private state are kept until nothing holds a copy of the lease any more,
 // which is when the backend is told that the lease is retired (Retire), and are wiped after that. A lease that was made and not
@@ -107,15 +142,21 @@ import (
 // state renders as a fixed word.
 //
 // Close. Close ends the context of the attempts, stops every timer, tells the subscribers that their credential is gone
-// (UNBOUND), wipes and retires every lease, and returns when no goroutine of the cache is left. It is idempotent, and the cache
-// answers ErrUnavailable afterwards. A copy that was handed out before is still its holder's, and is wiped by its Release.
+// (UNBOUND), wipes and retires every lease, and returns when no goroutine of the cache is left and every retirement that a Release,
+// a Reject or a Forget began has returned. It is idempotent, and the cache answers ErrUnavailable afterwards. A copy that was
+// handed out before is still its holder's, and is wiped by its Release. Close retires the leases that still have copies out and
+// does not wait for the copies: it is the end of the host, where the Generations were closed and fenced before; the only class of
+// lease that is served ends of itself (ttl-bound), so that retiring it early takes nothing from the copies and there is nothing
+// upstream to revoke; and a backend that revokes would do it here, as the host does at shutdown, whoever still holds a copy.
+//
+// A backend that panics does not end the host: the attempt fails as any other that the backend failed (ErrUnavailable, with a
+// backoff), and a panic of Retire is dropped. Nothing of what was raised is kept.
 //
 // Later changes. A recipe, a call to the backend and what comes back from it are structs, and the backend has three methods, so
-// that what a later change adds is a field and not a signature: the inputs an issuer takes from other credentials, the target a
-// lease is for, the parameters of a recipe beyond its candidate, an attempt that a person started and that may ask questions.
-// Each is a field of Recipe (which the recipe book fills), of the call (which the cache fills from the recipe and its own state)
-// and of Issued, and the zero value of each is what this version does: silent, no inputs, no target. The Generation and whatever
-// routes to the cache call LeaseSource as they do today, and a backend that does not read a new field does not change.
+// that what a later change adds is a field and not a signature: an attempt that a person started and that may ask questions. It is a
+// field of the call (which the cache fills from the recipe and its own state) and of Issued, and the zero value of it is what this
+// version does: silent. The Generation and whatever routes to the cache call LeaseSource as they do today, and a backend that does
+// not read a new field does not change.
 
 const (
 	// DefaultLeaseTTL is the longest that a lease of a recipe may live when the recipe names no cap.
@@ -125,6 +166,14 @@ const (
 	// minLeaseLife is the shortest life a lease may have left when it is received: a shorter one cannot be delivered and used,
 	// and renewing it would make the issuer issue without a pause.
 	minLeaseLife = time.Second
+	// leaseRoom is what a cap leaves the issuer to make its lease in. The issuer's SDK counts the cap from the moment that the
+	// issuer received the request, and the cache counts the life of a lease from the moment that it received the lease, so that a
+	// lease never has all of its cap left when it is received: the issuer's work and the calls take the rest.
+	leaseRoom = time.Second
+	// MinLeaseTTL is the shortest cap that a recipe may have: the life that a lease must have left when it is received
+	// (minLeaseLife) and the room that the issuer is left to make it in (leaseRoom). A cap of minLeaseLife or less could never be
+	// served, however fast the issuer is, because the lease is received with less life than its cap.
+	MinLeaseTTL = minLeaseLife + leaseRoom
 	// renewFrom and renewTo are the fractions of a lease's life between which its renewal starts.
 	renewFrom = 0.6
 	renewTo   = 0.8
@@ -163,9 +212,21 @@ var ErrUnavailable = errors.New("the credential cannot be issued now")
 // errRefused is the failure of an attempt whose lease the cache refused. It is never returned: a plugin is told ErrUnavailable.
 var errRefused = errors.New("the issued lease was refused")
 
+// ErrAccessRequired is what the cache answers when the issuer needs a grant or an approval that a person gives elsewhere. The
+// registry reports it to the plugin as the access that is required.
+var ErrAccessRequired = errors.New("the credential needs access to be granted")
+
+// errBackendPanic is the failure of an attempt whose backend panicked. It is never returned: a plugin is told ErrUnavailable.
+var errBackendPanic = errors.New("the issuer backend failed")
+
+// ErrPermanent is what a backend answers when nothing that is attempted again could be served: the issuer's answer was refused as
+// data that cannot be used (the SDK's data loss), or the request that the issuer was sent was refused. The cache parks the entry,
+// and the registry tells the plugin, as it does for a recipe that needs a person, that attention is needed.
+var ErrPermanent = errors.New("the issuer's answer cannot be used")
+
 // Recipe is what an issuer is asked to issue for one credential ID of a plugin: the issuer, the type of the credential that
-// comes out, the candidate that the issuer is asked for, and how long a lease of it may live. It is host metadata, with no
-// material in it.
+// comes out, the candidate that the issuer is asked for, the typed parameters that it is asked with, the credentials that it reads as
+// its inputs, and how long a lease of it may live. It is host metadata, with no material in it.
 type Recipe struct {
 	// Issuer is the issuer plugin and the issuer within it. The lease the cache serves names it.
 	Issuer credential.IssuerRef
@@ -173,9 +234,75 @@ type Recipe struct {
 	Type string
 	// Candidate is the candidate key that the issuer is asked for.
 	Candidate string
+	// Parameters are the values of the parameters that the issuer declares, by name, which every issue of the recipe is given: the
+	// same for the life of the recipe, and none for an issuer that declares none. They are never secret, and the cache never changes
+	// them.
+	Parameters map[string]string
+	// Inputs are the credentials that the issuer reads while it makes a lease, by the name of the input that the issuer declares: the
+	// ID of each is of a credential of the issuer's plugin. They are the same for the life of the recipe, and none for an issuer that
+	// declares none. The cache never changes them, and it never reads them: the backend resolves them (an InputError says which one
+	// failed), and the cache ends the entry when one of them is gone (InputGone).
+	Inputs map[string]CredentialID
 	// MaxTTL is the longest that a lease of the recipe may live, from the moment it was received. Zero is DefaultLeaseTTL, and
-	// no recipe gets more than MaxLeaseTTL.
+	// no recipe gets more than MaxLeaseTTL. A cap that is not zero and is below MinLeaseTTL is refused: no lease could be served.
 	MaxTTL time.Duration
+}
+
+// input says which input of the recipe names the credential of the plugin, and whether one does: the plugin is the issuer's, because
+// that is whose credential an input is. When several do, which is not something that a recipe is made with, it is the first by name.
+func (r Recipe) input(plugin string, id CredentialID) (string, bool) {
+	if r.Issuer.Plugin != plugin {
+		return "", false
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.Inputs)) {
+		if r.Inputs[name] == id {
+			return name, true
+		}
+	}
+	return "", false
+}
+
+// InputFailure says how an input of a recipe failed an attempt, as a fixed word.
+type InputFailure string
+
+const (
+	// InputGone: the credential that the input names is not there any more. It was deleted, and an id is never made again, so that this
+	// is for good.
+	InputGone InputFailure = "gone"
+	// InputSignIn: the credential that the input names cannot be used until a person acts: it needs attention, because the service that
+	// it is for rejected it, or the store that holds it is locked. It ends of itself when the person has.
+	InputSignIn InputFailure = "sign-in"
+)
+
+// InputError is the failure of an attempt that an input of the recipe caused, with or without a call to the issuer: the issuer
+// named the input in its failure, or the backend found, before it called the issuer, that the input cannot be read. Slot is the name of
+// the input, which is the issuer's declaration and not text that the issuer said at the time. It matches ErrNotConfigured for a
+// credential that is gone and ErrSignInRequired for one that needs a person, which is what the plugin that is served the lease is told,
+// and the cache tells the two apart (see Failures).
+type InputError struct {
+	Slot    string
+	Failure InputFailure
+}
+
+func (e *InputError) Error() string {
+	return "the credential of an input of the recipe cannot be used: " + string(e.Failure)
+}
+
+// Is makes an InputError match the answer that the plugin that asked for the lease is told.
+func (e *InputError) Is(target error) bool {
+	if e.Failure == InputGone {
+		return target == ErrNotConfigured
+	}
+	return target == ErrSignInRequired
+}
+
+// InputCap is the cap of a lease of a recipe whose inputs are served for the time that is left of the shortest of them, which is the
+// longest that a lease made with them may live: the recipe's cap, or what the inputs have left less the room that the issuer is left to
+// make its lease in, whichever is less. It says false when that is less than a lease can be served for (MinLeaseTTL): the inputs end
+// too soon for any lease, which is a wait for them to be replaced and not a refusal of the recipe.
+func InputCap(limit, remaining time.Duration) (time.Duration, bool) {
+	capped := min(limit, remaining-leaseRoom)
+	return capped, capped >= MinLeaseTTL
 }
 
 // RecipeBook says what a credential ID of a plugin is a recipe of. The cache asks it for an entry that it does not have, and
@@ -188,7 +315,7 @@ type RecipeBook interface {
 
 // IssueCall is one attempt to issue a lease of a recipe. The attempt is silent: the backend never prompts, opens or asks
 // anything of the user, and answers ErrSignInRequired for an issuer that would have. A later change adds fields (inputs, a
-// target, parameters, an attempt a person started) that a backend that does not read them does not need to know of.
+// target, an attempt a person started) that a backend that does not read them does not need to know of.
 type IssueCall struct {
 	Recipe Recipe
 	// Operation is the operation ID of the attempt, fresh for each: never the same for two attempts, a renewal included.
@@ -239,6 +366,10 @@ type Issued struct {
 	Renewable bool
 	// State is the issuer's private state of the lease, which goes back to it with a renewal and when the lease is retired.
 	State []byte
+	// Audience is where the issuer says the lease is for: origin claims in canonical form, which the SDK has already admitted, or none
+	// when the issuer attests no audience (or its plugin did not negotiate the feature that carries it). It is the issuer's statement
+	// for the host to compare with the target a consumer reports, never a grant. The cache owns the slice from then on.
+	Audience []credential.Claim
 }
 
 // IssuerBackend is where the leases of the cache are made: the host's side of an issuer plugin, for one recipe at a time. The
@@ -306,7 +437,7 @@ type subscription struct {
 }
 
 // grant is the lease of an entry as the cache keeps it, whose identity is its handle: a renewal in place changes its revision,
-// material and expiry and keeps the rest. Its fields are guarded by the cache's mutex.
+// material, expiry and audience and keeps the rest. Its fields are guarded by the cache's mutex.
 type grant struct {
 	protected
 	entry    *entry
@@ -316,6 +447,8 @@ type grant struct {
 	material credential.Material
 	state    []byte
 	expiry   time.Time
+	// audience is where the issuer said the lease is for (Issued.Audience).
+	audience []credential.Claim
 	// renewable is whether the issuer said that the lease can be renewed in place.
 	renewable bool
 	// expiring is the timer of the grant's expiry.
@@ -355,12 +488,15 @@ type entry struct {
 	revision uint64
 	// cur is the lease that is served, nil when there is none.
 	cur *grant
-	// blocked is the answer of an entry that needs a person, and nil otherwise.
+	// blocked is the answer of an entry that needs a person, and nil otherwise. parked is why it is parked, and none when it is not.
 	blocked error
-	// failed is the answer for the last failed attempt, failures how many failed in a row, and retryAt when the next may be made.
+	parked  ParkReason
+	// failed is the answer for the last failed attempt, failures how many failed in a row, and retryAt when the next may be made. input
+	// is the name of the input that parked the entry or that the last failed attempt ended in, and is empty when none did.
 	failed   error
 	failures int
 	retryAt  time.Time
+	input    string
 	// rejectedAt is when the target last rejected a lease of the entry, and the zero time when it has not or a person has reset it.
 	rejectedAt time.Time
 	flight     *flight
@@ -393,8 +529,14 @@ type LeaseCache struct {
 	// flying counts the attempts that are running, and firing the timers that are armed and have not run or been stopped.
 	flying sync.WaitGroup
 	firing sync.WaitGroup
+	// retiring counts the retirements that the goroutine of a caller is making (Release, Reject, Forget), which Close waits for.
+	retiring sync.WaitGroup
 	// closing makes the calls of Close one at a time, so that a call that finds the cache closed returns when the first is done.
 	closing sync.Mutex
+	// telling counts the goroutine that tells the observer of the recipes whose state changed (Observe), which Close waits for.
+	telling sync.WaitGroup
+	// wake wakes that goroutine when a recipe is waiting to be told of.
+	wake chan struct{}
 
 	mu     sync.Mutex
 	closed bool
@@ -403,6 +545,13 @@ type LeaseCache struct {
 	entries  map[entryKey]*entry
 	// grants holds the grants that are current and those that have ended and have copies out, by the digest of their handle.
 	grants map[[sha256.Size]byte]*grant
+	// forgets counts the calls of Forget, so that the lookup of a recipe that one overtook is made again (entryFor).
+	forgets uint64
+	// observer is told of the recipes whose state changed, and pending are the ones it has not been told of yet, once each, until
+	// the goroutine that tells it has taken them (Observe). watching says that the goroutine runs.
+	observer func(plugin string, id CredentialID)
+	pending  map[entryKey]struct{}
+	watching bool
 }
 
 var _ LeaseSource = (*LeaseCache)(nil)
@@ -425,21 +574,33 @@ func newLeaseCache(backend IssuerBackend, recipes RecipeBook, clk clock) *LeaseC
 		cancel:    cancel,
 		flying:    sync.WaitGroup{},
 		firing:    sync.WaitGroup{},
+		retiring:  sync.WaitGroup{},
 		closing:   sync.Mutex{},
+		telling:   sync.WaitGroup{},
+		wake:      make(chan struct{}, 1),
 		mu:        sync.Mutex{},
 		closed:    false,
 		revision:  0,
 		entries:   make(map[entryKey]*entry),
 		grants:    make(map[[sha256.Size]byte]*grant),
+		forgets:   0,
+		observer:  nil,
+		pending:   make(map[entryKey]struct{}),
+		watching:  false,
 	}
 }
 
 // Lease returns a copy of the recipe's current lease, which Release wipes. It makes the lease when there is none: the caller
 // waits for the attempt in progress, or starts one, until its own context ends, and an attempt that was started goes on without
-// it. A lease that is served is not waited for, and one that failed lately is not tried again before its backoff: the
-// failure is answered at once (see Failures).
+// it. A caller that has gone starts none, whether it went before the recipe was asked for or while it was. A lease that is served
+// is not waited for, and one that failed lately is not tried again before its backoff: the failure is answered at once (see
+// Failures).
 func (c *LeaseCache) Lease(ctx context.Context, who Requester, id CredentialID) (credential.Lease, error) {
 	for {
+		if err := ctx.Err(); err != nil {
+			// A caller that has gone is not worth an attempt.
+			return credential.Lease{}, err
+		}
 		e, err := c.entryFor(ctx, who, id)
 		if err != nil {
 			return credential.Lease{}, err
@@ -458,6 +619,11 @@ func (c *LeaseCache) Lease(ctx context.Context, who Requester, id CredentialID) 
 			return credential.Lease{}, refusal
 		}
 		if e.flight == nil {
+			if err = ctx.Err(); err != nil {
+				// The caller went while the recipe was asked for, or while it waited for the lock: nothing is issued for it.
+				c.mu.Unlock()
+				return credential.Lease{}, err
+			}
 			c.startFlightLocked(e, issueAttempt)
 		}
 		changed := e.changed
@@ -514,10 +680,11 @@ func (c *LeaseCache) Release(lease credential.Lease) {
 				drop = append(drop, g)
 			}
 		}
+		c.retiring.Add(len(drop))
 		c.mu.Unlock()
 	}
 	lease.Wipe()
-	c.retireAll(drop)
+	c.retireCounted(drop)
 }
 
 // Current says which lease is the current one: the one that Lease would serve, and none when there is none to serve.
@@ -529,6 +696,166 @@ func (c *LeaseCache) Current(_ context.Context, who Requester, id CredentialID) 
 		return LeaseIdentity{Revision: 0, HandleDigest: [sha256.Size]byte{}}, false
 	}
 	return LeaseIdentity{Revision: e.cur.revision, HandleDigest: e.cur.digest}, true
+}
+
+// AudienceOf is the audience that the issuer attested for the lease that is served now, a copy that the caller may keep, and whether it
+// is known: with no lease served (the recipe was never asked for, or its lease expired, was rejected or was withdrawn) the audience is
+// not known, which is not the same as the issuer attesting none. A revision other than zero names the lease that the caller was handed,
+// and the audience is known only while that very lease is the one that is served, so that an audience is never read for a lease that
+// replaced it. It asks nobody and starts nothing, and it is no use of the entry.
+func (c *LeaseCache) AudienceOf(plugin string, id CredentialID, revision uint64) ([]credential.Claim, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.entries[entryKey{plugin: plugin, id: id}]
+	if e == nil || e.cur == nil || !c.clock.Now().Before(e.cur.expiry) || (revision != 0 && e.cur.revision != revision) {
+		return nil, false
+	}
+	return slices.Clone(e.cur.audience), true
+}
+
+// ParkReason says why an entry is parked, as a fixed word and nothing of what the issuer said.
+type ParkReason string
+
+const (
+	// ParkNone: the entry is not parked.
+	ParkNone ParkReason = ""
+	// ParkSignIn: the issuer needs a person (ErrSignInRequired).
+	ParkSignIn ParkReason = "sign-in"
+	// ParkRefused: the issuer refused what it was asked, or what it made, for good (ErrPermanent).
+	ParkRefused ParkReason = "refused"
+	// ParkRejected: the target rejected a lease and then its replacement.
+	ParkRejected ParkReason = "rejected"
+	// ParkInputGone: the credential that an input of the recipe names is gone, which no person can undo for this recipe: its inputs are
+	// the same for its life. A Reset asks the backend again, and the entry is parked again.
+	ParkInputGone ParkReason = "input-gone"
+)
+
+// LeaseState is what the cache holds of the lease of one recipe of one plugin when State read it: what a person is told of a
+// credential that a plugin issues. There is no material, handle or reference in it, and reading it changes nothing and starts no
+// attempt.
+type LeaseState struct {
+	// Entry says that the cache has an entry for the recipe. It has none until something asks for a lease of it (Lease, Subscribe)
+	// and none once the entry was evicted for being idle, and every other field is then its zero value.
+	Entry bool
+	// Status is what the subscribers were last told of the entry. A lease that has reached its expiry is told as EXPIRED, whether or
+	// not the function of its expiry has run, as Lease does not serve it either.
+	Status credential.ReplacementStatus
+	// Served says that a lease is served now, and Expires is when it ends of itself. A lease is served until Expires, also while a
+	// renewal of it fails.
+	Served  bool
+	Expires time.Time
+	// Renewing says that the lease that is served is being extended in place now.
+	Renewing bool
+	// Parked is why the entry needs a person, and nothing is attempted for it until Reset: it is ParkNone for an entry that is not parked.
+	Parked ParkReason
+	// Failure is how the last attempt failed when it did and the entry is not parked: ErrAccessRequired, ErrNotConfigured or
+	// ErrUnavailable, matched with errors.Is, or an InputError for an input that needs a sign-in. It is nil after an attempt that
+	// succeeded, and before any.
+	Failure error
+	// Input is the name of the input that the entry is parked for or whose failure the last attempt ended in, and is empty when no input
+	// is to blame.
+	Input string
+}
+
+// State says where the lease of the recipe stands (see LeaseState), without asking the recipe book or the backend: a recipe whose
+// entry the cache does not have is a recipe that nothing has asked a lease of.
+func (c *LeaseCache) State(plugin string, id CredentialID) LeaseState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.entries[entryKey{plugin: plugin, id: id}]
+	if e == nil {
+		return LeaseState{
+			Entry: false, Status: "", Served: false, Expires: time.Time{}, Renewing: false, Parked: ParkNone, Failure: nil, Input: "",
+		}
+	}
+	state := LeaseState{
+		Entry: true, Status: e.status, Served: false, Expires: time.Time{}, Renewing: false, Parked: e.parked, Failure: nil, Input: e.input,
+	}
+	if e.blocked == nil {
+		state.Failure = e.failed
+	}
+	if g := e.cur; g != nil {
+		if c.clock.Now().Before(g.expiry) {
+			state.Served, state.Expires = true, g.expiry
+			state.Renewing = e.flight != nil && e.flight.kind == renewAttempt
+		} else {
+			state.Status = credential.StatusExpired
+		}
+	}
+	return state
+}
+
+// Observe makes f the function that is told of each recipe whose state changed, with the plugin that has it and its ID, from now on
+// (nil ends it): its entry was made or evicted, a lease was published (a new one, a renewal, a withdrawal, the expiry), an attempt
+// failed, or the recipe was parked or reset. It is not told when a renewal of a lease that is served begins or ends, which is not
+// a change of what a lease is, and a recipe whose state changed more than once before f ran is told once. f is called from a
+// goroutine of the cache's own with none of its locks held, so it may call the cache and may take its time, and it is not called
+// after Close returns; the recipes that were waiting to be told of when the cache was closed are not told of at all.
+func (c *LeaseCache) Observe(f func(plugin string, id CredentialID)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	c.observer = f
+	if f == nil {
+		clear(c.pending)
+		return
+	}
+	if !c.watching {
+		c.watching = true
+		c.telling.Add(1)
+		go c.tell()
+	}
+}
+
+// tell is the goroutine that calls the observer: it takes the recipes that are waiting and tells the observer of each, with no lock
+// held, until the cache is closed. An observer that panics does not end it, or the host.
+func (c *LeaseCache) tell() {
+	defer c.telling.Done()
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.wake:
+		}
+		c.mu.Lock()
+		observer := c.observer
+		batch := make([]entryKey, 0, len(c.pending))
+		for key := range c.pending {
+			batch = append(batch, key)
+		}
+		clear(c.pending)
+		c.mu.Unlock()
+		if observer == nil {
+			continue
+		}
+		for _, key := range batch {
+			if c.ctx.Err() != nil {
+				return
+			}
+			c.observed(observer, key)
+		}
+	}
+}
+
+// observed tells the observer of a recipe, and recovers an observer that panics: nothing of what it raised is kept.
+func (c *LeaseCache) observed(observer func(plugin string, id CredentialID), key entryKey) {
+	defer func() { _ = recover() }()
+	observer(key.plugin, key.id)
+}
+
+// noteLocked makes the observer, when there is one, be told that the state of the entry's recipe changed. It does no more than put
+// the recipe in a set and wake the goroutine that tells, so that it is called with the cache's lock held and never blocks.
+func (c *LeaseCache) noteLocked(e *entry) {
+	if c.observer == nil {
+		return
+	}
+	c.pending[e.key] = struct{}{}
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Reject acts only when the lease with this handle and revision is the current one (see Rejection), whatever the caller found
@@ -550,7 +877,7 @@ func (c *LeaseCache) Reject(_ context.Context, who Requester, id CredentialID, h
 	c.endFlightLocked(e, g)
 	drop := c.endLocked(g)
 	if e.blocked != nil || (!e.rejectedAt.IsZero() && now.Sub(e.rejectedAt) < rejectWindow) {
-		c.blockLocked(e)
+		c.blockLocked(e, ParkRejected, ErrSignInRequired)
 	} else {
 		e.rejectedAt = now
 		c.cancelAttemptLocked(e)
@@ -560,8 +887,9 @@ func (c *LeaseCache) Reject(_ context.Context, who Requester, id CredentialID, h
 		}
 	}
 	c.wakeLocked(e)
+	c.retiring.Add(len(drop))
 	c.mu.Unlock()
-	c.retireAll(drop)
+	c.retireCounted(drop)
 	return nil
 }
 
@@ -601,7 +929,7 @@ func (c *LeaseCache) unsubscribe(e *entry, sub *subscription) {
 // Reset ends the parking of a recipe that needs a person: it forgets its failures and rejections and starts an attempt now. An
 // attempt that was under way when the recipe was parked began before the person acted, and what it finds does not answer what
 // they did: it is ended, and the attempt that Reset makes follows it. Reset reports whether the recipe was parked. It is how
-// the host acts on what a person did, which a later change calls.
+// the host acts on what a person did (IssuedCredentials.Reset).
 func (c *LeaseCache) Reset(plugin string, id CredentialID) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -609,7 +937,15 @@ func (c *LeaseCache) Reset(plugin string, id CredentialID) bool {
 	if e == nil || e.blocked == nil {
 		return false
 	}
+	c.resetLocked(e)
+	return true
+}
+
+// resetLocked is Reset for an entry that is parked.
+func (c *LeaseCache) resetLocked(e *entry) {
 	e.blocked, e.failed, e.failures, e.retryAt, e.rejectedAt = nil, nil, 0, time.Time{}, time.Time{}
+	e.parked, e.input = ParkNone, ""
+	c.noteLocked(e)
 	now := c.clock.Now()
 	e.activity = now
 	if e.cur == nil && e.status != credential.StatusIssuing {
@@ -622,11 +958,81 @@ func (c *LeaseCache) Reset(plugin string, id CredentialID) bool {
 		c.startFlightLocked(e, e.nextKind(now))
 	}
 	c.wakeLocked(e)
-	return true
+}
+
+// Forget ends the entries that match picks out (see Forget): match is called with the cache's lock held, once for each entry, with
+// the plugin the entry is for, the ID of its recipe and the issuer that the recipe names, and must not call the cache.
+func (c *LeaseCache) Forget(match func(plugin string, id CredentialID, issuer credential.IssuerRef) bool) {
+	c.mu.Lock()
+	c.forgets++
+	var drop []*grant
+	for _, e := range c.entries {
+		if !match(e.key.plugin, e.key.id, e.recipe.Issuer) {
+			continue
+		}
+		c.removeLocked(e)
+		if fl := e.flight; fl != nil {
+			fl.cancel()
+		}
+		cur := e.cur
+		e.cur = nil
+		drop = append(drop, c.endLocked(cur)...)
+		c.publishLocked(e, credential.StatusUnbound)
+		clear(e.subs)
+	}
+	c.retiring.Add(len(drop))
+	c.mu.Unlock()
+	c.retireCounted(drop)
+}
+
+// InputGone is told that the credential of the plugin was deleted: the recipes that name it as one of their inputs cannot be issued
+// without it, and nothing makes it again, because an id is not made twice. The entries of those recipes lose their lease, which is
+// withdrawn as Forget withdraws it, and an attempt that is under way is ended; their subscribers are told that the credential is unbound;
+// and the entries are parked for it (ParkInputGone), so that the recipe is kept, and says what it waits for. An entry that was parked
+// already is parked for this instead, whatever it was parked for: a sign-in that the issuer wanted or a refusal that it made cannot be
+// put right once the credential that the recipe reads is gone, and what a person is told is which input is gone. A recipe that has no
+// entry is not touched: its first attempt finds the input gone, and parks it then.
+func (c *LeaseCache) InputGone(owner string, id CredentialID) {
+	c.mu.Lock()
+	var drop []*grant
+	for _, e := range c.entries {
+		slot, named := e.recipe.input(owner, id)
+		if !named {
+			continue
+		}
+		if fl := e.flight; fl != nil {
+			fl.cancel()
+		}
+		cur := e.cur
+		e.cur = nil
+		drop = append(drop, c.endLocked(cur)...)
+		c.publishLocked(e, credential.StatusUnbound)
+		clear(e.subs)
+		e.parked, e.blocked, e.input = ParkNone, nil, slot
+		c.blockLocked(e, ParkInputGone, &InputError{Slot: slot, Failure: InputGone})
+		c.wakeLocked(e)
+	}
+	c.retiring.Add(len(drop))
+	c.mu.Unlock()
+	c.retireCounted(drop)
+}
+
+// InputReplaced is told that the credential of the plugin that recipes name as an input was replaced, so that what the issuer reads of it
+// is other than it was. A recipe that is parked because the issuer refused what it was asked or what it made for good, which may have
+// been what it read, is reset, as a person who found the cause would reset it. Any other entry is left as it is: a lease that is served
+// is not made again, and one whose attempts fail for the input is attempted again at its own time.
+func (c *LeaseCache) InputReplaced(owner string, id CredentialID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.entries {
+		if _, named := e.recipe.input(owner, id); named && e.parked == ParkRefused {
+			c.resetLocked(e)
+		}
+	}
 }
 
 // Close ends the cache (see Close). It returns when no goroutine of the cache is left, and a call that finds the cache closed
-// returns when the one that closed it has finished. A backend must not call it from a call that the cache is making.
+// returns when the one that closed it has finished. A backend or an observer must not call it from a call that the cache is making.
 func (c *LeaseCache) Close() {
 	c.closing.Lock()
 	defer c.closing.Unlock()
@@ -656,14 +1062,18 @@ func (c *LeaseCache) Close() {
 	c.join()
 }
 
-// join waits for every attempt and every timer function that is running. Nothing is started once the cache is closed.
+// join waits for every attempt, every timer function that is running, every retirement that a caller began and the goroutine that
+// tells the observer. Nothing is started once the cache is closed.
 func (c *LeaseCache) join() {
 	c.flying.Wait()
 	c.firing.Wait()
+	c.retiring.Wait()
+	c.telling.Wait()
 }
 
 // entryFor returns the entry of a recipe, which it makes from the recipe book's answer when there is none. It returns with the
-// cache's lock held, and with none when it fails.
+// cache's lock held, and with none when it fails. The book is asked with no lock held, and a call of Forget can run meanwhile and
+// find no entry to end, for the recipe that the book is saying may be the one that was deleted: the book is asked again then.
 func (c *LeaseCache) entryFor(ctx context.Context, who Requester, id CredentialID) (*entry, error) {
 	key := entryKey{plugin: who.Plugin, id: id}
 	c.mu.Lock()
@@ -674,6 +1084,7 @@ func (c *LeaseCache) entryFor(ctx context.Context, who Requester, id CredentialI
 	if e := c.entries[key]; e != nil {
 		return e, nil
 	}
+	forgets := c.forgets
 	c.mu.Unlock()
 	recipe, err := c.recipes.Recipe(ctx, who, id)
 	if err != nil {
@@ -681,6 +1092,10 @@ func (c *LeaseCache) entryFor(ctx context.Context, who Requester, id CredentialI
 			return nil, ctxErr
 		}
 		return nil, failureOf(err)
+	}
+	if recipe.MaxTTL > 0 && recipe.MaxTTL < MinLeaseTTL {
+		// No lease of a cap that is below the least that can be served is ever made.
+		return nil, ErrNotConfigured
 	}
 	c.mu.Lock()
 	if c.closed {
@@ -690,6 +1105,10 @@ func (c *LeaseCache) entryFor(ctx context.Context, who Requester, id CredentialI
 	if e := c.entries[key]; e != nil {
 		return e, nil
 	}
+	if c.forgets != forgets {
+		c.mu.Unlock()
+		return c.entryFor(ctx, who, id)
+	}
 	return c.newEntryLocked(key, recipe), nil
 }
 
@@ -698,11 +1117,12 @@ func (c *LeaseCache) newEntryLocked(key entryKey, recipe Recipe) *entry {
 	c.revision++
 	e := &entry{
 		protected: protected{}, key: key, recipe: recipe, limit: leaseLimit(recipe),
-		status: credential.StatusIssuing, revision: c.revision, cur: nil, blocked: nil, failed: nil, failures: 0,
+		status: credential.StatusIssuing, revision: c.revision, cur: nil, blocked: nil, parked: ParkNone, failed: nil, failures: 0, input: "",
 		retryAt: time.Time{}, rejectedAt: time.Time{}, flight: nil, attempt: nil, epoch: 0, idle: nil,
 		activity: c.clock.Now(), clones: 0, subs: make(map[*subscription]struct{}), changed: make(chan struct{}), removed: false,
 	}
 	c.entries[key] = e
+	c.noteLocked(e)
 	c.armIdleLocked(e, idleTimeout)
 	return e
 }
@@ -731,6 +1151,7 @@ func (e *entry) nextKind(now time.Time) attemptKind {
 func (c *LeaseCache) publishLocked(e *entry, status credential.ReplacementStatus) uint64 {
 	c.revision++
 	e.revision, e.status = c.revision, status
+	c.noteLocked(e)
 	next := credential.Replacement{Revision: e.revision, Status: status}
 	for sub := range e.subs {
 		sub.notify(next)
@@ -812,6 +1233,7 @@ func (c *LeaseCache) idleCheck(e *entry) {
 		wait = idleTimeout - c.clock.Now().Sub(e.activity)
 		if wait <= 0 {
 			c.removeLocked(e)
+			c.noteLocked(e)
 			cur := e.cur
 			e.cur = nil
 			drop := c.endLocked(cur)
@@ -870,24 +1292,42 @@ func (c *LeaseCache) retireAll(grants []*grant) {
 	}
 }
 
-// retire tells the backend that a lease is retired, and wipes what is left of it.
+// retireCounted retires grants that the caller counted in retiring, with the lock held, and stops counting them as they are done.
+func (c *LeaseCache) retireCounted(grants []*grant) {
+	for _, g := range grants {
+		c.retire(g)
+		c.retiring.Done()
+	}
+}
+
+// retire tells the backend that a lease is retired, and wipes what is left of it. A backend that panics does not end the host,
+// and the lease is wiped all the same.
 func (c *LeaseCache) retire(g *grant) {
+	defer func() {
+		g.material.Wipe()
+		clear(g.handle)
+		clear(g.state)
+	}()
+	defer func() { _ = recover() }()
 	c.backend.Retire(RetireCall{
 		protected: protected{}, Recipe: g.entry.recipe, Handle: g.handle, Revision: g.revision, Expiry: g.expiry, State: g.state,
 	})
-	g.material.Wipe()
-	clear(g.handle)
-	clear(g.state)
 }
 
-// blockLocked parks the entry: it needs a person, nothing is attempted until Reset, and its subscribers are told when it has no
-// lease to serve (one that is served is withdrawn when it expires).
-func (c *LeaseCache) blockLocked(e *entry) {
-	e.blocked, e.failed = ErrSignInRequired, ErrSignInRequired
+// blockLocked parks the entry for the reason: it needs a person, nothing is attempted until Reset, and its subscribers are told when it
+// has no lease to serve (one that is served is withdrawn when it expires, and they are told then). Lease answers what the entry was parked
+// with, which is that the issuer needs a person for every reason but the credential of an input being gone. An entry that is parked
+// already keeps the reason that it was parked for, and the answer, unless the caller clears them first (InputGone does).
+func (c *LeaseCache) blockLocked(e *entry, why ParkReason, answer error) {
+	if e.blocked == nil {
+		e.parked, e.blocked = why, answer
+	}
+	e.failed = e.blocked
 	c.cancelAttemptLocked(e)
 	if e.cur == nil {
 		c.publishLocked(e, credential.StatusNeedsInteraction)
 	}
+	c.noteLocked(e)
 }
 
 // startFlightLocked starts an attempt for the entry, which has none. A renewal names the lease it extends, and carries copies of
@@ -931,8 +1371,19 @@ func (c *LeaseCache) fly(ctx context.Context, e *entry, fl *flight) {
 	c.retireAll(drop)
 }
 
-// call makes the call of an attempt to the backend.
+// call makes the call of an attempt to the backend. A backend that panics fails the attempt, whatever it was doing.
 func (c *LeaseCache) call(ctx context.Context, fl *flight) (Issued, error) {
+	var issued Issued
+	err := errBackendPanic // what is left of an attempt that panicked
+	func() {
+		defer func() { _ = recover() }()
+		issued, err = c.callBackend(ctx, fl)
+	}()
+	return issued, err
+}
+
+// callBackend is the backend call of an attempt, which wipes the copies of what a renewal was given once it returns or panics.
+func (c *LeaseCache) callBackend(ctx context.Context, fl *flight) (Issued, error) {
 	if fl.kind == renewAttempt {
 		defer clear(fl.renew.Handle)
 		defer clear(fl.renew.State)
@@ -956,7 +1407,7 @@ func discarded(e *entry, issued Issued) *grant {
 	at, _ := issued.Expiry.ExpiresAt()
 	return &grant{
 		protected: protected{}, entry: e, handle: nil, digest: [sha256.Size]byte{}, revision: 0, material: issued.Material,
-		state: issued.State, expiry: at, renewable: false, expiring: nil, clones: 0, ended: true,
+		state: issued.State, expiry: at, audience: nil, renewable: false, expiring: nil, clones: 0, ended: true,
 	}
 }
 
@@ -999,22 +1450,40 @@ func (c *LeaseCache) landLocked(e *entry, fl *flight, issued Issued, err error, 
 
 // failLocked is what comes of a failed attempt (see Failures).
 func (c *LeaseCache) failLocked(e *entry, err error, now time.Time) {
-	e.failed = failureOf(err)
+	e.failed, e.input = failureOf(err), ""
 	e.failures++
-	if errors.Is(e.failed, ErrSignInRequired) {
-		c.blockLocked(e)
-	} else {
+	var input *InputError
+	if errors.As(e.failed, &input) {
+		e.input = input.Slot
+	}
+	switch {
+	case input != nil && input.Failure == InputGone:
+		c.blockLocked(e, ParkInputGone, e.failed)
+	case input == nil && errors.Is(e.failed, ErrSignInRequired):
+		c.blockLocked(e, ParkSignIn, ErrSignInRequired)
+	case input == nil && errors.Is(e.failed, ErrPermanent):
+		c.blockLocked(e, ParkRefused, ErrSignInRequired)
+	default:
 		e.retryAt = now.Add(c.backoff(e.failures))
 		c.scheduleLocked(e, e.retryAt)
 	}
 	c.wakeLocked(e)
+	c.noteLocked(e)
 }
 
-// failureOf is the fixed answer that stands for an error of a backend or of the recipe book: nothing of the error is kept.
+// failureOf is the fixed answer that stands for an error of a backend or of the recipe book: nothing of the error is kept but the
+// input that failed, which is the issuer's declaration.
 func failureOf(err error) error {
+	var input *InputError
 	switch {
+	case errors.As(err, &input):
+		return &InputError{Slot: input.Slot, Failure: input.Failure}
 	case errors.Is(err, ErrSignInRequired):
 		return ErrSignInRequired
+	case errors.Is(err, ErrPermanent):
+		return ErrPermanent
+	case errors.Is(err, ErrAccessRequired):
+		return ErrAccessRequired
 	case errors.Is(err, ErrNotConfigured):
 		return ErrNotConfigured
 	default:
@@ -1032,7 +1501,7 @@ func (c *LeaseCache) installLocked(e *entry, fl *flight, issued Issued, now time
 	if fl.kind == renewAttempt && g != nil {
 		g.material.Wipe()
 		clear(g.state)
-		g.material, g.state, g.expiry, g.renewable = issued.Material, issued.State, at, issued.Renewable
+		g.material, g.state, g.expiry, g.renewable, g.audience = issued.Material, issued.State, at, issued.Renewable, issued.Audience
 	} else {
 		old := e.cur
 		e.cur = nil
@@ -1040,13 +1509,13 @@ func (c *LeaseCache) installLocked(e *entry, fl *flight, issued Issued, now time
 		handle := newLeaseHandle()
 		g = &grant{
 			protected: protected{}, entry: e, handle: handle, digest: sha256.Sum256(handle), revision: 0, material: issued.Material,
-			state: issued.State, expiry: at, renewable: issued.Renewable, expiring: nil, clones: 0, ended: false,
+			state: issued.State, expiry: at, audience: issued.Audience, renewable: issued.Renewable, expiring: nil, clones: 0, ended: false,
 		}
 		c.grants[g.digest] = g
 		e.cur = g
 	}
 	g.revision = c.publishLocked(e, credential.StatusActive)
-	e.failed, e.failures, e.retryAt = nil, 0, time.Time{}
+	e.failed, e.failures, e.retryAt, e.input = nil, 0, time.Time{}, ""
 	c.stopLocked(g.expiring)
 	g.expiring = c.afterLocked(at.Sub(c.clock.Now()), func() { c.expire(e, g, at) })
 	c.scheduleLocked(e, now.Add(c.renewDelay(at.Sub(now), issued.RenewAfter, now)))
@@ -1054,9 +1523,9 @@ func (c *LeaseCache) installLocked(e *entry, fl *flight, issued Issued, now time
 	return drop
 }
 
-// expire is the function of the timer of a grant's expiry: the lease is not served any more, EXPIRED is published, and a
-// renewal that is under way is ended. A timer for an expiry that the grant does not have any more (it was renewed), or for a
-// grant that is not current, does nothing.
+// expire is the function of the timer of a grant's expiry: the lease is not served any more, EXPIRED is published (NEEDS_INTERACTION
+// when the entry is parked: what it waits for is a person), and a renewal that is under way is ended. A timer for an expiry that
+// the grant does not have any more (it was renewed), or for a grant that is not current, does nothing.
 func (c *LeaseCache) expire(e *entry, g *grant, at time.Time) {
 	c.mu.Lock()
 	if c.closed || e.removed || e.cur != g || !g.expiry.Equal(at) {
@@ -1066,7 +1535,11 @@ func (c *LeaseCache) expire(e *entry, g *grant, at time.Time) {
 	e.cur = nil
 	c.endFlightLocked(e, g)
 	drop := c.endLocked(g)
-	c.publishLocked(e, credential.StatusExpired)
+	status := credential.StatusExpired
+	if e.blocked != nil {
+		status = credential.StatusNeedsInteraction
+	}
+	c.publishLocked(e, status)
 	c.wakeLocked(e)
 	c.mu.Unlock()
 	c.retireAll(drop)

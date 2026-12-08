@@ -186,8 +186,8 @@ function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, pr
     problems.push(`${at}.icon is not a glyph name`);
   }
 
-  if (page.layout !== undefined && page.layout !== 'document' && page.layout !== 'pane') {
-    problems.push(`${at}.layout is neither "document" nor "pane"`);
+  if (page.layout !== undefined && page.layout !== 'document' && page.layout !== 'pane' && page.layout !== 'frame') {
+    problems.push(`${at}.layout is none of "document", "pane" and "frame"`);
   }
 
   if (page.subject !== undefined && !isText(page.subject)) {

@@ -89,7 +89,7 @@ const CHANGES: readonly ChangeListRow[] = [
 
 /**
  * The changes of many things in a window, newest first, grouped by day. A kind glyph from the window's visual source, the kind in bold and the name; a gap in its
- * place (hatched, how long, why, and that changes in it are unknown, not absent); a change found after the gap, with no time. Up and Down move one row, and the gap takes the
+ * place (a hatched divider with how long it lasted; hover it for when, why, and that changes in it are unknown, not absent); a change found after the gap, with a tilde in place of its time. Up and Down move one row, and the gap takes the
  * focus so that it is read; Enter on it asks to move the time to the start of the gap.
  */
 export const Changes = () => {
@@ -101,7 +101,7 @@ export const Changes = () => {
   );
 };
 
-/** Part of the window was not observed: the gap is kept in its place, and the change found after it has no time and says so. */
+/** Part of the window was not observed: the gap is kept in its place, and the change found after it has a tilde in place of its time, and the span in its tip. */
 export const PartlyObserved = () => (
   <Stage>
     <ChangeList state="ready" aria-label="Changes between Dec 4, 00:00 and Dec 5, 00:00" timeZone="UTC" rows={CHANGES.slice(0, 4)} onSelect={noop} onGapActivate={noop} />

@@ -1,4 +1,4 @@
-import { InspectorPanel, useMenu } from '@omniviewdev/kit';
+import { InspectorPanel, ResourceChip, TagList, useMenu } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './InspectorPanel.examples.module.css';
 
@@ -111,5 +111,31 @@ export const LongContent = () => (
       onCopy={noop}
       onClose={noop}
     />
+  </Region>
+);
+
+/** The thing's own glyph, as the window's visual store has it (`visual`): the key of the thing, the key of its kind and the glyph to draw until the store has one. Here no store is provided, so the fallback is drawn. */
+export const WithVisual = () => (
+  <Region>
+    <InspectorPanel
+      title="checkout-7f9c"
+      visual={{ visual: 'res:checkout-7f9c', type: 'type:orders/deployment', fallback: 'server' }}
+      meta="Deployment · north-1"
+      status={{ role: 'running', label: 'Running' }}
+      rows={[{ label: 'Region', value: 'checkout' }]}
+      onClose={noop}
+    />
+  </Region>
+);
+
+/** The owner's own parts after the facts and the notice, in the body, 12 px from them: the labels of the thing and the things it is related to. They scroll with the facts. */
+export const WithBody = () => (
+  <Region>
+    <InspectorPanel title="checkout-7f9c" icon="server" meta="Deployment · north-1" rows={[{ label: 'Region', value: 'checkout' }]} onClose={noop}>
+      <TagList label="Labels" items={[{ key: 'app', value: 'checkout' }, { key: 'tier', value: 'backend' }, { key: 'canary' }]} />
+      <ResourceChip kind="Service" icon="network">
+        checkout-svc
+      </ResourceChip>
+    </InspectorPanel>
   </Region>
 );

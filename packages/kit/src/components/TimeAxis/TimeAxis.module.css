@@ -30,12 +30,14 @@
     min-block-size: var(--ov-control-height);
   }
 
+  /* The readout: the title, then what is known about it. It asks for a line of its own before it is cut: a row too narrow for the readout and the controls puts the controls on the next line, and a readout longer than its line goes on under its title. Nothing is clipped. */
   .readout {
     display: flex;
-    flex: 1 1 160px;
+    flex: 1 1 300px;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--ov-spacing-8);
-    min-inline-size: 0;
+    gap: 0 var(--ov-spacing-8);
+    min-inline-size: min(300px, 100%);
   }
 
   .title {
@@ -47,11 +49,9 @@
 
   .detail {
     min-inline-size: 0;
-    overflow: hidden;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 
   .reading {

@@ -1,0 +1,44 @@
+@layer ov.shell {
+  /* The section's title and what goes with it: the mark that the list is out of date. */
+  .lane {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-block-size: var(--ov-lh-16);
+  }
+
+  /* One group for each connection: its name and plugin, then its rows. */
+  .groups,
+  .rows {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .groups {
+    gap: var(--ov-spacing-12);
+  }
+
+  .rows {
+    gap: var(--ov-spacing-4);
+  }
+
+  .group {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* A list that could not be refreshed is dimmed: what it shows may be out of date. */
+  .groups[data-ov-stale='true'] {
+    opacity: 0.6;
+  }
+}

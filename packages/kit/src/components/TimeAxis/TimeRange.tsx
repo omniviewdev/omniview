@@ -22,7 +22,7 @@ import { useShared } from './useShared';
 import { WindowHandles, type WindowEnd, type WindowEndName } from './WindowHandles';
 import { WORDS } from './words';
 
-export type TimeRangeProps = Omit<TimeAxisProps, 'value' | 'compareWith' | 'onCommit' | 'onPreview' | 'followLive'> & {
+export type TimeRangeProps = Omit<TimeAxisProps, 'value' | 'compareWith' | 'onCommit' | 'onPreview' | 'followLive' | 'liveDetail'> & {
   /** The chosen window: from the first grip to the second. Instants are decimal microseconds since the Unix epoch, as text. */
   readonly window: TimeSpan;
   /**
@@ -69,7 +69,6 @@ export function TimeRange(props: TimeRangeProps) {
         end={null}
         details={undefined}
         strip={null}
-        legend={null}
         list={null}
         description=""
         announcement=""
@@ -92,7 +91,7 @@ type ReadyProps = {
 };
 
 function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: ReadyProps) {
-  const { label, range, bands, density, bucketMinutes, now, zone, timeZone, busy, loading, onCollapsedChange, restIn, note, changeAt, title, window: given, ...rest } = props;
+  const { label, range, bands, density, bucketMinutes, now, zone, timeZone, busy, loading, onCollapsedChange, restIn, changeAt, title, window: given, ...rest } = props;
   const shared = useShared({ props, data, ids, width, size, zoneFor: given.from, summaryPrefix: '' });
   const { text, highest, coverageOf, off, narrow } = shared;
 
@@ -268,9 +267,8 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
   // The readout: the window in words, then the zone; while it is moved, what is shown and what will be read.
   const wordsOf = (from: bigint, to: bigint) => windowWords(text, from, to);
   const zoneLabel = zoneNameAt(committed.from, shared.zoneName);
-  const extra = note === undefined || note === '' ? '' : ` · ${note}`;
-  const readDetail = scrub.via === 'pointer' ? 'Release to read' : 'Press Enter to read';
-  const detail = props.disabled !== undefined ? props.disabled.reason : loading === true ? WORDS.readingCoverage : previewing ? `Shown ${wordsOf(committed.from, committed.to)}. ${readDetail} ${wordsOf(shown.from, shown.to)}` : `${wordsOf(committed.from, committed.to)} · ${zoneLabel}${extra}`;
+  const readDetail = scrub.via === 'pointer' ? WORDS.releaseToRead : WORDS.enterToRead;
+  const detail = props.disabled !== undefined ? '' : loading === true ? WORDS.readingCoverage : previewing ? `${wordsOf(shown.from, shown.to)} \u00b7 ${readDetail}` : `${wordsOf(committed.from, committed.to)} \u00b7 ${zoneLabel}`;
   const readoutView = { title: title ?? WORDS.window, detail, busy: busy === true && !off && !previewing };
 
   const lastIndex = Number((highest - data.from) / data.step);
@@ -343,7 +341,6 @@ function ReadyRange({ props, data, ids, rootRef, width, size, collapsed }: Ready
       end={shared.end(null)}
       details={shared.details}
       strip={stripNode}
-      legend={shared.legend}
       list={shared.list}
       description={`Window ${windowLabel(text, committed.from, committed.to)}. ${shared.description}`}
       announcement={said}

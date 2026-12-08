@@ -204,7 +204,8 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 			return bad()
 		}
 		return s.getOperation(ctx, r, p, r.Operation == "operation.wait")
-	case "credentials.status", "credentials.declarations", "credentials.list", "credentials.bindings", "credentials.create", "credentials.replace", "credentials.rename", "credentials.delete", "credentials.bind", "credentials.unbind", "credentials.reset":
+	case "credentials.status", "credentials.declarations", "credentials.list", "credentials.bindings", "credentials.create", "credentials.replace", "credentials.rename", "credentials.delete", "credentials.bind", "credentials.unbind", "credentials.reset",
+		"credentials.issuers", "credentials.candidates", "credentials.create-issued", "credentials.reset-recipe":
 		return s.dispatchCredentials(ctx, r)
 	default:
 		return s.result(r, nil, devcontract.Fail(2, "unknown_operation", ""))
@@ -243,6 +244,14 @@ func (s *Server) dispatchCredentials(ctx context.Context, r devcontract.Request)
 		return credentialChange(s, r, credentials.Unbind)
 	case "credentials.reset":
 		return credentialChange(s, r, credentials.Reset)
+	case "credentials.issuers":
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.Issuers(ctx) })
+	case "credentials.candidates":
+		return credentialRead(s, r, func(p CredentialCandidatesParams) (any, error) { return credentials.Candidates(ctx, p) })
+	case "credentials.create-issued":
+		return credentialChange(s, r, credentials.CreateIssued)
+	case "credentials.reset-recipe":
+		return credentialChange(s, r, credentials.ResetRecipe)
 	}
 	return s.result(r, nil, devcontract.Fail(credentialInvalidExit, "unknown_operation", ""))
 }

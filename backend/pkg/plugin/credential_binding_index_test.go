@@ -803,7 +803,7 @@ func TestWhatAStartDecidedFromTheIndexIsAskedOnlyWhileThePluginsBindingsAreUnrea
 
 	require.True(t, grant(connection))
 	unreadable := map[string]bindingRecord{bindingRecordID(bindingPluginA, connection): bindingRecordUnreadable}
-	require.True(t, table.install(bindingPluginA, nil, unreadable, 0, 0), "the plugin's bindings are read, and the record of this connection cannot be")
+	require.True(t, table.install(bindingPluginA, nil, nil, unreadable, 0, 0), "the plugin's bindings are read, and the record of this connection cannot be")
 	require.False(t, attachable(connection), "the table says so, and the decision that was made before is gone")
 	require.False(t, grant("late"), "a decision that came after the read is not granted: the table is what is asked")
 	require.Empty(t, table.provisional)
@@ -816,7 +816,7 @@ func TestWhatAStartDecidedFromTheIndexIsAskedOnlyWhileThePluginsBindingsAreUnrea
 	table.dropAll()
 	require.False(t, table.grantProvisional(bindingPluginA, connection, staleDropped, staleChanged), "the store was reset since the index was read")
 	staleDropped, staleChanged = table.marks(bindingPluginA)
-	require.NoError(t, table.apply(bindingPluginA, connection, map[string]credentialhost.CredentialID{api: "a-credential"}, staleDropped))
+	require.NoError(t, table.apply(bindingPluginA, connection, map[string]credentialhost.CredentialID{api: "a-credential"}, nil, staleDropped))
 	require.False(t, table.grantProvisional(bindingPluginA, connection, staleDropped, staleChanged), "the table was changed since the index was read")
 	require.Empty(t, table.provisional)
 
@@ -848,7 +848,7 @@ func TestADecisionFromTheIndexThatTheTableOvertookIsRefusedAndGrantsNothing(t *t
 			b := &f.pm.credentialBinds
 			dropped, changed := b.marks(bindingPluginA)
 			loaded := map[string]map[string]credentialhost.CredentialID{connection: {api: credential}}
-			assert.True(t, b.install(bindingPluginA, loaded, nil, dropped, changed))
+			assert.True(t, b.install(bindingPluginA, loaded, nil, nil, dropped, changed))
 		}},
 		{"the table is dropped", func(f *bindingFixture, _ string, _ credentialhost.CredentialID) {
 			f.pm.credentialBinds.drop(bindingPluginA)

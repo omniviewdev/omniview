@@ -1,4 +1,4 @@
-import type { AccessRoute, ResourceReference } from './domain';
+import type { AccessRoute, ResourceReference, ScopeEntry } from './domain';
 
 // What the host's graph history answers: how the resources of a connection, and the relationships between them, changed
 // over time. Handwritten beside the host's generated transport types, like `graph.ts`, so that a window never imports a
@@ -12,7 +12,7 @@ import type { AccessRoute, ResourceReference } from './domain';
 export type GraphHistoryInstant = string;
 
 /** Why the history cannot be served. A window chooses its words from this set, never from text. */
-export type GraphHistoryReason = 'file' | GraphHistoryBuildReason;
+export type GraphHistoryReason = 'off' | 'file' | GraphHistoryBuildReason;
 
 // graph-history: remove at publication
 /** This build of the host does not include a graph history. */
@@ -39,6 +39,144 @@ export type GraphHistoryInfo = {
   /** The earliest instant any recorded history reaches back to, empty when nothing is recorded. */
   readonly historyStart: GraphHistoryInstant;
   readonly settings: readonly GraphHistorySetting[];
+  /** How many steps around a resource a graph view shows to begin with: the person's setting, from 1 to 5. Zero when the history is not available. */
+  readonly neighbourhoodDepth: number;
+  /** What the host records of the connection the request names, when recording is on for it. */
+  readonly recording?: GraphHistoryRecording;
+};
+
+/** What the host does with one type of a connection: it follows it, or it says why not. */
+export type GraphHistoryTypeState = 'recording' | 'starting' | 'interrupted' | 'stopped' | 'noEnvironment' | 'overLimit' | 'unsupportedScope' | 'incomplete';
+
+export type GraphHistoryRecordedType = {
+  readonly type: string;
+  readonly state: GraphHistoryTypeState;
+  /** True when what is recorded of the type can never be complete: its members are listed scope by scope as they are met, so a scope never listed is a gap that cannot be ruled out. It is recorded, but nothing says that nothing else existed. */
+  readonly partial: boolean;
+  /** What the host records of the labels and the facts of the type's resources. Absent for a type the host does not follow. */
+  readonly details?: GraphHistoryDetails;
+  /**
+   * What stands of the details the host recorded of the type before its plugin declared it sensitive: they are still in the history, and readable there, until the person has chosen to remove them and the host has. Absent when the host has
+   * nothing to say of any. A page that shows the versions of a type whose `details` is `sensitive` can tell from it that older versions may still hold labels and facts.
+   */
+  readonly olderDetails?: GraphHistoryOlderDetails;
+};
+
+/**
+ * What stands of the details that the host recorded of a type before its plugin declared the type sensitive. The history keeps them until the host is asked to remove them, and the host asks the person first: nothing is removed before the
+ * person has been told and has chosen.
+ *
+ * - `awaiting`: they are still in the history and can be read, and nobody has said what to do with them.
+ * - `removing`: the person chose to remove them and the host is removing them, a few versions at a time. `removed` says how many versions have lost their details so far, and `failure` why the removal stopped, when it did.
+ * - `removed`: they were removed: no version of the type that began before `before` holds a label or a recorded fact any more. Their bytes may stay in the history's files until it is compacted, which `compacted` says.
+ * - `kept`: the person chose to keep them: they stay readable in the history, and the person may still choose to remove them.
+ */
+export type GraphHistoryOlderDetailsState = 'awaiting' | 'removing' | 'removed' | 'kept';
+
+/** Why the removal of older details stopped, in words that a window chooses its sentence from. The host goes on again later, and a failure that passes is no longer said. */
+export type GraphHistoryRemovalFailure = 'unavailable' | 'limit' | 'timedOut' | 'failed';
+
+/**
+ * The older details of one type of one connection: the details the host recorded of it before its plugin declared it sensitive. The history cannot say whether a version ever held details, so this is the host's own record: what it knows of how it recorded
+ * the type, and what the person decided. The details are in one history, which a person's connections may share: the question, the choice and the removal are about the history, and `also` names the other connections they are for.
+ */
+export type GraphHistoryOlderDetails = {
+  /** The resource type token. */
+  readonly type: string;
+  /** What the plugin calls the type, as the host last saw it, and the token when it has no name. */
+  readonly name: string;
+  readonly state: GraphHistoryOlderDetailsState;
+  /** How the host recorded the details of the type until its plugin declared it sensitive: `recorded` or `undeclared`. Absent when the host cannot say, because the history was written before it kept a record of that: the history may then hold details of the type, or none. */
+  readonly recorded?: GraphHistoryDetails;
+  /** The instant from which the host records no details of the type, empty when it cannot say. What it recorded before is what this is about. */
+  readonly stopped: GraphHistoryInstant;
+  /** The instant the person chose: to keep the details, or to remove them. Empty while the state is `awaiting`. */
+  readonly decided: GraphHistoryInstant;
+  /** The instant a removal removes the details recorded before: the versions that began before it. The history names it at the removal's first step, and the host fixes it earlier when details were recorded again, so that a removal never reaches them. Empty until it is fixed. */
+  readonly before: GraphHistoryInstant;
+  /** The number of versions that have lost their details to a removal, so far or in all. A removal that finds none to remove says zero. */
+  readonly removed: number;
+  /** The instant a removal ended. Empty until the state is `removed`. */
+  readonly finished: GraphHistoryInstant;
+  /** Why a removal that is not finished stopped. Absent when it did not. */
+  readonly failure?: GraphHistoryRemovalFailure;
+  /** True when the history was compacted after the removal ended, so that the removed details are gone from its files too. Until then they may remain there, in pages that the history reuses. */
+  readonly compacted: boolean;
+  /** The other connections that the question, the choice and the removal are for: connections to the same history, whose details of the type are the same details. Empty when this connection is the only one. */
+  readonly also: readonly GraphHistoryCoveredConnection[];
+  /** True when the history this is about is the one the connection used before: the connection now reaches another, and what stands here stands in the old one. */
+  readonly previous: boolean;
+};
+
+/** A connection that a question about older details is also for. */
+export type GraphHistoryCoveredConnection = {
+  readonly pluginID: string;
+  readonly connection: string;
+};
+
+/** The types of one connection that the host has something to say of: older details to decide about, to remove, removed, or kept. A connection with none is not listed. */
+export type GraphHistoryConnectionOlderDetails = {
+  readonly pluginID: string;
+  readonly connection: string;
+  /** Sorted by the types' tokens. */
+  readonly types: readonly GraphHistoryOlderDetails[];
+};
+
+/** One question a person was told about: a type and the instant from which the host records no details of it, as the person was shown them. */
+export type GraphHistoryOlderDetailsQuestion = {
+  readonly type: string;
+  /** The `stopped` of the older details the person was shown. A choice is refused when the question has changed since, so that it is never applied to a question the person did not see. */
+  readonly stopped: GraphHistoryInstant;
+};
+
+/** What a person chooses for the older details of some types of one connection: the questions are the ones the person was told about, and a type that is not among them is not decided, whatever its state is by then. */
+export type GraphHistoryOlderDetailsDecision = {
+  /** The connection. A connection is required, and a resource is not allowed. */
+  readonly target: GraphHistoryTarget;
+  /** The questions the choice is for: at least one. */
+  readonly types: readonly GraphHistoryOlderDetailsQuestion[];
+};
+
+/**
+ * What compacting the history asks of the disk, for a window to say before a person starts one: compacting rewrites the history's files, holds recording off for as long as it takes, and needs free disk of up to twice the size of the history's file.
+ * `usage.freeBytes` of the history's own report is space inside the file that the history reuses, and is not the free space of the disk, which this says.
+ */
+export type GraphHistoryCompactionCost = {
+  /** The size of the history's main file. */
+  readonly fileBytes: number;
+  /** The free space compacting may need: up to twice `fileBytes`. */
+  readonly neededBytes: number;
+  /** The space still free on the disk that holds the history. It says nothing while `freeKnown` is false. */
+  readonly freeBytes: number;
+  /** False when the host could not read the free space of the disk, which it then does not guess. */
+  readonly freeKnown: boolean;
+};
+
+/**
+ * What the host records of the labels and the facts of the resources of a type it follows, beyond what it records of every type: identity, incarnation,
+ * revision and relationships. The plugin of the type decides it, and the host applies what the plugin declares from the next observation on.
+ *
+ * - `recorded`: the labels as the plugin declares them recordable, some of them by their key alone (see `GraphHistoryVersion.withheldLabels`), and the facts
+ *   the plugin declares. A change of a fact it tracks makes a version. A fact it declares as last known is recorded with the version that another change
+ *   makes: while the host goes on observing the type a change of such facts alone makes no version, and the first listing after it starts observing the type
+ *   again (after a restart, a reconnect, recording turned off and on, or a change of the plugin's catalog) may make one for a resource whose last-known facts
+ *   moved meanwhile.
+ * - `undeclared`: the plugin does not declare which facts of the type to track, as a plugin built on an older SDK does not. Every fact is kept as last
+ *   known (as above), so while the host goes on observing the type only a change of labels or of relationships makes a version, and the first listing after it
+ *   starts observing the type again may make one for a change of facts alone.
+ * - `sensitive`: the plugin declares the type sensitive. Its identity, incarnation, revision and relationships are recorded, and no label and no fact.
+ */
+export type GraphHistoryDetails = 'recorded' | 'undeclared' | 'sensitive';
+
+/** What the host records of one connection whose recording is on, and what it leaves out. */
+export type GraphHistoryRecording = {
+  /** False while the connection is not connected: nothing is observed then. */
+  readonly connected: boolean;
+  /** True when the history has named the environment of the connection, which every read needs. */
+  readonly environment: boolean;
+  readonly types: readonly GraphHistoryRecordedType[];
+  /** The relationship types the plugin declares of which the host records no edge: selectors, and ones the plugin resolves itself. */
+  readonly unrecordedRelationships: readonly string[];
 };
 
 /** What a call is about: a plugin, one of its connections and, for a call about one resource, the resource. */
@@ -48,8 +186,11 @@ export type GraphHistoryTarget = {
   readonly reference?: ResourceReference;
 };
 
-/** A request that names no plugin and no connection asks about the history as a whole. */
-export type GraphHistoryInfoRequest = { readonly pluginID: string; readonly route: AccessRoute };
+/**
+ * A request that names no plugin and no connection asks about the history as a whole: leave `route` out. A route is decoded as a route of the host, which has a connection, so `{ connection: '' }` is refused as an invalid request before the
+ * call is made; a request that names a plugin names its connection too.
+ */
+export type GraphHistoryInfoRequest = { readonly pluginID: string; readonly route?: AccessRoute };
 
 /** The versions of one resource, newest first. */
 export type GraphHistoryRequest = {
@@ -66,7 +207,12 @@ export type GraphHistoryNeighbourhoodRequest = {
   readonly target: GraphHistoryTarget;
   /** Empty means now. */
   readonly at?: GraphHistoryInstant;
-  /** At most 5 in each direction. */
+  /**
+   * How far to follow the edges around the resource, at most 5 each. Each edge is followed in the sense of its
+   * relationship, which reads from one resource to another whichever end the history stores it on: `down` follows it
+   * from the resource it reads from to the one it reads to, and `up` the other way. From a pod, `up` reaches the
+   * resources that own it and `down` the node it runs on; from a deployment, `down` reaches the pods it owns.
+   */
   readonly up?: number;
   readonly down?: number;
   /** At most 64 relationships. Empty means all. */
@@ -75,11 +221,51 @@ export type GraphHistoryNeighbourhoodRequest = {
   readonly maxNodes?: number;
 };
 
-/** What changed in a window, for a connection. */
-export type GraphHistoryChangesRequest = {
+/**
+ * The resources of one type whose names begin with a prefix, as of an instant.
+ *
+ * It finds the resources that exist at the instant: one that was removed before it, or began after it, is not found, unless `includeRemoved` asks for the
+ * removed resources too. Each match says whether it still exists now. The read is of one type of the connection, in one scope or in every scope the caller may read.
+ */
+export type GraphHistoryFindRequest = {
+  /** The connection. A resource is not allowed. */
   readonly target: GraphHistoryTarget;
-  /** Limits the answer to one resource type. Empty means every type the caller may read. */
-  readonly type?: string;
+  /** The resource type token. Required. */
+  readonly type: string;
+  /** The identity dimensions of the resources, as their addresses have them. Empty means every scope of the type that the caller may read. */
+  readonly scope?: readonly ScopeEntry[];
+  /** What a name begins with, byte for byte: no wildcard and no folding of case. Empty lists the type. At most 512 bytes. */
+  readonly prefix?: string;
+  /** Empty means now. */
+  readonly at?: GraphHistoryInstant;
+  /** At most 250. The host's default applies when it is zero. */
+  readonly limit?: number;
+  /** The `next` of the page before. */
+  readonly cursor?: string;
+  /**
+   * Also find the resources that were removed before the instant, each as its last state: see `GraphHistoryMatch`. The read then has to consider every resource of the scope that was
+   * ever recorded, so a find of a whole type, or with a short prefix, may meet the bound on its work often: its page is then short, or empty, and has a `next`. Follow `next` until
+   * it is empty, and never take an empty page for the end of the list.
+   */
+  readonly includeRemoved?: boolean;
+};
+
+/**
+ * What changed among one resource and its neighbours in a window.
+ *
+ * The scope is the resource of `target` and the resources around it, followed as a neighbourhood follows them. In time it
+ * is the union of the neighbourhood as it was at the start of the window and as it was at its end: a resource that was
+ * linked to the target only inside the window, and is no longer linked at its end, is in neither, so its changes may be
+ * missing. A view that shows the result says so. No whole type and no whole connection is a scope.
+ */
+export type GraphHistoryChangesRequest = {
+  /** The connection and the resource. The resource is required. */
+  readonly target: GraphHistoryTarget;
+  /** How far to follow the edges around the resource, as a neighbourhood follows them: each edge in the sense of its relationship (see `GraphHistoryNeighbourhoodRequest`). At most 5 each; zero and zero is the resource alone. */
+  readonly up?: number;
+  readonly down?: number;
+  /** At most 64 relationships. Empty means all. */
+  readonly relationships?: readonly string[];
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
   /** At most 1000 entries, nodes and edges together. */
@@ -87,9 +273,26 @@ export type GraphHistoryChangesRequest = {
   readonly cursor?: string;
 };
 
-/** Since when, and when not, the populations of a connection were observed. */
+/** A population of a connection: the resources of one type in one scope. */
+export type GraphHistoryUnit = {
+  readonly type: string;
+  /** The identity dimensions of the resources, as their addresses have them. Empty means every scope of the type. */
+  readonly scope?: readonly ScopeEntry[];
+};
+
+/**
+ * Since when, and when not, populations of a connection were observed.
+ *
+ * With `units` the answer is about exactly those, and holds an entry for each that was ever observed, however long ago;
+ * a unit the caller may not read is not found. Without them it discovers what is observed now: the populations that are
+ * being observed or hold a resource that is live, all of them or, with `type`, those of one type. A population that was
+ * observed only in the past is found only when it is named.
+ */
 export type GraphHistoryCoverageRequest = {
   readonly target: GraphHistoryTarget;
+  /** At most 256. Empty asks to discover. */
+  readonly units?: readonly GraphHistoryUnit[];
+  /** Limits discovery to one resource type. Refused together with `units`. */
   readonly type?: string;
   readonly from?: GraphHistoryInstant;
   readonly to?: GraphHistoryInstant;
@@ -102,6 +305,11 @@ export type GraphHistoryStatementRequest = {
   readonly text: string;
   /** A JSON object of at most 16 KiB. */
   readonly params?: unknown;
+  /**
+   * The instant the statement reads as of, and now when empty. It is a parameter of the request: the host never edits the text of a statement to apply it. A statement whose
+   * text says `AS OF` reads as of that instant instead, and one that reads a window has no instant to apply; the answer's meta says which instant it is as of.
+   */
+  readonly at?: GraphHistoryInstant;
   /** Asks for the plan of the statement instead of its rows. */
   readonly explain?: boolean;
   /** At most 10000. 1000 when zero. */
@@ -111,11 +319,19 @@ export type GraphHistoryStatementRequest = {
 /** What the history of a connection holds. */
 export type GraphHistoryCatalogRequest = { readonly target: GraphHistoryTarget };
 
-/** A recorded resource, named the way the host names every resource, with the current authority of its connection. */
+/**
+ * A recorded resource, named the way the host names every resource, with the current authority of its connection.
+ *
+ * `addressKey` is the host's canonical key of the resource's address, the value a live record of the same resource carries as `HostRecord.addressKey`: draw the
+ * visual the host assigns to this very resource with `resourceVisualKey(addressKey)`, and compare resources by it, and never build one. The host computes it for a
+ * resource that no longer exists as for one that does. It holds no visual for a resource that is gone, so the visual store answers the default of its type for
+ * the key, and a view that opens the resource live may find nothing: decide from the `state` of the answer that gave the resource.
+ */
 export type GraphHistoryResource = {
   readonly pluginID: string;
   readonly route: AccessRoute;
   readonly reference: ResourceReference;
+  readonly addressKey: string;
 };
 
 /** A population: the resources of one type in one scope of one environment. */
@@ -135,18 +351,47 @@ export type GraphHistoryCoverage = {
   readonly unobserved: readonly GraphHistoryPopulation[];
   /** How many populations were not observed, when more than `unobserved` lists. */
   readonly unobservedTotal: number;
+  /**
+   * The earliest instant from which the history answers for what the read depends on. For one environment it is the start of its history. A read that reaches before the first
+   * observation of a population its answer depends on (`firstObserved`) names the latest of the start of the environment and of those first observations: the first instant from which
+   * every population it depends on has a history. Set whenever it is known, and always when `beforeHistoryStart` is.
+   */
   readonly historyStart: GraphHistoryInstant;
+  /**
+   * True when the read reaches before `historyStart`, so that the answer covers only the part from it on. A find that asks for the removed resources reaches back without a bound:
+   * it is true of it whenever the retention has deleted history, whether or not a removed resource was left out.
+   */
   readonly beforeHistoryStart: boolean;
 };
 
-/** Whether a resource still exists. A window never offers a live link to a resource that is gone. */
+/**
+ * Whether a resource still exists. A window never offers a live link to a resource that is gone. For a node that is `unresolved` there is no state that was returned, so the name is
+ * compared with nothing: `live` when something of that name exists now and `removed` when nothing does, never `historical`.
+ */
 export type GraphHistoryNodeState = 'live' | 'historical' | 'removed';
 
+/**
+ * One resource of a neighbourhood. `unresolved` asks whether the history holds a state of the resource at the instant that was read, and `state` how its name stands now. These are all
+ * the answers that go together:
+ *
+ * - `unresolved` false, `state` `live`: it existed at the instant, and exists now as the same object.
+ * - `unresolved` false, `state` `historical`: it existed at the instant, and its name now holds another object.
+ * - `unresolved` false, `state` `removed`: it existed at the instant, and has been removed since.
+ * - `unresolved` true, `state` `live`: a relationship names it at the instant, the history holds no state of it then, and something of that name exists now.
+ * - `unresolved` true, `state` `removed`: a relationship names it at the instant, the history holds no state of it then, and nothing of that name exists now.
+ *
+ * An unresolved node that is `historical` does not exist: there is no earlier state for the name to differ from.
+ */
 export type GraphHistoryNode = {
   readonly resource: GraphHistoryResource;
-  /** Steps from the root. Negative upstream, positive downstream. */
+  /** Edges from the root, followed in the sense of their relationships: negative for the nodes reached by `up`, positive for the ones reached by `down`. */
   readonly depth: number;
   readonly state: GraphHistoryNodeState;
+  /**
+   * True when the history holds no state of the resource at the instant that was read, and the resource is in the answer only because a relationship names it: it was never listed, or not yet
+   * listed then. Draw it as a resource that a relationship refers to and the history has not recorded, and offer no history of it at that instant.
+   */
+  readonly unresolved: boolean;
 };
 
 /** A relationship between two nodes of a neighbourhood, as it was recorded. `source` and `target` index `nodes`. */
@@ -167,17 +412,68 @@ export type GraphHistoryNeighbourhood = {
   readonly truncation: GraphHistoryTruncation;
 };
 
+/**
+ * One resource of a find: one that exists at the instant that was read, as it was then or, when the find asked for the removed resources (`includeRemoved`), one that did not exist
+ * then and had existed before it, as its last state.
+ *
+ * `removed` asks whether the resource existed at the instant that was read, and `state` how its name stands now, compared with the state that was returned of it. These are all the
+ * answers that go together:
+ *
+ * - `removed` false, `state` `live`: it existed at the instant, and exists now as the same object.
+ * - `removed` false, `state` `historical`: it existed at the instant, and its name now holds another object.
+ * - `removed` false, `state` `removed`: it existed at the instant, and has been removed since.
+ * - `removed` true, `state` `removed`: it did not exist at the instant, its last state having ended, and does not exist now.
+ * - `removed` true, `state` `live`: it did not exist at the instant, its last state having ended, and is back now as the same object.
+ * - `removed` true, `state` `historical`: it did not exist at the instant, its last state having ended, and its name now holds another object.
+ *
+ * A find of the state now, with no instant, returns the first and the fourth of these only. A window never offers a live link to a resource that is gone.
+ */
+export type GraphHistoryMatch = {
+  readonly resource: GraphHistoryResource;
+  readonly state: GraphHistoryNodeState;
+  /** True when the resource did not exist at the instant that was read. Only a find that asked for the removed resources has such a match. */
+  readonly removed: boolean;
+  /** When the last state of a removed resource ended, as the host noticed it: at or before the instant that was read. Empty when `removed` is false. */
+  readonly removedAt: GraphHistoryInstant;
+  /** As `GraphHistoryNodeChange.atGap` says of a change: the resource was removed after `removedGap` and no later than `removedAt`. Empty when the host saw the removal, and when `removed` is false. */
+  readonly removedGap: GraphHistoryInstant;
+};
+
+/**
+ * A page of the resources a find matched, in ascending order of scope and then name, byte for byte. `next` is the cursor of the next page, empty on the last. A
+ * page may hold fewer matches than its limit, or none, and still have a `next`, when the bound on the work of the read ended it (`truncation` names `scan`): an
+ * empty page is not the end of the list. A find that asked for the removed resources of a history that the retention has trimmed has `coverage.beforeHistoryStart`: the resources
+ * that were removed before `coverage.historyStart` are not found, whether or not there were any.
+ */
+export type GraphHistoryMatches = {
+  readonly matches: readonly GraphHistoryMatch[];
+  readonly next: string;
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+};
+
 export type GraphHistoryChangeKind = 'added' | 'removed' | 'modified';
 
 export type GraphHistoryNodeChange = {
   readonly kind: GraphHistoryChangeKind;
+  /** When the host noticed the change. */
   readonly at: GraphHistoryInstant;
+  /**
+   * The start of the gap in which the change lies, empty when the host saw it as it happened. The host noticed the change only at the first complete listing after
+   * a period in which the resource's population was not observed (the application was closed, the connection was lost, recording was turned off): it happened
+   * after `atGap`, the last instant the population was observed before that period, and no later than `at`. Draw `at` as the latest the change can have happened,
+   * and not as the time it did. Empty also for the first listing of a population, which ends no gap. When `truncation` names `scan`, a change with none may still
+   * have been found after a gap.
+   */
+  readonly atGap: GraphHistoryInstant;
   readonly resource: GraphHistoryResource;
 };
 
 export type GraphHistoryEdgeChange = {
   readonly kind: GraphHistoryChangeKind;
   readonly at: GraphHistoryInstant;
+  /** As `GraphHistoryNodeChange.atGap`, for the resource that holds the relationship in the history: `source` or `target`, according to the sense of the relationship. */
+  readonly atGap: GraphHistoryInstant;
   readonly source: GraphHistoryResource;
   readonly target: GraphHistoryResource;
   readonly type: string;
@@ -197,12 +493,28 @@ export type GraphHistoryChanges = {
 export type GraphHistoryEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
 
 export type GraphHistoryVersion = {
+  /** When the host noticed the version begin. */
   readonly from: GraphHistoryInstant;
+  /** The start of the gap in which the version began, as `GraphHistoryNodeChange.atGap` says of a change: it began after `fromGap` and no later than `from`. Empty when the host saw it begin. */
+  readonly fromGap: GraphHistoryInstant;
   /** Empty while the version is current. */
   readonly to: GraphHistoryInstant;
+  /** The start of the gap in which the version ended: it ended after `toGap` and no later than `to`. Empty while the version is current, and when the host saw it end. */
+  readonly toGap: GraphHistoryInstant;
   readonly incarnation: string;
+  /** The labels of the version whose values the history holds. A label whose value is the empty string is one of them, and no value holds a control character. */
   readonly labels: Readonly<Record<string, string>>;
-  /** The projection the host chose to record: a JSON object, or null for none. Never a body. */
+  /**
+   * The keys, in order, of the labels the resource carried in this version and whose values the history does not hold: the plugin declares them secret,
+   * personal or volatile, the value looks like a credential, or it holds a control character. Say that the resource has the label and that its value is not
+   * recorded, and never that it has none or an empty one. A key is in `labels` or here, never both. Empty when there is none.
+   */
+  readonly withheldLabels: readonly string[];
+  /**
+   * The projection the host chose to record: a JSON object, or null for none. Never a body. A fact its plugin declares as last known holds the value it had
+   * when the version began. While the host goes on observing the type a change of such facts alone makes no version; the first listing after it starts observing
+   * the type again may make one for a resource whose last-known facts moved meanwhile.
+   */
   readonly attributes: unknown;
   readonly endReason: GraphHistoryEndReason;
   readonly sourceRevision: string;
@@ -218,12 +530,19 @@ export type GraphHistoryVersions = {
   readonly truncation: GraphHistoryTruncation;
 };
 
+/** An interval in which a population was not observed, after it was first observed: the time before its first observation is before its history, and is never a gap. */
 export type GraphHistoryGap = { readonly from: GraphHistoryInstant; readonly to: GraphHistoryInstant };
 
 export type GraphHistoryPopulationCoverage = {
   readonly population: GraphHistoryPopulation;
-  /** Empty when the population is not observed now. */
+  /**
+   * The instant the population was first observed: when its first complete listing ended. It is the start of its history. Before it the history holds nothing of the population, and that is not a
+   * gap. Set for every population that was ever observed, however long ago, and empty for one that never was: the whole window is a gap then.
+   */
+  readonly firstObserved: GraphHistoryInstant;
+  /** Empty when the population is not observed now. Never before `firstObserved`. */
   readonly observedSince: GraphHistoryInstant;
+  /** The gaps of the window, oldest first. None begins before `firstObserved`. */
   readonly gaps: readonly GraphHistoryGap[];
 };
 
@@ -233,8 +552,23 @@ export type GraphHistoryCoverageResult = {
   readonly truncation: GraphHistoryTruncation;
 };
 
-/** The result of a statement. A window rejects an envelope version it does not know. */
-export type GraphHistoryStatementResult = { readonly envelopeVersion: number; readonly envelope: unknown };
+/**
+ * What is wrong with a statement the host refused, and where. It describes the statement the caller wrote and holds no
+ * data of the history, no path and no name internal to the host: a window may show it beside the text. `line` and `column`
+ * count from one, `column` in Unicode code points (a JavaScript string counts UTF-16 units, so convert before placing a
+ * marker after a character outside the basic plane); zero means not known.
+ */
+export type GraphHistoryDiagnostic = { readonly message: string; readonly line: number; readonly column: number };
+
+/**
+ * The result of a statement: the envelope, or the diagnostic of its refusal, never both. A statement refused without a
+ * diagnostic is not a result but the host's error for an invalid request. A window rejects an envelope version it does not
+ * know: the version is 1, and the host has checked the envelope against the rules of its seam (a label recorded by name only is
+ * the cell `{"withheld": true}`, a relationship says its sense in `inverse`, and no label holds a control character).
+ */
+export type GraphHistoryStatementResult =
+  | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null }
+  | { readonly envelopeVersion: 0; readonly envelope: null; readonly diagnostic: GraphHistoryDiagnostic };
 
 export type GraphHistoryCatalogEntry = { readonly name: string; readonly count: number };
 

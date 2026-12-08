@@ -1,0 +1,36 @@
+@layer ov.shell {
+  .list {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .row {
+    display: flex;
+    min-inline-size: 0;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    overflow-wrap: anywhere;
+  }
+
+  /* The name of a connection that no plugin lists: its mark, its id and its plugin. */
+  .name {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* What a row says of its last change, and its switch. */
+  .end {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+}

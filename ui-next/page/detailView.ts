@@ -1,5 +1,5 @@
 import type { PageHeaderCommands, PageHeaderFact, PageHeaderState, PageOperation, TabsItem } from '@omniviewdev/kit';
-import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent, DetailView } from './detailDefinition';
+import type { DetailPageDefinition, DetailSection, DetailSource, DetailTab, DetailTabContent, DetailView } from './detailDefinition';
 import { headingOf, nameOf, type RouteParams } from './detailIdentity';
 
 // The detail page as a function of its definition, its route and its source: the decisions, in plain data, with no framework. The page draws them (`DetailPage.tsx`); the tests read them.
@@ -93,11 +93,36 @@ function bodyOf(definition: DetailPageDefinition, name: string, source: DetailSo
   }
 }
 
+/**
+ * The tabs the page draws: the definition's, and after them the extra tabs the object offers (`DetailView.extraTabs`) that can be drawn. The view is the plugin's data and is not trusted: an extra tab that is not a tab (no text for an id or a label), whose id a tab before it
+ * already has, or that has no content to show, is left out, and the others are drawn.
+ */
+function offeredTabs(definition: DetailPageDefinition, view: DetailView | undefined): readonly DetailTab[] {
+  const extra = view?.extraTabs;
+  if (view === undefined || !Array.isArray(extra)) {
+    return definition.tabs;
+  }
+
+  const taken = new Set(definition.tabs.map((tab) => tab.id));
+  const added: DetailTab[] = [];
+  for (const tab of extra as readonly unknown[]) {
+    if (typeof tab !== 'object' || tab === null || !('id' in tab) || !('label' in tab) || typeof tab.id !== 'string' || typeof tab.label !== 'string' || tab.id === '' || tab.label === '' || taken.has(tab.id) || !Object.hasOwn(view.tabs, tab.id)) {
+      continue;
+    }
+
+    taken.add(tab.id);
+    added.push(tab as DetailTab);
+  }
+
+  return added.length === 0 ? definition.tabs : [...definition.tabs, ...added];
+}
+
 /** The page, decided. */
 export function deriveDetailModel(definition: DetailPageDefinition, params: RouteParams, source: DetailSource, query: DetailQuery): DetailModel {
   const name = nameOf(definition, params);
   const view = shownView(source);
-  const selected = definition.tabs.some((tab) => tab.id === query.tab) ? (query.tab ?? '') : (definition.tabs[0]?.id ?? '');
+  const offered = offeredTabs(definition, view);
+  const selected = offered.some((tab) => tab.id === query.tab) ? (query.tab ?? '') : (offered[0]?.id ?? '');
   const facts = view?.facts !== undefined && view.facts.length > 0 ? view.facts : view?.state === undefined ? [{ text: definition.kind }] : [];
   return {
     name,
@@ -109,7 +134,7 @@ export function deriveDetailModel(definition: DetailPageDefinition, params: Rout
     operation: view?.operation,
     failure: view !== undefined && source.state.kind === 'failed' ? { title: `Couldn't refresh ${subject(name, definition.kind)}`, message: source.state.message, retry: source.state.retry } : undefined,
     shown: view !== undefined,
-    tabs: definition.tabs.map((tab) => ({
+    tabs: offered.map((tab) => ({
       id: tab.id,
       label: tab.label,
       icon: tab.icon,

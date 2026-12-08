@@ -75,8 +75,8 @@ func TestAStartOfAConnectionWhoseRecordCannotBeReadIsRefusedByItsLoadAndTheReaso
 	view, err := f.records.OwnerView(t.Context(), bindingPluginA)
 	require.NoError(t, err)
 	require.NoError(t, view.Put(t.Context(), credentialstore.Record{
-		ID: bindingRecordID(bindingPluginA, foreign), Kind: credentialstore.KindBinding, Meta: map[string]string{"format": "2"},
-	}.WithSecret(encodeBindingSecret(foreign, map[string]credentialhost.CredentialID{api: token}))))
+		ID: bindingRecordID(bindingPluginA, foreign), Kind: credentialstore.KindBinding, Meta: map[string]string{"format": "3"},
+	}.WithSecret(encodeBindingSecret(foreign, map[string]credentialhost.CredentialID{api: token}, nil))))
 	f.restart()
 
 	err = f.pm.LoadCredentialBindings(t.Context(), bindingPluginA, foreign)

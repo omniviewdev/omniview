@@ -39,7 +39,9 @@ func TestTheManagersStoredCredentialsAreTheLeaseSourceOfItsBindsAndAreCheckedAga
 
 	stored := pm.StoredCredentials()
 	require.NotNil(t, stored)
-	require.Same(t, stored, pm.credentialBinds.source, "they are what the registry of every bind gets its leases from")
+	router, ok := pm.credentialBinds.source.(*credentialRouter)
+	require.True(t, ok, "the lease source of every bind is the router of the host's two sources")
+	require.Same(t, stored, router.stored, "and the credentials that a user entered are what it gets their leases from")
 	enter := NewCredential{Type: tokenOf(credentialPluginID), Label: "the token", Material: tokenMaterial("secret-1")}
 	_, err := stored.Create(t.Context(), credentialPluginID, enter)
 	require.ErrorIs(t, err, ErrCredentialPluginNotBound, "a plugin that has no bind has no declarations to check a credential against")

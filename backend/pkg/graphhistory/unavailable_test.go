@@ -28,8 +28,10 @@ func TestAnUnavailableBackendSaysWhyAndServesNothing(t *testing.T) {
 	failing := map[string]error{
 		"History":       second(backend.History(ctx, graphhistory.HistoryQuery{Allow: allow})),
 		"Neighbourhood": second(backend.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{Allow: allow})),
-		"Changes":       second(backend.Changes(ctx, graphhistory.ChangesQuery{Allow: allow})),
-		"Coverage":      second(backend.Coverage(ctx, graphhistory.CoverageQuery{Allow: allow})),
+		"Find":          second(backend.Find(ctx, graphhistory.FindQuery{Environment: "env-1", Type: "pods", Prefix: "web", Allow: allow})),
+		"Changes":       second(backend.Changes(ctx, graphhistory.ChangesQuery{Root: graphhistory.Ref{Environment: "env-1", Type: "pods", Scope: "", Name: "web-0"}, Up: 1, Down: 1, Allow: allow})),
+		"Coverage":      second(backend.Coverage(ctx, graphhistory.CoverageQuery{Environment: "env-1", Units: []graphhistory.Unit{{Type: "pods", Scope: ""}}, Allow: allow})),
+		"Discovery":     second(backend.Coverage(ctx, graphhistory.CoverageQuery{Environment: "env-1", Type: "pods", Allow: allow})),
 		"Statement":     second(backend.Statement(ctx, graphhistory.StatementQuery{Allow: allow})),
 		"Catalog":       second(backend.Catalog(ctx, graphhistory.CatalogQuery{Allow: allow})),
 		"EnsureEnvironment": second(backend.EnsureEnvironment(ctx, graphhistory.EnvironmentSpec{
@@ -43,6 +45,7 @@ func TestAnUnavailableBackendSaysWhyAndServesNothing(t *testing.T) {
 		"Reset":         backend.Reset(population, graphhistory.ResetStopped),
 		"Usage":         second(backend.Usage(ctx)),
 		"Expire":        second(backend.Expire(ctx, graphhistory.ExpireRequest{Horizon: "1", MaxRows: 1})),
+		"Redact":        second(backend.Redact(ctx, graphhistory.RedactRequest{Population: population, Before: "1", MaxVersions: 1})),
 		"Compact":       backend.Compact(ctx),
 	}
 	for call, err := range failing {
@@ -57,6 +60,7 @@ func TestAnUnavailableBackendHasNothingToFlushOrClose(t *testing.T) {
 	ctx := context.Background()
 	backend := graphhistory.NewUnavailable(graphhistory.ReasonFile)
 	backend.SetEventHandler(func(graphhistory.Event) { t.Error("an unavailable backend raised an event") })
+	assert.Empty(t, backend.Clock(), "it cannot say what its clock reads, so the host uses its own")
 
 	require.NoError(t, backend.Flush(ctx))
 	require.NoError(t, backend.Resume(ctx))

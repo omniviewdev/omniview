@@ -73,16 +73,16 @@ describe('ChangeList rows', () => {
     expect(onSelect).toHaveBeenCalledWith('r0');
   });
 
-  it('counts changes, in its own words, and says when the count is a floor', () => {
+  it('counts changes, in its own words, and says with a plus when the count is a floor', () => {
     const { container, rerender } = render(<ChangeList state="ready" aria-label="Changes" timeZone="UTC" rows={run(3)} />);
-    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('Showing 3 of 3 changes');
+    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('3 changes');
     rerender(<ChangeList state="ready" aria-label="Changes" timeZone="UTC" rows={run(3)} truncated={{ atLeast: 500 }} />);
-    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('Showing 3 of at least 500 changes');
+    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('3 of 500+ changes');
   });
 
   it('takes the words for what it lists from the caller', () => {
     const { container } = render(<ChangeList state="ready" aria-label="Events" timeZone="UTC" rows={run(2)} noun="event" plural="events" />);
-    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('Showing 2 of 2 events');
+    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('2 events');
   });
 });
 
@@ -96,7 +96,7 @@ describe('ChangeList with thousands of rows', () => {
     expect(mounted.every((option) => option.getAttribute('aria-setsize') === '3000')).toBe(true);
     expect(screen.queryByText('svc-2999')).toBeNull();
     expect(within(list).getByText('svc-0')).toBeDefined();
-    expect(document.querySelector('[data-ov-part="count"]')?.textContent).toBe('Showing 3,000 of 3,000 changes');
+    expect(document.querySelector('[data-ov-part="count"]')?.textContent).toBe('3,000 changes');
   });
 
   it('moves the window when the list scrolls, and keeps the header of the day at the top, mounted, in front of the rows', () => {

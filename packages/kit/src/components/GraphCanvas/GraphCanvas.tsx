@@ -1,0 +1,850 @@
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { dataAttributes } from '../../shared/dataAttributes';
+import { Button } from '../Button';
+import { EmptyState } from '../EmptyState';
+import { Notice } from '../Notice';
+import { ProgressBar } from '../ProgressBar';
+import { buildRows, describeConnection, describeRow } from './describe';
+import type { GraphEngineFrame, GraphPoint, GraphRect, GraphSize } from './engine';
+import { EngineSurface } from './EngineSurface';
+import { LABELLED_NODE_LIMIT } from './geometry';
+import styles from './GraphCanvas.module.css';
+import { GraphControls } from './GraphControls';
+import { GraphKey } from './GraphKey';
+import { GraphList } from './GraphList';
+import { GraphSceneView } from './GraphSceneView';
+import { buildHitIndex, type GraphTarget } from './hit';
+import { layoutGraph, type PlacedNode } from './layout';
+import { buildModel } from './model';
+import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
+import { buildScene } from './scene';
+import type { GraphCanvasProps, GraphLegendEntry, GraphViewport } from './types';
+import { useNodeIcons } from './useNodeIcons';
+import { fitContent, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
+import { WORDS, wordsFor } from './words';
+
+type ReadyProps = Extract<GraphCanvasProps, { readonly state: 'ready' }>;
+
+const IDENTITY: GraphViewport = { x: 0, y: 0, k: 1 };
+/** How far a Shift+arrow pans, in pixels of the screen. */
+const PAN_STEP = 64;
+/** What one zoom command multiplies the scale by. */
+const ZOOM_STEP = 1.25;
+/** The room kept round a node the keyboard moved to, so that its label is in view too. */
+const REVEAL_MARGIN = 48;
+/** Under this width the tools drop to one and the words on the lines are not drawn: an inspector's width. */
+const COMPACT_WIDTH = 420;
+/** Under this scale a label is smaller than 6 px: only the emphasised ones are drawn. */
+const LABEL_MIN_SCALE = 0.5;
+/** Under these scales the words on the lines, and the second lines of the nodes, thin out: they are the first detail to go, and no node ever does. */
+const EDGE_LABEL_MIN_SCALE = 0.6;
+const SUBLABEL_MIN_SCALE = 0.75;
+/** Under this scale a large graph leaves out the glyphs in its nodes and the heads of its arrows. */
+const DETAIL_MIN_SCALE = 0.4;
+/** A read that is quick shows no placeholder: the shapes of a graph appear only after this long (ms). */
+const LOADING_SHAPES_DELAY = 250;
+/** A wheel has no end: the viewport is reported once it has been still this long (ms). */
+const WHEEL_SETTLE = 150;
+/** A press that moves less than this many pixels is a click, not a pan. */
+const DRAG_THRESHOLD = 4;
+const GLIDE_MS = 180;
+/** The measures of the open key, as it is drawn: the room beside its sample, a line for each entry, and the title and the button under it. They say whether it would cover the graph. */
+const KEY_ROOM = 26 + 4 + 8 + 12 + 8;
+const KEY_CHAR = 6.8;
+const KEY_ENTRY = 22;
+const KEY_FRAME = 8 + 20 + 8 + 4 + 28;
+const CORNER = 8;
+
+const ARROWS: Readonly<Record<string, GraphDirection>> = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' };
+
+type Gesture =
+  | { readonly kind: 'pan'; readonly pointerId: number; readonly from: GraphPoint; readonly start: GraphViewport; moved: boolean; last: GraphViewport; readonly target: GraphTarget | undefined }
+  | { readonly kind: 'pinch'; readonly start: GraphViewport; readonly distance: number; readonly middle: GraphPoint; last: GraphViewport };
+
+/** The WebKit touchpad pinch, which no standard event reports. */
+type PinchEvent = Event & { readonly scale: number; readonly clientX: number; readonly clientY: number };
+
+const focusVisible = (element: Element): boolean => {
+  try {
+    return element.matches(':focus-visible');
+  } catch {
+    return true;
+  }
+};
+
+const prefersReducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Whether two hover targets are the same thing (the compiler does not lower an optional chain at the end of the left side of `&&`, so the comparison is here). */
+const sameTarget = (a: GraphTarget | undefined, b: GraphTarget | undefined): boolean => a?.id === b?.id && a?.kind === b?.kind;
+
+/**
+ * Moves from one viewport to another over a short time, a frame at a time: `apply` is given each step, and `true` with the last. It returns what stops it. It is outside the component because the React Compiler does not lower
+ * the `??=` it uses.
+ */
+function glideBetween(from: GraphViewport, to: GraphViewport, apply: (next: GraphViewport, done: boolean) => void): () => void {
+  let frame: number | undefined;
+  let began: number | undefined;
+  const step = (now: number) => {
+    began ??= now;
+    const progress = Math.min(1, (now - began) / GLIDE_MS);
+    const eased = 1 - (1 - progress) ** 3;
+    const finished = progress === 1;
+    apply(finished ? to : { x: from.x + (to.x - from.x) * eased, y: from.y + (to.y - from.y) * eased, k: from.k + (to.k - from.k) * eased }, finished);
+    frame = finished ? undefined : requestAnimationFrame(step);
+  };
+
+  frame = requestAnimationFrame(step);
+  return () => {
+    if (frame !== undefined) {
+      cancelAnimationFrame(frame);
+      frame = undefined;
+    }
+  };
+}
+
+/** The corner the open key takes, in the box of the canvas. */
+function keyRect(entries: readonly GraphLegendEntry[], size: GraphSize): GraphRect {
+  const longest = entries.reduce((most, entry) => Math.max(most, entry.label.length), 0);
+  const height = KEY_FRAME + entries.length * KEY_ENTRY;
+  return { x0: CORNER, y0: size.height - CORNER - height, x1: CORNER + KEY_ROOM + Math.ceil(longest * KEY_CHAR), y1: size.height - CORNER };
+}
+
+/** Whether the key in `rect` would cover a node, or its label, of the graph drawn at `viewport`. */
+function keyCovers(nodes: readonly PlacedNode[], viewport: GraphViewport, rect: GraphRect): boolean {
+  return nodes.some((node) => {
+    const from = toScreen(viewport, { x: node.box.x0, y: node.box.y0 });
+    const to = toScreen(viewport, { x: node.box.x1, y: node.box.y1 });
+    return from.x < rect.x1 && to.x > rect.x0 && from.y < rect.y1 && to.y > rect.y0;
+  });
+}
+
+function LoadingBody({ label }: { readonly label: string }) {
+  const [shapes, setShapes] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setShapes(true);
+    }, LOADING_SHAPES_DELAY);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
+  return (
+    <div className={styles.loading} role="group" aria-label={label} aria-busy="true">
+      <div className={styles.bar}>
+        <ProgressBar label={WORDS.loading} value="indeterminate" />
+      </div>
+      {shapes ? (
+        <svg className={styles.skeleton} viewBox="0 0 320 200" preserveAspectRatio="xMidYMid meet" aria-hidden="true" focusable="false">
+          <path className={styles.ghostLine} d="M160 100L96 56M160 100L236 62M160 100L110 150M160 100L226 146" />
+          <circle className={styles.ghostNode} cx={160} cy={100} r={19} />
+          <circle className={styles.ghostNode} cx={96} cy={56} r={15} />
+          <circle className={styles.ghostNode} cx={236} cy={62} r={15} />
+          <circle className={styles.ghostNode} cx={110} cy={150} r={15} />
+          <circle className={styles.ghostNode} cx={226} cy={146} r={15} />
+        </svg>
+      ) : null}
+    </div>
+  );
+}
+
+function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
+  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', steps = 2, fit: fitCause, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
+  const time = canvas.time ?? 'live';
+  const viewportProp = canvas.viewport;
+  // The words that name the things are made from the caller's nouns, and again only when one of the four changes, not whenever the caller makes a new object of the same ones.
+  const nodeNoun = nouns.node.noun;
+  const nodePlural = nouns.node.plural;
+  const edgeNoun = nouns.edge.noun;
+  const edgePlural = nouns.edge.plural;
+  const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
+  const model = useMemo(() => buildModel(nodes, edges, centreId), [nodes, edges, centreId]);
+  const placed = useMemo(() => layoutGraph(model, layout, steps), [model, layout, steps]);
+  const { icons, onImageError } = useNodeIcons(model, kinds);
+  const scene = useMemo(() => buildScene(model, placed, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots), [model, placed, kinds, icons, ringLabels, slots]);
+  const hit = useMemo(() => buildHitIndex(placed), [placed]);
+  const rows = useMemo(() => buildRows(model, placed, kinds, slots), [model, placed, kinds, slots]);
+  const rowsById = useMemo(() => new Map(rows.map((row) => [row.node.id, row] as const)), [rows]);
+  const edgeIds = useMemo(() => new Set(model.edges.map((edge) => edge.id)), [model]);
+  const edgesSelectable = onSelectEdge !== undefined;
+
+  // The box, its size, and the viewport: fitted when the box first has a size and when the centre or the layout changes, then what the person made of it (or the caller's).
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<GraphSize>({ width: 0, height: 0 });
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (element === null) {
+      return undefined;
+    }
+
+    const measure = () => {
+      setSize((before) => (before.width === element.clientWidth && before.height === element.clientHeight ? before : { width: element.clientWidth, height: element.clientHeight }));
+    };
+
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [view]);
+  const measured = size.width > 0 && size.height > 0;
+  // A graph with more nodes than can be labelled draws no words, and is fitted whole.
+  const crowded = model.nodes.length > LABELLED_NODE_LIMIT;
+  const fitKey = `${model.centre?.id ?? ''}|${layout}|${fitCause ?? ''}`;
+  const nodeIds = useMemo(() => model.nodes.map((node) => node.id).join('\u0000'), [model]);
+  const [held, setHeld] = useState<{ readonly key: string; readonly nodes: string; readonly moved: boolean; readonly viewport: GraphViewport } | undefined>(undefined);
+  if (measured && (held?.key !== fitKey || (!held.moved && held.nodes !== nodeIds))) {
+    setHeld({ key: fitKey, nodes: nodeIds, moved: false, viewport: fitContent(scene.content, size, !crowded) });
+  }
+
+  const viewport = viewportProp ?? held?.viewport ?? IDENTITY;
+  const compact = measured && size.width < COMPACT_WIDTH;
+  const labels: GraphEngineFrame['labels'] = crowded || viewport.k < LABEL_MIN_SCALE ? 'emphasised' : 'all';
+  const wordsDrawn = (k: number): boolean => !crowded && !compact && k >= EDGE_LABEL_MIN_SCALE;
+  const edgeLabels = wordsDrawn(viewport.k);
+  const sublabels = !crowded && viewport.k >= SUBLABEL_MIN_SCALE;
+  const detail = !crowded || viewport.k >= DETAIL_MIN_SCALE;
+
+  // Selection, focus and hover. The focus is the node the keyboard is on: the selected one, else the centre, until the person moves it. A connection can be focused too (`C`): it is one of the focused node's.
+  const [focusState, setFocusState] = useState<string | undefined>(undefined);
+  const focusId = focusState !== undefined && model.byId.has(focusState) ? focusState : selectedId !== undefined && model.byId.has(selectedId) ? selectedId : model.centre?.id;
+  const [focusEdge, setFocusEdge] = useState<string | undefined>(undefined);
+  const focusedEdge = edgesSelectable && focusEdge !== undefined && edgeIds.has(focusEdge) ? focusEdge : undefined;
+  const [ring, setRing] = useState(false);
+  const [hover, setHover] = useState<GraphTarget | undefined>(undefined);
+  const hoveredId = hover?.kind === 'edge' ? undefined : hover?.id;
+  const hoveredEdgeId = hover?.kind === 'edge' ? hover.id : undefined;
+  const [dragging, setDragging] = useState(false);
+  const [announcement, setAnnouncement] = useState('');
+  const [keyChoice, setKeyChoice] = useState<boolean | undefined>(undefined);
+  const [failed, setFailed] = useState<typeof engine>(undefined);
+  const engineOn = engine !== undefined && engine !== failed;
+  const partInput = !engineOn || engine.input !== 'engine';
+
+  // The key opens by itself only where it would cover no node of the graph as it is fitted.
+  const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured ? keyCovers(placed.nodes, fitContent(scene.content, size, !crowded), keyRect(legend.entries, size)) : false), [legend, measured, placed, scene, size, crowded]);
+  const keyOpen = keyChoice ?? (legend?.defaultOpen === true && !keyCovered);
+
+  const select = (id: string | undefined) => {
+    if (id !== undefined) {
+      setFocusState(id);
+      setFocusEdge(undefined);
+    }
+
+    onSelect(id);
+    if (selectedEdgeId !== undefined) {
+      onSelectEdge?.(undefined);
+    }
+  };
+
+  const selectEdge = (id: string | undefined) => {
+    if (onSelectEdge === undefined) {
+      return;
+    }
+
+    if (id !== undefined) {
+      setFocusEdge(id);
+    }
+
+    onSelectEdge(id);
+    if (id !== undefined && selectedId !== undefined) {
+      onSelect(undefined);
+    }
+  };
+
+  const activate = (id: string) => {
+    if (model.byId.get(id)?.live === true) {
+      onActivate?.(id);
+    }
+  };
+
+  const expand = (id: string) => {
+    if ((placed.byId.get(id)?.hidden ?? 0) > 0) {
+      onExpand?.(id);
+    }
+  };
+
+  const announce = (id: string | undefined) => {
+    const row = id === undefined ? undefined : rowsById.get(id);
+    if (row !== undefined) {
+      setAnnouncement(describeRow(row, words, row.node.id === selectedId));
+    }
+  };
+
+  // Moving the viewport: held here unless the caller keeps it; reported when a gesture or a key is done (or on each change, when the caller keeps it).
+  const settle = useRef<number | undefined>(undefined);
+  const cancelGlide = useRef<(() => void) | undefined>(undefined);
+  const gesture = useRef<Gesture | undefined>(undefined);
+  const pointers = useRef(new Map<number, GraphPoint>());
+  const pinchBase = useRef<GraphViewport | undefined>(undefined);
+  useEffect(
+    () => () => {
+      window.clearTimeout(settle.current);
+      cancelGlide.current?.();
+    },
+    [],
+  );
+  const setView = (next: GraphViewport, done: boolean, moved = true) => {
+    if (viewportProp === undefined) {
+      setHeld({ key: fitKey, nodes: nodeIds, moved, viewport: next });
+    }
+
+    if (done || viewportProp !== undefined) {
+      onViewportChange?.(next);
+    }
+  };
+
+  const settleOn = (next: GraphViewport) => {
+    window.clearTimeout(settle.current);
+    if (viewportProp === undefined) {
+      settle.current = window.setTimeout(() => {
+        onViewportChange?.(next);
+      }, WHEEL_SETTLE);
+    }
+  };
+
+  const glide = (to: GraphViewport, moved = true) => {
+    cancelGlide.current?.();
+    cancelGlide.current = undefined;
+    if (!animate || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
+      setView(to, true, moved);
+      return;
+    }
+
+    cancelGlide.current = glideBetween(viewport, to, (next, done) => {
+      setView(next, done, moved);
+    });
+  };
+
+  const centreOfBox: GraphPoint = { x: size.width / 2, y: size.height / 2 };
+  const zoomBy = (factor: number) => {
+    glide(zoomAt(viewport, factor, centreOfBox));
+  };
+
+  const fit = () => {
+    if (measured) {
+      glide(fitContent(scene.content, size, false), false);
+    }
+  };
+
+  const pointOf = (event: { readonly clientX: number; readonly clientY: number }): GraphPoint => {
+    const rect = box.current?.getBoundingClientRect();
+    return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) };
+  };
+
+  const targetAt = (point: GraphPoint, from: GraphViewport): GraphTarget | undefined => {
+    const world = toWorld(from, point);
+    return hit.at(world.x, world.y, from.k, { edges: edgesSelectable, words: wordsDrawn(from.k) });
+  };
+
+  const reveal = (around: GraphRect) => {
+    if (!measured) {
+      return;
+    }
+
+    const next = revealBox(viewport, size, around, REVEAL_MARGIN);
+    if (!sameViewport(next, viewport)) {
+      glide(next);
+    }
+  };
+
+  const moveFocus = (id: string | undefined) => {
+    if (id === undefined) {
+      return;
+    }
+
+    setFocusState(id);
+    setFocusEdge(undefined);
+    setRing(true);
+    announce(id);
+    const around = placed.byId.get(id);
+    if (around !== undefined) {
+      reveal(around.box);
+    }
+  };
+
+  const moveFocusToEdge = (id: string | undefined) => {
+    if (id === undefined || focusId === undefined) {
+      return;
+    }
+
+    setFocusEdge(id);
+    setRing(true);
+    const connection = rowsById.get(focusId)?.connections.find((candidate) => candidate.edge.id === id);
+    if (connection !== undefined) {
+      setAnnouncement(describeConnection(connection, words, id === selectedEdgeId));
+    }
+
+    const middle = placed.edges.find((candidate) => candidate.id === id)?.route.labelAt;
+    if (middle !== undefined) {
+      reveal({ x0: middle.x - 60, y0: middle.y - 30, x1: middle.x + 60, y1: middle.y + 30 });
+    }
+  };
+
+  // The wheel and the touchpad pinch need listeners that may cancel the page's own scroll and zoom, which React's are not.
+  const wheel = useEffectEvent((event: WheelEvent) => {
+    event.preventDefault();
+    const next = zoomAt(viewport, wheelFactor(event.deltaY, event.deltaMode, event.ctrlKey), pointOf(event));
+    setView(next, false);
+    settleOn(next);
+  });
+  const pinchStart = useEffectEvent((event: Event) => {
+    event.preventDefault();
+    pinchBase.current = viewport;
+  });
+  const pinchMove = useEffectEvent((event: Event) => {
+    event.preventDefault();
+    const pinch = event as PinchEvent;
+    const next = zoomAt(pinchBase.current ?? viewport, pinch.scale, pointOf(pinch));
+    setView(next, false);
+    settleOn(next);
+  });
+  useEffect(() => {
+    const element = box.current;
+    if (element === null || !partInput) {
+      return undefined;
+    }
+
+    const onWheel = (event: WheelEvent) => {
+      wheel(event);
+    };
+
+    const onPinchStart = (event: Event) => {
+      pinchStart(event);
+    };
+
+    const onPinchMove = (event: Event) => {
+      pinchMove(event);
+    };
+
+    element.addEventListener('wheel', onWheel, { passive: false });
+    element.addEventListener('gesturestart', onPinchStart);
+    element.addEventListener('gesturechange', onPinchMove);
+    return () => {
+      element.removeEventListener('wheel', onWheel);
+      element.removeEventListener('gesturestart', onPinchStart);
+      element.removeEventListener('gesturechange', onPinchMove);
+    };
+  }, [view, partInput]);
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      return;
+    }
+
+    const point = pointOf(event);
+    pointers.current.set(event.pointerId, point);
+    if (typeof event.currentTarget.setPointerCapture === 'function') {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+
+    const [a, b] = [...pointers.current.values()];
+    if (pointers.current.size === 2 && a !== undefined && b !== undefined) {
+      gesture.current = { kind: 'pinch', start: viewport, distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, last: viewport };
+      return;
+    }
+
+    gesture.current = { kind: 'pan', pointerId: event.pointerId, from: point, start: viewport, moved: false, last: viewport, target: targetAt(point, viewport) };
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const point = pointOf(event);
+    if (pointers.current.has(event.pointerId)) {
+      pointers.current.set(event.pointerId, point);
+    }
+
+    const current = gesture.current;
+    if (current?.kind === 'pinch') {
+      const [a, b] = [...pointers.current.values()];
+      if (a !== undefined && b !== undefined) {
+        const zoomed = zoomAt(current.start, Math.hypot(a.x - b.x, a.y - b.y) / current.distance, current.middle);
+        current.last = panBy(zoomed, (a.x + b.x) / 2 - current.middle.x, (a.y + b.y) / 2 - current.middle.y);
+        setView(current.last, false);
+      }
+
+      return;
+    }
+
+    if (current?.kind === 'pan' && current.pointerId === event.pointerId) {
+      const dx = point.x - current.from.x;
+      const dy = point.y - current.from.y;
+      if (!current.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) {
+        return;
+      }
+
+      if (!current.moved) {
+        current.moved = true;
+        setDragging(true);
+      }
+
+      current.last = panBy(current.start, dx, dy);
+      setView(current.last, false);
+      return;
+    }
+
+    if (event.pointerType === 'mouse') {
+      const target = targetAt(point, viewport);
+      setHover((before) => (sameTarget(before, target) ? before : target));
+    }
+  };
+
+  const release = (event: ReactPointerEvent<HTMLDivElement>, cancelled: boolean) => {
+    const current = gesture.current;
+    pointers.current.delete(event.pointerId);
+    if (current?.kind === 'pinch') {
+      if (pointers.current.size < 2) {
+        gesture.current = undefined;
+        onViewportChange?.(current.last);
+      }
+
+      return;
+    }
+
+    if (current?.kind !== 'pan' || current.pointerId !== event.pointerId) {
+      return;
+    }
+
+    gesture.current = undefined;
+    setDragging(false);
+    if (current.moved) {
+      if (viewportProp === undefined) {
+        onViewportChange?.(current.last);
+      }
+
+      return;
+    }
+
+    if (cancelled) {
+      return;
+    }
+
+    if (current.target?.kind === 'pill') {
+      expand(current.target.id);
+    } else if (current.target?.kind === 'edge') {
+      selectEdge(current.target.id);
+    } else {
+      select(current.target?.id);
+    }
+  };
+
+  const onDoubleClick = (event: ReactMouseEvent<HTMLDivElement>) => {
+    const target = targetAt(pointOf(event), viewport);
+    if (target?.kind === 'node') {
+      activate(target.id);
+    }
+  };
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey) {
+      return;
+    }
+
+    const { key } = event;
+    if (event.metaKey || event.ctrlKey) {
+      if (key === '+' || key === '=') {
+        zoomBy(ZOOM_STEP);
+      } else if (key === '-' || key === '_') {
+        zoomBy(1 / ZOOM_STEP);
+      } else if (key === '0') {
+        fit();
+      } else {
+        return;
+      }
+
+      event.preventDefault();
+      return;
+    }
+
+    const arrow = ARROWS[key];
+    if (arrow !== undefined) {
+      if (event.shiftKey) {
+        const pan = { up: [0, PAN_STEP], down: [0, -PAN_STEP], left: [PAN_STEP, 0], right: [-PAN_STEP, 0] }[arrow];
+        glide(panBy(viewport, pan[0] ?? 0, pan[1] ?? 0));
+      } else if (focusId !== undefined) {
+        moveFocus(nodeInDirection(placed, focusId, arrow) ?? focusId);
+      }
+    } else if (key === 'n' || key === 'N' || key === 'p' || key === 'P') {
+      const from = selectedId !== undefined && model.byId.has(selectedId) ? selectedId : focusId;
+      if (from !== undefined) {
+        moveFocus(stepThrough(neighboursOf(model, placed, from), focusId === from ? undefined : focusId, key === 'n' || key === 'N' ? 1 : -1));
+      }
+    } else if (key === 'c' || key === 'C') {
+      if (!edgesSelectable || focusId === undefined) {
+        return;
+      }
+
+      const own = (rowsById.get(focusId)?.connections ?? []).map((connection) => connection.edge.id);
+      moveFocusToEdge(stepThrough(own, focusedEdge, event.shiftKey ? -1 : 1));
+    } else if (key === 'Home') {
+      moveFocus(model.centre?.id);
+    } else if (key === 'Enter' || key === ' ') {
+      if (focusedEdge !== undefined) {
+        selectEdge(focusedEdge);
+      } else if (focusId !== undefined) {
+        if (key === 'Enter' && focusId === selectedId) {
+          activate(focusId);
+        } else {
+          select(focusId);
+        }
+      }
+    } else if (key === 'Escape') {
+      if (selectedId === undefined && selectedEdgeId === undefined) {
+        return;
+      }
+
+      if (selectedId !== undefined) {
+        onSelect(undefined);
+      }
+
+      if (selectedEdgeId !== undefined) {
+        onSelectEdge?.(undefined);
+      }
+    } else if (key === '+' || key === '=') {
+      if (focusId !== undefined) {
+        expand(focusId);
+      }
+    } else if (key === 'l' || key === 'L') {
+      onViewChange?.('list');
+    } else {
+      return;
+    }
+
+    setRing(true);
+    event.preventDefault();
+  };
+
+  const frame = useMemo(
+    () => ({
+      scene,
+      viewport,
+      size,
+      pixelRatio: typeof window === 'undefined' ? 1 : window.devicePixelRatio,
+      selectedId,
+      focusedId: focusId,
+      focused: ring,
+      hoveredId,
+      selectedEdgeId,
+      focusedEdgeId: focusedEdge,
+      hoveredEdgeId,
+      labels,
+      edgeLabels,
+      time,
+    }),
+    [scene, viewport, size, selectedId, focusId, ring, hoveredId, selectedEdgeId, focusedEdge, hoveredEdgeId, labels, edgeLabels, time],
+  );
+  const handlers = {
+    select,
+    selectEdge,
+    activate,
+    expand,
+    hover: (id: string | undefined) => {
+      setHover(id === undefined ? undefined : { kind: 'node', id });
+    },
+    viewport: (next: GraphViewport) => {
+      setView(next, true);
+    },
+  };
+
+  if (view === 'list') {
+    return (
+      <>
+        <div
+          className={styles.listBox}
+          onKeyDown={(event) => {
+            if (!event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.altKey && (event.key === 'l' || event.key === 'L')) {
+              event.preventDefault();
+              onViewChange?.('graph');
+            }
+          }}
+        >
+          <GraphList
+            label={label}
+            rows={rows}
+            kinds={kinds}
+            nouns={nouns}
+            selectedId={selectedId}
+            selectedEdgeId={selectedEdgeId}
+            onSelect={select}
+            onSelectEdge={edgesSelectable ? selectEdge : undefined}
+            onActivate={onActivate === undefined ? undefined : activate}
+            onExpand={onExpand === undefined ? undefined : expand}
+          />
+        </div>
+        <div className={styles.live} role="status" aria-live="polite">
+          {status}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <div
+        ref={box}
+        className={styles.viewport}
+        role="group"
+        aria-roledescription="graph"
+        aria-label={label}
+        tabIndex={0}
+        data-ov-over={hover?.kind}
+        data-ov-dragging={dragging ? 'true' : undefined}
+        data-ov-compact={compact ? 'true' : undefined}
+        onKeyDown={onKeyDown}
+        onFocus={(event) => {
+          if (event.target === event.currentTarget) {
+            const visible = focusVisible(event.currentTarget);
+            setRing(visible);
+            if (visible) {
+              announce(focusId);
+            }
+          }
+        }}
+        onBlur={(event) => {
+          if (event.target === event.currentTarget) {
+            setRing(false);
+            setHover(undefined);
+          }
+        }}
+        onPointerDown={partInput ? onPointerDown : undefined}
+        onPointerMove={partInput ? onPointerMove : undefined}
+        onPointerUp={
+          partInput
+            ? (event) => {
+              release(event, false);
+            }
+            : undefined
+        }
+        onPointerCancel={
+          partInput
+            ? (event) => {
+              release(event, true);
+            }
+            : undefined
+        }
+        onPointerLeave={
+          partInput
+            ? () => {
+              setHover(undefined);
+            }
+            : undefined
+        }
+        onDoubleClick={partInput ? onDoubleClick : undefined}
+      >
+        {engineOn ? (
+          <EngineSurface
+            engine={engine}
+            frame={frame}
+            handlers={handlers}
+            onFail={(reason) => {
+              setFailed(engine);
+              onEngineFailure?.(reason);
+            }}
+          />
+        ) : (
+          <GraphSceneView
+            scene={scene}
+            viewport={viewport}
+            selectedId={selectedId}
+            selectedEdgeId={selectedEdgeId}
+            focusedId={ring ? focusId : undefined}
+            focusedEdgeId={ring ? focusedEdge : undefined}
+            hoveredId={hoveredId}
+            hoveredEdgeId={hoveredEdgeId}
+            labels={labels}
+            edgeLabels={edgeLabels}
+            sublabels={sublabels}
+            detail={detail}
+            time={time}
+            onImageError={onImageError}
+          />
+        )}
+      </div>
+      <div className={styles.tools}>
+        <GraphControls
+          label={WORDS.tools}
+          zoomInLabel={WORDS.zoomIn}
+          zoomOutLabel={WORDS.zoomOut}
+          fitLabel={WORDS.fit}
+          onZoomIn={() => {
+            zoomBy(ZOOM_STEP);
+          }}
+          onZoomOut={() => {
+            zoomBy(1 / ZOOM_STEP);
+          }}
+          onFit={fit}
+          openElsewhere={openElsewhere}
+          compact={compact}
+        />
+      </div>
+      {legend === undefined ? null : (
+        <div className={styles.key}>
+          {keyOpen ? <GraphKey title={legend.title} entries={legend.entries} /> : null}
+          <Button
+            size="compact"
+            aria-expanded={keyOpen}
+            onClick={() => {
+              setKeyChoice(!keyOpen);
+            }}
+          >
+            {legend.title}
+          </Button>
+        </div>
+      )}
+      <div className={styles.live} role="status" aria-live="polite">
+        {announcement}
+      </div>
+      <div className={styles.live} role="status" aria-live="polite" data-ov-part="status">
+        {status}
+      </div>
+    </>
+  );
+}
+
+/**
+ * A graph canvas: a node and a ring for each thing and its neighbours, a line for each connection, laid out the same way for the same input, with pan and zoom, a keyboard model, a text alternative
+ * (`view="list"`), a key, and room for the banners a host draws over it. It owns the picture and what the person does to it (viewport, focus, hover), and nothing else: the data, the selection (a node or a connection), the view
+ * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
+ *
+ * The part is in one of four states (`state`): `loading`, `empty`, `failed` or `ready`. A host may supply another drawing engine (`engine`) for very large graphs; it draws the scene the part makes, and when it cannot, the
+ * part draws the graph itself. Props are closed: no `className`, no `style`; `data-*` passes through.
+ */
+export function GraphCanvas(props: GraphCanvasProps) {
+  const { label, time = 'live', overlay, overlayAt = 'top', ...rest } = props;
+  const legend = props.state === 'ready' && props.legend !== undefined;
+  return (
+    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="graph-canvas" data-ov-state={props.state} data-ov-time={time} data-ov-legend={legend ? 'true' : undefined}>
+      {props.state === 'loading' ? <LoadingBody label={label} /> : null}
+      {props.state === 'empty' ? (
+        <div className={styles.centred}>
+          <EmptyState icon={props.icon ?? 'waypoints'} title={props.title} hint={props.hint} action={props.action} compact />
+        </div>
+      ) : null}
+      {props.state === 'failed' ? (
+        <div className={styles.centred}>
+          <Notice
+            tone="error"
+            live="alert"
+            title={props.title}
+            actions={
+              <Button size="compact" onClick={props.onRetry}>
+                {WORDS.retry}
+              </Button>
+            }
+          >
+            {props.message}
+          </Notice>
+        </div>
+      ) : null}
+      {props.state === 'ready' ? <ReadyBody canvas={props} label={label} /> : null}
+      {overlay ? (
+        <div className={styles.overlay} data-ov-at={overlayAt}>
+          {overlay}
+        </div>
+      ) : null}
+    </div>
+  );
+}

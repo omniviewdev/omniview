@@ -52,14 +52,22 @@ export const Inline = () => (
   </Stage>
 );
 
-/** A change that happened while nothing was observed carries a note with the span and says that when is unknown. Its time is never invented. */
+/** A change that happened while nothing was observed carries a `~` after its key, and the span and that when is unknown are its tip. A version found after a gap has a `~` and the end of the stretch it lies in for a time: neither is given a time it does not have. */
 export const AcrossGap = () => (
   <Stage wide>
-    <DiffView state="ready" aria-label="Compare versions of checkout-api" timeZone="UTC" before={present('Version A', '2026-12-06T08:55:00Z')} after={B} groups={groups(true).slice(0, 1)} arrangement="inline" />
+    <DiffView
+      state="ready"
+      aria-label="Compare versions of checkout-api"
+      timeZone="UTC"
+      before={{ label: 'Version A', between: { from: at('2026-12-06T08:55:00Z'), to: at('2026-12-06T09:10:00Z') }, state: 'present' }}
+      after={B}
+      groups={groups(true).slice(0, 1)}
+      arrangement="inline"
+    />
   </Stage>
 );
 
-/** The same recorded state: a real answer, shown only when both versions were read in full. The unchanged facts are listed on request. */
+/** The same recorded state: a real answer, shown only when both versions were read in full, as a glyph and two words. The count of the unchanged facts lists them when it is pressed. */
 export const NoDifferences = () => {
   const same = { id: 'details', title: 'Recorded details', ...diffRecords(DETAILS_A, DETAILS_A) };
   return (
@@ -69,7 +77,7 @@ export const NoDifferences = () => {
   );
 };
 
-/** One end is a time that was not observed, and nothing differs in what was recorded: the part does not say "no differences". Changes in the gap are unknown, not absent. */
+/** One end is a time that was not observed, and nothing differs in what was recorded: the part does not say "no differences", it draws the eye that is shut. Changes in the gap are unknown, not absent. */
 export const NotObservedEnd = () => {
   const same = { id: 'details', title: 'Recorded details', ...diffRecords(DETAILS_A, DETAILS_A) };
   return (
@@ -86,10 +94,10 @@ export const NotObservedEnd = () => {
   );
 };
 
-/** A value that is not recorded says so, and why. It is never drawn as equal, as empty or as removed: here a secret's value is kept by name only, and a node by a kind that does not record it. */
+/** A value that is not recorded is a glyph named by its reason, and a tip. It is never drawn as equal, as empty or as removed: here a secret's value is kept by name only (a lock), and a node by a kind that does not record it (an eye that is shut). */
 export const NotRecorded = () => {
   const rows: DiffRow[] = [
-    { id: 'value', key: 'Value', status: 'changed', before: { kind: 'unknown', reason: 'Recorded by name only' }, after: { kind: 'unknown', reason: 'Recorded by name only' } },
+    { id: 'value', key: 'Value', status: 'changed', before: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' }, after: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' } },
     { id: 'node', key: 'Node', status: 'changed', before: { kind: 'value', value: 'ip-10-0-3-17' }, after: { kind: 'unknown', reason: 'Not recorded for this kind' } },
     { id: 'keys', key: 'Keys', status: 'changed', before: { kind: 'value', value: 2 }, after: { kind: 'value', value: 3 } },
   ];
@@ -171,7 +179,7 @@ export const NestedValues = () => {
   );
 };
 
-/** The unchanged facts are listed on request: a checkbox, here kept by the caller, turns them from a count and a few names into muted rows with their values. */
+/** The unchanged facts are counted: the count (`= 3`) is a button that lists them as muted rows with their values, here kept by the caller, and puts them away again. */
 export const ShowUnchanged = () => {
   const [show, setShow] = useState(true);
   return (
@@ -188,9 +196,9 @@ export const Loading = () => (
   </Stage>
 );
 
-/** One of the two versions could not be read: the part fails as a whole, never half a comparison. */
+/** One of the two versions could not be read: the part fails as a whole, never half a comparison. It is a glyph, a title and the way to try again; a caller that has a sentence for it may pass `message`. */
 export const Failed = () => (
   <Stage>
-    <DiffView state="failed" message="Version B could not be read." onRetry={noop} />
+    <DiffView state="failed" onRetry={noop} />
   </Stage>
 );

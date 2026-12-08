@@ -76,6 +76,32 @@ type CredentialBinder interface {
 	LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error
 }
 
+// TargetRefusal is why the host refused a use of a connection's credential for the target that its plugin reported, as the controller
+// tells it to the person.
+type TargetRefusal uint8
+
+const (
+	// TargetNotRefused: the host refused no use of the connection's credential for its target.
+	TargetNotRefused TargetRefusal = iota
+	// TargetRefusedByPin: the credential was approved for another server than the one that the connection points at now, which a person
+	// approves again by binding the credential to the connection again.
+	TargetRefusedByPin
+	// TargetRefusedByAudience: the issuer made the credential for other servers than the one that the connection points at, or the plugin
+	// reported none. Binding it again does not change what the issuer attested.
+	TargetRefusedByAudience
+)
+
+// CredentialRefusals is what a CredentialSources may also be, as the plugin manager's is: what the controller asks of a start that its
+// plugin failed as forbidden, to tell the person what the host knows of why, and does not ask of a CredentialSources that is not one.
+type CredentialRefusals interface {
+	// TakeTargetRefusal says whether the host refused, since the attach of the start that is ending, a use of a credential of the
+	// connection because the target that its plugin reported is not one that the credential was approved for (the connection now
+	// points at another server), and why, and forgets the refusal, so that it is told of once. The plugin was told that access is
+	// required, which is all that the SDK lets a host say to it, and fails its start as forbidden; the host is what knows better. It
+	// reads the host's own table, and makes no call to the plugin or to the controller.
+	TakeTargetRefusal(pluginID, connectionID string) TargetRefusal
+}
+
 // CredentialAttachment is what attaching the credential sources of a connection for a start would do to what its plugin
 // holds. The controller reads it to decide whether to stop the connection first, and which connections to attach.
 type CredentialAttachment uint8
@@ -99,9 +125,34 @@ const (
 // it has no source for the client it makes, and the host answers it for a connection whose sources could not be attached.
 const unauthorizedCode = "UNAUTHORIZED"
 
+// forbiddenCode is the class of a start that fails for want of an access that the plugin was refused: the plugin answers it when the
+// host tells it that access is required.
+const forbiddenCode = "FORBIDDEN"
+
+// refusedTarget says whether a start that failed with the class code was failed by a refusal of the host's own: the host refused the use
+// of the connection's credential for the target that the connection's plugin reported, and the plugin failed the start as forbidden
+// (CredentialRefusals). It answers the class that the start is then told as, with the words of the host, and not as the plugin's access
+// denied: apperror.CodeCredentialTargetMismatch, or apperror.CodeCredentialAudienceMismatch when the issuer's audience is what refused;
+// and the empty string when it was not. Asking takes the refusal, so it is asked once, of a start that failed.
+func refusedTarget(sources CredentialSources, pluginID, connectionID, code string) string {
+	refusals, ok := sources.(CredentialRefusals)
+	if !ok || code != forbiddenCode {
+		return ""
+	}
+	switch refusals.TakeTargetRefusal(pluginID, connectionID) {
+	case TargetRefusedByPin:
+		return apperror.CodeCredentialTargetMismatch
+	case TargetRefusedByAudience:
+		return apperror.CodeCredentialAudienceMismatch
+	case TargetNotRefused:
+	}
+	return ""
+}
+
 // CredentialRefusalError is why the credential sources of a connection could not be made current: a class, and nothing a
 // plugin said. The controller fails the start with the error of that class (UNAUTHORIZED, FORBIDDEN, CREDENTIAL_STORE_UNREADABLE,
-// CREDENTIAL_RECORD_DAMAGED or CREDENTIAL_REMOVAL_LIST_UNUSABLE, with the text of the class) and never hands the refusal itself on.
+// CREDENTIAL_RECORD_DAMAGED, CREDENTIAL_REMOVAL_LIST_UNUSABLE or CREDENTIAL_ISSUER_UNAVAILABLE, with the text of the class) and never
+// hands the refusal itself on.
 type CredentialRefusalError uint8
 
 const (
@@ -126,6 +177,11 @@ const (
 	// connection of the same ID was bound to. The store can be read, and the credentials with it: what is wrong is that list, and
 	// waiting does not end it.
 	ErrCredentialRemovalListUnusable
+	// ErrCredentialIssuerUnavailable fails the start as CREDENTIAL_ISSUER_UNAVAILABLE: the connection is bound to a credential that a
+	// plugin issues, and that plugin is not running, so that the host cannot ask it for a lease. The plugin has to run, and the start
+	// can be made again then. It is told apart from ErrCredentialRequired, so that nobody is asked to sign in to a target whose
+	// credentials are fine, and from the failures of the store, which no start of a plugin ends.
+	ErrCredentialIssuerUnavailable
 )
 
 // Error is a fixed sentence of the class.
@@ -139,6 +195,8 @@ func (r CredentialRefusalError) Error() string {
 		return "A credential record of the connection is damaged."
 	case ErrCredentialRemovalListUnusable:
 		return "The list of removed connections whose credential bindings are still to be deleted cannot be used."
+	case ErrCredentialIssuerUnavailable:
+		return "The plugin that issues a credential of the connection is not running."
 	case ErrCredentialRequired:
 		return "The credential sources of the connection are not available."
 	}
@@ -221,6 +279,8 @@ func credentialRefusal(ctx context.Context, attachErr error) error {
 		return resourcev2.NewError(apperror.CodeCredentialRecordDamaged, "")
 	case ErrCredentialRemovalListUnusable:
 		return resourcev2.NewError(apperror.CodeCredentialRemovalListUnusable, "")
+	case ErrCredentialIssuerUnavailable:
+		return resourcev2.NewError(apperror.CodeCredentialIssuerUnavailable, "")
 	case ErrCredentialRequired:
 		return resourcev2.NewError(unauthorizedCode, "")
 	}

@@ -40,10 +40,15 @@ export const weekdayText = (count: bigint, zone: string): string => WEEKDAYS_LON
 export const zoneNameAt = (count: bigint, zone: string): string => zoneAbbreviation(millisOf(count), zone);
 
 /**
- * How long a stretch is, in the two largest units that are not zero: `2 d 14 h`, `13 h 45 min`, `27 min`, `42 s`. A day is 24 hours
- * of the clock, whatever the calendar did in between.
+ * How long a stretch is, in the two largest units that are not zero: `2 d 14 h`, `13 h 45 min`, `27 min`, `42 s`; under a second, in
+ * milliseconds (`321 ms`), so that a stretch the seconds cannot count is not called `0 s`. A day is 24 hours of the clock, whatever the
+ * calendar did in between.
  */
 export function durationText(micros: bigint): string {
+  if (micros > -MICROS.second && micros < MICROS.second) {
+    return `${(micros < 0n ? -micros : micros) / MICROS.millisecond} ms`;
+  }
+
   const total = (micros < 0n ? -micros : micros) / MICROS.second;
   const days = total / 86_400n;
   const hours = (total % 86_400n) / 3_600n;

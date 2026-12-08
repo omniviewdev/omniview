@@ -336,6 +336,35 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }, { scroll: { top: 122, left: 230 } }]);
   });
 
+  describe('the rows a stale list keeps', () => {
+    const stale = (memory: PageMemory, access: 'readable' | 'stale') => (
+      <ListPage
+        kind="filter-list"
+        definition={{ title: 'Items', nouns: definition.nouns, columns: COLUMNS, lines: 1, getRowKey: definition.getRowKey, searchText: definition.searchText, filters: { fields: [] } }}
+        source={{ ...source(), filtering: { contextKey: 'same', received: 'snapshot', access, enumeration: access === 'stale' ? 'unknown' : 'exhausted' } }}
+        memory={memory}
+      />
+    );
+
+    it('are a table like any other: the position the page was left at is put back as it opens, not once the list is readable', () => {
+      render(stale(memoryOf({ scroll: { top: 120, left: 0 } }).memory, 'stale'));
+      expect(screen.getByRole('table')).toBeInTheDocument();
+      expect(region().scrollTop).toBe(120);
+    });
+
+    it('keep what the person scrolls while they are stale, and the position survives the list becoming readable', () => {
+      const kept = memoryOf();
+      const { rerender } = render(stale(kept.memory, 'stale'));
+      scrollTo(180);
+      settle(SCROLL_SETTLE_MS);
+      expect(kept.writes).toEqual([{ scroll: { top: 180, left: 0 } }]);
+
+      rerender(stale(kept.memory, 'readable'));
+      expect(region().scrollTop).toBe(180);
+      expect(kept.writes).toEqual([{ scroll: { top: 180, left: 0 } }]);
+    });
+  });
+
   it('puts it back once, and never again over a person who scrolled since: the table is theirs', () => {
     const { rerender } = render(page(memoryOf({ scroll: { top: 120, left: 0 } }).memory));
     expect(region().scrollTop).toBe(120);

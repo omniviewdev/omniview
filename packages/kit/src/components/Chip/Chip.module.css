@@ -31,7 +31,7 @@
   }
 
   /* Text only: an inline block, which is the box an ellipsis works on (it does nothing on a flex container). */
-  .root[data-ov-shape='static']:not([data-ov-counted='true']) {
+  .root[data-ov-shape='static']:not([data-ov-counted='true']):not([data-ov-flexed='true']) {
     display: inline-block;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -49,6 +49,24 @@
   .root b {
     color: var(--ov-fg);
     font-weight: 400;
+  }
+
+  /* A glyph keeps the icon role, whatever the text colour is. */
+  .root > svg {
+    flex: none;
+    color: var(--ov-icon);
+  }
+
+  /* One line of text high, the edge inside the line: a cell of a 24 px row holds it and the row does not grow. An inline box sits at the top of its line box in a cell, as the table's own rule says. */
+  .root[data-ov-size='small'] {
+    height: var(--ov-lh-16);
+    vertical-align: top;
+  }
+
+  /* An identifier or a path: the code face, at the chip's size, without ligatures. */
+  .root[data-ov-mono='true'] {
+    font-family: var(--ov-font-code);
+    font-variant-ligatures: none;
   }
 
   /* A toggle: the control height, the control edge and the pointer. */
@@ -97,6 +115,14 @@
     --_border: var(--ov-border-subtle);
     --_bg: var(--ov-bg-inline);
     --_fg: var(--ov-fg-muted);
+  }
+
+  /* No state: the control edge, which stays visible on the inline fill in every theme (the subtle edge is the fill's own colour in Light), and the text colour of whatever the chip is in. */
+  .root[data-ov-tone='neutral'] {
+    --_border: var(--ov-border-control);
+    --_bg: var(--ov-bg-inline);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the text colour of the context is the paint: inside a link the link's, inside a muted line the muted one */
+    --_fg: currentcolor;
   }
 
   /* Pressed: the selection fill and the raised edge, in the plain text colour, whatever the tone. */

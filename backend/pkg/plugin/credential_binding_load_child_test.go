@@ -140,8 +140,8 @@ func TestAConnectionOfAPluginThatFallsBackIsNeverStartedBecauseTheHostCouldNotFi
 	view, err := host.records.OwnerView(t.Context(), credentialPluginID)
 	require.NoError(t, err)
 	foreign := credentialstore.Record{
-		ID: bindingRecordID(credentialPluginID, "conn-2"), Kind: credentialstore.KindBinding, Meta: map[string]string{"format": "2"},
-	}.WithSecret(encodeBindingSecret("conn-2", map[string]credentialhost.CredentialID{api: id}))
+		ID: bindingRecordID(credentialPluginID, "conn-2"), Kind: credentialstore.KindBinding, Meta: map[string]string{"format": "3"},
+	}.WithSecret(encodeBindingSecret("conn-2", map[string]credentialhost.CredentialID{api: id}, nil))
 	require.NoError(t, view.Put(t.Context(), foreign))
 	healthy := host.restart()
 

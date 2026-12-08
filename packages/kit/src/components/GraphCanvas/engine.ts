@@ -1,0 +1,195 @@
+import type { DataColor } from '../../theme/dataColor';
+import type { IconName } from '../Icon';
+import type { KindTileTone } from '../KindTile';
+import type { GraphEdgeState, GraphMark, GraphNodeState, GraphTime, GraphViewport } from './types';
+
+// The engine seam of `GraphCanvas`. The part draws a graph with a baseline renderer of its own (SVG, comfortable to a few hundred nodes). A host that has a faster drawing engine (a WebGL one for thousands of nodes) hands
+// it in through `engine`. The part lays the graph out, owns the pan, zoom, selection and keyboard focus, and gives the engine the same scene it would draw itself; the engine draws it and says when it can't. Whenever there
+// is no engine, or the engine reports a failure (a context that was lost, a mount that threw), the part draws the graph itself from then on, from the same state. The kit ships the baseline and this seam, and nothing else:
+// no worker, no WebGL and no graph library.
+
+/** A point in the graph's own units (the units of `GraphViewport`: one unit is one pixel at zoom 1). */
+export type GraphPoint = { readonly x: number; readonly y: number };
+
+/** A box in the graph's own units. */
+export type GraphRect = { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number };
+
+/** The size of the drawing in CSS pixels. */
+export type GraphSize = { readonly width: number; readonly height: number };
+
+/** Where a node's label sits: beside the node, above it or below it. The centre's is below it. A label goes where it overlaps nothing, nearest the outside of the picture first. */
+export type GraphLabelSide = 'left' | 'right' | 'above' | 'below';
+
+/** What a node draws inside its ring, resolved: the glyph of the registry, or a picture on the window's own origin (`src`, tinted by `tone` when `mode` is `mask`). */
+export type GraphSceneIcon = {
+  readonly glyph: IconName;
+  readonly src: string | undefined;
+  readonly mode: 'mask' | 'image' | undefined;
+  readonly tone: KindTileTone | undefined;
+};
+
+export type GraphSceneNode = {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  /** The radius of the node's body. */
+  readonly radius: number;
+  readonly centre: boolean;
+  /** The name and the second line, already cut in the middle if they were long. */
+  readonly label: string;
+  readonly sublabel: string | undefined;
+  readonly labelSide: GraphLabelSide;
+  /** Whether the label is drawn at rest. A node that is not is named only while it is selected, focused or hovered (a large graph, or a crowded ring that had no room for the label). */
+  readonly labelled: boolean;
+  readonly hue: DataColor;
+  readonly state: GraphNodeState;
+  readonly mark: GraphMark | undefined;
+  readonly dimmed: boolean;
+  /** 0 draws no pill; more draws "+N" at the lower right. */
+  readonly hiddenConnections: number;
+  readonly icon: GraphSceneIcon;
+};
+
+export type GraphSceneEdge = {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  /** The line runs from `(x1, y1)` to `(x2, y2)`, bent through `(cx, cy)` as a quadratic curve when that is given. Both ends are on the nodes' rings, not at their centres. */
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+  readonly cx: number | undefined;
+  readonly cy: number | undefined;
+  /** The three corners of the arrowhead at `(x2, y2)`, or none for a connection that is not shown yet. */
+  readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
+  readonly label: string | undefined;
+  /** Where the word is centred: the middle of the line, or the nearest place along it that is clear of every name, slot and other word. */
+  readonly labelAt: GraphPoint;
+  /** Whether the word is drawn at rest. A connection with no clear place along its line has none, and is named only while it is hovered, selected or focused, as a node with no room for its name is. */
+  readonly labelled: boolean;
+  readonly state: GraphEdgeState;
+  readonly mark: GraphMark | undefined;
+  readonly dimmed: boolean;
+};
+
+/** A dotted ellipse around the centre: one step. */
+export type GraphSceneRing = {
+  readonly step: number;
+  readonly label: string;
+  readonly cx: number;
+  readonly cy: number;
+  readonly rx: number;
+  readonly ry: number;
+  readonly labelAt: GraphPoint;
+};
+
+/** A pill that says a node has no connections on one side, placed and measured: centred on `(x, y)`, `width` wide and 24 high, dashed, with `label` in it. */
+export type GraphSceneSlot = {
+  readonly id: string;
+  readonly nodeId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly label: string;
+};
+
+/** The laid-out graph. The same input always gives the same scene, and the part gives the engine the same object until the graph changes, so an engine may tell a changed scene from an unchanged one by identity. */
+export type GraphScene = {
+  readonly nodes: readonly GraphSceneNode[];
+  readonly edges: readonly GraphSceneEdge[];
+  readonly rings: readonly GraphSceneRing[];
+  readonly slots: readonly GraphSceneSlot[];
+  readonly centreId: string | undefined;
+  /** Everything the scene draws, in the graph's units. */
+  readonly bounds: GraphRect;
+  /** What the graph draws without its rings: the nodes with their labels, and the slots. A fit shows this, so that the rings (decoration, larger than the nodes they hold) do not make a graph small. */
+  readonly content: GraphRect;
+};
+
+/** The colours of the theme the graph is drawn in, as the strings the theme holds (an engine that draws on a canvas or a GPU cannot read a stylesheet). They are read again when the theme changes. */
+export type GraphPalette = {
+  readonly background: string;
+  readonly text: string;
+  readonly textMuted: string;
+  readonly textSecondary: string;
+  readonly accent: string;
+  readonly ring: string;
+  readonly edge: string;
+  readonly edgeWeak: string;
+  readonly success: string;
+  readonly error: string;
+  readonly warning: string;
+  readonly successFill: string;
+  readonly errorFill: string;
+  readonly warningFill: string;
+  /** Each hue of the data palette, as the ink of a ring and glyph and as the tint of a body. */
+  readonly hues: Readonly<Record<DataColor, { readonly ink: string; readonly tint: string }>>;
+};
+
+/** What changed since the last frame is not told: a frame is the whole state, and an engine compares what it keeps. */
+export type GraphEngineFrame = {
+  readonly scene: GraphScene;
+  readonly viewport: GraphViewport;
+  readonly size: GraphSize;
+  readonly pixelRatio: number;
+  readonly selectedId: string | undefined;
+  /** The node the keyboard is on. It is drawn with a ring only while `focused` says the canvas has the focus. */
+  readonly focusedId: string | undefined;
+  readonly focused: boolean;
+  readonly hoveredId: string | undefined;
+  readonly selectedEdgeId: string | undefined;
+  /** The connection the keyboard is on. Its ring is drawn only while `focused` says the canvas has the focus. */
+  readonly focusedEdgeId: string | undefined;
+  readonly hoveredEdgeId: string | undefined;
+  /** `all` draws every label; `emphasised` only those of the centre, the selection, the focus and the hover (a large graph, or far out). */
+  readonly labels: 'all' | 'emphasised';
+  readonly edgeLabels: boolean;
+  readonly time: GraphTime;
+  readonly palette: GraphPalette;
+};
+
+/** What the engine tells the part. Every method is safe to call at any time. */
+export type GraphEngineReport = {
+  /** Only for an engine that handles the pointer itself (`input: 'engine'`). */
+  select(id: string | undefined): void;
+  /** Only for an engine that handles the pointer itself (`input: 'engine'`): a connection was picked. */
+  selectEdge(id: string | undefined): void;
+  activate(id: string): void;
+  expand(id: string): void;
+  hover(id: string | undefined): void;
+  /** The engine panned or zoomed by itself (`input: 'engine'`). */
+  viewport(viewport: GraphViewport): void;
+  /** The engine cannot go on (a lost context, an unsupported feature). The part tears it down and draws the graph itself. */
+  fail(reason: string): void;
+};
+
+/** What the part gives an engine when it mounts it. */
+export type GraphEngineHost = {
+  /** An empty box, positioned, sized to the drawing and kept sized by the part. Draw into it; take nothing outside it. */
+  readonly element: HTMLElement;
+  readonly report: GraphEngineReport;
+};
+
+/** One mounted engine. */
+export type GraphEngineInstance = {
+  /** Draw this frame. Called whenever anything in it changed. */
+  render(frame: GraphEngineFrame): void;
+  /** Release the context and every listener. The part empties `element` afterwards. */
+  destroy(): void;
+};
+
+/**
+ * A drawing engine a host may supply. It draws the scene it is given and owns no state of the graph: the layout, the viewport, the selection, the focus, the keyboard and the text alternative stay with the part, so an
+ * engine has to learn none of them and a failure loses nothing.
+ *
+ * By default (`input` absent or `'part'`) the part also handles the pointer over the drawing (pan, wheel, pinch, click, double-click, hover) and tests what is under it with its own geometry, so the engine only draws and
+ * may call `report.fail`. An engine that has its own picking and gestures says `input: 'engine'` and reports the same events through `report`; the keyboard is the part's either way.
+ */
+export type GraphEngine = {
+  /** For the host's own logs. */
+  readonly name: string;
+  readonly input?: 'part' | 'engine' | undefined;
+  /** Start drawing into `host.element`. Throwing, or calling `host.report.fail`, hands the drawing back to the part. */
+  mount(host: GraphEngineHost): GraphEngineInstance;
+};

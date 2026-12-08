@@ -28,16 +28,25 @@ import (
 const maxCredentialSources = 32
 
 // credentialAttachment is what the host attached to a connection and the plugin acknowledged: the slots, each bound to a
-// credential, and the lifecycle epoch of the connection that they were attached under.
+// credential, the lifecycle epoch of the connection that they were attached under, the revision of the set and the generation of the
+// host's bindings that it was made from (credentialBinds.generation), and the target that the set's source reported first for each
+// slot (held), which is what a use of the set is held to after a person's change of the connection's bindings has ended it
+// (credentialBinds.holdsTarget). held is a map that is made with the attachment and written under credentialBinds.mu.
 type credentialAttachment struct {
-	epoch uint64
-	slots map[string]credentialhost.CredentialID
+	epoch      uint64
+	slots      map[string]credentialhost.CredentialID
+	revision   uint64
+	generation uint64
+	held       bindingPins
 }
 
-// current reports whether the attachment is the set that a start under epoch, bound as desired, would attach: attached
-// under that epoch to those credentials. It is only asked of a connection that has an attachment.
-func (a credentialAttachment) current(epoch uint64, desired map[string]credentialhost.CredentialID) bool {
-	return a.epoch == epoch && maps.Equal(a.slots, desired)
+// current reports whether the attachment is the set that a start under epoch, bound as desired, would attach: attached under that
+// epoch to those credentials, and with no change that a person made to the connection's bindings since (approved is the generation of
+// the last one, credentialBinds.approvedAt). A change that binds the credential it already bound, to approve the server that the
+// connection points at now, leaves the slots as they were and still ends the set: the next start attaches another. It is only asked of
+// a connection that has an attachment.
+func (a credentialAttachment) current(epoch uint64, desired map[string]credentialhost.CredentialID, approved uint64) bool {
+	return a.epoch == epoch && maps.Equal(a.slots, desired) && approved <= a.generation
 }
 
 var _ resource.CredentialSources = (*pluginManager)(nil)
@@ -159,6 +168,8 @@ func (pm *pluginManager) attachWithoutBind(pluginID string) error {
 // the capability is not started without its sources, whether or not it has a bind at the moment.
 func (pm *pluginManager) AttachCredentialSources(ctx context.Context, pluginID, connectionID string, epoch uint64) error {
 	b := &pm.credentialBinds
+	// What the host refused of the connection before this start is not what this start meets (credential_pin.go).
+	b.forgetTargetRefusal(pluginID, connectionID)
 	b.mu.Lock()
 	process, bound := b.processes[pluginID]
 	if !bound {
@@ -172,15 +183,16 @@ func (pm *pluginManager) AttachCredentialSources(ctx context.Context, pluginID, 
 	known := b.stored == nil || b.attachableLocked(pluginID, connectionID)
 	desired := maps.Clone(b.desired[pluginID][connectionID])
 	held, attached := process.attached[connectionID]
+	generation, approved := b.generation, b.approvedAt[pluginID][connectionID]
 	b.mu.Unlock()
 
 	if !known || !credentialSetValid(process.slots, desired) {
 		return resource.ErrCredentialRequired
 	}
-	if attached && held.current(epoch, desired) {
+	if attached && held.current(epoch, desired, approved) {
 		return nil
 	}
-	return pm.attachCredentialSet(ctx, process, connectionID, epoch, desired)
+	return pm.attachCredentialSet(ctx, process, connectionID, epoch, desired, generation)
 }
 
 // CredentialSourcesAttachment says what AttachCredentialSources would do for the connection under epoch, and does nothing:
@@ -209,7 +221,7 @@ func (pm *pluginManager) CredentialSourcesAttachment(
 	switch {
 	case !credentialSetValid(process.slots, desired):
 		return resource.CredentialAttachmentNone
-	case attached && held.current(epoch, desired):
+	case attached && held.current(epoch, desired, pm.credentialBinds.approvedAt[pluginID][connectionID]):
 		if len(desired) == 0 {
 			return resource.CredentialAttachmentNone
 		}
@@ -238,7 +250,7 @@ func credentialSetValid(slots map[string]struct{}, desired map[string]credential
 
 func (pm *pluginManager) attachCredentialSet(
 	ctx context.Context, process credentialProcess, connectionID string, epoch uint64,
-	desired map[string]credentialhost.CredentialID,
+	desired map[string]credentialhost.CredentialID, generation uint64,
 ) error {
 	// Preparing a set revokes the connection's previous one, whatever becomes of the attach: from here the host holds no
 	// set of it that it could call current.
@@ -269,7 +281,9 @@ func (pm *pluginManager) attachCredentialSet(
 	}
 	acknowledged = true
 	pm.credentialBinds.mu.Lock()
-	process.attached[connectionID] = credentialAttachment{epoch: epoch, slots: desired}
+	process.attached[connectionID] = credentialAttachment{
+		epoch: epoch, slots: desired, revision: set.Revision(), generation: generation, held: make(bindingPins),
+	}
 	pm.credentialBinds.mu.Unlock()
 	return nil
 }

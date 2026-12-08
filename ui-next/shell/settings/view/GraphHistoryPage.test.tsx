@@ -1,0 +1,118 @@
+import type * as RuntimeApi from '@omniviewdev/runtime/api';
+import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
+import { screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { expectNoProse } from '../../../testing/prose';
+import { category, hostSnapshot, setting } from '../model/testing';
+import type { HostSnapshot } from '../model/types';
+import { mount, teardown } from '../testing';
+
+// The whole Resource history page, in the Settings window as the product draws it: the settings rows, the connection list, the older details and the compaction together. A person who looked at it found a page full of text: this is the
+// page, and not one of its parts, held to the rule that a main surface carries names, numbers, times and labels of a few words, whatever it holds. Invented names (Acme, North, Widget).
+
+const MARCH = '1772366400000000';
+const type = (name: string, state: GraphHistoryOlderDetails['state'], rest: Partial<GraphHistoryOlderDetails> = {}): GraphHistoryOlderDetails => ({
+  type: `acme::${name}`,
+  name,
+  state,
+  recorded: 'recorded',
+  stopped: MARCH,
+  decided: '',
+  before: '',
+  removed: 0,
+  finished: '',
+  compacted: false,
+  also: [],
+  previous: false,
+  ...rest,
+});
+const entry = (connectionId: string, types: readonly GraphHistoryOlderDetails[]): GraphHistoryConnectionOlderDetails => ({ pluginID: 'acme', connection: connectionId, types: [...types] });
+
+const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
+  setting('connections', 'text', 'Recorded connections', 'The connections whose history is recorded, none until turned on. Managed with the list on this page.', '[]'),
+  setting('neighbourhoodDepth', 'integer', 'Graph depth', 'Steps around a resource shown when a graph opens, from 1 to 5. A view can go further or stay closer.', 2),
+  setting('retentionDays', 'integer', 'Retention (days)', 'Days of history kept, from 1 to 3650. Older history is deleted a little at a time.', 365),
+  setting('maxSizeMiB', 'integer', 'Size limit (MiB)', 'The most disk the history may use, from 64 to 1048576. Over it, the oldest history is deleted first, even if it is newer than the days it is kept for.', 2048),
+]);
+
+const snapshot = (): HostSnapshot => {
+  const base = hostSnapshot();
+  const connections = history.settings.connections;
+  const recorded = JSON.stringify(['c1', 'c2', 'c3', 'c4'].map((connection) => ({ plugin: 'acme', connection })));
+  return { ...base, categories: { ...base.categories, graphHistory: { ...history, settings: { ...history.settings, ...(connections === undefined ? {} : { connections: { ...connections, value: recorded } }) } } } };
+};
+
+// What the host's services answer: every state of the older details at once, which is the page a person found full of alerts, and a connection (c3) whose access reaches no kind of its resources.
+vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof RuntimeApi>()),
+  GraphHistoryClient: {
+    ListOlderDetails: async () => [
+      entry('c1', [type('Widget', 'awaiting', { also: [{ pluginID: 'acme', connection: 'c2' }] }), type('Sprocket', 'awaiting')]),
+      entry('c2', [type('Widget', 'removing', { removed: 4200, before: MARCH, failure: 'limit' })]),
+      entry('c3', [type('Widget', 'kept', { decided: MARCH, removed: 800 })]),
+      entry('c4', [type('Widget', 'removed', { removed: 12, finished: MARCH })]),
+    ],
+    RemoveOlderDetails: async () => entry('c1', []),
+    KeepOlderDetails: async () => entry('c1', []),
+    Compact: async () => undefined,
+    CompactionCost: async () => ({ fileBytes: 14_000_000_000, neededBytes: 28_000_000_000, freeBytes: 21_000_000_000, freeKnown: true }),
+    Info: async (request: { readonly route: { readonly connection: string } }) => ({
+      available: true,
+      usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' },
+      historyStart: MARCH,
+      settings: [],
+      neighbourhoodDepth: 2,
+      recording: { connected: true, environment: true, unrecordedRelationships: [], types: [{ type: 'acme::Widget', state: request.route.connection === 'c3' ? 'stopped' : request.route.connection === 'c2' ? 'noEnvironment' : 'recording', partial: false }] },
+    }),
+  },
+  ResourceClient: {
+    GetAllConnectionStates: async () => ({ acme: ['c1', 'c2', 'c3', 'c4'].map((id) => ({ connection: { id, name: `Connection ${id}` } })) }),
+  },
+  SettingsService: {
+    GetSnapshot: async () => snapshot(),
+    Validate: async () => ({ valid: true }),
+    Commit: async () => ({ snapshot: snapshot(), applied: true, uncertain: false, message: '' }),
+  },
+}));
+
+afterEach(teardown);
+
+describe('the Resource history page', () => {
+  it('carries no sentence on its main surface with every state of the older details at once, and keeps its words in marks, tips and one guide', async () => {
+    await mount({ page: 'graphHistory', first: async () => snapshot() });
+
+    expect(await screen.findByText('Older details')).toBeInTheDocument();
+    expect(await screen.findAllByRole('button', { name: 'Compact' })).not.toHaveLength(0);
+    const page = document.querySelector<HTMLElement>('[data-settings-page-id="graphHistory"]');
+    if (page === null) {
+      throw new Error('the page is not drawn');
+    }
+
+    // Every state is drawn as a row of its own: a choice to make, a removal that paused, one that was kept and one that was done.
+    expect([...page.querySelectorAll('[data-ov-part="older-row"]')].map((row) => row.getAttribute('data-ov-state')).sort()).toEqual(['awaiting', 'kept', 'removed', 'removing']);
+    // The page says nothing in sentences, and has no line of help for any setting and no line under its title.
+    expectNoProse(page);
+    expect(page.querySelector('[data-ov-part="help"]')).toBeNull();
+    expect(page.querySelectorAll('header > p')).toHaveLength(0);
+    // At most one banner at a time, and here none: a state is a mark.
+    expect(page.querySelectorAll('[data-ov-part="notice"]').length).toBeLessThanOrEqual(1);
+    // What each setting is, is a tip behind its info mark; what the page is, is its one guide.
+    expect(screen.getByRole('img', { name: 'About Size limit (MiB)' }).getAttribute('data-ov-tip')).toContain('Over it, the oldest history is deleted first');
+    expect(screen.getByRole('img', { name: 'About Graph depth' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'About resource history' })).toHaveLength(1);
+    // The disk has less free than compacting may need: red, with its mark.
+    expect(screen.getByRole('img', { name: 'Not enough room' })).toBeInTheDocument();
+    // The one connection whose access reaches nothing is marked, in two words, on its own row.
+    const marks = await screen.findAllByRole('img', { name: 'No access' });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]?.closest('li')).toHaveTextContent('Connection c3');
+    // The host will not record the kinds of another, which is not the same as not reading them: it says so in its own words.
+    const cannot = await screen.findAllByRole('img', { name: 'Can’t record' });
+    expect(cannot).toHaveLength(1);
+    expect(cannot[0]?.closest('li')).toHaveTextContent('Connection c2');
+    // The paused removal (c2) is not the row that waits for a choice (c1): the choice is tinted, the removal that stopped is not.
+    const tinted = [...page.querySelectorAll('[data-ov-part="older-row"][data-ov-tone="warning"]')].map((row) => row.getAttribute('data-ov-state'));
+    expect(tinted).toEqual(['awaiting']);
+    expect(page.querySelector('[data-ov-part="older-row"][data-ov-state="removing"] [data-ov-glyph="pause"]')).not.toBeNull();
+  });
+});

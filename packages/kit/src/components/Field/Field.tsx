@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Badge } from '../Badge';
 import { FieldContext, type FieldContextValue } from '../FormControl/fieldContext';
 import { FieldLane } from './FieldLane';
 import { pick, type FieldMessage } from './message';
@@ -26,6 +27,11 @@ export type FieldProps = {
    * layouts; in a row it is the description under the title, clamped to two lines, and its whole text is the tooltip while it is cut.
    */
   readonly help?: string | undefined;
+  /**
+   * What the field is for, kept off the page: an `info` glyph after the label whose tip says it, on hover and on keyboard focus (the glyph is a Tab stop), and the control is described by it. It takes no room: use it where the
+   * label says what the field is and the explanation is for the person who looks for it. Where the sentence must stay in view, use `help`.
+   */
+  readonly info?: string | undefined;
   /** The one message of the lane (design S127): the model's message of the field. */
   readonly message?: FieldMessage | undefined;
   /** The field can say something about its value (it validates, needs a restart or is checked): the 16 px lane stays under the control (in a row, under the description) in every state. */
@@ -61,7 +67,7 @@ export type FieldProps = {
  * their own, on one line whose height is its content's, a message or a state change never altering it. The field holds no value and decides
  * nothing: the model says the message, the control says the value. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  */
-export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, message, lane, onRetry, disabledReason, readOnly, ...rest }: FieldProps) {
+export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, info, message, lane, onRetry, disabledReason, readOnly, ...rest }: FieldProps) {
   const base = useId();
   const reason = disabledReason === undefined || disabledReason.trim() === '' ? undefined : disabledReason;
   const shown = pick(message, reason);
@@ -69,8 +75,11 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
   const reasonShown = reason !== undefined && shown?.text === reason;
   const reserved = lane === true || shown !== undefined;
   const helpId = `${base}-help`;
+  const infoId = `${base}-info`;
   const laneId = `${base}-lane`;
-  const describedBy = [help === undefined || help === '' ? undefined : helpId, reserved ? laneId : undefined].filter((id) => id !== undefined).join(' ');
+  const note = info?.trim();
+  const noted = note !== undefined && note !== '';
+  const describedBy = [help === undefined || help === '' ? undefined : helpId, noted ? infoId : undefined, reserved ? laneId : undefined].filter((id) => id !== undefined).join(' ');
   const context: FieldContextValue = {
     controlId: `${base}-control`,
     labelId: `${base}-label`,
@@ -104,6 +113,18 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
       )}
     </label>
   );
+  // With a note the label and its mark are one lane, so that the mark stands beside the label and outside it: a label that held the mark would take its name into the control's.
+  const heading = noted ? (
+    <div className={styles.title} data-ov-part="title">
+      {title}
+      <Badge icon="info" label={`About ${label}`} detail={note} />
+      <span id={infoId} hidden>
+        {note}
+      </span>
+    </div>
+  ) : (
+    title
+  );
   const description =
     help === undefined || help === '' ? null : (
       // A row clamps its description to two lines, and the tooltip host shows all of it while it is cut.
@@ -119,7 +140,7 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
         {row ? (
           <>
             <div className={styles.text} data-ov-part="text">
-              {title}
+              {heading}
               {description}
               {messageLane}
             </div>
@@ -132,7 +153,7 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
           </>
         ) : (
           <>
-            {title}
+            {heading}
             {children}
             {description}
             {messageLane}
