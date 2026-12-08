@@ -38,7 +38,7 @@ describe('the examples of LoadingRegion', () => {
 describe('the LoadingRegion stylesheet', () => {
   it('reveals the placeholder after 250 ms, and at once under reduced motion', async () => {
     const css = await readFile(path.join(import.meta.dirname, 'LoadingRegion.module.css'), 'utf8');
-    expect(declarationsOf(css, ":where(:root:not([data-ov-motion='reduced'])) .root")).toMatchObject({ visibility: 'hidden', animation: 'reveal 0s linear 250ms forwards' });
-    expect(declarationsOf(css, ":where(:root:not([data-ov-motion='normal'])) .root", 'prefers-reduced-motion: reduce')).toMatchObject({ visibility: 'visible', animation: 'none' });
+    expect(declarationsOf(css, ':where(:root:not([data-ov-motion=\'reduced\'])) .root')).toMatchObject({ visibility: 'hidden', animation: 'reveal 0s linear 250ms forwards' });
+    expect(declarationsOf(css, ':where(:root:not([data-ov-motion=\'normal\'])) .root', 'prefers-reduced-motion: reduce')).toMatchObject({ visibility: 'visible', animation: 'none' });
   });
 });
