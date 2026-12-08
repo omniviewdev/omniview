@@ -1,4 +1,4 @@
-import type { DataColor, GraphEdge, GraphEdgeState, GraphKind, GraphNode, GraphNodeState, VisualRef } from '@omniviewdev/kit';
+import type { DataColor, GraphEdge, GraphEdgeState, GraphKind, GraphMark, GraphNode, GraphNodeState, VisualRef } from '@omniviewdev/kit';
 import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistoryResource } from '@omniviewdev/runtime/models';
 import { resourceKeyOf, resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v1';
 import { relationshipWord, stateWords } from '../words';
@@ -13,6 +13,8 @@ export type SceneOptions = {
   readonly showRemoved: boolean;
   /** The name of a type in the person's words: the plugin's catalog says it, and the type's own token stands in until it has. */
   readonly kindName: (type: string) => string;
+  /** The marks of a comparison, by the id of the node or of the relationship: what is drawn as added, removed or changed. Without them nothing is marked. */
+  readonly marks?: { readonly nodes: ReadonlyMap<string, GraphMark>; readonly edges: ReadonlyMap<string, GraphMark> } | undefined;
 };
 
 /** What the page keeps of a node it draws: the resource, how far it is from the centre, and how it stands. */
@@ -73,7 +75,7 @@ export function hueOf(type: string): DataColor {
 }
 
 /** What a resource draws: the visual the host assigns to this very resource (`resourceVisualKey` of the address key the history gives it, read through the window's store), then the host's visual of its kind (`type:<provider>/<type>`, with the user's rules and packs), then the kit's box. */
-export const visualOf = ({ reference, addressKey }: GraphHistoryResource): VisualRef => ({ visual: resourceVisualKey(addressKey), type: typeVisualKey(reference.address.provider, reference.address.type), fallback: 'box' });
+export const visualOf = ({ reference, addressKey }: Pick<GraphHistoryResource, 'reference' | 'addressKey'>): VisualRef => ({ visual: resourceVisualKey(addressKey), type: typeVisualKey(reference.address.provider, reference.address.type), fallback: 'box' });
 
 /** The value of each identity dimension, in order: where in the connection the resource is (`checkout`). */
 const placeOf = ({ reference }: GraphHistoryResource): string => reference.address.scope.map((entry) => entry.value).join(' / ');
@@ -88,7 +90,7 @@ const edgeStateOf = (edge: SceneEdge, nodes: ReadonlyMap<string, SceneNode>): Gr
   return edge.edge.to === '' ? 'present' : 'removed';
 };
 
-const idOfEdge = (edge: GraphHistoryEdge, source: string, target: string): string => JSON.stringify([edge.type, source, target, edge.from]);
+export const idOfEdge = (edge: GraphHistoryEdge, source: string, target: string): string => JSON.stringify([edge.type, source, target, edge.from]);
 
 /** The scene of a read. */
 export function sceneOf(read: GraphHistoryNeighbourhood, options: SceneOptions): Scene {
@@ -166,6 +168,7 @@ export function sceneOf(read: GraphHistoryNeighbourhood, options: SceneOptions):
   const canvasNodes = nodes.map((node): GraphNode => {
     const state = stateOf(node);
     const place = placeOf(node.resource);
+    const mark = options.marks?.nodes.get(node.id);
     return {
       id: node.id,
       kind: node.resource.reference.address.type,
@@ -176,9 +179,13 @@ export function sceneOf(read: GraphHistoryNeighbourhood, options: SceneOptions):
       stateLabel: state === 'present' ? undefined : stateWords.label(node.state, node.unobserved),
       live: node.state === 'live',
       visual: visualOf(node.resource),
+      ...(mark === undefined ? {} : { mark }),
     };
   });
-  const canvasEdges = shownEdges.map((edge): GraphEdge => ({ id: edge.id, from: edge.source, to: edge.target, label: relationshipWord(edge.edge.type), state: edgeStateOf(edge, byId) }));
+  const canvasEdges = shownEdges.map((edge): GraphEdge => {
+    const mark = options.marks?.edges.get(edge.id);
+    return { id: edge.id, from: edge.source, to: edge.target, label: relationshipWord(edge.edge.type), state: edgeStateOf(edge, byId), ...(mark === undefined ? {} : { mark }) };
+  });
   const rings = nodes.reduce((most, node) => Math.max(most, Math.abs(node.depth)), 1);
   return {
     nodes: canvasNodes,

@@ -4,16 +4,18 @@ import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../
 import { pageMemoryOf } from '../../plugins/host/pageMemory';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { useLocation } from '../../shell/tabs/hooks';
-import { createGraphModel, TICK_MS } from '../core/model';
-import { sayOf } from '../core/present';
+import { createGraphModel, TICK_MS, type GraphModel, type GraphSnapshot } from '../core/model';
+import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
 import { GRAPH_PAGE, titleOf } from '../route';
-import { PAGE } from '../words';
+import { LANDMARK, PAGE } from '../words';
 import { Centre } from './Centre';
 import { Explorer } from './Explorer';
+import { ComparePane } from './Compare';
 import { Inspector } from './Inspector';
 import styles from './Page.module.css';
 import { useInstantNow } from './useInstantNow';
+import { VersionPane } from './VersionPane';
 
 // The Graph page: one model for each tab (`createGraphModel`), read with `useSyncExternalStore`, and three panes that draw what it says. Nothing here decides anything: the model keeps the request, reads, the states and the memory of the tab, and
 // `present.ts` turns a state into the sentences and banners; the panes lay out kit parts. The page follows its tab's route (`followsRoute`): a link, Back or Forward that changes the route's parameters is handed to the model, which writes
@@ -35,6 +37,23 @@ const NO_PARAMS: Params = Object.freeze({});
 
 /** The viewer's own time zone: what `local` means. Absent where the platform names none. */
 const viewerZone = (): string | undefined => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** The pane at the end: the details of what is selected in the graph, or of the version chosen in the list of versions. */
+function Details({ model, state, say, timeZone }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly timeZone: string | undefined }) {
+  if (state.request.view === 'history') {
+    return <VersionPane model={model} state={state} say={say} timeZone={timeZone} />;
+  }
+
+  if (state.request.compare !== undefined) {
+    return (
+      <aside className={styles.details} aria-label={LANDMARK.inspector}>
+        <ComparePane model={model} state={state} timeZone={timeZone} />
+      </aside>
+    );
+  }
+
+  return <Inspector model={model} state={state} say={say} />;
+}
 
 type BodyProps = HostPageProps & { readonly deps: GraphPageDeps };
 
@@ -77,9 +96,9 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyPro
   const three = state.access.kind === 'ready';
   return (
     <div className={styles.page} data-panes={three ? 'three' : 'two'}>
-      <Explorer model={model} state={state} say={say} />
+      <Explorer model={model} state={state} say={say} timeZone={timeZone} />
       <Centre model={model} state={state} say={say} now={now} timeZone={timeZone} openSettings={openSettings} />
-      {three ? <Inspector model={model} state={state} say={say} /> : null}
+      {three ? <Details model={model} state={state} say={say} timeZone={timeZone} /> : null}
     </div>
   );
 }

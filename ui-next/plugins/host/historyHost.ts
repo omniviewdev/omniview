@@ -162,7 +162,7 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
         return { ok: false, reason: 'The request does not name a resource.' };
       }
 
-      return open(paramsOf({ plugin, connection, resource: request.reference.address, at: typeof request.at === 'string' && request.at !== '' ? request.at : undefined, depth: undefined }));
+      return open(paramsOf({ plugin, connection, resource: request.reference.address, at: typeof request.at === 'string' && request.at !== '' ? request.at : undefined, depth: undefined, compare: undefined, view: 'explore' }));
     },
   });
 }

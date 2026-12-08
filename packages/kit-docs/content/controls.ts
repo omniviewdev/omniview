@@ -80,7 +80,7 @@ export const entries = {
       'The arrows move one step and Shift ten, Page Up and Page Down a day, Home and End go to the start of the record and to now, and Alt with the left or right arrow goes to the change before or after (give changeAt).',
       'Use compareWith for a second handle, busy and loading while a read is in flight, and disabled with a reason and an action when there is nothing to choose. collapsed and onCollapsedChange let a person hide the strip. Pass timeZone, an IANA name, so that local is the zone your screen uses.',
       'The pieces are exported for other pages: TimeStrip with CoverageTrack, ChangeDensity and TimeTicks draws a read-only timeline, and RangePresets, ZoneToggle, ChangeStepper, FollowLive, CoverageLegend and HandleLabel are the controls the axis is made of.',
-      'Work the strip’s data out of what a record answered with the pure helpers: presetRange, presetsForRecord, presetInForce and bucketMinutesFor for the range and the width of a bucket, changeTimes, undatedChangeTimes and changeDensityOf for density, adjacentChange for changeAt, and observedBandsOf for bands. instantFromMillis, instantOf, parseInstant and MICROS move between instants as text and counts.',
+      'Work the strip’s data out of what a record answered with the pure helpers: presetRange, presetsForRecord, presetInForce and bucketMinutesFor for the range and the width of a bucket, changeTimes, undatedChangeTimes and changeDensityOf for density, adjacentChange for changeAt, and observedBandsOf for bands. instantFromMillis, instantOf, parseInstant and MICROS move between instants as text and counts, and justBefore gives the last instant before another, for the moment a thing ended.',
     ],
   },
   SecretInput: {

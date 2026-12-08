@@ -3,9 +3,10 @@ import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { finderNotesOf, problemLine, recordedOf, type Say } from '../core/present';
+import { finderNotesOf, foundWordsOf, problemLine, recordedOf, type Say } from '../core/present';
 import { addressKeyOf } from '../route';
-import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, stateWords, typeStateWord } from '../words';
+import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, typeStateWord } from '../words';
+import { ChangesPane, CompareCounts } from './Compare';
 import styles from './Page.module.css';
 
 // The pane to find and filter: the connection, a resource by name within a kind, what the graph shows, and what is recorded. It draws what the model says; a choice is a call on the model.
@@ -88,6 +89,8 @@ function More({ model, state }: PaneProps) {
       return null;
     case 'limit':
       return <p className={styles.note}>{FINDER.limit}</p>;
+    case 'looking':
+      return <Status role="progress">{FINDER.looking(more.pages)}</Status>;
     case 'reading':
       return <Status role="progress">{FINDER.reading}</Status>;
     case 'failed':
@@ -153,30 +156,33 @@ function Results({ model, state, say }: FinderProps) {
     case 'ready':
       return (
         <>
-          {finderNotesOf(results, say).map((note) => (
+          {finderNotesOf(results, say, state.request.at).map((note) => (
             <Notice key={note.id} tone={note.tone}>
               {note.message}
             </Notice>
           ))}
           {results.found.length === 0 ? (
             results.more.kind === 'end' ? (
-              <p className={styles.note}>{FINDER.none}</p>
+              <p className={styles.note}>{state.request.at === undefined ? FINDER.none : FINDER.noneAt(say.moment(state.request.at))}</p>
             ) : null
           ) : (
             <ListRows
               label={FINDER.results}
-              rows={results.found.map((found) => ({
-                id: found.addressKey,
-                title: found.address.id,
-                detail: placeOf(found.address) === '' ? undefined : placeOf(found.address),
-                meta: found.state === 'live' ? undefined : stateWords.sublabel(found.state, false),
-                tip: found.state === 'live' ? undefined : stateWords.label(found.state, false),
-                icon: <ResourceGlyph visual={resourceVisualKey(found.addressKey)} type={typeVisualKey(found.address.provider, found.address.type)} fallback="box" size={16} />,
-                selected: found.addressKey === centre,
-                onActivate: () => {
-                  model.centreOn(found.address);
-                },
-              }))}
+              rows={results.found.map((found) => {
+                const words = foundWordsOf(found, placeOf(found.address), say);
+                return {
+                  id: found.addressKey,
+                  title: found.address.id,
+                  detail: words.detail,
+                  meta: words.meta,
+                  tip: words.tip,
+                  icon: <ResourceGlyph visual={resourceVisualKey(found.addressKey)} type={typeVisualKey(found.address.provider, found.address.type)} fallback="box" size={16} />,
+                  selected: found.addressKey === centre,
+                  onActivate: () => {
+                    model.openFound(found);
+                  },
+                };
+              })}
             />
           )}
           <More model={model} state={state} />
@@ -201,12 +207,15 @@ function Finder({ model, state, say }: FinderProps) {
               <div className={styles.field}>
                 <SearchField label={FINDER.name} value={finder.text} onValueChange={model.setFinderText} />
               </div>
+              <Field label={FINDER.includeRemoved} layout="row">
+                <Toggle checked={finder.includeRemoved} onCheckedChange={model.setFinderRemoved} />
+              </Field>
               <Results model={model} state={state} say={say} />
             </>
           )}
         </>
       )}
-      <p className={styles.note}>{state.request.at === undefined ? FINDER.helpNow : FINDER.helpThen}</p>
+      <p className={styles.note}>{FINDER.help(state.request.at !== undefined, finder.includeRemoved)}</p>
     </section>
   );
 }
@@ -278,20 +287,37 @@ function Recorded({ state }: { readonly state: GraphSnapshot }) {
   );
 }
 
-export function Explorer({ model, state, say }: FinderProps) {
-  const ready = state.access.kind === 'ready';
+/** The body of the pane: the finder, the filters and what is recorded; while two times are compared the changes between them take its place, since a finder finds at one time and a comparison is about two. */
+function Listing({ model, state, say, timeZone }: FinderProps & { readonly timeZone: string | undefined }) {
+  if (state.request.compare !== undefined) {
+    return (
+      <div className={styles.changes}>
+        <div className={styles.counts}>
+          <CompareCounts state={state} />
+        </div>
+        <div className={styles.changesList}>
+          <ChangesPane model={model} state={state} say={say} timeZone={timeZone} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className={styles.scroll}>
+      <Finder model={model} state={state} say={say} />
+      {state.request.view === 'explore' ? <Filters model={model} state={state} /> : null}
+      <Recorded state={state} />
+    </div>
+  );
+}
+
+export function Explorer({ model, state, say, timeZone }: FinderProps & { readonly timeZone: string | undefined }) {
   return (
     <aside className={styles.explorer} aria-label={LANDMARK.explorer}>
       <div className={styles.head}>
         <Connection model={model} state={state} />
       </div>
-      {ready ? (
-        <div className={styles.scroll}>
-          <Finder model={model} state={state} say={say} />
-          <Filters model={model} state={state} />
-          <Recorded state={state} />
-        </div>
-      ) : null}
+      {state.access.kind === 'ready' ? <Listing model={model} state={state} say={say} timeZone={timeZone} /> : null}
     </aside>
   );
 }

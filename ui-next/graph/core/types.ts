@@ -14,10 +14,13 @@ import type {
   GraphHistoryNodeState,
   GraphHistoryRecording,
   GraphHistoryRequest,
+  GraphHistoryVersion,
   GraphHistoryVersions,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
-import type { Details } from './inspector';
+import type { ChangeRows, CompareData } from './compare';
+import type { HistoryRows, VersionDetail } from './history';
+import type { Details, Gone, When } from './inspector';
 import type { Cancellable } from './lane';
 import type { Problem } from './problem';
 import type { ZoneMode } from './time';
@@ -37,8 +40,11 @@ export type HistoryPort = {
   readonly find: (request: GraphHistoryFindRequest) => Cancellable<GraphHistoryMatches>;
 };
 
-/** A resource a find matched: its address, the host's key for it (what the window's visual store is keyed by) and how it stands now compared with the time that was read: `live` when it still exists. */
-export type Found = { readonly address: ResourceAddress; readonly addressKey: string; readonly state: GraphHistoryNodeState };
+/**
+ * A resource a find matched: its address, the host's key for it (what the window's visual store is keyed by) and how it stands now compared with the time that was read: `live` when it still exists. `removed`: it did not exist at the time that
+ * was read and had existed before (a find that asked for the removed resources): when its last state ended, as far as the history knows (`after`: the start of the gap it ended in, when the host noticed it only after a gap).
+ */
+export type Found = { readonly address: ResourceAddress; readonly addressKey: string; readonly state: GraphHistoryNodeState; readonly removed: When | undefined };
 
 /** What the page asks of a connection's plugin besides the history: the names of its kinds, from its catalog, by the type token the history names them with. */
 export type KindsPort = (plugin: string, connection: string) => Cancellable<ReadonlyMap<string, string>>;
@@ -132,16 +138,21 @@ export type FinderMore =
   | { readonly kind: 'end' }
   /** It has more, and the next page can be asked for. */
   | { readonly kind: 'available' }
+  /** It has more, the last page was cut by the bound on the history's work and held few matches or none, and the finder asks for the next page by itself: it has read `pages` pages for this search so far. */
+  | { readonly kind: 'looking'; readonly pages: number }
   | { readonly kind: 'reading' }
   | { readonly kind: 'failed'; readonly problem: Problem }
   /** It has more, and the list holds as many matches as it lists at most: the person narrows the name. */
   | { readonly kind: 'limit' };
 
-/** What the finder has read: the matches of the pages so far, in the order the history gives them (by scope, then name), what the last page said of how far to trust them, and whether the bound on its work ended it (`scanCut`: it may hold fewer matches than there are, or none). */
+/**
+ * What the finder has read: the matches of the pages so far, in the order the history gives them (by scope, then name), what the last page said of how far to trust them, whether the bound on its work ended it (`scanCut`: it may hold fewer matches than there
+ * are, or none) and how many pages it has read since the person last asked for the search or for more of it (`pages`).
+ */
 export type FinderResults =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  | { readonly kind: 'ready'; readonly found: readonly Found[]; readonly more: FinderMore; readonly coverage: GraphHistoryCoverage; readonly scanCut: boolean }
+  | { readonly kind: 'ready'; readonly found: readonly Found[]; readonly more: FinderMore; readonly coverage: GraphHistoryCoverage; readonly scanCut: boolean; readonly pages: number }
   | { readonly kind: 'failed'; readonly problem: Problem };
 
 export type FinderView = {
@@ -150,11 +161,85 @@ export type FinderView = {
   readonly type: string | undefined;
   readonly text: string;
   readonly results: FinderResults;
+  /** Whether the search includes the resources that were removed: the person's choice, else on while a name is typed. */
+  readonly includeRemoved: boolean;
+};
+
+/** What is known of when the resource the graph is centred on was removed, when the graph says it no longer exists: read apart from the graph, which says only that it is gone. `ready` with no `gone`: the history holds no end for it (its name holds another object now). */
+export type GoneView =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly gone: Gone | undefined }
+  | { readonly kind: 'failed' };
+
+/** What is left of the versions of a resource, which are read a page at a time. */
+export type VersionsMore =
+  /** The history has no older version. */
+  | { readonly kind: 'end' }
+  /** It has older versions, and the next page can be asked for. */
+  | { readonly kind: 'available' }
+  | { readonly kind: 'reading' }
+  | { readonly kind: 'failed'; readonly problem: Problem };
+
+/** The versions of the resource the History view is about, newest first, the pages read so far. `scanCut`: a page named the bound on the history's work (`scan`), so a version with no gap mark may still have been found after a gap. */
+export type VersionsView =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly versions: readonly GraphHistoryVersion[]; readonly more: VersionsMore; readonly scanCut: boolean }
+  | { readonly kind: 'failed'; readonly problem: Problem }
+  /** The host has no history of this resource. */
+  | { readonly kind: 'absent'; readonly problem: Problem };
+
+/** The stretches in which the kind of the resource was not observed, as the list of versions draws them. `cut`: the history lists at most so many gaps of a population, and more exist. */
+export type GapsView =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly spans: readonly TimeSpan[]; readonly cut: boolean }
+  | { readonly kind: 'failed' };
+
+/** What the History view is: the versions that were read, the gaps, the rows of the list that those make, the row the details are of and what they say. */
+export type HistoryView = {
+  readonly versions: VersionsView;
+  readonly gaps: GapsView;
+  /** The rows, once the versions are read. */
+  readonly list: HistoryRows | undefined;
+  /** The row the details are of: the person's choice while it is in the list, else the version current at the instant the page shows, else the newest row. */
+  readonly selectedId: string | undefined;
+  readonly selected: VersionDetail | undefined;
+};
+
+/** The comparison of the graph at two times, once the route names two: the reads and what they make. */
+export type CompareView =
+  | { readonly kind: 'off' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly data: CompareData }
+  | { readonly kind: 'failed'; readonly problem: Problem }
+  /** The host has no history of the resource at one of the two times. */
+  | { readonly kind: 'absent'; readonly problem: Problem };
+
+/** The versions of the selected resource at the two times, for the comparison of them. */
+export type CompareDetail =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'ready'; readonly before: GraphHistoryVersion | undefined; readonly after: GraphHistoryVersion | undefined }
+  | { readonly kind: 'failed' };
+
+/**
+ * What the comparison is: the reads, the list of the changes they hold with the stretches of the window in which nothing was observed in line among them, the row that stands for what is selected, and the versions of what is selected at the two times.
+ * `gaps`: not known (`undefined`) while what was observed in the window is not.
+ */
+export type CompareState = {
+  readonly view: CompareView;
+  readonly rows: ChangeRows | undefined;
+  readonly gaps: readonly TimeSpan[] | undefined;
+  readonly selectedRowId: string | undefined;
+  readonly detail: CompareDetail;
 };
 
 /** What the person chose that is the page's and not the route's: it lives in the tab's memory. */
 export type UiState = {
-  readonly view: 'graph' | 'list';
+  /** How the graph is shown: drawn, or as the list that is its text alternative. */
+  readonly display: 'graph' | 'list';
   readonly hiddenKinds: readonly string[];
   readonly hiddenRelationships: readonly string[];
   readonly showRemoved: boolean;
@@ -162,6 +247,8 @@ export type UiState = {
   readonly zone: ZoneMode;
   readonly preset: RangePresetValue;
   readonly finderType: string | undefined;
+  /** The person's choice of whether the finder includes the resources that were removed; `undefined` leaves it to the page (on while a name is typed). */
+  readonly finderRemoved: boolean | undefined;
 };
 
 export type InspectorView = { readonly selection: Selection; readonly details: Details | undefined };

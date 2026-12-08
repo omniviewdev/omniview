@@ -1,9 +1,14 @@
-import { adjacentChange, Button, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Notice, Select, StatusSummary, TimeAxis, WorkspaceToolbar, type GraphLegend, type GraphTime } from '@omniviewdev/kit';
+import { adjacentChange, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphLegend, type GraphTime } from '@omniviewdev/kit';
+import { useId } from 'react';
 import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
-import { bannersOf, canvasLabelOf, canvasOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type Banner, type BannerAction, type CanvasPlan, type Say } from '../core/present';
-import { AXIS, CANVAS, FAILURE, LANDMARK, TOOLBAR } from '../words';
+import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
+import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, TOOLBAR } from '../words';
+import { Banners } from './Banners';
+import { CompareToggle, RangeAxis } from './Compare';
+import { HistoryPanel } from './HistoryCentre';
 import styles from './Page.module.css';
 import { AccessScreen } from './States';
+import { ViewTabs } from './ViewTabs';
 
 // The pane with the graph: a toolbar, what the page has to say about what is drawn, the canvas, the time axis and the status line. Every sentence and every state comes from `present.ts`; a choice is a call on the model.
 
@@ -27,6 +32,16 @@ const LEGEND: GraphLegend = {
   ],
 };
 
+/** What the key says while two times are compared: what the marks mean. */
+const COMPARE_LEGEND: GraphLegend = {
+  title: CANVAS.key,
+  entries: [
+    { kind: 'node', state: 'present', mark: 'added', label: COMPARE.legend.added },
+    { kind: 'node', state: 'removed', mark: 'removed', label: COMPARE.legend.removed },
+    { kind: 'node', state: 'present', mark: 'changed', label: COMPARE.legend.changed },
+  ],
+};
+
 const STEPS = [1, 2, 3, 4, 5].map((count) => ({ value: String(count), label: TOOLBAR.stepOption(count) }));
 
 function Toolbar({ model, state }: { readonly model: GraphModel; readonly state: GraphSnapshot }) {
@@ -34,7 +49,7 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
   const centre = scene?.nodes.find((node) => node.id === scene.centreId);
   const kind = centre === undefined ? undefined : scene?.kinds[centre.kind]?.label;
   return (
-    <WorkspaceToolbar label={LANDMARK.toolbar} end={<GraphViewToggle view={state.ui.view} onViewChange={model.setView} label={TOOLBAR.view} />}>
+    <WorkspaceToolbar label={LANDMARK.toolbar} end={<GraphViewToggle view={state.ui.display} onViewChange={model.setDisplay} label={TOOLBAR.view} />}>
       {centre === undefined || kind === undefined ? null : <Chip tone="neutral">{TOOLBAR.centredOn(kind, centre.label)}</Chip>}
       <Select
         label={TOOLBAR.stepsLabel}
@@ -44,35 +59,8 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
           model.setDepth(Number(value));
         }}
       />
+      <CompareToggle model={model} state={state} />
     </WorkspaceToolbar>
-  );
-}
-
-function BannerView({ banner, run }: { readonly banner: Banner; readonly run: (action: BannerAction) => void }) {
-  return (
-    <Notice
-      tone={banner.tone}
-      title={banner.title}
-      actions={
-        banner.actions.length === 0 ? undefined : (
-          <>
-            {banner.actions.map((action) => (
-              <Button
-                key={action.id}
-                size="row"
-                onClick={() => {
-                  run(action.id);
-                }}
-              >
-                {action.label}
-              </Button>
-            ))}
-          </>
-        )
-      }
-    >
-      {banner.message}
-    </Notice>
   );
 }
 
@@ -113,8 +101,8 @@ function Canvas({ model, state, say, plan, time }: CanvasProps) {
           selectedEdgeId={state.selection?.kind === 'edge' ? state.selection.id : undefined}
           steps={state.depth}
           fit={String(state.depth)}
-          legend={LEGEND}
-          view={state.ui.view}
+          legend={state.request.compare === undefined ? LEGEND : COMPARE_LEGEND}
+          view={state.ui.display}
           onSelect={(id) => {
             if (id === undefined) {
               model.deselect('node');
@@ -129,7 +117,7 @@ function Canvas({ model, state, say, plan, time }: CanvasProps) {
               model.select({ kind: 'edge', id });
             }
           }}
-          onViewChange={model.setView}
+          onViewChange={model.setDisplay}
         />
       );
   }
@@ -174,9 +162,11 @@ function Axis({ model, state, now, timeZone, say }: { readonly model: GraphModel
   );
 }
 
-function ReadyCentre({ model, state, say, now, timeZone }: CentreProps) {
+/** What the Explore view shows under the strip of views: the toolbar, what the page says of what is drawn, the canvas, the time axis and the status line. */
+function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
   const plan = canvasOf(state, say);
-  const banners = bannersOf(state, say);
+  const comparing = state.request.compare !== undefined;
+  const banners = comparing ? compareBannersOf(state, say) : bannersOf(state, say);
   const line = statusLineOf(state, say);
   const where = whereAt(state.axis.bands, state.request.at);
   const time: GraphTime = state.request.at === undefined ? 'live' : where.state === 'not-observed' ? 'gap' : 'past';
@@ -203,21 +193,18 @@ function ReadyCentre({ model, state, say, now, timeZone }: CentreProps) {
       case 'start-of-history':
         model.setInstant(state.access.kind === 'ready' ? state.access.historyStart : 'live');
         break;
+      case 'exit-compare':
+        model.setCompare(false);
+        break;
     }
   };
 
   return (
-    <section className={styles.centre} aria-label={LANDMARK.canvas}>
+    <>
       <div className={styles.toolbar}>
         <Toolbar model={model} state={state} />
       </div>
-      {banners.length === 0 ? null : (
-        <div className={styles.banners}>
-          {banners.map((banner) => (
-            <BannerView key={banner.id} banner={banner} run={run} />
-          ))}
-        </div>
-      )}
+      <Banners banners={banners} run={run} />
       <div className={styles.canvas}>
         <Canvas model={model} state={state} say={say} plan={plan} time={time} />
       </div>
@@ -228,27 +215,37 @@ function ReadyCentre({ model, state, say, now, timeZone }: CentreProps) {
           </Disclosure>
         </div>
       ) : null}
-      <div className={styles.axis}>
-        <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} />
-      </div>
-      {line.start.length === 0 && line.end.length === 0 ? null : (
+      <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} now={now} timeZone={timeZone} /> : <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} />}</div>
+      {comparing || (line.start.length === 0 && line.end.length === 0) ? null : (
         <div className={styles.status}>
           <StatusSummary label={LANDMARK.status} items={line.start} />
           <StatusSummary label={LANDMARK.statusEnd} items={line.end} />
         </div>
       )}
-    </section>
+    </>
   );
 }
 
 export function Centre(props: CentreProps) {
-  if (props.state.access.kind !== 'ready') {
+  const tabs = useId();
+  const { model, state } = props;
+  if (state.access.kind !== 'ready') {
     return (
       <section className={styles.centre} aria-label={LANDMARK.canvas}>
-        <AccessScreen model={props.model} state={props.state} openSettings={props.openSettings} />
+        <AccessScreen model={model} state={state} openSettings={props.openSettings} />
       </section>
     );
   }
 
-  return <ReadyCentre {...props} />;
+  const { view } = state.request;
+  return (
+    <section className={styles.centre} aria-label={view === 'history' ? LANDMARK.versions : LANDMARK.canvas}>
+      <div className={styles.views}>
+        <ViewTabs id={tabs} model={model} state={state} />
+      </div>
+      <TabPanel id={tabs} selected={view} data-graph-panel="">
+        {view === 'history' ? <HistoryPanel model={model} state={state} timeZone={props.timeZone} /> : <ExplorePanel {...props} />}
+      </TabPanel>
+    </section>
+  );
 }
