@@ -7,13 +7,27 @@ vi.mock('@wailsio/runtime', () => ({
 }));
 import * as client from './graph-history-client';
 import * as generated from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graphhistoryservice';
-import type { GraphHistoryRecordedType as GeneratedRecordedType } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
+import type {
+  GraphHistoryEdgeChange as GeneratedEdgeChange,
+  GraphHistoryFindRequest as GeneratedFindRequest,
+  GraphHistoryMatch as GeneratedMatch,
+  GraphHistoryMatches as GeneratedMatches,
+  GraphHistoryNodeChange as GeneratedNodeChange,
+  GraphHistoryRecordedType as GeneratedRecordedType,
+  GraphHistoryResource as GeneratedResource,
+} from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
 import type { Version as GeneratedVersion } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/graphhistory/models';
 import type { ResourceReference } from './domain';
 import type {
   GraphHistoryChangesRequest,
   GraphHistoryCoverageRequest,
+  GraphHistoryEdgeChange,
+  GraphHistoryFindRequest,
+  GraphHistoryMatch,
+  GraphHistoryMatches,
+  GraphHistoryNodeChange,
   GraphHistoryRecordedType,
+  GraphHistoryResource,
   GraphHistoryStatementResult,
   GraphHistoryTarget,
   GraphHistoryVersion,
@@ -34,6 +48,16 @@ const coverage: GraphHistoryCoverageRequest = {
   from: '1',
   to: '2',
 };
+// A find names one type and what its names begin with, in one scope or in every scope.
+const find: GraphHistoryFindRequest = {
+  target,
+  type: 'core::v1::Pod',
+  scope: [{ dimension: 'namespace', value: 'default' }],
+  prefix: 'web-',
+  at: '1700000000123456',
+  limit: 50,
+  cursor: 'next',
+};
 
 beforeEach(() => transport.call.mockReset());
 afterEach(() => vi.clearAllMocks());
@@ -43,9 +67,16 @@ describe('graph history client', () => {
     expect(Object.keys(client).sort()).toEqual(Object.keys(generated).sort());
   });
 
-  it('names every field of the versions and of the recorded types that the host generates, so that a field added to one cannot be missed here', () => {
+  it('names every field of the versions, the changes, the resources, the finds and the recorded types that the host generates, so that a field added to one cannot be missed here', () => {
     // A version carries the keys of the labels whose values are withheld apart from its labels, so that a label with an empty value is told from one that is withheld.
+    // A version and a change carry the start of the gap they were found in, and a resource the host's key of its address, which the window draws its visual from.
     expectTypeOf<keyof GraphHistoryVersion>().toEqualTypeOf<keyof GeneratedVersion>();
+    expectTypeOf<keyof GraphHistoryNodeChange>().toEqualTypeOf<keyof GeneratedNodeChange>();
+    expectTypeOf<keyof GraphHistoryEdgeChange>().toEqualTypeOf<keyof GeneratedEdgeChange>();
+    expectTypeOf<keyof GraphHistoryResource>().toEqualTypeOf<keyof GeneratedResource>();
+    expectTypeOf<keyof GraphHistoryFindRequest>().toEqualTypeOf<keyof GeneratedFindRequest>();
+    expectTypeOf<keyof GraphHistoryMatch>().toEqualTypeOf<keyof GeneratedMatch>();
+    expectTypeOf<keyof GraphHistoryMatches>().toEqualTypeOf<keyof GeneratedMatches>();
     expectTypeOf<keyof GraphHistoryRecordedType>().toEqualTypeOf<keyof GeneratedRecordedType>();
   });
 
@@ -53,6 +84,7 @@ describe('graph history client', () => {
     ['Info', { pluginID: 'kubernetes', route: { connection: 'c' } }],
     ['History', { target, from: '1700000000000000', limit: 50 }],
     ['Neighbourhood', { target, at: '1700000000123456', up: 1, down: 2, relationships: ['owner'], maxNodes: 100 }],
+    ['Find', find],
     ['Changes', changes],
     ['Coverage', coverage],
     ['Statement', { target, text: 'any statement text', params: { a: 1 }, explain: true, maxRows: 10 }],

@@ -4,9 +4,10 @@
 //
 // A [Backend] has three parts. The [Sink] takes what the host's ingest observes: environments, and for each
 // population (an environment, a resource type and a scope) snapshots, changes and resets. The [Reader] answers the reads
-// of the windows: the history of one resource, the neighbourhood of a resource at an instant, the changes of a window,
-// the coverage of a connection, one bounded statement and a catalog. [Maintenance] keeps the history within the age and the
-// size the person chose, one paced step at a time. The host has no other way in.
+// of the windows: the history of one resource, the neighbourhood of a resource at an instant, the resources of a type
+// whose names begin with a prefix, the changes of a window, the coverage of a connection, one bounded statement and a
+// catalog. [Maintenance] keeps the history within the age and the size the person chose, one paced step at a time. The
+// host has no other way in.
 //
 // # What the host guarantees, and what it asks
 //
@@ -43,6 +44,19 @@
 // reconnect of the connection, recording turned off and on, or a change of the plugin's catalog) sends the values they
 // have then, and the history opens a version for each resource whose only difference from its live version is one of
 // them. An implementation opens a version when the content it is given differs from the live version's.
+//
+// # When a change happened
+//
+// A version and a change carry the instant at which the history noticed them. While the host watches a population, that is
+// when they happened, to within the delay of the source. A change that the host learns only at the first complete listing
+// after a period in which the population was not observed (the application was closed, the connection was lost, recording
+// was turned off) happened at some instant of that gap, and the history notices it when the listing ends the gap. The entry
+// says so: [Version.FromGap], [Version.ToGap], [NodeChange.AtGap] and [LinkChange.AtGap] hold the start of the gap, the last
+// instant at which the population was observed before it, and the change happened after it and no later than the instant of
+// the entry. An entry without one was seen as it happened, or was noticed at the first listing of its population, which
+// ends no gap. The history reads the gaps of the populations of a page within the bounds of the read of the page, and a
+// result that left some unread says so with [CauseScan]: an entry without a gap is then not known to have been seen as it
+// happened.
 //
 // # Building an implementation
 //

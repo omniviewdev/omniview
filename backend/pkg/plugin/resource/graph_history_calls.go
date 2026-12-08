@@ -292,6 +292,109 @@ func (s *GraphHistoryService) translateNeighbourhood(ctx context.Context, call *
 	return GraphHistoryNeighbourhood{Nodes: nodes, Edges: edges, Coverage: out.Coverage, Truncation: out.Truncation}, nil
 }
 
+// Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope and
+// name, a page at a time. The caller must be able to read the type, and the scope when one is named: what it cannot read is
+// not found, as a resource that was never recorded is not. A resource found as of an instant says whether it still exists
+// now. Every resource of the answer is admitted again for the caller before it is returned, and the answer is held to what
+// was asked: a resource of another type or scope, or whose name does not begin with the prefix, fails the whole call.
+func (s *GraphHistoryService) Find(ctx context.Context, request GraphHistoryFindRequest) (GraphHistoryMatches, error) {
+	unit, err := validateGraphHistoryFind(request)
+	if err != nil {
+		return GraphHistoryMatches{}, err
+	}
+	var result GraphHistoryMatches
+	err = s.serve(ctx, "graphhistory.Find", request.Target, s.readTimeout, true, func(ctx context.Context, call *graphHistoryCall) error {
+		var found error
+		result, found = s.find(ctx, call, request, unit)
+		return found
+	})
+	return result, err
+}
+
+// find asks the history for one page of a find within what the caller may read, and names every match in the caller's terms.
+func (s *GraphHistoryService) find(ctx context.Context, call *graphHistoryCall, request GraphHistoryFindRequest, unit graphhistory.Unit) (GraphHistoryMatches, error) {
+	if err := s.reachOf(ctx, call); err != nil {
+		return GraphHistoryMatches{}, err
+	}
+	if !graphHistoryReaches(call.reach, unit) {
+		return GraphHistoryMatches{}, s.backendError(ctx, call.operation, graphhistory.ErrNotFound)
+	}
+	out, err := s.backend.Find(ctx, graphhistory.FindQuery{
+		Environment: call.reach.Environment, Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, At: request.At,
+		Limit: request.Limit, Cursor: request.Cursor, Allow: call.reach.Allow,
+	})
+	if err != nil {
+		return GraphHistoryMatches{}, s.backendError(ctx, call.operation, err)
+	}
+	if err = checkGraphHistoryBounds(len(out.Matches), graphhistory.MaxFindResults, out.Coverage); err != nil {
+		return GraphHistoryMatches{}, err
+	}
+	if err = checkGraphHistoryFound(out.Matches, call.reach.Environment, unit, request.Prefix); err != nil {
+		return GraphHistoryMatches{}, err
+	}
+	return s.translateFind(ctx, call, out)
+}
+
+// validateGraphHistoryFind checks what a find asks before the boundary is asked about it, and returns the population it
+// looks in: the type, and the key of the scope that was named, which is empty for every scope.
+func validateGraphHistoryFind(request GraphHistoryFindRequest) (graphhistory.Unit, error) {
+	if err := validateGraphHistoryTarget(request.Target, targetConnection); err != nil {
+		return graphhistory.Unit{}, err
+	}
+	units, err := graphHistoryUnits([]GraphHistoryUnit{{Type: request.Type, Scope: request.Scope}})
+	if err != nil {
+		return graphhistory.Unit{}, err
+	}
+	if !graphHistoryText(request.Prefix) {
+		return graphhistory.Unit{}, invalidGraphHistory("A prefix is valid text of at most 512 bytes.")
+	}
+	if err = validateGraphHistoryInstant(request.At); err != nil {
+		return graphhistory.Unit{}, err
+	}
+	if err = validateGraphHistoryPage(request.Limit, graphhistory.MaxFindResults, request.Cursor); err != nil {
+		return graphhistory.Unit{}, err
+	}
+	return units[0], nil
+}
+
+// graphHistoryReaches reports whether a find may look in a unit. A unit that names a scope is read when the caller may read
+// that scope. A unit of every scope is read when the caller may read some scope of its type, and the history leaves out the
+// scopes it may not: the allow list is permission, and never selection.
+func graphHistoryReaches(reach graphHistoryReach, unit graphhistory.Unit) bool {
+	if unit.Scope != "" {
+		return unit.Within(reach.Environment, reach.Allow)
+	}
+	return slices.ContainsFunc(reach.Allow, func(population graphhistory.Population) bool {
+		return population.Environment == reach.Environment && population.Type == unit.Type
+	})
+}
+
+// checkGraphHistoryFound refuses an answer to a find that holds a resource that was not asked about: of another environment or
+// type, outside the scope that was named, or with a name that does not begin with the prefix. The history is not trusted to
+// have kept to what it was asked about.
+func checkGraphHistoryFound(matches []graphhistory.Match, environment graphhistory.Environment, unit graphhistory.Unit, prefix string) error {
+	for _, match := range matches {
+		ref := match.Ref
+		if ref.Environment != environment || ref.Type != unit.Type || (unit.Scope != "" && ref.Scope != unit.Scope) || !strings.HasPrefix(ref.Name, prefix) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a resource that was not asked about.")
+		}
+	}
+	return nil
+}
+
+// translateFind names every match of the answer in the caller's terms and admits each of them again.
+func (s *GraphHistoryService) translateFind(ctx context.Context, call *graphHistoryCall, out graphhistory.FindResult) (GraphHistoryMatches, error) {
+	matches := make([]GraphHistoryMatch, 0, len(out.Matches))
+	for _, match := range out.Matches {
+		resource, err := s.resourceOf(ctx, call, match.Ref)
+		if err != nil {
+			return GraphHistoryMatches{}, err
+		}
+		matches = append(matches, GraphHistoryMatch{Resource: resource, State: match.State})
+	}
+	return GraphHistoryMatches{Matches: matches, Next: out.Next, Coverage: out.Coverage, Truncation: out.Truncation}, nil
+}
+
 // Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a
 // page at a time. The neighbours are those of the resource as it was at the start of the window and as it was at its
 // end: a resource linked to it only inside the window may be missing.
@@ -337,7 +440,7 @@ func (s *GraphHistoryService) translateChanges(ctx context.Context, call *graphH
 		if err != nil {
 			return GraphHistoryChanges{}, err
 		}
-		nodes = append(nodes, GraphHistoryNodeChange{Kind: change.Kind, At: change.At, Resource: resource})
+		nodes = append(nodes, GraphHistoryNodeChange{Kind: change.Kind, At: change.At, AtGap: change.AtGap, Resource: resource})
 	}
 	edges := make([]GraphHistoryEdgeChange, 0, len(out.Links))
 	for _, change := range out.Links {
@@ -352,7 +455,7 @@ func (s *GraphHistoryService) translateChanges(ctx context.Context, call *graphH
 		if change.Link.Inverse {
 			source, target = target, source
 		}
-		edges = append(edges, GraphHistoryEdgeChange{Kind: change.Kind, At: change.At, Source: source, Target: target, Type: change.Link.Relationship, Label: change.Link.Label})
+		edges = append(edges, GraphHistoryEdgeChange{Kind: change.Kind, At: change.At, AtGap: change.AtGap, Source: source, Target: target, Type: change.Link.Relationship, Label: change.Link.Label})
 	}
 	return GraphHistoryChanges{Nodes: nodes, Edges: edges, Next: out.Next, Coverage: out.Coverage, Truncation: out.Truncation}, nil
 }

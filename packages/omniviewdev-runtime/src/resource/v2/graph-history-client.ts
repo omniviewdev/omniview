@@ -6,8 +6,10 @@ import type {
   GraphHistoryChangesRequest,
   GraphHistoryCoverageRequest,
   GraphHistoryCoverageResult,
+  GraphHistoryFindRequest,
   GraphHistoryInfo,
   GraphHistoryInfoRequest,
+  GraphHistoryMatches,
   GraphHistoryNeighbourhood,
   GraphHistoryNeighbourhoodRequest,
   GraphHistoryRequest,
@@ -34,6 +36,10 @@ export function History(request: GraphHistoryRequest): CancellablePromise<GraphH
 /** The resources around one resource at an instant. */
 export function Neighbourhood(request: GraphHistoryNeighbourhoodRequest): CancellablePromise<GraphHistoryNeighbourhood> {
   return Call.ByName(`${service}.Neighbourhood`, request);
+}
+/** The resources of one type whose names begin with a prefix, as of an instant, a page at a time. Cancel the call to stop the read. */
+export function Find(request: GraphHistoryFindRequest): CancellablePromise<GraphHistoryMatches> {
+  return Call.ByName(`${service}.Find`, request);
 }
 /** What changed in a window, for a connection. */
 export function Changes(request: GraphHistoryChangesRequest): CancellablePromise<GraphHistoryChanges> {

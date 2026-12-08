@@ -124,6 +124,30 @@ export type GraphHistoryNeighbourhoodRequest = {
 };
 
 /**
+ * The resources of one type whose names begin with a prefix, as of an instant.
+ *
+ * It finds the resources that exist at the instant, and only those: one that was removed before it, or began after it, is not found, and each match says
+ * whether it still exists now. Something that no longer exists is found as of an instant at which it did. The read is of one type of the connection, in one
+ * scope or in every scope the caller may read.
+ */
+export type GraphHistoryFindRequest = {
+  /** The connection. A resource is not allowed. */
+  readonly target: GraphHistoryTarget;
+  /** The resource type token. Required. */
+  readonly type: string;
+  /** The identity dimensions of the resources, as their addresses have them. Empty means every scope of the type that the caller may read. */
+  readonly scope?: readonly ScopeEntry[];
+  /** What a name begins with, byte for byte: no wildcard and no folding of case. Empty lists the type. At most 512 bytes. */
+  readonly prefix?: string;
+  /** Empty means now. */
+  readonly at?: GraphHistoryInstant;
+  /** At most 250. The host's default applies when it is zero. */
+  readonly limit?: number;
+  /** The `next` of the page before. */
+  readonly cursor?: string;
+};
+
+/**
  * What changed among one resource and its neighbours in a window.
  *
  * The scope is the resource of `target` and the resources around it, followed as a neighbourhood follows them. In time it
@@ -187,11 +211,19 @@ export type GraphHistoryStatementRequest = {
 /** What the history of a connection holds. */
 export type GraphHistoryCatalogRequest = { readonly target: GraphHistoryTarget };
 
-/** A recorded resource, named the way the host names every resource, with the current authority of its connection. */
+/**
+ * A recorded resource, named the way the host names every resource, with the current authority of its connection.
+ *
+ * `addressKey` is the host's canonical key of the resource's address, the value a live record of the same resource carries as `HostRecord.addressKey`: draw the
+ * visual the host assigns to this very resource with `resourceVisualKey(addressKey)`, and compare resources by it, and never build one. The host computes it for a
+ * resource that no longer exists as for one that does. It holds no visual for a resource that is gone, so the visual store answers the default of its type for
+ * the key, and a view that opens the resource live may find nothing: decide from the `state` of the answer that gave the resource.
+ */
 export type GraphHistoryResource = {
   readonly pluginID: string;
   readonly route: AccessRoute;
   readonly reference: ResourceReference;
+  readonly addressKey: string;
 };
 
 /** A population: the resources of one type in one scope of one environment. */
@@ -243,17 +275,46 @@ export type GraphHistoryNeighbourhood = {
   readonly truncation: GraphHistoryTruncation;
 };
 
+/** One resource of a find. `state` says whether it exists now, compared with the instant that was read: a window never offers a live link to a resource that is gone. */
+export type GraphHistoryMatch = {
+  readonly resource: GraphHistoryResource;
+  readonly state: GraphHistoryNodeState;
+};
+
+/**
+ * A page of the resources a find matched, in ascending order of scope and then name, byte for byte. `next` is the cursor of the next page, empty on the last. A
+ * page may hold fewer matches than its limit, or none, and still have a `next`, when the bound on the work of the read ended it (`truncation` names `scan`): an
+ * empty page is not the end of the list.
+ */
+export type GraphHistoryMatches = {
+  readonly matches: readonly GraphHistoryMatch[];
+  readonly next: string;
+  readonly coverage: GraphHistoryCoverage;
+  readonly truncation: GraphHistoryTruncation;
+};
+
 export type GraphHistoryChangeKind = 'added' | 'removed' | 'modified';
 
 export type GraphHistoryNodeChange = {
   readonly kind: GraphHistoryChangeKind;
+  /** When the host noticed the change. */
   readonly at: GraphHistoryInstant;
+  /**
+   * The start of the gap in which the change lies, empty when the host saw it as it happened. The host noticed the change only at the first complete listing after
+   * a period in which the resource's population was not observed (the application was closed, the connection was lost, recording was turned off): it happened
+   * after `atGap`, the last instant the population was observed before that period, and no later than `at`. Draw `at` as the latest the change can have happened,
+   * and not as the time it did. Empty also for the first listing of a population, which ends no gap. When `truncation` names `scan`, a change with none may still
+   * have been found after a gap.
+   */
+  readonly atGap: GraphHistoryInstant;
   readonly resource: GraphHistoryResource;
 };
 
 export type GraphHistoryEdgeChange = {
   readonly kind: GraphHistoryChangeKind;
   readonly at: GraphHistoryInstant;
+  /** As `GraphHistoryNodeChange.atGap`, for the resource that holds the relationship in the history: `source` or `target`, according to the sense of the relationship. */
+  readonly atGap: GraphHistoryInstant;
   readonly source: GraphHistoryResource;
   readonly target: GraphHistoryResource;
   readonly type: string;
@@ -273,9 +334,14 @@ export type GraphHistoryChanges = {
 export type GraphHistoryEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
 
 export type GraphHistoryVersion = {
+  /** When the host noticed the version begin. */
   readonly from: GraphHistoryInstant;
+  /** The start of the gap in which the version began, as `GraphHistoryNodeChange.atGap` says of a change: it began after `fromGap` and no later than `from`. Empty when the host saw it begin. */
+  readonly fromGap: GraphHistoryInstant;
   /** Empty while the version is current. */
   readonly to: GraphHistoryInstant;
+  /** The start of the gap in which the version ended: it ended after `toGap` and no later than `to`. Empty while the version is current, and when the host saw it end. */
+  readonly toGap: GraphHistoryInstant;
   readonly incarnation: string;
   /** The labels of the version whose values the history holds. A label whose value is the empty string is one of them, and no value holds a control character. */
   readonly labels: Readonly<Record<string, string>>;

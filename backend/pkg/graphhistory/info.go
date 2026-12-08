@@ -4,14 +4,18 @@ package graphhistory
 // sentence from: a reason never carries a path, a count or a person's data.
 type Reason string
 
-// The reasons that belong to a running host. One more reason exists only while the history is not built into every
-// host; it is declared with the registry that needs it.
+// The reasons. They are declared together, in one block of one file: the binding generator orders the members of an enum by
+// where they are declared, and it reads the files of a package in no fixed order, so members spread over several files
+// come out in a different order from one run to the next.
 const (
 	// ReasonOff means recording is off for the connection a call is about: the person has not turned it on.
 	ReasonOff Reason = "off"
 	// ReasonFile means the history file cannot be used: it could not be opened, it is damaged, it has a layout this host
 	// does not read, or the disk is unusable. The detail goes to the host's log, as a class and never as text.
 	ReasonFile Reason = "file"
+	// graph-history: remove at publication
+	// ReasonNotInBuild means this build of the host does not include a graph history.
+	ReasonNotInBuild Reason = "notInBuild"
 )
 
 // Info is what a host learns of the history before it asks for any of it.
