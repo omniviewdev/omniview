@@ -7,8 +7,8 @@
 //   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture (OMNIVIEW_UI=next) into a temp dir (or BUILD_CACHE), serves it, probes it
 //
 //   FIXTURE_DIST=<dir>        probe an existing build                FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      REPORT=<file>   the report as JSON
-//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it)
-//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png
+//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
+//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed)
 //   DUMP=1                    prints what the probe read of each scene
 //   NEGATIVE_CONTROL=<name>   perturbs the loaded page right before the probe reads it and runs ONE section in Chromium, twice: without the perturbation (the assertion the control is named for must hold) and with it (it must fail,
 //                             and nothing else but what follows from it); "detected" and exit 0 when it did, "NOT DETECTED" and exit 1 when it did not. Each perturbation is the fault ONE assertion is there to see:
@@ -23,6 +23,13 @@
 //                               poll             the page asks the service for the status every 250 ms                                        -> idle.calls
 //                               focus-read       the page reads the service when the window gets focus                                        -> idle.focus
 //                               hidden-listener  a listener of the service's events is never removed when the page goes off the screen         -> idle.hidden (and idle.shown: it is there twice)
+//                               reset-everywhere the locked store's panel has a Reset store button, a state a reset does not end               -> reset.offer
+//                               dialog-wide      the reset dialog is 700 px wide, not 440                                                       -> reset.dialog
+//                               tab-escape       Tab in the reset dialog moves the focus out of it                                              -> reset.tab
+//                               gate-open        the dialog's Reset command asks the host to reset whatever has been typed                      -> reset.gate
+//                               reset-twice      the dialog's Reset command asks the host to reset twice                                        -> reset.call
+//                               result-hidden    the panel that says the store was reset is not drawn                                           -> reset.result
+//                               reset-chatty     the panel that says the store was reset has a paragraph of explanation under its line        -> reset.short
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -44,6 +51,15 @@
 //   idle.hidden       a page that is off the screen holds no listener and reads nothing of what the host tells meanwhile
 //   idle.shown        shown again, it listens again and reads
 //   live.lease        the host says a lease moved: the credential says it in the next second, with one read of that plugin's credentials and nothing else; 20 events in a burst are one read
+//   reset.offer       the reset is offered, as the panel's one button, in a damaged store and in a build with no keychain, and in no other state: not in a locked store, nor in one that can be used
+//   reset.dialog      the dialog is open in the window, 440 px wide, with the title and the one line of what it erases, the phrase field has the focus and is empty, and Reset is off
+//   reset.tab         Tab goes round the dialog's controls and comes back to where it began, Shift+Tab goes the other way, and the focus never leaves the dialog
+//   reset.focus       Escape closes the dialog, with no call to the host, and the focus is back on the button that opened it; opened again, the field is empty
+//   reset.gate        a wrong phrase leaves Reset off, and neither Reset nor Enter calls the host; the phrase turns it on
+//   reset.call        confirming calls the host once, shows the dialog busy while it runs, and reads the status afterwards
+//   reset.result      the dialog is gone and the main area says the store was reset (a build with no keychain too, until Refresh shows its state again), one centred panel with no list, no detail and no action
+//   reset.failed      a reset the host refused is a panel in the main area with Try again, the status is read afterwards, Try again opens the dialog with the field empty, and a second reset ends it
+//   reset.short       those panels are a title and one short line (80 characters at most), and the header is still the page's name
 //   live.waiting      a read that waits on the keychain is a panel after a moment, and "Stop waiting" ends it: nothing pending, nothing read after, and a panel that says it stopped
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -57,13 +73,17 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
 const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
 const OFF = process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
 const SCENES = ['none', 'empty', 'locked', 'nokeychain', 'damaged', 'filled'];
+/** The flows of the reset section: where it is not offered (locked, filled), a build with no keychain, a damaged store, and a damaged store whose first reset the host refuses. */
+const RESET_FLOWS = ['locked', 'filled', 'nokeychain', 'damaged', 'damaged-failed'];
+const PHRASE = 'erase credentials';
+const DIALOG = 'dialog[data-cu-part="reset-dialog"]';
 const IDLE_MS = 3000;
 const TAB = (engine) => (engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
 
@@ -124,6 +144,55 @@ const CONTROLS = {
     plant: async (page) => page.evaluate(() => window.__twin.client.onEvent(() => undefined)),
   },
 };
+const stray = (page, selector, html) => page.evaluate(([where, markup]) => document.querySelector(where).insertAdjacentHTML('beforeend', markup), [selector, html]);
+Object.assign(CONTROLS, {
+  'reset-everywhere': { section: 'reset', stage: 'offer', scenes: ['locked'], named: 'reset.offer', allowed: ['reset.offer'], plant: async (page) => stray(page, '[data-cu-part="state"]', '<button type="button">Reset store</button>') },
+  'dialog-wide': { section: 'reset', stage: 'dialog', scenes: ['damaged'], named: 'reset.dialog', allowed: ['reset.dialog'], plant: style(`${DIALOG} [data-ov-part="frame"] { inline-size: 700px !important; max-inline-size: none !important; }`) },
+  'tab-escape': {
+    section: 'reset',
+    stage: 'dialog',
+    scenes: ['damaged'],
+    named: 'reset.tab',
+    allowed: ['reset.tab'],
+    plant: async (page) => page.evaluate(() => document.addEventListener('keydown', (event) => {
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        document.activeElement.blur();
+      }
+    }, true)),
+  },
+  'gate-open': {
+    section: 'reset',
+    stage: 'typing',
+    scenes: ['damaged'],
+    named: 'reset.gate',
+    allowed: ['reset.gate', 'reset.call', 'reset.result'],
+    plant: async (page) => page.evaluate((dialog) => document.querySelector(dialog).querySelector('[data-ov-part="primary"]').addEventListener('click', () => void window.__twin.client.reset(), true), DIALOG),
+  },
+  'reset-twice': {
+    section: 'reset',
+    stage: 'typing',
+    scenes: ['damaged'],
+    named: 'reset.call',
+    allowed: ['reset.call'],
+    plant: async (page) => page.evaluate((dialog) => {
+      const confirm = document.querySelector(dialog).querySelector('[data-ov-part="primary"]');
+      confirm.addEventListener('click', () => {
+        if (confirm.getAttribute('aria-disabled') !== 'true') void window.__twin.client.reset();
+      }, true);
+    }, DIALOG),
+  },
+  'result-hidden': { section: 'reset', stage: 'result', scenes: ['damaged'], named: 'reset.result', allowed: ['reset.result'], plant: style('[data-cu-state="reset"] { display: none !important; }') },
+  'reset-chatty': {
+    section: 'reset',
+    stage: 'result',
+    scenes: ['damaged'],
+    named: 'reset.short',
+    allowed: ['reset.short'],
+    plant: async (page) => stray(page, '[data-cu-state="reset"]', '<p>Every stored credential and binding of every plugin on this installation was erased, and you can enter them again where this installation has a keychain.</p>'),
+  },
+});
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -133,8 +202,8 @@ const PANELS = {
   none: { state: 'plugins', tone: 'info', words: ['No credential plugins', 'Plugins that keep credentials appear here.'], buttons: [] },
   empty: { state: 'empty', tone: 'info', words: ['No credentials yet', 'Entered and issued credentials appear here.'], buttons: [] },
   locked: { state: 'store', tone: 'warning', words: ['Keychain locked', 'Unlock it, then try again.'], buttons: ['Try again'] },
-  nokeychain: { state: 'store', tone: 'info', words: ['No keychain', 'This build can\'t keep credentials.'], buttons: [] },
-  damaged: { state: 'store', tone: 'error', words: ['Store damaged', 'It can\'t be used until it is reset.'], buttons: [] },
+  nokeychain: { state: 'store', tone: 'info', words: ['No keychain', 'This build can\'t keep credentials.'], buttons: ['Reset store'] },
+  damaged: { state: 'store', tone: 'error', words: ['Store damaged', 'It can\'t be used until it is reset.'], buttons: ['Reset store'] },
 };
 const ROWS = [
   ['ci-token', ['Atlas Deploy', 'Bearer token', 'Entered', 'Ready', '2 connections']],
@@ -450,6 +519,235 @@ async function idleSection(browser, engine, viewportName, viewport, origin, plan
   return out;
 }
 
+/** The reset dialog as it is now: its frame, its words, where the focus is, and whether Reset is off. */
+const READ_DIALOG = (selector) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null) return null;
+  const box = (el) => {
+    if (el === null) return null;
+    const rect = el.getBoundingClientRect();
+    return { x: rect.x, y: rect.y, w: rect.width, h: rect.height, r: rect.right, b: rect.bottom };
+  };
+  const text = (el) => (el === null ? '' : (el.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const field = dialog.querySelector('input');
+  const buttons = [...dialog.querySelectorAll('button')];
+  const confirm = dialog.querySelector('[data-ov-part="primary"]');
+  const active = document.activeElement;
+  return {
+    open: dialog.open === true,
+    frame: box(dialog.querySelector('[data-ov-part="frame"]')),
+    iw: window.innerWidth,
+    ih: window.innerHeight,
+    title: text(dialog.querySelector('[data-ov-part="title"]')),
+    message: text(dialog.querySelector('[data-ov-part="message"]')),
+    text: text(dialog),
+    fieldName: field === null ? '' : (field.labels?.[0]?.textContent ?? '').trim(),
+    fieldValue: field === null ? null : field.value,
+    fieldFocused: field !== null && active === field,
+    confirm: confirm === undefined ? null : { off: confirm.getAttribute('aria-disabled') === 'true' },
+    buttons: buttons.map((button) => (button.getAttribute('aria-label') ?? (button === confirm ? 'Reset' : button.textContent)).trim()),
+    inside: dialog.contains(active),
+    active: (active?.getAttribute?.('aria-label') ?? active?.textContent ?? active?.tagName ?? '').replace(/\s+/g, ' ').trim().slice(0, 40),
+  };
+};
+
+/** The panel in the main area, if any, and what is around it. */
+const READ_PANEL = () => {
+  const state = document.querySelector('[data-cu-part="state"]');
+  const list = document.querySelector('[data-cu-part="list"]');
+  const rect = (el) => {
+    if (el === null) return null;
+    const box = el.getBoundingClientRect();
+    return { x: box.x, y: box.y, w: box.width, h: box.height };
+  };
+  return {
+    id: state?.getAttribute('data-cu-state') ?? null,
+    tone: state?.getAttribute('data-cu-tone') ?? null,
+    text: (state?.innerText ?? '').replace(/\s+/g, ' ').trim(),
+    buttons: state === null ? [] : [...state.querySelectorAll('button')].map((button) => button.textContent.trim()),
+    box: rect(state),
+    list: rect(list),
+    hasTable: document.querySelector('[role="region"][aria-label="Credentials"]') !== null,
+    hasDetail: document.querySelector('[data-cu-part="detail"]') !== null,
+    title: (document.querySelector('[data-cu-page] h1')?.innerText ?? '').trim(),
+    resetButtons: [...document.querySelectorAll('[data-cu-page] button')].filter((button) => /reset/i.test(`${button.textContent} ${button.getAttribute('aria-label') ?? ''}`)).map((button) => button.textContent.trim()),
+  };
+};
+
+const STAGE = CONTROLS[CONTROL]?.stage;
+const REFUSAL = JSON.stringify({ type: 'omniview:credential/store-unavailable', code: 'CREDENTIAL_STORE_IO', title: 'Credential store unavailable', status: 424, detail: 'Omniview could not read or write the credential store.' });
+
+/** The calls of the service that are a reset, and the names of the calls made after the `from`th. */
+const resetsOf = async (page) => (await callsOf(page)).filter((call) => call.startsWith('reset:')).length;
+const sinceReset = async (page) => {
+  const calls = await callsOf(page);
+  return calls.slice(calls.findIndex((call) => call.startsWith('reset:')) + 1).map((call) => call.split(':')[0]);
+};
+
+async function resetSection(browser, engine, viewportName, viewport, origin, plant, flows) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const shot = async (page, name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const arrives = async (page, selector) => page.waitForSelector(selector, { timeout: 4000 }).then(() => true, () => false);
+  for (const flow of flows) {
+    const scene = flow === 'damaged-failed' ? 'damaged' : flow;
+    const { page, context, errors } = await scenePage(browser, origin, viewport, scene);
+    const at = async (stage) => {
+      if (plant !== undefined && STAGE === stage) await plant(page);
+    };
+    try {
+      for (const error of errors) fail('page.error', `${flow}: ${error}`);
+      await at('offer');
+      const offered = await page.evaluate(READ_PANEL);
+      const wantsReset = flow === 'nokeychain' || scene === 'damaged';
+      if (JSON.stringify(offered.resetButtons) !== JSON.stringify(wantsReset ? ['Reset store'] : [])) fail('reset.offer', `${flow}: the page has the reset buttons ${JSON.stringify(offered.resetButtons)}, wanted ${JSON.stringify(wantsReset ? ['Reset store'] : [])}`);
+      if (!wantsReset) continue;
+      const opener = page.locator('[data-cu-state] button', { hasText: 'Reset store' });
+      const openDialog = async () => {
+        await opener.click();
+        return arrives(page, `${DIALOG}[open]`);
+      };
+      if (!(await openDialog())) {
+        fail('reset.dialog', `${flow}: the dialog is not open after Reset store was pressed`);
+        continue;
+      }
+
+      // The dialog.
+      await at('dialog');
+      const dialog = await page.evaluate(READ_DIALOG, DIALOG);
+      const F = dialog.frame;
+      const MESSAGE = 'Erases every stored credential and binding of every plugin on this installation.';
+      if (!dialog.open || F === null || !near(F.w, 440) || F.x < -1 || F.y < -1 || F.r > dialog.iw + 1 || F.b > dialog.ih + 1 || dialog.title !== 'Reset credential store' || dialog.message !== MESSAGE
+        || dialog.fieldName !== `Type ${PHRASE} to confirm` || dialog.fieldValue !== '' || !dialog.fieldFocused || dialog.confirm === null || !dialog.confirm.off) {
+        fail('reset.dialog', `${flow}: ${JSON.stringify({ open: dialog.open, frame: F, window: [dialog.iw, dialog.ih], title: dialog.title, message: dialog.message, field: dialog.fieldName, value: dialog.fieldValue, fieldFocused: dialog.fieldFocused, confirm: dialog.confirm })} (wanted open, 440 px wide and in the window, the title Reset credential store, the one line of what it erases, the field "Type ${PHRASE} to confirm" empty and focused, Reset off)`);
+      }
+      if (dialog.text.length > 240) fail('reset.short', `${flow}: the dialog says ${dialog.text.length} characters: "${dialog.text}" (wanted 240 at most)`);
+      if (flow === 'damaged') await shot(page, 'reset-dialog');
+      if (DUMP) console.log(`\n== reset dialog ${flow} ${engine} ${viewportName}\n${JSON.stringify(dialog, null, 1)}`);
+
+      // Tab goes round and the focus never leaves.
+      const stops = dialog.buttons.length + 1;
+      const forward = [];
+      for (let press = 0; press <= stops; press += 1) {
+        await page.keyboard.press(TAB(engine));
+        const now = await page.evaluate(READ_DIALOG, DIALOG);
+        forward.push(now.inside ? now.active : `OUT:${now.active}`);
+      }
+      await page.locator(`${DIALOG} input`).focus();
+      const back = [];
+      for (let press = 0; press <= stops; press += 1) {
+        await page.keyboard.press(`Shift+${TAB(engine)}`);
+        const now = await page.evaluate(READ_DIALOG, DIALOG);
+        back.push(now.inside ? now.active : `OUT:${now.active}`);
+      }
+      const forwardStops = new Set(forward);
+      if (forward.length !== stops + 1 || forward[forward.length - 1] !== forward[0] || forwardStops.size !== stops || [...forwardStops, ...back].some((name) => name.startsWith('OUT:')) || back[back.length - 1] !== back[0]) {
+        fail('reset.tab', `${flow}: Tab from the field went to ${JSON.stringify(forward)} (wanted every one of the ${stops} controls of the dialog once and then the first again, never out of it), Shift+Tab to ${JSON.stringify(back)}`);
+      }
+
+      // Escape leaves without a call, and the focus is back where it was.
+      await page.locator(`${DIALOG} input`).focus();
+      await page.keyboard.press('Escape');
+      await sleep(250);
+      const gone = (await page.evaluate(READ_DIALOG, DIALOG)) === null;
+      const refocused = await page.evaluate(() => (document.activeElement?.textContent ?? '').trim());
+      if (!gone || refocused !== 'Reset store' || (await resetsOf(page)) !== 0) fail('reset.focus', `${flow}: after Escape the dialog is ${gone ? 'gone' : 'still open'}, the focus is on "${refocused}" (wanted Reset store), ${await resetsOf(page)} resets were asked of the host (wanted none)`);
+      if (!(await openDialog())) {
+        fail('reset.focus', `${flow}: the dialog did not open again`);
+        continue;
+      }
+
+      // A wrong phrase keeps Reset off, whatever presses it.
+      const field = page.locator(`${DIALOG} input`);
+      const confirm = page.locator(`${DIALOG} [data-ov-part="primary"]`);
+      await at('typing');
+      const reopened = await page.evaluate(READ_DIALOG, DIALOG);
+      if (reopened.fieldValue !== '') fail('reset.focus', `${flow}: opened again the field says "${reopened.fieldValue}" (wanted it empty)`);
+      let broken = false;
+      for (const wrong of ['erase', 'Erase credentials', `${PHRASE} now`]) {
+        await field.fill(wrong);
+        const off = await page.evaluate(READ_DIALOG, DIALOG);
+        // Reset is off (aria-disabled), which Playwright will not click: the press is forced, as a person's click on it is.
+        await confirm.click({ force: true });
+        await field.press('Enter', { timeout: 2000 }).catch(() => undefined);
+        await sleep(150);
+        const asked = await resetsOf(page);
+        const open = (await page.evaluate(READ_DIALOG, DIALOG)) !== null;
+        if (!off.confirm?.off || asked !== 0 || !open) {
+          fail('reset.gate', `${flow}: with "${wrong}" typed, Reset is ${off.confirm?.off ? 'off' : 'on'} (wanted off), ${asked} resets were asked of the host after Reset and Enter (wanted none) and the dialog is ${open ? 'open' : 'gone'} (wanted open)`);
+          broken = !open;
+          if (broken) break;
+        }
+      }
+
+      if (broken) continue;
+      await field.fill(PHRASE);
+      const ready = await page.evaluate(READ_DIALOG, DIALOG);
+      if (ready.confirm === null || ready.confirm.off) fail('reset.gate', `${flow}: with the phrase typed Reset is still off`);
+
+      // The reset: the dialog is busy while the host works, and then the main area says how it ended.
+      if (flow === 'damaged-failed') await page.evaluate((refusal) => window.__twin.fail('reset', undefined, new Error(refusal)), REFUSAL);
+      await page.evaluate(() => window.__twin.hold('reset'));
+      await confirm.click();
+      await sleep(300);
+      const busy = await page.evaluate(READ_DIALOG, DIALOG);
+      if (busy === null || busy.buttons.includes('Cancel') || busy.fieldValue !== null || !busy.confirm?.off) fail('reset.call', `${flow}: while the host works the dialog is ${busy === null ? 'gone' : `open with the buttons ${JSON.stringify(busy.buttons)}, Reset ${busy.confirm?.off ? 'off' : 'on'}, a field (${String(busy.fieldValue)})`} (wanted open, with no Cancel, no field and Reset off)`);
+      await page.evaluate(() => window.__twin.release('reset'));
+      const target = flow === 'damaged-failed' ? 'resetFailed' : 'reset';
+      const said = await arrives(page, `[data-cu-state="${target}"]`);
+      await sleep(400);
+      await at('result');
+      const after = await page.evaluate(READ_PANEL);
+      const asked = await resetsOf(page);
+      const read = await sinceReset(page);
+      const closed = (await page.evaluate(READ_DIALOG, DIALOG)) === null;
+      if (asked !== 1 || !read.includes('status')) fail('reset.call', `${flow}: ${asked} resets were asked of the host (wanted 1) and the reads after it were ${JSON.stringify(read)} (wanted the status among them)`);
+      const want = flow === 'damaged-failed' ? { id: 'resetFailed', tone: 'error', words: ['Couldn\'t reset the store', 'You can try again.'], buttons: ['Try again'] } : { id: 'reset', tone: 'info', words: ['Store reset', 'Every stored credential is erased.'], buttons: [] };
+      const centred = after.box !== null && after.list !== null && Math.abs(after.box.x + after.box.w / 2 - (after.list.x + after.list.w / 2)) <= 3 && (after.box.y + after.box.h / 2 - after.list.y) / after.list.h > 0.3 && (after.box.y + after.box.h / 2 - after.list.y) / after.list.h < 0.7;
+      if (!said || !closed || after.id !== want.id || after.tone !== want.tone || want.words.some((word) => !after.text.includes(word)) || JSON.stringify(after.buttons) !== JSON.stringify(want.buttons) || after.hasTable || after.hasDetail || !centred || after.box === null || after.box.w < 120) {
+        fail(want.id === 'reset' ? 'reset.result' : 'reset.failed', `${flow}: the dialog is ${closed ? 'gone' : 'open'}, the main area says ${JSON.stringify(after.id)} (${after.tone}, "${after.text}", buttons ${JSON.stringify(after.buttons)}, a table ${String(after.hasTable)}, a detail ${String(after.hasDetail)}, centred ${String(centred)}) (wanted ${JSON.stringify(want)})`);
+      }
+      if (after.title !== 'Credentials' || after.text.length > 80) fail('reset.short', `${flow}: the header says "${after.title}" (wanted Credentials and nothing more) and the panel says ${after.text.length} characters: "${after.text.slice(0, 120)}" (wanted 80 at most)`);
+      await shot(page, flow === 'damaged-failed' ? 'reset-failed' : 'reset-done');
+      if (flow === 'damaged') {
+        const world = await page.evaluate(() => window.__twin.world().status);
+        if (!world.usable) fail('reset.result', `${flow}: the service says the store is still not usable after the reset`);
+      }
+
+      if (flow === 'nokeychain') {
+        // The state of a build with no keychain is what it was: Refresh shows it, with the reset offered again.
+        await page.locator('button[aria-label="Refresh Credentials"]').click();
+        await sleep(500);
+        const again = await page.evaluate(READ_PANEL);
+        if (again.id !== 'store' || !again.text.includes('No keychain') || JSON.stringify(again.buttons) !== JSON.stringify(['Reset store'])) fail('reset.result', `${flow}: after Refresh the main area says ${JSON.stringify(again.id)} "${again.text}" with ${JSON.stringify(again.buttons)} (wanted the state of the build, No keychain, with Reset store)`);
+      }
+
+      if (flow === 'damaged-failed') {
+        // The failure is made again through the same dialog, which ends it.
+        await page.evaluate(() => window.__twin.fail('reset', undefined, undefined));
+        await page.locator('[data-cu-state] button', { hasText: 'Try again' }).click();
+        const open = await arrives(page, `${DIALOG}[open]`);
+        const empty = open && (await page.evaluate(READ_DIALOG, DIALOG)).fieldValue === '';
+        if (!open || !empty) fail('reset.failed', `${flow}: Try again ${open ? `opened the dialog with "${(await page.evaluate(READ_DIALOG, DIALOG)).fieldValue}" in the field` : 'did not open the dialog'} (wanted it open and empty)`);
+        else {
+          await field.fill(PHRASE);
+          await confirm.click();
+          const ended = await arrives(page, '[data-cu-state="reset"]');
+          if (!ended || (await resetsOf(page)) !== 2) fail('reset.failed', `${flow}: the second reset ${ended ? 'ended' : 'did not end'} with ${await resetsOf(page)} resets asked of the host (wanted it to end, with 2)`);
+        }
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  return out;
+}
+
+
 async function liveSection(browser, engine, viewportName, viewport, origin) {
   const { out, fail } = reporter(`${engine} ${viewportName}`);
   const { page, context } = await scenePage(browser, origin, viewport, 'filled');
@@ -518,6 +816,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'a11y') return a11ySection(browser, engine, viewportName, viewport, origin, plant, scenes ?? SCENES, axe);
   if (section === 'keyboard') return keyboardSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'idle') return idleSection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'reset') return resetSection(browser, engine, viewportName, viewport, origin, plant, scenes ?? RESET_FLOWS);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }
 
@@ -532,7 +831,8 @@ if (CONTROL === '') {
           if (index > 0 && ['keyboard', 'idle', 'live'].includes(section)) continue;
           const started = Date.now();
           const sink = {};
-          const found = await runSection(browser, engine, section, viewportName, undefined, undefined, sink);
+          // The reset's flows do not depend on the viewport either, but its dialog and its panels are laid out by it: the other viewports draw the one of a damaged store.
+          const found = await runSection(browser, engine, section, viewportName, undefined, section === 'reset' && index > 0 ? ['damaged'] : undefined, sink);
           report.runs[`${engine} ${viewportName} ${section}`] = { failures: found, seconds: Math.round((Date.now() - started) / 100) / 10 };
           failures.push(...found);
           console.log(`${engine} ${viewportName} ${section}: ${found.length === 0 ? 'ok' : `${found.length} failure(s)`} (${Math.round((Date.now() - started) / 100) / 10} s)`);
@@ -548,7 +848,7 @@ if (CONTROL === '') {
     console.log(`\n${failures.length} failure(s):\n${failures.join('\n')}`);
     process.exit(1);
   }
-  console.log(`\nthe Credentials page drew ${SCENES.join(', ')} with the words and boxes it should, passed axe, was reached by Tab in its order, read nothing while idle or off the screen, and followed a lease, in ${engineNames.join(' and ')} at ${viewportNames.join(' and ')}`);
+  console.log(`\nthe Credentials page drew ${SCENES.join(', ')} with the words and boxes it should, passed axe, was reached by Tab in its order, read nothing while idle or off the screen, followed a lease, and reset the store behind a typed phrase, in ${engineNames.join(' and ')} at ${viewportNames.join(' and ')}`);
 } else {
   const { section, scenes, named, allowed, plant } = CONTROLS[CONTROL];
   const engine = engineNames.length === 1 || process.env.ENGINES !== undefined ? engineNames[0] : 'chromium';

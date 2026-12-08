@@ -130,6 +130,18 @@ export const CONNECTION_UNLISTED = 'Unlisted connection';
 export const CONNECTION_UNREAD = 'Connection';
 export const UNNAMED_CREDENTIAL = 'Unnamed credential';
 
+/** The reset of the credential store: its action, the phrase a person types, the dialog and what the main area says of how it ended. The message is the host's own wording of what the reset erases (`resetErases`, `credential_service_errors.go`). */
+export const RESET = Object.freeze({
+  action: 'Reset store',
+  phrase: 'erase credentials',
+  title: 'Reset credential store',
+  confirm: 'Reset',
+  message: 'Erases every stored credential and binding of every plugin on this installation.',
+  done: { title: 'Store reset', hint: 'Every stored credential is erased.' },
+  failed: { title: 'Couldn\'t reset the store', hint: 'You can try again.' },
+  again: 'Try again',
+});
+
 export const PAGE = Object.freeze({
   title: 'Credentials',
   retry: 'Try again',

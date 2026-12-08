@@ -94,7 +94,7 @@ export type World = {
   readonly damaged?: Readonly<Record<string, readonly string[]>> | undefined;
 };
 
-export type Call = { readonly name: 'status' | 'credentials' | 'bindings' | 'plugins'; readonly plugin?: string | undefined; readonly connection?: string | undefined };
+export type Call = { readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset'; readonly plugin?: string | undefined; readonly connection?: string | undefined };
 
 export type Twin = {
   readonly client: CredentialsClient;
@@ -165,6 +165,12 @@ export function createTwin(initial: World): Twin {
     }
   }
 
+  const notify = (event: CredentialEvent): void => {
+    for (const listener of [...events]) {
+      listener(event);
+    }
+  };
+
   /** Whether the store can be read now: usable, or a build with no keychain, whose lists are empty. */
   const readable = (): 'yes' | 'empty' | 'no' => (world.status.usable ? 'yes' : world.status.reason === 'no-custody' && world.status.recovery === 'user' ? 'empty' : 'no');
 
@@ -197,6 +203,18 @@ export function createTwin(initial: World): Twin {
       return world.damaged?.[plugin]?.includes(connection) === true ? [{ ...DAMAGED_RECORD, connection }] : own;
     }),
     plugins: async (signal) => serve({ name: 'plugins' }, signal, () => [...world.plugins]),
+    // The host tells the windows when a reset has begun, then erases, then tells the status if it moved; a build with no keychain stays what it is. A failed reset (`fail('reset', undefined, error)`) rejects with the error alone and erases nothing.
+    reset: async () =>
+      serve({ name: 'reset' }, new AbortController().signal, () => {
+        notify({ kind: 'reset' });
+        const before = world.status;
+        world = { ...world, status: readable() === 'empty' ? before : USABLE, credentials: {}, bindings: {}, damaged: undefined };
+        if (world.status.usable !== before.usable) {
+          notify({ kind: 'status', status: world.status });
+        }
+
+        return world.status;
+      }),
     onEvent: (listener) => {
       events.add(listener);
       return () => {
@@ -220,11 +238,7 @@ export function createTwin(initial: World): Twin {
   return {
     client,
     calls,
-    emit: (event) => {
-      for (const listener of [...events]) {
-        listener(event);
-      }
-    },
+    emit: notify,
     emitInventory: () => {
       for (const listener of [...inventory]) {
         listener();

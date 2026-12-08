@@ -573,3 +573,172 @@ describe('a connection\'s damaged record of bindings', () => {
     expect(record?.usedBy.map((use) => use.name)).toEqual(['Sandbox']);
   });
 });
+
+describe('the reset of the credential store', () => {
+  const damaged = (): World => ({ ...filled(NOW), status: unusable('damaged', 'user') });
+  const resets = (twin: Twin): number => twin.calls.filter((call) => call.name === 'reset').length;
+
+  it('calls the host once, says it is running, and then reads the status and the lists again: the store is usable and holds nothing', async () => {
+    const { twin, store, show } = setup(damaged());
+    show();
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({ resetting: false, reset: undefined, panel: { resettable: true } });
+    twin.hold('reset');
+    const done = store.reset();
+    await turns();
+    expect(snapshot(store)).toMatchObject({ resetting: true, reset: undefined });
+    // Asked again while it runs: nothing more is sent.
+    await store.reset();
+    expect(resets(twin)).toBe(1);
+    const before = twin.calls.length;
+    twin.release('reset');
+    await done;
+    expect(snapshot(store)).toMatchObject({ resetting: false, reset: 'done', status: { usable: true } });
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['plugins', 'status', 'credentials:atlas', 'bindings:atlas:', 'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:']);
+    expect(snapshot(store)).toMatchObject({ reset: 'done', rows: [], body: { kind: 'panel', panel: { id: 'reset' } } });
+  });
+
+  it('says a build with no keychain was reset, though its status is what it was, and shows that status again once a person reads', async () => {
+    const { store, show } = setup({ ...filled(NOW), status: unusable('no-custody', 'user') });
+    show();
+    await idle(store);
+    await store.reset();
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({ reset: 'done', status: { usable: false, reason: 'no-custody' }, body: { kind: 'panel', panel: { id: 'reset' } } });
+    await store.refresh();
+    expect(snapshot(store)).toMatchObject({ reset: undefined, body: { kind: 'panel', panel: { id: 'store', action: 'reset' } } });
+  });
+
+  it('says it failed when the host rejects with the error alone, and reads the status afterwards, which is where the store stands', async () => {
+    const { twin, store, show } = setup(damaged());
+    show();
+    await idle(store);
+    twin.fail('reset', undefined, refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store.'));
+    const before = twin.calls.length;
+    await store.reset();
+    expect(snapshot(store)).toMatchObject({ resetting: false, reset: 'failed' });
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['reset', 'status']);
+    expect(snapshot(store)).toMatchObject({ reset: 'failed', body: { kind: 'panel', panel: { id: 'resetFailed', action: 'reset' } } });
+    // It is made again, which finishes it.
+    twin.fail('reset', undefined, undefined);
+    await store.reset();
+    expect(snapshot(store)).toMatchObject({ reset: 'done' });
+  });
+
+  it('is not sent for a store that can be used, for one that clears by itself, before the host has said, or while nobody listens', async () => {
+    for (const world of [filled(NOW), { ...filled(NOW), status: unusable('custody-locked', 'retry') }, { ...filled(NOW), status: unusable('io', 'retry') }]) {
+      const { twin, store, show } = setup(world);
+      show();
+      await idle(store);
+      await store.reset();
+      expect(resets(twin)).toBe(0);
+      expect(snapshot(store)).toMatchObject({ resetting: false, reset: undefined });
+    }
+
+    const early = setup(damaged());
+    await early.store.reset();
+    expect(resets(early.twin)).toBe(0);
+    const stopped = setup(damaged());
+    stopped.show()();
+    await stopped.store.reset();
+    expect(resets(stopped.twin)).toBe(0);
+  });
+
+  it('lets a person make a reset that failed again though the status now says the store can be used, because the failure may have left the reset owed', async () => {
+    const { twin, store, show } = setup(damaged());
+    show();
+    await idle(store);
+    twin.fail('reset', undefined, refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store.'));
+    // The host erased the store's files before it failed: afterwards the store reads as one that is usable and empty.
+    twin.set({ status: USABLE, credentials: {}, bindings: {} });
+    await store.reset();
+    await idle(store);
+    expect(snapshot(store)).toMatchObject({ reset: 'failed', status: { usable: true }, canReset: true, body: { kind: 'panel', panel: { id: 'resetFailed', action: 'reset' } } });
+    twin.fail('reset', undefined, undefined);
+    await store.reset();
+    expect(resets(twin)).toBe(2);
+    expect(snapshot(store)).toMatchObject({ reset: 'done', canReset: false });
+  });
+
+  it('refuses a reset on a store that can be used, once the one that failed was ended or read past by a person', async () => {
+    const { twin, store, show } = setup(damaged());
+    show();
+    await idle(store);
+    twin.fail('reset', undefined, new Error('x'));
+    twin.set({ status: USABLE, credentials: {}, bindings: {} });
+    await store.reset();
+    await idle(store);
+    expect(snapshot(store).canReset).toBe(true);
+    // A person reads again: the failure is forgotten, and the status is what says whether to reset.
+    await store.refresh();
+    expect(snapshot(store)).toMatchObject({ reset: undefined, canReset: false });
+    await store.reset();
+    expect(resets(twin)).toBe(1);
+  });
+
+  it('is never sent by what the host tells, by a read a person asks, by a retry or by the connection coming back', async () => {
+    const { twin, clock, store, show } = setup(damaged());
+    show();
+    await idle(store);
+    for (const event of [{ kind: 'reset' }, { kind: 'status', status: unusable('damaged', 'user') }, { kind: 'changed', plugin: 'atlas', credential: 'cr-ci-token', change: 'deleted' }, { kind: 'lease', plugin: 'atlas', credential: 'cr-active' }, { kind: 'binding', plugin: 'atlas', connection: 'production', slot: 'api', change: 'set' }] as const) {
+      twin.emit(event);
+    }
+
+    twin.emitInventory();
+    twin.emitReconnect();
+    clock.fire(COALESCE_MS);
+    await store.refresh();
+    store.retry('atlas');
+    await idle(store);
+    expect(resets(twin)).toBe(0);
+  });
+
+  it('forgets how a reset ended when a person reads again, and when the page is shown again', async () => {
+    const { twin, store, show } = setup(damaged());
+    const stop = show();
+    await idle(store);
+    await store.reset();
+    await idle(store);
+    expect(snapshot(store).reset).toBe('done');
+    await store.refresh();
+    expect(snapshot(store).reset).toBeUndefined();
+    twin.set({ status: unusable('damaged', 'user') });
+    await store.refresh();
+    await store.reset();
+    await idle(store);
+    expect(snapshot(store).reset).toBe('done');
+    stop();
+    show();
+    await idle(store);
+    expect(snapshot(store).reset).toBeUndefined();
+  });
+
+  it('changes nothing of a page that went away while the reset ran: its outcome is nobody\'s, and nothing is read for it', async () => {
+    const { twin, store, show } = setup(damaged());
+    const stop = show();
+    await idle(store);
+    twin.hold('reset');
+    const done = store.reset();
+    await turns();
+    stop();
+    const before = twin.calls.length;
+    twin.release('reset');
+    await done;
+    expect(snapshot(store)).toMatchObject({ resetting: false, reset: undefined });
+    expect(twin.calls.length).toBe(before);
+  });
+
+  it('drops the lists it holds when the host says a reset began, and reads everything again', async () => {
+    const { twin, clock, store, show } = setup();
+    show();
+    await idle(store);
+    expect(snapshot(store).rows).toHaveLength(15);
+    twin.set({ credentials: {}, bindings: {} });
+    twin.emit({ kind: 'reset' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(snapshot(store).rows).toEqual([]);
+  });
+});

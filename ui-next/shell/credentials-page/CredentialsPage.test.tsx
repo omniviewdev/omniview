@@ -28,7 +28,18 @@ Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true
 
 const NOW = Date.UTC(2026, 11, 7, 10, 0, 0);
 
-beforeAll(installPopover);
+beforeAll(() => {
+  installPopover();
+  // jsdom has no `showModal` or `close`, which the reset dialog's sheet uses: stand-ins that set and remove the attribute, as the markup would. Local to this file; the dialog's own behaviour (the top layer, Tab wrapping, Escape) is proven in a real engine by the page's probe.
+  const proto = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void };
+  proto.showModal ??= function showModal(this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+
+  proto.close ??= function close(this: HTMLDialogElement) {
+    this.removeAttribute('open');
+  };
+});
 afterAll(teardown);
 
 beforeEach(() => {
@@ -294,16 +305,16 @@ describe('a store that cannot be used', () => {
     expect(screen.getByRole('button', { name: 'Refresh Credentials' })).toBeInTheDocument();
   });
 
-  it('says a store that only a person ends as an error panel with no action, and a build with no keychain as information with none', async () => {
+  it('says a store that only a person ends as an error panel whose one action is the reset, and a build with no keychain as information with the same', async () => {
     await drawn({ ...filled(NOW), status: unusable('key-missing', 'user') });
-    expect(panelOf()).toHaveTextContent('Key missingThe stored credentials can\'t be unlocked.');
+    expect(panelOf()).toHaveTextContent('Key missingThe stored credentials can\'t be unlocked.Reset store');
     expect(panelOf()).toHaveAttribute('data-cu-tone', 'error');
-    expect(within(panelOf()!).queryAllByRole('button')).toEqual([]);
+    expect(within(panelOf()!).getAllByRole('button').map((button) => button.textContent)).toEqual(['Reset store']);
     cleanup();
     await drawn({ ...filled(NOW), status: unusable('no-custody', 'user') });
-    expect(panelOf()).toHaveTextContent('No keychainThis build can\'t keep credentials.');
+    expect(panelOf()).toHaveTextContent('No keychainThis build can\'t keep credentials.Reset store');
     expect(panelOf()).toHaveAttribute('data-cu-tone', 'info');
-    expect(within(panelOf()!).queryAllByRole('button')).toEqual([]);
+    expect(within(panelOf()!).getAllByRole('button').map((button) => button.textContent)).toEqual(['Reset store']);
   });
 
   it('says a panel in a title and one short line, and points at no other text', async () => {
@@ -520,9 +531,291 @@ describe('what the page never does', () => {
     expect(screen.queryAllByRole('menuitem')).toEqual([]);
   });
 
-  it('reads no more than the status, the plugins, and the lists, and makes no call that changes anything: the seam has none', async () => {
+  it('reads no more than the status, the plugins, and the lists, and calls the reset only for a person who confirmed it', async () => {
     const { twin } = await drawn();
     expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual(['bindings', 'credentials', 'plugins', 'status']);
+  });
+});
+
+const PHRASE = 'erase credentials';
+const dialogOf = (): HTMLElement => screen.getByRole('dialog', { name: 'Reset credential store' });
+const phraseField = (): HTMLElement => within(dialogOf()).getByRole('textbox', { name: `Type ${PHRASE} to confirm` });
+const type = (text: string): void => {
+  fireEvent.change(phraseField(), { target: { value: text } });
+};
+
+const resetCalls = (twin: Twin): number => twin.calls.filter((call) => call.name === 'reset').length;
+const damaged = (): World => ({ ...filled(NOW), status: unusable('damaged', 'user') });
+
+/** The dialog's confirm command: it stays focusable and says why it does nothing (`aria-disabled`), as the kit's commands do. */
+const confirmOf = (): HTMLElement => within(dialogOf()).getByRole('button', { name: 'Reset' });
+
+describe('resetting the credential store', () => {
+  it('is offered for exactly the states that only a reset ends, a build with no keychain included, and for no other', async () => {
+    const offered: Array<[string, 'retry' | 'user']> = [['key-missing', 'user'], ['kind-mismatch', 'user'], ['damaged', 'user'], ['unsupported-version', 'user'], ['owed-list-unreadable', 'user'], ['no-custody', 'user']];
+    for (const [reason, recovery] of offered) {
+      await drawn({ ...filled(NOW), status: unusable(reason, recovery) });
+      expect({ reason, buttons: within(panelOf()!).getAllByRole('button').map((button) => button.textContent) }).toEqual({ reason, buttons: ['Reset store'] });
+      cleanup();
+    }
+
+    const refused: Array<[string, 'retry' | 'user']> = [['custody-locked', 'retry'], ['no-custody', 'retry'], ['io', 'retry'], ['unavailable', 'retry']];
+    for (const [reason, recovery] of refused) {
+      await drawn({ ...filled(NOW), status: unusable(reason, recovery) });
+      expect({ reason, buttons: within(panelOf()!).getAllByRole('button').map((button) => button.textContent) }).toEqual({ reason, buttons: ['Try again'] });
+      cleanup();
+    }
+
+    // A store that can be used has no reset anywhere on the page, whether it holds credentials or none.
+    await drawn();
+    expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
+    cleanup();
+    await drawn({ status: USABLE, plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }], credentials: { atlas: [] }, bindings: { atlas: [] } });
+    expect(screen.queryByRole('button', { name: /reset/i })).toBeNull();
+  });
+
+  it('opens a dialog that asks for the phrase, says in one line what it erases, keeps Reset off, and calls nothing by opening', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    const dialog = dialogOf();
+    expect(dialog).toHaveTextContent('Erases every stored credential and binding of every plugin on this installation.');
+    expect(within(dialog).getAllByRole('paragraph').map((line) => line.textContent)).toEqual(['Erases every stored credential and binding of every plugin on this installation.']);
+    expect(confirmOf()).toHaveAttribute('aria-disabled', 'true');
+    expect(phraseField()).toHaveFocus();
+    expect(resetCalls(twin)).toBe(0);
+  });
+
+  it('keeps Reset off for any text but the phrase, by the button and by Enter, and calls nothing', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    for (const wrong of ['', 'erase', 'erase credential', 'Erase credentials', 'erase  credentials', 'reset credentials', 'erase credentials now']) {
+      type(wrong);
+      expect(confirmOf()).toHaveAttribute('aria-disabled', 'true');
+      fireEvent.click(confirmOf());
+      fireEvent.keyDown(phraseField(), { key: 'Enter' });
+    }
+
+    await flush();
+    expect(resetCalls(twin)).toBe(0);
+    expect(dialogOf()).toBeInTheDocument();
+  });
+
+  it('turns Reset on for the phrase, with the spaces around it left out, and calls the reset once for the button', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(` ${PHRASE} `);
+    expect(confirmOf()).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(resetCalls(twin)).toBe(1);
+  });
+
+  it('confirms with Enter in the field once the phrase matches, and only then', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type('erase');
+    fireEvent.keyDown(phraseField(), { key: 'Enter' });
+    await flush();
+    expect(resetCalls(twin)).toBe(0);
+    type(PHRASE);
+    fireEvent.keyDown(phraseField(), { key: 'Enter' });
+    await flush();
+    expect(resetCalls(twin)).toBe(1);
+  });
+
+  it('leaves without a call by Cancel, by Close and by Escape, and asks again from the start the next time', async () => {
+    const { twin } = await drawn(damaged());
+    for (const leave of [() => fireEvent.click(within(dialogOf()).getByRole('button', { name: 'Cancel' })), () => fireEvent.click(within(dialogOf()).getByRole('button', { name: 'Close' })), () => fireEvent(dialogOf(), new Event('cancel', { cancelable: true }))]) {
+      fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+      type(PHRASE);
+      leave();
+      await flush();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    }
+
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    expect(phraseField()).toHaveValue('');
+    expect(resetCalls(twin)).toBe(0);
+  });
+
+  it('keeps the dialog, busy and not dismissable, while the reset runs, and then says in the main area that the store was reset, reading everything again', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    twin.hold('reset');
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(resetCalls(twin)).toBe(1);
+    expect(dialogOf()).toBeInTheDocument();
+    expect(within(dialogOf()).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    expect(confirmOf()).toHaveAttribute('aria-disabled', 'true');
+    expect(within(dialogOf()).queryByRole('textbox')).toBeNull();
+    const before = twin.calls.length;
+    twin.release('reset');
+    await flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
+    expect(panelOf()).toHaveAttribute('data-cu-tone', 'info');
+    expect(panelOf()).toHaveTextContent('Store resetEvery stored credential is erased.');
+    expect(within(panelOf()!).queryAllByRole('button')).toEqual([]);
+    // The page read the status again, then the lists: the store is usable and holds nothing.
+    expect(twin.calls.slice(before).map((call) => call.name)).toContain('status');
+    expect(twin.world().status).toEqual(USABLE);
+    expect(screen.queryByRole('region', { name: 'Credentials' })).toBeNull();
+  });
+
+  it('says the same for a build with no keychain, whose state a reset does not change, until a person reads again, which shows the state and the reset again', async () => {
+    const { twin } = await drawn({ ...filled(NOW), status: unusable('no-custody', 'user') });
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(resetCalls(twin)).toBe(1);
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Credentials' }));
+    await flush();
+    expect(panelOf()).toHaveTextContent('No keychainThis build can\'t keep credentials.Reset store');
+  });
+
+  it('says a reset that failed in the main area, with the status read afterwards, and makes it again through the same dialog', async () => {
+    const { twin } = await drawn(damaged());
+    twin.fail('reset', undefined, refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store. The change may or may not have been made: reload the list to check before you try again.'));
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    const before = twin.calls.length;
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'resetFailed');
+    expect(panelOf()).toHaveAttribute('data-cu-tone', 'error');
+    expect(panelOf()).toHaveTextContent('Couldn\'t reset the storeYou can try again.Try again');
+    expect(twin.calls.slice(before).map((call) => call.name)).toContain('status');
+    twin.fail('reset', undefined, undefined);
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Try again' }));
+    expect(phraseField()).toHaveValue('');
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(resetCalls(twin)).toBe(2);
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
+  });
+
+  it('closes the dialog when the host says the store can be used again before it is confirmed, and calls nothing', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    await act(async () => {
+      twin.emit({ kind: 'status', status: USABLE });
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(resetCalls(twin)).toBe(0);
+  });
+
+  it('keeps the dialog, busy, while the reset runs though the host says meanwhile that the store can be used, and goes when it ended', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    twin.hold('reset');
+    fireEvent.click(confirmOf());
+    await flush();
+    await act(async () => {
+      twin.emit({ kind: 'status', status: USABLE });
+    });
+    expect(dialogOf()).toBeInTheDocument();
+    expect(confirmOf()).toHaveAttribute('aria-disabled', 'true');
+    twin.release('reset');
+    await flush();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
+  });
+
+  it('offers a reset that failed again though the store now reads as usable, through the same dialog, and ends it', async () => {
+    const { twin } = await drawn(damaged());
+    twin.fail('reset', undefined, refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store.'));
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    twin.set({ status: USABLE, credentials: {}, bindings: {} });
+    await flush();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'resetFailed');
+    twin.fail('reset', undefined, undefined);
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Try again' }));
+    expect(phraseField()).toHaveValue('');
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(resetCalls(twin)).toBe(2);
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
+  });
+
+  it('says the status could not be read after a reset, with the way to read again, and not that the store was reset', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    twin.fail('status', undefined, new Error('x'));
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'unreachable');
+    twin.fail('status', undefined, undefined);
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Try again' }));
+    await flush();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'empty');
+  });
+
+  it('says its panels in a title and one short line, with no text that points at another', async () => {
+    const { twin } = await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    await flush();
+    expect((panelOf()!.textContent ?? '').length).toBeLessThan(80);
+    cleanup();
+    const failing = await drawn(damaged());
+    failing.twin.fail('reset', undefined, new Error('x'));
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    await flush();
+    expect((panelOf()!.textContent ?? '').length).toBeLessThan(80);
+    expect(panelOf()!.textContent).not.toMatch(/above|below|message|see /i);
+    expect(twin.calls.filter((call) => call.name === 'reset')).toHaveLength(1);
+  });
+
+  it('is asked of the host by nothing but the dialog: not by an event, by Refresh, by a retry or by coming back', async () => {
+    const { twin, clock: timers } = await drawn(damaged());
+    await act(async () => {
+      twin.emit({ kind: 'reset' });
+      twin.emit({ kind: 'status', status: unusable('damaged', 'user') });
+      twin.emit({ kind: 'changed', plugin: 'atlas', credential: 'cr-ci-token', change: 'deleted' });
+      twin.emitInventory();
+      twin.emitReconnect();
+      timers.fire(COALESCE_MS);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh Credentials' }));
+    await flush();
+    expect(resetCalls(twin)).toBe(0);
+  });
+
+  it('finds no violation in the dialog, in the panel that says the store was reset and in the one that says it failed', async () => {
+    await drawn(damaged());
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    expect(await violationsOf(dialogOf())).toEqual([]);
+    vi.useFakeTimers();
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'reset');
+    expect(await violationsOf(pageOf())).toEqual([]);
+    cleanup();
+    vi.useFakeTimers();
+    const failing = await drawn(damaged());
+    failing.twin.fail('reset', undefined, new Error('x'));
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Reset store' }));
+    type(PHRASE);
+    fireEvent.click(confirmOf());
+    await flush();
+    expect(panelOf()).toHaveAttribute('data-cu-state', 'resetFailed');
+    expect(await violationsOf(pageOf())).toEqual([]);
   });
 });
 

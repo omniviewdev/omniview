@@ -1,4 +1,5 @@
 import { leaseNeedsAttention, leaseWords } from './leases';
+import { offersReset } from './reset';
 import { BOUNDS, keyOf, plain } from './text';
 import type { BindingFacts, ConnectionNames, CredentialFacts, PluginFacts, Row, StorePanel, StoreStatus, UsedBy } from './types';
 import {
@@ -17,7 +18,7 @@ export function panelOf(status: StoreStatus): StorePanel | undefined {
   const noKeychain = status.reason === 'no-custody' && status.recovery === 'user';
   const words = noKeychain ? NO_KEYCHAIN_BUILD : entryOf(REASONS, status.reason) ?? UNKNOWN_REASON;
   const recovery: StorePanel['recovery'] = noKeychain ? 'build' : status.recovery === 'retry' ? 'clears' : status.recovery === 'user' ? 'person' : 'unknown';
-  return { tone: words.tone, title: words.title, line: words.line, recovery, reason: status.reason };
+  return { tone: words.tone, title: words.title, line: words.line, recovery, reason: status.reason, resettable: offersReset(status) };
 }
 
 const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
