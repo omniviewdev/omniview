@@ -459,6 +459,68 @@ describe('following live', () => {
     expect(made.host.calls.neighbourhood).toHaveLength(2);
     expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: true });
   });
+
+  it('draws nothing of a history that was cleared, the next time it asks, drops the answer of a read that was in flight, and reads the new history from nothing when it has started', async () => {
+    const made = await drawn();
+    made.timers.tick(FOLLOW_MS / TICK_MS);
+    expect(made.host.calls.neighbourhood).toHaveLength(2);
+
+    // The host is deleting the history: it names no environment, and says when the person chose.
+    made.host.calls.info[1]?.resolve(info({ recording: recording({ environment: false, cleared: '1772366400000000' }) }));
+    await settle();
+
+    expect(made.model.getSnapshot().access.kind).toBe('starting');
+    expect(made.model.getSnapshot().graph, 'no graph of what was deleted is drawn, and none is kept as out of date').toEqual({ kind: 'idle' });
+    expect(made.model.getSnapshot().scene).toBeUndefined();
+    expect(made.host.calls.neighbourhood[1]?.cancelled()).toBe(true);
+    made.host.calls.neighbourhood[1]?.resolve(READ);
+    await settle();
+    expect(made.model.getSnapshot().graph).toEqual({ kind: 'idle' });
+
+    // It asks again every few seconds while the history starts, and reads the graph from nothing when the host has finished: the marker is the same, so nothing more is dropped.
+    made.timers.tick(1);
+    made.host.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
+    await settle();
+
+    expect(made.model.getSnapshot().access.kind).toBe('ready');
+    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'loading' });
+    expect(made.host.calls.neighbourhood.length).toBeGreaterThanOrEqual(3);
+    made.host.calls.neighbourhood.at(-1)?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]));
+    await settle();
+    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: false });
+    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(1);
+  });
+
+  it('drops what it drew of a history that was cleared and recorded again between two of its reads, which it never saw closed', async () => {
+    const made = await drawn();
+    made.timers.tick(FOLLOW_MS / TICK_MS);
+
+    made.host.calls.info[1]?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
+    await settle();
+
+    expect(made.model.getSnapshot().graph, 'the old graph is not kept while the new one is read: it is of what was deleted').toMatchObject({ kind: 'loading' });
+    expect(made.model.getSnapshot().scene).toBeUndefined();
+    expect(made.host.calls.neighbourhood[1]?.cancelled()).toBe(true);
+  });
+
+  it('keeps what it drew while the host says the same of the history, and does not take a clearing from before it first asked for one that happened since', async () => {
+    const kept = await drawn();
+    kept.timers.tick(FOLLOW_MS / TICK_MS);
+    kept.host.calls.info[1]?.resolve(info());
+    await settle();
+    expect(kept.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: true });
+    expect(kept.model.getSnapshot().scene?.nodes).toHaveLength(3);
+
+    // A page opened on a history that was cleared long ago has nothing of it drawn: the first answer is the one it compares the next with.
+    const late = await opened({}, info({ recording: recording({ cleared: '1772366400000000' }) }));
+    late.host.calls.neighbourhood[0]?.resolve(READ);
+    await settle();
+    late.timers.tick(FOLLOW_MS / TICK_MS);
+    late.host.calls.info[1]?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
+    await settle();
+    expect(late.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: true });
+    expect(late.model.getSnapshot().scene?.nodes).toHaveLength(3);
+  });
 });
 
 describe('the axis', () => {

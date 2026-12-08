@@ -21,10 +21,19 @@ const (
 	MaxRedactVersions = 10_000
 )
 
-// Maintenance keeps the history within the size and the age the person chose, and removes the details of a population
-// when the host asks. The policy is the host's: it decides the horizon from the retention setting, watches the size
-// against the cap, paces the steps between the batches of its writers, decides when to remove details and when to compact.
-// The implementation does one bounded piece of work per call and says whether more is left.
+// Bounds of one step of clearing an environment.
+const (
+	// DefaultClearRows is the work of a step that leaves MaxRows at zero.
+	DefaultClearRows = 1000
+	// MaxClearRows is the most work one step does. A request for more gets this much.
+	MaxClearRows = 10_000
+)
+
+// Maintenance keeps the history within the size and the age the person chose, removes the details of a population when the host
+// asks, and removes everything of an environment when the person chooses to clear it. The policy is the host's: it decides the
+// horizon from the retention setting, watches the size against the cap, paces the steps between the batches of its writers,
+// decides when to remove details, when to clear and when to compact. The implementation does one bounded piece of work per call
+// and says whether more is left.
 type Maintenance interface {
 	// Usage reports how large the history is. It reads the headers of the files and no resource, so it is cheap and may
 	// be called as often as the host likes.
@@ -77,10 +86,53 @@ type Maintenance interface {
 	// [ErrLimit] when the disk cannot take the step, [ErrUnavailable] and [ErrClosed] as every call is, and the error of the
 	// context when the context ends.
 	Redact(ctx context.Context, request RedactRequest) (RedactResult, error)
+	// Clear removes everything the history recorded of one environment, in bounded steps: the versions of its resources with their
+	// labels and attributes, the identities of the resources, their relationships and correlation keys, and the coverage of its
+	// populations. It is the operation behind a person's choice to clear what was recorded for a connection, and it deletes for good:
+	// nothing that only reads the history can reach it. The environment stays. The handle the host keeps for it is as valid after a
+	// pass as before it, and what the host records into it next is the first of a history that begins then, as in an environment that was
+	// just made. Another environment is never touched, and nor is anything the host keeps of its own.
+	//
+	// A pass is the calls that share an environment and a Before. The host calls again, paced, while the result says More, with the
+	// Before that the result named. The first call of a pass may leave Before empty, which asks for everything written so far: the
+	// implementation takes the instant itself, from its own clock and never earlier than the stamp of any frame it has given, so that
+	// every version that exists when it takes it began before it, whatever the clock of the host says and whatever a step of a clock did
+	// (see [Sink.Clock]). It says which instant it took in the result and the host keeps it, so that a pass that a restart of the host
+	// cut goes on with the same one; a call that is cancelled before it answers has told the host no instant, and the host asks again
+	// with Before empty, which begins a pass with a later instant that removes what the first did and the little that was recorded since.
+	// A pass removes what began before Before and never what began at or after it. A host that stops its writers of the environment and
+	// flushes what the sink holds before the first call clears all that was recorded, and what a writer sends later is recorded as the
+	// first of the history that the environment has from Before on. A call whose Before is not the one of the unfinished pass begins another
+	// pass, and what the earlier one removed stays removed. A pass that is repeated after it ended removes nothing and says so.
+	//
+	// What a reader sees. From the moment a pass has begun until the call that says More is false has returned, or a call that abandons the pass
+	// has, no read answers from the environment: it reads as an environment that the history does not hold, so that a read that names it is
+	// [ErrNotFound] and no read that names none, no catalog and no coverage counts anything of it. No answer shows a part of what the pass has
+	// removed and a part of what it has not. After the last call the environment is held again and holds nothing recorded before Before: the
+	// history of the environment starts at Before, which its horizon (see [Info]) says from then on, and a read that reaches before it says so as
+	// a read before the start of the history does.
+	//
+	// A step is one write that the writers of the history wait for, so recording waits for at most one step and never for a pass, and a step does
+	// at most MaxRows of work. A call that fails or is cancelled has removed what its finished steps removed, each step being whole rows, and the next
+	// call of the pass goes on. The bytes of what was removed may remain in the files, in the pages that held them and in the log beside them, until
+	// [Maintenance.Compact] rewrites the files: a removal is final to a reader at once, and in the files only after a compaction.
+	//
+	// Abandoning. A host whose person stopped a clearing that could not go on calls once more with Abandon set, and the Before of the pass, or none
+	// for whichever pass of the environment is unfinished. The call takes no step: it ends the pass. From the moment it has returned the
+	// environment is held again, and what the pass removed stays removed and what it had not removed is there, so that a read shows what remains;
+	// the history of the environment starts no later than it did, because what remains from before is still read. It follows that a step of a
+	// pass leaves a history that can be read, which is why a step removes a relationship before the versions of the resources at its ends: nothing
+	// that remains refers to what a step removed. A pass that is begun again is a pass of its own. A call that abandons a pass that is not under
+	// way, because none began, it ended, or its Before is another one, changes nothing and is no error: it says Removed zero and More false.
+	//
+	// A call is [ErrInvalid], and changes nothing, for a request that breaks [ClearRequest.Validate] and for a Before that is later than the clock of
+	// the history. It is [ErrNotFound] for an environment the history does not hold, which has nothing left to clear. It is [ErrLimit] when the disk
+	// cannot take the step, [ErrUnavailable] and [ErrClosed] as every call is, and the error of the context when the context ends.
+	Clear(ctx context.Context, request ClearRequest) (ClearResult, error)
 	// Compact rewrites the files to give the space of expired history back to the operating system. It holds writers
 	// off for as long as it takes, which grows with the size of the file, and needs free disk space of up to twice the
-	// size of the file, so the host calls it only on a person's request. It is also what removes from the files the bytes of
-	// the details that [Maintenance.Redact] removed. A call that fails or is cancelled leaves the files as they were.
+	// size of the file, so the host calls it only on a person's request. It is also what removes from the files the bytes of the details
+	// that [Maintenance.Redact] removed and of the environments that [Maintenance.Clear] cleared. A call that fails or is cancelled leaves the files as they were.
 	Compact(ctx context.Context) error
 }
 
@@ -179,5 +231,59 @@ type RedactResult struct {
 	More bool `json:"more"`
 	// Before is the instant the pass uses: the request's when it named one, and the instant the implementation took when it
 	// did not. It is never empty. The host keeps it and sends it with every later call of the pass.
+	Before Instant `json:"before"`
+}
+
+// ClearRequest asks for one step of the clearing of an environment.
+type ClearRequest struct {
+	// Environment is the history to clear: the handle that [Sink.EnsureEnvironment] returned for it.
+	Environment Environment `json:"environment"`
+	// Before is the instant at which the host stopped recording into the environment: what began before it is removed, and what began at or
+	// after it is never touched, whenever it was written. It is empty only on the first call of a pass that asks for everything written so far
+	// (see [Maintenance.Clear]); otherwise it is never later than the clock of the history: a pass vouches for instants that have passed. The
+	// calls of one pass carry the same Before.
+	Before Instant `json:"before"`
+	// MaxRows bounds the work of the step: the versions, relationship intervals, key intervals, coverage intervals and identities it deletes
+	// together. Zero takes DefaultClearRows and a value over MaxClearRows is lowered to it. The calls of one pass may differ in it.
+	MaxRows int `json:"maxRows"`
+	// Abandon asks for the end of the unfinished pass of the environment, and for no step (see [Maintenance.Clear]): the pass whose Before the request
+	// names, or whichever is unfinished when Before is empty. MaxRows is ignored.
+	Abandon bool `json:"abandon"`
+}
+
+// Validate refuses a request that no implementation can serve: an environment that is empty or not valid text, a Before that is not empty and
+// not in canonical form (see [Instant]) or not positive, and, unless it abandons a pass, a negative MaxRows. A Before that is later than the clock
+// of the history is for the implementation to refuse, as it alone knows that clock.
+func (r ClearRequest) Validate() error {
+	if r.Environment == "" || !ValidText(string(r.Environment)) {
+		return fmt.Errorf("%w: clearing a history needs the environment that holds it", ErrInvalid)
+	}
+	if r.Before != "" {
+		before, err := r.Before.Micros()
+		if err != nil {
+			return err
+		}
+		if before <= 0 {
+			return fmt.Errorf("%w: clearing a history needs an instant before which to clear it, or none to clear all that is written", ErrInvalid)
+		}
+	}
+	if !r.Abandon && r.MaxRows < 0 {
+		return fmt.Errorf("%w: the most rows a step clears is not negative", ErrInvalid)
+	}
+	return nil
+}
+
+// ClearResult says what one step did.
+type ClearResult struct {
+	// Removed is the number of rows the step deleted, of the kinds MaxRows counts. A step may remove none and still say More: it stopped at a
+	// bound of its own, so a host never takes a Removed of zero for the end of a pass: it calls again until More is false.
+	Removed int `json:"removed"`
+	// More is true when the pass is unfinished: the step stopped at its bound before it had dealt with everything the request reaches, and another
+	// call with the same request goes on. It is false when nothing is left, so that the next call with the same Before removes nothing and says
+	// false again.
+	More bool `json:"more"`
+	// Before is the instant the pass uses: the request's when it named one, and the instant the implementation took when it did not. It is never
+	// empty, but in the answer to a call that abandons a pass when none was under way: it is then the instant of the pass that ended, and empty when
+	// there was none. The host keeps it and sends it with every later call of the pass.
 	Before Instant `json:"before"`
 }

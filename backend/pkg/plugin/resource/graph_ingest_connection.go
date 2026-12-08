@@ -31,7 +31,7 @@ type ingestConnection struct {
 	cancel context.CancelFunc
 	poke   chan struct{}
 
-	// mu guards the fields below: it is a leaf lock.
+	// mu guards the fields below: it is a leaf lock, but for the record of details, whose own lock takes none.
 	mu       sync.Mutex
 	revision string
 	// outdated says that a session read a catalog of another revision than the one the connection planned from, and that no plan
@@ -109,6 +109,7 @@ func (c *ingestConnection) running() []*ingestSource {
 
 func (c *ingestConnection) run() {
 	defer c.ingest.work.Done()
+	defer c.ingest.ended(c)
 	defer c.stopAll(graphhistory.ResetStopped)
 	for {
 		retry := c.reconcile()
@@ -262,7 +263,9 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 }
 
 // sync starts a source for each type of the plan that has none, and ends the sources of types that left the plan or
-// whose plan changed. A type that is replaced is ended before its successor begins, so that a unit has one writer.
+// whose plan changed. A type that is replaced is ended before its successor begins, so that a unit has one writer. A type whose history
+// is being cleared has none: its source ends, and what it wrote is reset as stopped, and none begins until the clearing has ended and
+// the connection decides again.
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
 	c.mu.Lock()
 	c.revision, c.outdated = plan.revision, false
@@ -277,6 +280,16 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		wanted[t.typ] = t
 	}
 	for typ, source := range held {
+		if c.ingest.clearing(environments[typ]) || c.ingest.clearing(source.env) {
+			source.stop(graphhistory.ResetStopped)
+			c.mu.Lock()
+			delete(c.sources, typ)
+			// What the source claimed has nothing left to close: the history holds none of it.
+			delete(c.retired, typ)
+			c.mu.Unlock()
+			delete(wanted, typ)
+			continue
+		}
 		next, keep := wanted[typ]
 		if keep && source.alive() && source.sameAs(next, environments[typ]) {
 			delete(wanted, typ)
@@ -293,14 +306,34 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 			return
 		}
 		c.mu.Lock()
-		retired := c.retired[typ]
-		c.mu.Unlock()
-		source := newIngestSource(c, t, environments[typ], plan.revision, retired)
-		c.mu.Lock()
+		// A source is registered only while its history is not being cleared, and a clearing stops the sources it finds registered: a
+		// choice to clear that comes between the two is found by one or the other.
+		if c.ingest.clearing(environments[typ]) {
+			c.mu.Unlock()
+			continue
+		}
+		source := newIngestSource(c, t, environments[typ], plan.revision, c.retired[typ])
 		c.sources[typ] = source
 		c.mu.Unlock()
 		c.ingest.work.Add(1)
 		go source.run()
+	}
+}
+
+// stopRecordingIn ends every source of the connection that records into the history, and waits until each has reset what it wrote.
+func (c *ingestConnection) stopRecordingIn(environment graphhistory.Environment) {
+	c.mu.Lock()
+	var ended []*ingestSource
+	for typ, source := range c.sources {
+		if source.env == environment {
+			ended = append(ended, source)
+			delete(c.sources, typ)
+			delete(c.retired, typ)
+		}
+	}
+	c.mu.Unlock()
+	for _, source := range ended {
+		source.stop(graphhistory.ResetStopped)
 	}
 }
 

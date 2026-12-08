@@ -4,7 +4,9 @@ import type {
   GraphHistoryCatalogRequest,
   GraphHistoryChanges,
   GraphHistoryChangesRequest,
+  GraphHistoryClearRequest,
   GraphHistoryCompactionCost,
+  GraphHistoryConnectionClear,
   GraphHistoryConnectionOlderDetails,
   GraphHistoryCoverageRequest,
   GraphHistoryCoverageResult,
@@ -15,9 +17,11 @@ import type {
   GraphHistoryNeighbourhood,
   GraphHistoryNeighbourhoodRequest,
   GraphHistoryOlderDetailsDecision,
+  GraphHistoryRecordLoss,
   GraphHistoryRequest,
   GraphHistoryStatementRequest,
   GraphHistoryStatementResult,
+  GraphHistoryTarget,
   GraphHistoryVersions,
 } from './graph-history';
 
@@ -79,4 +83,24 @@ export function KeepOlderDetails(request: GraphHistoryOlderDetailsDecision): Can
 /** What compacting the history asks of the disk: the size of its file, the free space compacting may need (up to twice that) and the free space of the disk that holds it, when the host can read it. Compacts nothing. */
 export function CompactionCost(): CancellablePromise<GraphHistoryCompactionCost> {
   return Call.ByName(`${service}.CompactionCost`);
+}
+/** What stands of the history each connection the host knows a history of recorded into, whether its recording is on or off, and which other connections have the same one: it is being cleared, was cleared, or neither. Reads the host's own record. */
+export function ListClearable(): CancellablePromise<GraphHistoryConnectionClear[]> {
+  return Call.ByName(`${service}.ListClearable`);
+}
+/** A person's choice to clear the history a connection recorded into: everything recorded in it is deleted for good, and so is the host's record of the older details of it. The request names the other connections that were shown as having the history, and nothing is deleted if they are not exactly those that have it now. The host deletes a few rows at a time and goes on after a restart; the answer says that it has begun. Answers what stands of the connection after the choice. */
+export function ClearHistory(request: GraphHistoryClearRequest): CancellablePromise<GraphHistoryConnectionClear> {
+  return Call.ByName(`${service}.ClearHistory`, request);
+}
+/** A person's retry of a clearing that stopped: the host goes on with it now and not at its next look. It chooses nothing and claims no history, so what the connection came to since, or never had chosen, is not touched. Rejects when the connection has no clearing under way. Answers what stands of the connection. */
+export function RetryClearing(target: GraphHistoryTarget): CancellablePromise<GraphHistoryConnectionClear> {
+  return Call.ByName(`${service}.RetryClearing`, target);
+}
+/** A person's choice to stop a clearing that cannot go on: it has failed several looks in a row, or its last look found the history unavailable. It deletes nothing: the history stays closed until the host has told it to abandon the clearing, and is then open again as it is, partly cleared. Rejects when the clearing is going on, or when there is none. Answers what stands of the connection after the choice. */
+export function StopClearing(target: GraphHistoryTarget): CancellablePromise<GraphHistoryConnectionClear> {
+  return Call.ByName(`${service}.StopClearing`, target);
+}
+/** Whether the host lost its record of choices and clearings, and when it found that out. Reads the host's own record. */
+export function RecordLoss(): CancellablePromise<GraphHistoryRecordLoss> {
+  return Call.ByName(`${service}.RecordLoss`);
 }

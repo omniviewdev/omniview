@@ -59,7 +59,7 @@ func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, 
 		// what they observe is not known to be what the catalog says, so nothing is observed until a new plan is made.
 		sources = nil
 	}
-	observed := observedTypes(sources)
+	observed := g.openHistories(observedTypes(sources))
 	environment, found := reachEnvironment(observed, target)
 	if !found {
 		return none, notObservedError(plan, target)
@@ -111,6 +111,32 @@ func observedTypes(sources map[string]*ingestSource) []ingestReached {
 	return observed
 }
 
+// openHistories leaves out the types whose history is being cleared. A connection reads nothing from a history while a clearing of it
+// runs, whatever its sources still hold: the choice to clear is what closes the history to every read, and not the moment its sources end.
+func (g *GraphIngest) openHistories(observed []ingestReached) []ingestReached {
+	return slices.DeleteFunc(observed, func(reached ingestReached) bool { return g.clearing(reached.environment) })
+}
+
+// openEnvironment reports whether the connection has the history of a type that is not being cleared: a history that is being cleared is
+// none that the host has named for it yet.
+func (g *GraphIngest) openEnvironment(handles map[string]graphhistory.Environment) bool {
+	for _, environment := range handles {
+		if !g.clearing(environment) {
+			return true
+		}
+	}
+	return false
+}
+
+// clearedIn is the instant a person last chose to clear one of the histories the connection records into, empty when none was chosen.
+func (g *GraphIngest) clearedIn(handles map[string]graphhistory.Environment) graphhistory.Instant {
+	environments := make([]graphhistory.Environment, 0, len(handles))
+	for _, environment := range handles {
+		environments = append(environments, environment)
+	}
+	return g.details.clearedIn(environments)
+}
+
 // reachEnvironment chooses the environment a read is about: the one of the type of the resource it names when the connection
 // observes that type, and for a read that names none the one of the first type the connection observes.
 func reachEnvironment(observed []ingestReached, target GraphHistoryTarget) (graphhistory.Environment, bool) {
@@ -154,7 +180,7 @@ func graphHistoryLocator(target GraphHistoryTarget, provider string, environment
 // recording says what the host records of a connection whose recording is on, for Info. It reads what the connection
 // decided last and what its sources are doing, and starts nothing.
 func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecording {
-	recording := &GraphHistoryRecording{Connected: false, Environment: false, Types: []GraphHistoryRecordedType{}, UnrecordedRelationships: []string{}}
+	recording := &GraphHistoryRecording{Connected: false, Environment: false, Cleared: "", Types: []GraphHistoryRecordedType{}, UnrecordedRelationships: []string{}}
 	if g == nil {
 		return recording
 	}
@@ -165,11 +191,12 @@ func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecord
 	plan, handles, sources := held.decided()
 	outdated := held.planOutdated()
 	recording.Connected = true
-	recording.Environment = len(handles) > 0
+	recording.Environment, recording.Cleared = g.openEnvironment(handles), g.clearedIn(handles)
 	for _, t := range plan.types {
 		state := GraphHistoryTypeStarting
 		var older *GraphHistoryOlderDetails
-		if source := sources[t.typ]; source != nil {
+		// A type whose history is being cleared is not recorded and not read, whatever its source still does.
+		if source := sources[t.typ]; source != nil && !g.clearing(handles[t.typ]) {
 			state = source.status()
 			// What the history holds of a type that other connections recorded is told only to a connection that observes the type
 			// itself: the older details are of the history, and a connection that cannot read the type learns nothing of them.

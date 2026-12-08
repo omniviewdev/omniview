@@ -26,6 +26,15 @@ export function GraphHistoryGuide() {
       <GuideRow mark={<Icon name="archive" />}>{GUIDE.olderRows.kept}</GuideRow>
       <GuideRow mark={<Icon name="circle-dashed" />}>{GUIDE.olderRows.unknown}</GuideRow>
       <GuideRow mark={<Icon name="database" />}>{GUIDE.olderRows.shared}</GuideRow>
+      <GuideHeading>{GUIDE.clear}</GuideHeading>
+      <GuideRow mark={<Icon name="loader-circle" />}>{GUIDE.clearRows.clearing}</GuideRow>
+      <GuideRow mark={<Icon name="pause" />}>{GUIDE.clearRows.paused}</GuideRow>
+      <GuideRow mark={<Icon name="circle-half" />}>{GUIDE.clearRows.stopped}</GuideRow>
+      <GuideRow mark={<Icon name="status-success" />}>{GUIDE.clearRows.cleared}</GuideRow>
+      <GuideRow mark={<Icon name="circle-half" />}>{GUIDE.clearRows.onDisk}</GuideRow>
+      <GuideRow mark={<Icon name="database" />}>{GUIDE.clearRows.shared}</GuideRow>
+      <GuideRow mark={<Icon name="ellipsis" />}>{GUIDE.clearRows.more}</GuideRow>
+      <GuideRow mark={<Icon name="status-warning" />}>{GUIDE.clearRows.lost}</GuideRow>
       <GuideHeading>{GUIDE.disk}</GuideHeading>
       <GuideRow mark={<Icon name="hard-drive" />}>{GUIDE.diskRows.deletes}</GuideRow>
       <GuideNote>{GUIDE.diskNotes.compact}</GuideNote>

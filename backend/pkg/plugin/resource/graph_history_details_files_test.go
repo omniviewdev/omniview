@@ -27,7 +27,7 @@ func TestTheRecordIsNotReadFromAPipeThatWouldWaitForAWriter(t *testing.T) {
 	select {
 	case record := <-opened:
 		assert.Empty(t, record.listing(), "the host starts without a record")
-		assert.Len(t, detailsFileNames(t, root), 1, "and the file is moved aside")
+		assert.Len(t, detailsMovedAside(t, root), 1, "and the file is moved aside")
 	case <-time.After(5 * time.Second):
 		// Open the pipe for writing, so that the reader that waits for it ends with the test.
 		if writer, err := os.OpenFile(root.ResolvePath(graphHistoryDetailsFile), os.O_WRONLY, 0); err == nil {
@@ -47,7 +47,6 @@ func TestTheRecordIsNotReadFromAFileLargerThanItMayBe(t *testing.T) {
 	record := NewGraphHistoryDetailsRecord(root, logging.NewNop())
 
 	assert.Empty(t, record.listing())
-	names := detailsFileNames(t, root)
-	require.Len(t, names, 1)
-	assert.True(t, appstate.IsQuarantineName(names[0]), "it is moved aside without being read")
+	moved := detailsMovedAside(t, root)
+	require.Len(t, moved, 1, "it is moved aside without being read")
 }

@@ -71,4 +71,7 @@ func (u unavailable) Expire(context.Context, ExpireRequest) (ExpireResult, error
 func (u unavailable) Redact(context.Context, RedactRequest) (RedactResult, error) {
 	return RedactResult{}, u.err()
 }
+func (u unavailable) Clear(context.Context, ClearRequest) (ClearResult, error) {
+	return ClearResult{}, u.err()
+}
 func (u unavailable) Compact(context.Context) error { return u.err() }

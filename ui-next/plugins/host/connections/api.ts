@@ -1,6 +1,7 @@
-import { ResourceClient } from '@omniviewdev/runtime/api';
+import { GraphHistoryClient, ResourceClient } from '@omniviewdev/runtime/api';
 import { Events } from '@omniviewdev/runtime/runtime';
 import type { AppError } from '@omniviewdev/runtime/ui/v1';
+import { clearOffered } from './history';
 
 // What the connection store (`store.ts`) and the verbs (`verbs.ts`) ask of the host, as far as they ask it: the state of every plugin's connections, a start, a check, a stop, a removal, a load of a plugin's connections, and the two events that say a state may have changed. The store is written over this
 // type and its tests over a table of promises; `productionApi` is the one binding to the runtime, and it adapts and decides nothing.
@@ -21,6 +22,14 @@ export type StateRecord = {
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */
 export type StartStatus = { readonly status: string; readonly error?: string | undefined; readonly details?: string | undefined };
 
+/** What a removal asks of the host about the history of the connection it removes (`verbs.ts`): whether to offer to clear it, and the clearing. */
+export type ConnectionHistoryApi = {
+  /** Whether the removal offers to clear the history the connection recorded into: the host knows one, that no other connection has, and it is not being cleared already. Rejects when the host cannot say; the removal is then asked without the offer. */
+  readonly offer: (plugin: string, key: string) => Promise<boolean>;
+  /** Clears it, for good: resolves when the host has taken the choice (it deletes a little at a time), rejects with its error. */
+  readonly clear: (plugin: string, key: string) => Promise<unknown>;
+};
+
 export type ConnectionsApi = {
   /** The connections of every plugin that has any, by plugin id. Rejects when the host cannot answer. */
   readonly states: () => Promise<Readonly<Record<string, readonly StateRecord[]>>>;
@@ -40,6 +49,8 @@ export type ConnectionsApi = {
   readonly onStatus: (listener: () => void) => () => void;
   /** Calls `listener` whenever the host says the connections of `plugin` were synced (one added, one removed, one renamed). Answers the function that stops it. */
   readonly onSync: (plugin: string, listener: () => void) => () => void;
+  /** The history of a connection that a removal may clear. Absent: a removal offers nothing of it. */
+  readonly history?: ConnectionHistoryApi | undefined;
 };
 
 /** The runtime's own calls (`ResourceClient`) and events (`Events`: `connection/status`, and `<plugin>/connection/sync` for each plugin). Needs the Wails runtime, so nothing tests it: the store's tests use a fake. */
@@ -59,4 +70,8 @@ export const productionApi: ConnectionsApi = {
     Events.On(`${plugin}/connection/sync`, () => {
       listener();
     }),
+  history: {
+    offer: async (plugin, key) => clearOffered(await GraphHistoryClient.ListClearable(), plugin, key),
+    clear: async (plugin, key) => GraphHistoryClient.ClearHistory({ target: { pluginID: plugin, route: { connection: key } }, also: [] }),
+  },
 };

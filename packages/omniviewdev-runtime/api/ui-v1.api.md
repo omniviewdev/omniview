@@ -527,6 +527,7 @@ export type GraphHistoryRecordedType = {
 export type GraphHistoryRecording = {
     readonly connected: boolean;
     readonly environment: boolean;
+    readonly cleared?: GraphHistoryInstant;
     readonly types: readonly GraphHistoryRecordedType[];
     readonly unrecordedRelationships: readonly string[];
 };

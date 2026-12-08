@@ -25,7 +25,7 @@ export type ConnectionVerbs = {
   readonly check: (plugin: string, key: string) => Promise<ConnectionVerbResultV1>;
   /** Asks the person, and then stops the connection. */
   readonly disconnect: (plugin: string, key: string) => Promise<ConnectionVerbResultV1>;
-  /** Asks the person, and then removes the connection from the plugin's list. */
+  /** Asks the person, and then removes the connection from the plugin's list. When the host knows a history of the connection that no other connection has, the question offers to clear it too, unchecked: with it checked the history is cleared first, once however many times the removal is tried, and a clearing that fails leaves the connection and its history as they were. */
   readonly remove: (plugin: string, key: string) => Promise<ConnectionVerbResultV1>;
   /** Gives the connection the name a person typed, or the source's own name back when `name` is empty, and answers once the list was read again; the host's sentence when it refuses. */
   readonly rename: (plugin: string, key: string, name: string) => Promise<ConnectionVerbResultV1>;
@@ -39,7 +39,7 @@ export type ConnectionVerbsDeps = {
   /** The window's list, which holds a connection for a verb while it runs (`store.hold`). */
   readonly store: ConnectionsStore;
   /** The host's own calls. */
-  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'remove' | 'rename'>;
+  readonly api: Pick<ConnectionsApi, 'check' | 'stop' | 'remove' | 'rename' | 'history'>;
   /** What a stop would reach, asked when the question is made. */
   readonly reach: (plugin: string, key: string) => Reach;
 };
@@ -50,6 +50,7 @@ const OK: ConnectionVerbResultV1 = Object.freeze({ ok: true });
 const CHECK_FAILED = 'The connection could not be checked.';
 const STOP_FAILED = 'The connection did not stop.';
 const REMOVE_FAILED = 'The connection was not removed.';
+const CLEAR_OPTION = { label: 'Also clear its recorded history', detail: 'Deletes everything recorded in its history. This cannot be undone.' } as const;
 const RENAME_FAILED = 'The connection was not renamed.';
 
 /** Who a question is about: the connection by its name, its description and where it stands, in the host's words. */
@@ -71,8 +72,8 @@ function disconnectQuestion(entry: HostConnection, { tabs, sessions }: Reach): Q
   };
 }
 
-/** The question of a removal: the connection leaves the plugin's list, and what it points to is not touched. */
-function removeQuestion(entry: HostConnection): Question {
+/** The question of a removal: the connection leaves the plugin's list, and what it points to is not touched. `clearable` offers to clear the history the connection recorded into too. */
+function removeQuestion(entry: HostConnection, clearable: boolean): Question {
   return {
     title: 'Remove connection',
     icon: 'trash',
@@ -80,6 +81,7 @@ function removeQuestion(entry: HostConnection): Question {
     subject: subjectOf(entry),
     message: `Removes ${entry.name} from your connection list. Nothing it points to is changed.`,
     confirmLabel: 'Remove',
+    option: clearable ? CLEAR_OPTION : undefined,
   };
 }
 
@@ -145,7 +147,39 @@ export function createConnectionVerbs({ store, api, reach }: ConnectionVerbsDeps
         return { ok: false, reason: entry };
       }
 
-      return questions.ask(removeQuestion(entry), async () => confirmed(plugin, key, 'removing', async () => api.remove(plugin, key), REMOVE_FAILED));
+      /** The question of the removal, asked once it is known whether the history is offered. */
+      const ask = async (clearable: boolean): Promise<ConnectionVerbResultV1> => {
+        // The host takes a choice to clear once: when the removal fails after it did, the dialog stays open, and the next yes goes straight to the removal (the clearing may be done by then, and a history that is gone has nothing to choose about).
+        let cleared = false;
+        return questions.ask(removeQuestion(entry, clearable), async (clear) =>
+          confirmed(
+            plugin,
+            key,
+            'removing',
+            async () => {
+              // The history first: a clearing the host refuses leaves the connection in the list, and the dialog says why. The host does not delete before it has written the choice, so nothing is half done.
+              if (clearable && clear && !cleared) {
+                await api.history?.clear(plugin, key);
+                cleared = true;
+              }
+
+              await api.remove(plugin, key);
+            },
+            REMOVE_FAILED,
+          ),
+        );
+      };
+
+      // A window with no history to offer asks at once, as it always did. Otherwise whether the history is offered is asked of the host before the person is: a host that cannot say asks the question without it, and never holds a removal back.
+      if (api.history === undefined) {
+        return ask(false);
+      }
+
+      const offered = await api.history.offer(plugin, key).then(
+        (yes) => yes,
+        () => false,
+      );
+      return ask(offered);
     },
     rename: async (plugin, key, name) => {
       try {
