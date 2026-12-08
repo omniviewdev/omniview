@@ -327,7 +327,7 @@ type ingestRig struct {
 	opens    map[string]scriptedSourceOpen
 }
 
-func newIngestRig(t *testing.T, scope resourcev2.QueryScope, dimensions ...string) *ingestRig {
+func newIngestRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string) *ingestRig {
 	t.Helper()
 	ctrl, _ := newTestControllerWithEmitter(t)
 	rig := &ingestRig{ctrl: ctrl, sink: newIngestSink(), settings: &ingestSettings{}, clock: &ingestFakeClock{}, opens: make(map[string]scriptedSourceOpen)}

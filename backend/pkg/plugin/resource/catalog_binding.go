@@ -111,10 +111,15 @@ func (c *controller) resolveCatalogAuthorities(ctx context.Context, pluginID str
 
 // catalogBindingState tracks native source generations, not resource identity.
 // Retired epochs remain proof against delayed observations for this generation.
+// revision is the catalog revision of the last catalog observed for the connection, and changes counts the times it changed: a
+// revision is a hash of the catalog's content, so a catalog can come back to an earlier revision, and only a count tells that it
+// went away. A route binding (route_binding.go) is current only while the count is the one it was verified at.
 // All access is protected by pluginsMu.
 type catalogBindingState struct {
-	active  string
-	retired map[string]struct{}
+	active   string
+	retired  map[string]struct{}
+	revision string
+	changes  uint64
 }
 
 func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string, route resourcev2.AccessRoute, catalog resourcev2.Catalog, admission catalogAdmission) error {
@@ -139,6 +144,14 @@ func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string,
 	}
 	state := generation.catalogBindings[route.Connection]
 	if state.active == binding {
+		if state.revision != catalog.Revision {
+			// What the plugin says of the connection's types changed under the same native client. The last observation wins, as
+			// it does for every caller: a catalog read before another was observed may be written after it, and the count, which
+			// goes up for that write too, is what ends a route binding of either.
+			state.revision, state.changes = catalog.Revision, state.changes+1
+			generation.catalogBindings[route.Connection] = state
+			delete(generation.routeBindings, route.Connection)
+		}
 		return nil
 	}
 	if _, retired := state.retired[binding]; retired {
@@ -192,11 +205,12 @@ func (c *controller) observeCatalogBinding(ctx context.Context, pluginID string,
 		}
 	}
 	previous := state.active
-	state.active = binding
+	state.active, state.revision, state.changes = binding, catalog.Revision, state.changes+1
 	if generation.catalogBindings == nil {
 		generation.catalogBindings = make(map[string]catalogBindingState)
 	}
 	generation.catalogBindings[route.Connection] = state
+	delete(generation.routeBindings, route.Connection)
 	if previous != "" || retireRestart {
 		return resourcev2.NewError("RESET_REQUIRED", "Native source binding changed; acquire a fresh catalog.")
 	}

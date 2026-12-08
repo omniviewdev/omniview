@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/sync/singleflight"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -138,6 +139,9 @@ type pluginState struct {
 	// the first connected answer of a start since they were attached says, for a connection attached a set that binds a
 	// credential, until its sources are revoked or the generation ends (credential_hook.go). Guarded by pluginsMu.
 	credentialConfigs map[string]types.Connection
+	// routeBindings keeps what the catalog of each connection says of the resources of the graph history while it is current
+	// (route_binding.go). Guarded by pluginsMu.
+	routeBindings map[string]*routeBinding
 }
 
 func (s *pluginState) closeSource(provider ResourceProvider) error {
@@ -229,6 +233,8 @@ type controller struct {
 	// graphIngest records what the host observes of the connections whose history a person turned on (graph_ingest.go). It is
 	// empty until the host installs it, and every hook on it is safe to call then.
 	graphIngest atomic.Pointer[GraphIngest]
+	// bindingFlights makes the reads that wait for the binding of one route share the one fetch of its catalog.
+	bindingFlights singleflight.Group
 }
 
 // compile-time assertions.
