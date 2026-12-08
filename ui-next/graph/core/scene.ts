@@ -26,6 +26,8 @@ export type SceneNode = {
   readonly state: GraphHistoryNode['state'];
   /** Its population was not observed at the instant read: what is drawn is the last known state. */
   readonly unobserved: boolean;
+  /** The history holds no state of it at the instant read: a relationship names it, and nothing was recorded of what it is. It is drawn as a resource that is referred to and not recorded, never as one that existed. */
+  readonly unresolved: boolean;
 };
 
 /** What the page keeps of a relationship it draws. */
@@ -80,7 +82,7 @@ export const visualOf = ({ reference, addressKey }: Pick<GraphHistoryResource, '
 /** The value of each identity dimension, in order: where in the connection the resource is (`checkout`). */
 const placeOf = ({ reference }: GraphHistoryResource): string => reference.address.scope.map((entry) => entry.value).join(' / ');
 
-const stateOf = (node: SceneNode): GraphNodeState => (node.unobserved ? 'last-seen' : node.state === 'live' ? 'present' : 'removed');
+const stateOf = (node: SceneNode): GraphNodeState => (node.unresolved ? 'unknown' : node.unobserved ? 'last-seen' : node.state === 'live' ? 'present' : 'removed');
 
 const edgeStateOf = (edge: SceneEdge, nodes: ReadonlyMap<string, SceneNode>): GraphEdgeState => {
   if (nodes.get(edge.source)?.unobserved === true || nodes.get(edge.target)?.unobserved === true) {
@@ -100,7 +102,7 @@ export function sceneOf(read: GraphHistoryNeighbourhood, options: SceneOptions):
   for (const node of read.nodes) {
     const id = resourceKeyOf(node.resource.reference.address);
     ids.push(id);
-    all.push({ id, resource: node.resource, depth: node.depth, state: node.state, unobserved: missing.holds(node.resource.reference.address) });
+    all.push({ id, resource: node.resource, depth: node.depth, state: node.state, unobserved: missing.holds(node.resource.reference.address), unresolved: node.unresolved });
   }
 
   const centre = all[0];
@@ -173,10 +175,10 @@ export function sceneOf(read: GraphHistoryNeighbourhood, options: SceneOptions):
       id: node.id,
       kind: node.resource.reference.address.type,
       label: node.resource.reference.address.id,
-      sublabel: state === 'present' ? (place === '' ? undefined : place) : stateWords.sublabel(node.state, node.unobserved),
+      sublabel: state === 'present' ? (place === '' ? undefined : place) : node.unresolved ? stateWords.unresolved.sublabel : stateWords.sublabel(node.state, node.unobserved),
       step: Math.abs(node.depth),
       state,
-      stateLabel: state === 'present' ? undefined : stateWords.label(node.state, node.unobserved),
+      stateLabel: state === 'present' ? undefined : node.unresolved ? stateWords.unresolved.label(node.state) : stateWords.label(node.state, node.unobserved),
       live: node.state === 'live',
       visual: visualOf(node.resource),
       ...(mark === undefined ? {} : { mark }),

@@ -51,8 +51,8 @@ export const resource = (type: string, id: string, scope: ReadonlyArray<readonly
   return { pluginID: PLUGIN, route: { connection: CONNECTION }, reference: { address: where }, addressKey: addressKeyOf(where) };
 };
 
-/** A neighbourhood node: the resource, how far it is from the centre, and how it stands. */
-export const node = (type: string, id: string, depth: number, state: GraphHistoryNodeState = 'live', scope: ReadonlyArray<readonly [string, string]> = []): GraphHistoryNode => ({ resource: resource(type, id, scope), depth, state });
+/** A neighbourhood node: the resource, how far it is from the centre, and how it stands. One the history holds a state of at the instant: `unresolved` is for a resource that only a relationship names. */
+export const node = (type: string, id: string, depth: number, state: GraphHistoryNodeState = 'live', scope: ReadonlyArray<readonly [string, string]> = [], unresolved = false): GraphHistoryNode => ({ resource: resource(type, id, scope), depth, state, unresolved });
 
 export const edge = (source: number, target: number, type = 'owns', from = '1000', to = ''): GraphHistoryEdge => ({ source, target, type, label: '', from, to });
 

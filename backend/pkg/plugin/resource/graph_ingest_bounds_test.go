@@ -170,7 +170,7 @@ func TestIngestLeavesOutAMemberItCannotNameAndKeepsTheRest(t *testing.T) {
 	assert.True(t, ok, "a name and a scope at the bound are held")
 }
 
-func TestIngestEdgeLabelsAreCutAtACharacterAndNeverPastTheirBound(t *testing.T) {
+func TestIngestEdgeLabelsAreCutAtACharacterNeverPastTheirBoundAndHoldNoControlCharacter(t *testing.T) {
 	euro := "\u20ac" // three bytes
 	for name, test := range map[string]struct{ label, want string }{
 		"a short label is kept":           {"owned by", "owned by"},
@@ -181,9 +181,13 @@ func TestIngestEdgeLabelsAreCutAtACharacterAndNeverPastTheirBound(t *testing.T) 
 		"a label of whole characters":     {strings.Repeat("\u00e9", graphhistory.MaxEdgeLabelBytes/2), strings.Repeat("\u00e9", graphhistory.MaxEdgeLabelBytes/2)},
 		"a label that is not UTF-8":       {"a" + string([]byte{0xff}), ""},
 		"a label with a NUL":              {"a\x00b", ""},
+		"a label with a tab":              {"a\tb", ""},
+		"a label with U+0001":             {"a\x01b", ""},
+		"a label with an escape":          {"\x1b[0m", ""},
+		"a label with DEL":                {"a\x7fb", ""},
 		"a label past the bound of names": {strings.Repeat("l", graphhistory.MaxNameBytes+1), strings.Repeat("l", graphhistory.MaxEdgeLabelBytes)},
 	} {
-		got := clampText(test.label, graphhistory.MaxEdgeLabelBytes)
+		got := edgeLabel(test.label)
 		assert.Equal(t, test.want, got, name)
 		assert.True(t, utf8.ValidString(got), name)
 		assert.LessOrEqual(t, len(got), graphhistory.MaxEdgeLabelBytes, name)

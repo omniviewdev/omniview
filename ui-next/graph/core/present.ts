@@ -98,9 +98,12 @@ export function bannersOf(state: GraphSnapshot, say: Say): readonly Banner[] {
     banners.push({ id: 'past', tone: 'info', title: BANNER.pastTitle(say.moment(request.at)), message: BANNER.pastMessage, actions: [{ id: 'live', label: AXIS.backToLive }] });
   }
 
-  // The graph draws a resource that is gone dashed and says nothing of when it went: that is read apart, and said here once it is known. A name that holds another object now has no end of its own to say.
+  // The graph draws a resource that is gone dashed and says nothing of when it went: that is read apart, and said here once it is known. A name that holds another object now has no end of its own to say. A resource that a relationship only names
+  // has no state at the time shown, so nothing of it was removed or replaced: it is said to be only referred to.
   const centre = state.scene === undefined ? undefined : state.scene.byId.get(state.scene.centreId);
-  if (centre?.state === 'historical') {
+  if (centre?.unresolved === true) {
+    banners.push({ id: 'unresolved', tone: 'info', title: BANNER.unresolvedTitle, message: BANNER.unresolvedMessage, actions: [] });
+  } else if (centre?.state === 'historical') {
     banners.push({ id: 'replaced', tone: 'info', title: BANNER.replacedTitle, message: BANNER.replacedMessage, actions: [] });
   } else if (centre?.state === 'removed' && state.centreGone.kind !== 'loading') {
     const gone = state.centreGone.kind === 'ready' ? state.centreGone.gone : undefined;
@@ -415,8 +418,8 @@ export function typeDetailsOf(state: GraphSnapshot, type: string): GraphHistoryD
 /** The name the page gives the connection it is about. */
 export const connectionName = (state: GraphSnapshot): string => (state.connections.kind === 'ready' ? (state.connections.current?.name ?? ACCESS.unnamed) : ACCESS.unnamed);
 
-/** What decides the notice of the inspector: the resource's population was not observed, or the resource was removed (when). */
-export type InspectorNoticeInput = { readonly unobserved: boolean; readonly removed: When | undefined };
+/** What decides the notice of the inspector: the history holds no state of the resource at the time shown (a relationship only names it), its population was not observed, or the resource was removed (when). */
+export type InspectorNoticeInput = { readonly unresolved: boolean; readonly unobserved: boolean; readonly removed: When | undefined };
 
 /** A time of the history as the page says it, in a row (`row`) or in a sentence: the moment, or, when the host noticed it only after a gap in what it observed, the stretch it lies in. */
 export function whenText(when: When, say: Say, place: 'row' | 'sentence'): string {
@@ -430,6 +433,10 @@ export function whenText(when: When, say: Say, place: 'row' | 'sentence'): strin
 
 /** The notice the inspector gives for a resource that is gone or last known. */
 export function inspectorNotice(input: InspectorNoticeInput, say: Say): { readonly tone: 'info' | 'warning'; readonly title: string; readonly message: string } | undefined {
+  if (input.unresolved) {
+    return { tone: 'info', title: INSPECTOR.unresolvedTitle, message: INSPECTOR.unresolvedMessage };
+  }
+
   if (input.unobserved) {
     return { tone: 'warning', title: INSPECTOR.lastSeenTitle, message: INSPECTOR.lastSeenMessage };
   }

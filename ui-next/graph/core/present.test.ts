@@ -64,7 +64,7 @@ describe('the banners', () => {
   it('say the last known state is shown for a time inside a gap, from when, and that nothing is known of what changed', async () => {
     const at = BigInt(AT);
     const made = await drawn(READ, { params: PAST });
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [{ from: String(at - 1000n), to: String(at + 1000n) }] }]));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: String(at - 1000n), to: String(at + 1000n) }] }]));
     await settle();
     const banner = bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'gap');
 
@@ -250,7 +250,7 @@ describe('the status line', () => {
   it('tells observed with no changes from nothing observed, and never says no changes for a range that was cut', async () => {
     const made = await drawn(READ);
     made.host.calls.changes[0]?.resolve({ nodes: [], edges: [], next: '', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false }, truncation: { truncated: false, causes: [] } });
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [] }]));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
     await settle();
     expect(statusLineOf(made.model.getSnapshot(), say).start).toContainEqual({ text: 'Observed, and no changes in this range', tone: 'muted' });
 
@@ -314,13 +314,18 @@ describe('what is recorded', () => {
 
 describe('the inspector’s notice', () => {
   it('says the last known state is shown for a resource that was not observed, and when a removed resource went', () => {
-    expect(inspectorNotice({ unobserved: true, removed: undefined }, say)).toMatchObject({ tone: 'warning', title: 'Last known state' });
-    expect(inspectorNotice({ unobserved: false, removed: { at: '77', after: '' } }, say)).toEqual({ tone: 'info', title: 'Removed', message: 'This resource no longer exists. It was removed @77.' });
-    expect(inspectorNotice({ unobserved: false, removed: undefined }, say)).toBeUndefined();
+    expect(inspectorNotice({ unresolved: false, unobserved: true, removed: undefined }, say)).toMatchObject({ tone: 'warning', title: 'Last known state' });
+    expect(inspectorNotice({ unresolved: false, unobserved: false, removed: { at: '77', after: '' } }, say)).toEqual({ tone: 'info', title: 'Removed', message: 'This resource no longer exists. It was removed @77.' });
+    expect(inspectorNotice({ unresolved: false, unobserved: false, removed: undefined }, say)).toBeUndefined();
+  });
+
+  it('says a resource that only a relationship names is not recorded at the time shown, and not that it was removed or not observed', () => {
+    expect(inspectorNotice({ unresolved: true, unobserved: false, removed: undefined }, say)).toMatchObject({ tone: 'info', title: 'Not recorded at this time' });
+    expect(inspectorNotice({ unresolved: true, unobserved: true, removed: { at: '77', after: '' } }, say)).toMatchObject({ title: 'Not recorded at this time' });
   });
 
   it('says a resource that was removed during a gap in what was observed went some time between the start of the gap and the moment the history noticed', () => {
-    expect(inspectorNotice({ unobserved: false, removed: { at: '77', after: '55' } }, say)).toEqual({ tone: 'info', title: 'Removed', message: 'This resource no longer exists. It was removed some time between @55 and @77.' });
+    expect(inspectorNotice({ unresolved: false, unobserved: false, removed: { at: '77', after: '55' } }, say)).toEqual({ tone: 'info', title: 'Removed', message: 'This resource no longer exists. It was removed some time between @55 and @77.' });
   });
 });
 
@@ -462,6 +467,15 @@ describe('what the page says of a resource that is gone', () => {
     const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'historical', CHECKOUT)]), { params: PAST });
 
     expect(bannersOf(made.model.getSnapshot(), say).find((banner) => banner.id === 'replaced')).toMatchObject({ tone: 'info', title: 'This name holds another object now' });
+    expect(made.host.calls.history).toHaveLength(0);
+  });
+
+  it('says a resource that a relationship only names is only referred to at that time, and not that it was removed: the history holds no state of it, and reads nothing of when', async () => {
+    const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT, true), node('sprockets', 's1', 1)], [edge(0, 1)]), { params: PAST });
+
+    const banners = bannersOf(made.model.getSnapshot(), say);
+    expect(banners.map((banner) => banner.id)).toEqual(['past', 'unresolved']);
+    expect(banners.find((banner) => banner.id === 'unresolved')).toMatchObject({ tone: 'info', title: 'Only referred to at this time' });
     expect(made.host.calls.history).toHaveLength(0);
   });
 

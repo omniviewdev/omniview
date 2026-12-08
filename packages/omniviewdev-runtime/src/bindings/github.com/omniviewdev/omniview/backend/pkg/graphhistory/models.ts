@@ -202,8 +202,11 @@ export class Coverage {
     "unobservedTotal": number;
 
     /**
-     * HistoryStart is the earliest instant the history answers for the environments the read touched. It is
-     * set whenever it is known, and always when BeforeHistoryStart is.
+     * HistoryStart is the earliest instant from which the history answers for what the read depends on. For one environment it
+     * is the start of its history. A read that reaches before the first observation of a population its answer depends on
+     * ([PopulationCoverage.FirstObserved]) names the latest of the start of the environment and of those first observations,
+     * the first instant from which every population it depends on has a history. It is set whenever it is known, and always
+     * when BeforeHistoryStart is.
      */
     "historyStart": Instant;
 
@@ -385,7 +388,8 @@ export enum EndReason {
 export type Environment = string;
 
 /**
- * Gap is an interval in which a population was not observed.
+ * Gap is an interval in which a population was not observed, after the population was first observed: the time before its first
+ * observation ([PopulationCoverage.FirstObserved]) is before its history, and is never a gap.
  */
 export class Gap {
     "from": Instant;
@@ -482,7 +486,8 @@ export type Instant = string;
 /**
  * NodeState says how a resource of a neighbourhood or of a find stands now, compared with the state that was returned of it:
  * the state it had at the instant that was read or, for a resource that a find returns as removed because it did not exist
- * then (see [Match.Removed]), the last state it had before.
+ * then (see [Match.Removed]), the last state it had before. A node that is [Node.Unresolved] has no state that was returned: its
+ * name is compared with nothing, and stands live when something of that name exists now and removed when nothing does.
  */
 export enum NodeState {
     /**
@@ -553,14 +558,22 @@ export class PopulationCoverage {
     "population": Population;
 
     /**
+     * FirstObserved is the instant the population was first observed: when its first complete listing ended. It is the start
+     * of its history. Before it the history holds nothing of the population, and that is not a gap. It is set for every
+     * population that was ever observed, however long ago, and empty for one that never was, such as a population that
+     * discovery lists because a resource of it is live and which has not been listed: the whole window is a gap then.
+     */
+    "firstObserved": Instant;
+
+    /**
      * ObservedSince is the instant observation of the population began and has gone on since, empty when it is not
-     * observed now.
+     * observed now. It is never before FirstObserved.
      */
     "observedSince": Instant;
 
     /**
      * Gaps are the intervals of the window in which the population was not observed, oldest first, at most
-     * MaxCoverageGaps. When more exist the result is truncated by CauseRows.
+     * MaxCoverageGaps. When more exist the result is truncated by CauseRows. No gap begins before FirstObserved.
      */
     "gaps": Gap[];
 
@@ -568,6 +581,9 @@ export class PopulationCoverage {
     constructor($$source: Partial<PopulationCoverage> = {}) {
         if (!("population" in $$source)) {
             this["population"] = (new Population());
+        }
+        if (!("firstObserved" in $$source)) {
+            this["firstObserved"] = "";
         }
         if (!("observedSince" in $$source)) {
             this["observedSince"] = "";
@@ -584,13 +600,13 @@ export class PopulationCoverage {
      */
     static createFrom($$source: any = {}): PopulationCoverage {
         const $$createField0_0 = $$createType4;
-        const $$createField2_0 = $$createType11;
+        const $$createField3_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("population" in $$parsedSource) {
             $$parsedSource["population"] = $$createField0_0($$parsedSource["population"]);
         }
         if ("gaps" in $$parsedSource) {
-            $$parsedSource["gaps"] = $$createField2_0($$parsedSource["gaps"]);
+            $$parsedSource["gaps"] = $$createField3_0($$parsedSource["gaps"]);
         }
         return new PopulationCoverage($$parsedSource as Partial<PopulationCoverage>);
     }

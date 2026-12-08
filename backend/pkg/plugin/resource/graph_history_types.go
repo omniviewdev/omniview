@@ -179,6 +179,12 @@ type GraphHistoryNode struct {
 	Depth int `json:"depth"`
 	// State says whether the resource exists now. A view offers a live link only to a resource that is live.
 	State graphhistory.NodeState `json:"state"`
+	// Unresolved is true when the history holds no state of the resource at the instant that was read, and the resource is in
+	// the answer only because a relationship names it: it was never listed, or not yet listed then. A view draws it as a
+	// resource that a relationship refers to and the history has not recorded, and offers no history of it at that instant. Its
+	// State says only how the name stands now: live when something of that name exists now, removed when nothing does. See
+	// graphhistory.Node.
+	Unresolved bool `json:"unresolved"`
 }
 
 // GraphHistoryEdge is a relationship between two nodes of a neighbourhood, as it was recorded. It reads from Source to
@@ -362,6 +368,9 @@ type GraphHistoryStatementRequest struct {
 	Text string `json:"text"`
 	// Params are the parameters of the statement, a JSON object of at most 16 KiB, opaque to the host.
 	Params json.RawMessage `json:"params"`
+	// At is the instant the statement reads as of, and now when empty. It is a parameter of the request: the host never edits the
+	// text of a statement to apply it. A statement whose text says AS OF reads as of that instant instead.
+	At graphhistory.Instant `json:"at"`
 	// Explain asks for the plan of the statement instead of its rows.
 	Explain bool `json:"explain"`
 	// MaxRows bounds the rows: 1000 when zero, at most 10000.

@@ -1559,6 +1559,15 @@ export class GraphHistoryNode {
      */
     "state": graphhistory$0.NodeState;
 
+    /**
+     * Unresolved is true when the history holds no state of the resource at the instant that was read, and the resource is in
+     * the answer only because a relationship names it: it was never listed, or not yet listed then. A view draws it as a
+     * resource that a relationship refers to and the history has not recorded, and offers no history of it at that instant. Its
+     * State says only how the name stands now: live when something of that name exists now, removed when nothing does. See
+     * graphhistory.Node.
+     */
+    "unresolved": boolean;
+
     /** Creates a new GraphHistoryNode instance. */
     constructor($$source: Partial<GraphHistoryNode> = {}) {
         if (!("resource" in $$source)) {
@@ -1569,6 +1578,9 @@ export class GraphHistoryNode {
         }
         if (!("state" in $$source)) {
             this["state"] = graphhistory$0.NodeState.$zero;
+        }
+        if (!("unresolved" in $$source)) {
+            this["unresolved"] = false;
         }
 
         Object.assign(this, $$source);
@@ -1876,6 +1888,12 @@ export class GraphHistoryStatementRequest {
     "params": json$0.RawMessage;
 
     /**
+     * At is the instant the statement reads as of, and now when empty. It is a parameter of the request: the host never edits the
+     * text of a statement to apply it. A statement whose text says AS OF reads as of that instant instead.
+     */
+    "at": graphhistory$0.Instant;
+
+    /**
      * Explain asks for the plan of the statement instead of its rows.
      */
     "explain": boolean;
@@ -1895,6 +1913,9 @@ export class GraphHistoryStatementRequest {
         }
         if (!("params" in $$source)) {
             this["params"] = null;
+        }
+        if (!("at" in $$source)) {
+            this["at"] = "";
         }
         if (!("explain" in $$source)) {
             this["explain"] = false;

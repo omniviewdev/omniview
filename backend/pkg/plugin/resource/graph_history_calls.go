@@ -229,6 +229,9 @@ func (s *GraphHistoryService) Neighbourhood(ctx context.Context, request GraphHi
 		if err = checkGraphHistoryBounds(len(out.Nodes), graphhistory.MaxNeighbourhoodNodes, out.Coverage); err != nil {
 			return err
 		}
+		if err = checkGraphHistoryNodes(out.Nodes); err != nil {
+			return err
+		}
 		result, err = s.translateNeighbourhood(ctx, call, out)
 		return err
 	})
@@ -275,7 +278,7 @@ func (s *GraphHistoryService) translateNeighbourhood(ctx context.Context, call *
 			return GraphHistoryNeighbourhood{}, err
 		}
 		position[node.Ref] = len(nodes)
-		nodes = append(nodes, GraphHistoryNode{Resource: resource, Depth: node.Depth, State: node.State})
+		nodes = append(nodes, GraphHistoryNode{Resource: resource, Depth: node.Depth, State: node.State, Unresolved: node.Unresolved})
 	}
 	edges := make([]GraphHistoryEdge, 0, len(out.Links))
 	for _, link := range out.Links {
@@ -533,6 +536,9 @@ func (s *GraphHistoryService) Coverage(ctx context.Context, request GraphHistory
 		if err = checkGraphHistoryNamed(out.Populations, call.reach.Environment, units); err != nil {
 			return err
 		}
+		if err = checkGraphHistoryFirstObserved(out.Populations); err != nil {
+			return err
+		}
 		result = out
 		return nil
 	})
@@ -574,8 +580,47 @@ func checkGraphHistoryNamed(populations []graphhistory.PopulationCoverage, envir
 	return nil
 }
 
-// Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the opaque,
-// versioned envelope of the history. It is for the host's own Graph page: a plugin's views use the typed reads.
+// checkGraphHistoryFirstObserved refuses an answer that puts a gap, or observation, before its population was first observed: the
+// time before that is before the history of the population, which is never a gap. The history is not trusted to have kept to it.
+// A population with no first observation is held to nothing: it was never observed.
+func checkGraphHistoryFirstObserved(populations []graphhistory.PopulationCoverage) error {
+	broken := resourcev2.NewError("INTERNAL", "Graph history returned observation from before a population was first observed.")
+	for i := range populations {
+		population := &populations[i]
+		first, err := population.FirstObserved.Micros()
+		if err != nil {
+			return broken
+		}
+		if first == 0 {
+			continue
+		}
+		since, err := population.ObservedSince.Micros()
+		if err != nil || (since != 0 && since < first) {
+			return broken
+		}
+		for _, gap := range population.Gaps {
+			from, gapErr := gap.From.Micros()
+			if gapErr != nil || from < first {
+				return broken
+			}
+		}
+	}
+	return nil
+}
+
+// checkGraphHistoryNodes refuses an answer with a node that is unresolved and holds a state: a resource of which the history holds
+// no state at the instant has no incarnation, and is not compared with an earlier state, so it is not historical.
+func checkGraphHistoryNodes(nodes []graphhistory.Node) error {
+	for _, node := range nodes {
+		if node.Unresolved && (node.Incarnation != "" || node.State == graphhistory.NodeHistorical) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a resource that is not recorded as if it were.")
+		}
+	}
+	return nil
+}
+
+// Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the versioned
+// envelope of the history, which the host checks against the rules of the seam and passes on. It is for the host's own Graph page: a plugin's views use the typed reads.
 //
 // A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor
 // can show what is wrong beside the text, whether the statement was to run or to be explained. Any other failure is
@@ -593,7 +638,7 @@ func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistor
 			return err
 		}
 		out, err := s.backend.Statement(ctx, graphhistory.StatementQuery{
-			Text: request.Text, Params: request.Params, Explain: request.Explain, MaxRows: request.MaxRows, Allow: call.reach.Allow,
+			Text: request.Text, Params: request.Params, At: request.At, Explain: request.Explain, MaxRows: request.MaxRows, Allow: call.reach.Allow,
 		})
 		if diagnostic, refused := admitGraphHistoryDiagnostic(request.Text, err); refused {
 			result = GraphHistoryStatementResult{EnvelopeVersion: 0, Envelope: nil, Diagnostic: &diagnostic}
@@ -601,6 +646,11 @@ func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistor
 		}
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
+		}
+		if err = out.Validate(); err != nil {
+			// The text of the error says which rule of the seam was broken in fixed words, and holds nothing of the answer.
+			s.log.Warnw(ctx, "graph history returned an answer to a statement that breaks the seam", "operation", call.operation, "rule", err.Error())
+			return resourcev2.NewError("INTERNAL", "Graph history returned an answer that cannot be shown.")
 		}
 		result = GraphHistoryStatementResult{EnvelopeVersion: out.EnvelopeVersion, Envelope: out.Envelope, Diagnostic: nil}
 		return nil
@@ -649,6 +699,9 @@ func positionInGraphHistoryText(text string, line, column int) bool {
 func validateGraphHistoryStatement(request GraphHistoryStatementRequest) error {
 	if request.Text == "" || len(request.Text) > graphhistory.MaxStatementBytes || !utf8.ValidString(request.Text) || strings.ContainsRune(request.Text, 0) {
 		return invalidGraphHistory("A statement is text of at most 16 KiB.")
+	}
+	if err := validateGraphHistoryInstant(request.At); err != nil {
+		return err
 	}
 	if request.MaxRows < 0 || request.MaxRows > graphhistory.MaxStatementRows {
 		return invalidGraphHistory("A statement returns at most 10000 rows.")

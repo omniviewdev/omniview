@@ -87,6 +87,34 @@ describe('a resource that was not observed', () => {
   });
 });
 
+describe('a resource that only a relationship names', () => {
+  const REFERRED = node('sprockets', 's-named', 1, 'removed', [['region', 'checkout']], true);
+  const scene = sceneOf(neighbourhood([CENTRE, REFERRED, LIVE], [edge(0, 1), edge(0, 2)]), options());
+  const by = Object.fromEntries(scene.nodes.map((candidate) => [candidate.label, candidate]));
+
+  it('is drawn as a resource that is referred to and not recorded, in the words of that and never as one that existed or was removed', () => {
+    expect(by['s-named']).toMatchObject({ state: 'unknown', sublabel: 'not recorded' });
+    expect(by['s-named']?.stateLabel).toBe('Referred to by a relationship, and not recorded at this time. Nothing of that name exists now');
+    expect(by['s-live']?.state).toBe('present');
+  });
+
+  it('says how its name stands now, which is all there is to say of it', () => {
+    const there = sceneOf(neighbourhood([CENTRE, node('sprockets', 's-named', 1, 'live', [], true)], [edge(0, 1)]), options());
+    expect(there.nodes.find((candidate) => candidate.label === 's-named')?.stateLabel).toBe('Referred to by a relationship, and not recorded at this time. Something of that name exists now');
+    expect(there.nodes.find((candidate) => candidate.label === 's-named')).toMatchObject({ state: 'unknown', live: true });
+  });
+
+  it('is kept for the inspector as unresolved, so that nothing is read of it', () => {
+    expect(scene.byId.get(by['s-named']?.id ?? '')).toMatchObject({ unresolved: true, state: 'removed' });
+    expect(scene.byId.get(by['s-live']?.id ?? '')).toMatchObject({ unresolved: false });
+  });
+
+  it('is not drawn as last seen when its population was not observed either: no state was ever read of it', () => {
+    const read = neighbourhood([CENTRE, REFERRED], [edge(0, 1)], { partial: true, unobservedTotal: 1, unobserved: [{ environment: 'env', type: 'sprockets', scope: 'region=checkout' }] });
+    expect(sceneOf(read, options()).nodes.find((candidate) => candidate.label === 's-named')?.state).toBe('unknown');
+  });
+});
+
 describe('the filters', () => {
   it('leave out a kind that is turned off, with its relationships, and what only it joined to the centre', () => {
     const scene = sceneOf(READ, options({ hiddenKinds: new Set(['sprockets']) }));

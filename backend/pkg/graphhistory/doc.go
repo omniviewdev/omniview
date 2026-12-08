@@ -69,6 +69,83 @@
 // [Coverage.BeforeHistoryStart] once the retention has deleted history. It must consider every resource of its scope, so a
 // broad one meets the bound on its work: its page is then short, or empty, and has a cursor, and the caller continues from it.
 //
+// # Where the history of a population starts
+//
+// A population is first observed when its first complete listing ends, and that instant, [PopulationCoverage.FirstObserved], is
+// the start of its history. Before it the history holds nothing of the population, and that is not a gap: nothing was lost, there
+// was nothing yet to observe. A [Gap] is time after the first observation in which the population was not observed. The
+// environment has a start of its own, the earliest instant the history answers for it, and a population that was first observed
+// later begins later. A read that reaches before the first observation of a population its answer depends on holds nothing of that
+// population from the time before, says so with [Coverage.BeforeHistoryStart], and names as [Coverage.HistoryStart] the latest of
+// the start of the environment and of the first observations it reached back before: the first instant from which every population
+// the answer depends on has a history. The time before the history of a population is never taken for a gap, so it does not set
+// [Coverage.Partial] and does not list the population in [Coverage.Unobserved].
+//
+// # What a resource is that only a relationship names
+//
+// A relationship names a resource at its far end, so a neighbourhood can hold a resource of which the history has no state at the
+// instant that was read: it was never listed, or not yet. Such a node is [Node.Unresolved]. It stands for a name and nothing else:
+// it has no incarnation and no state, and a view draws it as a resource that a relationship refers to and the history has not
+// recorded, never as one that existed. [Node.State] still says how the name stands now: live when something of that name exists
+// now, removed when nothing does, and never historical, since there is no earlier state to compare with. [Node] sets out every
+// combination.
+//
+// The reads of one resource agree on the rest. A neighbourhood of the state now and one of the instant now are the same read: a
+// resource with nothing live is removed in both. A root with no version at the instant is answered in two ways only: as the last
+// state it had, when it was removed before the instant (with State removed, or historical when its name is another object now), or
+// as an unresolved node, when a relationship names it at the instant. For any other root the answer holds no node, and its
+// coverage says why: the instant lies before the history of its population, or the population was not observed then.
+//
+// # What a statement answers
+//
+// A statement is the one read whose answer the host does not build: the implementation runs the text a person wrote and returns the
+// result as one JSON envelope ([StatementResult]) that the window reads. The host checks the envelope with [StatementResult.Validate]
+// and passes it on. It translates nothing in it and never learns how an implementation keeps what it holds, so every statement of the
+// envelope is in the terms of this package and none in the terms of a storage. Where an implementation keeps something in a form of its
+// own, translating it is its duty, and the envelope says:
+//
+//   - A relationship as the host declared it: its name in "type" ([Edge.Relationship]), its label in "label" ([Edge.Label], text with
+//     no control character) and its sense in "inverse" ([Edge.Inverse]), true when the relationship reads from "dst" to "src". Neither
+//     the name nor the label carries the sense. An implementation that presents every edge in the sense it reads in says "inverse" for
+//     none.
+//   - A label whose value the host does not record ([Upsert.WithheldLabels]) as the cell {"withheld": true}, and as a key of
+//     "withheld_labels" of its node. Never as a value of "labels", and never as a text: it is a label recorded by name only.
+//   - The value of a label that the host records as text with no control character ([ValidLabelValue]).
+//
+// The envelope, of version [StatementEnvelopeVersion]:
+//
+//	{
+//	  "version": 1,
+//	  "columns": [{"name": "p.name", "type": "string"}, {"name": "p", "type": "node"}],
+//	  "rows":    [[{"string": "web-1"}, {"node": 0}]],
+//	  "graph":   {"nodes": [<node>...], "edges": [<edge>...]},
+//	  "meta":    {...}
+//	}
+//
+// A column has a name and a type ([ColumnAny] and the others). A row has a cell for each column. A cell is null, or an object with
+// one member whose name says the type of its value: {"string": "text"}, {"int": 3} (a number, or a decimal string above 2^53-1),
+// {"float": 1.5}, {"bool": true}, {"time": "2026-11-17T02:14:00.000000Z"} (an instant in UTC, with six fractional digits),
+// {"json": {...}}, {"list": [<cell>...]}, {"map": {"key": <cell>}}, {"node": 0} and {"edge": 1} (positions in the nodes and the edges
+// of the graph), {"path": {"nodes": [0, 2], "edges": [1]}}, and {"withheld": true}.
+//
+// The graph holds every node and edge the rows name, once. A node has "ref" ({"env", "kind", "scope", "name"}: the environment, the
+// type, the scope key and the name of the resource, as [Ref] has them), "valid_from" and "valid_to" (instants, the second absent while
+// the state is current), "labels" (the labels whose values are recorded), "withheld_labels" (the keys of the labels recorded by name
+// only) and "attrs". A node with no "valid_from" is a node that the history holds no state of at the instant, which a relationship
+// names: the node of a neighbourhood that is [Node.Unresolved]. An edge has "src" and "dst" (the ids of its nodes) and "src_ref" and
+// "dst_ref" (their refs), "type", "label", "inverse", "valid_from" and "valid_to". An edge reads from "src" to "dst" unless
+// "inverse" is true.
+//
+// The meta says how far to trust the answer, in terms that do not need the implementation's words: "as_of" (the instant the answer is
+// as of, which is the time of the statement when "live" is true), "live", "complete", "truncated" (the bounds that cut it, as names:
+// "depth", "nodes", "edges", "fan_out", "rows", "scan"), "cuts" (each bound that stopped an operation: "op", "causes", "effect", which
+// is "incomplete" or "bound", and "note"), "limit_reached" (the statement's own LIMIT withheld rows), "partial" and "unobserved" (the
+// populations that were not observed, each {"env", "kind", "scope"}, with "unobserved_total"), "budgets" ("max_rows", and others),
+// and "notices" (sentences). A reader ignores a member it does not know.
+//
+// The instant of a statement is a parameter of the request, [StatementQuery.At], so that the text stays as the person wrote it. The
+// meta says which instant applied.
+//
 // # Building an implementation
 //
 // An implementation is a package of its own, which imports this one and nothing else of the host:

@@ -78,9 +78,11 @@ type Reader interface {
 	// Coverage returns, for the populations a query names, or for those it finds when it names none, since when each
 	// has been observed and when it was not, within a window. See [CoverageQuery].
 	Coverage(ctx context.Context, query CoverageQuery) (CoverageResult, error)
-	// Statement runs one bounded, read-only statement and returns its result as an opaque, versioned envelope. A
-	// statement it refuses is [ErrInvalid], and when the implementation can say what is wrong with the text, the
-	// error is the one [RefuseStatement] returns: see [Diagnostic].
+	// Statement runs one bounded, read-only statement and returns its result as a versioned envelope, which the host checks
+	// with [StatementResult.Validate] and the window reads: the package documentation says what it holds ("What a statement
+	// answers"), and that the implementation translates whatever it keeps in a form of its own. A statement it refuses is
+	// [ErrInvalid], and when the implementation can say what is wrong with the text, the error is the one [RefuseStatement]
+	// returns: see [Diagnostic].
 	Statement(ctx context.Context, query StatementQuery) (StatementResult, error)
 	// Catalog lists the types, relationships and label keys the allowed populations hold, with counts.
 	Catalog(ctx context.Context, query CatalogQuery) (CatalogResult, error)
@@ -98,8 +100,11 @@ type Coverage struct {
 	// UnobservedTotal is the number of populations not observed, before the cap on Unobserved. It is zero exactly when
 	// Partial is false.
 	UnobservedTotal int `json:"unobservedTotal"`
-	// HistoryStart is the earliest instant the history answers for the environments the read touched. It is
-	// set whenever it is known, and always when BeforeHistoryStart is.
+	// HistoryStart is the earliest instant from which the history answers for what the read depends on. For one environment it
+	// is the start of its history. A read that reaches before the first observation of a population its answer depends on
+	// ([PopulationCoverage.FirstObserved]) names the latest of the start of the environment and of those first observations,
+	// the first instant from which every population it depends on has a history. It is set whenever it is known, and always
+	// when BeforeHistoryStart is.
 	HistoryStart Instant `json:"historyStart"`
 	// BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the
 	// answer covers only the part from HistoryStart on. It is never true of a result that is complete. A find that asks for
@@ -224,6 +229,13 @@ type Version struct {
 }
 
 // NeighbourhoodQuery asks for the resources around one resource.
+//
+// The reads agree with each other. A read of the state now (At empty) and a read of the instant now are the same read: a
+// resource with nothing live is removed in both. A root that has no version at the instant that was read is answered in two ways
+// only. When it was removed before the instant it is returned as the last state it had, standing removed, or historical when its
+// name is another object now. When a relationship names it at the instant it is returned as a node that is [Node.Unresolved].
+// For any other root the answer holds no node, and its coverage says why: the instant lies before the history of its
+// population ([Coverage.BeforeHistoryStart]), or the population was not observed then ([Coverage.Partial]).
 type NeighbourhoodQuery struct {
 	Root Ref `json:"root"`
 	// At is the instant to read, and now when empty.
@@ -249,7 +261,8 @@ type NeighbourhoodQuery struct {
 
 // NodeState says how a resource of a neighbourhood or of a find stands now, compared with the state that was returned of it:
 // the state it had at the instant that was read or, for a resource that a find returns as removed because it did not exist
-// then (see [Match.Removed]), the last state it had before.
+// then (see [Match.Removed]), the last state it had before. A node that is [Node.Unresolved] has no state that was returned: its
+// name is compared with nothing, and stands live when something of that name exists now and removed when nothing does.
 type NodeState string
 
 // The states of a node.
@@ -264,6 +277,18 @@ const (
 )
 
 // Node is one resource of a neighbourhood.
+//
+// Two questions are told apart that are easily taken for one. Unresolved asks whether the history holds a state of the resource
+// at the instant that was read, and State asks how its name stands now. These are all the answers that go together:
+//
+//	Unresolved  State       the node
+//	false       live        existed at the instant, and exists now as the same object
+//	false       historical  existed at the instant, and its name now holds another object
+//	false       removed     existed at the instant, and has been removed since
+//	true        live        a relationship names it at the instant, the history holds no state of it then, and something of that name exists now
+//	true        removed     a relationship names it at the instant, the history holds no state of it then, and nothing of that name exists now
+//
+// An unresolved node whose State is historical does not exist: there is no earlier state for the name to differ from.
 type Node struct {
 	Ref Ref `json:"ref"`
 	// Depth is the distance from the root in edges followed in the sense of their relationships: zero for the root,
@@ -271,8 +296,15 @@ type Node struct {
 	Depth int `json:"depth"`
 	// State says how the resource stands now.
 	State NodeState `json:"state"`
-	// Incarnation is the plugin's identifier of the object at the instant that was read, empty when none was given.
+	// Incarnation is the plugin's identifier of the object at the instant that was read, empty when none was given, and always
+	// empty for a node that is Unresolved.
 	Incarnation string `json:"incarnation"`
+	// Unresolved is true when the history holds no state of the resource at the instant that was read, and the node is in the
+	// result only because a relationship names it: the resource was never listed, or not yet listed then. A view draws it as a
+	// resource that a relationship refers to and the history has not recorded, and offers no history of it at that instant. False
+	// says that the resource existed at the instant. The root of a neighbourhood is unresolved only when it has no state at the
+	// instant and a relationship names it then.
+	Unresolved bool `json:"unresolved"`
 }
 
 // Link is an edge as the history returns it, in the orientation it was stored: from the resource that holds it to its
@@ -497,7 +529,8 @@ type CoverageQuery struct {
 	Units []Unit `json:"units"`
 	// Type limits discovery to one type. It is [ErrInvalid] together with Units.
 	Type string `json:"type"`
-	// From and To are the window to look for gaps in. Empty To means now, and empty From the start of the history.
+	// From and To are the window to look for gaps in. Empty To means now, and empty From the start of the history of each
+	// population: the instant it was first observed ([PopulationCoverage.FirstObserved]). Time before that is not a gap.
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
 	// Allow is what the caller may read. A unit outside it does not exist for the read, and is [ErrNotFound] as a root
@@ -505,7 +538,8 @@ type CoverageQuery struct {
 	Allow []Population `json:"allow"`
 }
 
-// Gap is an interval in which a population was not observed.
+// Gap is an interval in which a population was not observed, after the population was first observed: the time before its first
+// observation ([PopulationCoverage.FirstObserved]) is before its history, and is never a gap.
 type Gap struct {
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
@@ -514,11 +548,16 @@ type Gap struct {
 // PopulationCoverage is how well one population was observed.
 type PopulationCoverage struct {
 	Population Population `json:"population"`
+	// FirstObserved is the instant the population was first observed: when its first complete listing ended. It is the start
+	// of its history. Before it the history holds nothing of the population, and that is not a gap. It is set for every
+	// population that was ever observed, however long ago, and empty for one that never was, such as a population that
+	// discovery lists because a resource of it is live and which has not been listed: the whole window is a gap then.
+	FirstObserved Instant `json:"firstObserved"`
 	// ObservedSince is the instant observation of the population began and has gone on since, empty when it is not
-	// observed now.
+	// observed now. It is never before FirstObserved.
 	ObservedSince Instant `json:"observedSince"`
 	// Gaps are the intervals of the window in which the population was not observed, oldest first, at most
-	// MaxCoverageGaps. When more exist the result is truncated by CauseRows.
+	// MaxCoverageGaps. When more exist the result is truncated by CauseRows. No gap begins before FirstObserved.
 	Gaps []Gap `json:"gaps"`
 }
 
@@ -536,6 +575,12 @@ type StatementQuery struct {
 	// Params are the parameters of the statement, a JSON object of at most MaxStatementParamsBytes bytes, opaque to
 	// the host. Empty means none.
 	Params json.RawMessage `json:"params"`
+	// At is the instant the statement reads as of, and now when empty. It is a parameter of the request, so that the text
+	// stays as the person wrote it: the host never edits a statement. A statement whose text says AS OF reads as of that
+	// instant, which overrides At, and a statement that reads a window (a procedure that takes its instants as arguments)
+	// has no instant to apply. The envelope's meta says which instant the answer is as of. An instant before the history
+	// starts has no history to read: the statement is [ErrNotFound].
+	At Instant `json:"at"`
 	// Explain asks for the plan of the statement instead of its rows.
 	Explain bool `json:"explain"`
 	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
@@ -546,11 +591,12 @@ type StatementQuery struct {
 
 // StatementResult is the result of a statement.
 type StatementResult struct {
-	// EnvelopeVersion is the version of the envelope. The user interface that reads it rejects a version it does not
-	// know, and the host passes it on without looking.
+	// EnvelopeVersion is the version of the envelope: [StatementEnvelopeVersion], the only one the host reads. The window
+	// rejects a version it does not know, and [StatementResult.Validate] refuses another.
 	EnvelopeVersion int `json:"envelopeVersion"`
-	// Envelope is the JSON document of the result. Its own meta carries the coverage and the truncation of the
-	// statement, in the implementation's own words. The host does not read it.
+	// Envelope is the JSON document of the result, which the package documentation describes ("What a statement answers").
+	// Its meta says how far to trust the answer, and which instant it is as of. The host reads only what Validate checks, and
+	// passes the rest on.
 	Envelope json.RawMessage `json:"envelope"`
 }
 

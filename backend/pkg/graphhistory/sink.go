@@ -147,7 +147,9 @@ type Edge struct {
 	// A read returns the flag as [Link.Inverse], and the Up and Down of a read cross the edge in the sense it reads in,
 	// not the direction it is stored in: see [NeighbourhoodQuery.Up].
 	Inverse bool `json:"inverse"`
-	// Label is the words a person reads for the edge: at most MaxEdgeLabelBytes bytes.
+	// Label is the words a person reads for the edge: at most MaxEdgeLabelBytes bytes, with no control character (see
+	// [ValidLabelValue]), so that an implementation may keep the sense of an edge, or anything else of its own, beside it
+	// and a read returns the label as it was sent.
 	Label string `json:"label"`
 	// Target is the resource at the other end, possibly in another environment of the host.
 	Target Ref `json:"target"`

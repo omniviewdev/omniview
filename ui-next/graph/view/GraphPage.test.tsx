@@ -398,6 +398,22 @@ describe('the Graph page', () => {
     expect(within(details).queryByRole('heading', { name: 'Recorded details' })).toBeNull();
   });
 
+  it('says a resource that a relationship only names is not recorded at the time shown, reads no versions of it, and draws no details for it', async () => {
+    const made = mount({ params: { ...paramsOf(REQUEST), at: '1699999000000000' } });
+    await ready(made, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT, true), node('sprockets', 's1', 1, 'removed', [], true)], [edge(0, 1)]));
+
+    const banner = screen.getByText('Only referred to at this time').closest('[role]');
+    expect(banner?.textContent).toContain('A relationship names this resource at this time, and the history holds no state of it');
+    await selectCentre();
+
+    const details = screen.getByRole('complementary', { name: 'Details' });
+    expect(within(details).getByText('Not recorded at this time')).toBeDefined();
+    expect(within(details).getByText('Not recorded')).toBeDefined();
+    expect(within(details).queryByText('Reading what was recorded…')).toBeNull();
+    expect(within(details).queryByRole('heading', { name: 'Labels' })).toBeNull();
+    expect(made.history.calls.history).toHaveLength(0);
+  });
+
   it('says in “What is recorded” what is kept of the resources of each kind', async () => {
     const made = mount();
     await ready(made);
@@ -710,7 +726,7 @@ describe('the Graph page: the comparison of two times', () => {
     const seen = await comparing({ then: THEN, now: THEN, changes: changePage() });
     expect(screen.queryByText('Nothing changed between these times')).toBeNull();
     await act(async () => {
-      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [] }]));
+      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
       await settle();
     });
     expect(screen.getByText('Nothing changed between these times')).toBeDefined();
