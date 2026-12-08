@@ -923,6 +923,8 @@ func (c *controller) LoadConnections(ctx context.Context, pluginID string) ([]ty
 }
 
 // loadConnections is LoadConnections, with the choice of what a failed load does to the list the host holds (see loadConfiguredConnections).
+//
+//nolint:nonamedreturns // Deferred finishResource classifies the returned error.
 func (c *controller) loadConnections(ctx context.Context, pluginID string, keepList bool) (_result []types.Connection, retErr error) {
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.LoadConnections", invocation.Target{Provider: pluginID})
