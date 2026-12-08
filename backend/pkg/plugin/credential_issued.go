@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -78,7 +79,8 @@ const (
 	issuedSource = "issued"
 	// maxIssuedTextBytes is the longest candidate key and issuer name: the SDK's limit (credentialwire.MaxIDBytes).
 	maxIssuedTextBytes = 128
-	// issuedDiscoverTimeout bounds the ask of the issuer for its candidates, which a recipe's creation makes.
+	// issuedDiscoverTimeout bounds an ask of an issuer for its candidates, which the listing of them and the creation of a recipe make
+	// (boundDiscovery).
 	issuedDiscoverTimeout = 10 * time.Second
 )
 
@@ -102,8 +104,18 @@ var (
 	// ErrIssuedCredentialInvalid is what every IssuedCredentialError matches.
 	ErrIssuedCredentialInvalid = errors.New("plugin: the issued credential is not valid")
 	// ErrCredentialIssuerNotBound: the plugin that issues the credential has no credential bind now, because it is not loaded, was
-	// lost, or declares nothing, so that its declarations are not known and it cannot be asked.
+	// lost, or declares nothing, so that its declarations are not known and it cannot be asked. A plugin that runs and does not give
+	// its candidates is not this one (ErrCredentialIssuerFailed).
 	ErrCredentialIssuerNotBound = errors.New("plugin: the plugin that issues the credential is not running")
+	// ErrCredentialIssuerFailed: the plugin that issues the credential runs, and did not answer the ask for its candidates, or answered
+	// it with an error. Nothing that it said is kept: the failure may end, or be a defect of the plugin.
+	ErrCredentialIssuerFailed = errors.New("plugin: the plugin that issues the credential failed to answer")
+	// ErrCredentialIssuerAccessRequired: the plugin that issues the credential wants a grant, a sign-in or a credential before it
+	// answers, which the host cannot give it while it asks for the candidates.
+	ErrCredentialIssuerAccessRequired = errors.New("plugin: the plugin that issues the credential needs access that the host cannot give")
+	// ErrCredentialIssuerAnswerInvalid: the SDK refused the answer of the plugin that issues the credential, in the plugin or in the
+	// host's client, as one that no issuer makes, which is a defect of the plugin.
+	ErrCredentialIssuerAnswerInvalid = errors.New("plugin: the answer of the plugin that issues the credential was refused")
 )
 
 // IssuedCredentialError is the refusal of a recipe that the declarations of the plugins do not admit. It says which rule, as a
@@ -185,10 +197,20 @@ type IssuedCredentials struct {
 	processOf func(pluginID string) (credentialProcess, bool)
 	cache     *credentialhost.LeaseCache
 	now       func() time.Time
+	// bound makes the context of an ask of an issuer for its candidates, which ends at the host's deadline for the ask.
+	bound func(ctx context.Context) (context.Context, context.CancelFunc)
+	// asking guards asked, and the count of the callers that wait for each ask in it. It is a leaf: nothing is called and no other lock
+	// is taken while it is held.
+	asking sync.Mutex
+	// asked is the asks of issuers for their candidates that are under way (credential_issued_discover.go).
+	asked map[discoveryKey]*discovery
 }
 
 func newIssuedCredentials(records *CredentialRecords, processOf func(pluginID string) (credentialProcess, bool)) *IssuedCredentials {
-	s := &IssuedCredentials{records: records, processOf: processOf, cache: nil, now: time.Now}
+	s := &IssuedCredentials{
+		records: records, processOf: processOf, cache: nil, now: time.Now, bound: boundDiscovery, asking: sync.Mutex{},
+		asked: make(map[discoveryKey]*discovery),
+	}
 	s.cache = credentialhost.NewLeaseCache(issuedBackend{processOf: processOf, logger: records.logger}, issuedBook{issued: s})
 	// The one way that the cache learns that a recipe was deleted: the door tells it of every record that it deletes, whichever call of
 	// the host deleted it (IssuedCredentials.Delete, or StoredCredentials.Delete, which deletes any record of a plugin's that it is given).
@@ -231,8 +253,21 @@ func issuerDeclared(inventory credential.Inventory, issuer string) (credential.I
 // issuerServes says whether the declaration is one that this host serves for a recipe of the type: the issuer produces that type,
 // takes no input credential, asks no person, and makes leases that end of themselves.
 func issuerServes(declared credential.IssuerDeclaration, typeID string) bool {
-	return declared.Produces == typeID && len(declared.Requires) == 0 && len(declared.Interaction) == 0 &&
-		declared.Revocation == credential.TTLBound
+	return declared.Produces == typeID && unservedReason(declared) == IssuerReasonNone
+}
+
+// unservedReason is why this host does not serve the issuer that the declaration says, whatever it produces, and IssuerReasonNone for
+// one that it serves.
+func unservedReason(declared credential.IssuerDeclaration) IssuerReason {
+	switch {
+	case len(declared.Requires) != 0:
+		return IssuerReasonNeedsInput
+	case len(declared.Interaction) != 0:
+		return IssuerReasonAsksAPerson
+	case declared.Revocation != credential.TTLBound:
+		return IssuerReasonRevokes
+	}
+	return IssuerReasonNone
 }
 
 // slotsAccept says whether any slot of the declarations takes a credential of the type.
@@ -353,14 +388,9 @@ func (s *IssuedCredentials) offered(ctx context.Context, in NewIssuedCredential,
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, issuedDiscoverTimeout)
-	defer cancel()
-	candidates, err := process.issuer.Discover(ctx, in.Issuer)
+	candidates, err := s.discover(ctx, in.IssuerPlugin, process, in.Issuer)
 	if err != nil {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return "", ctxErr
-		}
-		return "", ErrCredentialIssuerNotBound
+		return "", err
 	}
 	if !slices.ContainsFunc(candidates, func(candidate credential.Candidate) bool {
 		return candidate.Key == in.Candidate && candidate.Metadata.Type == typeID
@@ -368,6 +398,135 @@ func (s *IssuedCredentials) offered(ctx context.Context, in NewIssuedCredential,
 		return "", invalidIssued(IssuedReasonCandidate)
 	}
 	return process.generation, nil
+}
+
+// Candidates asks the plugin's issuer for the candidates that it offers, which are what a recipe of it can be made of, with a deadline
+// and no gate held; callers that ask the same issuer meanwhile share one ask (credential_issued_discover.go). The plugin must be running
+// and declare an issuer that this host serves (ErrCredentialIssuerNotBound, and an IssuedCredentialError with the reason issuer,
+// otherwise). A plugin that runs and does not give its candidates is told as ErrCredentialIssuerFailed, ErrCredentialIssuerAccessRequired
+// or ErrCredentialIssuerAnswerInvalid, or as an IssuedCredentialError with the reason issuer when its client says that it does not
+// declare the issuer; the host's deadline, and a caller that gave up, are told as the error of the context. The SDK's client has refused
+// a candidate that is not of the type that the issuer produces, and text that is not printable or is longer than the wire admits, so
+// that what comes back is bounded metadata.
+func (s *IssuedCredentials) Candidates(ctx context.Context, issuerPlugin, issuer string) ([]credential.Candidate, error) {
+	if !validIssuedText(issuer) || issuerPlugin == "" || !indexOwnerValid(issuerPlugin) {
+		return nil, invalidIssued(IssuedReasonKey)
+	}
+	process, bound := s.processOf(issuerPlugin)
+	if !bound || process.issuer == nil {
+		return nil, ErrCredentialIssuerNotBound
+	}
+	if declared, ok := issuerDeclared(process.declarations, issuer); !ok || !issuerServes(declared, declared.Produces) {
+		return nil, invalidIssued(IssuedReasonIssuer)
+	}
+	return s.discover(ctx, issuerPlugin, process, issuer)
+}
+
+// IssuedLeaseState says where the lease of an issued credential stands, as a fixed word.
+type IssuedLeaseState string
+
+const (
+	// IssuedLeaseIdle: the host holds no lease of the credential. Nothing has asked for one since the host started, or the one it held
+	// was dropped after ten minutes with no use. The issuer is asked when a connection that is bound to the credential starts.
+	IssuedLeaseIdle IssuedLeaseState = "idle"
+	// IssuedLeaseIssuing: the host holds no lease yet, and an attempt to make one is under way or waits for its backoff.
+	IssuedLeaseIssuing IssuedLeaseState = "issuing"
+	// IssuedLeaseActive: a lease is served, until it expires.
+	IssuedLeaseActive IssuedLeaseState = "active"
+	// IssuedLeaseRenewing: a lease is served, until it expires, and the host is extending it.
+	IssuedLeaseRenewing IssuedLeaseState = "renewing"
+	// IssuedLeaseExpired: the lease reached its expiry, and no other has been made yet.
+	IssuedLeaseExpired IssuedLeaseState = "expired"
+	// IssuedLeaseNeedsAttention: the host stopped asking the issuer. The issuer needs a person or refused what it was asked, or the
+	// target rejected a lease and then its replacement. A lease that the host still holds is served until it expires. Resetting the
+	// credential makes the host ask again.
+	IssuedLeaseNeedsAttention IssuedLeaseState = "needs-attention"
+	// IssuedLeaseIssuerUnavailable: the issuer cannot be asked, because its plugin is not running or no longer declares the issuer as
+	// the credential was made for. A lease that the host still holds is served until it expires.
+	IssuedLeaseIssuerUnavailable IssuedLeaseState = "issuer-unavailable"
+)
+
+// IssuedFailure is how the last attempt to make or renew a lease failed, as a fixed word and nothing of what the issuer said.
+type IssuedFailure string
+
+const (
+	// IssuedFailureNone: the last attempt did not fail, or none was made.
+	IssuedFailureNone IssuedFailure = ""
+	// IssuedFailureUnavailable: the issuer failed or did not answer in time, or what it made was refused. The host tries again after a
+	// wait.
+	IssuedFailureUnavailable IssuedFailure = "unavailable"
+	// IssuedFailureAccessRequired: the issuer needs a grant or an approval that a person gives elsewhere. The host tries again after a
+	// wait, in case it was given.
+	IssuedFailureAccessRequired IssuedFailure = "access-required"
+	// IssuedFailureNotConfigured: the issuer says that it cannot make the credential, because it no longer has the candidate. The host
+	// tries again after a wait.
+	IssuedFailureNotConfigured IssuedFailure = "not-configured"
+)
+
+// IssuedLease is where the lease of an issued credential stands, as a person is told it. There is no material, handle or reference in
+// it, and nothing that the issuer said.
+type IssuedLease struct {
+	State IssuedLeaseState `json:"state"`
+	// Expires is when the lease that is served ends of itself, and is absent while none is served.
+	Expires *time.Time `json:"expires,omitempty"`
+	// Failure is how the last attempt to make or renew a lease failed, while the host keeps trying.
+	Failure IssuedFailure `json:"failure"`
+}
+
+// LeaseOf says where the lease of the recipe stands: what the cache holds of it, and whether the issuer can be asked now. It asks no
+// plugin and starts no attempt, and what it says is one moment's: the cache's own timers move it on.
+func (s *IssuedCredentials) LeaseOf(info IssuedCredentialInfo) IssuedLease {
+	return leaseWords(s.cache.State(info.Plugin, info.ID), s.canAsk(info))
+}
+
+// leaseWords is where the lease stands in words, for what the cache holds of it and whether the issuer can be asked. A credential that
+// needs attention is told so before anything else, because only a person ends it; one whose issuer cannot be asked is told so next, and
+// still says when the lease that the host holds ends; then the lease that is served, and the lack of one.
+func leaseWords(held credentialhost.LeaseState, canAsk bool) IssuedLease {
+	lease := IssuedLease{State: IssuedLeaseIssuing, Expires: nil, Failure: failureWords(held.Failure)}
+	if held.Served {
+		expires := held.Expires.UTC()
+		lease.Expires = &expires
+	}
+	switch {
+	case held.Parked:
+		lease.State = IssuedLeaseNeedsAttention
+	case !canAsk:
+		lease.State = IssuedLeaseIssuerUnavailable
+	case !held.Entry:
+		lease.State = IssuedLeaseIdle
+	case held.Served && held.Renewing:
+		lease.State = IssuedLeaseRenewing
+	case held.Served:
+		lease.State = IssuedLeaseActive
+	case held.Status == credential.StatusExpired:
+		lease.State = IssuedLeaseExpired
+	}
+	return lease
+}
+
+// canAsk says whether the issuer of the recipe can be asked now: its plugin is running and declares the issuer, as this host serves
+// it, for the type that the recipe was made for. It is what the backend of the lease cache checks for each call.
+func (s *IssuedCredentials) canAsk(info IssuedCredentialInfo) bool {
+	process, bound := s.processOf(info.IssuerPlugin)
+	if !bound || process.issuer == nil {
+		return false
+	}
+	declared, declares := issuerDeclared(process.declarations, info.Issuer)
+	return declares && issuerServes(declared, info.Type)
+}
+
+// failureWords is the fixed word for the answer that the lease cache kept of a failed attempt.
+func failureWords(failure error) IssuedFailure {
+	switch {
+	case failure == nil:
+		return IssuedFailureNone
+	case errors.Is(failure, credentialhost.ErrAccessRequired):
+		return IssuedFailureAccessRequired
+	case errors.Is(failure, credentialhost.ErrNotConfigured):
+		return IssuedFailureNotConfigured
+	}
+	return IssuedFailureUnavailable
 }
 
 // Info returns what is known of the plugin's recipe. A credential that the plugin does not have, one that is not a recipe, or one

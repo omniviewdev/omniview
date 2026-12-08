@@ -101,7 +101,7 @@ func TestAUserCarriesACredentialFromEntryToARunningConnectionThroughTheService(t
 	require.NoError(t, err)
 	require.Equal(t, CredentialInfo{
 		ID: first.ID, Plugin: plugin, Type: tokenOf(plugin), Label: "work token", Created: first.Created, Updated: first.Updated,
-		Revision: 1, Status: CredentialReady,
+		Revision: 1, Status: CredentialReady, Kind: CredentialKindStored,
 	}, first)
 	require.NotZero(t, first.Created)
 	listed, err = c.svc.ListCredentials(ctx, plugin)
@@ -429,7 +429,7 @@ func TestAChangeThatWasMadeIsToldAsMadeWhenTheStoreCannotBeReadAgainRightAfterIt
 	require.NotNil(t, unlock, "the keychain locked after the write")
 	require.Equal(t, CredentialInfo{
 		ID: first.ID, Plugin: plugin, Type: tokenOf(plugin), Label: "personal token", Created: first.Created, Updated: renamed.Updated,
-		Revision: 1, Status: CredentialReady,
+		Revision: 1, Status: CredentialReady, Kind: CredentialKindStored,
 	}, renamed, "the rename keeps the type, the revision and the status that the host knew")
 	require.False(t, renamed.Updated.Before(first.Updated))
 	unlock()
@@ -445,7 +445,7 @@ func TestAChangeThatWasMadeIsToldAsMadeWhenTheStoreCannotBeReadAgainRightAfterIt
 	require.NotNil(t, unlock, "the keychain locked after the write")
 	require.Equal(t, CredentialInfo{
 		ID: first.ID, Plugin: plugin, Type: tokenOf(plugin), Label: "personal token", Created: first.Created, Updated: replaced.Updated,
-		Revision: 2, Status: CredentialReady,
+		Revision: 2, Status: CredentialReady, Kind: CredentialKindStored,
 	}, replaced, "the replacement is at the revision that it made, with the label and the type that the host knew")
 	unlock()
 	listed, err = c.svc.ListCredentials(ctx, plugin)

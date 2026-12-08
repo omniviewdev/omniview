@@ -229,7 +229,7 @@ func TestACredentialIsMadeListedRenamedReplacedAndDeleted(t *testing.T) {
 	info := f.info(storedPluginA, id)
 	require.Equal(t, CredentialInfo{
 		ID: id, Plugin: storedPluginA, Type: tokenOf(storedPluginA), Label: "Production token", Created: info.Created,
-		Updated: info.Updated, Revision: 1, Status: CredentialReady,
+		Updated: info.Updated, Revision: 1, Status: CredentialReady, Kind: CredentialKindStored,
 	}, info)
 	require.False(t, info.Created.IsZero())
 	require.False(t, info.Updated.IsZero())
@@ -274,14 +274,9 @@ func TestAListHasMetadataOnlyAndATypeThatCannotHoldAnythingElse(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, infos, 1)
 
-	// No field of the type can hold bytes, a handle or material: only text, numbers and times.
+	// No field of the type, nor of a type that it holds, can hold bytes, a handle or material: only text, numbers and times.
 	typ := reflect.TypeFor[CredentialInfo]()
-	for i := range typ.NumField() {
-		kind := typ.Field(i).Type.Kind()
-		if kind != reflect.String && kind != reflect.Uint64 && kind != reflect.Struct {
-			require.FailNow(t, "a field of CredentialInfo could hold more than text, a number or a time", "%s is a %s", typ.Field(i).Name, kind)
-		}
-	}
+	requireMetadataOnly(t, typ)
 	require.Equal(t, reflect.TypeFor[time.Time](), typ.FieldByIndex([]int{4}).Type)
 	require.Equal(t, reflect.TypeFor[time.Time](), typ.FieldByIndex([]int{5}).Type)
 
@@ -293,6 +288,27 @@ func TestAListHasMetadataOnlyAndATypeThatCannotHoldAnythingElse(t *testing.T) {
 	require.Contains(t, rendered, string(id))
 	require.NotContains(t, rendered, "secret-"+storedSentinel)
 	require.NotContains(t, rendered, "handle")
+}
+
+// requireMetadataOnly requires that no field of the struct type, nor of a struct type that it holds (directly or through a pointer), could
+// hold more than text, a number or a time.
+func requireMetadataOnly(t *testing.T, typ reflect.Type) {
+	t.Helper()
+	for i := range typ.NumField() {
+		field := typ.Field(i)
+		held := field.Type
+		if held.Kind() == reflect.Pointer {
+			held = held.Elem()
+		}
+		kind := held.Kind()
+		if kind == reflect.Struct && held != reflect.TypeFor[time.Time]() {
+			requireMetadataOnly(t, held)
+			continue
+		}
+		if kind != reflect.String && kind != reflect.Uint64 && kind != reflect.Int64 && kind != reflect.Struct {
+			require.FailNow(t, "a field of "+typ.Name()+" could hold more than text, a number or a time", "%s is a %s", field.Name, kind)
+		}
+	}
 }
 
 func TestAnIdIsNeverMadeUnderARecordThatIsThereAndAConflictIsAnotherId(t *testing.T) {
