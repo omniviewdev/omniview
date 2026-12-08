@@ -155,6 +155,8 @@ const DEFINITION: ListFilterDefinition<Row> = {
   getRowKey: (row) => row.key,
   searchText: searchTextOf,
   filters,
+  // The list says its own state (the countdowns, the times, the footer): a refresh that ended well is not acknowledged in the header.
+  refreshNotice: 'none',
 };
 
 /** The page's own key for the list's saved filters: the host's page memory keeps them for the tab. */

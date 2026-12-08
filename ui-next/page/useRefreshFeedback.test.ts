@@ -400,3 +400,49 @@ describe('useRefreshFeedback: a read that rejects, or never settles (S3)', () =>
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe('useRefreshFeedback with acknowledge false (a page whose own state is the acknowledgement)', () => {
+  const quiet = (refresh: () => Promise<void>) => renderHook(() => useRefreshFeedback({ title: 'Items', refresh, failed: false, acknowledge: false }));
+
+  it('says "Refreshing…" while the read runs, and nothing once it ended well, though the end is announced politely', async () => {
+    const { result } = quiet(instant);
+    act(() => {
+      result.current.ask();
+    });
+    expect(result.current.operation).toMatchObject({ state: 'running', text: 'Refreshing…' });
+    expect(result.current.announcement).toBe('Refreshing Items');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FELT_MS);
+    });
+    expect(result.current.operation).toBeNull();
+    expect(result.current.announcement).toBe('Items refreshed');
+    expect(result.current.felt).toBe(false);
+  });
+
+  it('can be asked again after a quiet refresh, and says "Refreshing…" again', async () => {
+    const refresh = vi.fn(instant);
+    const { result } = quiet(refresh);
+    act(() => {
+      result.current.ask();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FELT_MS);
+    });
+    act(() => {
+      result.current.ask();
+    });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(result.current.operation).toMatchObject({ state: 'running', text: 'Refreshing…' });
+  });
+
+  it('acknowledges with "Updated" when it is not asked to be quiet: the default is every list\'s', async () => {
+    const { result } = renderHook(() => useRefreshFeedback({ title: 'Items', refresh: instant, failed: false, acknowledge: true }));
+    act(() => {
+      result.current.ask();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FELT_MS);
+    });
+    expect(result.current.operation).toMatchObject({ state: 'succeeded', text: 'Updated' });
+  });
+});

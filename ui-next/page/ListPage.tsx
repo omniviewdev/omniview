@@ -523,6 +523,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
     // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
     failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended' || asks,
     scope: refreshAvailability === 'denied' ? null : scope,
+    acknowledge: definition.refreshNotice !== 'none',
   });
   const failedRefresh = feedback.operation?.state === 'failed';
   const recovery = collection.compact === true && collection.state.kind === 'error' ? collection.state.onRetry : undefined;
