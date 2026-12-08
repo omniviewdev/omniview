@@ -62,6 +62,10 @@ type Credentials interface {
 	Bind(context.Context, CredentialBindParams) (any, error)
 	Unbind(context.Context, CredentialUnbindParams) (any, error)
 	Reset(context.Context, CredentialResetParams) (any, error)
+	Issuers(context.Context) (any, error)
+	Candidates(context.Context, CredentialCandidatesParams) (any, error)
+	CreateIssued(context.Context, CredentialCreateIssuedParams) (any, error)
+	ResetRecipe(context.Context, CredentialResetRecipeParams) (any, error)
 }
 
 // CredentialPluginParams addresses what one plugin declares or has stored.
@@ -126,6 +130,35 @@ type CredentialResetParams struct {
 	Erase string `json:"erase"`
 }
 
+// CredentialCandidatesParams names an issuer of a plugin that runs, whose candidates are asked for.
+type CredentialCandidatesParams struct {
+	IssuerPlugin string `json:"issuerPlugin"`
+	Issuer       string `json:"issuer"`
+}
+
+// CredentialIssuedParameters are what an issuer is asked for each time that it makes a lease of an issued credential: the key of one of
+// the candidates that it offers, and the longest that a lease may live in seconds, where 0 is the host's default.
+type CredentialIssuedParameters struct {
+	Candidate       string `json:"candidate"`
+	MaxLeaseSeconds int64  `json:"maxLeaseSeconds"`
+}
+
+// CredentialCreateIssuedParams is a credential that the issuer of one plugin makes for the connections of another: the issuer, what it is
+// asked for, and a label. Nothing is issued by it: the host asks the issuer for a lease when a connection that is bound to it starts.
+type CredentialCreateIssuedParams struct {
+	PluginID     string                     `json:"pluginID"`
+	IssuerPlugin string                     `json:"issuerPlugin"`
+	Issuer       string                     `json:"issuer"`
+	Parameters   CredentialIssuedParameters `json:"parameters"`
+	Label        string                     `json:"label"`
+}
+
+// CredentialResetRecipeParams names an issued credential that the host stopped asking its issuer for.
+type CredentialResetRecipeParams struct {
+	PluginID     string `json:"pluginID"`
+	CredentialID string `json:"credentialID"`
+}
+
 // The answers of the service as a client reads them, with the fields that a client prints. A test of the host adapter holds each of them to
 // the type of the service that it stands for.
 
@@ -136,16 +169,73 @@ type CredentialStoreStatus struct {
 	Recovery string `json:"recovery"`
 }
 
-// CredentialInfo is a stored credential without its material.
+// CredentialInfo is a credential, entered or issued by a plugin, without its material. Kind says which, and Issued is there only for an
+// issued one.
 type CredentialInfo struct {
-	ID       string    `json:"id"`
-	Plugin   string    `json:"plugin"`
-	Type     string    `json:"type"`
-	Label    string    `json:"label"`
-	Created  time.Time `json:"created"`
-	Updated  time.Time `json:"updated"`
-	Revision uint64    `json:"revision"`
-	Status   string    `json:"status"`
+	ID       string              `json:"id"`
+	Plugin   string              `json:"plugin"`
+	Type     string              `json:"type"`
+	Label    string              `json:"label"`
+	Created  time.Time           `json:"created"`
+	Updated  time.Time           `json:"updated"`
+	Revision uint64              `json:"revision"`
+	Status   string              `json:"status"`
+	Kind     string              `json:"kind"`
+	Issued   *CredentialIssuance `json:"issued,omitempty"`
+}
+
+// CredentialIssuance is what an issued credential has beyond what every credential has: its issuer, what the issuer is asked for, and where
+// its lease stands.
+type CredentialIssuance struct {
+	IssuerPlugin string                     `json:"issuerPlugin"`
+	Issuer       string                     `json:"issuer"`
+	Parameters   CredentialIssuedParameters `json:"parameters"`
+	Lease        CredentialLease            `json:"lease"`
+}
+
+// CredentialLease is where the lease of an issued credential stands: its state as a fixed word, when the lease that is served ends (absent
+// while none is served), and how the last attempt to make or renew one failed (empty when it did not).
+type CredentialLease struct {
+	State   string     `json:"state"`
+	Expires *time.Time `json:"expires,omitempty"`
+	Failure string     `json:"failure"`
+}
+
+// CredentialIssuer is an issuer that a plugin that runs declares. Serving says whether the host serves it, and Reason why not when it does
+// not.
+type CredentialIssuer struct {
+	Plugin   string `json:"plugin"`
+	Issuer   string `json:"issuer"`
+	Produces string `json:"produces"`
+	Serving  bool   `json:"serving"`
+	Reason   string `json:"reason"`
+}
+
+// CredentialPrivilegeTier orders the candidates of one issuer within the scale that the issuer names.
+type CredentialPrivilegeTier struct {
+	Scale   string `json:"scale"`
+	Ordinal uint32 `json:"ordinal"`
+}
+
+// CredentialTargetClaim is a statement of the issuer about the target that a candidate is for. It is not proof of anything.
+type CredentialTargetClaim struct {
+	Kind  string `json:"kind"`
+	Value string `json:"value"`
+}
+
+// CredentialCandidate is one thing that an issuer offers to make a credential of; Key is what an issued credential asks for.
+type CredentialCandidate struct {
+	Key           string                   `json:"key"`
+	Type          string                   `json:"type"`
+	IdentityLabel string                   `json:"identityLabel"`
+	Provenance    string                   `json:"provenance"`
+	PrivilegeTier *CredentialPrivilegeTier `json:"privilegeTier,omitempty"`
+	TargetClaims  []CredentialTargetClaim  `json:"targetClaims"`
+}
+
+// CredentialRecipeReset says whether the host had stopped asking the issuer for the credential, and asks again now.
+type CredentialRecipeReset struct {
+	Reset bool `json:"reset"`
 }
 
 // CredentialFieldDeclaration is one field of a credential type that a user enters.

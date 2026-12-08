@@ -474,10 +474,13 @@ func TestTheLeaseOfAnIssuedCredentialIsToldThroughItsLifeAndTheWindowsAreToldWhe
 
 	gate := newIssuedGate()
 	defer gate.open()
+	// The end of the lease is one that the issuer gives, fixed before it is asked, so that what the state says of it does not depend on how
+	// long the test takes.
+	expiry := time.Now().Add(time.Hour)
 	f.client.mu.Lock()
 	f.client.issue = func(credential.IssueRequest) (credential.IssueResult, error) {
 		gate.pass()
-		return credential.Issued(credential.Material{"token": []byte("tok")}, credential.Until(time.Now().Add(time.Hour))), nil
+		return credential.Issued(credential.Material{"token": []byte("tok")}, credential.Until(expiry)), nil
 	}
 	f.client.mu.Unlock()
 	taken := make(chan error, 1)
@@ -491,13 +494,11 @@ func TestTheLeaseOfAnIssuedCredentialIsToldThroughItsLifeAndTheWindowsAreToldWhe
 
 	gate.open()
 	require.NoError(t, receive(t, taken, "the lease is served"))
-	landed := time.Now()
 
 	active := f.leaseState(id)
 	require.Equal(t, IssuedLeaseActive, active.State)
 	require.NotNil(t, active.Expires, "and says when the lease that is served ends")
-	require.True(t, active.Expires.After(landed.Add(59*time.Minute)) && !active.Expires.After(landed.Add(time.Hour)),
-		"an hour from when it was issued: %s", active.Expires)
+	require.True(t, expiry.Equal(*active.Expires), "the end that the issuer gave it: %s", active.Expires)
 	require.Equal(t, time.UTC, active.Expires.Location())
 	require.Equal(t, IssuedFailureNone, active.Failure)
 	for _, told := range f.events.awaitTold(t, EventCredentialLeaseChanged, 1) {

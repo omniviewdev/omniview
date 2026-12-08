@@ -40,7 +40,7 @@ func (r *credentialRoute) handle(request devcontract.Request, response *devcontr
 			final.Result, _ = json.Marshal(r.results[request.Operation])
 		}
 		switch request.Operation {
-		case "credentials.status", "credentials.declarations", "credentials.list", "credentials.bindings":
+		case "credentials.status", "credentials.declarations", "credentials.list", "credentials.bindings", "credentials.issuers", "credentials.candidates":
 			*response = final
 		default:
 			final.OperationID = "op-" + request.Operation
@@ -260,15 +260,15 @@ func TestCredentialMaterialComesFromAFileOrStandardInput(t *testing.T) {
 
 // The bound is the largest input that is read: one byte more is refused, and nothing of it is kept in the refusal.
 func TestCredentialMaterialIsReadUpToItsLimitOnly(t *testing.T) {
-	data, err := readMaterialBytes("-", strings.NewReader(strings.Repeat("a", 16)), 16)
+	data, err := materialInput().readBytes("-", strings.NewReader(strings.Repeat("a", 16)), 16)
 	if err != nil || len(data) != 16 {
 		t.Fatalf("material at the limit: %d bytes, %v", len(data), err)
 	}
-	_, err = readMaterialBytes("-", strings.NewReader(strings.Repeat("a", 17)), 16)
+	_, err = materialInput().readBytes("-", strings.NewReader(strings.Repeat("a", 17)), 16)
 	if devcontract.ExitCode(err) != 2 || strings.Contains(err.Error(), "aaa") {
 		t.Fatalf("material over the limit: %v", err)
 	}
-	if _, err = readMaterialBytes("-", nil, 16); devcontract.ExitCode(err) != 2 {
+	if _, err = materialInput().readBytes("-", nil, 16); devcontract.ExitCode(err) != 2 {
 		t.Fatalf("no standard input: %v", err)
 	}
 }
@@ -374,7 +374,7 @@ func TestCredentialListsSayWhenThereIsNothingToList(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"credentials", "list", "--plugin", "kubernetes"}, "no stored credentials for plugin kubernetes"},
+		{[]string{"credentials", "list", "--plugin", "kubernetes"}, "no credentials, stored or issued, for plugin kubernetes"},
 		{[]string{"credentials", "bindings", "--plugin", "kubernetes"}, "no bindings for plugin kubernetes"},
 		{[]string{"credentials", "declarations", "--plugin", "kubernetes"}, "no declarations: the plugin is not running with credential support"},
 		{[]string{"credentials", "status"}, "reason:   custody-locked"},
