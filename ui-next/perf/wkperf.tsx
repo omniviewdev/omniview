@@ -1,6 +1,9 @@
 import { Call } from '@wailsio/runtime';
 import { useLayoutEffect, type ReactNode } from 'react';
-import { WkPerfIndicator, type WkPerfStatus } from './WkPerfIndicator';
+import { wailsHost } from './host';
+import type { WkPerfStatus } from './status';
+import { createWkPerfStore, type WkPerfHost } from './store';
+import { WkPerfIndicator } from './WkPerfIndicator';
 
 // The window's side of the opt-in profiling probe (docs/development-wkperf.md). The host's boot script installs `window.__omniviewWKPerf` into the page, before
 // any module runs, only when a profiler launched the host (the OMNIVIEW_WKPERF_* variables); with none it does not exist and everything here does nothing.
@@ -30,15 +33,15 @@ export function attachWkPerf(): WkPerfRecorder | undefined {
 }
 
 /**
- * The window's profiling indicator, for the slot of host items in the status bar (`PluginHostScreen`): in the profiling build, a status that says whether the host records, and where; `undefined` in every other
- * build, which drops the indicator with this branch as it drops the hook.
+ * The window's profiling indicator, for the slot of host items in the status bar (`PluginHostScreen`): in the profiling build, an item that shows what the host's recorder is doing and opens its detail; `undefined` in every other
+ * build, which drops the indicator with this branch as it drops the hook. `host` is the window's own runtime; a test gives another.
  */
-export function wkperfStatusItem(): ReactNode {
+export function wkperfStatusItem(host: WkPerfHost = wailsHost): ReactNode {
   if (!OMNIVIEW_WKPERF_BUILD) {
     return undefined;
   }
 
-  return <WkPerfIndicator status={(window as ProbedWindow).__omniviewWKPerf?.status} />;
+  return <WkPerfIndicator store={createWkPerfStore((window as ProbedWindow).__omniviewWKPerf?.status, host)} />;
 }
 
 /** Marks the commit of the first render: a layout effect runs when React has committed the tree it is in. */
