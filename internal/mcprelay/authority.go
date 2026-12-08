@@ -220,9 +220,10 @@ func (a *Authority) Bind(ctx context.Context, tool ToolInfo, connection string, 
 	return boundCtx, nil
 }
 
-// resolveKubernetes binds a discovered operation to the already admitted call.
-// The catalog observation on the resource binding fences provider generations.
-func (a *Authority) resolveKubernetes(ctx context.Context, tool ToolInfo, args []byte) (bool, error) {
+// resolveResourceGroup binds the operation a grouped resource call resolved
+// to to the already admitted call. The catalog observation on the resource
+// binding fences provider generations.
+func (a *Authority) resolveResourceGroup(ctx context.Context, tool ToolInfo, args []byte) (bool, error) {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok || tool.Resource == nil {
 		return false, errAuthority
@@ -233,7 +234,7 @@ func (a *Authority) resolveKubernetes(ctx context.Context, tool ToolInfo, args [
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if !c.dispatched || !isGenericKubernetesTool(c.tool) || c.resolved != nil ||
+	if !c.dispatched || c.tool.Group == "" || c.resolved != nil ||
 		!a.allowedLocked(c) || tool.Status != StatusOK || tool.PluginID != c.tool.PluginID ||
 		target.Provider != c.tool.PluginID || target.Connection != c.connection {
 		return false, errAuthority
@@ -248,7 +249,7 @@ func (a *Authority) resolveKubernetes(ctx context.Context, tool ToolInfo, args [
 	return c.confirm, nil
 }
 
-func (a *Authority) approveResolvedKubernetes(ctx context.Context) error {
+func (a *Authority) approveResolvedResource(ctx context.Context) error {
 	c, ok := ctx.Value(authorityContextKey{}).(*authorityCall)
 	if !ok {
 		return errAuthority
@@ -397,7 +398,7 @@ func (a *Authority) Authorize(p invocation.Principal, operation string, target i
 		}
 		return errAuthority
 	}
-	if c.dispatched && isGenericKubernetesTool(c.tool) && c.resolved == nil {
+	if c.dispatched && c.tool.Group != "" && c.resolved == nil {
 		switch operation {
 		case "resource.StartConnection", "resource.Catalog":
 			if reflect.DeepEqual(target, invocation.Target{Provider: c.tool.PluginID, Connection: c.connection}) {

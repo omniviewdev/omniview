@@ -24,22 +24,38 @@ func TestDefaultConfigIsReadOnlyAndOff(t *testing.T) {
 	require.False(t, cfg.Listed(listTool, nil), "connection tools need at least one eligible route")
 }
 
-func TestGenericKubernetesReadOnlyPolicyAndConsent(t *testing.T) {
+func TestResourceGroupReadOnlyPolicyAndConsent(t *testing.T) {
 	cfg := DefaultConfig("tok")
-	for _, tool := range genericKubernetesTools() {
-		require.Equal(t, tool.ReadOnly, cfg.ConnectionEnabled("kubernetes", "prod", tool), tool.MCPName)
-		require.Equal(t, tool.Destructive, cfg.Confirm("kubernetes", "prod", tool), tool.MCPName)
-		spoof := tool
-		spoof.Description = "provider-controlled"
-		require.False(t, cfg.ConnectionEnabled("kubernetes", "prod", spoof), tool.MCPName)
+	for _, tool := range resourceGroupTools("alpha", "Alpha") {
+		require.Equal(t, tool.ReadOnly, cfg.ConnectionEnabled("alpha", "prod", tool), tool.MCPName)
+		require.Equal(t, tool.Destructive, cfg.Confirm("alpha", "prod", tool), tool.MCPName)
+		// A plugin's own tool that says the same of itself is the plugin's word, not the host's.
+		custom := tool
+		custom.Group = ""
+		require.False(t, cfg.ConnectionEnabled("alpha", "prod", custom), tool.MCPName)
+		require.True(t, cfg.Confirm("alpha", "prod", custom), tool.MCPName)
 	}
-	tool := genericKubernetesTools()[0]
+	tool := resourceGroupTools("alpha", "Alpha")[0]
 	require.NoError(t, cfg.SetToolOverride(Scope{}, tool.MCPName, ToolOverride{Confirm: new(true)}))
-	require.True(t, cfg.Confirm("kubernetes", "prod", tool))
-	require.NoError(t, cfg.SetToolOverride(Scope{"kubernetes", "prod"}, tool.MCPName, ToolOverride{Confirm: new(false)}))
-	require.False(t, cfg.confirmWithDefault("kubernetes", "prod", tool, true))
-	require.True(t, cfg.confirmWithDefault("kubernetes", "other", genericKubernetesTools()[1], true))
-	require.False(t, cfg.confirmWithDefault("kubernetes", "other", genericKubernetesTools()[1], false))
+	require.True(t, cfg.Confirm("alpha", "prod", tool))
+	require.NoError(t, cfg.SetToolOverride(Scope{"alpha", "prod"}, tool.MCPName, ToolOverride{Confirm: new(false)}))
+	require.False(t, cfg.confirmWithDefault("alpha", "prod", tool, true))
+	require.True(t, cfg.confirmWithDefault("alpha", "other", resourceGroupTools("alpha", "Alpha")[1], true))
+	require.False(t, cfg.confirmWithDefault("alpha", "other", resourceGroupTools("alpha", "Alpha")[1], false))
+}
+
+func TestHostToolsAreTrustedLikeTheHostsOwn(t *testing.T) {
+	cfg := DefaultConfig("tok")
+	read := ToolInfo{MCPName: "omniview_dev_logs", PluginID: "omniview", Scope: ScopePlugin, ReadOnly: true, Host: true, Status: StatusOK}
+	write := ToolInfo{MCPName: "omniview_dev_unload", PluginID: "omniview", Scope: ScopePlugin, Destructive: true, Host: true, Status: StatusOK}
+	require.True(t, cfg.GlobalEnabled(read), "the read-only preset enables a host family's read")
+	require.False(t, cfg.GlobalEnabled(write))
+	require.False(t, cfg.Confirm("omniview", "", read))
+	require.True(t, cfg.Confirm("omniview", "", write), "a destructive host tool asks by default")
+	require.NoError(t, cfg.SetToolOverride(Scope{}, write.MCPName, ToolOverride{Confirm: new(false)}))
+	require.False(t, cfg.Confirm("omniview", "", write), "and a person may waive it, as for the host's resource tools")
+	cfg.PluginEnabled["omniview"] = false
+	require.False(t, cfg.GlobalEnabled(read), "the family's switch turns every tool of it off")
 }
 
 func TestValidateRejectsBadValues(t *testing.T) {

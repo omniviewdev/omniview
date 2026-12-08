@@ -62,11 +62,11 @@ func TestGoWatcherStopRetiresActivePublisher(t *testing.T) {
 			options := BuildOpts{GoPath: goPath, Environment: environment, DisableDependencyWatching: true}
 			inst := NewDevServerInstance(context.Background(), logging.NewNop(), id, source, 0, options,
 				&mockPluginReloader{}, manager.pluginsRoot, func(string, DevServerState) {},
-				func(string, []LogEntry) {}, func(string, []BuildError) {})
+				func(string, []LogEntry) {}, func(string, []Problem) {})
 			inst.hasBackend = true
 			inst.initializeStages()
 			watcher := newGoWatcherProcess(inst.ctx, logging.NewNop(), id, source, options, inst.reloader,
-				manager.pluginsRoot, inst.appendLog, inst.setGoStatus, inst.setBuildResult, inst.onErrors)
+				manager.pluginsRoot, inst.appendLog, inst.setGoStatus, inst.setBuildResult, inst.onProblems)
 			inst.goWatcher = watcher
 			manager.instances[id] = inst
 
@@ -239,11 +239,11 @@ func TestGoWatcherReloaderCanStopItsPublisher(t *testing.T) {
 	reloader := stoppingGoWatcherReloader{stop: manager.StopDevServer}
 	inst := NewDevServerInstance(context.Background(), logging.NewNop(), id, source, 0, options,
 		reloader, manager.pluginsRoot, func(string, DevServerState) {},
-		func(string, []LogEntry) {}, func(string, []BuildError) {})
+		func(string, []LogEntry) {}, func(string, []Problem) {})
 	inst.hasBackend = true
 	inst.initializeStages()
 	watcher := newGoWatcherProcess(inst.ctx, logging.NewNop(), id, source, options, reloader,
-		manager.pluginsRoot, inst.appendLog, inst.setGoStatus, inst.setBuildResult, inst.onErrors)
+		manager.pluginsRoot, inst.appendLog, inst.setGoStatus, inst.setBuildResult, inst.onProblems)
 	watcher.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	inst.goWatcher = watcher
 	manager.instances[id] = inst
@@ -348,7 +348,7 @@ func TestGoWatcherSerializesPublicationThroughReload(t *testing.T) {
 	options := BuildOpts{GoPath: goPath, Environment: environment, DisableDependencyWatching: true}
 	inst := NewDevServerInstance(context.Background(), logging.NewNop(), id, source, 0, options,
 		reloader, manager.pluginsRoot, func(string, DevServerState) {},
-		func(string, []LogEntry) {}, func(string, []BuildError) {})
+		func(string, []LogEntry) {}, func(string, []Problem) {})
 	inst.hasBackend = true
 	inst.initializeStages()
 	inst.buildOpts.Generation = inst.generation
@@ -360,7 +360,7 @@ func TestGoWatcherSerializesPublicationThroughReload(t *testing.T) {
 			if status == DevProcessStatusBuilding && builds.Add(1) == 2 {
 				close(secondBuilding)
 			}
-		}, inst.setBuildResult, inst.onErrors)
+		}, inst.setBuildResult, inst.onProblems)
 	watcher.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	inst.goWatcher = watcher
 	manager.instances[id] = inst
