@@ -16,6 +16,22 @@
     min-width: 0;
   }
 
+  /* The label with the mark that explains it (`info`): one lane in the label's track, the mark after the label and as high as the line. */
+  .root > .title {
+    grid-column: 1;
+  }
+
+  .title {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .title > .label {
+    min-width: 0;
+  }
+
   .root[data-ov-layout='stacked'] {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -38,7 +54,8 @@
     line-height: var(--ov-lh-16);
   }
 
-  .root[data-ov-unavailable='true'] > .label {
+  .root[data-ov-unavailable='true'] > .label,
+  .root[data-ov-unavailable='true'] > .title > .label {
     color: var(--ov-fg-muted);
   }
 
@@ -207,12 +224,14 @@
 
   /* The title: weight 600 (the mock's `.setting-row--setting .setting-row__title`); a row that cannot change keeps it legible, the control is the dimmed part and the
      reason is the lane (the settings page's override of the mock's disabled colour, design SP-16). */
-  .text > .label {
+  .text > .label,
+  .text > .title > .label {
     font-weight: 600;
     overflow-wrap: anywhere;
   }
 
-  .root[data-ov-unavailable='true'] .text > .label {
+  .root[data-ov-unavailable='true'] .text > .label,
+  .root[data-ov-unavailable='true'] .text > .title > .label {
     color: var(--ov-fg-muted);
   }
 

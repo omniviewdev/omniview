@@ -33,6 +33,7 @@ export const entries = {
     guidance: [
       'Use aligned for side-by-side forms, stacked for long controls, and row for settings. Only row accepts a trailing command or status slot.',
       'Use help for standing instructions and aside for a short note such as “optional.” The visible label names the control; help and the lane describe it.',
+      'Use info for an explanation the page should not carry: an info glyph after the label shows it in a tip on hover and on keyboard focus, and the control is described by it. Keep help for a sentence that must stay in view.',
       'Set required for a required value. Use a message with kind="error" to mark supporting controls invalid; describe the problem and how to fix it.',
       'Set lane to reserve room before messages appear. For a failed check, set message.retry and supply onRetry to offer a keyboard-accessible Retry button.',
       'Use readOnly for a value users cannot edit. Use disabledReason for a change that is currently unavailable; the reason becomes a control description.',

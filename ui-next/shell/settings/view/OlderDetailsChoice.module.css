@@ -1,0 +1,15 @@
+@layer ov.shell {
+  .details {
+    display: grid;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+}

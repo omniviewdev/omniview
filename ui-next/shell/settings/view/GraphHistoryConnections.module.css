@@ -18,4 +18,19 @@
     border-radius: var(--ov-radius-control);
     overflow-wrap: anywhere;
   }
+
+  /* The name of a connection that no plugin lists: its mark, its id and its plugin. */
+  .name {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* What a row says of its last change, and its switch. */
+  .end {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
 }

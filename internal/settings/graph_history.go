@@ -50,19 +50,20 @@ const (
 
 // GraphHistory is the person's choice of what the host records of how connections change over time. Nothing is
 // recorded until a person turns a connection on: the one switch is the connection's own entry in the list, and no
-// connection has one.
+// connection has one. The page has no line under its title and a label of a few words for each setting: what a setting
+// means is its description, which the window shows in a tip and not on the page.
 //
 //nolint:gochecknoglobals // host setting declaration
 var GraphHistory = settings.Category{
 	ID:          "graphHistory",
 	Label:       "Resource history",
-	Description: "How the host records how your connections' resources and their relationships change over time.",
+	Description: "",
 	Icon:        "LuHistory",
 	Settings: map[string]settings.Setting{
 		settingGraphHistoryConnections: {
 			ID:          settingGraphHistoryConnections,
 			Label:       "Recorded connections",
-			Description: "The connections whose history is recorded. None is until you turn it on for that connection. Managed with the list on this page, not typed here.",
+			Description: "The connections whose history is recorded, none until turned on. Managed with the list on this page.",
 			Type:        settings.Text,
 			Default:     "[]",
 			Validator:   validateGraphHistoryConnections,
@@ -70,7 +71,7 @@ var GraphHistory = settings.Category{
 		settingGraphHistoryDepth: {
 			ID:          settingGraphHistoryDepth,
 			Label:       "Graph depth",
-			Description: "How many steps around a resource a graph view shows when it opens, from 1 to 5. A view can go further or stay closer by itself.",
+			Description: "Steps around a resource shown when a graph opens, from 1 to 5. A view can go further or stay closer.",
 			Type:        settings.Integer,
 			Default:     defaultGraphHistoryDepth,
 			Validator: terminalWholeNumber("graph_history_depth", "Enter a whole number of steps from 1 to 5.",
@@ -78,8 +79,8 @@ var GraphHistory = settings.Category{
 		},
 		settingGraphHistoryRetention: {
 			ID:          settingGraphHistoryRetention,
-			Label:       "Keep history for (days)",
-			Description: "How many days of history the host keeps, from 1 to 3650. Older history is deleted a little at a time.",
+			Label:       "Retention (days)",
+			Description: "Days of history kept, from 1 to 3650. Older history is deleted a little at a time.",
 			Type:        settings.Integer,
 			Default:     defaultGraphHistoryRetentionDays,
 			Validator: terminalWholeNumber("graph_history_retention", "Enter a whole number of days from 1 to 3650.",
@@ -88,7 +89,7 @@ var GraphHistory = settings.Category{
 		settingGraphHistorySize: {
 			ID:          settingGraphHistorySize,
 			Label:       "Size limit (MiB)",
-			Description: "The most disk the recorded history may use, in mebibytes, from 64 to 1048576. When it is over, the oldest history is deleted first, even if it is newer than the days it is kept for.",
+			Description: "The most disk the history may use, from 64 to 1048576. Over it, the oldest history is deleted first, even if it is newer than the days it is kept for.",
 			Type:        settings.Integer,
 			Default:     defaultGraphHistorySizeMiB,
 			Validator: terminalWholeNumber("graph_history_size", "Enter a whole number of mebibytes from 64 to 1048576.",

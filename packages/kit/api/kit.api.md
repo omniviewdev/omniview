@@ -880,6 +880,7 @@ export type FieldProps = {
     readonly required?: boolean | undefined;
     readonly aside?: string | undefined;
     readonly help?: string | undefined;
+    readonly info?: string | undefined;
     readonly message?: FieldMessage | undefined;
     readonly lane?: boolean | undefined;
     readonly onRetry?: (() => void) | undefined;

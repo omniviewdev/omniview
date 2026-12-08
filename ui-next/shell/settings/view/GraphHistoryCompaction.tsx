@@ -1,15 +1,17 @@
-import { Button, Notice, Stack, Text } from '@omniviewdev/kit';
+import { Badge, Button, Icon, Stack, Text, tip } from '@omniviewdev/kit';
 import { GraphHistoryClient } from '@omniviewdev/runtime/api';
-import { useContext, useState } from 'react';
+import { useContext } from 'react';
 import { SettingsWindowShown } from '../context';
-import { compactionWords, hostCompactionCost, useCompactionCost, type CompactionCostSource } from './compactionCost';
+import { CompactionNumbers, figuresTip, useCompaction } from './compaction';
+import { hostCompactionCost, type CompactionCostSource } from './compactionCost';
+import { COMPACTION, SECTION } from './historyWords';
+import styles from './GraphHistoryCompaction.module.css';
 
-// The one thing about the recorded history that is done when a person asks: giving the room that deleted history left back to the disk. The host deletes old history by itself, a little at a time; compacting rewrites the
-// files, holds recording off while it runs and needs free disk of up to twice the size of the history's file, so it is a button and nothing the host decides. The section says what it needs from the host's own figures
-// (the size of the file and the free space of the disk), and warns when the disk has less free than that: compacting stops, and leaves the history as it was, when it runs out of room.
+// The one thing about the recorded history that is done when a person asks: giving the room that deleted history left back to the disk. The host deletes old history by itself, a little at a time; compacting rewrites the files,
+// holds recording off while it runs and needs free disk of up to twice the size of the history's file, so it is a button and nothing the host decides. The section is one row: what compacting needs and what the disk has free as two
+// numbers (red when the disk has less), and the button. What the numbers are, and that recording pauses, is the tip of the button; when the disk has less free than compacting may need, a confirm dialog says so when the button is pressed.
 
 type Level = 'h3' | 'h4';
-type Phase = 'idle' | 'running' | 'done' | 'failed';
 
 export type GraphHistoryCompactionProps = {
   readonly level: Level;
@@ -27,37 +29,34 @@ export function GraphHistoryCompaction({ level, compact = hostCompact, cost = ho
 }
 
 function Section({ level, compact, cost }: Required<GraphHistoryCompactionProps>) {
-  const [phase, setPhase] = useState<Phase>('idle');
-  const [compactions, setCompactions] = useState(0);
-  const words = compactionWords(useCompactionCost(cost, compactions));
-
-  const run = (): void => {
-    setPhase('running');
-    compact().then(
-      () => {
-        setPhase('done');
-        setCompactions((n) => n + 1);
-      },
-      () => {
-        setPhase('failed');
-      },
-    );
-  };
-
+  const { figures, phase, press, dialog } = useCompaction(compact, cost, 0);
+  const said = figuresTip(figures);
+  const running = phase === 'running';
+  const empty = figures.kind === 'empty';
   return (
     <Stack gap={8}>
-      <Text as={level} variant="title">Free disk space</Text>
-      <Text as="p" variant="caption" tone="muted">
-        The host deletes history past the days it is kept, and past the size limit, a little at a time. The room that leaves is reused by what is recorded next. Compacting gives it back to the disk: recording
-        pauses while it runs.
-      </Text>
-      <Text as="p">{words.needs}</Text>
-      {words.warning === undefined ? null : <Notice tone="warning" live="status">{words.warning}</Notice>}
-      <div>
-        <Button onClick={run} busy={phase === 'running'} disabledReason={phase === 'running' ? 'The history is being compacted.' : undefined}>Compact history</Button>
+      <Text as={level} variant="title">{SECTION.disk}</Text>
+      <div className={styles.row} data-ov-part="compaction">
+        <span className={styles.glyph} aria-hidden="true">
+          <Icon name="hard-drive" />
+        </span>
+        <CompactionNumbers figures={figures} />
+        <div className={styles.end}>
+          {phase === 'done' ? <Badge icon="status-success" tone="success" label={COMPACTION.done} detail={COMPACTION.doneDetail} /> : null}
+          {phase === 'failed' ? <Badge icon="status-warning" tone="warning" label={COMPACTION.failed} detail={COMPACTION.failedDetail} /> : null}
+          <Button
+            size="row"
+            busy={running}
+            disabledReason={running ? COMPACTION.runningDetail : empty ? COMPACTION.nothing : undefined}
+            description={said}
+            {...tip(said)}
+            onClick={press}
+          >
+            {phase === 'failed' ? COMPACTION.retry : COMPACTION.button}
+          </Button>
+        </div>
       </div>
-      {phase === 'done' ? <Text as="p" tone="muted">The history was compacted.</Text> : null}
-      {phase === 'failed' ? <Notice tone="error" live="alert">The history could not be compacted. It is as it was.</Notice> : null}
+      {dialog}
     </Stack>
   );
 }
