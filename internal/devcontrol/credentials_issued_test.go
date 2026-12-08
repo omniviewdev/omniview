@@ -20,12 +20,17 @@ import (
 func issuedFixtureInfo(p CredentialCreateIssuedParams) CredentialInfo {
 	return CredentialInfo{
 		ID: "issue-1", Plugin: p.PluginID, Type: "core.bearer/v1", Label: p.Label, Status: "ready", Kind: "issued",
-		Issued: &CredentialIssuance{IssuerPlugin: p.IssuerPlugin, Issuer: p.Issuer, Parameters: p.Parameters, Lease: CredentialLease{State: "idle"}},
+		Issued: &CredentialIssuance{
+			IssuerPlugin: p.IssuerPlugin, Issuer: p.Issuer, Parameters: p.Parameters, IssuerParameters: p.IssuerParameters, Lease: CredentialLease{State: "idle"},
+		},
 	}
 }
 
 func (f *recordingCredentials) Issuers(context.Context) (any, error) {
-	return []CredentialIssuer{{Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: ""}}, f.take("issuers", nil)
+	return []CredentialIssuer{{
+		Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: "",
+		Parameters: []CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Required: false, Format: ""}},
+	}}, f.take("issuers", nil)
 }
 
 func (f *recordingCredentials) Candidates(_ context.Context, p CredentialCandidatesParams) (any, error) {
@@ -46,7 +51,8 @@ func (f *recordingCredentials) ResetRecipe(_ context.Context, p CredentialResetR
 func TestIssuedCredentialOperationsReachTheServiceWithTheirParameters(t *testing.T) {
 	create := CredentialCreateIssuedParams{
 		PluginID: "kubernetes", IssuerPlugin: "fakevault", Issuer: "token", Label: "fixture token",
-		Parameters: CredentialIssuedParameters{Candidate: "2m-renewable", MaxLeaseSeconds: 120},
+		Parameters:       CredentialIssuedParameters{Candidate: "2m-renewable", MaxLeaseSeconds: 120},
+		IssuerParameters: map[string]string{"role": "view", "namespace": "team-a"},
 	}
 	for _, tt := range []struct {
 		operation string
@@ -60,7 +66,8 @@ func TestIssuedCredentialOperationsReachTheServiceWithTheirParameters(t *testing
 			CredentialCandidatesParams{IssuerPlugin: "fakevault", Issuer: "token"}},
 		{"credentials.create-issued", map[string]any{
 			"pluginID": "kubernetes", "issuerPlugin": "fakevault", "issuer": "token", "label": "fixture token",
-			"parameters": map[string]any{"candidate": "2m-renewable", "maxLeaseSeconds": 120},
+			"parameters":       map[string]any{"candidate": "2m-renewable", "maxLeaseSeconds": 120},
+			"issuerParameters": map[string]any{"role": "view", "namespace": "team-a"},
 		}, true, "create-issued", create},
 		{"credentials.reset-recipe", map[string]any{"pluginID": "kubernetes", "credentialID": "issue-1"}, true, "reset-recipe",
 			CredentialResetRecipeParams{PluginID: "kubernetes", CredentialID: "issue-1"}},
@@ -92,8 +99,11 @@ func TestIssuedCredentialOperationsReachTheServiceWithTheirParameters(t *testing
 func TestIssuedCredentialResultsAreTheAnswersOfTheService(t *testing.T) {
 	s := credentialServer(t, &recordingCredentials{})
 	var issuers []CredentialIssuer
-	if read := send(t, s, "credentials.issuers", map[string]any{}, nil); json.Unmarshal(read.Result, &issuers) != nil || len(issuers) != 1 ||
-		issuers[0] != (CredentialIssuer{Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true}) {
+	if read := send(t, s, "credentials.issuers", map[string]any{}, nil); json.Unmarshal(read.Result, &issuers) != nil ||
+		!reflect.DeepEqual(issuers, []CredentialIssuer{{
+			Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: "",
+			Parameters: []CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Required: false, Format: ""}},
+		}}) {
 		t.Fatalf("issuers %s", read.Result)
 	}
 	var candidates []CredentialCandidate
@@ -104,10 +114,12 @@ func TestIssuedCredentialResultsAreTheAnswersOfTheService(t *testing.T) {
 	}
 	change := waitOperation(t, s, send(t, s, "credentials.create-issued", map[string]any{
 		"pluginID": "kubernetes", "issuerPlugin": "fakevault", "issuer": "token", "label": "l",
-		"parameters": map[string]any{"candidate": "c", "maxLeaseSeconds": 0},
+		"parameters":       map[string]any{"candidate": "c", "maxLeaseSeconds": 0},
+		"issuerParameters": map[string]any{"role": "view"},
 	}, nil))
 	var info CredentialInfo
-	if json.Unmarshal(change.Result, &info) != nil || info.Kind != "issued" || info.Issued == nil || info.Issued.Lease.State != "idle" || info.Issued.Parameters.Candidate != "c" {
+	if json.Unmarshal(change.Result, &info) != nil || info.Kind != "issued" || info.Issued == nil || info.Issued.Lease.State != "idle" || info.Issued.Parameters.Candidate != "c" ||
+		!reflect.DeepEqual(info.Issued.IssuerParameters, map[string]string{"role": "view"}) {
 		t.Fatalf("create-issued %s", change.Result)
 	}
 	var reset CredentialRecipeReset
@@ -140,6 +152,10 @@ func TestIssuedCredentialParametersAreHeldToTheirSchemas(t *testing.T) {
 		{"a longest lease that is text", "credentials.create-issued", create(func(p map[string]any) { p["parameters"] = map[string]any{"candidate": "c", "maxLeaseSeconds": "120"} })},
 		{"a longest lease that is not whole", "credentials.create-issued", create(func(p map[string]any) { p["parameters"] = map[string]any{"candidate": "c", "maxLeaseSeconds": 1.5} })},
 		{"a candidate that is not text", "credentials.create-issued", create(func(p map[string]any) { p["parameters"] = map[string]any{"candidate": []string{"c"}} })},
+		{"issuer parameters that are not an object", "credentials.create-issued", create(func(p map[string]any) { p["issuerParameters"] = "role" })},
+		{"issuer parameters that are a list", "credentials.create-issued", create(func(p map[string]any) { p["issuerParameters"] = []string{"role"} })},
+		{"an issuer parameter that is not text", "credentials.create-issued", create(func(p map[string]any) { p["issuerParameters"] = map[string]any{"role": 7} })},
+		{"an issuer parameter that is an object", "credentials.create-issued", create(func(p map[string]any) { p["issuerParameters"] = map[string]any{"role": map[string]any{"a": "b"}} })},
 		{"a recipe made as material is", "credentials.create-issued", create(func(p map[string]any) { p["material"] = map[string]string{"token": materialCanary} })},
 		{"a reset with a label", "credentials.reset-recipe", map[string]any{"pluginID": "p", "credentialID": "c", "label": "l"}},
 		{"a reset that is null", "credentials.reset-recipe", nil},

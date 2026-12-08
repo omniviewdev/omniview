@@ -297,3 +297,35 @@ func jsonOf(told answer) (string, error) {
 	encoded, err := json.Marshal(told)
 	return string(encoded), err
 }
+
+// The values that the typed issuer was given are told with the token, by its ID, in the log and by the endpoint: they are settings, and the
+// token is still told nowhere. A token of the other issuer carries none.
+func TestTheValuesThatTheTypedIssuerWasGivenAreToldWithTheTokenByIDAndNeverTheToken(t *testing.T) {
+	v, _, said := newTestVault()
+	result, err := v.issueTyped(context.Background(), credential.IssueRequest{
+		IssuerID: typedIssuerID, CandidateKey: "renewable", MaxTTL: time.Hour, Parameters: map[string]string{"role": "view", "namespace": "team-a"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease, ok := result.(credential.IssuedLease)
+	if !ok {
+		t.Fatalf("a %T, not a lease", result)
+	}
+	token := string(lease.Material["token"])
+	told := v.verify([]byte(token), "/api")
+	if !told.Issued || told.Role != "view" || told.Namespace != "team-a" {
+		t.Fatalf("the endpoint tells %+v", told)
+	}
+	if presented := v.listPresented(); len(presented) != 1 || presented[0].Role != "view" || presented[0].Namespace != "team-a" {
+		t.Fatalf("the presentation tells %+v", presented)
+	}
+	if spoken := said.text(); !strings.Contains(spoken, "view") || !strings.Contains(spoken, "team-a") {
+		t.Fatalf("the log does not tell the values: %s", spoken)
+	}
+	echoesNone(t, said.text(), token)
+	_, otherToken := issued(t, v, "renewable", time.Hour)
+	if other := v.verify([]byte(otherToken), "/api"); other.Role != "" || other.Namespace != "" {
+		t.Fatalf("a token of the issuer that takes no parameter carries some: %+v", other)
+	}
+}

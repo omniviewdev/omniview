@@ -94,11 +94,17 @@ func (c *credentials) Candidates(ctx context.Context, p devcontrol.CredentialCan
 }
 
 func (c *credentials) CreateIssued(ctx context.Context, p devcontrol.CredentialCreateIssuedParams) (any, error) {
-	info, err := c.service.CreateIssuedCredential(ctx, p.PluginID, plugin.CreateIssuedCredentialRequest{
-		IssuerPlugin: p.IssuerPlugin, Issuer: p.Issuer, Label: p.Label,
-		Parameters: plugin.IssuedParameters{Candidate: p.Parameters.Candidate, MaxLeaseSeconds: p.Parameters.MaxLeaseSeconds},
-	})
+	info, err := c.service.CreateIssuedCredential(ctx, p.PluginID, issuedRequest(p))
 	return info, refusal(err)
+}
+
+// issuedRequest is what the service is asked to make of the parameters of the operation.
+func issuedRequest(p devcontrol.CredentialCreateIssuedParams) plugin.CreateIssuedCredentialRequest {
+	return plugin.CreateIssuedCredentialRequest{
+		IssuerPlugin: p.IssuerPlugin, Issuer: p.Issuer, Label: p.Label,
+		Parameters:       plugin.IssuedParameters{Candidate: p.Parameters.Candidate, MaxLeaseSeconds: p.Parameters.MaxLeaseSeconds},
+		IssuerParameters: p.IssuerParameters,
+	}
 }
 
 func (c *credentials) ResetRecipe(ctx context.Context, p devcontrol.CredentialResetRecipeParams) (any, error) {

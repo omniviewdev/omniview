@@ -230,16 +230,17 @@ func TestTheIssuersThatPluginsThatRunDeclareAreListedWithWhetherTheHostServesThe
 
 	listed := f.service.ListCredentialIssuers()
 
+	none := []CredentialIssuerParameter{}
 	require.Equal(t, []CredentialIssuer{
-		{Plugin: issuerOne, Issuer: "k8s", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone},
-		{Plugin: issuerTwo, Issuer: "asking", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonAsksAPerson},
-		{Plugin: issuerTwo, Issuer: "chained", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonNeedsInput},
-		{Plugin: issuerTwo, Issuer: "plain", Produces: credential.TypeBasic, Serving: true, Reason: IssuerReasonNone},
-		{Plugin: issuerTwo, Issuer: "revoking", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonRevokes},
+		{Plugin: issuerOne, Issuer: "k8s", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone, Parameters: none},
+		{Plugin: issuerTwo, Issuer: "asking", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonAsksAPerson, Parameters: none},
+		{Plugin: issuerTwo, Issuer: "chained", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonNeedsInput, Parameters: none},
+		{Plugin: issuerTwo, Issuer: "plain", Produces: credential.TypeBasic, Serving: true, Reason: IssuerReasonNone, Parameters: none},
+		{Plugin: issuerTwo, Issuer: "revoking", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonRevokes, Parameters: none},
 	}, listed, "by plugin and issuer, with the plugin that declares no issuer (the consumer) left out")
 
 	require.NoError(t, f.pm.UnloadPlugin(issuerTwo))
-	require.Equal(t, []CredentialIssuer{{Plugin: issuerOne, Issuer: "k8s", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone}},
+	require.Equal(t, []CredentialIssuer{{Plugin: issuerOne, Issuer: "k8s", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone, Parameters: none}},
 		f.service.ListCredentialIssuers(), "a plugin that does not run has no declarations that are known, and none of its issuers is listed")
 }
 
@@ -344,7 +345,7 @@ func TestAnIssuedCredentialIsMadeListedBesideTheOnesThatWereEnteredBoundAndDelet
 		ID: made.ID, Plugin: bindingPluginA, Type: credential.TypeBearer, Label: "the issued one", Created: base.Add(2 * time.Second), Updated: made.Updated,
 		Revision: 0, Status: CredentialReady, Kind: CredentialKindIssued,
 		Issued: &CredentialIssuance{
-			IssuerPlugin: issuerOne, Issuer: "k8s", Parameters: IssuedParameters{Candidate: "ttl60s", MaxLeaseSeconds: 5400},
+			IssuerPlugin: issuerOne, Issuer: "k8s", Parameters: IssuedParameters{Candidate: "ttl60s", MaxLeaseSeconds: 5400}, IssuerParameters: map[string]string{},
 			Lease: IssuedLease{State: IssuedLeaseIdle, Expires: nil, Failure: IssuedFailureNone},
 		},
 	}, made, "the type is the issuer's, and nothing has asked for a lease")

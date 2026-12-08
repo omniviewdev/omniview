@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +20,9 @@ import (
 // fake of the route, which answers as the host's does, with the canary as the value that no output may hold.
 
 const issuedParameters = `{"candidate":"2m-renewable","maxLeaseSeconds":"120"}`
+
+// issuerValues are the values of the typed parameters of an issuer, as a person writes them in the file that --issuer-parameters-file names.
+const issuerValues = `{"role":"view","namespace":"team-a"}`
 
 // issuedBase is the command that makes an issued credential, to which a test adds or takes away what it tries.
 func issuedBase(extra ...string) []string {
@@ -178,6 +183,8 @@ func TestNoFlagTakesTheParametersOfAnIssuedCredential(t *testing.T) {
 	for _, extra := range [][]string{
 		{"--parameters", issuedParameters}, {"--parameters=" + canary}, {"--candidate", canary}, {"--candidate=" + canary},
 		{"--max-lease-seconds", "120"}, {"--maxLeaseSeconds=" + canary}, {"--ttl", canary}, {canary},
+		{"--issuer-parameters", issuerValues}, {"--issuer-parameters=" + canary}, {"--issuer-parameter", "role=" + canary}, {"--role", canary},
+		{"--namespace=" + canary},
 	} {
 		for _, withJSON := range []bool{false, true} {
 			args := append(issuedBase(), extra...)
@@ -215,9 +222,19 @@ func issuedAnswers() map[string]any {
 	recipe := func(id, label string, lease devcontrol.CredentialLease) devcontrol.CredentialInfo {
 		return issuedRecipe(id, label, parameters, lease)
 	}
+	// A credential of the issuer that declares typed parameters, with the values that it was made with.
+	values := map[string]string{"role": "view", "namespace": "team-a"}
+	made := recipe("issue-0123", "fixture token", devcontrol.CredentialLease{State: "idle"})
+	made.Issued.Issuer, made.Issued.IssuerParameters = "typed", values
+	typed := recipe("issue-typed", "a typed one", devcontrol.CredentialLease{State: "active", Expires: &expires})
+	typed.Issued.Issuer, typed.Issued.IssuerParameters = "typed", values
 	return map[string]any{
 		"credentials.issuers": []devcontrol.CredentialIssuer{
-			{Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: ""},
+			{Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: "", Parameters: []devcontrol.CredentialIssuerParameter{}},
+			{
+				Plugin: "fakevault", Issuer: "typed", Produces: "core.bearer/v1", Serving: true, Reason: "",
+				Parameters: []devcontrol.CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Required: false, Format: ""}},
+			},
 			{Plugin: "oidc", Issuer: "sso", Produces: "core.bearer/v1", Serving: false, Reason: "asks-a-person"},
 			{Plugin: "vault", Issuer: "kv", Produces: "core.basic/v1", Serving: false, Reason: "needs-input"},
 			{Plugin: "cloud", Issuer: "role", Produces: "core.bearer/v1", Serving: false, Reason: "revokes"},
@@ -227,7 +244,7 @@ func issuedAnswers() map[string]any {
 			{Key: "admin", Type: "core.bearer/v1", IdentityLabel: "", Provenance: "", PrivilegeTier: &devcontrol.CredentialPrivilegeTier{Scale: "vault", Ordinal: 2},
 				TargetClaims: []devcontrol.CredentialTargetClaim{{Kind: "origin", Value: "https://127.0.0.1:8200"}, {Kind: "cluster", Value: "kind-1"}}},
 		},
-		"credentials.create-issued": recipe("issue-0123", "fixture token", devcontrol.CredentialLease{State: "idle"}),
+		"credentials.create-issued": made,
 		"credentials.reset-recipe":  devcontrol.CredentialRecipeReset{Reset: true},
 		"credentials.list": []devcontrol.CredentialInfo{
 			{ID: "STORED01", Plugin: "kubernetes", Type: "core.bearer/v1", Label: "kind reader", Revision: 3, Status: "ready", Kind: "stored",
@@ -235,6 +252,7 @@ func issuedAnswers() map[string]any {
 			recipe("issue-active", "an active one", devcontrol.CredentialLease{State: "active", Expires: &expires}),
 			recipe("issue-parked", "a parked one", devcontrol.CredentialLease{State: "needs-attention"}),
 			recipe("issue-failing", "a failing one", devcontrol.CredentialLease{State: "issuing", Failure: "access-required"}),
+			typed,
 			{ID: "BROKEN01", Plugin: "kubernetes", Label: "kept", Status: "damaged", Kind: ""},
 		},
 	}
@@ -253,33 +271,40 @@ func TestIssuedCredentialCommandsPrintTheAnswersOfTheService(t *testing.T) {
 	route := newCredentialRoute()
 	route.results = issuedAnswers()
 	root, requests := controlFixture(t, nil, route.handle)
+	values := filepath.Join(t.TempDir(), "issuer-parameters.json")
+	if err := os.WriteFile(values, []byte(issuerValues), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, tt := range []struct {
 		args  []string
 		input string
 		want  []string
 	}{
 		{[]string{"credentials", "issuers"}, "", []string{
-			"PLUGIN ISSUER PRODUCES SERVED WHY NOT", "fakevault token core.bearer/v1 yes -",
-			"oidc sso core.bearer/v1 no asks-a-person: it may ask the user to sign in or to answer",
-			"vault kv core.basic/v1 no needs-input: it takes other credentials as input", "cloud role core.bearer/v1 no revokes: its leases are revoked upstream",
+			"PLUGIN ISSUER PRODUCES SERVED PARAMETERS WHY NOT", "fakevault token core.bearer/v1 yes - -",
+			"fakevault typed core.bearer/v1 yes role (required, format text), namespace -",
+			"oidc sso core.bearer/v1 no - asks-a-person: it may ask the user to sign in or to answer",
+			"vault kv core.basic/v1 no - needs-input: it takes other credentials as input",
+			"cloud role core.bearer/v1 no - revokes: its leases are revoked upstream",
 		}},
 		{[]string{"credentials", "candidates", "--issuer-plugin", "fakevault", "--issuer", "token"}, "", []string{
 			"KEY TYPE IDENTITY PROVENANCE TIER TARGET CLAIMS", "2m-renewable core.bearer/v1 2 minutes, renewable fixture - -",
 			"admin core.bearer/v1 - - vault:2 origin=https://127.0.0.1:8200, cluster=kind-1",
 		}},
-		{issuedBase(), issuedParameters, []string{
-			"created issued credential issue-0123", "plugin: kubernetes", "issuer: fakevault/token", "candidate: 2m-renewable", "max lease: 120 seconds",
-			"lease: idle", "nothing is issued yet",
+		{append(issuedBase(), "--issuer-parameters-file", values), issuedParameters, []string{
+			"created issued credential issue-0123", "plugin: kubernetes", "issuer: fakevault/typed", "candidate: 2m-renewable", "max lease: 120 seconds",
+			"lease: idle", "issuer parameters:", "namespace = team-a", "role = view", "nothing is issued yet",
 		}},
 		{[]string{"credentials", "reset-recipe", "--plugin", "kubernetes", "--credential", "issue-0123"}, "", []string{
 			"reset: the host had stopped asking the issuer for credential issue-0123 of plugin kubernetes, and asks again now",
 		}},
 		{[]string{"credentials", "list", "--plugin", "kubernetes"}, "", []string{
-			"ID KIND TYPE LABEL STATUS ISSUER LEASE EXPIRES REVISION UPDATED",
-			"STORED01 stored core.bearer/v1 kind reader ready - - - 3 2026-12-07T20:00:00Z",
-			"issue-active issued core.bearer/v1 an active one ready fakevault/token active 2026-12-07T21:30:05Z - 2026-12-07T21:00:00Z",
-			"issue-parked issued core.bearer/v1 a parked one needs-attention fakevault/token needs-attention - - 2026-12-07T21:00:00Z",
-			"issue-failing issued core.bearer/v1 a failing one ready fakevault/token issuing (access-required) - - 2026-12-07T21:00:00Z",
+			"ID KIND TYPE LABEL STATUS ISSUER LEASE EXPIRES REVISION UPDATED PARAMETERS",
+			"STORED01 stored core.bearer/v1 kind reader ready - - - 3 2026-12-07T20:00:00Z -",
+			"issue-active issued core.bearer/v1 an active one ready fakevault/token active 2026-12-07T21:30:05Z - 2026-12-07T21:00:00Z -",
+			"issue-parked issued core.bearer/v1 a parked one needs-attention fakevault/token needs-attention - - 2026-12-07T21:00:00Z -",
+			"issue-failing issued core.bearer/v1 a failing one ready fakevault/token issuing (access-required) - - 2026-12-07T21:00:00Z -",
+			"issue-typed issued core.bearer/v1 a typed one ready fakevault/typed active 2026-12-07T21:30:05Z - 2026-12-07T21:00:00Z namespace=team-a, role=view",
 			"BROKEN01 unknown kept damaged - - - 0",
 		}},
 	} {
@@ -308,7 +333,8 @@ func TestAnIssuedCredentialIsToldWithItsLeaseAndItsCap(t *testing.T) {
 	route.results["credentials.create-issued"] = made
 	root, _ := controlFixture(t, nil, route.handle)
 	stdout, stderr, code := runCredentialCommand(t, root, issuedParameters, issuedBase()...)
-	if code != 0 || stderr != "" || !strings.Contains(stdout, "max lease: the host's default") || strings.Contains(stdout, "nothing is issued yet") {
+	if code != 0 || stderr != "" || !strings.Contains(stdout, "max lease: the host's default") || strings.Contains(stdout, "nothing is issued yet") ||
+		strings.Contains(stdout, "issuer parameters") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
 }
@@ -336,19 +362,29 @@ func TestIssuedCredentialCommandsSayWhenThereIsNothingToShow(t *testing.T) {
 	}
 }
 
-// The text that plugins give for an issuer or a candidate is shown as a terminal may be given it.
+// The text that plugins give for an issuer, a candidate or a credential is shown as a terminal may be given it: the names and the formats
+// of the parameters that an issuer declares, and the values that a credential was made with, as the rest.
 func TestIssuedCredentialCommandsShowNoControlCharacterOfAPlugin(t *testing.T) {
+	hostile := issuedRecipe("i\x1b[2J", "l\x07", devcontrol.CredentialIssuedParameters{Candidate: "c\x00", MaxLeaseSeconds: 0},
+		devcontrol.CredentialLease{State: "active\x1b", Failure: "f\r"})
+	hostile.Issued.IssuerParameters = map[string]string{"n\x1b[31m": "v\r\t\x00\x07"}
 	route := newCredentialRoute()
 	route.results = map[string]any{
-		"credentials.issuers": []devcontrol.CredentialIssuer{{Plugin: "p\x1b[31m", Issuer: "i\x00", Produces: "t", Serving: false, Reason: "x\ny"}},
+		"credentials.issuers": []devcontrol.CredentialIssuer{{
+			Plugin: "p\x1b[31m", Issuer: "i\x00", Produces: "t", Serving: false, Reason: "x\ny",
+			Parameters: []devcontrol.CredentialIssuerParameter{{Name: "n\x1b[2J", Required: true, Format: "f\x07\t"}},
+		}},
 		"credentials.candidates": []devcontrol.CredentialCandidate{{Key: "k\x1b[2J", Type: "t", IdentityLabel: "l\r", Provenance: "p\x07",
 			PrivilegeTier: &devcontrol.CredentialPrivilegeTier{Scale: "s\x1b", Ordinal: 1}, TargetClaims: []devcontrol.CredentialTargetClaim{{Kind: "k\t", Value: "v\x1b"}}}},
+		"credentials.list":          []devcontrol.CredentialInfo{hostile},
+		"credentials.create-issued": hostile,
 	}
 	root, _ := controlFixture(t, nil, route.handle)
 	for _, args := range [][]string{
-		{"credentials", "issuers"}, {"credentials", "candidates", "--issuer-plugin", "p", "--issuer", "i"},
+		{"credentials", "issuers"}, {"credentials", "candidates", "--issuer-plugin", "p", "--issuer", "i"}, {"credentials", "list", "--plugin", "p"},
+		issuedBase(),
 	} {
-		stdout, _, code := runCredentialCommand(t, root, "", args...)
+		stdout, _, code := runCredentialCommand(t, root, issuedParameters, args...)
 		if code != 0 || stdout == "" {
 			t.Fatalf("%v: exit %d, stdout %q", args, code, stdout)
 		}
@@ -371,7 +407,7 @@ func TestIssuedCredentialJSONOutputIsTheResponseEnvelope(t *testing.T) {
 	}
 	stdout, _, code = runCredentialCommand(t, root, "", "credentials", "list", "--plugin", "kubernetes", "--json")
 	var infos []devcontrol.CredentialInfo
-	if code != 0 || json.Unmarshal([]byte(stdout), &response) != nil || json.Unmarshal(response.Result, &infos) != nil || len(infos) != 5 {
+	if code != 0 || json.Unmarshal([]byte(stdout), &response) != nil || json.Unmarshal(response.Result, &infos) != nil || len(infos) != 6 {
 		t.Fatalf("a list is metadata in an envelope: exit %d, stdout %s", code, stdout)
 	}
 	for _, args := range [][]string{{"credentials", "issuers", "--json"}, {"credentials", "candidates", "--issuer-plugin", "fakevault", "--issuer", "token", "--json"}} {
@@ -394,6 +430,9 @@ func TestIssuedCredentialRefusalsPrintTheCodeAndTheSentenceOfTheService(t *testi
 		{"CREDENTIAL_CANDIDATE_INVALID", "The issuer does not offer that candidate. Reload its candidates and choose one of them.", 2},
 		{"CREDENTIAL_ISSUED_ARGUMENT_INVALID", "The plugin, the issuer or the candidate is not text of the kind and size that Omniview admits. Reload the lists and try again.", 2},
 		{"CREDENTIAL_LEASE_CAP_INVALID", "The longest lease must be 0, for the default, or from 2 to 86400 seconds. Enter another number of seconds.", 2},
+		{"CREDENTIAL_ISSUER_PARAMETER_UNKNOWN", "A value was given for a parameter that the issuer does not take. Give values only for the parameters that the issuer lists.", 2},
+		{"CREDENTIAL_ISSUER_PARAMETER_MISSING", `The parameter "role" is required. Enter a value for it.`, 2},
+		{"CREDENTIAL_ISSUER_PARAMETER_INVALID", `The value of "role" must be 1 to 2048 bytes of printable text on one line. Enter another value.`, 2},
 		{"CREDENTIAL_ISSUER_NOT_RUNNING", "The plugin that issues this credential is not running. Start it and try again.", 3},
 		{"CREDENTIAL_ISSUER_FAILED", "The plugin that issues this credential did not answer, or answered with an error. Try again in a moment, and if it keeps failing, check the issuer plugin.", 5},
 		{"CREDENTIAL_ISSUER_ACCESS_REQUIRED", "The plugin that issues this credential needs access that Omniview cannot give it: a grant, a sign-in or a credential. Provide it where the plugin asks for it, then try again.", 5},
@@ -498,11 +537,12 @@ func TestIssuedCredentialCommandHelp(t *testing.T) {
 		want    []string
 		missing []string
 	}{
-		{[]string{"credentials", "create-issued", "--help"}, []string{"--parameters-file", "--issuer-plugin", "--issuer", "--label", "--plugin", `{"candidate":"KEY","maxLeaseSeconds":"3600"}`,
-			"Nothing is issued by it"}, nil},
-		{[]string{"credentials", "candidates", "--help"}, []string{"--issuer-plugin", "--issuer", "Nothing is issued by it"}, []string{"--plugin ", "--parameters-file"}},
-		{[]string{"credentials", "issuers", "--help"}, []string{"whether the host serves them"}, []string{"--plugin ", "--issuer-plugin"}},
-		{[]string{"credentials", "reset-recipe", "--help"}, []string{"--credential", "--plugin", "needs-attention"}, []string{"--parameters-file"}},
+		{[]string{"credentials", "create-issued", "--help"}, []string{"--parameters-file", "--issuer-parameters-file", "--issuer-plugin", "--issuer", "--label", "--plugin",
+			`{"candidate":"KEY","maxLeaseSeconds":"3600"}`, `{"role":"view"}`, "typed parameters", "Nothing is issued by it"}, nil},
+		{[]string{"credentials", "candidates", "--help"}, []string{"--issuer-plugin", "--issuer", "Nothing is issued by it"},
+			[]string{"--plugin ", "--parameters-file", "--issuer-parameters-file"}},
+		{[]string{"credentials", "issuers", "--help"}, []string{"whether the host serves them"}, []string{"--plugin ", "--issuer-plugin", "--issuer-parameters-file"}},
+		{[]string{"credentials", "reset-recipe", "--help"}, []string{"--credential", "--plugin", "needs-attention"}, []string{"--parameters-file", "--issuer-parameters-file"}},
 	} {
 		var out, diagnostics bytes.Buffer
 		if code := run(tt.args, &out, &diagnostics); code != 0 {
@@ -518,5 +558,103 @@ func TestIssuedCredentialCommandHelp(t *testing.T) {
 				t.Errorf("%v: the help offers %q:\n%s", tt.args, missing, &out)
 			}
 		}
+	}
+}
+
+// The values of the typed parameters of an issuer come in as the material of a credential does: from a file or from standard input and from
+// nowhere else. They are sent as the text that they are, and a command that names no file for them sends none.
+func TestIssuerParametersComeFromAFileOrStandardInputAndAreSentAsText(t *testing.T) {
+	dir := t.TempDir()
+	candidate, values := filepath.Join(dir, "parameters.json"), filepath.Join(dir, "issuer-parameters.json")
+	for path, content := range map[string]string{candidate: issuedParameters, values: issuerValues} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	base := without(issuedBase(), "--parameters-file")
+	for name, tt := range map[string]struct {
+		args  []string
+		input string
+	}{
+		"two files":                        {append(slices.Clone(base), "--parameters-file", candidate, "--issuer-parameters-file", values), "ignored"},
+		"standard input for the values":    {append(slices.Clone(base), "--parameters-file", candidate, "--issuer-parameters-file", "-"), issuerValues},
+		"standard input for the candidate": {append(slices.Clone(base), "--parameters-file", "-", "--issuer-parameters-file", values), issuedParameters},
+	} {
+		t.Run(name, func(t *testing.T) {
+			command, err := parseControlCommandForTest(tt.args, strings.NewReader(tt.input), &bytes.Buffer{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			params, ok := command.params.(devcontrol.CredentialCreateIssuedParams)
+			if !ok || params.Parameters != (devcontrol.CredentialIssuedParameters{Candidate: "2m-renewable", MaxLeaseSeconds: 120}) ||
+				!maps.Equal(params.IssuerParameters, map[string]string{"role": "view", "namespace": "team-a"}) {
+				t.Fatalf("wrong parameters: %+v", command.params)
+			}
+			if sent, _ := json.Marshal(params); !strings.Contains(string(sent), `"issuerParameters":{"namespace":"team-a","role":"view"}`) {
+				t.Fatalf("the values are not sent as the text that they are: %s", sent)
+			}
+		})
+	}
+	command, err := parseControlCommandForTest(issuedBase(), strings.NewReader(issuedParameters), &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent, _ := json.Marshal(command.params); strings.Contains(string(sent), "issuerParameters") {
+		t.Fatalf("a command that names no file for the values sends some: %s", sent)
+	}
+}
+
+// Values that cannot be used are refused before the host is asked, as the material is, in a sentence that holds none of what was read: not a
+// name, not a value, not the path. Which names an issuer declares, and which values it takes, is for the credential service to say.
+func TestIssuerParametersThatCannotBeUsedAreRefusedBeforeTheHostAndNothingOfThemIsShown(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "parameters.json")
+	if err := os.WriteFile(file, []byte(issuedParameters), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base := append(without(issuedBase(), "--parameters-file"), "--parameters-file", file)
+	type attempt struct {
+		name  string
+		args  []string
+		input string
+	}
+	attempts := []attempt{
+		{"a file that is absent", append(slices.Clone(base), "--issuer-parameters-file", filepath.Join(t.TempDir(), "absent")), ""},
+		{"a path that is what was meant for the values", append(slices.Clone(base), "--issuer-parameters-file", canary), ""},
+		{"standard input that the candidate has read", append(without(issuedBase(), "--parameters-file"), "--parameters-file", "-", "--issuer-parameters-file", "-"),
+			issuedParameters},
+	}
+	for name, input := range map[string]string{
+		"text that is not an object": canary,
+		"an object that is cut":      `{"role":"` + canary + `"`,
+		"an array":                   `["` + canary + `"]`,
+		"null":                       `null`,
+		"nothing":                    ``,
+		"a value that is null":       `{"role":null}`,
+		"a value that is a number":   `{"role":7}`,
+		"a value that is true":       `{"role":true}`,
+		"a value that is an array":   `{"role":["` + canary + `"]}`,
+		"a value that is an object":  `{"role":{"` + canary + `":"x"}}`,
+		"text after the object":      `{"role":"x"} ` + canary,
+		"an object over the limit":   `{"role":"` + strings.Repeat("a", maxCredentialMaterialBytes) + `"}`,
+	} {
+		attempts = append(attempts, attempt{name, append(slices.Clone(base), "--issuer-parameters-file", "-"), input})
+	}
+	for _, tt := range attempts {
+		t.Run(tt.name, func(t *testing.T) {
+			command, err := parseControlCommandForTest(tt.args, strings.NewReader(tt.input), &bytes.Buffer{})
+			if devcontract.ExitCode(err) != 2 {
+				t.Fatalf("not a usage error: %v %+v", err, command)
+			}
+			if strings.Contains(err.Error(), canary) {
+				t.Fatal("the error shows what was given")
+			}
+			var out, diagnostics bytes.Buffer
+			if code := runWithInput(context.Background(), tt.args, strings.NewReader(tt.input), &out, &diagnostics); code != 2 {
+				t.Fatalf("exit %d, want 2", code)
+			}
+			if strings.Contains(out.String()+diagnostics.String(), canary) {
+				t.Fatal("an output shows what was given")
+			}
+		})
 	}
 }

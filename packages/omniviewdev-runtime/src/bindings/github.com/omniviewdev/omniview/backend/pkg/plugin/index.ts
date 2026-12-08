@@ -25,6 +25,7 @@ export {
     CredentialInfo,
     CredentialIssuance,
     CredentialIssuer,
+    CredentialIssuerParameter,
     CredentialKind,
     CredentialLeaseChangedPayload,
     CredentialPrivilegeTier,

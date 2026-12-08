@@ -23,8 +23,18 @@ import (
 // finds it by its digest. Neither the token nor its digest is ever logged, answered or put in an error.
 
 const (
-	// issuerID is the one issuer of the plugin, as the token backend of a secrets vault is.
+	// issuerID is the issuer of the plugin that takes no parameter, as the token backend of a secrets vault is.
 	issuerID = "token"
+	// typedIssuerID is the other issuer of the plugin: it makes the same tokens, and takes two typed parameters, as a secrets vault takes a
+	// role and a namespace.
+	typedIssuerID = "typed"
+	// roleParameter is the parameter of the typed issuer that is required, and namespaceParameter the one that is not.
+	roleParameter      = "role"
+	namespaceParameter = "namespace"
+	// refusedRole is the one role that the typed issuer refuses, for good, as an issuer refuses a role that it does not have.
+	refusedRole = "forbidden"
+	// awsSlot is the one slot of the plugin, which takes the AWS type (slots).
+	awsSlot = "aws"
 	// tokenLife is how long a token lives when the host gives no shorter cap: short, so that a renewal can be watched in minutes. A
 	// recipe's cap, which the host keeps within 2 seconds and 24 hours, makes it shorter.
 	tokenLife = 2 * time.Minute
@@ -120,6 +130,9 @@ func profileOf(key string) (profile, bool) {
 type record struct {
 	id        string
 	candidate string
+	// role and namespace are the values that the typed issuer was asked with, and are empty for a token of the other issuer.
+	role      string
+	namespace string
 	token     []byte
 	issued    time.Time
 	expires   time.Time
@@ -149,12 +162,31 @@ func newVault(now func() time.Time, random io.Reader, logf func(message string, 
 	}
 }
 
-// issuer is the vault as the SDK declares it: one issuer of bearer tokens whose leases end of themselves.
+// issuer is the vault as the SDK declares it: an issuer of bearer tokens whose leases end of themselves.
 func (v *vault) issuer() credential.Issuer {
 	return credential.Issuer{
 		ID: issuerID, Produces: credential.TypeBearer, Requires: nil, Parameters: nil, Revocation: credential.TTLBound, Interaction: nil,
 		Discover: v.discover, Issue: v.issue, Renew: v.renew, Revoke: nil, Observe: nil,
 	}
+}
+
+// typedIssuer is the other issuer of the vault: it makes the same tokens, for the same candidates, and takes a role, which it requires, and
+// a namespace as typed parameters, which the host collects from the user and gives with every issue.
+func (v *vault) typedIssuer() credential.Issuer {
+	return credential.Issuer{
+		ID: typedIssuerID, Produces: credential.TypeBearer, Requires: nil,
+		Parameters: []credential.Field{
+			{Name: roleParameter, Secret: false, Required: true, Format: "text", Multiline: false},
+			{Name: namespaceParameter, Secret: false, Required: false, Format: "text", Multiline: false},
+		},
+		Revocation: credential.TTLBound, Interaction: nil, Discover: v.discover, Issue: v.issueTyped, Renew: v.renew, Revoke: nil, Observe: nil,
+	}
+}
+
+// slots is the one slot of the plugin. The fixture has no connection to bind it to: it takes the AWS credential type so that a recipe of an
+// issuer of AWS credentials, which no plugin takes yet, can be made for it in a development workspace.
+func slots() []credential.Slot {
+	return []credential.Slot{{Name: awsSlot, Accepts: []string{credential.TypeAWSCredentials}}}
 }
 
 func (v *vault) discover(ctx context.Context) ([]credential.Candidate, error) {
@@ -176,6 +208,22 @@ func (v *vault) discover(ctx context.Context) ([]credential.Candidate, error) {
 }
 
 func (v *vault) issue(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {
+	return v.issueFor(ctx, in, "", "")
+}
+
+// issueTyped is issue for the typed issuer: the values of its parameters come with the request, which the SDK has checked against the
+// declaration, so that the role is there. The one role that the vault refuses is refused as an issuer refuses what it was asked for good.
+func (v *vault) issueTyped(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {
+	role, namespace := in.Parameters[roleParameter], in.Parameters[namespaceParameter]
+	if role == refusedRole {
+		v.logf("refused to issue", "candidate", in.CandidateKey, "role", role)
+		return nil, credential.ErrInvalidParameters
+	}
+	return v.issueFor(ctx, in, role, namespace)
+}
+
+// issueFor makes the token of the candidate, for the role and the namespace when the issuer takes them.
+func (v *vault) issueFor(ctx context.Context, in credential.IssueRequest, role, namespace string) (credential.IssueResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -196,9 +244,16 @@ func (v *vault) issue(ctx context.Context, in credential.IssueRequest) (credenti
 		return nil, err
 	}
 	now := v.now()
-	made := &record{id: id, candidate: p.key, token: token, issued: now, expires: now.Add(life), renewable: p.renewable, renewals: 0}
+	made := &record{
+		id: id, candidate: p.key, role: role, namespace: namespace, token: token, issued: now, expires: now.Add(life), renewable: p.renewable,
+		renewals: 0,
+	}
 	v.keep(made)
-	v.logf("issued", "id", made.id, "candidate", made.candidate, "expires", made.expires, "renewable", made.renewable)
+	said := []any{"id", made.id, "candidate", made.candidate, "expires", made.expires, "renewable", made.renewable}
+	if role != "" {
+		said = append(said, "role", role, "namespace", namespace)
+	}
+	v.logf("issued", said...)
 	return made.lease(), nil
 }
 
@@ -292,6 +347,8 @@ type answer struct {
 	Expired   bool       `json:"expired,omitempty"`
 	ID        string     `json:"id,omitempty"`
 	Candidate string     `json:"candidate,omitempty"`
+	Role      string     `json:"role,omitempty"`
+	Namespace string     `json:"namespace,omitempty"`
 	IssuedAt  *time.Time `json:"issuedAt,omitempty"`
 	Expires   *time.Time `json:"expires,omitempty"`
 	Renewable bool       `json:"renewable,omitempty"`
@@ -300,11 +357,13 @@ type answer struct {
 
 // presentation is a token that was presented to the endpoint, by its ID, with no token in it.
 type presentation struct {
-	At      time.Time `json:"at"`
-	Path    string    `json:"path"`
-	Issued  bool      `json:"issued"`
-	Expired bool      `json:"expired,omitempty"`
-	ID      string    `json:"id,omitempty"`
+	At        time.Time `json:"at"`
+	Path      string    `json:"path"`
+	Issued    bool      `json:"issued"`
+	Expired   bool      `json:"expired,omitempty"`
+	ID        string    `json:"id,omitempty"`
+	Role      string    `json:"role,omitempty"`
+	Namespace string    `json:"namespace,omitempty"`
 }
 
 // verify says whether the vault issued the token, and which one it was, and keeps that it was presented. The token is not kept.
@@ -317,11 +376,13 @@ func (v *vault) verify(token []byte, path string) answer {
 	if r, issued := v.byDigest[digest]; issued {
 		issuedAt, expires := r.issued, r.expires
 		told = answer{
-			Issued: true, Expired: !expires.After(now), ID: r.id, Candidate: r.candidate, IssuedAt: &issuedAt, Expires: &expires,
-			Renewable: r.renewable, Renewals: r.renewals,
+			Issued: true, Expired: !expires.After(now), ID: r.id, Candidate: r.candidate, Role: r.role, Namespace: r.namespace, IssuedAt: &issuedAt,
+			Expires: &expires, Renewable: r.renewable, Renewals: r.renewals,
 		}
 	}
-	v.presented = append(v.presented, presentation{At: now, Path: path[:min(len(path), pathKept)], Issued: told.Issued, Expired: told.Expired, ID: told.ID})
+	v.presented = append(v.presented, presentation{
+		At: now, Path: path[:min(len(path), pathKept)], Issued: told.Issued, Expired: told.Expired, ID: told.ID, Role: told.Role, Namespace: told.Namespace,
+	})
 	if len(v.presented) > presentedKept {
 		v.presented = append([]presentation(nil), v.presented[len(v.presented)-presentedKept:]...)
 	}
