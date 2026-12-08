@@ -1,31 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { instantFromMillis, instantOf, MICROS, millisOf, parseInstant } from './instant';
+import { instantFromMillis } from '@omniviewdev/kit';
 import { agoLong, agoShort, momentText, zoneName } from './time';
 
 // 2026-12-02 14:20:07 UTC, in instants.
 const DEC_2 = instantFromMillis(Date.UTC(2026, 11, 2, 14, 20, 7));
 const NOW = instantFromMillis(Date.UTC(2026, 11, 7, 17, 42, 18));
-
-describe('an instant', () => {
-  it('is decimal microseconds as text, and nothing else is one', () => {
-    expect(parseInstant('0')).toBe(0n);
-    expect(parseInstant('1764931338000000')).toBe(1_764_931_338_000_000n);
-    for (const text of ['', '-1', '01', '1.5', ' 1', '1e6', 'now', '9223372036854775808']) {
-      expect(parseInstant(text)).toBeUndefined();
-    }
-
-    expect(parseInstant('9223372036854775807')).toBe(9_223_372_036_854_775_807n);
-  });
-
-  it('is written from a count or from milliseconds without a number ever holding the count', () => {
-    expect(instantOf(1_764_931_338_000_001n)).toBe('1764931338000001');
-    expect(instantOf(-5n)).toBe('0');
-    expect(instantFromMillis(1_764_931_338_123)).toBe('1764931338123000');
-    expect(millisOf('1764931338123999')).toBe(1_764_931_338_123);
-    expect(millisOf('nonsense')).toBeNaN();
-    expect(MICROS.day).toBe(86_400_000_000n);
-  });
-});
 
 describe('a moment in words', () => {
   it('is the month, the day and the clock to the second in the zone chosen', () => {

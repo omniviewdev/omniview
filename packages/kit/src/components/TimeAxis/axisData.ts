@@ -1,56 +1,55 @@
-import type { TimeBand, TimeBucket, TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryChanges, GraphHistoryCoverageResult, GraphHistoryUnit, ResourceAddress } from '@omniviewdev/runtime/models';
-import { instantOf, MICROS, maxInstant, minInstant, parseInstant } from './instant';
-import { sortedScope } from './scope';
+import { instantOf, MICROS, max, min, parseInstant, type TimeInstant, type TimeSpan } from './instant';
+import type { TimeBand, TimeBucket } from './types';
 
-// What the time axis draws and asks, worked out from what the host read: the range a preset shows, the bars of the changes in it, the stretches that were and were not observed, and the change before or after an instant. The strip is the kit's
-// (`TimeAxis`); this is the data it is given. Pure: nothing reads a clock.
+// What a `TimeAxis` is given, worked out from what a record of changes answers: the range a preset shows, the bars of the changes in it, the stretches that were and were not observed, and the change before or after an instant. The strip is
+// the kit's; this is its data, for a caller that holds a record's answers and not yet the strip's props. Pure: nothing here reads a clock, and an instant is text (decimal microseconds), never a number.
 
-/** The presets of the strip: a day, a week, everything the history holds. The values are the kit's own (`DEFAULT_RANGE_PRESETS`). */
-export type Preset = '24h' | '7d' | 'all';
+/** The values of the range presets the strip offers by default (`DEFAULT_RANGE_PRESETS`): the last day, the last week, everything the record holds. */
+export type RangePresetValue = '24h' | '7d' | 'all';
 
-export const PRESETS: readonly Preset[] = ['24h', '7d', 'all'];
+const PRESETS: readonly RangePresetValue[] = ['24h', '7d', 'all'];
 
-export const isPreset = (value: unknown): value is Preset => value === '24h' || value === '7d' || value === 'all';
+export const isRangePresetValue = (value: unknown): value is RangePresetValue => value === '24h' || value === '7d' || value === 'all';
 
-/** The least span a strip is drawn for: a history that began a moment ago is still drawn over a few minutes, so that its first bars have room. */
+/** The least span a strip is drawn for: a record that began a moment ago is still drawn over a few minutes, so that its first bars have room. */
 const LEAST_SPAN = 5n * MICROS.minute;
 
-/** The lead-in before a history starts: a twentieth of its age, at least a minute and at most a day, so that the strip shows the time before it as a small stretch of its own and not as most of the strip. */
+/** The lead-in before a record starts: a twentieth of its age, at least a minute and at most a day, so that the strip shows the time before it as a small stretch of its own and not as most of the strip. */
 const leadOf = (age: bigint): bigint => {
   const twentieth = age / 20n;
   return twentieth < MICROS.minute ? MICROS.minute : twentieth > MICROS.day ? MICROS.day : twentieth;
 };
 
 /**
- * The range a preset shows, ending at `now`: the last day, the last week, or all the history; and never more than the history holds, with a small lead-in before its start. A history ten minutes old is shown over eleven minutes whichever
- * preset is chosen (the smaller of the preset and the age of the history), not as a week of "before history starts" with everything squeezed at the right edge. Never less than a few minutes. Instants, as text.
+ * The range a preset shows, ending at `now`: the last day, the last week, or all the record; and never more than the record holds, with a small lead-in before its start. A record ten minutes old is shown over eleven minutes whichever
+ * preset is chosen (the smaller of the preset and the age of the record), not as a week of "before the record starts" with everything squeezed at the right edge. Never less than a few minutes. `now` and `recordStart` are counts of
+ * microseconds; without a start the record's age is unknown and a day is shown.
  */
-export function rangeOf(preset: Preset, now: bigint, historyStart: bigint | undefined): TimeSpan {
+export function presetRange(preset: RangePresetValue, now: bigint, recordStart: bigint | undefined): TimeSpan {
   const wanted = preset === '24h' ? now - MICROS.day : preset === '7d' ? now - 7n * MICROS.day : undefined;
   let from: bigint;
-  if (historyStart === undefined) {
+  if (recordStart === undefined) {
     from = wanted ?? now - MICROS.day;
   } else {
-    const first = historyStart - leadOf(now - historyStart);
-    from = wanted === undefined ? first : maxInstant(wanted, first);
+    const first = recordStart - leadOf(now - recordStart);
+    from = wanted === undefined ? first : max(wanted, first);
   }
 
-  return { from: instantOf(maxInstant(0n, minInstant(from, now - LEAST_SPAN))), to: instantOf(now) };
+  return { from: instantOf(max(0n, min(from, now - LEAST_SPAN))), to: instantOf(now) };
 }
 
-/** The presets that show something the others do not, by the age of the history: a day when the history is older than a day, a week when it is older than a week, and all of it always. Without a start, all three. */
-export function presetsFor(now: bigint, historyStart: bigint | undefined): readonly Preset[] {
-  if (historyStart === undefined) {
+/** The presets that show something the others do not, by the age of the record: a day when it is older than a day, a week when it is older than a week, and all of it always. Without a start, all three. */
+export function presetsForRecord(now: bigint, recordStart: bigint | undefined): readonly RangePresetValue[] {
+  if (recordStart === undefined) {
     return PRESETS;
   }
 
-  const age = now - historyStart;
+  const age = now - recordStart;
   return PRESETS.filter((preset) => (preset === '24h' ? age > MICROS.day : preset === '7d' ? age > 7n * MICROS.day : true));
 }
 
-/** The preset in force: the one the person chose where it is offered, else all of the history, which is what a preset longer than the history shows. The choice itself is kept, for when the history is older. */
-export const presetInForce = (chosen: Preset, offered: readonly Preset[]): Preset => (offered.includes(chosen) ? chosen : 'all');
+/** The preset in force: the one the person chose where it is offered, else all of the record, which is what a preset longer than the record shows. The choice itself is kept by the caller, for when the record is older. */
+export const presetInForce = (chosen: RangePresetValue, offered: readonly RangePresetValue[]): RangePresetValue => (offered.includes(chosen) ? chosen : 'all');
 
 /** The widths a bar of the density may have, in minutes: one, five, a quarter of an hour, an hour, four hours, twelve, a day, a week. */
 const BUCKETS = [1, 5, 15, 60, 240, 720, 1_440, 10_080] as const;
@@ -60,7 +59,7 @@ const BARS = 200;
 
 /**
  * The width of a bar, in minutes: the shortest of the widths above that keeps the range to about 200 bars, so a day is read in quarters of an hour (96 bars), a week in hours (168), a month in four hours (180), and a year in weeks (52).
- * A range longer than any of them gets the longest.
+ * A range longer than any of them gets the longest. `span` is a count of microseconds.
  */
 export function bucketMinutesFor(span: bigint): number {
   const minutes = span / MICROS.minute;
@@ -73,8 +72,17 @@ export function bucketMinutesFor(span: bigint): number {
   return BUCKETS[BUCKETS.length - 1] ?? 10_080;
 }
 
-/** The instants of the changes a read holds whose time is known, nodes and relationships together, in order and once each. A change the host found after a gap (`atGap`) has no time of its own: see `undatedChangeTimes`. */
-export function changeTimes(pages: ReadonlyArray<Pick<GraphHistoryChanges, 'nodes' | 'edges'>>): readonly bigint[] {
+/**
+ * One change as the strip reads it: the instant it happened at, and, when the record found it only after a stretch nobody was watching, the instant that stretch started at (`atGap`; empty text for a change whose time is known). A
+ * change found after a gap has no time of its own.
+ */
+export type AxisChange = { readonly at: TimeInstant; readonly atGap: TimeInstant };
+
+/** The changes one read of a record holds: of the things in it and of the links between them. */
+export type AxisChangePage = { readonly nodes: readonly AxisChange[]; readonly edges: readonly AxisChange[] };
+
+/** The instants of the changes the reads hold whose time is known, things and links together, in order and once each. A change found after a gap has no time of its own: see `undatedChangeTimes`. */
+export function changeTimes(pages: readonly AxisChangePage[]): readonly bigint[] {
   const found = new Set<bigint>();
   for (const page of pages) {
     for (const change of [...page.nodes, ...page.edges]) {
@@ -88,8 +96,8 @@ export function changeTimes(pages: ReadonlyArray<Pick<GraphHistoryChanges, 'node
   return [...found].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Where the changes the host found after a gap are drawn: each at the start of its gap, since it happened some time between that instant and the one the change carries. One for each change, in order. */
-export function undatedChangeTimes(pages: ReadonlyArray<Pick<GraphHistoryChanges, 'nodes' | 'edges'>>): readonly bigint[] {
+/** Where the changes found after a gap are drawn: each at the start of its gap, since it happened some time between that instant and the one the change carries. One for each change, in order. */
+export function undatedChangeTimes(pages: readonly AxisChangePage[]): readonly bigint[] {
   const found: bigint[] = [];
   for (const page of pages) {
     for (const change of [...page.nodes, ...page.edges]) {
@@ -104,7 +112,7 @@ export function undatedChangeTimes(pages: ReadonlyArray<Pick<GraphHistoryChanges
 }
 
 /** The bars of the density: how many changes fall in each bucket of `minutes` that starts inside the range. A change found after a gap (`undated`: where its gap starts) is counted apart and drawn as not dated: it happened some time after that instant. */
-export function densityOf(times: readonly bigint[], range: TimeSpan, minutes: number, undated: readonly bigint[] = []): readonly TimeBucket[] {
+export function changeDensityOf(times: readonly bigint[], range: TimeSpan, minutes: number, undated: readonly bigint[] = []): readonly TimeBucket[] {
   const from = parseInstant(range.from);
   const to = parseInstant(range.to);
   if (from === undefined || to === undefined) {
@@ -128,7 +136,7 @@ export function densityOf(times: readonly bigint[], range: TimeSpan, minutes: nu
 }
 
 /** The instant of the change before or after `from`, from the changes held (`times`, in order): what the strip asks to step by change. */
-export function changeAt(times: readonly bigint[], from: string, direction: 'previous' | 'next'): string | undefined {
+export function adjacentChange(times: readonly bigint[], from: TimeInstant, direction: 'previous' | 'next'): TimeInstant | undefined {
   const point = parseInstant(from);
   if (point === undefined) {
     return undefined;
@@ -161,29 +169,21 @@ export function changeAt(times: readonly bigint[], from: string, direction: 'pre
   return found === undefined ? undefined : instantOf(found);
 }
 
-/** The populations a read names, for a coverage read: each distinct type and scope among the resources in view, at most 256, and whether more were left out. */
-export function unitsOf(addresses: readonly ResourceAddress[], limit = 256): { readonly units: readonly GraphHistoryUnit[]; readonly cut: boolean } {
-  const seen = new Map<string, GraphHistoryUnit>();
-  for (const address of addresses) {
-    const scope = sortedScope(address.scope).map((entry) => ({ ...entry }));
-    const key = JSON.stringify([address.type, scope.map((entry) => [entry.dimension, entry.value])]);
-    if (!seen.has(key)) {
-      seen.set(key, { type: address.type, scope });
-    }
-  }
-
-  const units = [...seen.values()];
-  return { units: units.slice(0, limit), cut: units.length > limit };
-}
+/** What a record says of what it observed: for each population (one kind of thing in one place) the stretches in which it was not observed, and whether the answer was cut. */
+export type AxisCoverage = {
+  readonly populations: ReadonlyArray<{ readonly population: { readonly type: string }; readonly gaps: readonly TimeSpan[] }>;
+  readonly truncation: { readonly truncated: boolean };
+};
 
 type Event = { readonly at: bigint; readonly population: number; readonly delta: 1 | -1 };
 
 /**
- * The stretches of the range, by what was observed of the populations in view. Before the history starts is its own stretch. After that, a stretch where every population was observed is `observed`, one where none was is `not-observed`, and
- * one where some were is `partial`, naming the kinds that were not. Time no population answers for is never drawn as observed: the populations come from the read, and a read that was cut leaves no bands at all (`undefined`).
+ * The stretches of the range, by what was observed of the populations in view. Before the record starts is its own stretch. After that, a stretch where every population was observed is `observed`, one where none was is `not-observed`, and
+ * one where some were is `partial`, naming the kinds that were not (`kindName` writes a population's type as a word). Time no population answers for is never drawn as observed: the populations come from the read, and a read that was cut,
+ * or one with no population, leaves no bands at all (`undefined`).
  */
-export function bandsOf(input: { readonly coverage: GraphHistoryCoverageResult; readonly range: TimeSpan; readonly historyStart: bigint | undefined; readonly kindName: (type: string) => string }): readonly TimeBand[] | undefined {
-  const { coverage, range, historyStart, kindName } = input;
+export function observedBandsOf(input: { readonly coverage: AxisCoverage; readonly range: TimeSpan; readonly recordStart: bigint | undefined; readonly kindName: (type: string) => string }): readonly TimeBand[] | undefined {
+  const { coverage, range, recordStart, kindName } = input;
   const from = parseInstant(range.from);
   const to = parseInstant(range.to);
   const populations = coverage.populations;
@@ -192,7 +192,7 @@ export function bandsOf(input: { readonly coverage: GraphHistoryCoverageResult; 
   }
 
   const bands: TimeBand[] = [];
-  const start = historyStart === undefined ? from : maxInstant(from, minInstant(historyStart, to));
+  const start = recordStart === undefined ? from : max(from, min(recordStart, to));
   if (start > from) {
     bands.push({ kind: 'before-start', span: { from: instantOf(from), to: instantOf(start) } });
   }
@@ -208,7 +208,7 @@ export function bandsOf(input: { readonly coverage: GraphHistoryCoverageResult; 
       const gapFrom = parseInstant(gap.from);
       const gapTo = parseInstant(gap.to);
       if (gapFrom !== undefined && gapTo !== undefined && gapTo > start && gapFrom < to) {
-        events.push({ at: maxInstant(gapFrom, start), population, delta: 1 }, { at: minInstant(gapTo, to), population, delta: -1 });
+        events.push({ at: max(gapFrom, start), population, delta: 1 }, { at: min(gapTo, to), population, delta: -1 });
       }
     }
   });

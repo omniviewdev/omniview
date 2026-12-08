@@ -9,11 +9,11 @@ const WITHDRAWN = 'Its load was withdrawn, so it can read nothing more.';
 
 /** Every function of the entry that reads or opens something of a plugin. */
 const BOUND = ['useConnectionReadiness', 'useConnectionMetadata', 'useConnections', 'useResourceTypes', 'useResolvedResourceTarget', 'useResources', 'openLogSession', 'listConnections'];
-const PASSED = ['connectionVisualKey', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'parseAppError', 'resourceVisualKey', 'typeVisualKey', 'valueToJSON'];
+const PASSED = ['connectionVisualKey', 'coverageUnitsOf', 'folderVisualKey', 'isCancelledError', 'jsonToValue', 'parseAppError', 'populationOf', 'resourceKeyOf', 'resourceVisualKey', 'scopeKeyOf', 'sortedScope', 'typeVisualKey', 'unobservedSet', 'valueToJSON'];
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** Owner-page capabilities that never reach a contribution. */
-const WITHHELD = ['extensionRootOf', 'pluginData', 'resolveResourceSchema'];
+const WITHHELD = ['createHistoryDouble', 'extensionRootOf', 'pluginData', 'resolveResourceSchema'];
 
 function entry() {
   const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });
@@ -227,8 +227,11 @@ describe('the curated entry as a contributor sees it', () => {
     expect(calls).toMatchObject({ calls: 3, failed: 0, last: { call: 'openLogSession' } });
     const readiness = seen.useConnectionReadiness({ connectionID: 'c' }) as { connect: () => void };
     readiness.connect();
+    // The pure helpers take what they are made for: text for a key, a list for populations and scopes, an address for a resource.
+    const address = { provider: 'p', authority: 'a', type: 't', scope: [], id: 'i' };
+    const given: Record<string, unknown> = { coverageUnitsOf: [], populationOf: address, resourceKeyOf: address, scopeKeyOf: [], sortedScope: [], unobservedSet: [] };
     for (const name of PASSED) {
-      seen[name]('x');
+      seen[name](name in given ? given[name] : 'x');
     }
 
     expect(calls).toMatchObject({ calls: 5, failed: 0, last: { call: 'useConnectionReadiness.connect' } });

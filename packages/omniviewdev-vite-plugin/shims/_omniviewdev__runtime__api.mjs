@@ -64,3 +64,5 @@ const binding29 = mod["WriteFileContent"];
 export { binding29 as "WriteFileContent" };
 const binding30 = mod["openExternalURL"];
 export { binding30 as "openExternalURL" };
+const binding31 = mod["withCurrentAuthority"];
+export { binding31 as "withCurrentAuthority" };

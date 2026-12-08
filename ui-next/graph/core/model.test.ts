@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { address, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, off, PLUGIN, recording, scanned, version, versions, world } from '../testing';
 import { addressKeyOf } from '../route';
-import { resourceKeyOf } from './scope';
+import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
 import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FOLLOW_MS, MAX_NODES, TICK_MS } from './model';
 
 // Every transition of the Graph page's model, over a host whose each answer the test gives: the reads it starts and with what, what it draws while they run and after, and what a person's choice does to the route and to the memory of the tab.

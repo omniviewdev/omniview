@@ -1,7 +1,7 @@
+import { parseInstant } from '@omniviewdev/kit';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
+import { sortedScope } from '@omniviewdev/runtime/ui/v1';
 import type { Json, Params } from '../shell/core/tabs/types';
-import { parseInstant } from './core/instant';
-import { sortedScope } from './core/scope';
 import { pageTitle } from './words';
 
 // What a Graph tab is opened for, as its route says it: `{ plugin: 'host', contribution: 'graph', params }`. Every parameter is text, so a hash (`#/host/graph?plugin=…&connection=…&resource=…&at=…&depth=…`) can say it as well as the

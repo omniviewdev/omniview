@@ -1,9 +1,7 @@
-import type { StatusSummaryItem, TimeBand, TimeSpan } from '@omniviewdev/kit';
+import { MICROS, parseInstant, type RangePresetValue, type StatusSummaryItem, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryDetails, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 import { MAX_DEPTH } from '../route';
 import { ACCESS, AXIS, BANNER, CANVAS, causeWord, detailsWord, FAILURE, FINDER, ignoredWord, INSPECTOR, STATUS_LINE } from '../words';
-import type { Preset } from './axis';
-import { MICROS, parseInstant } from './instant';
 import { MAX_NODES, type GraphSnapshot } from './model';
 import { agoLong, agoShort, momentText, spanText, type ZoneMode } from './time';
 import type { Problem } from './problem';
@@ -273,7 +271,7 @@ export function failureRows(state: GraphSnapshot, what: 'access' | 'graph', conn
 }
 
 /** The presets the axis offers, with the words of each button: "24 h" and "7 d" as they are, and "All" with the age of the history while that is less than a week, so that a button says what it would show. */
-export function presetOptionsOf(state: GraphSnapshot): ReadonlyArray<{ readonly value: Preset; readonly label: string }> {
+export function presetOptionsOf(state: GraphSnapshot): ReadonlyArray<{ readonly value: RangePresetValue; readonly label: string }> {
   const start = state.access.kind === 'ready' ? parseInstant(state.access.historyStart) : undefined;
   const now = parseInstant(state.now);
   const age = start === undefined || now === undefined ? undefined : now - start;

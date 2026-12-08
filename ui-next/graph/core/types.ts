@@ -1,4 +1,4 @@
-import type { TimeBand, TimeBucket, TimeSpan } from '@omniviewdev/kit';
+import type { RangePresetValue, TimeBand, TimeBucket, TimeSpan } from '@omniviewdev/kit';
 import type {
   GraphHistoryChanges,
   GraphHistoryChangesRequest,
@@ -17,7 +17,6 @@ import type {
   GraphHistoryVersions,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
-import type { Preset } from './axis';
 import type { Details } from './inspector';
 import type { Cancellable } from './lane';
 import type { Problem } from './problem';
@@ -118,9 +117,9 @@ export type AxisView = {
   readonly changesScanCut: boolean;
   readonly changeTimes: readonly bigint[];
   /** The presets that show something the others do not, by the age of the history. */
-  readonly presets: readonly Preset[];
+  readonly presets: readonly RangePresetValue[];
   /** The preset in force: the person's choice where it is offered, else all of the history. */
-  readonly preset: Preset;
+  readonly preset: RangePresetValue;
 };
 
 export type Selection = { readonly kind: 'node' | 'edge'; readonly id: string } | undefined;
@@ -161,7 +160,7 @@ export type UiState = {
   readonly showRemoved: boolean;
   readonly axisHidden: boolean;
   readonly zone: ZoneMode;
-  readonly preset: Preset;
+  readonly preset: RangePresetValue;
   readonly finderType: string | undefined;
 };
 

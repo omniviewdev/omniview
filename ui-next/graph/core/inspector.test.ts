@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { edge, neighbourhood, node, version } from '../testing';
 import { attributeFacts, detailsOf, inspectEdge, inspectNode, labelsOf, MOST_DETAILS, MOST_ITEMS, versionAt } from './inspector';
-import { resourceKeyOf } from './scope';
+import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
 import { sceneOf } from './scene';
 
 const options = { hiddenKinds: new Set<string>(), hiddenRelationships: new Set<string>(), showRemoved: true, kindName: (type: string) => type };

@@ -1,6 +1,5 @@
-import type { TagItem, VisualRef } from '@omniviewdev/kit';
+import { parseInstant, type TagItem, type VisualRef } from '@omniviewdev/kit';
 import type { GraphHistoryEndReason, GraphHistoryNodeState, GraphHistoryVersion } from '@omniviewdev/runtime/models';
-import { parseInstant } from './instant';
 import { visualOf, type Scene, type SceneEdge, type SceneNode } from './scene';
 
 // What the inspector says of the node or the relationship that is selected, as data: the facts of its identity, its labels, the details the history recorded with the version that was current at the instant shown, and the relationships it
