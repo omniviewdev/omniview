@@ -71,6 +71,10 @@ type GraphHistoryRecordedType struct {
 	// of every type it follows: identity, incarnation, revision and relationships. It is empty for a type the host does not
 	// follow.
 	Details GraphHistoryDetails `json:"details,omitempty"`
+	// OlderDetails says what stands of the details the host recorded of the type before its plugin declared it sensitive: they are
+	// still in the history, and readable there, until the person has chosen to remove them and the host has. It is absent when
+	// the host has nothing to say of any.
+	OlderDetails *GraphHistoryOlderDetails `json:"olderDetails,omitempty"`
 }
 
 // GraphHistoryDetails says what the host records of the labels and the facts of the resources of a type it follows. The

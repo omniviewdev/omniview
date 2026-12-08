@@ -3,7 +3,7 @@ import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { finderNotesOf, foundWordsOf, problemLine, recordedOf, type Say } from '../core/present';
+import { finderNotesOf, foundWordsOf, olderDetailsLine, problemLine, recordedOf, type Say } from '../core/present';
 import { addressKeyOf } from '../route';
 import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, typeStateWord } from '../words';
 import { ChangesPane, CompareCounts } from './Compare';
@@ -259,11 +259,16 @@ function Filters({ model, state }: PaneProps) {
   );
 }
 
-function Recorded({ state }: { readonly state: GraphSnapshot }) {
+function Recorded({ state, say }: { readonly state: GraphSnapshot; readonly say: Say }) {
   const recorded = recordedOf(state);
   if (recorded === undefined) {
     return null;
   }
+
+  const older = recorded.kinds.flatMap((kind) => {
+    const line = olderDetailsLine(kind, say);
+    return line === undefined ? [] : [{ id: kind.id, line }];
+  });
 
   return (
     <Disclosure title={RECORDED.title}>
@@ -274,6 +279,18 @@ function Recorded({ state }: { readonly state: GraphSnapshot }) {
           <ListRows label={RECORDED.kinds} rows={recorded.kinds.map((kind) => ({ id: kind.id, title: kind.label, detail: kind.detail, meta: typeStateWord(kind.state) }))} />
         )}
         {recorded.kinds.some((kind) => kind.partial) ? <p className={styles.note}>{RECORDED.partial}</p> : null}
+        {older.length === 0 ? null : (
+          <>
+            <Text as="h4" variant="title">
+              {RECORDED.older.title}
+            </Text>
+            {older.map(({ id, line }) => (
+              <p key={id} className={styles.note} data-graph-part="older-details">
+                {line}
+              </p>
+            ))}
+          </>
+        )}
         {recorded.unrecorded.length === 0 ? null : (
           <>
             <Text as="h4" variant="title">
@@ -306,7 +323,7 @@ function Listing({ model, state, say, timeZone }: FinderProps & { readonly timeZ
     <div className={styles.scroll}>
       <Finder model={model} state={state} say={say} />
       {state.request.view === 'explore' ? <Filters model={model} state={state} /> : null}
-      <Recorded state={state} />
+      <Recorded state={state} say={say} />
     </div>
   );
 }

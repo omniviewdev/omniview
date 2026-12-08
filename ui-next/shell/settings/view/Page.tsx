@@ -1,10 +1,11 @@
-import { Text } from '@omniviewdev/kit';
+import { Stack, Text } from '@omniviewdev/kit';
 import type { FormStore } from '../../core/fields';
 import type { SettingsPage } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
 import { AppearanceGroups } from './AppearanceGroups';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';
 import { GraphHistoryConnections } from './GraphHistoryConnections';
+import { GraphHistoryOlderDetails } from './GraphHistoryOlderDetails';
 import { ResourceVisualSettings } from './ResourceVisualSettings';
 import styles from './Page.module.css';
 import { SettingRow } from './SettingRow';
@@ -48,11 +49,12 @@ export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLev
           <ResourceVisualSettings level={level} />
         </>
       ) : page.branch === 'core' && page.id === 'graphHistory' ? (
-        <>
+        <Stack gap={12}>
           {rows}
           <GraphHistoryConnections level={level} />
+          <GraphHistoryOlderDetails level={level} />
           <GraphHistoryCompaction level={level} />
-        </>
+        </Stack>
       ) : (
         <div className={styles.rows} data-settings-part="rows">
           {page.fields.map((id) => (

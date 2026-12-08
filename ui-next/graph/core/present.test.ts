@@ -1,10 +1,10 @@
 import type { TimeBand } from '@omniviewdev/kit';
-import type { GraphHistoryCoverage } from '@omniviewdev/runtime/models';
+import type { GraphHistoryCoverage, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
 import { address, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, opened, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
 import { MAX_NODES } from './model';
-import { bannersOf, canvasLabelOf, canvasOf, failureRows, finderNotesOf, foundWordsOf, inspectorNotice, presetOptionsOf, problemLine, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
+import { bannersOf, canvasLabelOf, canvasOf, failureRows, finderNotesOf, foundWordsOf, inspectorNotice, olderDetailsLine, presetOptionsOf, problemLine, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
 import type { FinderMore, FinderResults, Found } from './types';
 
 // What the page says in each of its states, over a model that is driven into the state.
@@ -309,6 +309,60 @@ describe('what is recorded', () => {
   it('is nothing while the history is not ready for the connection', () => {
     expect(recordedOf({ access: { kind: 'off' } } as never)).toBeUndefined();
     expect(typeDetailsOf({ access: { kind: 'off' } } as never, 'widgets')).toBeUndefined();
+  });
+
+  it('carries what stands of the older details of a kind from what the host says of it', async () => {
+    const older: GraphHistoryOlderDetails = { type: 'secrets', name: 'Secrets', state: 'awaiting', stopped: '100', decided: '', before: '', removed: 0, finished: '', compacted: false, also: [], previous: false };
+    const made = await opened({}, info({ recording: recording({ types: [{ type: 'secrets', state: 'recording', partial: false, details: 'sensitive', olderDetails: older }, { type: 'widgets', state: 'recording', partial: false, details: 'recorded' }] }) }));
+
+    const kinds = recordedOf(made.model.getSnapshot())?.kinds ?? [];
+    expect(kinds.find((kind) => kind.id === 'secrets')?.older).toEqual(older);
+    expect(kinds.find((kind) => kind.id === 'widgets')?.older).toBeUndefined();
+  });
+});
+
+describe('the line about the older details of a kind', () => {
+  const older = (state: GraphHistoryOlderDetails['state'], rest: Partial<GraphHistoryOlderDetails> = {}): GraphHistoryOlderDetails => ({
+    type: 'secrets',
+    name: 'Secrets',
+    state,
+    recorded: 'recorded',
+    stopped: '100',
+    decided: '',
+    before: '',
+    removed: 0,
+    finished: '',
+    compacted: false,
+    also: [],
+    previous: false,
+    ...rest,
+  });
+  const line = (value: GraphHistoryOlderDetails | undefined): string | undefined => olderDetailsLine({ label: 'secrets', older: value }, say);
+
+  it('is nothing for a kind that has none', () => {
+    expect(line(undefined)).toBeUndefined();
+  });
+
+  it('says that older details are still in the history while nobody has chosen, and where to choose', () => {
+    expect(line(older('awaiting'))).toBe('Older details of secrets are still in the history. Choose in Settings, under Resource history, whether to remove them.');
+  });
+
+  it('says older details may still be there, and that the host cannot tell, when the history was written before it kept a record of how it recorded the kind', () => {
+    const { recorded: _known, ...unknown } = older('awaiting', { stopped: '' });
+    expect(line(unknown)).toBe('Older details of secrets may still be in the history: Omniview cannot tell. Choose in Settings, under Resource history, whether to remove them.');
+  });
+
+  it('says which details by when the host stopped recording them, and what became of them', () => {
+    expect(line(older('kept'))).toBe('Details of secrets recorded before @100 are kept, by your choice.');
+    expect(line(older('kept', { removed: 1 }))).toBe('Details of secrets recorded before @100 are kept, by your choice, except 1 version that lost its details before the removal was stopped.');
+    expect(line(older('kept', { removed: 4200 }))).toBe('Details of secrets recorded before @100 are kept, by your choice, except 4200 versions that lost their details before the removal was stopped.');
+    expect(line(older('removing'))).toBe('Details of secrets recorded before @100 are being removed.');
+    expect(line(older('removed', { finished: '300' }))).toBe('Details of secrets recorded before @100 were removed on @300.');
+  });
+
+  it('names the instant the removal began when the host cannot say when it stopped recording, and says so when it knows neither', () => {
+    expect(line(older('removed', { stopped: '', before: '200', finished: '300' }))).toBe('Details of secrets recorded before @200 were removed on @300.');
+    expect(line(older('kept', { stopped: '', before: '' }))).toBe('Details of secrets recorded before Omniview kept a record of it are kept, by your choice.');
   });
 });
 

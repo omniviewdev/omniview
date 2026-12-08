@@ -262,6 +262,21 @@ export const RECORDED = {
   partial: 'Recorded as its resources are met: what was never listed can’t be ruled out.',
   unrecorded: 'Relationships not recorded',
   nothing: 'Nothing is recorded of this connection yet.',
+  /** What the section says of the older details of a kind: the labels and facts recorded of it before its plugin declared it sensitive. They stay readable in the history until a person removes them, which is why the section says so. */
+  older: {
+    title: 'Older details',
+    /** Said where a time is not known: the history was written before Omniview kept a record of how it recorded the kind. */
+    beforeUnknown: 'Omniview kept a record of it',
+    awaiting: (kind: string): string => `Older details of ${kind} are still in the history. Choose in Settings, under Resource history, whether to remove them.`,
+    awaitingUnknown: (kind: string): string => `Older details of ${kind} may still be in the history: Omniview cannot tell. Choose in Settings, under Resource history, whether to remove them.`,
+    removing: (kind: string, before: string): string => `Details of ${kind} recorded before ${before} are being removed.`,
+    removed: (kind: string, before: string, on: string): string => `Details of ${kind} recorded before ${before} were removed on ${on}.`,
+    /** A removal that was stopped removed some versions' details already: they stay removed, and only the rest is kept. */
+    kept: (kind: string, before: string, removed: number): string =>
+      removed === 0
+        ? `Details of ${kind} recorded before ${before} are kept, by your choice.`
+        : `Details of ${kind} recorded before ${before} are kept, by your choice, except ${plural(removed, 'version', 'versions')} that lost ${removed === 1 ? 'its' : 'their'} details before the removal was stopped.`,
+  },
 } as const;
 
 export const TOOLBAR = {

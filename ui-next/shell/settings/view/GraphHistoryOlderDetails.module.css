@@ -1,0 +1,16 @@
+@layer ov.shell {
+  /* Each choice is a button with what it does beside it; in a narrow page the words go under the button. */
+  .choices {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--ov-spacing-8) var(--ov-spacing-12);
+    align-items: center;
+    padding-inline: var(--ov-spacing-8);
+  }
+
+  @container settings-content (max-width: 520px) {
+    .choices {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}

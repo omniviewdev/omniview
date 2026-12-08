@@ -8,11 +8,17 @@ vi.mock('@wailsio/runtime', () => ({
 import * as client from './graph-history-client';
 import * as generated from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graphhistoryservice';
 import type {
+  GraphHistoryCompactionCost as GeneratedCompactionCost,
+  GraphHistoryConnectionOlderDetails as GeneratedConnectionOlderDetails,
+  GraphHistoryCoveredConnection as GeneratedCoveredConnection,
   GraphHistoryEdgeChange as GeneratedEdgeChange,
   GraphHistoryFindRequest as GeneratedFindRequest,
   GraphHistoryMatch as GeneratedMatch,
   GraphHistoryMatches as GeneratedMatches,
   GraphHistoryNodeChange as GeneratedNodeChange,
+  GraphHistoryOlderDetails as GeneratedOlderDetails,
+  GraphHistoryOlderDetailsDecision as GeneratedOlderDetailsDecision,
+  GraphHistoryOlderDetailsQuestion as GeneratedOlderDetailsQuestion,
   GraphHistoryRecordedType as GeneratedRecordedType,
   GraphHistoryResource as GeneratedResource,
 } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
@@ -20,12 +26,18 @@ import type { Version as GeneratedVersion } from '../../bindings/github.com/omni
 import type { ResourceReference } from './domain';
 import type {
   GraphHistoryChangesRequest,
+  GraphHistoryCompactionCost,
+  GraphHistoryConnectionOlderDetails,
   GraphHistoryCoverageRequest,
+  GraphHistoryCoveredConnection,
   GraphHistoryEdgeChange,
   GraphHistoryFindRequest,
   GraphHistoryMatch,
   GraphHistoryMatches,
   GraphHistoryNodeChange,
+  GraphHistoryOlderDetails,
+  GraphHistoryOlderDetailsDecision,
+  GraphHistoryOlderDetailsQuestion,
   GraphHistoryRecordedType,
   GraphHistoryResource,
   GraphHistoryStatementResult,
@@ -113,6 +125,37 @@ describe('graph history client', () => {
 
     expect(returned).toBe(pending);
     expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.Compact`);
+  });
+
+  it('lists older details with no request, and chooses to remove or keep them with the types the person was told about, each under its own name', () => {
+    const pending = Object.assign(Promise.resolve([]), { cancel: vi.fn() });
+    transport.call.mockReturnValue(pending);
+    const decision: GraphHistoryOlderDetailsDecision = { target: { pluginID: 'kubernetes', route: { connection: 'c' } }, types: [{ type: 'core::v1::Secret', stopped: '1700000000000000' }] };
+
+    expect(client.ListOlderDetails()).toBe(pending);
+    expect(transport.call).toHaveBeenLastCalledWith(`${service}.ListOlderDetails`);
+    expect(client.RemoveOlderDetails(decision)).toBe(pending);
+    expect(transport.call).toHaveBeenLastCalledWith(`${service}.RemoveOlderDetails`, decision);
+    expect(client.KeepOlderDetails(decision)).toBe(pending);
+    expect(transport.call).toHaveBeenLastCalledWith(`${service}.KeepOlderDetails`, decision);
+    expect(transport.call).toHaveBeenCalledTimes(3);
+  });
+
+  it('names every field of the older details that the host generates, so that a field added to them cannot be missed here', () => {
+    expectTypeOf<keyof GraphHistoryOlderDetails>().toEqualTypeOf<keyof GeneratedOlderDetails>();
+    expectTypeOf<keyof GraphHistoryConnectionOlderDetails>().toEqualTypeOf<keyof GeneratedConnectionOlderDetails>();
+    expectTypeOf<keyof GraphHistoryOlderDetailsDecision>().toEqualTypeOf<keyof GeneratedOlderDetailsDecision>();
+    expectTypeOf<keyof GraphHistoryOlderDetailsQuestion>().toEqualTypeOf<keyof GeneratedOlderDetailsQuestion>();
+    expectTypeOf<keyof GraphHistoryCoveredConnection>().toEqualTypeOf<keyof GeneratedCoveredConnection>();
+    expectTypeOf<keyof GraphHistoryCompactionCost>().toEqualTypeOf<keyof GeneratedCompactionCost>();
+  });
+
+  it('asks what compacting costs with no request, by its own name, and returns the call unchanged', () => {
+    const pending = Object.assign(Promise.resolve({ fileBytes: 1, neededBytes: 2, freeBytes: 3, freeKnown: true }), { cancel: vi.fn() });
+    transport.call.mockReturnValue(pending);
+
+    expect(client.CompactionCost()).toBe(pending);
+    expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.CompactionCost`);
   });
 
   it('gives a statement result that is the envelope or the diagnostic of its refusal, told apart by the diagnostic', () => {

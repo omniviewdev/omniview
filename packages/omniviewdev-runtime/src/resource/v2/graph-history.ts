@@ -55,6 +55,101 @@ export type GraphHistoryRecordedType = {
   readonly partial: boolean;
   /** What the host records of the labels and the facts of the type's resources. Absent for a type the host does not follow. */
   readonly details?: GraphHistoryDetails;
+  /**
+   * What stands of the details the host recorded of the type before its plugin declared it sensitive: they are still in the history, and readable there, until the person has chosen to remove them and the host has. Absent when the host has
+   * nothing to say of any. A page that shows the versions of a type whose `details` is `sensitive` can tell from it that older versions may still hold labels and facts.
+   */
+  readonly olderDetails?: GraphHistoryOlderDetails;
+};
+
+/**
+ * What stands of the details that the host recorded of a type before its plugin declared the type sensitive. The history keeps them until the host is asked to remove them, and the host asks the person first: nothing is removed before the
+ * person has been told and has chosen.
+ *
+ * - `awaiting`: they are still in the history and can be read, and nobody has said what to do with them.
+ * - `removing`: the person chose to remove them and the host is removing them, a few versions at a time. `removed` says how many versions have lost their details so far, and `failure` why the removal stopped, when it did.
+ * - `removed`: they were removed: no version of the type that began before `before` holds a label or a recorded fact any more. Their bytes may stay in the history's files until it is compacted, which `compacted` says.
+ * - `kept`: the person chose to keep them: they stay readable in the history, and the person may still choose to remove them.
+ */
+export type GraphHistoryOlderDetailsState = 'awaiting' | 'removing' | 'removed' | 'kept';
+
+/** Why the removal of older details stopped, in words that a window chooses its sentence from. The host goes on again later, and a failure that passes is no longer said. */
+export type GraphHistoryRemovalFailure = 'unavailable' | 'limit' | 'timedOut' | 'failed';
+
+/**
+ * The older details of one type of one connection: the details the host recorded of it before its plugin declared it sensitive. The history cannot say whether a version ever held details, so this is the host's own record: what it knows of how it recorded
+ * the type, and what the person decided. The details are in one history, which a person's connections may share: the question, the choice and the removal are about the history, and `also` names the other connections they are for.
+ */
+export type GraphHistoryOlderDetails = {
+  /** The resource type token. */
+  readonly type: string;
+  /** What the plugin calls the type, as the host last saw it, and the token when it has no name. */
+  readonly name: string;
+  readonly state: GraphHistoryOlderDetailsState;
+  /** How the host recorded the details of the type until its plugin declared it sensitive: `recorded` or `undeclared`. Absent when the host cannot say, because the history was written before it kept a record of that: the history may then hold details of the type, or none. */
+  readonly recorded?: GraphHistoryDetails;
+  /** The instant from which the host records no details of the type, empty when it cannot say. What it recorded before is what this is about. */
+  readonly stopped: GraphHistoryInstant;
+  /** The instant the person chose: to keep the details, or to remove them. Empty while the state is `awaiting`. */
+  readonly decided: GraphHistoryInstant;
+  /** The instant a removal removes the details recorded before: the versions that began before it. The history names it at the removal's first step, and the host fixes it earlier when details were recorded again, so that a removal never reaches them. Empty until it is fixed. */
+  readonly before: GraphHistoryInstant;
+  /** The number of versions that have lost their details to a removal, so far or in all. A removal that finds none to remove says zero. */
+  readonly removed: number;
+  /** The instant a removal ended. Empty until the state is `removed`. */
+  readonly finished: GraphHistoryInstant;
+  /** Why a removal that is not finished stopped. Absent when it did not. */
+  readonly failure?: GraphHistoryRemovalFailure;
+  /** True when the history was compacted after the removal ended, so that the removed details are gone from its files too. Until then they may remain there, in pages that the history reuses. */
+  readonly compacted: boolean;
+  /** The other connections that the question, the choice and the removal are for: connections to the same history, whose details of the type are the same details. Empty when this connection is the only one. */
+  readonly also: readonly GraphHistoryCoveredConnection[];
+  /** True when the history this is about is the one the connection used before: the connection now reaches another, and what stands here stands in the old one. */
+  readonly previous: boolean;
+};
+
+/** A connection that a question about older details is also for. */
+export type GraphHistoryCoveredConnection = {
+  readonly pluginID: string;
+  readonly connection: string;
+};
+
+/** The types of one connection that the host has something to say of: older details to decide about, to remove, removed, or kept. A connection with none is not listed. */
+export type GraphHistoryConnectionOlderDetails = {
+  readonly pluginID: string;
+  readonly connection: string;
+  /** Sorted by the types' tokens. */
+  readonly types: readonly GraphHistoryOlderDetails[];
+};
+
+/** One question a person was told about: a type and the instant from which the host records no details of it, as the person was shown them. */
+export type GraphHistoryOlderDetailsQuestion = {
+  readonly type: string;
+  /** The `stopped` of the older details the person was shown. A choice is refused when the question has changed since, so that it is never applied to a question the person did not see. */
+  readonly stopped: GraphHistoryInstant;
+};
+
+/** What a person chooses for the older details of some types of one connection: the questions are the ones the person was told about, and a type that is not among them is not decided, whatever its state is by then. */
+export type GraphHistoryOlderDetailsDecision = {
+  /** The connection. A connection is required, and a resource is not allowed. */
+  readonly target: GraphHistoryTarget;
+  /** The questions the choice is for: at least one. */
+  readonly types: readonly GraphHistoryOlderDetailsQuestion[];
+};
+
+/**
+ * What compacting the history asks of the disk, for a window to say before a person starts one: compacting rewrites the history's files, holds recording off for as long as it takes, and needs free disk of up to twice the size of the history's file.
+ * `usage.freeBytes` of the history's own report is space inside the file that the history reuses, and is not the free space of the disk, which this says.
+ */
+export type GraphHistoryCompactionCost = {
+  /** The size of the history's main file. */
+  readonly fileBytes: number;
+  /** The free space compacting may need: up to twice `fileBytes`. */
+  readonly neededBytes: number;
+  /** The space still free on the disk that holds the history. It says nothing while `freeKnown` is false. */
+  readonly freeBytes: number;
+  /** False when the host could not read the free space of the disk, which it then does not guess. */
+  readonly freeKnown: boolean;
 };
 
 /**

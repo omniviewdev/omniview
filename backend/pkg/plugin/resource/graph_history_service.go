@@ -89,7 +89,9 @@ type GraphHistoryService struct {
 	log               logging.Logger
 	readTimeout       time.Duration
 	statementTimeout  time.Duration
+	redactTimeout     time.Duration
 	slots             chan struct{}
+	diskFree          func() (uint64, error)
 }
 
 // NewGraphHistoryService returns the service over a backend. The validate function checks a reference against its
@@ -105,16 +107,21 @@ func NewGraphHistoryService(
 	ingest *GraphIngest,
 	activity GraphHistoryActivity,
 	log logging.Logger,
+	options ...GraphHistoryOption,
 ) *GraphHistoryService {
-	return &GraphHistoryService{
+	service := &GraphHistoryService{
 		realm: realm, boundary: boundary, backend: backend, validateReference: validateReference, settings: settings, ingest: ingest,
-		activity: activity, clock: graphHistorySystemClock{}, maintenance: graphHistoryMaintenance{mu: sync.Mutex{}, cancel: nil, done: nil},
+		activity: activity, clock: graphHistorySystemClock{}, maintenance: graphHistoryMaintenance{mu: sync.Mutex{}, cancel: nil, done: nil, wake: make(chan struct{}, 1)},
 		reach: func(ctx context.Context, target GraphHistoryTarget) (graphHistoryReach, error) {
 			return ingest.reach(ctx, boundary, target)
 		},
-		log: log, readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout,
-		slots: make(chan struct{}, maxGraphHistoryCalls),
+		log: log, readTimeout: graphHistoryReadTimeout, statementTimeout: graphHistoryStatementTimeout, redactTimeout: graphHistoryRedactTimeout,
+		slots: make(chan struct{}, maxGraphHistoryCalls), diskFree: nil,
 	}
+	for _, option := range options {
+		option(service)
+	}
+	return service
 }
 
 // ServiceShutdown ends the work of the history in the order that loses nothing: the loop that trims it, then what the

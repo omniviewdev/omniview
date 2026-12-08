@@ -12,13 +12,15 @@ import (
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 )
 
-// ingestClock is the time the ingest waits on, so that a test can step it.
+// ingestClock is the time the ingest reads and waits on, so that a test can step it.
 type ingestClock interface {
+	Now() time.Time
 	After(delay time.Duration) <-chan time.Time
 }
 
 type ingestSystemClock struct{}
 
+func (ingestSystemClock) Now() time.Time                             { return time.Now() }
 func (ingestSystemClock) After(delay time.Duration) <-chan time.Time { return time.After(delay) }
 
 type ingestConnectionKey struct {
@@ -45,6 +47,9 @@ type GraphIngest struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
 	work     sync.WaitGroup
+	// details is the host's record of how the details of each type were recorded, and of what the person decided about older
+	// ones. It is nil for an ingest that keeps none.
+	details *GraphHistoryDetailsRecord
 	// noRoom is set while the history is stopped for want of disk: the service lets it record again once it has freed some.
 	noRoom atomic.Bool
 
@@ -55,11 +60,13 @@ type GraphIngest struct {
 	connections map[ingestConnectionKey]*ingestConnection
 }
 
-// NewGraphIngest returns the ingest of the controller's connections, recording into sink what settings turns on. The
-// controller must be the host's own; it is told of the ingest so that the lifecycle of a connection reaches it.
-func NewGraphIngest(ctrl Controller, sink graphhistory.Sink, settings GraphHistorySettings, log logging.Logger) *GraphIngest {
+// NewGraphIngest returns the ingest of the controller's connections, recording into sink what settings turns on, and
+// noting in details, which may be nil, how it records the details of each type. The controller must be the host's own; it
+// is told of the ingest so that the lifecycle of a connection reaches it.
+func NewGraphIngest(ctrl Controller, sink graphhistory.Sink, settings GraphHistorySettings, log logging.Logger, details *GraphHistoryDetailsRecord) *GraphIngest {
 	implementation, _ := ctrl.(*controller)
 	ingest := newGraphIngest(implementation, sink, settings, log, ingestSystemClock{})
+	ingest.details = details
 	if implementation != nil {
 		implementation.graphIngest.Store(ingest)
 	}
@@ -70,7 +77,7 @@ func newGraphIngest(ctrl *controller, sink graphhistory.Sink, settings GraphHist
 	ctx, cancel := context.WithCancel(context.Background())
 	ingest := &GraphIngest{
 		ctrl: ctrl, sink: sink, settings: settings, log: log, clock: clock, ctx: ctx, cancel: cancel,
-		work: sync.WaitGroup{}, noRoom: atomic.Bool{}, mu: sync.Mutex{}, stopped: false, connections: make(map[ingestConnectionKey]*ingestConnection),
+		work: sync.WaitGroup{}, details: nil, noRoom: atomic.Bool{}, mu: sync.Mutex{}, stopped: false, connections: make(map[ingestConnectionKey]*ingestConnection),
 	}
 	sink.SetEventHandler(ingest.onSinkEvent)
 	return ingest

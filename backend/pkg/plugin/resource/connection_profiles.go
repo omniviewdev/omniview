@@ -815,5 +815,8 @@ func (c *controller) RemoveConnection(ctx context.Context, pluginID, connectionI
 	}
 	defer finishResource(ctx, &retErr)
 	_, err = c.changeConnectionProfile(ctx, pluginID, connectionID, "remove", nil, nil)
+	if err == nil {
+		c.graphIngest.Load().connectionRemoved(pluginID, connectionID)
+	}
 	return err
 }

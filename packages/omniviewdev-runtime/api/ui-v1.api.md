@@ -391,6 +391,12 @@ export type GraphHistoryCoverageResult = {
 };
 
 // @public
+export type GraphHistoryCoveredConnection = {
+    readonly pluginID: string;
+    readonly connection: string;
+};
+
+// @public
 export type GraphHistoryDetails = 'recorded' | 'undeclared' | 'sensitive';
 
 // @public
@@ -471,6 +477,26 @@ export type GraphHistoryNodeChange = {
 export type GraphHistoryNodeState = 'live' | 'historical' | 'removed';
 
 // @public
+export type GraphHistoryOlderDetails = {
+    readonly type: string;
+    readonly name: string;
+    readonly state: GraphHistoryOlderDetailsState;
+    readonly recorded?: GraphHistoryDetails;
+    readonly stopped: GraphHistoryInstant;
+    readonly decided: GraphHistoryInstant;
+    readonly before: GraphHistoryInstant;
+    readonly removed: number;
+    readonly finished: GraphHistoryInstant;
+    readonly failure?: GraphHistoryRemovalFailure;
+    readonly compacted: boolean;
+    readonly also: readonly GraphHistoryCoveredConnection[];
+    readonly previous: boolean;
+};
+
+// @public
+export type GraphHistoryOlderDetailsState = 'awaiting' | 'removing' | 'removed' | 'kept';
+
+// @public
 export type GraphHistoryPopulation = {
     readonly environment: string;
     readonly type: string;
@@ -494,6 +520,7 @@ export type GraphHistoryRecordedType = {
     readonly state: GraphHistoryTypeState;
     readonly partial: boolean;
     readonly details?: GraphHistoryDetails;
+    readonly olderDetails?: GraphHistoryOlderDetails;
 };
 
 // @public
@@ -503,6 +530,9 @@ export type GraphHistoryRecording = {
     readonly types: readonly GraphHistoryRecordedType[];
     readonly unrecordedRelationships: readonly string[];
 };
+
+// @public
+export type GraphHistoryRemovalFailure = 'unavailable' | 'limit' | 'timedOut' | 'failed';
 
 // @public
 export type GraphHistoryResource = {

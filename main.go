@@ -55,6 +55,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/devsession"
 	appdiagnostics "github.com/omniviewdev/omniview/internal/diagnostics"
 	diagnosticshost "github.com/omniviewdev/omniview/internal/diagnostics/host"
+	"github.com/omniviewdev/omniview/internal/diskspace"
 	"github.com/omniviewdev/omniview/internal/hostruntime"
 	"github.com/omniviewdev/omniview/internal/instance"
 	"github.com/omniviewdev/omniview/internal/mcprelay"
@@ -672,9 +673,14 @@ func main() {
 		log.Errorw(context.Background(), "graph history unavailable", "errorClass", telemetryutil.ErrorClass(graphHistoryErr))
 	}
 	graphHistorySettings := coresettings.NewGraphHistoryReader(settingsProvider)
-	graphIngest := resource.NewGraphIngest(resourceController, graphHistoryBackend, graphHistorySettings, log.Named("graph-history"))
+	// The host's record of how it recorded the details of each type, and of what a person decided about the older ones: the history
+	// cannot say whether a version ever held details, so only this can.
+	graphDetails := resource.NewGraphHistoryDetailsRecord(stateDir.RootDir(), log.Named("graph-history"))
+	graphIngest := resource.NewGraphIngest(resourceController, graphHistoryBackend, graphHistorySettings, log.Named("graph-history"), graphDetails)
+	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on.
 	graphHistory := resource.NewGraphHistoryService(resourceController.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
-		graphHistorySettings, graphIngest, resource.NewGraphHistoryActivity(activityService), log.Named("graph-history"))
+		graphHistorySettings, graphIngest, resource.NewGraphHistoryActivity(activityService), log.Named("graph-history"),
+		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
 
 	settingsController := settings.NewController(log, settingsStore)
 	coreSettings.AttachPlugins(settingsController)

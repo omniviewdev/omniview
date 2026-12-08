@@ -40,6 +40,9 @@ const (
 	graphHistoryDay = 24 * time.Hour
 	// graphHistoryCompactTimeout bounds one compaction, which grows with the size of the file.
 	graphHistoryCompactTimeout = 30 * time.Minute
+	// graphHistoryCompactionRoom is how many times the size of the file the free disk space is that compacting may need, as
+	// [graphhistory.Maintenance.Compact] says.
+	graphHistoryCompactionRoom = 2
 	// graphHistoryActivityOwner owns the activities of the history in the host's activity list.
 	graphHistoryActivityOwner = "native:graph-history"
 	// graphHistoryTaskSucceeded and graphHistoryTaskFailed are the states that end an activity.
@@ -93,11 +96,13 @@ func (a graphHistoryActivity) Begin(title string) func(bool) {
 	}
 }
 
-// graphHistoryMaintenance is the loop of the service and what ends it.
+// graphHistoryMaintenance is the loop of the service and what ends it. A person's choice about older details wakes it, so that a
+// removal does not wait for the next look.
 type graphHistoryMaintenance struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	done   chan struct{}
+	wake   chan struct{}
 }
 
 // ServiceStartup starts the loop that keeps the history within the retention and the size the person set.
@@ -136,9 +141,14 @@ func (s *GraphHistoryService) maintain(ctx context.Context, done chan struct{}) 
 		case <-ctx.Done():
 			return
 		case <-s.clock.After(wait):
+		case <-s.maintenance.wake:
 		}
 		s.trim(ctx)
 		wait = graphHistoryLookEvery
+		if s.maintainDetails(ctx) {
+			// A removal gave the loop back after its budget: the retention and the size limit were looked at, and it goes on after the shortest pause.
+			wait = graphHistoryPauseLeast
+		}
 	}
 }
 
@@ -229,9 +239,9 @@ func (s *GraphHistoryService) resumeAfterRoom(ctx context.Context) {
 	}
 }
 
-// Compact gives the space of deleted history back to the operating system. It holds the writers of the history off for as
-// long as it takes and needs free disk of up to twice the size of the file, so it is done when a person asks, and the
-// activity list shows it while it runs.
+// Compact gives the space of deleted history back to the operating system, and removes from its files the bytes of details that
+// were removed from it. It holds the writers of the history off for as long as it takes and needs free disk of up to twice the
+// size of the file, so it is done when a person asks, and the activity list shows it while it runs.
 func (s *GraphHistoryService) Compact(ctx context.Context) error {
 	return s.serve(ctx, "graphhistory.Compact", GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, graphHistoryCompactTimeout, false,
 		func(ctx context.Context, call *graphHistoryCall) error {
@@ -242,11 +252,66 @@ func (s *GraphHistoryService) Compact(ctx context.Context) error {
 			if s.activity != nil {
 				finish = s.activity.Begin("Compacting resource history")
 			}
+			// The instant a compaction began is what the record keeps: a removal step that writes after it began may be behind the rewrite.
+			began := s.clock.Now()
 			err := s.backend.Compact(ctx)
 			finish(err == nil)
 			if err != nil {
 				return s.backendError(ctx, call.operation, err)
 			}
+			s.details().compacted(began)
 			return nil
 		})
+}
+
+// GraphHistoryCompactionCost says what compacting the history asks of the disk, for a window to say it before a person starts one.
+type GraphHistoryCompactionCost struct {
+	// FileBytes is the size of the history's main file.
+	FileBytes int64 `json:"fileBytes"`
+	// NeededBytes is the free space compacting may need: up to twice FileBytes, as [graphhistory.Maintenance.Compact] says.
+	NeededBytes int64 `json:"neededBytes"`
+	// FreeBytes is the space still free on the disk that holds the history. It says nothing while FreeKnown is false.
+	FreeBytes uint64 `json:"freeBytes"`
+	// FreeKnown is false when the host could not read the free space of the disk, which it then does not guess.
+	FreeKnown bool `json:"freeKnown"`
+}
+
+// GraphHistoryOption sets what the host knows of the service beyond its settings.
+type GraphHistoryOption func(*GraphHistoryService)
+
+// WithDiskSpace gives the service the way to read the free space of the disk that holds the history, which is what the cost of a
+// compaction is set against. Without it the free space is unknown.
+func WithDiskSpace(free func() (uint64, error)) GraphHistoryOption {
+	return func(s *GraphHistoryService) {
+		s.diskFree = free
+	}
+}
+
+// CompactionCost says what compacting the history asks of the disk, so that a window says it before a person starts a compaction that
+// holds recording off for as long as it takes: the size of the history's file, the free space compacting may need (up to twice that
+// size, as Compact says) and the free space the disk has, when the host can read it. It compacts nothing.
+func (s *GraphHistoryService) CompactionCost(ctx context.Context) (GraphHistoryCompactionCost, error) {
+	var cost GraphHistoryCompactionCost
+	err := s.serve(ctx, "graphhistory.CompactionCost", GraphHistoryTarget{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}, Reference: nil}, s.readTimeout, false,
+		func(ctx context.Context, call *graphHistoryCall) error {
+			if err := s.available(ctx, call.target); err != nil {
+				return s.backendError(ctx, call.operation, err)
+			}
+			usage, err := s.backend.Usage(ctx)
+			if err != nil {
+				return s.backendError(ctx, call.operation, err)
+			}
+			cost = GraphHistoryCompactionCost{FileBytes: usage.FileBytes, NeededBytes: graphHistoryCompactionRoom * usage.FileBytes, FreeBytes: 0, FreeKnown: false}
+			if s.diskFree == nil {
+				return nil
+			}
+			free, freeErr := s.diskFree()
+			if freeErr != nil {
+				s.log.Warnw(ctx, "the free space of the disk that holds the graph history could not be read", "errorClass", telemetryutil.ErrorClass(freeErr))
+				return nil
+			}
+			cost.FreeBytes, cost.FreeKnown = free, true
+			return nil
+		})
+	return cost, err
 }
