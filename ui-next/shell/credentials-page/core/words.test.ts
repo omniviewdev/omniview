@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { GENERIC_FAILURE, NO_KEYCHAIN_BUILD, PAGE, REASON_CODES, REASONS, REMOVAL_LIST_CODE, REMOVAL_LIST_TEXT, TIMEOUT_CODE, TYPE_WORDS, UNKNOWN_REASON } from './words';
+import { GENERIC_FAILURE, NO_KEYCHAIN_BUILD, PAGE, REASON_CODES, REASONS, RESET, REMOVAL_LIST_CODE, REMOVAL_LIST_TEXT, TIMEOUT_CODE, TYPE_WORDS, UNKNOWN_REASON } from './words';
 
 // The page has words of its own for the store's states: a title and one short line. The host sends a code for each reason, not a sentence, so these tests read the Go source that names the reasons and the codes (`credential_service_errors.go`,
 // `credential_stored.go`) and fail when a reason or a code the host added has no words, or one the page words is no longer the host's.
@@ -65,5 +65,16 @@ describe('the words that are the page\'s own', () => {
       expect(words.title.length).toBeLessThanOrEqual(32);
       expect(words.hint.length).toBeLessThanOrEqual(56);
     }
+
+    for (const words of [RESET.done, RESET.failed]) {
+      expect(words.title.length).toBeLessThanOrEqual(32);
+      expect(words.hint.length).toBeLessThanOrEqual(56);
+    }
+  });
+
+  it('says what the reset erases as the host does, in one sentence, and the phrase to type', () => {
+    expect(errors).toContain('"erases every stored credential and binding of every plugin on this installation"');
+    expect(RESET.message).toBe('Erases every stored credential and binding of every plugin on this installation.');
+    expect(RESET.phrase).toBe('erase credentials');
   });
 });

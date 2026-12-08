@@ -30,7 +30,7 @@ describe('panelOf: the state of the store', () => {
   });
 
   it('says a locked keychain in a title and one line, as a warning that clears by itself', () => {
-    expect(panelOf(status('custody-locked', 'retry'))).toEqual({ tone: 'warning', title: 'Keychain locked', line: 'Unlock it, then try again.', recovery: 'clears', reason: 'custody-locked' });
+    expect(panelOf(status('custody-locked', 'retry'))).toEqual({ tone: 'warning', title: 'Keychain locked', line: 'Unlock it, then try again.', recovery: 'clears', reason: 'custody-locked', resettable: false });
   });
 
   it('tells the keychain that did not answer (which clears) from the build that has none (which only another build ends), by the one thing the host says: whether it clears', () => {
@@ -46,6 +46,16 @@ describe('panelOf: the state of the store', () => {
     }
 
     expect(panelOf(status('unsupported-version', 'user'))).toMatchObject({ tone: 'warning', recovery: 'person', title: 'Store from a newer version' });
+  });
+
+  it('marks as resettable exactly the states that only a reset ends: the ones the host says only a person ends, a build with no keychain included', () => {
+    for (const reason of ['key-missing', 'kind-mismatch', 'damaged', 'unsupported-version', 'owed-list-unreadable', 'no-custody']) {
+      expect({ reason, resettable: panelOf(status(reason, 'user'))?.resettable }).toEqual({ reason, resettable: true });
+    }
+
+    for (const [reason, recovery] of [['custody-locked', 'retry'], ['no-custody', 'retry'], ['io', 'retry'], ['unavailable', 'retry'], ['damaged', 'unknown']] as const) {
+      expect({ reason, recovery, resettable: panelOf(status(reason, recovery))?.resettable }).toEqual({ reason, recovery, resettable: false });
+    }
   });
 
   it('says the failures of the file system and of the store as warnings that clear', () => {

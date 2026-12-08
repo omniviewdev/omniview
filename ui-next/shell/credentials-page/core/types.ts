@@ -67,6 +67,8 @@ export type CredentialsClient = {
   readonly onEvent: (listener: (event: CredentialEvent) => void) => () => void;
   /** Calls `listener` when the inventory of plugins may have changed. Answers the function that stops it. */
   readonly onInventoryChanged: (listener: () => void) => () => void;
+  /** `ResetCredentialStore`: erases every stored credential and binding of every plugin on this installation, and answers the status afterwards. It sends the one value the host accepts. A failed reset rejects with the error alone: the status is read afterwards. */
+  readonly reset: () => Promise<WireStatus>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };
@@ -177,6 +179,8 @@ export type StorePanel = {
   /** `clears`: the host says trying again can help; `person`: it says only a person ends it; `build`: only another build does; `unknown`: the host said a word this page does not know. */
   readonly recovery: 'clears' | 'person' | 'build' | 'unknown';
   readonly reason: string;
+  /** Only a reset ends it: the page offers one. */
+  readonly resettable: boolean;
 };
 
 /** What a failure of a read says, and what the page does about it: nothing, for a read that was cancelled. */

@@ -2,13 +2,14 @@ import { PluginManager } from '@omniviewdev/runtime/api';
 import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as CredentialService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
+import { CredentialStoreErasure } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import { eventOf, EVENTS } from './core/read';
 import type { CredentialsClient } from './core/types';
 
-// The credential service as the page reads it: the generated binding, over the seam the page is written against (`CredentialsClient`). Only the READS are here: the page of this slice changes nothing. Plugin code runs in this realm and imports
+// The credential service as the page uses it: the generated binding, over the seam the page is written against (`CredentialsClient`). The reads, and the one call that changes the store: the reset, which a person confirms in a dialog. Plugin code runs in this realm and imports
 // `@omniviewdev/runtime` and its entries, so a binding exported from any of them is one every plugin can call: this one is not exported from them, and is imported from here, as the host's other private bindings are (`shell/settings/visualService.ts`). That keeps
-// the calls out of the shared modules; it is NOT an access check, and the credential service cannot tell the host's page from a plugin's code. The audit gate keeps denying the methods that change a credential to a remote view-only browser; these reads are allowed.
+// the calls out of the shared modules; it is NOT an access check, and the credential service cannot tell the host's page from a plugin's code. The audit gate keeps denying the methods that change a credential, the reset among them, to a remote view-only browser; the reads are allowed.
 
 /** A call of the generated binding: a promise that can be cancelled. */
 type Cancellable<T> = Promise<T> & { readonly cancel: () => Promise<void> };
@@ -44,6 +45,8 @@ export const credentialsClient: CredentialsClient = {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialBindings(plugin, connection), signal);
   },
+  // The reset sends the one value the host accepts (anything else erases nothing). A failed reset rejects with the error alone, so the page reads the status afterwards.
+  reset: async () => CredentialService.ResetCredentialStore(CredentialStoreErasure.CredentialStoreEraseEverything),
   // The manifest is the source of truth for the capability (`declaresCredential`, `credential_bind.go`): what a running process advertises cannot widen what the installed plugin was declared to do.
   plugins: async (signal) => {
     signal.throwIfAborted();

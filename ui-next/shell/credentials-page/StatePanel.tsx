@@ -1,26 +1,28 @@
 import { EmptyState, PageHeader } from '@omniviewdev/kit';
 import type { Panel } from './core/body';
-import { PAGE } from './core/words';
+import { PAGE, RESET } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { glyphOf } from './look';
 import type { CredentialsStore } from './store';
 
 // What the main area says when there is no list to draw: ONE centred panel (a glyph, a title, one short line and the action that leads out of it, if there is one) under the page's header, which keeps its Refresh. It takes the place of the list.
 
-type PanelProps = { readonly panel: Panel; readonly store: Pick<CredentialsStore, 'refresh' | 'cancel'>; readonly reading: boolean };
+type PanelProps = { readonly panel: Panel; readonly store: Pick<CredentialsStore, 'refresh' | 'cancel'>; readonly reading: boolean; /** The person asked to reset the store: the page opens its dialog. */ readonly onReset: () => void };
 
-export function StatePanel({ panel, store, reading }: PanelProps) {
+export function StatePanel({ panel, store, reading, onReset }: PanelProps) {
   const action =
     panel.action === undefined
       ? undefined
       : panel.action === 'stop'
         ? { label: PAGE.stop, onSelect: store.cancel }
-        : {
-          label: PAGE.retry,
-          onSelect: () => {
-            void store.refresh();
-          },
-        };
+        : panel.action === 'reset'
+          ? { label: panel.id === 'resetFailed' ? RESET.again : RESET.action, onSelect: onReset }
+          : {
+            label: PAGE.retry,
+            onSelect: () => {
+              void store.refresh();
+            },
+          };
   return (
     <>
       <PageHeader
