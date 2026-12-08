@@ -4,6 +4,8 @@
   .rail {
     position: relative;
     grid-column: 1;
+    /* The track is 45 px: the 40 px rail, then 5 px of chrome after it, so the rail has the window gutter (5 px) on its left and the same on its right. */
+    inline-size: 40px;
     display: flex;
     flex-direction: column;
     min-inline-size: 0;

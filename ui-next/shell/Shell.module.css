@@ -40,7 +40,7 @@
   }
 
   .frame[data-rail] {
-    --_rail: 40px;
+    --_rail: 45px;
   }
 
   .frame[data-sidebar] {
