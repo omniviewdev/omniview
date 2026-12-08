@@ -1,7 +1,7 @@
 import { Badge, DataTable, Link, MissingValue, Text, tip, type DataTableColumn, type DataTableSort } from '@omniviewdev/kit';
 import { useState } from 'react';
 import type { Cell, Envelope, EnvelopeEnd } from '../core/envelope';
-import { cellText, isNumeric, linkOf, placeOf, rowsOf, sentenceOf, sortKeyOf, tipOf, type LinkContext, type Reading, type ResultRow } from '../core/results';
+import { cellText, isNumeric, linkOf, placeOf, rangeMarkOf, rowsOf, sentenceOf, sortKeyOf, tipOf, type LinkContext, type Reading, type ResultRow } from '../core/results';
 import { CELL, STATEMENT } from '../words';
 
 // The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a link to it (the Explore view, at the instant the answer is as of), a label recorded by name only is a lock, a value that is not
@@ -26,6 +26,17 @@ function End({ end, read }: { readonly end: EnvelopeEnd; readonly read: Reading 
 }
 
 type CellProps = { readonly cell: Cell | undefined; readonly type: string; readonly read: Reading; readonly link: LinkContext };
+
+/** The tilde after a cell that holds a resource or a relationship whose time is only a bound, with the range as its name and its tip: nothing for a cell that holds none. */
+function RangeMark({ cell, read }: { readonly cell: Cell; readonly read: Reading }) {
+  const mark = rangeMarkOf(cell, read);
+  return mark === undefined ? null : (
+    <>
+      {' '}
+      <Badge focusable={false} {...mark} />
+    </>
+  );
+}
 
 function CellView({ cell, type, read, link }: CellProps) {
   if (cell === undefined) {
@@ -58,6 +69,7 @@ function CellView({ cell, type, read, link }: CellProps) {
         <Text as="span" tone="muted">
           {CELL.kindAt(read.kindName(cell.node.kind), placeOf(cell.node.scope))}
         </Text>
+        <RangeMark cell={cell} read={read} />
       </Text>
     );
   }
@@ -67,11 +79,17 @@ function CellView({ cell, type, read, link }: CellProps) {
     return (
       <Text as="span" {...tip(tipOf(cell, read))}>
         <End end={from} read={read} /> {words} <End end={to} read={read} />
+        <RangeMark cell={cell} read={read} />
       </Text>
     );
   }
 
-  return <>{cellText(cell, read)}</>;
+  return (
+    <>
+      {cellText(cell, read)}
+      <RangeMark cell={cell} read={read} />
+    </>
+  );
 }
 
 type ResultsProps = { readonly envelope: Envelope; readonly read: Reading; readonly link: LinkContext };

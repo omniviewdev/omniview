@@ -564,7 +564,9 @@ export type GraphHistoryDiagnostic = { readonly message: string; readonly line: 
  * The result of a statement: the envelope, or the diagnostic of its refusal, never both. A statement refused without a
  * diagnostic is not a result but the host's error for an invalid request. A window rejects an envelope version it does not
  * know: the version is 1, and the host has checked the envelope against the rules of its seam (a label recorded by name only is
- * the cell `{"withheld": true}`, a relationship says its sense in `inverse`, and no label holds a control character).
+ * the cell `{"withheld": true}`, a relationship says its sense in `inverse`, and no label holds a control character). A node or an
+ * edge of the envelope's graph whose time the history noticed only after a gap carries the start of that gap (`valid_from_gap`,
+ * `valid_to_gap`), as a version's `fromGap` and `toGap` say it.
  */
 export type GraphHistoryStatementResult =
   | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null }

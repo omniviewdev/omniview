@@ -60,6 +60,19 @@ describe('Badge', () => {
   it('refuses a badge with no name, or with nothing to draw', () => {
     expect(() => render(<Badge icon="lock" label="  " />)).toThrow(/needs a label/u);
     expect(() => render(<Badge label="Nothing" />)).toThrow(/glyph or a count/u);
+    expect(() => render(<Badge icon="lock" range label="Two glyphs" />)).toThrow(/one glyph/u);
+  });
+
+  it('draws the tilde of a time known only as a range in place of a glyph, hidden from a screen reader that reads the name', () => {
+    const { rerender } = render(<Badge range label="Between Dec 6 and Dec 7" detail="Found after a gap." />);
+    const bare = screen.getByRole('img', { name: 'Between Dec 6 and Dec 7' });
+    expect(bare.textContent).toBe('~');
+    expect(bare.querySelector('svg')).toBeNull();
+    expect(bare.querySelector('[data-ov-part="range"]')?.getAttribute('aria-hidden')).toBe('true');
+    expect(bare.getAttribute('data-ov-tip')).toBe('Between Dec 6 and Dec 7\nFound after a gap.');
+    rerender(<Badge range count={3} label="Times are ranges" />);
+    const counted = screen.getByRole('img', { name: 'Times are ranges: 3' });
+    expect(counted.textContent).toBe('~3');
   });
 
   it('passes data attributes through to the image', () => {

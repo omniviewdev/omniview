@@ -707,6 +707,12 @@ export const STATEMENT = {
     complete: { label: 'Complete', detail: 'Nothing was left out.' },
     unsure: { label: 'Not known complete', detail: 'It is not known whether the answer is complete.' },
     timeUnknown: { label: 'Time unknown', detail: 'The time it read is not known.' },
+    /** The mark under the result of an answer that holds times that are only bounds: `rows` says what a counted row has, `instants` what the cells of bare instants can’t say. */
+    ranges: {
+      label: 'Times are ranges',
+      rows: 'A resource or a relationship in these rows was found after a gap in what was observed, so its time is known only to lie between two moments.',
+      instants: 'Some time in the cells of this answer was found after a gap in what was observed. A cell of a time can’t say which, and when it happened lies earlier.',
+    },
   },
   asOf: (moment: string): string => `As of ${moment}`,
   readNow: (moment: string): string => `Now, ${moment}`,
@@ -775,6 +781,16 @@ export const CELL = {
   address: {
     kind: (token: string): string => `Kind: ${token}`,
     place: (dimension: string, value: string): string => `${dimensionLabel(dimension)}: ${value}`,
+  },
+  /**
+   * A resource or a relationship whose time is only a bound: the history noticed it after a gap in what it observed, so the state began (or ended) some time between the start of the gap and the moment it was noticed. The mark beside a cell is a
+   * tilde, as in the lists; this is its name (what it says of the cell's own state) and its tip. `some` names the mark of a cell that holds several, a list or a path.
+   */
+  range: {
+    began: (after: string, by: string): string => `Began between ${after} and ${by}`,
+    ended: (after: string, by: string): string => `Ended between ${after} and ${by}`,
+    some: 'Times are ranges',
+    detail: 'Found after a gap in what was observed, so the time is not known more closely.',
   },
 } as const;
 

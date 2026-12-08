@@ -171,3 +171,70 @@ func TestTheTextOfARefusalOfAStatementAnswerSaysTheRuleAndNothingOfTheAnswer(t *
 	assert.NotContains(t, err.Error(), "\x01")
 	assert.NotContains(t, err.Error(), "token", "nor the key of a label")
 }
+
+// A time of a node or a relationship that the history noticed only after a gap carries the start of that gap, with the meaning of
+// Version.FromGap and ToGap. The host checks what can be checked of it.
+
+const (
+	gapStart  = "2026-11-17T02:00:00.000000Z"
+	instantAt = "2026-11-17T02:14:00.000000Z"
+	laterAt   = "2026-11-17T03:30:00.123456Z"
+)
+
+func TestAStatementAnswerMayMarkTheTimesOfANodeAndOfARelationshipAsBounds(t *testing.T) {
+	for name, times := range map[string]map[string]any{
+		"a state that began after a gap":                        {"valid_from": instantAt, "valid_from_gap": gapStart},
+		"a state that ended after a gap":                        {"valid_from": gapStart, "valid_to": laterAt, "valid_to_gap": instantAt},
+		"a state of which both times are bounds":                {"valid_from": instantAt, "valid_from_gap": gapStart, "valid_to": laterAt, "valid_to_gap": instantAt},
+		"a gap that starts at the instant it qualifies":         {"valid_from": instantAt, "valid_from_gap": instantAt},
+		"a state that was seen as it happened":                  {"valid_from": instantAt, "valid_to": laterAt},
+		"a state that is current and has no time of its own":    {"valid_from": nil, "valid_to": nil, "valid_from_gap": nil},
+		"a state that the history holds none of at the instant": {},
+	} {
+		document := envelope()
+		for key, value := range times {
+			nodeAt(t, document, 0)[key] = value
+			edgeAt(t, document, 0)[key] = value
+		}
+
+		require.NoError(t, answerOf(t, document).Validate(), name)
+	}
+}
+
+func TestAStatementAnswerWhoseTimesAreNotWhatTheSeamSaysIsRefused(t *testing.T) {
+	for name, times := range map[string]map[string]any{
+		"a gap for a beginning that is not given":                     {"valid_from_gap": gapStart},
+		"a gap for an end that is not given":                          {"valid_from": instantAt, "valid_to_gap": gapStart},
+		"a gap that starts after the beginning it qualifies":          {"valid_from": gapStart, "valid_from_gap": instantAt},
+		"a gap that starts after the end it qualifies":                {"valid_from": gapStart, "valid_to": instantAt, "valid_to_gap": laterAt},
+		"a gap that is not an instant":                                {"valid_from": instantAt, "valid_from_gap": "before"},
+		"a gap that is empty":                                         {"valid_from": instantAt, "valid_from_gap": ""},
+		"a gap in microseconds, as the history writes an instant":     {"valid_from": instantAt, "valid_from_gap": "1700000000000002"},
+		"a gap with fewer than six fractional digits":                 {"valid_from": instantAt, "valid_from_gap": "2026-11-17T02:00:00Z"},
+		"a gap with a zone that is not UTC":                           {"valid_from": instantAt, "valid_from_gap": "2026-11-17T02:00:00.000000+01:00"},
+		"a gap on a day that does not exist":                          {"valid_from": instantAt, "valid_from_gap": "2026-02-30T02:00:00.000000Z"},
+		"a beginning that is not canonical, with a gap":               {"valid_from": "2026-11-17T02:14:00Z", "valid_from_gap": gapStart},
+		"a beginning that is not canonical, with none":                {"valid_from": "yesterday"},
+		"an end that is not canonical":                                {"valid_from": instantAt, "valid_to": "2026-11-17 03:30:00"},
+		"a gap that is a number":                                      {"valid_from": instantAt, "valid_from_gap": 1700000000000002},
+		"a name spelled another way, with a gap that would be marked": {"valid_from": instantAt, "Valid_From_Gap": gapStart},
+		"a name given in two spellings":                               {"valid_from": instantAt, "valid_from_gap": gapStart, "VALID_FROM_GAP": gapStart},
+	} {
+		for _, held := range []string{"node", "edge"} {
+			document := envelope()
+			target := nodeAt(t, document, 0)
+			if held == "edge" {
+				target = edgeAt(t, document, 0)
+			}
+			for key, value := range times {
+				target[key] = value
+			}
+
+			err := answerOf(t, document).Validate()
+
+			require.ErrorIs(t, err, graphhistory.ErrStatementAnswer, name+" of a "+held)
+			require.NotErrorIs(t, err, graphhistory.ErrInvalid, name+": it is a fault of the implementation")
+			require.NotContains(t, err.Error(), gapStart, name+": the text of a refusal holds nothing of the answer")
+		}
+	}
+}

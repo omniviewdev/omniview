@@ -92,6 +92,7 @@ export type BadgeProps = {
     readonly label: string;
     readonly detail?: string | undefined;
     readonly icon?: IconName | undefined;
+    readonly range?: boolean | undefined;
     readonly count?: number | undefined;
     readonly atLeast?: boolean | undefined;
     readonly tone?: ChipTone | undefined;

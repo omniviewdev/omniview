@@ -159,12 +159,36 @@
 // "dst_ref" (their refs), "type", "label", "inverse", "valid_from" and "valid_to". An edge reads from "src" to "dst" unless
 // "inverse" is true.
 //
+// An instant of a node or an edge may be only a bound. The history notices a change that happened while nobody observed at the first
+// listing after the gap, and its true time lies in the gap ([Version.FromGap]). So a node and an edge may carry "valid_from_gap" and
+// "valid_to_gap": each is an instant with the meaning of [Version.FromGap] and [Version.ToGap] for the "valid_from" and "valid_to"
+// beside it. It is the start of the gap that instant fell in, the last instant at which the population was observed before it, so
+// that the state began (or ended) some time after it and no later than the instant it qualifies. The member is absent when the
+// history saw the instant as it happened, when it noticed it at the first listing of its population (which ends no gap), and when the
+// state has not ended. An edge is marked by the gaps of the population of the resource that holds it, the one "src_ref" names
+// ([LinkChange.AtGap]). The host checks what can be checked ([StatementResult.Validate]): that these instants are canonical, that a
+// gap qualifies an instant that is given, and that it starts no later than that instant. It cannot check that a mark is true.
+//
+// An implementation marks what its evidence shows, and says when the evidence was cut: it reads the gaps of the populations of the
+// answer within a bound, as a read of a page does. When it did not read them all it names "scan" in "truncated" and in "cuts", marks
+// the instants it found to be bounds, and an instant without a mark is then not known to have been seen as it happened. An
+// implementation never marks an instant it does not know to be a bound, and never gives a gap it did not read.
+//
+// A cell that is a bare instant ({"time": ...}, in a column of type [ColumnTimestamp], or in a list or a map), such as the cell a
+// statement gives for "RETURN n.valid_from", has no member for the mark. [ColumnTimestamp] is the type of every column of instants
+// and says nothing of one cell, so the answer has no other type for it: when a cell of a row holds an instant that is the
+// "valid_from" or "valid_to" of a state and is only a bound, "meta.bounded_instants" is true, and it is the one thing a window can say
+// of such a cell. It does not mean the graph holds a mark: nodes and edges carry their own. It is absent or false when no cell is
+// known to hold a bound, which is not known to hold none while "scan" is named. An instant that is a fact of the resource (a
+// timestamp attribute) is exact, and sets nothing.
+//
 // The meta says how far to trust the answer, in terms that do not need the implementation's words: "as_of" (the instant the answer is
 // as of, which is the time of the statement when "live" is true), "live", "complete", "truncated" (the bounds that cut it, as names:
 // "depth", "nodes", "edges", "fan_out", "rows", "scan"), "cuts" (each bound that stopped an operation: "op", "causes", "effect", which
 // is "incomplete" or "bound", and "note"), "limit_reached" (the statement's own LIMIT withheld rows), "partial" and "unobserved" (the
 // populations that were not observed, each {"env", "kind", "scope"}, with "unobserved_total"), "budgets" ("max_rows", and others),
-// and "notices" (sentences). A reader ignores a member it does not know.
+// "bounded_instants" (true when a cell of a row holds an instant that is only a bound, as above) and "notices" (sentences, which a
+// window does not draw). A reader ignores a member it does not know.
 //
 // The instant of a statement is a parameter of the request, [StatementQuery.At], so that the text stays as the person wrote it. The
 // meta says which instant applied.

@@ -232,7 +232,7 @@ export function statementNotesOf(state: GraphSnapshot, say: Say): readonly State
 
 /**
  * The line under the result, with no sentence: how many rows (`5+` when a limit cut them, in the warning tone, with what cut it as its tip), a mark for what the answer may get wrong (partly observed; the statement's own limit, as the number it held the answer to) or, when it leaves out nothing, that it is complete or not known to be,
- * then the time it was read as of, a mark when the time shown was not applied, and how long the read took. A mark is a glyph with a name, and its sentence is its tip.
+ * then, when a time of the answer is only a bound (a resource or a relationship found after a gap, or a bare instant that the answer says is one), the tilde of a range with the number of rows that hold one, the time it was read as of, a mark when the time shown was not applied, and how long the read took. A mark is a glyph with a name, and its sentence is its tip.
  */
 export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly start: readonly StatusSummaryItem[]; readonly end: readonly StatusSummaryItem[] } {
   const { view } = state.advanced;
@@ -259,6 +259,14 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly st
 
   if (marks.length === 0 && cut === undefined) {
     marks.push(meta.complete ? { icon: 'circle-check', ...STATEMENT.marks.complete } : { icon: 'circle-dashed', tone: 'warning', ...STATEMENT.marks.unsure });
+  }
+
+  // One mark for the times that are only bounds, with the number of rows that hold a resource or a relationship with one. A cell that is a bare instant can’t carry the mark, so the answer says so as a whole (`boundedInstants`): the mark then has no number
+  // when no row is counted. It follows the mark of completeness: that nothing was left out is still true.
+  const { boundedRows } = view.envelope;
+  if (boundedRows > 0 || meta.boundedInstants) {
+    const detail = [boundedRows > 0 ? STATEMENT.marks.ranges.rows : '', meta.boundedInstants ? STATEMENT.marks.ranges.instants : ''].filter((sentence) => sentence !== '').join(' ');
+    marks.push({ range: true, ...(boundedRows > 0 ? { count: boundedRows } : {}), label: STATEMENT.marks.ranges.label, detail });
   }
 
   // A cut is the count itself, `5+` in the warning tone, with its sentence for a tip: a glyph beside it would say the same again.

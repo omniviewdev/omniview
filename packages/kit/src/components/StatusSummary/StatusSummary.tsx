@@ -73,7 +73,7 @@ function itemOf(item: StatusSummaryItem): ReactElement {
   if ('badge' in item) {
     return (
       <span className={styles.item} data-ov-part="item" data-ov-kind="badge">
-        <Badge icon={item.badge.icon} count={item.badge.count} atLeast={item.badge.atLeast} tone={item.badge.tone} pulse={item.badge.pulse} spin={item.badge.spin} label={item.badge.label} detail={item.badge.detail} focusable={item.badge.focusable} />
+        <Badge icon={item.badge.icon} range={item.badge.range} count={item.badge.count} atLeast={item.badge.atLeast} tone={item.badge.tone} pulse={item.badge.pulse} spin={item.badge.spin} label={item.badge.label} detail={item.badge.detail} focusable={item.badge.focusable} />
       </span>
     );
   }

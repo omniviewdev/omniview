@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answerRows, catalogOf, CONNECTION, COMPLETE, info, PLUGIN, recording, refusal, settle, WIRE_TIME, world, type World } from '../testing';
+import { answerRows, catalogOf, CONNECTION, COMPLETE, info, PLUGIN, recording, refusal, settle, WIRE_TIME, wireNode, world, type World } from '../testing';
 import type { GraphHistoryCatalog } from '@omniviewdev/runtime/models';
 import { catalogueOf, examplesOf, failureRowsOf, statementFooterOf, statementNotesOf, type StatementNote } from './advanced';
 import { instantOfWire } from './envelope';
@@ -434,6 +434,33 @@ describe('the line under the result', () => {
     expect((await footer({ live: false, as_of: '2026-11-16T00:00:00.000000Z' })).end[0]).toEqual({ text: `As of ${say.moment(instantOfWire('2026-11-16T00:00:00.000000Z') ?? '')}`, tone: 'muted' });
     expect((await footer({ live: false, as_of: undefined })).end[0]).toMatchObject({ badge: { icon: 'circle-dashed', label: 'Time unknown' } });
     expect((await footer({ live: true, as_of: undefined })).end[0]).toEqual({ text: 'Now', tone: 'muted' });
+  });
+
+  it('says the times that are only bounds by one tilde after the mark of completeness, with the number of rows that hold a resource or a relationship found after a gap', async () => {
+    const gapped = { ...wireNode('widgets', 'w1'), valid_from_gap: '2026-11-17T02:00:00.000000Z' };
+    const made = await answered(answerRows([['n', 'node']], [[{ node: 0 }], [{ node: 1 }], [{ node: 2 }]], { graph: { nodes: [gapped, wireNode('widgets', 'w2'), { ...gapped, ref: wireNode('widgets', 'w3').ref }], edges: [] } }));
+
+    expect(statementFooterOf(made.model.getSnapshot(), say).start).toEqual([
+      { value: '3', label: 'rows' },
+      { badge: { icon: 'circle-check', label: 'Complete', detail: 'Nothing was left out.' } },
+      { badge: { range: true, count: 2, label: 'Times are ranges', detail: 'A resource or a relationship in these rows was found after a gap in what was observed, so its time is known only to lie between two moments.' } },
+    ]);
+  });
+
+  it('says a bare instant that is a bound as the same mark with no number, since no row can be counted, and says both when both hold', async () => {
+    const bare = await footer({ bounded_instants: true });
+    expect(bare.start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-check' } }, { badge: { range: true, label: 'Times are ranges', detail: expect.stringContaining('A cell of a time can’t say which') as string } }]);
+    expect(bare.start[2]).not.toHaveProperty('badge.count');
+
+    const gapped = { ...wireNode('widgets', 'w1'), valid_from_gap: '2026-11-17T02:00:00.000000Z' };
+    const both = await answered(answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped], edges: [] }, meta: { bounded_instants: true } }));
+    expect(statementFooterOf(both.model.getSnapshot(), say).start[2]).toMatchObject({ badge: { range: true, count: 1, detail: expect.stringMatching(/between two moments\. Some time in the cells/u) as string } });
+  });
+
+  it('says no such mark of an answer none of whose times is a bound, whatever its notices say', async () => {
+    const made = await answered(answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { notices: ['valid_from or valid_to of some versions in this answer is a bound.'] } }));
+
+    expect(statementFooterOf(made.model.getSnapshot(), say).start).toEqual([{ value: '1', label: 'row' }, { badge: { icon: 'circle-check', label: 'Complete', detail: 'Nothing was left out.' } }]);
   });
 
   it('is none until there is an answer', async () => {

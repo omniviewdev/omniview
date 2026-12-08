@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { addressKeyOf, requestOf } from '../route';
-import { readEnvelope, type Cell } from './envelope';
+import { instantOfWire, readEnvelope, type Cell } from './envelope';
 import { sayOf } from './present';
-import { addressOf, cellText, isNumeric, linkOf, placeOf, rowsOf, sortKeyOf, tipOf, type Reading } from './results';
+import { addressOf, cellText, isNumeric, linkOf, placeOf, rangeMarkOf, rowsOf, sortKeyOf, tipOf, type Reading } from './results';
 
 // What the table says of the cells of an answer: each cell in plain text, the sort key of a column, and where a link to a resource of the answer goes.
 
@@ -163,21 +163,21 @@ describe('the rows of an answer', () => {
 
 describe('the address of a resource of an answer', () => {
   it('names the provider of the kinds, the kind by its token, the name as the id, and no authority: the reads of the page ask the plugin for the current one', () => {
-    expect(addressOf({ kind: 'widgets', scope: 'region=checkout', name: 'alpha', recorded: true }, 'acme')).toEqual({ provider: 'acme', authority: '', type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' });
+    expect(addressOf({ kind: 'widgets', scope: 'region=checkout', name: 'alpha', recorded: true, bounds: [] }, 'acme')).toEqual({ provider: 'acme', authority: '', type: 'widgets', scope: [{ dimension: 'region', value: 'checkout' }], id: 'alpha' });
   });
 
   it('reads the scope key as the host writes it: dimensions in order, escaped as in a URL query', () => {
-    expect(addressOf({ kind: 'widgets', scope: 'bay=east+wing&zone=a%26b', name: 'alpha', recorded: true }, 'acme')?.scope).toEqual([{ dimension: 'bay', value: 'east wing' }, { dimension: 'zone', value: 'a&b' }]);
-    expect(addressOf({ kind: 'widgets', scope: '', name: 'alpha', recorded: true }, 'acme')?.scope).toEqual([]);
+    expect(addressOf({ kind: 'widgets', scope: 'bay=east+wing&zone=a%26b', name: 'alpha', recorded: true, bounds: [] }, 'acme')?.scope).toEqual([{ dimension: 'bay', value: 'east wing' }, { dimension: 'zone', value: 'a&b' }]);
+    expect(addressOf({ kind: 'widgets', scope: '', name: 'alpha', recorded: true, bounds: [] }, 'acme')?.scope).toEqual([]);
   });
 
   it('is none while the provider is not known, so no link is made to a resource the host could not find', () => {
-    expect(addressOf({ kind: 'widgets', scope: '', name: 'alpha', recorded: true }, '')).toBeUndefined();
+    expect(addressOf({ kind: 'widgets', scope: '', name: 'alpha', recorded: true, bounds: [] }, '')).toBeUndefined();
   });
 });
 
 describe('a link to a resource of an answer', () => {
-  const alpha = { kind: 'widgets', scope: 'region=checkout', name: 'alpha', recorded: true };
+  const alpha = { kind: 'widgets', scope: 'region=checkout', name: 'alpha', recorded: true, bounds: [] };
   const context = { plugin: 'acme', connection: 'north', provider: 'acme', asOf: undefined };
 
   it('opens the Explore view of the Graph page on the resource, for the connection, now for an answer that was read now', () => {
@@ -196,5 +196,42 @@ describe('a link to a resource of an answer', () => {
 
   it('is none without a provider', () => {
     expect(linkOf(alpha, { ...context, provider: '' })).toBeUndefined();
+  });
+});
+
+describe('the mark of a cell whose time is only a bound', () => {
+  const GAP = '2026-11-17T02:00:00.000000Z';
+  const marked = { ...WIDGET, valid_from_gap: GAP };
+  const owned = { ...OWNS, valid_from: '2026-11-17T02:15:00.000000Z', valid_from_gap: GAP, valid_to: '2026-11-17T02:40:00.000000Z', valid_to_gap: '2026-11-17T02:30:00.000000Z' };
+  const row = (...held: unknown[]): readonly Cell[] =>
+    readEnvelope({ version: 1, columns: held.map((_cell, index) => ({ name: `c${String(index)}`, type: 'any' })), rows: [held], graph: { nodes: [marked, SPROCKET], edges: [owned, RUNS] }, meta: META })?.rows[0] ?? [];
+  const markOf = (held: unknown) => {
+    const [cell] = row(held);
+    return cell === undefined ? undefined : rangeMarkOf(cell, read);
+  };
+
+  it('is a tilde named for the range the resource began in, with the reason as its tip', () => {
+    expect(markOf({ node: 0 })).toEqual({ range: true, label: `Began between ${say.moment(instantOfWire(GAP) ?? '')} and ${say.moment(instantOfWire('2026-11-17T02:14:00.000000Z') ?? '')}`, detail: 'Found after a gap in what was observed, so the time is not known more closely.' });
+  });
+
+  it('says both ends of a relationship that began and ended after a gap, in the order they happen', () => {
+    expect(markOf({ edge: 0 })?.label).toBe(
+      `Began between ${say.moment(instantOfWire(GAP) ?? '')} and ${say.moment(instantOfWire('2026-11-17T02:15:00.000000Z') ?? '')}. Ended between ${say.moment(instantOfWire('2026-11-17T02:30:00.000000Z') ?? '')} and ${say.moment(instantOfWire('2026-11-17T02:40:00.000000Z') ?? '')}`,
+    );
+  });
+
+  it('is none for a resource or a relationship that was seen as it happened, and for a value that is not one', () => {
+    expect(markOf({ node: 1 })).toBeUndefined();
+    expect(markOf({ edge: 1 })).toBeUndefined();
+    expect(markOf({ string: 'a' })).toBeUndefined();
+    expect(markOf({ time: '2026-11-17T02:14:00.000000Z' })).toBeUndefined();
+    expect(markOf(null)).toBeUndefined();
+  });
+
+  it('counts the members of a list, a map or a path that have one, and is none when none has', () => {
+    expect(markOf({ list: [{ node: 0 }, { node: 1 }, { edge: 0 }] })).toMatchObject({ range: true, count: 2, label: 'Times are ranges' });
+    expect(markOf({ map: { a: { node: 0 }, b: { string: 'x' } } })).toMatchObject({ count: 1 });
+    expect(markOf({ path: { nodes: [1, 0], edges: [0] } })).toMatchObject({ count: 1 });
+    expect(markOf({ list: [{ node: 1 }, { edge: 1 }] })).toBeUndefined();
   });
 });

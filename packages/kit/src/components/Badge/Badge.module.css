@@ -36,6 +36,11 @@
     flex: none;
   }
 
+  /* The tilde of a time known only as a range: it takes the colour and the type of the badge, and sits as a glyph does. */
+  .range {
+    flex: none;
+  }
+
   .root > b {
     font-weight: 400;
   }

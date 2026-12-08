@@ -680,6 +680,87 @@ describe('the cells of an answer', () => {
   });
 });
 
+describe('the times of an answer that are only bounds', () => {
+  const GAP = '2026-11-17T02:00:00.000000Z';
+  const gapped = (name: string, over: Record<string, unknown> = {}) => ({ ...wireNode('widgets', name), valid_from_gap: GAP, ...over });
+  /** The sentence the history used to add to the notices of an answer, and the page never drew. */
+  const GENERAL = 'valid_from or valid_to of some versions in this answer is the time of the first complete listing after a period in which the history did not observe their type.';
+
+  it('draw the tilde of a range after a resource found after a gap, with the range as its name and its tip, and nothing after one seen as it happened', async () => {
+    const made = await advanced();
+    await ran(made, answerRows([['n', 'node']], [[{ node: 0 }], [{ node: 1 }]], { graph: { nodes: [gapped('w1'), wireNode('widgets', 'w2')], edges: [] } }));
+    const cells = within(result().getByRole('table')).getAllByRole('cell');
+
+    const mark = within(cells[0] ?? document.body).getByRole('img', { name: /^Began between .+ and .+$/u });
+    expect(mark.textContent).toBe('~');
+    expect(mark.getAttribute('data-ov-tip')).toMatch(/^Began between .+ and .+\nFound after a gap in what was observed/u);
+    expect(mark.hasAttribute('tabindex')).toBe(false);
+    expect(within(cells[1] ?? document.body).queryByRole('img')).toBeNull();
+  });
+
+  it('say both ends of a relationship whose beginning and end were both found after a gap', async () => {
+    const made = await advanced();
+    const owns = { src: 'a', dst: 'b', src_ref: wireNode('widgets', 'w1').ref, dst_ref: wireNode('widgets', 'w2').ref, type: 'owns', label: '', inverse: false, valid_from: '2026-11-17T02:14:00.000000Z', valid_from_gap: GAP, valid_to: '2026-11-17T02:40:00.000000Z', valid_to_gap: '2026-11-17T02:30:00.000000Z' };
+    await ran(made, answerRows([['r', 'edge']], [[{ edge: 0 }]], { graph: { nodes: [], edges: [owns] } }));
+
+    const mark = within(within(result().getByRole('table')).getAllByRole('cell')[0] ?? document.body).getByRole('img');
+    expect(mark.getAttribute('aria-label')).toMatch(/^Began between .+ and .+\. Ended between .+ and .+$/u);
+  });
+
+  it('count how many of the resources of a list, a map or a path were found after a gap, in one mark', async () => {
+    const made = await advanced();
+    await ran(made, answerRows([['c', 'any']], [[{ list: [{ node: 0 }, { node: 1 }, { node: 2 }] }]], { graph: { nodes: [gapped('w1'), gapped('w2'), wireNode('widgets', 'w3')], edges: [] } }));
+
+    const mark = within(within(result().getByRole('table')).getAllByRole('cell')[0] ?? document.body).getByRole('img', { name: 'Times are ranges: 2' });
+    expect(mark.textContent).toBe('~2');
+  });
+
+  it('say under the result one mark with the number of rows that hold one, and no sentence of the answer’s own', async () => {
+    const made = await advanced();
+    await ran(made, answerRows([['n', 'node']], [[{ node: 0 }], [{ node: 1 }], [{ node: 2 }]], { graph: { nodes: [gapped('w1'), wireNode('widgets', 'w2'), gapped('w3')], edges: [] }, meta: { notices: [GENERAL] } }));
+    const line = within(screen.getByRole('group', { name: 'Statement result' }));
+
+    const mark = line.getByRole('img', { name: 'Times are ranges: 2' });
+    expect(mark.textContent).toBe('~2');
+    expect(mark.getAttribute('data-ov-tip')).toContain('so its time is known only to lie between two moments');
+    expect(line.getByRole('img', { name: /^Complete/u })).toBeDefined();
+    expect(screen.queryByText(GENERAL)).toBeNull();
+    expect(document.body.textContent).not.toContain('first complete listing');
+    expectNoProse(document.body, { ignore: 'textarea' });
+  });
+
+  it('say under the result, with no number, that a time of a cell that is a bare instant is a bound when the answer says so, and nothing when it does not', async () => {
+    const made = await advanced();
+    await ran(made, answerRows([['n.valid_from', 'timestamp']], [[{ time: '2026-11-17T02:14:00.000000Z' }]], { meta: { bounded_instants: true } }));
+    const line = within(screen.getByRole('group', { name: 'Statement result' }));
+
+    const mark = line.getByRole('img', { name: 'Times are ranges' });
+    expect(mark.textContent).toBe('~');
+    expect(mark.getAttribute('data-ov-tip')).toContain('A cell of a time can’t say which');
+    expectNoProse(document.body, { ignore: 'textarea' });
+
+    await ran(made, answerRows([['n.valid_from', 'timestamp']], [[{ time: '2026-11-17T02:14:00.000000Z' }]]));
+    expect(within(screen.getByRole('group', { name: 'Statement result' })).queryByRole('img', { name: /^Times are ranges/u })).toBeNull();
+  });
+
+  it('say both sentences in the tip of the one mark when rows are counted and a bare instant is a bound too', async () => {
+    const made = await advanced();
+    await ran(made, answerRows([['n', 'node'], ['n.valid_from', 'timestamp']], [[{ node: 0 }, { time: '2026-11-17T02:14:00.000000Z' }]], { graph: { nodes: [gapped('w1')], edges: [] }, meta: { bounded_instants: true } }));
+
+    const tip = within(screen.getByRole('group', { name: 'Statement result' })).getByRole('img', { name: 'Times are ranges: 1' }).getAttribute('data-ov-tip') ?? '';
+    expect(tip).toContain('so its time is known only to lie between two moments');
+    expect(tip).toContain('A cell of a time can’t say which');
+  });
+
+  it('are not read from an answer whose mark is not what the seam says: the whole answer is unreadable, and none of it is drawn', async () => {
+    const made = await advanced();
+    await ran(made, answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped('w1', { valid_from_gap: '2026-11-17T03:30:00.000000Z' })], edges: [] } }));
+
+    expect(result().getByText('Answer unreadable')).toBeDefined();
+    expect(result().queryByRole('table')).toBeNull();
+  });
+});
+
 describe('the Advanced view: no sentence on a main surface', () => {
   // The same limit as the rest of the page: at most four words in a text node and eight in a banner. The editor holds the person's own text, and is not read.
   const noProse = (): void => {

@@ -95,12 +95,14 @@ type statementNode struct {
 	Ref            statementRef      `json:"ref"`
 	Labels         map[string]string `json:"labels"`
 	WithheldLabels []string          `json:"withheld_labels"`
+	statementTimes
 }
 
 type statementEdge struct {
 	Label  string       `json:"label"`
 	SrcRef statementRef `json:"src_ref"`
 	DstRef statementRef `json:"dst_ref"`
+	statementTimes
 }
 
 // Validate refuses an answer to a statement that breaks the rules of this package, so that the host and a test of an
@@ -113,6 +115,10 @@ type statementEdge struct {
 //     of the graph, the label of a relationship of the graph, and the text of a cell of a column of type [ColumnLabel]. A label that
 //     the history carries by its key alone is the cell [StatementCellWithheld] and a key of the node's withheld_labels, never a
 //     value: a key is not both a label of a node and one of its withheld_labels.
+//   - The instants of a node and of a relationship of the graph ("valid_from", "valid_to" and the gap that each may carry:
+//     "valid_from_gap", "valid_to_gap") are canonical instants (see "What a statement answers" in the package documentation), a
+//     gap is given only for an instant that is, and it starts at or before the instant it qualifies. An object spells these four
+//     names as written here and no other way.
 //
 // The text of an error says which rule was broken and nothing of what the envelope holds.
 func (r StatementResult) Validate() error {
@@ -205,10 +211,16 @@ func (e *statementEnvelope) validateGraph() error {
 		if err := node.validate(); err != nil {
 			return err
 		}
+		if err := node.validateTimes(); err != nil {
+			return err
+		}
 	}
 	for _, edge := range e.Graph.Edges {
 		if !ValidLabelValue(edge.Label) {
 			return answerBroken("the label of a relationship holds a control character or is not text the history holds")
+		}
+		if err := edge.validateTimes(); err != nil {
+			return err
 		}
 	}
 	return nil

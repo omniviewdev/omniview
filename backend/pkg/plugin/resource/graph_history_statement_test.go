@@ -120,6 +120,26 @@ func TestGraphHistoryStatementPassesOnTheEnvelopeOfAnAnswerThatKeepsTheRulesOfTh
 	assert.Nil(t, result.Diagnostic)
 }
 
+func TestGraphHistoryStatementPassesOnTheMarksOfTheTimesOfAnAnswerAsTheHistoryGaveThem(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	answer := statementAnswer(t, func(t *testing.T, d map[string]any) {
+		node := statementNodeAt(t, d, 0)
+		node["valid_from"] = "2026-11-17T02:14:00.000000Z"
+		node["valid_from_gap"] = "2026-11-17T02:00:00.000000Z"
+		edge := statementEdgeAt(t, d, 0)
+		edge["valid_from"] = "2026-11-17T01:00:00.000000Z"
+		edge["valid_to"] = "2026-11-17T03:30:00.000000Z"
+		edge["valid_to_gap"] = "2026-11-17T03:00:00.000000Z"
+		d["meta"] = map[string]any{"live": false, "complete": true, "bounded_instants": true}
+	})
+	fixture.backend.statement = func(graphhistory.StatementQuery) (graphhistory.StatementResult, error) { return answer, nil }
+
+	result, err := fixture.service.Statement(context.Background(), GraphHistoryStatementRequest{Target: historyConnection(), Text: "MATCH (n) RETURN n LIMIT 1"})
+
+	require.NoError(t, err)
+	assert.JSONEq(t, string(answer.Envelope), string(result.Envelope), "the host adds nothing and takes nothing from a mark: it is the history's to give")
+}
+
 func TestGraphHistoryStatementRefusesAnAnswerThatKeepsAnImplementationsOwnFormsAndSaysNothingOfIt(t *testing.T) {
 	const leaked = "leaked-form"
 	for name, change := range map[string]func(*testing.T, map[string]any){
@@ -131,6 +151,13 @@ func TestGraphHistoryStatementRefusesAnAnswerThatKeepsAnImplementationsOwnFormsA
 		},
 		"a cell of labels that holds a control character": func(t *testing.T, d map[string]any) {
 			statementRowAt(t, d, 1)[1] = map[string]any{"string": leaked + "\x01"}
+		},
+		"a gap that starts after the instant it qualifies": func(t *testing.T, d map[string]any) {
+			statementNodeAt(t, d, 0)["valid_from"] = "2026-11-17T02:00:00.000000Z"
+			statementNodeAt(t, d, 0)["valid_from_gap"] = "2026-11-17T02:14:00.000000Z"
+		},
+		"a gap that qualifies no end": func(t *testing.T, d map[string]any) {
+			statementEdgeAt(t, d, 0)["valid_to_gap"] = "2026-11-17T02:14:00.000000Z"
 		},
 		"an envelope of another version": func(_ *testing.T, d map[string]any) {
 			d["version"] = 2

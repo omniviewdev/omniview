@@ -185,6 +185,12 @@ describe('a StatusSummary badge', () => {
     expect(screen.getByRole('img', { name: 'Not all shown: 250 or more' }).textContent).toBe('250+');
     expect(screen.getByRole('img', { name: 'Updated 9 s ago' }).textContent).toBe('');
   });
+
+  it('draws the tilde of a range, with the number of things that have one', () => {
+    render(<StatusSummary label="Graph status" items={[{ value: '7', label: 'rows' }, { badge: { label: 'Times are ranges', range: true, count: 2, detail: 'Found after a gap.' } }]} />);
+
+    expect(screen.getByRole('img', { name: 'Times are ranges: 2' }).textContent).toBe('~2');
+  });
 });
 
 describe('a StatusSummary value with a detail', () => {

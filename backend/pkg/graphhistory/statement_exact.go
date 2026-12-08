@@ -49,11 +49,17 @@ func exactGraph(raw json.RawMessage) error {
 	return nil
 }
 
-// exactResource checks a node or an edge and the references it holds.
+// exactResource checks a node or an edge and the references it holds, and that it spells the names of its instants as the package
+// documentation writes them: a parser that matches without regard to case would read the instants the window does not.
 func exactResource(raw json.RawMessage) error {
 	fields, err := exactMembers(raw)
 	if err != nil {
 		return err
+	}
+	for name := range fields {
+		if misspeltTimeMember(name) {
+			return answerBroken("a node or a relationship spells the name of one of its instants in another way than the seam writes it")
+		}
 	}
 	for _, name := range [...]string{"ref", "src_ref", "dst_ref"} {
 		if value := fields[name]; !absent(value) {

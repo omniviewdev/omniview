@@ -7,21 +7,32 @@ import { isRecord, isStrings } from './wire';
 
 export const ENVELOPE_VERSION = 1;
 
-/** A resource the statement's graph holds. `recorded`: the history holds a state of it at the instant of the statement; a resource that only a relationship names is not. */
+/**
+ * A time of a state that the history noticed only after a gap in what it observed: the state began (or ended) some time after `after`, the start of the gap, and no later than `by`, the instant the history noticed it. Both are microseconds
+ * since the epoch.
+ */
+export type Bound = { readonly end: 'began' | 'ended'; readonly after: string; readonly by: string };
+
+/**
+ * A resource the statement's graph holds. `recorded`: the history holds a state of it at the instant of the statement; a resource that only a relationship names is not. `bounds`: the times of that state that are only bounds, none when it
+ * was seen to begin, and to end, as it happened.
+ */
 export type EnvelopeNode = {
   readonly kind: string;
   readonly scope: string;
   readonly name: string;
   readonly recorded: boolean;
+  readonly bounds: readonly Bound[];
 };
 
-/** A relationship of the statement's graph in the sense it was stored in: it reads from `from` to `to` unless `inverse`. `label` is the declared label, none when empty. */
+/** A relationship of the statement's graph in the sense it was stored in: it reads from `from` to `to` unless `inverse`. `label` is the declared label, none when empty. `bounds` are as a resource's are. */
 export type EnvelopeEdge = {
   readonly type: string;
   readonly label: string;
   readonly inverse: boolean;
   readonly from: EnvelopeEnd;
   readonly to: EnvelopeEnd;
+  readonly bounds: readonly Bound[];
 };
 
 /** The resource at an end of a relationship: only what names it. */
@@ -67,12 +78,16 @@ export type Meta = {
   readonly unobservedTotal: number;
   /** The bound on the rows of the answer that the history applied. */
   readonly maxRows: number | undefined;
+  /** Some instant in a cell of a row is only a bound: a cell that is a bare instant cannot carry the mark that a resource and a relationship do, so the answer says it as a whole. */
+  readonly boundedInstants: boolean;
 };
 
 export type Envelope = {
   readonly columns: readonly Column[];
   readonly rows: ReadonlyArray<readonly Cell[]>;
   readonly meta: Meta;
+  /** How many rows hold a resource or a relationship (in a cell, a list, a map or a path) that has a time that is only a bound. */
+  readonly boundedRows: number;
 };
 
 const TIME = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/u;
@@ -109,6 +124,7 @@ function metaOf(held: unknown): Meta | undefined {
     unobserved,
     unobservedTotal: typeof held.unobserved_total === 'number' ? held.unobserved_total : unobserved.length,
     maxRows: typeof budgets.max_rows === 'number' ? budgets.max_rows : undefined,
+    boundedInstants: held.bounded_instants === true,
   };
 }
 
@@ -120,9 +136,35 @@ const endOf = (held: unknown): EnvelopeEnd | undefined => {
   return { kind: held.kind, scope: typeof held.scope === 'string' ? held.scope : '', name: held.name };
 };
 
+/**
+ * The times of a node or an edge that the history noticed only after a gap (`valid_from_gap`, `valid_to_gap`), none when it saw them as they happened. A gap that does not qualify an instant the member gives, that is not an instant, or that starts
+ * after the instant it qualifies is not what the seam says: `undefined`, and the whole answer is unreadable, as for any other part that is not.
+ */
+function boundsOf(held: Record<string, unknown>): Bound[] | undefined {
+  const bounds: Bound[] = [];
+  for (const [end, at, gap] of [['began', 'valid_from', 'valid_from_gap'], ['ended', 'valid_to', 'valid_to_gap']] as const) {
+    const gapped = held[gap];
+    if (gapped === undefined || gapped === null) {
+      continue;
+    }
+
+    const instant = held[at];
+    const by = typeof instant === 'string' ? instantOfWire(instant) : undefined;
+    const after = typeof gapped === 'string' ? instantOfWire(gapped) : undefined;
+    if (by === undefined || after === undefined || BigInt(after) > BigInt(by)) {
+      return undefined;
+    }
+
+    bounds.push({ end, after, by });
+  }
+
+  return bounds;
+}
+
 const nodeOf = (held: unknown): EnvelopeNode | undefined => {
   const ref = isRecord(held) ? endOf(held.ref) : undefined;
-  return ref === undefined || !isRecord(held) ? undefined : { ...ref, recorded: typeof held.valid_from === 'string' && held.valid_from !== '' };
+  const bounds = isRecord(held) ? boundsOf(held) : undefined;
+  return ref === undefined || bounds === undefined || !isRecord(held) ? undefined : { ...ref, recorded: typeof held.valid_from === 'string' && held.valid_from !== '', bounds };
 };
 
 const edgeOf = (held: unknown): EnvelopeEdge | undefined => {
@@ -132,7 +174,8 @@ const edgeOf = (held: unknown): EnvelopeEdge | undefined => {
 
   const from = endOf(held.src_ref);
   const to = endOf(held.dst_ref);
-  return from === undefined || to === undefined ? undefined : { type: held.type, label: typeof held.label === 'string' ? held.label : '', inverse: held.inverse === true, from, to };
+  const bounds = boundsOf(held);
+  return from === undefined || to === undefined || bounds === undefined ? undefined : { type: held.type, label: typeof held.label === 'string' ? held.label : '', inverse: held.inverse === true, from, to, bounds };
 };
 
 /** The members of a list that all read, or `undefined` when one does not. */
@@ -245,6 +288,32 @@ function cellOf(held: unknown, nodes: readonly EnvelopeNode[], edges: readonly E
   }
 }
 
+/** How many of the resources and relationships a cell holds (itself, the members of a list or a map, the resources of a path) have a time that is only a bound. */
+export function boundsIn(cell: Cell): number {
+  switch (cell.tag) {
+    case 'node':
+      return cell.node.bounds.length > 0 ? 1 : 0;
+    case 'edge':
+      return cell.edge.bounds.length > 0 ? 1 : 0;
+    case 'path':
+      return cell.nodes.filter((node) => node.bounds.length > 0).length;
+    case 'list':
+      return cell.items.reduce((sum, item) => sum + boundsIn(item), 0);
+    case 'map':
+      return cell.entries.reduce((sum, [, member]) => sum + boundsIn(member), 0);
+    case 'null':
+    case 'string':
+    case 'int':
+    case 'float':
+    case 'bool':
+    case 'time':
+    case 'withheld':
+    case 'json':
+    case 'unknown':
+      return 0;
+  }
+}
+
 /** The envelope the host passed on, as the page draws it, or `undefined` when it is not what the seam describes. */
 export function readEnvelope(held: unknown): Envelope | undefined {
   if (!isRecord(held) || !isRecord(held.graph)) {
@@ -260,5 +329,5 @@ export function readEnvelope(held: unknown): Envelope | undefined {
   }
 
   const rows = allOf(held.rows, (row) => (Array.isArray(row) && row.length === columns.length ? allOf(row, (cell) => cellOf(cell, nodes, edges)) : undefined));
-  return rows === undefined ? undefined : { columns, rows, meta };
+  return rows === undefined ? undefined : { columns, rows, meta, boundedRows: rows.filter((row) => row.some((cell) => boundsIn(cell) > 0)).length };
 }
