@@ -54,6 +54,11 @@ type Requester struct {
 	// carries none (Current, Reject). It is the plugin's own statement, never proof and never a grant: a source compares it with what
 	// the host approved and widens nothing for it. The slice is the Generation's, and a source does not change it.
 	Target []credential.Claim
+	// Input says that the call is an issuer plugin's read of an input of the operation that it is serving (Generation.BeginOperation) and
+	// not the use of a binding: there is no connection, no set revision and no target, and what a source holds the use of a binding to (the
+	// pin of a slot of a connection) does not apply to it. The credential is one of the plugin that the call is made for, and the issuer
+	// is served it for the one operation.
+	Input bool
 }
 
 // LeaseSource is where the credentials the host holds come from. A Generation calls it for each use of a reference, and
