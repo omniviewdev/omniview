@@ -300,7 +300,7 @@ function FacetTrigger({ field, panelId, expanded, pending, refreshSelections, on
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault();
           onOpen(event.currentTarget, id);
-        } else if (event.key === 'Delete' && selection !== undefined) {
+        } else if (event.key === 'Delete' && selection !== undefined && !pending) {
           event.preventDefault();
           event.stopPropagation();
           if (!event.repeat) {
@@ -662,6 +662,10 @@ export function ListFilterBar(props: ListFilterBarProps) {
       (target?.isConnected ? target : add.current)?.focus({ preventScroll: true });
     }
   }, []);
+  // A panel that is open when the collection starts loading goes with it: its editors and removal controls are not available. State adjusted while rendering, as React documents for state that follows what it is given.
+  if (unavailable && panel !== null) {
+    setPanel(null);
+  }
 
   const openFrom = (trigger: HTMLButtonElement, id: string | null, toggle = false) => {
     if (unavailable) {
@@ -750,7 +754,11 @@ export function ListFilterBar(props: ListFilterBarProps) {
             pending={unavailable}
             refreshSelections={refreshSelections}
             onOpen={openFrom}
-            onRemove={onRemoveField}
+            onRemove={(id) => {
+              if (!unavailable) {
+                onRemoveField(id);
+              }
+            }}
           />
         ))}
         <span ref={unit} className={styles.unit} aria-hidden="true" />
@@ -763,6 +771,10 @@ export function ListFilterBar(props: ListFilterBarProps) {
             label={CLEAR}
             variant="ghost"
             onClick={() => {
+              if (unavailable) {
+                return;
+              }
+
               dismiss(false);
               onClear();
               literal.current?.querySelector<HTMLInputElement>('input[type="search"]')?.focus({ preventScroll: true });

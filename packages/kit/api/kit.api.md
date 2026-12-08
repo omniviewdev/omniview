@@ -410,6 +410,7 @@ export type DataTableProps<TRow> = {
     readonly getRowKey: (row: TRow) => string;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
     readonly lines?: 1 | 2 | undefined;
+    readonly rowGlyph?: 20 | undefined;
     readonly sort?: DataTableSort | undefined;
     readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
     readonly selection?: DataTableSelection<TRow> | undefined;
@@ -425,6 +426,7 @@ export type DataTableProps<TRow> = {
 export type DataTableSelection<TRow> = {
     readonly selected: ReadonlySet<string>;
     readonly onToggle: (row: TRow) => void;
+    readonly disabled?: boolean | undefined;
     readonly label: (row: TRow) => string;
     readonly all?: {
         readonly state: boolean | 'mixed';

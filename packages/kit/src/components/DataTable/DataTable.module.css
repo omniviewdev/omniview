@@ -30,13 +30,13 @@
     --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
   }
 
-  /* A table with a column that leads with a glyph (`lead`) has rows as tall as the glyph's tile and the cell padding, which is what the mock's identity rows are (28 px: a 20 px tile and 4 px each side). The probe reads this, so the placeholders and the windowed rows keep one height. */
-  .region[data-ov-glyph] {
+  /* A table that declares the glyph that leads its identity cell (`rowGlyph`) has rows as tall as the tile and the cell padding, which is what the mock's identity rows are (28 px: a 20 px tile and 4 px each side). The probe reads this, so the placeholders and the windowed rows keep one height. */
+  .region[data-ov-glyph='20'] {
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the identity tile is 20 px, outside the spacing scale */
     --_row-height: max(var(--ov-row-height), calc(20px + 2 * var(--ov-row-pad)));
   }
 
-  .region[data-ov-glyph][data-ov-lines='2'] {
+  .region[data-ov-glyph='20'][data-ov-lines='2'] {
     --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
   }
 
@@ -230,8 +230,23 @@
     vertical-align: middle;
   }
 
-  .check:hover {
+  .check:not([aria-disabled='true']):hover {
     background-color: var(--ov-hover-toolbar);
+  }
+
+  /* Held while the rows are read again: the marks are shown as they are, in the disabled roles, and nothing answers a press. */
+  .check[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .check[aria-disabled='true']::before {
+    border-color: var(--ov-border-disabled);
+  }
+
+  .check[aria-disabled='true']:checked::before,
+  .check[aria-disabled='true']:indeterminate::before {
+    border-color: var(--ov-border-disabled);
+    background-color: var(--ov-border-disabled);
   }
 
   /* The mark: a 16 px box with the radius of a control, an island fill and the raised edge when off; accent, edge and all, when on or

@@ -411,6 +411,67 @@ describe('the filter list through the real toolbar and table', () => {
     expect(names()).toEqual(['beta/core']);
   });
 
+  it('clears a saved search that was restored under a loading list when the person cleared the field before the rows arrived', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    const input = search();
+    fireEvent.change(input, { target: { value: 'beta' } });
+    fireEvent.change(input, { target: { value: '' } });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(input).toHaveValue('');
+    expect(names()).toHaveLength(5);
+  });
+
+  it('applies a draft typed under a list that was ready, then reloaded, when the same scope returns', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    fireEvent.change(search(), { target: { value: 'beta' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+  });
+
+  it('clears a search that was typed under a loading list and applied when the rows arrived: the field, the list and the draft agree', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    fireEvent.change(search(), { target: { value: 'beta' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+    fireEvent.change(search(), { target: { value: '' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(search()).toHaveValue('');
+    expect(names()).toHaveLength(5);
+  });
+
+  it('keeps one toolbar across a source that opens again under another key: focus and a draft typed in the gap survive A, pending, B', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ contextKey: 'items/east' })} />);
+    const input = search();
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    input.focus();
+    fireEvent.change(search(), { target: { value: 'beta' } });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ contextKey: 'items/east:2' })} />);
+    expect(search()).toBe(input);
+    expect(document.activeElement).toBe(input);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+  });
+
   it('keeps the header and the selection column the page offered while its rows load or are read again, so no column moves when they arrive', () => {
     const hint = [{ id: 'delete', label: 'Delete selected', icon: 'trash' as const, tone: 'danger' as const }];
     const heads = () => screen.getAllByRole('columnheader').map((head) => head.getAttribute('data-ov-kind') ?? head.textContent);

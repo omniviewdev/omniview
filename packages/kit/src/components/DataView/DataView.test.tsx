@@ -268,6 +268,20 @@ describe('DataView, the footer while it loads', () => {
   });
 });
 
+describe('DataView, one table through loading and ready', () => {
+  it('keeps the table region and its sort button when the rows arrive, so a focus on them survives', () => {
+    const { rerender } = render(view({ state: { kind: 'loading' } }));
+    const region = screen.getByRole('region', { name: 'Items' });
+    rerender(view());
+    expect(screen.getByRole('region', { name: 'Items' })).toBe(region);
+  });
+
+  it('forwards the table\'s own pending to a table that is ready', () => {
+    const { container } = render(view({ table: { rows: [], getRowKey: (row) => row.key, columns, pending: true } }));
+    expect(container.querySelectorAll('[data-ov-placeholder]').length).toBeGreaterThan(0);
+  });
+});
+
 describe('DataView, empty and filtered-empty (design 13 ES1, ES2, E9)', () => {
   it('keeps the table header and says one line: No items', () => {
     render(view({ state: { kind: 'empty' }, footer: { shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' } }));

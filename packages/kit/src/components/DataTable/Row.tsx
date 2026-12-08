@@ -19,6 +19,8 @@ type RowProps<TRow> = {
   readonly index: number;
   /** Whether the row is selected; undefined when the table has no selection column. */
   readonly selected: boolean | undefined;
+  /** The selection column is held (`DataTableSelection.disabled`). */
+  readonly selectDisabled?: boolean | undefined;
   /** The accessible name of the row's checkbox. */
   readonly selectLabel: string;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
@@ -35,13 +37,13 @@ type RowProps<TRow> = {
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectDisabled, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
   const cells = (
     <>
       {selected === undefined ? null : (
         <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined}>
-          <input type="checkbox" className={styles.check} checked={selected} onChange={noop} aria-label={selectLabel} data-ov-select="" />
+          <input type="checkbox" className={styles.check} checked={selected} onChange={noop} aria-label={selectLabel} aria-disabled={selectDisabled === true ? 'true' : undefined} data-ov-select="" />
         </td>
       )}
       {columns.map((column, position) => {

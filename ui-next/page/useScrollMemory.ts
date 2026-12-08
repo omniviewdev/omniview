@@ -48,6 +48,8 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
   // The position the table was last seen at and has not been written, and the timer that writes it.
   const latest = useRef<Scroll | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The position last written: a position equal to it is not written again (the table may be drawn again, and the page writes nothing it already holds).
+  const written = useRef<Scroll | undefined>(wanted);
 
   // After every render until it has put the table back: the rows, and so the room to scroll, arrive with a render of the page.
   useLayoutEffect(() => {
@@ -130,7 +132,8 @@ export function useScrollMemory({ root, memory, opened, label, settled, availabi
     timer.current = undefined;
     const position = latest.current;
     latest.current = undefined;
-    if (position !== undefined && memory !== undefined) {
+    if (position !== undefined && memory !== undefined && (written.current?.top !== position.top || written.current?.left !== position.left)) {
+      written.current = position;
       memory.write(keepScroll(memory.read(), position));
     }
   };

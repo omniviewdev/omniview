@@ -74,6 +74,7 @@ export function DataTable<TRow>({
   rowMenu,
   pending = false,
   planKey,
+  rowGlyph,
   groupStart,
   ...rest
 }: DataTableProps<TRow>) {
@@ -150,7 +151,7 @@ export function DataTable<TRow>({
     const control = target.closest(INTERACTIVE);
     if (control !== null && element.contains(control)) {
       // The row's own checkbox is the one control the table handles: one handler for every row's.
-      if (control.hasAttribute('data-ov-select')) {
+      if (control.hasAttribute('data-ov-select') && control.getAttribute('aria-disabled') !== 'true') {
         selection?.onToggle(original);
       }
 
@@ -169,7 +170,7 @@ export function DataTable<TRow>({
       aria-label={label}
       tabIndex={0}
       data-ov-lines={lines}
-      data-ov-glyph={columns.some((column) => column.lead !== undefined) ? '' : undefined}
+      data-ov-glyph={rowGlyph}
       style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
       data-ov-scrolled={scrolled ? '' : undefined}
       onScroll={(event) => {

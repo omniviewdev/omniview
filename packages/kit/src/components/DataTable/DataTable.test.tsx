@@ -485,10 +485,34 @@ describe('loading', () => {
 });
 
 describe('rows that lead with a glyph', () => {
-  it('marks a table with a column that declares a lead, so its rows keep the height of the tile', () => {
+  it('is marked only when the table declares the tile, not by a column that leads with something (a 16 px glyph keeps the density\'s row)', () => {
     const { rerender } = render(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns} />);
-    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-glyph')).toBe(true);
-    rerender(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns.map(({ lead: _lead, ...rest }) => rest)} />);
     expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-glyph')).toBe(false);
+    rerender(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns} rowGlyph={20} />);
+    expect(screen.getByRole('region', { name: 'Items' }).getAttribute('data-ov-glyph')).toBe('20');
+  });
+});
+
+describe('a held selection column', () => {
+  const held = { selected: new Set(['k1']), label: (row: Item) => `Select ${row.name}`, onToggle: vi.fn(), disabled: true, all: { state: 'mixed' as const, label: 'Select all', onToggle: vi.fn() } };
+
+  it('shows what is selected, says aria-disabled, and answers no press and no key', () => {
+    render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={held} />);
+    const boxes = screen.getAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.every((box) => box.getAttribute('aria-disabled') === 'true')).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select item-1' }).checked).toBe(true);
+    for (const box of boxes) {
+      fireEvent.click(box);
+    }
+
+    expect(held.onToggle).not.toHaveBeenCalled();
+    expect(held.all.onToggle).not.toHaveBeenCalled();
+  });
+
+  it('works as before when it is not held', () => {
+    const onToggle = vi.fn();
+    render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={{ ...held, disabled: false, onToggle }} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-2' }));
+    expect(onToggle).toHaveBeenCalledOnce();
   });
 });

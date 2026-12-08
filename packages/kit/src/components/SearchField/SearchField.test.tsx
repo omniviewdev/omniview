@@ -258,7 +258,7 @@ describe('the examples of SearchField', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for the empty field, a typed one, the count lane and the invalid state', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'Invalid', 'WithCount', 'WithText'].sort());
+    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'Invalid', 'Pending', 'WithCount', 'WithText'].sort());
   });
 
   for (const [name, Example] of entries) {

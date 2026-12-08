@@ -14,10 +14,9 @@
     color: var(--ov-icon-disabled);
   }
 
+  /* The draft stays readable (it is text the person types); only the edge says the field has nothing to search yet. */
   .root[data-ov-pending] .input {
     --_border: var(--ov-border-disabled);
-
-    color: var(--ov-fg-disabled);
   }
 
   /* The search glyph: inside the start of the field, in the icon role, out of the pointer's way. */
