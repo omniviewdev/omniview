@@ -231,7 +231,7 @@ export function statementNotesOf(state: GraphSnapshot, say: Say): readonly State
 }
 
 /**
- * The line under the result, with no sentence: how many rows (`5+` when a limit cut them), a mark for what the answer leaves out or may get wrong (cut, partly observed, the statement's own limit) or, when it leaves out nothing, that it is complete or not known to be,
+ * The line under the result, with no sentence: how many rows (`5+` when a limit cut them, in the warning tone, with what cut it as its tip), a mark for what the answer may get wrong (partly observed; the statement's own limit, as the number it held the answer to) or, when it leaves out nothing, that it is complete or not known to be,
  * then the time it was read as of, a mark when the time shown was not applied, and how long the read took. A mark is a glyph with a name, and its sentence is its tip.
  */
 export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly start: readonly StatusSummaryItem[]; readonly end: readonly StatusSummaryItem[] } {
@@ -244,20 +244,27 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly st
   const notes = statementNotesOf(state, say);
   const noted = (id: StatementNote['id']): StatementNote | undefined => notes.find((note) => note.id === id);
   const count = STATEMENT.footerRows(rows.length);
+  const cut = noted('cut');
+  const partial = noted('partial');
+  const limit = noted('limit');
   const marks: BadgeProps[] = [];
-  for (const [id, icon, tone] of [['cut', 'status-warning', 'warning'], ['partial', 'circle-half', 'warning'], ['limit', 'sliders-horizontal', undefined]] as const) {
-    const note = noted(id);
-    if (note !== undefined) {
-      marks.push({ icon, tone, label: note.title, detail: note.message });
-    }
+  if (partial !== undefined) {
+    marks.push({ icon: 'circle-half', tone: 'warning', label: partial.title, detail: partial.message });
   }
 
-  if (marks.length === 0) {
+  if (limit !== undefined) {
+    // The number the statement's own LIMIT held the answer to: the rows it has.
+    marks.push({ icon: 'sliders-horizontal', count: rows.length, label: limit.title, detail: limit.message });
+  }
+
+  if (marks.length === 0 && cut === undefined) {
     marks.push(meta.complete ? { icon: 'circle-check', ...STATEMENT.marks.complete } : { icon: 'circle-dashed', tone: 'warning', ...STATEMENT.marks.unsure });
   }
 
+  // A cut is the count itself, `5+` in the warning tone, with its sentence for a tip: a glyph beside it would say the same again.
   const more = meta.cut.length > 0 || meta.limitReached;
-  const start: StatusSummaryItem[] = [{ value: more ? `${count.value}+` : count.value, label: count.label }, ...marks.map((badge): StatusSummaryItem => ({ badge }))];
+  const total: StatusSummaryItem = { value: more ? `${count.value}+` : count.value, label: count.label, ...(cut === undefined ? {} : { tone: 'warning' as const, detail: cut.message }) };
+  const start: StatusSummaryItem[] = [total, ...marks.map((badge): StatusSummaryItem => ({ badge }))];
   const asOf = meta.asOf === '' ? undefined : say.moment(meta.asOf);
   const end: StatusSummaryItem[] = [];
   if (meta.live) {

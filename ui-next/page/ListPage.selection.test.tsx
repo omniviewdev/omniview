@@ -44,6 +44,21 @@ afterEach(() => {
 });
 
 describe('ListPage: selected rows', () => {
+  it('keeps what is selected, shown and unavailable, while the rows are read again, and changes nothing on a press', () => {
+    const { rerender } = render(page({ actions: [inspectAction(vi.fn())] }));
+    fireEvent.click(checkbox('beta'));
+    expect(checkbox('beta')).toBeChecked();
+    rerender(page({ actions: [inspectAction(vi.fn())] }, { refreshing: true }));
+    expect(checkbox('beta')).toBeChecked();
+    expect(checkbox('beta')).toHaveAttribute('aria-disabled', 'true');
+    expect(all()).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(checkbox('alpha'));
+    expect(checkbox('alpha')).not.toBeChecked();
+    rerender(page({ actions: [inspectAction(vi.fn())] }));
+    expect(checkbox('beta')).toBeChecked();
+    expect(checkbox('beta')).not.toHaveAttribute('aria-disabled');
+  });
+
   it('uses native Space activation for none → all → none and mixed → all without losing focus', async () => {
     const user = userEvent.setup();
     render(page({ actions: [inspectAction(vi.fn())] }));

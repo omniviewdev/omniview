@@ -122,6 +122,21 @@ describe('HistoryList rows', () => {
     expect(screen.queryByRole('link')).toBeNull();
   });
 
+  it('draws the chips as the content of a version whose title the sign and the chips already say, and keeps the title as its name and its copy', () => {
+    const chips = [{ text: 'Restarts 1 \u2192 2', tone: 'changed' as const }];
+    const { container } = render(ready({ rows: [{ ...version('q', '2026-12-05T09:00:00Z', { chips }), showTitle: false }] }));
+    const row = container.querySelector('[data-ov-part="item"]');
+    expect(row?.querySelector('[data-ov-part="headline"]')).toBeNull();
+    expect([...(row?.querySelectorAll('[data-ov-part="chips"] > *') ?? [])].map((chip) => chip.textContent)).toEqual(['Restarts 1 \u2192 2']);
+    expect(row?.getAttribute('aria-label')).toContain('Title q.');
+    expect(row?.querySelector('[data-ov-part="mark"]')?.getAttribute('data-ov-tip')).toBe('Updated');
+  });
+
+  it('keeps the title of a version that has no chips, whatever showTitle says: an event is its words', () => {
+    const { container } = render(ready({ rows: [{ ...version('e', '2026-12-05T09:00:00Z', { change: 'removed' }), showTitle: false }] }));
+    expect(container.querySelector('[data-ov-part="headline"]')?.textContent).toBe('Title e');
+  });
+
   it('reads the day in the zone it is given', () => {
     const late = [version('late', '2026-12-05T02:30:00Z')];
     const { container, rerender } = render(ready({ rows: late }));

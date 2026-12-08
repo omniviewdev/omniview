@@ -89,6 +89,10 @@ export type DataTableProps<TRow> = {
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   /** Two-line rows (an identity with a line under it) are 40 px; one-line rows 24 px. Compact density takes 2 px off each. */
   readonly lines?: 1 | 2 | undefined;
+  /**
+   * The size in px of the tile that leads the identity cell, when it is taller than a row's text: rows are then as tall as the tile and the cell padding (28 px for the mock's 20 px tile at the default density), and the table's probe, its placeholders and its windowed rows all read that one height. Absent: rows are the density's own height (24 px), whatever a column's `lead` is.
+   */
+  readonly rowGlyph?: 20 | undefined;
   /** The sort in force. Sortable columns show a button in their header when `onSortChange` is given. */
   readonly sort?: DataTableSort | undefined;
   readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
@@ -108,6 +112,11 @@ export type DataTableProps<TRow> = {
    * none for a key that no longer names a row.
    */
   readonly rowMenu?: string | undefined;
+  /**
+   * The rows are on their way and there are none to show yet: the header stays as it will be (the columns, the sort, the selection column), and the body draws static placeholder rows as tall as real rows, so nothing around the table moves when the rows arrive.
+   * The placeholders appear 250 ms after they mount (at once under reduced motion), so a fast read never flashes them. Ignored while `rows` holds rows: a refresh keeps the rows it has. A `DataView` sets it while its state is `loading`.
+   */
+  readonly pending?: boolean | undefined;
   /**
    * Whether a row is the first of a group of rows that belong together (the mounts of one volume): each group after the first draws a rule above its first row, inside the row's own height, so the rows stay one
    * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.

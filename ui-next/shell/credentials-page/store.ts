@@ -6,6 +6,7 @@ import { bodyOf, type Body } from './core/body';
 import { panelOf, rowsOfAll } from './core/model';
 import { isNothing, NOTHING, wantsAfter, type Occurrence, type Wants } from './core/plan';
 import { bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
+import { canReset, type ResetOutcome } from './core/reset';
 import { BOUNDS, plain } from './core/text';
 import type { ConnectionName, ConnectionNames, CredentialEvent, CredentialPlugin, CredentialsClient, Failure, PluginFacts, PluginProblem, Row, StorePanel, StoreStatus } from './core/types';
 
@@ -50,6 +51,12 @@ export type CredentialsSnapshot = {
   readonly panel: StorePanel | undefined;
   /** What the main area is: the skeleton, the list, or one centred panel. */
   readonly body: Body;
+  /** A reset a person confirmed is running now. */
+  readonly resetting: boolean;
+  /** How the last reset a person confirmed ended: it stays until a person asks for a read, or the page is shown again. */
+  readonly reset: ResetOutcome | undefined;
+  /** A person may reset now: the status is one that only a reset ends, or the reset they confirmed failed (it may be owed still). */
+  readonly canReset: boolean;
   /** The last read of the status failed. */
   readonly statusFailed: boolean;
   /** A read is pending now. */
@@ -79,6 +86,8 @@ export type CredentialsStore = {
   readonly retry: (plugin: string) => void;
   /** A person stops waiting for what is pending, and what is wanted after it. Nothing is read again until somebody asks. */
   readonly cancel: () => void;
+  /** A person confirmed the reset of the credential store (the page asks only through its dialog, and never for a store whose state a reset does not end, unless the reset a person confirmed failed). Erases every stored credential and binding, and reads everything again once it ended. Resolves when the reset ended, and never rejects: how it ended is `reset` of the snapshot. */
+  readonly reset: () => Promise<void>;
   /** The person chose a credential to see. */
   readonly select: (key: string) => void;
   /** The person closed the detail: nothing is shown until another credential is chosen. */
@@ -127,6 +136,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let waiting = false;
   let cancelled = false;
   let stale = false;
+  let resetting = false;
+  let reset: ResetOutcome | undefined;
   let wants: Wants = NOTHING;
   let person = false;
   let listening = false;
@@ -484,6 +495,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     listening = true;
     epoch += 1;
     cancelled = false;
+    reset = undefined;
     person = false;
     stops = [
       client.onEvent(hear),
@@ -541,7 +553,10 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       inventory,
       status,
       panel,
-      body: bodyOf({ loaded, inventory, plugins: plugins.length, store: panel, statusFailed, waiting, cancelled, rows }),
+      body: bodyOf({ loaded, inventory, plugins: plugins.length, store: panel, statusFailed, waiting, cancelled, reset, rows }),
+      resetting,
+      reset,
+      canReset: canReset(status, reset),
       statusFailed,
       reading,
       waiting,
@@ -581,6 +596,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       }
 
       cancelled = false;
+      reset = undefined;
       person = true;
       wants = { ...wants, inventory: true, all: true };
       const over = new Promise<void>((resolve) => {
@@ -595,6 +611,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       }
 
       cancelled = false;
+      reset = undefined;
       person = true;
       wants = { ...wants, credentials: new Set([...wants.credentials, plugin]), bindings: new Set([...wants.bindings, plugin]) };
       void drain();
@@ -607,6 +624,40 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       person = false;
       wants = NOTHING;
       controller?.abort();
+    },
+    reset: async () => {
+      // Only for a state that only a reset ends or a reset that failed, and one at a time.
+      if (!listening || resetting || !canReset(status, reset)) {
+        return;
+      }
+
+      const run = epoch;
+      resetting = true;
+      reset = undefined;
+      changed();
+      try {
+        const after = statusOf(await client.reset());
+        if (run === epoch) {
+          // The answer is the status afterwards. What the page holds of the lists is stale: everything is read again.
+          status = after;
+          statusFailed = false;
+          reset = 'done';
+          wants = { ...wantsAfter(wants, { kind: 'reset' }), inventory: true };
+        }
+      } catch {
+        // A failed reset rejects with the error alone: the status is what says where the store stands, and the page says that it failed.
+        if (run === epoch) {
+          reset = 'failed';
+          wants = { ...wants, status: true };
+        }
+      } finally {
+        resetting = false;
+        changed();
+      }
+
+      if (run === epoch) {
+        void drain();
+      }
     },
     select: (key) => {
       selectedKey = key;

@@ -12,21 +12,27 @@ describe('the range a preset shows', () => {
     expect(presetRange('7d', NOW, undefined)).toEqual({ from: String(NOW - 7n * DAY), to: String(NOW) });
   });
 
-  it('starts a small lead-in before the record for all of it', () => {
-    expect(presetRange('all', NOW, NOW - 30n * DAY).from).toBe(String(NOW - 31n * DAY));
-    expect(presetRange('all', NOW, NOW - 10n * MICROS.minute).from).toBe(String(NOW - 11n * MICROS.minute));
+  it('starts a small fixed lead-in before the record for all of it: a fiftieth of its age, the same share of the strip for a record of any age', () => {
+    expect(presetRange('all', NOW, NOW - 30n * DAY).from).toBe(String(NOW - 30n * DAY - (30n * DAY) / 50n));
+    expect(presetRange('all', NOW, NOW - 10n * MICROS.minute).from).toBe(String(NOW - 10n * MICROS.minute - (10n * MICROS.minute) / 50n));
     expect(presetRange('all', NOW, undefined).from).toBe(String(NOW - DAY));
+    for (const age of [10n * MICROS.minute, 3n * DAY, 400n * DAY]) {
+      const { from } = presetRange('all', NOW, NOW - age);
+      const share = Number(age) / Number(NOW - BigInt(from));
+      expect(share).toBeGreaterThan(0.97);
+      expect(share).toBeLessThan(0.99);
+    }
   });
 
   it('shows a record younger than the preset from its start, whichever preset is chosen: the smaller of the preset and the age', () => {
     const start = NOW - 10n * MICROS.minute;
     for (const preset of ['24h', '7d', 'all'] as const) {
-      expect(presetRange(preset, NOW, start)).toEqual({ from: String(start - MICROS.minute), to: String(NOW) });
+      expect(presetRange(preset, NOW, start)).toEqual({ from: String(start - (10n * MICROS.minute) / 50n), to: String(NOW) });
     }
 
     // A record older than the preset does not narrow it.
     expect(presetRange('24h', NOW, NOW - 3n * DAY).from).toBe(String(NOW - DAY));
-    expect(presetRange('7d', NOW, NOW - 3n * DAY).from).toBe(String(NOW - 3n * DAY - (3n * DAY) / 20n));
+    expect(presetRange('7d', NOW, NOW - 3n * DAY).from).toBe(String(NOW - 3n * DAY - (3n * DAY) / 50n));
   });
 
   it('is never shorter than a few minutes, though the record began a moment ago', () => {

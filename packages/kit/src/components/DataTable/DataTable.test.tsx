@@ -518,3 +518,78 @@ describe('commands at the end of the row (LH7)', () => {
     });
   });
 });
+
+describe('loading', () => {
+  it('keeps the header as it will be and draws eight placeholder rows, as tall as rows, when there are no rows yet', () => {
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} onSortChange={() => undefined} pending />);
+    expect(screen.getAllByRole('columnheader').map((head) => head.textContent)).toEqual(['Name', 'Group', 'Count', 'Note']);
+    expect(screen.getByRole('button', { name: 'Name' })).toBeTruthy();
+    expect(container.querySelectorAll('tbody [data-ov-placeholder]')).toHaveLength(8);
+    expect(screen.getByRole('status', { name: 'Loading Items' }).getAttribute('aria-busy')).toBe('true');
+  });
+
+  it('gives the placeholder rows the cells and the row class of real rows, so the table keeps its height', () => {
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} pending />);
+    const row = defined<Element>(container.querySelector('tbody [data-ov-placeholder]') ?? undefined, 'placeholder row');
+    expect(row.tagName).toBe('TR');
+    expect(row.children).toHaveLength(columns.length);
+    expect(row.querySelectorAll('td > span')).toHaveLength(columns.length);
+  });
+
+  it('keeps the rows it has while loading: a refresh draws no placeholder', () => {
+    const { container } = render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} pending />);
+    expect(container.querySelector('[data-ov-placeholder]')).toBeNull();
+    expect(names()).toEqual(['item-0', 'item-1', 'item-2']);
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('is not loading unless it is told so: no rows is an empty table', () => {
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} />);
+    expect(container.querySelector('[data-ov-placeholder]')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('draws a placeholder cell for the selection column and no bar in a column that only holds commands', () => {
+    const hidden: ReadonlyArray<DataTableColumn<Item>> = [...columns.slice(0, 1), { id: 'menu', header: 'Actions', hideHeader: true, fit: 'fixed', width: 40, cell: () => null }];
+    const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={hidden} selection={{ selected: new Set(), onToggle: () => undefined, label: (row) => row.name }} pending />);
+    const row = defined<HTMLElement>(container.querySelector<HTMLElement>('tbody [data-ov-placeholder]') ?? undefined, 'placeholder row');
+    expect(row.children).toHaveLength(3);
+    expect(row.children[0]?.getAttribute('data-ov-kind')).toBe('select');
+    expect(row.children[0]?.children).toHaveLength(0);
+    expect(row.children[1]?.children).toHaveLength(1);
+    expect(row.children[2]?.children).toHaveLength(0);
+  });
+});
+
+describe('rows that lead with a glyph', () => {
+  it('is marked only when the table declares the tile, not by a column that leads with something (a 16 px glyph keeps the density\'s row)', () => {
+    const { rerender } = render(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns} />);
+    expect(screen.getByRole('region', { name: 'Items' }).hasAttribute('data-ov-glyph')).toBe(false);
+    rerender(<DataTable<Item> label="Items" rows={items(2)} getRowKey={getRowKey} columns={columns} rowGlyph={20} />);
+    expect(screen.getByRole('region', { name: 'Items' }).getAttribute('data-ov-glyph')).toBe('20');
+  });
+});
+
+describe('a held selection column', () => {
+  const held = { selected: new Set(['k1']), label: (row: Item) => `Select ${row.name}`, onToggle: vi.fn(), disabledReason: 'The rows are being read again.', all: { state: 'mixed' as const, label: 'Select all', onToggle: vi.fn() } };
+
+  it('shows what is selected, says aria-disabled, and answers no press and no key', () => {
+    render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={held} />);
+    const boxes = screen.getAllByRole<HTMLInputElement>('checkbox');
+    expect(boxes.every((box) => box.getAttribute('aria-disabled') === 'true')).toBe(true);
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select item-1' }).checked).toBe(true);
+    for (const box of boxes) {
+      fireEvent.click(box);
+    }
+
+    expect(held.onToggle).not.toHaveBeenCalled();
+    expect(held.all.onToggle).not.toHaveBeenCalled();
+  });
+
+  it('works as before when it is not held', () => {
+    const onToggle = vi.fn();
+    render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={{ ...held, disabledReason: undefined, onToggle }} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-2' }));
+    expect(onToggle).toHaveBeenCalledOnce();
+  });
+});

@@ -14,6 +14,11 @@ export type SearchDraft = {
   flush(): void;
   /** Drops the draft, the query and any text still waiting (Clear filters). */
   clear(): void;
+  /**
+   * Tells the hook what the list really applies, when that was decided elsewhere (a search restored with the page's saved state, or a commit the hook's own accept refused while the list could not take one): its record of what is applied becomes `value`, and so a later change to or from it is a change.
+   * With `keepDraft` the field keeps what was typed; without it the field shows `value`. Calls no hook of the caller.
+   */
+  adopt(value: string, keepDraft?: boolean): void;
   /** Resets the draft after its caller atomically cleared search together with other view state. Does not call the commit hooks. */
   reset(): void;
 };
@@ -96,11 +101,22 @@ export function useSearchDraft(delay: number = SEARCH_DELAY_MS, options: SearchD
     apply('');
   };
 
+  const adopt = (value: string, keepDraft = false) => {
+    applied.current = value;
+    setQuery(value);
+    if (!keepDraft) {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+      latest.current = value;
+      setDraft(value);
+    }
+  };
+
   const reset = () => {
     clearDraft();
     applied.current = '';
     setQuery('');
   };
 
-  return { draft, query, change, flush, clear, reset };
+  return { draft, query, change, flush, clear, adopt, reset };
 }

@@ -1,13 +1,14 @@
+import type { ResetOutcome } from './reset';
 import type { PanelTone, Row, StorePanel } from './types';
-import { PAGE } from './words';
+import { PAGE, RESET } from './words';
 
 // What the main area of the page is: the list, its skeleton while the first read is on its way, or ONE centred panel (a glyph, a title, one short line and, if there is one, the action that leads out of it) when there is no list to draw: the store
 // cannot be used, a read waits on the keychain, nothing is there yet, or every read failed. A panel takes the place of the list; it is not a banner over one. Pure: a function of what the store holds.
 
-export type PanelAction = 'retry' | 'stop';
+export type PanelAction = 'retry' | 'stop' | 'reset';
 
 export type Panel = {
-  readonly id: 'store' | 'waiting' | 'stopped' | 'unreachable' | 'unlisted' | 'plugins' | 'empty' | 'failed';
+  readonly id: 'store' | 'reset' | 'resetFailed' | 'waiting' | 'stopped' | 'unreachable' | 'unlisted' | 'plugins' | 'empty' | 'failed';
   readonly tone: PanelTone;
   readonly title: string;
   /** One short line, or empty. */
@@ -34,6 +35,8 @@ export type BodyFacts = {
   readonly waiting: boolean;
   /** A person stopped the read. */
   readonly cancelled: boolean;
+  /** How the last reset a person confirmed ended, until a person asks for a read. */
+  readonly reset: ResetOutcome | undefined;
   readonly rows: readonly Row[];
 };
 
@@ -58,8 +61,17 @@ export function bodyOf(facts: BodyFacts): Body {
     return panel('unlisted', 'warning', PAGE.unlisted, 'retry');
   }
 
+  // A reset that failed says so, with the way to make it again whatever the status says now: it may have erased the store's files and left the rest undone, and a reset that failed is made again, which finishes it. One that ended says so while there is nothing to list, the status could be read, and the store is usable or a build that has no keychain, whose state a reset does not change.
+  if (facts.reset === 'failed') {
+    return panel('resetFailed', 'error', RESET.failed, 'reset');
+  }
+
+  if (facts.reset === 'done' && !facts.statusFailed && rows.length === 0 && (store === undefined || store.recovery === 'build')) {
+    return panel('reset', 'info', RESET.done, undefined);
+  }
+
   if (store !== undefined) {
-    return panel('store', store.tone, { title: store.title }, store.recovery === 'clears' ? 'retry' : undefined, { line: store.line, reason: store.reason, recovery: store.recovery });
+    return panel('store', store.tone, { title: store.title }, store.recovery === 'clears' ? 'retry' : store.resettable ? 'reset' : undefined, { line: store.line, reason: store.reason, recovery: store.recovery });
   }
 
   if (facts.statusFailed && credentials.length === 0) {

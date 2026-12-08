@@ -6,9 +6,12 @@ import { GraphEdgeShape } from './GraphEdgeShape';
 import { GraphNodeShape } from './GraphNodeShape';
 import shapes from './GraphShapes.module.css';
 import styles from './GraphKey.module.css';
-import type { GraphLegend, GraphLegendEntry } from './types';
+import type { GraphLegend, GraphLegendEntry, GraphTime } from './types';
 
-export type GraphKeyProps = GraphLegend & DataAttributes;
+export type GraphKeyProps = GraphLegend & {
+  /** The time of the canvas the key explains. In a gap a node last seen is drawn without its clock, as the canvas draws it. Default `live`. */
+  readonly time?: GraphTime | undefined;
+} & DataAttributes;
 
 /** A node as a sample in the key draws it: the body and its badge in a hue, at two thirds of the size the graph draws, with no glyph and no label. */
 function nodeSample(entry: Extract<GraphLegendEntry, { readonly kind: 'node' }>): GraphSceneNode {
@@ -53,15 +56,21 @@ function edgeSample(entry: Extract<GraphLegendEntry, { readonly kind: 'edge' }>)
   };
 }
 
-function Sample({ entry, hatchId }: { readonly entry: GraphLegendEntry; readonly hatchId: string }) {
+function Sample({ entry, hatchId, frameId, inGap }: { readonly entry: GraphLegendEntry; readonly hatchId: string; readonly frameId: string; readonly inGap: boolean }) {
   return (
     <svg className={styles.sample} width={30} height={26} viewBox="-15 -13 30 26" aria-hidden="true" focusable="false">
       {entry.kind === 'node' ? (
         <g transform="scale(0.667)">
-          <GraphNodeShape node={nodeSample(entry)} hatchId={hatchId} showLabel={false} bare />
+          <GraphNodeShape node={nodeSample(entry)} hatchId={hatchId} inGap={inGap} showLabel={false} bare />
         </g>
       ) : null}
       {entry.kind === 'edge' ? <GraphEdgeShape edge={edgeSample(entry)} /> : null}
+      {entry.kind === 'frame' ? (
+        <g>
+          <path className={styles.frameBand} d="M-13 -9H13V9H-13ZM-9 -5V5H9V-5Z" fillRule="evenodd" fill={`url(#${frameId})`} />
+          <rect className={styles.frameEdge} x={-13} y={-9} width={26} height={18} />
+        </g>
+      ) : null}
       {entry.kind === 'more' ? (
         <g>
           <rect className={shapes.pillBg} x={-12} y={-8} width={24} height={16} rx={8} />
@@ -73,22 +82,29 @@ function Sample({ entry, hatchId }: { readonly entry: GraphLegendEntry; readonly
 }
 
 /**
- * What the rings, badges and lines of a graph mean: a title and one line for each entry, a drawn sample (a node in a state or with a mark, a connection in a state or with a mark, a "+N" pill) and its meaning in the caller's
- * words. It is plain content with no behaviour, so it may sit in a popup or beside the graph; `GraphCanvas` opens it from a button in its corner. The samples are drawn by the same shapes as the graph, so the key cannot say
- * one thing and the graph another. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * What the rings, badges and lines of a graph mean: a title and one line for each entry, a drawn sample (a node in a state or with a mark, a connection in a state or with a mark, the hatched frame of a time in a gap, a "+N" pill) and its
+ * meaning in the caller's words. It is plain content with no behaviour, so it may sit in a popup or beside the graph; `GraphCanvas` opens it from a button in its corner. The samples are drawn by the same shapes as the graph, so the key cannot say
+ * one thing and the graph another: `time` is the time of the canvas it explains, and in a gap a node last seen is drawn without its clock, as the canvas draws it. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function GraphKey({ title, entries, ...rest }: GraphKeyProps) {
-  const hatchId = `${useId().replaceAll(':', '')}-hatch`;
+export function GraphKey({ title, entries, time = 'live', ...rest }: GraphKeyProps) {
+  const base = useId().replaceAll(':', '');
+  const hatchId = `${base}-hatch`;
+  const frameId = `${base}-frame`;
   return (
     <div {...dataAttributes(rest)} className={styles.root} role="group" aria-label={title}>
       <svg className={styles.defs} width={0} height={0} aria-hidden="true" focusable="false">
         <GraphDefs hatchId={hatchId} />
+        <defs>
+          <pattern id={frameId} width={6} height={6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line className={styles.frameLine} x1={0} y1={0} x2={0} y2={6} />
+          </pattern>
+        </defs>
       </svg>
       <b className={styles.title}>{title}</b>
       <ul className={styles.list}>
         {entries.map((entry, index) => (
           <li key={index} className={styles.entry}>
-            <Sample entry={entry} hatchId={hatchId} />
+            <Sample entry={entry} hatchId={hatchId} frameId={frameId} inGap={time === 'gap'} />
             <span>{entry.label}</span>
           </li>
         ))}

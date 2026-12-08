@@ -479,6 +479,7 @@ export type DataTableProps<TRow> = {
     readonly getRowKey: (row: TRow) => string;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
     readonly lines?: 1 | 2 | undefined;
+    readonly rowGlyph?: 20 | undefined;
     readonly sort?: DataTableSort | undefined;
     readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
     readonly selection?: DataTableSelection<TRow> | undefined;
@@ -486,6 +487,7 @@ export type DataTableProps<TRow> = {
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
+    readonly pending?: boolean | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
 
@@ -1147,7 +1149,9 @@ export type GraphEngineReport = {
 export function GraphKey(input: GraphKeyProps): JSX.Element;
 
 // @public (undocumented)
-export type GraphKeyProps = GraphLegend & DataAttributes;
+export type GraphKeyProps = GraphLegend & {
+    readonly time?: GraphTime | undefined;
+} & DataAttributes;
 
 // @public
 export type GraphKind = {
@@ -1179,6 +1183,9 @@ export type GraphLegendEntry = {
     readonly kind: 'edge';
     readonly state: GraphEdgeState;
     readonly mark?: GraphMark | undefined;
+    readonly label: string;
+} | {
+    readonly kind: 'frame';
     readonly label: string;
 } | {
     readonly kind: 'more';
@@ -1237,6 +1244,7 @@ export type GraphNodeShapeProps = {
     readonly showSublabel?: boolean | undefined;
     readonly bare?: boolean | undefined;
     readonly showGlyph?: boolean | undefined;
+    readonly inGap?: boolean | undefined;
     readonly hatchId: string;
     readonly maskId?: string | undefined;
     readonly onImageError?: ((src: string) => void) | undefined;
@@ -1627,6 +1635,7 @@ export type HistoryTruncation = {
 // @public
 export type HistoryVersion = HistoryChange & {
     readonly title: string;
+    readonly showTitle?: boolean | undefined;
 };
 
 // @public
@@ -1904,6 +1913,7 @@ export type ListFilterBarProps = {
     readonly onRemoveField: (id: string) => void;
     readonly onClear: () => void;
     readonly panelMessage?: string | undefined;
+    readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -1949,6 +1959,15 @@ export function LoadingBody(input: {
     readonly label: string;
     readonly columns: number;
 }): JSX.Element;
+
+// @public
+export function LoadingRegion(input: LoadingRegionProps): JSX.Element;
+
+// @public (undocumented)
+export type LoadingRegionProps = {
+    readonly label: string;
+    readonly lines?: number | undefined;
+} & DataAttributes;
 
 // @public
 export type LogFeed = {
@@ -2775,6 +2794,7 @@ export type SearchFieldProps = {
     readonly onSubmit?: (() => void) | undefined;
     readonly count?: string | undefined;
     readonly invalid?: boolean | undefined;
+    readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 // @public
@@ -3004,11 +3024,12 @@ export type StatusSummaryItem =
         readonly queued?: boolean | undefined;
     };
 }
-/** A bold value and what it counts: "3/3 ready". */
+/** A bold value and what it counts: "3/3 ready". A `detail` (one sentence) is the tip of the value and its description, for what the value does not say alone (a count of "5+" says a limit cut it). */
 | {
     readonly value: string;
     readonly label?: string | undefined;
     readonly tone?: StatusSummaryTone | undefined;
+    readonly detail?: string | undefined;
 }
 /** A plain fact: "up to date". */
 | {

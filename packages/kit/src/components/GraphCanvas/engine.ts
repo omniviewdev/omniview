@@ -145,6 +145,7 @@ export type GraphEngineFrame = {
   /** `all` draws every label; `emphasised` only those of the centre, the selection, the focus and the hover (a large graph, or far out). */
   readonly labels: 'all' | 'emphasised';
   readonly edgeLabels: boolean;
+  /** The time the canvas shows. In a `gap` the part draws a hatched band round the frame, under the engine, and an engine draws a node `last-seen` without its clock (the frame says it). */
   readonly time: GraphTime;
   readonly palette: GraphPalette;
 };

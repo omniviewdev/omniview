@@ -76,10 +76,15 @@
     stroke-width: 1;
   }
 
-  .boundary {
-    stroke: var(--ov-border-raised);
-    stroke-width: 1;
-    stroke-dasharray: 2 2;
+  /* Where the record begins: a solid tick across the strip, a little heavier than the ticks of the scale, with a transparent strip round it for the pointer. */
+  .startTick {
+    stroke: var(--ov-fg-secondary);
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .startHit {
+    fill: transparent;
   }
 
   .placeholder {

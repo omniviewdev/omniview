@@ -321,6 +321,16 @@
     background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
   }
 
+  /* The hatched band round the canvas of a time nobody observed: the hatch is the border, the inside is plain. */
+  .swatch[data-graph-swatch='frame'] {
+    border: 3px solid transparent;
+    background:
+      linear-gradient(var(--ov-bg-popup), var(--ov-bg-popup)) padding-box,
+      repeating-linear-gradient(135deg, var(--ov-warning-border) 0 1px, transparent 1px 4px) border-box;
+    outline: 1px solid var(--ov-warning-border);
+    outline-offset: -1px;
+  }
+
   .swatch[data-graph-swatch='dashed'] {
     border-style: dashed;
     border-radius: 50%;

@@ -9,6 +9,16 @@
     min-width: min(160px, 100%);
   }
 
+  /* While the collection loads the field is in its place and takes text, in the unavailable colours. */
+  .root[data-ov-pending] > svg {
+    color: var(--ov-icon-disabled);
+  }
+
+  /* The draft stays readable (it is text the person types); only the edge says the field has nothing to search yet. */
+  .root[data-ov-pending] .input {
+    --_border: var(--ov-border-disabled);
+  }
+
   /* The search glyph: inside the start of the field, in the icon role, out of the pointer's way. */
   .root > svg {
     position: absolute;

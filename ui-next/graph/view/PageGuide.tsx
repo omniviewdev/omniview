@@ -8,7 +8,7 @@ const glyph = (name: IconName) => <Icon name={name} size={16} />;
 const badge = (name: IconName, label: string, count?: number) => <Badge icon={name} label={label} count={count} atLeast={count !== undefined} focusable={false} />;
 
 /** The swatch of a band of the axis or a ring of the canvas, drawn as the part draws it. */
-const swatch = (kind: 'hatch' | 'ring' | 'dashed' | 'dotted') => <span className={styles.swatch} data-graph-swatch={kind} />;
+const swatch = (kind: 'hatch' | 'ring' | 'frame' | 'dashed' | 'dotted') => <span className={styles.swatch} data-graph-swatch={kind} />;
 
 export function ExploreGuide() {
   const { rows, notes } = GUIDE;
@@ -22,6 +22,7 @@ export function ExploreGuide() {
       <GuideRow mark={glyph('clock')}>{rows.old}</GuideRow>
       <GuideHeading>{GUIDE.graph}</GuideHeading>
       <GuideRow mark={swatch('dashed')}>{rows.removed}</GuideRow>
+      <GuideRow mark={swatch('frame')}>{rows.gapFrame}</GuideRow>
       <GuideRow mark={swatch('ring')}>{rows.lastSeen}</GuideRow>
       <GuideRow mark={swatch('dotted')}>{rows.referred}</GuideRow>
       <GuideRow mark={badge('status-warning', 'Cut', 250)}>{rows.cut}</GuideRow>
@@ -67,9 +68,9 @@ export function AdvancedGuide() {
     <Guide label={GUIDE.label}>
       <GuideHeading>{GUIDE.statement}</GuideHeading>
       <GuideRow mark={glyph('circle-check')}>{rows.complete}</GuideRow>
-      <GuideRow mark={badge('status-warning', 'Cut', 250)}>{rows.cut}</GuideRow>
+      <GuideRow mark={<Badge count={250} atLeast tone="warning" label="Cut" focusable={false} />}>{rows.cut}</GuideRow>
       <GuideRow mark={glyph('circle-half')}>{rows.partial}</GuideRow>
-      <GuideRow mark={glyph('sliders-horizontal')}>{rows.limit}</GuideRow>
+      <GuideRow mark={<Badge icon="sliders-horizontal" count={25} label="Limit" focusable={false} />}>{rows.limit}</GuideRow>
       <GuideRow mark={glyph('clock')}>{rows.outOfDate}</GuideRow>
       <GuideRow mark={glyph('clock')}>{rows.timeNotApplied}</GuideRow>
       <GuideHeading>{GUIDE.cells}</GuideHeading>

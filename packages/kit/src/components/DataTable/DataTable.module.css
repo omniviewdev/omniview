@@ -27,6 +27,16 @@
     --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
   }
 
+  /* A table that declares the glyph that leads its identity cell (`rowGlyph`) has rows as tall as the tile and the cell padding, which is what the mock's identity rows are (28 px: a 20 px tile and 4 px each side). The probe reads this, so the placeholders and the windowed rows keep one height. */
+  .region[data-ov-glyph='20'] {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the identity tile is 20 px, outside the spacing scale */
+    --_row-height: max(var(--ov-row-height), calc(20px + 2 * var(--ov-row-pad)));
+  }
+
+  .region[data-ov-glyph='20'][data-ov-lines='2'] {
+    --_row-height: max(var(--ov-table-metadata-height), calc(2 * var(--ov-lh-16) + 2 * var(--ov-row-pad)));
+  }
+
   .region:focus-visible {
     outline: 2px solid var(--ov-accent);
     outline-offset: -2px;
@@ -265,6 +275,30 @@
   .check:focus-visible {
     outline: 2px solid var(--ov-accent);
     outline-offset: -2px;
+  }
+
+  /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
+     appear 250 ms after they mount, so a fast read never flashes them, and at once when the person asked for less motion (the first-load skeleton's rule). */
+  .cell[data-ov-align='end'] > [data-ov-bar] {
+    margin-inline-start: auto;
+  }
+
+  :where(:root:not([data-ov-motion='reduced'])) .table[data-ov-loading] > tbody {
+    visibility: hidden;
+    animation: reveal 0s linear 250ms forwards;
+  }
+
+  @keyframes reveal {
+    to {
+      visibility: visible;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .table[data-ov-loading] > tbody {
+      visibility: visible;
+      animation: none;
+    }
   }
 
   /* Unavailable for a reason (`selection.disabledReason`): the disabled roles on the mark, as the Checkbox part paints its own, never opacity, and no hover (the hover rule above leaves it out, as the Checkbox part's does). The column keeps its width and the

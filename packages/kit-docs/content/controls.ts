@@ -76,7 +76,7 @@ export const entries = {
     guidance: [
       'Pass label, range, now and value. Instants are decimal-microsecond strings, as the host’s history client returns them; from a Date, use instantFromDate. The part never reads a clock: now is yours, and a value of "live" follows it.',
       'Keep value in the caller and set it in onCommit at once, or the handle returns to where it was. A drag is read when the pointer is released and after 300 ms without a move, a key press after 300 ms, and Enter at once; never on every movement. onPreview reports each move before that, and Escape cancels.',
-      'Pass bands for the coverage: observed, partial, not-observed and before-start stretches. A handle may rest in a gap or before the start unless restIn forbids it, and onCommit reports where it rests, with the last known time for a gap. Leave bands out when coverage could not be read: the strip says so and never draws that time as observed.',
+      'Pass bands for the coverage: observed, partial, not-observed and before-start stretches. A handle may rest in a gap or before the start unless restIn forbids it, and onCommit reports where it rests, with the last known time for a gap. Leave bands out when coverage could not be read: the strip says so and never draws that time as observed. A band carries no word of its own, only its hatch or outline and its tip, and where the record begins a tick crosses the strip with “History starts” and the time in its tip. Give presetRange the start of the record and its range begins with a small lead-in (a fiftieth of the record’s age, about 2% of the strip), so the tick is not at the edge.',
       'Pass density, the changes in each bucket, with bucketMinutes for the width of a bucket, and dated false for changes found after a gap, whose time is unknown. Buckets narrower than two pixels are added up, so thousands of buckets draw as a few paths.',
       'The arrows move one step and Shift ten, Page Up and Page Down a day, Home and End go to the start of the record and to now, and Alt with the left or right arrow goes to the change before or after (give changeAt).',
       'Use compareWith for a second handle, busy and loading while a read is in flight, and disabled with a reason and an action when there is nothing to choose: the reason is the name and the tip of the dimmed strip, not a sentence on the page. collapsed and onCollapsedChange let a person hide the strip. Pass timeZone, an IANA name, so that local is the zone your screen uses.',
@@ -101,6 +101,7 @@ export const entries = {
     guidance: [
       'Give label a target, such as “Search items.” The placeholder defaults to that label. Keep query state and any debounce in the caller.',
       'Use onValueChange for edits and clears. Enter calls onSubmit when supplied, so a deferred search can run now.',
+      'Inside a DataView the field is pending while the collection loads: it keeps its place and stays editable (focus and text work), with its edge drawn as unavailable and busy marked. What is typed is a draft: apply it when the rows arrive. Outside one, set pending yourself.',
       'Escape clears a nonempty query; empty Escape reaches the page. The pointer clear button restores input focus and adds no tab stop.',
       'Pass count for an in-content result such as “3 of 12”; pass an empty string to keep its lane reserved. For invalid queries, use invalid and put the explanation in the count lane.',
     ],
@@ -181,6 +182,7 @@ export const entries = {
     guidance: [
       'Give each field a stable ID and a readable label. Use a visual or a description when it helps people distinguish fields or choices.',
       'Own the search, selection and pins. Use the primary field for the most common question. Pinned and applied fields occupy the available row; the Filter button always opens the full catalog.',
+      'Inside a DataView the bar is pending while the collection loads (or set pending yourself): the Filter button and the pinned fields stay where they will be, unavailable and still Tab stops, open no panel, change and remove no filter, and an open panel is dismissed. The search beside it stays editable (see SearchField).',
       'Provide the editor for each field. Keep controls available for additional values while other fields are open. Clearing filters must not change scope or pin preferences.',
       'Return only selections the reader can still see. The preview distinguishes keys, conditions and exact values, including an empty string; do not decorate literals with quotes or expose withheld operands in a tooltip.',
     ],

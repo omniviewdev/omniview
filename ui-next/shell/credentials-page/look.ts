@@ -38,6 +38,10 @@ export function glyphOf(panel: Panel): IconName {
   switch (panel.id) {
     case 'store':
       return panel.reason === 'custody-locked' ? 'lock' : panel.recovery === 'build' ? 'shield' : panel.tone === 'error' ? 'triangle-alert' : 'unplug';
+    case 'reset':
+      return 'circle-check';
+    case 'resetFailed':
+      return 'triangle-alert';
     case 'waiting':
       return 'hourglass';
     case 'stopped':

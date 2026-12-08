@@ -30,6 +30,8 @@ export type FilterListToolbarProps<TRow> = {
   readonly commit: (next: AppliedListFilter) => string | undefined;
   readonly pinned: readonly string[];
   readonly pin: (ids: readonly string[]) => string | undefined;
+  /** The list has nothing to apply yet (it is loading): the lane is drawn and takes a draft, which is applied when the rows arrive. */
+  readonly pending?: boolean | undefined;
 };
 
 type Clause = AppliedListFilter['clauses'][number];
@@ -556,16 +558,40 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
 /** Drafts live below the collection so typing, opening and browsing cannot rerender its table. */
 export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
   const { title, catalog, applied, commit, pinned, pin, faultReason } = props;
+  const pending = props.pending === true;
+  const typed = useRef(false);
+  const wasPending = useRef(pending);
   const [searchProblem, setSearchProblem] = useState<string>();
   const [pinProblem, setPinProblem] = useState<string>();
   const [changeProblem, setChangeProblem] = useState<string>();
   const search = useSearchDraft(SEARCH_DELAY_MS, {
     initial: applied.text,
     accept: (text) => {
+      if (pending) {
+        return false;
+      }
+
       const problem = commit({ ...applied, text });
       setSearchProblem(problem);
       return problem === undefined;
     },
+  });
+  // What was typed while the list loaded is applied when it can be; a saved search the person did not touch is put in the field. Every transition out of pending is seen, whichever way the toolbar came to it. The draft hook is told
+  // what the list really applies first, and applies the draft through its own path, so a later clear is a change like any other.
+  useLayoutEffect(() => {
+    const left = wasPending.current && !pending;
+    wasPending.current = pending;
+    if (!left) {
+      return;
+    }
+
+    if (typed.current) {
+      typed.current = false;
+      search.adopt(applied.text, true);
+      search.flush();
+    } else {
+      search.adopt(applied.text);
+    }
   });
   const byField = useMemo(() => {
     const clauses = new Map<string, Clause[]>();
@@ -615,6 +641,7 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
       <ListFilterBar
         label={`Search and filter ${title}`}
         search={<SearchField label={`Search ${title}`} value={search.draft} invalid={searchProblem !== undefined} onValueChange={(value) => {
+          typed.current = true;
           if (value === applied.text) {
             setSearchProblem(undefined);
           }

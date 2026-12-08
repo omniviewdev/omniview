@@ -141,6 +141,7 @@ export const entries = {
       'Give the group a descriptive label, such as Orders API status. Supply items in reading order; an empty array renders nothing.',
       'Use status for a glyph and state label, value for a bold quantity with an optional label, text for a plain fact, and badge for a glyph or a count with a name and a tip (“250+”, a clock) when the line should not carry a sentence for a state.',
       'Use tone on value and text items as a secondary cue. Assistive technology reads the items and skips the separator dots.',
+      'Give a value a detail (one sentence) when the number needs a word the line does not carry: a count of “250+” in the warning tone says it was cut, and its detail says what cut it. The value then has a tip, is a Tab stop, and is described by the detail; do not draw a second glyph for what the count already says.',
     ],
   },
   TagList: {

@@ -47,6 +47,23 @@ const COMPARED_KEY: GraphLegend = {
   ],
 };
 
+const GAP_KEY: GraphLegend = {
+  title: 'Key',
+  entries: [
+    { kind: 'frame', label: 'Time not observed' },
+    { kind: 'node', state: 'last-seen', label: 'Last known state' },
+    { kind: 'node', state: 'removed', label: 'Removed' },
+    { kind: 'node', state: 'unknown', label: 'Not observed' },
+  ],
+};
+
+/** What a caller draws for a time in a gap: what stands is last seen, in its nodes and its connections. */
+const lastKnown = (graph: SampleGraph): SampleGraph => ({
+  ...graph,
+  nodes: graph.nodes.map((node): GraphNode => (node.state === 'present' ? { ...node, state: 'last-seen', stateLabel: 'Last known state' } : node)),
+  edges: graph.edges.map((edge) => (edge.state === 'present' ? { ...edge, state: 'last-seen' } : edge)),
+});
+
 const centreOf = (graph: SampleGraph): string => graph.nodes.find((node) => node.step === 0)?.id ?? graph.nodes[0]?.id ?? '';
 
 type ExploreProps = {
@@ -144,13 +161,16 @@ export const PastTime = () => (
   />
 );
 
-/** A moment that falls in a gap of what was recorded: the nodes last seen before the gap are hatched with a clock, and the banner says what the picture is. */
+/**
+ * A moment that falls in a gap of what was recorded: one signal on the canvas, a hatched band round the frame in the warning colour, and the inside left plain so the labels read. Every resource that stands is drawn as last seen (hatched, its connections
+ * dotted) and carries no clock, which would be on every one of them; the node that was removed and the one not observed keep their badges, since they differ from the rest. The banner says what the picture is.
+ */
 export const LastKnownState = () => (
   <Explore
-    graph={statesGraph()}
+    graph={lastKnown(statesGraph())}
     label="Graph in a gap: the last known state."
     time="gap"
-    legend={KEY}
+    legend={GAP_KEY}
     overlay={
       <Notice tone="warning" live="status">
         Nothing was recorded at this moment. Showing the last known state.
@@ -314,5 +334,6 @@ export const Key = () => (
   <div className={styles.row}>
     <GraphKey title={KEY.title} entries={KEY.entries} />
     <GraphKey title={COMPARED_KEY.title} entries={COMPARED_KEY.entries} />
+    <GraphKey title={GAP_KEY.title} entries={GAP_KEY.entries} time="gap" />
   </div>
 );
