@@ -777,14 +777,14 @@ that token, as installing a plugin does.
 | --- | --- | --- |
 | `credentials status` | none | Whether a credential can be stored now, and why not |
 | `credentials declarations` | `--plugin ID` | The credential types the plugin accepts, with their fields, and the slots of its connections |
-| `credentials list` | `--plugin ID` | Credentials, entered and issued: ID, kind, type, label, status, issuer, lease state and expiry (of an issued one), revision, time of the last change |
+| `credentials list` | `--plugin ID` | Credentials, entered and issued: ID, kind, type, label, status, issuer, lease state and expiry (of an issued one), revision, time of the last change, and the values of the issuer's typed parameters (of an issued one) |
 | `credentials create` | `--plugin ID --type TYPE --label LABEL --material-file FILE` | Store a credential |
 | `credentials replace` | `--plugin ID --credential ID --material-file FILE` | Replace its material; a connection that runs on it reads the replacement without a restart |
 | `credentials rename` | `--plugin ID --credential ID --label LABEL` | Give it another label |
 | `credentials delete` | `--plugin ID --credential ID` | Delete it; this does not revoke it at the service that issued it |
-| `credentials issuers` | none | The issuers that running plugins declare, and whether the host serves each, and why not |
+| `credentials issuers` | none | The issuers that running plugins declare, the typed parameters that each declares, and whether the host serves each, and why not |
 | `credentials candidates` | `--issuer-plugin ID --issuer NAME` | What an issuer offers to make a credential of; nothing is issued |
-| `credentials create-issued` | `--plugin ID --issuer-plugin ID --issuer NAME --label LABEL --parameters-file FILE` | Keep a recipe of a credential that an issuer makes for the plugin's connections |
+| `credentials create-issued` | `--plugin ID --issuer-plugin ID --issuer NAME --label LABEL --parameters-file FILE [--issuer-parameters-file FILE]` | Keep a recipe of a credential that an issuer makes for the plugin's connections |
 | `credentials reset-recipe` | `--plugin ID --credential ID` | Make the host ask the issuer again for a recipe that it stopped asking for |
 | `credentials bindings` | `--plugin ID [--connection ID]` | The bindings of the plugin, or of one connection; a binding whose credential is gone is shown as dangling |
 | `credentials bind` | `--plugin ID --connection ID --slot SLOT --credential ID --apply now\|next-start` | Bind a credential to a slot of a connection |
@@ -830,6 +830,30 @@ is asked to make no lease that lives longer. No other name is accepted.
 printf '%s' '{"candidate":"KEY","maxLeaseSeconds":"3600"}' | "$DEV" credentials create-issued \
   --workspace W --plugin PLUGIN --issuer-plugin ISSUER_PLUGIN --issuer ISSUER \
   --label LABEL --parameters-file -
+```
+
+An issuer may also declare typed parameters, such as a role or a mount. `credentials
+issuers` lists them under PARAMETERS, with whether each is required and the issuer's
+hint of its format (`role (required, format text), namespace`). Their values are one
+JSON object of text values, from the file named by `--issuer-parameters-file`, or from
+standard input when that is `-` (only one of the two files can be `-`); leave the flag
+out for an issuer that declares none. They are read as the parameters are, and a
+refusal does not quote what was read. The credential service checks them against the
+issuer's declaration, and writes nothing when it refuses: a required parameter must be
+given, a name that the issuer does not declare is refused, and a value is 1 to 2048
+bytes of printable text on one line. The refusal exits 2 and names the parameter when
+the issuer declares it (`CREDENTIAL_ISSUER_PARAMETER_MISSING`, `_INVALID`;
+`_UNKNOWN` names none, as it would echo what was typed). The recipe keeps the values,
+`create-issued` and `list` show them, and the host gives them to the issuer with every
+lease that it asks for. They are settings and never secrets: `list` shows them, as the
+audit browser of a remote session may too. A renewal does not carry them, because the
+SDK has no field for them there; an issuer keeps what a renewal needs in the lease, and
+a lease that cannot be renewed is replaced by a new one, which is made with them.
+
+```sh
+printf '%s' '{"role":"view","namespace":"team-a"}' > "$VALUES"
+"$DEV" credentials create-issued --workspace W --plugin PLUGIN --issuer-plugin ISSUER_PLUGIN \
+  --issuer ISSUER --label LABEL --parameters-file "$PARAMS" --issuer-parameters-file "$VALUES"
 ```
 
 **Material.** `create` and `replace` read the material, the text of each field of
@@ -950,6 +974,17 @@ A token never lives longer than the recipe's cap, so `"maxLeaseSeconds":"30"`
 makes a renewal visible in under a minute (the host starts a renewal between 60 %
 and 80 % of a lease's life). Tokens are random, are kept in the fixture's memory,
 and are never logged or answered.
+
+**The typed issuer.** Issuer `typed` of the same plugin makes the same tokens, for the
+same candidates, and takes two typed parameters, which `credentials issuers` lists:
+`role`, which is required, and `namespace`. The role `forbidden` is refused for good, as
+an issuer refuses a role that it does not have, so a recipe made with it is parked
+(`needs-attention (refused)`) when it is first asked for a lease; any other role makes
+a token. The fixture's log and the presentations at `/fakevault/presented` tell the
+role and the namespace of a token by its ID, so that what reached the issuer can be
+read. The plugin also has a slot, `aws`, that takes the AWS credential type and has no
+connection to bind it to: it is there so that a recipe of an issuer of AWS credentials
+can be made for the plugin, where no other plugin takes the type yet.
 
 **The verification endpoint.** The fixture serves TLS on `127.0.0.1:18200` and
 nowhere else (`FAKEVAULT_PORT` sets another port, `0` any free one), with a
@@ -1120,6 +1155,69 @@ bearer requests, not `TokenReview`), over an address the cluster's node can reac
 (the fixture listens on `127.0.0.1` only), with the endpoint's certificate trusted
 by the API server, and a role for the identity that it returns. None of that was
 built or run.
+
+### Trying typed parameters with the Vault plugin
+
+The Vault plugin's `standard` profile (`OMNIVIEW_VAULT_ISSUER_PROFILE=standard` on the command
+that starts the host, as its README says) declares typed parameters and an issuer of AWS
+credentials, which only a host that offers both loads. The steps below were run against a host
+made of this change, in a workspace of the host, the Kubernetes plugin (`origin/feature/ui-next`),
+the Vault plugin (`origin/main` of `omniview-plugin-vault`, `f3adef7`) and the fixture, with the
+Vault plugin's `hack/env.sh up` (a Vault development server, a kind cluster that Vault's
+Kubernetes engine manages, and LocalStack behind its AWS engine) and the settings of its
+`docs/development.md`, with `aws_mounts` set to `["aws"]`. The Kubernetes plugin's UI did not
+build against the runtime package of `main` when this was run (its history test helpers lack
+`firstObserved` and `unresolved`), so the host was this change on the parent of the change that
+added them (`d11f2db8b`); nothing below depends on it.
+
+1. **Run.** `credentials issuers` listed the issuers with their parameters, and `candidates`
+    listed one candidate for each of the Vault issuers: the mount (`kubernetes`, with the target
+    claim of the kind cluster, and `aws`).
+
+    ```
+    PLUGIN  ISSUER      PRODUCES                 SERVED  PARAMETERS
+    vault   aws         core.aws-credentials/v1  yes     role (required, format vault-role), role_arn (format aws-arn), role_session_name (format text)
+    vault   kubernetes  core.bearer/v1           yes     role (required, format vault-role), namespace (format kubernetes-namespace), cluster_role_binding (format boolean)
+    ```
+
+2. **Run.** Four refusals of `create-issued` for `kubernetes`, each exit 2, none of them writing:
+    no `role` (`CREDENTIAL_ISSUER_PARAMETER_MISSING: The parameter "role" is required.`), a name
+    that the issuer does not take (`_UNKNOWN`), a `role` that holds a line break (`_INVALID: The
+    value of "role" must be 1 to 2048 bytes of printable text on one line.`), and a value that is a
+    JSON number (`invalid_params: the values of the issuer's parameters must be one JSON object of
+    text values`, from the command, before the host is asked). `list` then answered `no
+    credentials, stored or issued, for plugin kubernetes`.
+
+3. **Run.** A recipe with `{"candidate":"kubernetes","maxLeaseSeconds":"3600"}` and
+    `{"role":"view","namespace":"default","cluster_role_binding":"true"}`, bound to the kind
+    connection and started (`StartConnection` and `CheckConnection` answered `CONNECTED`).
+    `create-issued` printed the three values, and `list` showed `active`, an expiry an hour away
+    and `cluster_role_binding=true, namespace=default, role=view`. Vault held one lease under
+    `kubernetes/creds/view/`, and the cluster had the service account that Vault made in `default`
+    and a cluster role binding of it to `view`: the values reached the issuer.
+
+4. **Run.** The same with `"maxLeaseSeconds":"600"` and the role `edit`: the start failed
+    (`UNAUTHORIZED`) and `list` showed the recipe `needs-attention (refused)`. The plugin asks for a
+    little less than the cap, and Kubernetes does not make a token that lives less than 10 minutes,
+    so the plugin refuses for good before Vault is asked. With `700` the recipe was `active`.
+
+5. **Run.** That lease lasted about 700 seconds, and a Kubernetes token cannot be renewed, so the
+    host asked again for one before it ended. `list` showed a new expiry, Vault held two leases
+    under `kubernetes/creds/edit/`, and the cluster had two service accounts of the role `edit` in
+    `default`, made 535 seconds apart: a new issue carries the values that the recipe was made
+    with. (A renewal does not; see above.)
+
+6. **Run.** The `aws` issuer. For the Kubernetes plugin, `create-issued` answered
+    `CREDENTIAL_TYPE_INVALID: This plugin does not accept that kind of credential`, as no slot of
+    it takes the type. The fixture's `aws` slot takes it: `{"role":"iam-demo","ttl":"900"}` was
+    refused (`_UNKNOWN`: the profile has no `ttl` parameter), and `{"role":"iam-demo"}` made a
+    recipe of type `core.aws-credentials/v1` that `list` showed `idle`, with `role=iam-demo`.
+
+**Not run.** Nothing was issued for the AWS recipe: the fixture has no connection to bind it to,
+so no lease was asked for. `role_arn` and `role_session_name` were not given. The fixture's
+`typed` issuer was not run in the host (its tests run through the SDK's harness). A restart of the
+host after the recipes were made was not run (a test reads the values back from the record), and
+neither was Linux or Windows.
 
 ## Operations, output and errors
 

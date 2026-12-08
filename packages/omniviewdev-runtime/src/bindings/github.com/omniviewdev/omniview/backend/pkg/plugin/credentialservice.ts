@@ -75,7 +75,10 @@ export function CreateCredential(pluginID: string, request: $models.CreateCreden
  * CreateIssuedCredential keeps a recipe of a credential that the issuer makes for the plugin, and answers what is known of it. The
  * plugin must have a slot that takes the type that the issuer produces; the issuer must be one that ListCredentialIssuers lists as
  * serving, its plugin must be running, and it must offer the candidate (it is asked, as ListCredentialCandidates asks, and its failures
- * are told as that does); the label is 1 to 256 bytes of printable text, and the cap of the leases is 0 or from 2 to 86400 seconds.
+ * are told as that does); the label is 1 to 256 bytes of printable text, the cap of the leases is 0 or from 2 to 86400 seconds, and the
+ * values of the typed parameters are those that the issuer declares: a refusal of one names the parameter when the issuer declares it,
+ * and never says a value that was given. The host keeps the values with the recipe and passes them to the issuer with every lease that
+ * it asks for, but not with a renewal, which the SDK gives no field for.
  * Nothing is issued: the issuer is asked for a lease when a connection that is bound to the credential starts (SetCredentialBinding),
  * and the host renews the lease before it ends. A store that cannot be used refuses it with the code of its reason, and nothing is
  * written.
@@ -149,8 +152,9 @@ export function ListCredentialCandidates(issuerPlugin: string, issuer: string): 
 
 /**
  * ListCredentialIssuers lists the issuers that the plugins that run declare, by plugin and issuer: the type of credential that each
- * makes, and whether the host serves it (an issuer that takes input credentials, asks a person or revokes what it made is declared and
- * not served). A plugin that is not running has no declarations known, and none of its issuers is listed.
+ * makes, the typed parameters that it declares, and whether the host serves it (an issuer that takes input credentials, asks a person or
+ * revokes what it made is declared and not served). A plugin that is not running has no declarations known, and none of its issuers is
+ * listed.
  */
 export function ListCredentialIssuers(): $CancellablePromise<$models.CredentialIssuer[]> {
     return $Call.ByID(4043091513).then(($result: any) => {

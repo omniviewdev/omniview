@@ -144,13 +144,15 @@ type CredentialIssuedParameters struct {
 }
 
 // CredentialCreateIssuedParams is a credential that the issuer of one plugin makes for the connections of another: the issuer, what it is
-// asked for, and a label. Nothing is issued by it: the host asks the issuer for a lease when a connection that is bound to it starts.
+// asked for, the values of the typed parameters that it declares, and a label. Nothing is issued by it: the host asks the issuer for a lease
+// when a connection that is bound to it starts. The values are settings and no secret, so they are plain text here, unlike material.
 type CredentialCreateIssuedParams struct {
-	PluginID     string                     `json:"pluginID"`
-	IssuerPlugin string                     `json:"issuerPlugin"`
-	Issuer       string                     `json:"issuer"`
-	Parameters   CredentialIssuedParameters `json:"parameters"`
-	Label        string                     `json:"label"`
+	PluginID         string                     `json:"pluginID"`
+	IssuerPlugin     string                     `json:"issuerPlugin"`
+	Issuer           string                     `json:"issuer"`
+	Parameters       CredentialIssuedParameters `json:"parameters"`
+	IssuerParameters map[string]string          `json:"issuerParameters,omitempty"`
+	Label            string                     `json:"label"`
 }
 
 // CredentialResetRecipeParams names an issued credential that the host stopped asking its issuer for.
@@ -184,13 +186,14 @@ type CredentialInfo struct {
 	Issued   *CredentialIssuance `json:"issued,omitempty"`
 }
 
-// CredentialIssuance is what an issued credential has beyond what every credential has: its issuer, what the issuer is asked for, and where
-// its lease stands.
+// CredentialIssuance is what an issued credential has beyond what every credential has: its issuer, what the issuer is asked for, the values
+// of the typed parameters that it was made with, and where its lease stands.
 type CredentialIssuance struct {
-	IssuerPlugin string                     `json:"issuerPlugin"`
-	Issuer       string                     `json:"issuer"`
-	Parameters   CredentialIssuedParameters `json:"parameters"`
-	Lease        CredentialLease            `json:"lease"`
+	IssuerPlugin     string                     `json:"issuerPlugin"`
+	Issuer           string                     `json:"issuer"`
+	Parameters       CredentialIssuedParameters `json:"parameters"`
+	IssuerParameters map[string]string          `json:"issuerParameters"`
+	Lease            CredentialLease            `json:"lease"`
 }
 
 // CredentialLease is where the lease of an issued credential stands: its state as a fixed word, when the lease that is served ends (absent
@@ -201,14 +204,23 @@ type CredentialLease struct {
 	Failure string     `json:"failure"`
 }
 
+// CredentialIssuerParameter is a typed parameter that an issuer declares, which a credential of the issuer is made with a value for when
+// Required, and may be made with one for when it is not. Format is the issuer's hint of what the value is like, and may be empty.
+type CredentialIssuerParameter struct {
+	Name     string `json:"name"`
+	Required bool   `json:"required"`
+	Format   string `json:"format"`
+}
+
 // CredentialIssuer is an issuer that a plugin that runs declares. Serving says whether the host serves it, and Reason why not when it does
-// not.
+// not. Parameters are the typed parameters that it declares.
 type CredentialIssuer struct {
-	Plugin   string `json:"plugin"`
-	Issuer   string `json:"issuer"`
-	Produces string `json:"produces"`
-	Serving  bool   `json:"serving"`
-	Reason   string `json:"reason"`
+	Plugin     string                      `json:"plugin"`
+	Issuer     string                      `json:"issuer"`
+	Produces   string                      `json:"produces"`
+	Serving    bool                        `json:"serving"`
+	Reason     string                      `json:"reason"`
+	Parameters []CredentialIssuerParameter `json:"parameters"`
 }
 
 // CredentialPrivilegeTier orders the candidates of one issuer within the scale that the issuer names.

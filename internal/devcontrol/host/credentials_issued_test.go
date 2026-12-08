@@ -36,8 +36,14 @@ func newIssuerFixture(t *testing.T, issuers ...plugin.CredentialIssuer) (*plugin
 // The issuers that the service lists are what the client reads: served or not, and why not.
 func TestTheIssuersOfTheServiceAreReadByTheClient(t *testing.T) {
 	_, client := newIssuerFixture(t,
-		plugin.CredentialIssuer{Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: plugin.IssuerReasonNone},
-		plugin.CredentialIssuer{Plugin: "oidc", Issuer: "sso", Produces: "core.bearer/v1", Serving: false, Reason: plugin.IssuerReasonAsksAPerson},
+		plugin.CredentialIssuer{
+			Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: plugin.IssuerReasonNone,
+			Parameters: []plugin.CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Required: false, Format: ""}},
+		},
+		plugin.CredentialIssuer{
+			Plugin: "oidc", Issuer: "sso", Produces: "core.bearer/v1", Serving: false, Reason: plugin.IssuerReasonAsksAPerson,
+			Parameters: []plugin.CredentialIssuerParameter{},
+		},
 	)
 	answer, err := call(t, client, "credentials.issuers", devcontrol.EmptyParams{})
 	if err != nil {
@@ -46,8 +52,11 @@ func TestTheIssuersOfTheServiceAreReadByTheClient(t *testing.T) {
 	var got []devcontrol.CredentialIssuer
 	strictDecode(t, answer.Result, &got)
 	want := []devcontrol.CredentialIssuer{
-		{Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: ""},
-		{Plugin: "oidc", Issuer: "sso", Produces: "core.bearer/v1", Serving: false, Reason: "asks-a-person"},
+		{
+			Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: "",
+			Parameters: []devcontrol.CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Required: false, Format: ""}},
+		},
+		{Plugin: "oidc", Issuer: "sso", Produces: "core.bearer/v1", Serving: false, Reason: "asks-a-person", Parameters: []devcontrol.CredentialIssuerParameter{}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("issuers %+v, want %+v", got, want)
@@ -108,6 +117,7 @@ func TestARefusalOfAnIssuedOperationReachesTheClientInTheServicesWords(t *testin
 func TestEveryIssuedAnswerTheClientReadsHasTheShapeThatTheServiceWrites(t *testing.T) {
 	for _, pair := range []struct{ client, service reflect.Type }{
 		{reflect.TypeFor[devcontrol.CredentialIssuer](), reflect.TypeFor[plugin.CredentialIssuer]()},
+		{reflect.TypeFor[devcontrol.CredentialIssuerParameter](), reflect.TypeFor[plugin.CredentialIssuerParameter]()},
 		{reflect.TypeFor[devcontrol.CredentialCandidate](), reflect.TypeFor[plugin.CredentialCandidate]()},
 		{reflect.TypeFor[devcontrol.CredentialIssuance](), reflect.TypeFor[plugin.CredentialIssuance]()},
 		{reflect.TypeFor[devcontrol.CredentialIssuedParameters](), reflect.TypeFor[plugin.IssuedParameters]()},
@@ -145,7 +155,8 @@ func TestTheServicesOwnAnswersForIssuedCredentialsAreReadWholeByTheClient(t *tes
 			ID: "issue-1", Plugin: "kubernetes", Type: "core.bearer/v1", Label: "l", Created: expires, Updated: expires, Revision: 0, Status: plugin.CredentialNeedsAttention,
 			Kind: plugin.CredentialKindIssued, Issued: &plugin.CredentialIssuance{
 				IssuerPlugin: "fakevault", Issuer: "token", Parameters: plugin.IssuedParameters{Candidate: "c", MaxLeaseSeconds: 120},
-				Lease: plugin.IssuedLease{State: plugin.IssuedLeaseNeedsAttention, Expires: &expires, Failure: plugin.IssuedFailureAccessRequired},
+				IssuerParameters: map[string]string{"role": "view", "namespace": "team-a"},
+				Lease:            plugin.IssuedLease{State: plugin.IssuedLeaseNeedsAttention, Expires: &expires, Failure: plugin.IssuedFailureAccessRequired},
 			},
 		}, new(devcontrol.CredentialInfo)},
 		{"an entered credential", plugin.CredentialInfo{
@@ -157,6 +168,10 @@ func TestTheServicesOwnAnswersForIssuedCredentialsAreReadWholeByTheClient(t *tes
 			TargetClaims: []plugin.CredentialTargetClaim{{Kind: "origin", Value: "https://127.0.0.1:1"}},
 		}, new(devcontrol.CredentialCandidate)},
 		{"a reset", plugin.IssuedCredentialReset{Reset: true}, new(devcontrol.CredentialRecipeReset)},
+		{"an issuer", plugin.CredentialIssuer{
+			Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: plugin.IssuerReasonNone,
+			Parameters: []plugin.CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}},
+		}, new(devcontrol.CredentialIssuer)},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			data, err := json.Marshal(tt.answer)
@@ -168,5 +183,24 @@ func TestTheServicesOwnAnswersForIssuedCredentialsAreReadWholeByTheClient(t *tes
 				t.Fatalf("the client does not read back what the service wrote:\n%s\n%s", data, again)
 			}
 		})
+	}
+}
+
+// What the service is asked to make of the parameters of the operation is every one of them: the values of the typed parameters of the issuer
+// as much as the candidate and the cap, which no other test of the adapter would miss the loss of, as the service refuses no more than it is
+// asked.
+func TestTheRequestThatMakesARecipeCarriesEveryParameterOfTheOperation(t *testing.T) {
+	got := issuedRequest(devcontrol.CredentialCreateIssuedParams{
+		PluginID: "kubernetes", IssuerPlugin: "vault", Issuer: "typed", Label: "a label",
+		Parameters:       devcontrol.CredentialIssuedParameters{Candidate: "key", MaxLeaseSeconds: 120},
+		IssuerParameters: map[string]string{"role": "view", "namespace": "team-a"},
+	})
+	want := plugin.CreateIssuedCredentialRequest{
+		IssuerPlugin: "vault", Issuer: "typed", Label: "a label",
+		Parameters:       plugin.IssuedParameters{Candidate: "key", MaxLeaseSeconds: 120},
+		IssuerParameters: map[string]string{"role": "view", "namespace": "team-a"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the service is asked %+v, want %+v", got, want)
 	}
 }

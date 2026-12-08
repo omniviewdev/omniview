@@ -196,18 +196,22 @@ type NewIssuedCredential struct {
 	MaxTTL time.Duration
 }
 
-// IssuedCredentialInfo is what is known of a recipe: it has no field that could hold a secret, and there is none to hold.
+// IssuedCredentialInfo is what is known of a recipe: it has no field that could hold a secret, and there is none to hold. The values of
+// its typed parameters are settings, which the SDK holds to non-secret text, and are known as the candidate is.
 type IssuedCredentialInfo struct {
 	ID           credentialhost.CredentialID
 	Plugin       string
 	IssuerPlugin string
 	Issuer       string
 	Candidate    string
-	Type         string
-	Label        string
-	MaxTTL       time.Duration
-	Created      time.Time
-	Updated      time.Time
+	// Parameters are the values of the typed parameters of the recipe, by name: nil for a recipe that has none, and for one whose values
+	// cannot be read, which List shows all the same.
+	Parameters map[string]string
+	Type       string
+	Label      string
+	MaxTTL     time.Duration
+	Created    time.Time
+	Updated    time.Time
 }
 
 // issuedMeta is what the record of a recipe says.
@@ -659,7 +663,8 @@ func (s *IssuedCredentials) Info(ctx context.Context, pluginID string, id creden
 }
 
 // List returns the plugin's recipes, oldest first. A record that is not a recipe is not listed here: the credentials that were
-// entered are StoredCredentials.List's, and what is neither is that list's to show as unreadable or damaged.
+// entered are StoredCredentials.List's, and what is neither is that list's to show as unreadable or damaged. It reads the record of
+// each recipe that has typed parameters, for their values, which the list of records does not carry.
 func (s *IssuedCredentials) List(ctx context.Context, pluginID string) ([]IssuedCredentialInfo, error) {
 	view, err := s.records.OwnerView(ctx, pluginID)
 	if err != nil {
@@ -674,9 +679,20 @@ func (s *IssuedCredentials) List(ctx context.Context, pluginID string) ([]Issued
 		if summary.Damaged {
 			continue
 		}
-		if meta, ok := decodeIssuedMeta(summary.Kind, summary.Meta); ok {
-			infos = append(infos, issuedInfoOf(pluginID, credentialhost.CredentialID(summary.ID), meta, summary.Updated))
+		meta, ok := decodeIssuedMeta(summary.Kind, summary.Meta)
+		if !ok {
+			continue
 		}
+		if meta.parameterCount > 0 {
+			meta.parameters, err = parametersOf(ctx, view, summary.ID, meta.parameterCount)
+			if errors.Is(err, credentialstore.ErrNotFound) {
+				continue // Deleted since it was listed.
+			}
+			if err != nil {
+				return nil, storedFailure(err)
+			}
+		}
+		infos = append(infos, issuedInfoOf(pluginID, credentialhost.CredentialID(summary.ID), meta, summary.Updated))
 	}
 	slices.SortFunc(infos, func(a, b IssuedCredentialInfo) int {
 		if c := a.Created.Compare(b.Created); c != 0 {
@@ -687,10 +703,22 @@ func (s *IssuedCredentials) List(ctx context.Context, pluginID string) ([]Issued
 	return infos, nil
 }
 
+// parametersOf reads the values of the typed parameters of a recipe, which only its record holds. A secret that is not the one that the
+// meta says is read as no values, so that a recipe that cannot be shown whole is listed all the same, and a person can delete it.
+func parametersOf(ctx context.Context, view *OwnerRecords, id string, count int) (map[string]string, error) {
+	record, err := view.Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer record.Wipe()
+	values, _ := decodeIssuedSecret(record.Secret(), count)
+	return values, nil
+}
+
 func issuedInfoOf(pluginID string, id credentialhost.CredentialID, meta issuedMeta, updated time.Time) IssuedCredentialInfo {
 	return IssuedCredentialInfo{
-		ID: id, Plugin: pluginID, IssuerPlugin: meta.issuerPlugin, Issuer: meta.issuer, Candidate: meta.key, Type: meta.typeID,
-		Label: meta.label, MaxTTL: meta.maxTTL, Created: meta.created, Updated: updated,
+		ID: id, Plugin: pluginID, IssuerPlugin: meta.issuerPlugin, Issuer: meta.issuer, Candidate: meta.key, Parameters: meta.parameters,
+		Type: meta.typeID, Label: meta.label, MaxTTL: meta.maxTTL, Created: meta.created, Updated: updated,
 	}
 }
 

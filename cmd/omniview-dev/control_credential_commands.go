@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -75,10 +77,18 @@ const issuedParametersHelp = "The parameters are what the issuer is asked for wi
 	"from 2 to 86400, and is the host's default of an hour when it is left out or 0. They are read as material is, from a file or from\n" +
 	"standard input and from nowhere else, and a refusal of what is read never quotes it."
 
+// issuerParametersHelp is what the help of the command that makes an issued credential says of the typed parameters of an issuer.
+const issuerParametersHelp = "An issuer may declare typed parameters, which credentials issuers lists, such as a role or a mount: the host gives their values to\n" +
+	"the issuer with every lease that it asks for. The values are one JSON object of text values read from the file named by\n" +
+	"--issuer-parameters-file, or from standard input when that is -, for example {\"role\":\"view\"}; leave the flag out for an issuer that\n" +
+	"declares none. A parameter that is required must be given, and a value is 1 to 2048 bytes of printable text on one line. They are\n" +
+	"settings and no secret, and credentials list shows them. An issuer has them when it makes a lease and not when it renews one: what a\n" +
+	"renewal needs, it keeps in the lease. Only one of --parameters-file and --issuer-parameters-file can be - for standard input."
+
 // credentialFlags are the values of the flags of one credentials command.
 type credentialFlags struct {
 	plugin, credential, connection, slot, kind, label, apply, erase, materialFile string
-	issuerPlugin, issuer, parametersFile                                          string
+	issuerPlugin, issuer, parametersFile, issuerParametersFile                    string
 	confirmed                                                                     bool
 }
 
@@ -132,7 +142,8 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 			"The issuer's plugin must be running, and the issuer one that credentials issuers lists as served."
 	case credentialsCreateIssued:
 		leaf.Short = "Make a credential that a plugin issues, for the connections of a plugin"
-		leaf.Long = leaf.Short + ".\n\n" + issuedParametersHelp + "\nNothing is issued by it: it keeps a recipe, and the host asks the issuer for a lease " +
+		leaf.Long = leaf.Short + ".\n\n" + issuedParametersHelp + "\n" + issuerParametersHelp +
+			"\nNothing is issued by it: it keeps a recipe, and the host asks the issuer for a lease " +
 			"when a connection that is bound to the credential starts, and renews the lease before it ends. --plugin is the plugin whose " +
 			"connections use the credential, which must be running and have a slot that takes the type that the issuer makes; --issuer-plugin and " +
 			"--issuer name the issuer, as credentials issuers lists it. Bind the credential to a slot with bind, as one that was entered."
@@ -208,6 +219,8 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 		flags.StringVar(&f.issuer, "issuer", "", issuerUsage)
 		flags.StringVar(&f.label, "label", "", "label of the credential")
 		flags.StringVar(&f.parametersFile, "parameters-file", "", "JSON object of the parameters: a file, or - for standard input")
+		flags.StringVar(&f.issuerParametersFile, "issuer-parameters-file", "",
+			"JSON object of the values of the typed parameters that the issuer declares, if it declares any: a file, or - for standard input")
 	case credentialsResetRecipe:
 		flags.StringVar(&f.credential, "credential", "", "ID of the issued credential")
 	}
@@ -345,8 +358,12 @@ func createIssuedCredentialParams(f *credentialFlags, in io.Reader) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	issuerParameters, err := readIssuerParameters(f.issuerParametersFile, in)
+	if err != nil {
+		return nil, err
+	}
 	return devcontrol.CredentialCreateIssuedParams{
-		PluginID: f.plugin, IssuerPlugin: f.issuerPlugin, Issuer: f.issuer, Parameters: parameters, Label: f.label,
+		PluginID: f.plugin, IssuerPlugin: f.issuerPlugin, Issuer: f.issuer, Parameters: parameters, IssuerParameters: issuerParameters, Label: f.label,
 	}, nil
 }
 
@@ -408,6 +425,28 @@ func parametersInput() objectInput {
 		shape: "the issuer parameters must be one JSON object of text values that names only candidate and maxLeaseSeconds, the second a " +
 			"whole number of seconds, for example {\"candidate\":\"KEY\",\"maxLeaseSeconds\":\"3600\"}",
 	}
+}
+
+// issuerParametersInput is the values of the typed parameters that an issuer declares, as create-issued reads them: settings and no secret,
+// which come in as material does, with the same bound and the same silence about what was read.
+func issuerParametersInput() objectInput {
+	return objectInput{
+		flag:    "--issuer-parameters-file",
+		holds:   "a JSON object of the values of the issuer's parameters",
+		subject: "the values of the issuer's parameters",
+		size:    "the values of the issuer's parameters cannot be read, or are larger than 1 MiB",
+		shape:   "the values of the issuer's parameters must be one JSON object of text values, for example {\"role\":\"view\"}",
+	}
+}
+
+// readIssuerParameters reads the values of the typed parameters of an issuer, when a file names them: an issuer that declares none is given
+// none. Which names the issuer declares, and which values it takes, is for the credential service to say.
+func readIssuerParameters(path string, in io.Reader) (map[string]string, error) {
+	var values map[string]string
+	if path == "" {
+		return values, nil
+	}
+	return issuerParametersInput().read(path, in)
 }
 
 func (i objectInput) refuse(message string) error {
@@ -651,18 +690,18 @@ func printCredentialList(out io.Writer, params any, infos []devcontrol.Credentia
 		return
 	}
 	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
-	fmt.Fprintln(table, "ID\tKIND\tTYPE\tLABEL\tSTATUS\tISSUER\tLEASE\tEXPIRES\tREVISION\tUPDATED")
+	fmt.Fprintln(table, "ID\tKIND\tTYPE\tLABEL\tSTATUS\tISSUER\tLEASE\tEXPIRES\tREVISION\tUPDATED\tPARAMETERS")
 	for _, info := range infos {
-		issuer, lease, expires, revision := "-", "-", "-", strconv.FormatUint(info.Revision, 10)
+		issuer, lease, expires, revision, parameters := "-", "-", "-", strconv.FormatUint(info.Revision, 10), "-"
 		if issued := info.Issued; issued != nil {
 			issuer = printable(issued.IssuerPlugin) + "/" + printable(issued.Issuer)
-			lease, revision = leaseState(issued.Lease), "-"
+			lease, revision, parameters = leaseState(issued.Lease), "-", issuerParameterValueWords(issued.IssuerParameters)
 			if issued.Lease.Expires != nil {
 				expires = issued.Lease.Expires.UTC().Format(time.RFC3339)
 			}
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", printable(info.ID), kindWords(info.Kind), printable(info.Type),
-			printable(info.Label), printable(info.Status), issuer, lease, expires, revision, info.Updated.UTC().Format(time.RFC3339))
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", printable(info.ID), kindWords(info.Kind), printable(info.Type),
+			printable(info.Label), printable(info.Status), issuer, lease, expires, revision, info.Updated.UTC().Format(time.RFC3339), parameters)
 	}
 	_ = table.Flush()
 }
@@ -703,6 +742,12 @@ func printIssuedCredential(out io.Writer, did string, info devcontrol.Credential
 		"  max lease: %s\n  lease:     %s\n", did, printable(info.ID), printable(info.Plugin), printable(info.Type), printable(info.Label),
 		printable(info.Status), printable(issued.IssuerPlugin), printable(issued.Issuer), printable(issued.Parameters.Candidate), longest,
 		leaseState(issued.Lease))
+	if len(issued.IssuerParameters) > 0 {
+		fmt.Fprintln(out, "  issuer parameters:")
+		for _, name := range slices.Sorted(maps.Keys(issued.IssuerParameters)) {
+			fmt.Fprintf(out, "    %s = %s\n", printable(name), printable(issued.IssuerParameters[name]))
+		}
+	}
 	if issued.Lease.State == "idle" {
 		fmt.Fprintln(out, "nothing is issued yet: the issuer is asked for a lease when a connection that is bound to the credential starts")
 	}
@@ -714,15 +759,46 @@ func printIssuers(out io.Writer, issuers []devcontrol.CredentialIssuer) {
 		return
 	}
 	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
-	fmt.Fprintln(table, "PLUGIN\tISSUER\tPRODUCES\tSERVED\tWHY NOT")
+	fmt.Fprintln(table, "PLUGIN\tISSUER\tPRODUCES\tSERVED\tPARAMETERS\tWHY NOT")
 	for _, issuer := range issuers {
 		served, why := "yes", "-"
 		if !issuer.Serving {
 			served, why = "no", issuerReasonWords(issuer.Reason)
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\n", printable(issuer.Plugin), printable(issuer.Issuer), printable(issuer.Produces), served, why)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", printable(issuer.Plugin), printable(issuer.Issuer), printable(issuer.Produces), served,
+			issuerParameterWords(issuer.Parameters), why)
 	}
 	_ = table.Flush()
+}
+
+// issuerParameterWords is the typed parameters that an issuer declares, as one cell of a table: each by name, with whether it is required
+// and the issuer's hint of its format when there is one.
+func issuerParameterWords(parameters []devcontrol.CredentialIssuerParameter) string {
+	words := make([]string, 0, len(parameters))
+	for _, parameter := range parameters {
+		var notes []string
+		if parameter.Required {
+			notes = append(notes, "required")
+		}
+		if parameter.Format != "" {
+			notes = append(notes, "format "+printable(parameter.Format))
+		}
+		word := printable(parameter.Name)
+		if len(notes) > 0 {
+			word += " (" + strings.Join(notes, ", ") + ")"
+		}
+		words = append(words, word)
+	}
+	return dash(strings.Join(words, ", "))
+}
+
+// issuerParameterValueWords is the values that an issued credential was made with, as one cell of a table: name=value, by name.
+func issuerParameterValueWords(values map[string]string) string {
+	pairs := make([]string, 0, len(values))
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		pairs = append(pairs, printable(name)+"="+printable(values[name]))
+	}
+	return dash(strings.Join(pairs, ", "))
 }
 
 // issuerReasonWords is why the host does not serve an issuer, in the words of the service's three reasons.

@@ -50,7 +50,11 @@ type CredentialIssuance struct {
 	IssuerPlugin string           `json:"issuerPlugin"`
 	Issuer       string           `json:"issuer"`
 	Parameters   IssuedParameters `json:"parameters"`
-	Lease        IssuedLease      `json:"lease"`
+	// IssuerParameters are the values of the typed parameters that the issuer declares (CredentialIssuer.Parameters), by name, as the
+	// credential was made with them: the same until the credential is deleted, and none, never nil, for an issuer that declares none. They
+	// are settings, which the SDK holds to printable text and never makes secret, so they are shown as the candidate is.
+	IssuerParameters map[string]string `json:"issuerParameters"`
+	Lease            IssuedLease       `json:"lease"`
 }
 
 // IssuerReason says why the host does not serve an issuer that a plugin declares.
@@ -67,6 +71,15 @@ const (
 	IssuerReasonRevokes IssuerReason = "revokes"
 )
 
+// CredentialIssuerParameter is a typed parameter that an issuer declares: a value that the user gives when a credential is made of the
+// issuer, which the host passes to the issuer with every lease that it asks for. It is the issuer's own text.
+type CredentialIssuerParameter struct {
+	Name     string `json:"name"`
+	Required bool   `json:"required"`
+	// Format is the issuer's hint of what the value is like, such as a duration. It is not checked, and may be empty.
+	Format string `json:"format"`
+}
+
 // CredentialIssuer is an issuer that a plugin that runs declares. Plugin is the plugin and Issuer the issuer within it, Produces the type
 // of the credentials that it makes, and Serving says whether the host serves it, which is whether a credential can be made of it now.
 type CredentialIssuer struct {
@@ -76,6 +89,9 @@ type CredentialIssuer struct {
 	Serving  bool   `json:"serving"`
 	// Reason is why the host does not serve the issuer, and is empty when it does.
 	Reason IssuerReason `json:"reason"`
+	// Parameters are the typed parameters that the issuer declares, in the order in which it declares them: a credential of the issuer is
+	// made with a value for each that is required, and may be made with one for each of the others. The list is never nil.
+	Parameters []CredentialIssuerParameter `json:"parameters"`
 }
 
 // CredentialPrivilegeTier orders the candidates of one issuer, within the scale that the issuer names. It is for display and for order,
@@ -112,6 +128,10 @@ type CreateIssuedCredentialRequest struct {
 	// Parameters are the static parameters of the issuer, as its discovery describes them: the candidate that ListCredentialCandidates
 	// lists and the cap of the leases.
 	Parameters IssuedParameters `json:"parameters"`
+	// IssuerParameters are the values of the typed parameters that the issuer declares (CredentialIssuer.Parameters), by name: one for each
+	// that is required, and for any of the others that the user chooses to give. A name that the issuer does not declare, a value that is
+	// not one line of 1 to 2048 bytes of printable text, and a required parameter that has none are refused.
+	IssuerParameters map[string]string `json:"issuerParameters"`
 	// Label is the user's name for the credential: 1 to 256 bytes of printable text.
 	Label string `json:"label"`
 }
@@ -124,8 +144,9 @@ type IssuedCredentialReset struct {
 }
 
 // ListCredentialIssuers lists the issuers that the plugins that run declare, by plugin and issuer: the type of credential that each
-// makes, and whether the host serves it (an issuer that takes input credentials, asks a person or revokes what it made is declared and
-// not served). A plugin that is not running has no declarations known, and none of its issuers is listed.
+// makes, the typed parameters that it declares, and whether the host serves it (an issuer that takes input credentials, asks a person or
+// revokes what it made is declared and not served). A plugin that is not running has no declarations known, and none of its issuers is
+// listed.
 func (s *CredentialService) ListCredentialIssuers() []CredentialIssuer {
 	return s.manager.CredentialIssuers()
 }
@@ -155,7 +176,10 @@ func (s *CredentialService) ListCredentialCandidates(ctx context.Context, issuer
 // CreateIssuedCredential keeps a recipe of a credential that the issuer makes for the plugin, and answers what is known of it. The
 // plugin must have a slot that takes the type that the issuer produces; the issuer must be one that ListCredentialIssuers lists as
 // serving, its plugin must be running, and it must offer the candidate (it is asked, as ListCredentialCandidates asks, and its failures
-// are told as that does); the label is 1 to 256 bytes of printable text, and the cap of the leases is 0 or from 2 to 86400 seconds.
+// are told as that does); the label is 1 to 256 bytes of printable text, the cap of the leases is 0 or from 2 to 86400 seconds, and the
+// values of the typed parameters are those that the issuer declares: a refusal of one names the parameter when the issuer declares it,
+// and never says a value that was given. The host keeps the values with the recipe and passes them to the issuer with every lease that
+// it asks for, but not with a renewal, which the SDK gives no field for.
 // Nothing is issued: the issuer is asked for a lease when a connection that is bound to the credential starts (SetCredentialBinding),
 // and the host renews the lease before it ends. A store that cannot be used refuses it with the code of its reason, and nothing is
 // written.
@@ -172,7 +196,7 @@ func (s *CredentialService) CreateIssuedCredential(
 	}
 	id, err := issued.Create(ctx, pluginID, NewIssuedCredential{
 		IssuerPlugin: request.IssuerPlugin, Issuer: request.Issuer, Candidate: request.Parameters.Candidate, Label: request.Label,
-		Parameters: nil, MaxTTL: maxTTL,
+		Parameters: request.IssuerParameters, MaxTTL: maxTTL,
 	})
 	s.refreshStatus(ctx)
 	if !made(err) {
@@ -182,7 +206,7 @@ func (s *CredentialService) CreateIssuedCredential(
 	now := time.Now().UTC()
 	known := IssuedCredentialInfo{
 		ID: id, Plugin: pluginID, IssuerPlugin: request.IssuerPlugin, Issuer: request.Issuer, Candidate: request.Parameters.Candidate,
-		Type: "", Label: request.Label, MaxTTL: maxTTL, Created: now, Updated: now,
+		Parameters: request.IssuerParameters, Type: "", Label: request.Label, MaxTTL: maxTTL, Created: now, Updated: now,
 	}
 	if info, infoErr := issued.Info(ctx, pluginID, id); infoErr == nil {
 		known = info
@@ -258,10 +282,20 @@ func issuedInfo(issued *IssuedCredentials, info IssuedCredentialInfo) Credential
 		Revision: 0, Status: status, Kind: CredentialKindIssued,
 		Issued: &CredentialIssuance{
 			IssuerPlugin: info.IssuerPlugin, Issuer: info.Issuer,
-			Parameters: IssuedParameters{Candidate: info.Candidate, MaxLeaseSeconds: int64(info.MaxTTL / time.Second)},
-			Lease:      lease,
+			Parameters:       IssuedParameters{Candidate: info.Candidate, MaxLeaseSeconds: int64(info.MaxTTL / time.Second)},
+			IssuerParameters: issuerParameterValues(info.Parameters),
+			Lease:            lease,
 		},
 	}
+}
+
+// issuerParameterValues is the values of the typed parameters of a recipe as the frontend is given them: a map, which is empty when the
+// recipe has none.
+func issuerParameterValues(values map[string]string) map[string]string {
+	if values == nil {
+		return map[string]string{}
+	}
+	return values
 }
 
 // leaseCap is the cap of the leases of a recipe that the seconds say, and whether they say one that can be: the bounds themselves are

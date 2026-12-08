@@ -153,6 +153,13 @@ export class CreateIssuedCredentialRequest {
     "parameters": IssuedParameters;
 
     /**
+     * IssuerParameters are the values of the typed parameters that the issuer declares (CredentialIssuer.Parameters), by name: one for each
+     * that is required, and for any of the others that the user chooses to give. A name that the issuer does not declare, a value that is
+     * not one line of 1 to 2048 bytes of printable text, and a required parameter that has none are refused.
+     */
+    "issuerParameters": { [_ in string]?: string };
+
+    /**
      * Label is the user's name for the credential: 1 to 256 bytes of printable text.
      */
     "label": string;
@@ -168,6 +175,9 @@ export class CreateIssuedCredentialRequest {
         if (!("parameters" in $$source)) {
             this["parameters"] = (new IssuedParameters());
         }
+        if (!("issuerParameters" in $$source)) {
+            this["issuerParameters"] = {};
+        }
         if (!("label" in $$source)) {
             this["label"] = "";
         }
@@ -180,9 +190,13 @@ export class CreateIssuedCredentialRequest {
      */
     static createFrom($$source: any = {}): CreateIssuedCredentialRequest {
         const $$createField2_0 = $$createType0;
+        const $$createField3_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("parameters" in $$parsedSource) {
             $$parsedSource["parameters"] = $$createField2_0($$parsedSource["parameters"]);
+        }
+        if ("issuerParameters" in $$parsedSource) {
+            $$parsedSource["issuerParameters"] = $$createField3_0($$parsedSource["issuerParameters"]);
         }
         return new CreateIssuedCredentialRequest($$parsedSource as Partial<CreateIssuedCredentialRequest>);
     }
@@ -261,7 +275,7 @@ export class CredentialBindingResult {
      * Creates a new CredentialBindingResult instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialBindingResult {
-        const $$createField2_0 = $$createType2;
+        const $$createField2_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("restart" in $$parsedSource) {
             $$parsedSource["restart"] = $$createField2_0($$parsedSource["restart"]);
@@ -376,8 +390,8 @@ export class CredentialCandidate {
      * Creates a new CredentialCandidate instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialCandidate {
-        const $$createField4_0 = $$createType4;
-        const $$createField5_0 = $$createType6;
+        const $$createField4_0 = $$createType5;
+        const $$createField5_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("privilegeTier" in $$parsedSource) {
             $$parsedSource["privilegeTier"] = $$createField4_0($$parsedSource["privilegeTier"]);
@@ -499,8 +513,8 @@ export class CredentialDeclarations {
      * Creates a new CredentialDeclarations instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialDeclarations {
-        const $$createField3_0 = $$createType8;
-        const $$createField4_0 = $$createType10;
+        const $$createField3_0 = $$createType9;
+        const $$createField4_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
             $$parsedSource["types"] = $$createField3_0($$parsedSource["types"]);
@@ -649,7 +663,7 @@ export class CredentialInfo {
      * Creates a new CredentialInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialInfo {
-        const $$createField9_0 = $$createType12;
+        const $$createField9_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issued" in $$parsedSource) {
             $$parsedSource["issued"] = $$createField9_0($$parsedSource["issued"]);
@@ -669,6 +683,13 @@ export class CredentialIssuance {
     "issuerPlugin": string;
     "issuer": string;
     "parameters": IssuedParameters;
+
+    /**
+     * IssuerParameters are the values of the typed parameters that the issuer declares (CredentialIssuer.Parameters), by name, as the
+     * credential was made with them: the same until the credential is deleted, and none, never nil, for an issuer that declares none. They
+     * are settings, which the SDK holds to printable text and never makes secret, so they are shown as the candidate is.
+     */
+    "issuerParameters": { [_ in string]?: string };
     "lease": IssuedLease;
 
     /** Creates a new CredentialIssuance instance. */
@@ -682,6 +703,9 @@ export class CredentialIssuance {
         if (!("parameters" in $$source)) {
             this["parameters"] = (new IssuedParameters());
         }
+        if (!("issuerParameters" in $$source)) {
+            this["issuerParameters"] = {};
+        }
         if (!("lease" in $$source)) {
             this["lease"] = (new IssuedLease());
         }
@@ -694,13 +718,17 @@ export class CredentialIssuance {
      */
     static createFrom($$source: any = {}): CredentialIssuance {
         const $$createField2_0 = $$createType0;
-        const $$createField3_0 = $$createType13;
+        const $$createField3_0 = $$createType1;
+        const $$createField4_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("parameters" in $$parsedSource) {
             $$parsedSource["parameters"] = $$createField2_0($$parsedSource["parameters"]);
         }
+        if ("issuerParameters" in $$parsedSource) {
+            $$parsedSource["issuerParameters"] = $$createField3_0($$parsedSource["issuerParameters"]);
+        }
         if ("lease" in $$parsedSource) {
-            $$parsedSource["lease"] = $$createField3_0($$parsedSource["lease"]);
+            $$parsedSource["lease"] = $$createField4_0($$parsedSource["lease"]);
         }
         return new CredentialIssuance($$parsedSource as Partial<CredentialIssuance>);
     }
@@ -721,6 +749,12 @@ export class CredentialIssuer {
      */
     "reason": IssuerReason;
 
+    /**
+     * Parameters are the typed parameters that the issuer declares, in the order in which it declares them: a credential of the issuer is
+     * made with a value for each that is required, and may be made with one for each of the others. The list is never nil.
+     */
+    "parameters": CredentialIssuerParameter[];
+
     /** Creates a new CredentialIssuer instance. */
     constructor($$source: Partial<CredentialIssuer> = {}) {
         if (!("plugin" in $$source)) {
@@ -738,6 +772,9 @@ export class CredentialIssuer {
         if (!("reason" in $$source)) {
             this["reason"] = IssuerReason.$zero;
         }
+        if (!("parameters" in $$source)) {
+            this["parameters"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -746,8 +783,49 @@ export class CredentialIssuer {
      * Creates a new CredentialIssuer instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialIssuer {
+        const $$createField5_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("parameters" in $$parsedSource) {
+            $$parsedSource["parameters"] = $$createField5_0($$parsedSource["parameters"]);
+        }
         return new CredentialIssuer($$parsedSource as Partial<CredentialIssuer>);
+    }
+}
+
+/**
+ * CredentialIssuerParameter is a typed parameter that an issuer declares: a value that the user gives when a credential is made of the
+ * issuer, which the host passes to the issuer with every lease that it asks for. It is the issuer's own text.
+ */
+export class CredentialIssuerParameter {
+    "name": string;
+    "required": boolean;
+
+    /**
+     * Format is the issuer's hint of what the value is like, such as a duration. It is not checked, and may be empty.
+     */
+    "format": string;
+
+    /** Creates a new CredentialIssuerParameter instance. */
+    constructor($$source: Partial<CredentialIssuerParameter> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("required" in $$source)) {
+            this["required"] = false;
+        }
+        if (!("format" in $$source)) {
+            this["format"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialIssuerParameter instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialIssuerParameter {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialIssuerParameter($$parsedSource as Partial<CredentialIssuerParameter>);
     }
 }
 
@@ -875,7 +953,7 @@ export class CredentialSlotDeclaration {
      * Creates a new CredentialSlotDeclaration instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialSlotDeclaration {
-        const $$createField1_0 = $$createType14;
+        const $$createField1_0 = $$createType17;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accepts" in $$parsedSource) {
             $$parsedSource["accepts"] = $$createField1_0($$parsedSource["accepts"]);
@@ -1036,7 +1114,7 @@ export class CredentialTypeDeclaration {
      * Creates a new CredentialTypeDeclaration instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialTypeDeclaration {
-        const $$createField1_0 = $$createType16;
+        const $$createField1_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fields" in $$parsedSource) {
             $$parsedSource["fields"] = $$createField1_0($$parsedSource["fields"]);
@@ -1390,7 +1468,7 @@ export class LoadPluginOptions {
      * Creates a new LoadPluginOptions instance from a string or object.
      */
     static createFrom($$source: any = {}): LoadPluginOptions {
-        const $$createField2_0 = $$createType18;
+        const $$createField2_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("ExistingState" in $$parsedSource) {
             $$parsedSource["ExistingState"] = $$createField2_0($$parsedSource["ExistingState"]);
@@ -1531,7 +1609,7 @@ export class MarketplaceReleaseHistory {
      * Creates a new MarketplaceReleaseHistory instance from a string or object.
      */
     static createFrom($$source: any = {}): MarketplaceReleaseHistory {
-        const $$createField0_0 = $$createType20;
+        const $$createField0_0 = $$createType23;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("versions" in $$parsedSource) {
             $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
@@ -1635,7 +1713,7 @@ export class PluginReleaseState {
      * Creates a new PluginReleaseState instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginReleaseState {
-        const $$createField2_0 = $$createType22;
+        const $$createField2_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("channels" in $$parsedSource) {
             $$parsedSource["channels"] = $$createField2_0($$parsedSource["channels"]);
@@ -1920,7 +1998,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType24;
+        const $$createField2_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -1987,27 +2065,30 @@ export class UpdatePayload {
 
 // Private type creation functions
 const $$createType0 = IssuedParameters.createFrom;
-const $$createType1 = apperror$0.AppError.createFrom;
-const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = CredentialPrivilegeTier.createFrom;
-const $$createType4 = $Create.Nullable($$createType3);
-const $$createType5 = CredentialTargetClaim.createFrom;
-const $$createType6 = $Create.Array($$createType5);
-const $$createType7 = CredentialTypeDeclaration.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = CredentialSlotDeclaration.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = CredentialIssuance.createFrom;
-const $$createType12 = $Create.Nullable($$createType11);
-const $$createType13 = IssuedLease.createFrom;
-const $$createType14 = $Create.Array($Create.Any);
-const $$createType15 = CredentialFieldDeclaration.createFrom;
+const $$createType1 = $Create.Map($Create.Any, $Create.Any);
+const $$createType2 = apperror$0.AppError.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
+const $$createType4 = CredentialPrivilegeTier.createFrom;
+const $$createType5 = $Create.Nullable($$createType4);
+const $$createType6 = CredentialTargetClaim.createFrom;
+const $$createType7 = $Create.Array($$createType6);
+const $$createType8 = CredentialTypeDeclaration.createFrom;
+const $$createType9 = $Create.Array($$createType8);
+const $$createType10 = CredentialSlotDeclaration.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = CredentialIssuance.createFrom;
+const $$createType13 = $Create.Nullable($$createType12);
+const $$createType14 = IssuedLease.createFrom;
+const $$createType15 = CredentialIssuerParameter.createFrom;
 const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = types$0.PluginStateRecord.createFrom;
-const $$createType18 = $Create.Nullable($$createType17);
-const $$createType19 = registry$0.VersionInfo.createFrom;
-const $$createType20 = $Create.Array($$createType19);
-const $$createType21 = registry$1.PluginChannel.createFrom;
-const $$createType22 = $Create.Array($$createType21);
-const $$createType23 = types$0.Incompatibility.createFrom;
-const $$createType24 = $Create.Nullable($$createType23);
+const $$createType17 = $Create.Array($Create.Any);
+const $$createType18 = CredentialFieldDeclaration.createFrom;
+const $$createType19 = $Create.Array($$createType18);
+const $$createType20 = types$0.PluginStateRecord.createFrom;
+const $$createType21 = $Create.Nullable($$createType20);
+const $$createType22 = registry$0.VersionInfo.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = registry$1.PluginChannel.createFrom;
+const $$createType25 = $Create.Array($$createType24);
+const $$createType26 = types$0.Incompatibility.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);

@@ -291,7 +291,8 @@ func TestAListHasMetadataOnlyAndATypeThatCannotHoldAnythingElse(t *testing.T) {
 }
 
 // requireMetadataOnly requires that no field of the struct type, nor of a struct type that it holds (directly or through a pointer), could
-// hold more than text, a number or a time.
+// hold more than text, a number, a time, or a map from text to text: the values of the typed parameters of an issuer, which the SDK holds
+// to printable text and never makes secret.
 func requireMetadataOnly(t *testing.T, typ reflect.Type) {
 	t.Helper()
 	for i := range typ.NumField() {
@@ -303,6 +304,9 @@ func requireMetadataOnly(t *testing.T, typ reflect.Type) {
 		kind := held.Kind()
 		if kind == reflect.Struct && held != reflect.TypeFor[time.Time]() {
 			requireMetadataOnly(t, held)
+			continue
+		}
+		if kind == reflect.Map && held.Key().Kind() == reflect.String && held.Elem().Kind() == reflect.String {
 			continue
 		}
 		if kind != reflect.String && kind != reflect.Uint64 && kind != reflect.Int64 && kind != reflect.Struct {

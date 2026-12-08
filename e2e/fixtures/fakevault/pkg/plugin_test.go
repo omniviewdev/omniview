@@ -17,16 +17,17 @@ import (
 
 // The vault is tested behind the SDK's own transports, as the plugin that it is: the declarations that the host admits, the checks that the SDK
 // makes of each lease, and the classes that a failure reaches the host as. The host that is scripted offers only what the Omniview host offers
-// (the material, the callbacks, the slots and the issuers), so that nothing here needs an extension that the host does not negotiate.
+// (the material, the callbacks, the slots, the issuers, the parameters of an issuer and the AWS type), so that nothing here needs an extension
+// that the host does not negotiate.
 
 func mountVault(t *testing.T) (*credentialtest.Harness, *timeutil.FakeClock) {
 	t.Helper()
 	moving := timeutil.NewFakeClock()
 	v := newVault(moving.Now, rand.Reader, func(string, ...any) {})
 	v.origin = "https://127.0.0.1:18200"
-	h := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: nil, Issuers: []credential.Issuer{v.issuer()}, Slots: nil},
+	h := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: nil, Issuers: []credential.Issuer{v.issuer(), v.typedIssuer()}, Slots: slots()},
 		credentialtest.WithClock(moving),
-		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials))
+		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureLeaseInputs))
 	return h, moving
 }
 
@@ -103,5 +104,41 @@ func TestTheSDKRenewsARenewableLeaseAndRefusesToRenewAFixedOne(t *testing.T) {
 	}
 	if _, err = h.Renew(t.Context(), fixed, credentialtest.Attempt{MaxTTL: time.Hour}); err == nil {
 		t.Fatal("a lease that cannot be renewed was renewed")
+	}
+}
+
+// The typed issuer takes its values through the SDK, which checks them against its declaration as the host does: the role is required and no
+// other name is taken. The role that the vault refuses reaches the host as one that is refused for good, and the issuer that takes no
+// parameter takes none.
+func TestTheTypedIssuerTakesItsValuesThroughTheSDKAndTheRoleThatTheVaultRefusesReachesTheHostAsRefusedForGood(t *testing.T) {
+	h, _ := mountVault(t)
+	if _, err := h.Discover(t.Context(), typedIssuerID); err != nil {
+		t.Fatal(err)
+	}
+	good := credentialtest.Attempt{MaxTTL: time.Hour, Parameters: map[string]string{"role": "view", "namespace": "team-a"}}
+	if result, err := h.Issue(t.Context(), typedIssuerID, "renewable", good); err != nil || result.Status != credential.StatusActive {
+		t.Fatalf("a token for a role and a namespace: %v %v", result.Status, err)
+	}
+	if _, err := h.Issue(t.Context(), typedIssuerID, "renewable", credentialtest.Attempt{MaxTTL: time.Hour, Parameters: map[string]string{"role": "view"}}); err != nil {
+		t.Fatalf("the namespace is not required: %v", err)
+	}
+	for name, parameters := range map[string]map[string]string{
+		"no role":              nil,
+		"a namespace only":     {"namespace": "team-a"},
+		"a name not declared":  {"role": "view", "mount": "kv"},
+		"a value with a break": {"role": "vi\new"},
+	} {
+		if _, err := h.Issue(t.Context(), typedIssuerID, "renewable", credentialtest.Attempt{MaxTTL: time.Hour, Parameters: parameters}); hostClass(err) != "refused for good" {
+			t.Errorf("%s reached the host as %q (%v)", name, hostClass(err), err)
+		}
+	}
+	if _, err := h.Issue(t.Context(), typedIssuerID, "renewable", credentialtest.Attempt{MaxTTL: time.Hour, Parameters: map[string]string{"role": refusedRole}}); hostClass(err) != "refused for good" {
+		t.Errorf("the role that the vault refuses reached the host as %q (%v)", hostClass(err), err)
+	}
+	if _, err := h.Discover(t.Context(), issuerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Issue(t.Context(), issuerID, "renewable", credentialtest.Attempt{MaxTTL: time.Hour, Parameters: map[string]string{"role": "view"}}); hostClass(err) != "refused for good" {
+		t.Errorf("the issuer that takes no parameter took one: %v", err)
 	}
 }
