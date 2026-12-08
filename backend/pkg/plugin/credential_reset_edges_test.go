@@ -432,8 +432,8 @@ func TestAConnectionRefusedForARecordThatCannotBeReadIsStartedOnceAResetErasedIt
 	view, err := f.records.OwnerView(t.Context(), resetPlugin)
 	require.NoError(t, err)
 	require.NoError(t, view.Put(t.Context(), credentialstore.Record{
-		ID: bindingRecordID(resetPlugin, foreign), Kind: credentialstore.KindBinding, Meta: map[string]string{"format": "2"},
-	}.WithSecret(encodeBindingSecret(foreign, map[string]credentialhost.CredentialID{"api": s.first}))))
+		ID: bindingRecordID(resetPlugin, foreign), Kind: credentialstore.KindBinding, Meta: map[string]string{"format": "3"},
+	}.WithSecret(encodeBindingSecret(foreign, map[string]credentialhost.CredentialID{"api": s.first}, nil))))
 	f.pm.forgetCredentialBindings(resetPlugin) // The table is read again at the next start, as it is at the first start of a run.
 	require.Equal(t, resource.ErrCredentialRequired, f.attach(resetPlugin, foreign, 0), "precondition: the record cannot be read, and the start is refused")
 

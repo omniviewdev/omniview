@@ -88,6 +88,48 @@ func TestGetReturnsTheCurrentLeaseOfTheBoundCredential(t *testing.T) {
 	require.Equal(t, []byte(canaryMaterial), b.source.material(0))
 }
 
+// The target that the consumer reported with a Get and with a Watch is what the source is asked with, for the binding that the
+// reference is of; a rejection is about the lease that was served, and carries none.
+func TestTheTargetOfAGetAndOfAWatchReachesTheSourceAndThatOfARejectionDoesNot(t *testing.T) {
+	b := bindOne(t)
+	target := []credential.Claim{{Kind: "origin", Value: "https://api.example.test:6443"}}
+
+	lease, err := b.gen.Get(t.Context(), b.ref, target)
+	require.NoError(t, err)
+	_, stream, err := b.gen.Watch(t.Context(), b.ref, target)
+	require.NoError(t, err)
+	require.NotNil(t, stream)
+
+	asked := b.source.asks()
+	require.NotEmpty(t, asked)
+	for _, call := range asked {
+		require.Equal(t, target, call.who.Target, "the source is told the target of the use that it serves")
+		require.EqualValues(t, 1, call.who.Revision, "and the set whose reference the use presented")
+		require.Equal(t, b.gen.ID(), call.who.Bind, "and the bind that it came through")
+	}
+	before := len(asked)
+	require.NoError(t, b.gen.Invalidate(t.Context(), b.ref, lease.Handle, lease.Revision, credential.TargetRejected))
+	asked = b.source.asks()
+	require.Greater(t, len(asked), before)
+	require.Empty(t, asked[len(asked)-1].who.Target)
+}
+
+// A use that the host refuses for its target is refused to the plugin as access that is required, for the slot, and with nothing more
+// of why: what the plugin can do about it is what it can do about any other access that is required.
+func TestAUseThatIsRefusedForItsTargetIsRefusedToThePluginAsAccessThatIsRequired(t *testing.T) {
+	b := bindOne(t)
+	b.source.leaseErr = fmt.Errorf("%w: %s", ErrTargetMismatch, canarySource)
+
+	lease, err := b.gen.Get(t.Context(), b.ref, nil)
+
+	var failure *credential.FailureError
+	require.ErrorAs(t, err, &failure)
+	require.ErrorIs(t, err, credential.ErrAccessRequired)
+	require.Equal(t, "api", failure.Slot)
+	requireNoText(t, err, "the error of a refused target")
+	require.Nil(t, lease.Material)
+}
+
 func TestGetIsRefusedWithTheClassOfWhatTheSourceCouldNotServe(t *testing.T) {
 	for name, test := range map[string]struct {
 		fault error
@@ -885,7 +927,7 @@ func TestEveryCallOfTheLeaseSourceSaysWhoIsAskingAndCarriesTheContextOfTheCall(t
 	require.NoError(t, err)
 	require.NoError(t, stream.Close())
 
-	who := Requester{Plugin: testPlugin, Connection: "conn", Slot: "api"}
+	who := Requester{Plugin: testPlugin, Connection: "conn", Slot: "api", Revision: 1, Bind: b.gen.ID()} // The first set that the connection was attached.
 	require.Equal(t, []sourceCall{
 		{method: "lease", who: who, marker: marker},
 		{method: "current", who: who, marker: marker},

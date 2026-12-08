@@ -16,6 +16,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/credentialhost"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/lifecycle"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
@@ -95,10 +96,18 @@ var _ credentialClient = (*credential.PluginClient)(nil)
 
 // credentialOffer is what the host offers a plugin: the material and the host callback, which the SDK requires of both
 // peers before it binds, the slots, whose sources the host attaches before it starts a connection, and the issuers, whose leases
-// the host asks for. A role is agreed only when the plugin advertises it as well, and a plugin advertises the issuers only when it
-// declares one. No prompt is offered because the host has no surface to present one.
+// the host asks for, and the two extensions that the host implements: the target that a consumer reports of where it sends the credential
+// it is served, which refines the slots, and the audience that an issuer names for a lease it makes, which refines the issuers (the pin,
+// credential_pin.go). A role is agreed only when the plugin advertises it as well, and a plugin advertises the issuers only when it
+// declares one; an extension is agreed only with a plugin that advertises it, which the SDK does only for a role that the plugin declares.
+// No prompt is offered because the host has no surface to present one, and none of the other extensions that SDK v0.31.0 added is
+// offered (the parameters of an issuer, operation inputs and the AWS credential type): a plugin whose declarations need parameters or
+// the AWS type is not described to the host, as before.
 func credentialOffer() []protocol.Feature {
-	return []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers}
+	return []protocol.Feature{
+		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers,
+		protocol.FeatureTarget, protocol.FeatureAudience,
+	}
 }
 
 // credentialReason is why a credential bind failed, why the stop of a retired one did, or why the host recovered a plugin
@@ -200,6 +209,10 @@ type credentialBinds struct {
 	// writes the credential records: with records wired, the table holds a plugin's bindings once they were read (read), and
 	// only a test writes it otherwise. It is guarded by mu, and a map in it is replaced, never changed in place.
 	desired map[string]map[string]map[string]credentialhost.CredentialID
+	// pins is what each pinned slot of each connection of each plugin is pinned to: plugin, connection, slot, target (credential_pin.go). It is
+	// read from the same records as desired is, and kept with it: a change of a binding writes both, and replaces a connection's entry
+	// whole, never changing it in place. It is guarded by mu.
+	pins map[string]map[string]bindingPins
 	// read is the plugins whose bindings the table holds in full, because they were read from the credential records, each with
 	// the ids of the records of theirs that the host holds and could not read, and why (bindingRecordUnreadable, or
 	// bindingRecordDamaged for a record that fails authentication): a connection whose record is one of them is refused its start.
@@ -217,6 +230,9 @@ type credentialBinds struct {
 	reset uint64
 	// writers orders the changes of one connection's bindings and the removals of its record (credential_binding_records.go).
 	writers bindingLocks
+	// pinning orders the first uses of one connection's bindings that record a pin, so that a use that finds another recording it waits for
+	// it and then finds the pin recorded (credential_pin.go). It is taken before writers, which it never waits for, and by nothing else.
+	pinning bindingLocks
 	// changes is what the manager orders such a change by, the registration of the connection, and what it restarts a connection
 	// with. It is set when the manager is made (configureCredentialSources), and is nil for a manager that has no controller.
 	changes connectionCredentialChanges
@@ -242,6 +258,18 @@ type credentialBinds struct {
 	// the removals owed or of the owners that hold a record is derived from it, and every start decides again. It is dropped when the
 	// plugin's bindings are read, when they are dropped, and when the store is reset. It is guarded by mu.
 	provisional map[string]map[string]struct{}
+	// targetRefused is, for each plugin, the connections whose use of a credential the host refused since their last start began, and why
+	// (credential_pin.go): the target that the plugin reported is not the one that the binding was approved for, or is not one that the
+	// issuer attested for the credential. The start that the plugin failed for it is told as that. It is forgotten when a start of the
+	// connection begins, when it is taken, and when the plugin's table is dropped. It is guarded by mu.
+	targetRefused map[string]map[string]resource.TargetRefusal
+	// generation counts the changes that people made to bindings, over every plugin, and approvedAt is, for each plugin's connection, the
+	// count at the last one that was made to it (credential_pin.go). The count is never reset, so that a set that was attached before a
+	// change is never taken for one that was attached after it: an attachment is current, and its source may record the pin of a first
+	// use, only if no change of its connection is newer than it (credentialAttachment). approvedAt is dropped with the plugin's table.
+	// Both are guarded by mu.
+	generation uint64
+	approvedAt map[string]map[string]uint64
 }
 
 func (b *credentialBinds) bindTimeout() time.Duration {
@@ -260,7 +288,7 @@ func (pm *pluginManager) SetCredentialRecords(records *CredentialRecords) {
 	b := &pm.credentialBinds
 	b.stored = newStoredCredentials(records, pm.pinnedCredentialDeclarations)
 	b.issued = newIssuedCredentials(records, b.processOf)
-	b.source = &credentialRouter{stored: b.stored, issued: b.issued.Cache()}
+	b.source = &credentialRouter{stored: b.stored, issued: b.issued.Cache(), pins: b}
 	records.erased = pm.credentialsErased
 }
 
