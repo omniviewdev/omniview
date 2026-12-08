@@ -115,6 +115,43 @@
     min-block-size: 0;
   }
 
+  /* A comparison: the pane keeps the changes between the two times, with their counts, in the height it has; the list scrolls inside it. */
+  .changes {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-block-size: 0;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  .counts {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+  }
+
+  .changesList {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  .changesList > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    font: inherit;
+    cursor: pointer;
+  }
+
   .failure {
     flex: none;
     padding: var(--ov-spacing-8) var(--ov-spacing-12) 0;
@@ -163,6 +200,39 @@
   .details > * {
     flex: 1 1 auto;
     min-block-size: 0;
+  }
+
+  /* The strip that chooses the view, over the panel it switches: the panel takes what the pane has left and lays its content out as the pane does. */
+  .views {
+    flex: none;
+    padding: var(--ov-spacing-4) var(--ov-spacing-12) 0;
+  }
+
+  .centre > [data-graph-panel] {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+  }
+
+  /* The History view's list: the kit's list scrolls inside the box it is given. */
+  .versions {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 280px;
+    padding: 0 var(--ov-spacing-12) var(--ov-spacing-12);
+  }
+
+  .versions > * {
+    flex: 1 1 auto;
+    min-block-size: 0;
+  }
+
+  /* The comparison in the pane of a version takes the height its rows need: the pane's body scrolls, and the part (which scrolls inside the box it is given) must not be squeezed to fit into it. */
+  .diff {
+    flex: none;
+    min-inline-size: 0;
   }
 
   .relations {

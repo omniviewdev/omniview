@@ -31,13 +31,19 @@ export type Recorded = {
   readonly ended: { readonly when: When; readonly reason: GraphHistoryEndReason } | undefined;
 };
 
+/** When a resource that is gone ended, as far as the history knows, and why: the end of its newest version. */
+export type Gone = { readonly when: When; readonly reason: GraphHistoryEndReason };
+
+/** The end of the newest version of a resource, when it has ended. A version that is current ended nowhere. */
+export const goneOf = (newest: GraphHistoryVersion | undefined): Gone | undefined => (newest !== undefined && newest.to !== '' ? { when: { at: newest.to, after: newest.toGap }, reason: newest.endReason } : undefined);
+
 /** The versions a read of the node brought, and what they say. `scanCut`: a read named the bound on its work (`scan`), so a version with no gap mark may still have been found after a gap, and a time here may be when a change was found and not when it happened. */
 export type Details =
   | { readonly kind: 'loading' }
   | { readonly kind: 'failed' }
   /** No version covers the instant: the history has none of this resource then. */
   | { readonly kind: 'absent' }
-  | { readonly kind: 'ready'; readonly recorded: Recorded; readonly removed: { readonly when: When; readonly reason: GraphHistoryEndReason } | undefined; readonly scanCut: boolean };
+  | { readonly kind: 'ready'; readonly recorded: Recorded; readonly removed: Gone | undefined; readonly scanCut: boolean };
 
 export type NodeInspector = {
   readonly kind: 'node';
@@ -154,29 +160,24 @@ export function attributeFacts(attributes: unknown): { readonly facts: readonly 
 /** The labels of a version, in order of key. A label with no value is a key alone. */
 export const labelsOf = (labels: Readonly<Record<string, string>>): readonly TagItem[] => Object.entries(labels).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, value]) => ({ key, value }));
 
+/** What the history recorded in one version of a resource: its labels (the ones it holds, and the keys of the ones it holds by name only), its details, and when the version began and ended. */
+export function recordedOfVersion(version: GraphHistoryVersion): Recorded {
+  const details = attributeFacts(version.attributes);
+  return {
+    labels: labelsOf(version.labels),
+    withheldLabels: version.withheldLabels.map((key) => ({ key })),
+    attributes: details?.facts,
+    moreAttributes: details?.more ?? 0,
+    began: { at: version.from, after: version.fromGap },
+    ended: version.to === '' ? undefined : { when: { at: version.to, after: version.toGap }, reason: version.endReason },
+  };
+}
+
 /**
  * What the history says of a node at an instant, from the versions read around it: the version current then, and, for a node that is not live now, the end of its newest version, which is when it was removed or replaced. A read that
  * brought no version for the instant says `absent`, which is not an empty node. `scanCut`: a read named the bound on its work (see `Details`).
  */
 export function detailsOf(at: string | undefined, versions: readonly GraphHistoryVersion[], newest: GraphHistoryVersion | undefined, scanCut = false): Details {
   const version = versionAt(versions, at);
-  if (version === undefined) {
-    return { kind: 'absent' };
-  }
-
-  const details = attributeFacts(version.attributes);
-  const gone = newest !== undefined && newest.to !== '' ? { when: { at: newest.to, after: newest.toGap }, reason: newest.endReason } : undefined;
-  return {
-    kind: 'ready',
-    removed: gone,
-    scanCut,
-    recorded: {
-      labels: labelsOf(version.labels),
-      withheldLabels: version.withheldLabels.map((key) => ({ key })),
-      attributes: details?.facts,
-      moreAttributes: details?.more ?? 0,
-      began: { at: version.from, after: version.fromGap },
-      ended: version.to === '' ? undefined : { when: { at: version.to, after: version.toGap }, reason: version.endReason },
-    },
-  };
+  return version === undefined ? { kind: 'absent' } : { kind: 'ready', removed: goneOf(newest), scanCut, recorded: recordedOfVersion(version) };
 }

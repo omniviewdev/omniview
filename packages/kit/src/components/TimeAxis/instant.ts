@@ -41,6 +41,12 @@ export function instantOf(count: bigint): TimeInstant {
   return (count < 0n ? 0n : count).toString();
 }
 
+/** The last instant before another: one microsecond earlier. `undefined` for the epoch itself, which nothing precedes, and for text that is not an instant. */
+export function justBefore(instant: TimeInstant): TimeInstant | undefined {
+  const count = parseInstant(instant);
+  return count === undefined || count === 0n ? undefined : instantOf(count - 1n);
+}
+
 /**
  * The instant of a `Date`, to the millisecond (a `Date` holds no more). Throws a `RangeError` for an invalid date or one before the epoch:
  * pass `new Date()` as the caller's clock, never a value that was not checked.

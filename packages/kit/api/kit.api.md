@@ -1699,6 +1699,9 @@ export const isIconName: (name: string) => name is IconName;
 export const isRangePresetValue: (value: unknown) => value is RangePresetValue;
 
 // @public
+export function justBefore(instant: TimeInstant): TimeInstant | undefined;
+
+// @public
 export function KeyHint(input: KeyHintProps): JSX.Element;
 
 // @public (undocumented)

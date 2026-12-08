@@ -1,9 +1,9 @@
-import { Button, EmptyState, InspectorPanel, KeyValue, Notice, ResourceChip, Status, TagList, Text, type InspectorPanelRow } from '@omniviewdev/kit';
-import type { GraphHistoryDetails } from '@omniviewdev/runtime/models';
+import { Button, EmptyState, InspectorPanel, Notice, ResourceChip, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
 import type { Details, EdgeInspector, NodeInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { inspectorNotice, typeDetailsOf, whenText, type Say } from '../core/present';
 import { dimensionLabel, INSPECTOR, LANDMARK, relationshipSense, relationshipTitle, relationshipWord } from '../words';
+import { RecordedFacts } from './RecordedFacts';
 import styles from './Page.module.css';
 
 // The details of what is selected: a resource (its identity, the labels and the details that were recorded at the time shown, and the relationships it has in the graph) or a relationship (its two ends, and since when). A resource that is gone says
@@ -38,60 +38,6 @@ function DetailsState({ model, details }: { readonly model: GraphModel; readonly
   }
 
   return details.kind === 'absent' ? <p className={styles.note}>{INSPECTOR.absent}</p> : null;
-}
-
-function Recorded({ details, kindDetails }: { readonly details: Extract<Details, { readonly kind: 'ready' }>; readonly kindDetails: GraphHistoryDetails | undefined }) {
-  const { recorded } = details;
-  if (kindDetails === 'sensitive') {
-    return <p className={styles.note}>{INSPECTOR.sensitive}</p>;
-  }
-
-  return (
-    <>
-      <div className={styles.block}>
-        <Text as="h3" variant="title">
-          {INSPECTOR.labels}
-        </Text>
-        {recorded.labels.length === 0 && recorded.withheldLabels.length === 0 ? <p className={styles.note}>{INSPECTOR.noLabels}</p> : null}
-        {recorded.labels.length === 0 ? null : <TagList label={INSPECTOR.labels} items={recorded.labels} />}
-        {recorded.withheldLabels.length === 0 ? null : (
-          <>
-            <p className={styles.note}>{INSPECTOR.withheldLabels}</p>
-            <TagList label={INSPECTOR.withheldList} items={recorded.withheldLabels} />
-          </>
-        )}
-      </div>
-      <div className={styles.block}>
-        <Text as="h3" variant="title">
-          {INSPECTOR.recorded}
-        </Text>
-        {recorded.attributes === undefined ? (
-          <p className={styles.note}>{INSPECTOR.noDetails}</p>
-        ) : (
-          <>
-            <KeyValue
-              rows={recorded.attributes.map((fact) => ({
-                id: fact.id,
-                label: fact.label,
-                mono: fact.mono,
-                value:
-                  fact.items === undefined ? (
-                    fact.value
-                  ) : (
-                    <>
-                      <TagList label={fact.label} items={fact.items.map((item) => ({ key: item }))} />
-                      {fact.moreItems === undefined || fact.moreItems === 0 ? null : <p className={styles.note}>{INSPECTOR.moreItems(fact.moreItems)}</p>}
-                    </>
-                  ),
-              }))}
-            />
-            {recorded.moreAttributes === 0 ? null : <p className={styles.note}>{INSPECTOR.moreDetails(recorded.moreAttributes)}</p>}
-            {kindDetails === 'undeclared' ? <p className={styles.note}>{INSPECTOR.undeclaredDetails}</p> : null}
-          </>
-        )}
-      </div>
-    </>
-  );
 }
 
 function Relationships({ state, inspector }: { readonly state: GraphSnapshot; readonly inspector: NodeInspector }) {
@@ -145,7 +91,7 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
     >
       <DetailsState model={model} details={details} />
       {ready?.scanCut === true ? <Notice tone="warning">{INSPECTOR.timesScan}</Notice> : null}
-      {ready === undefined ? null : <Recorded details={ready} kindDetails={typeDetailsOf(state, address.type)} />}
+      {ready === undefined ? null : <RecordedFacts recorded={ready.recorded} kindDetails={typeDetailsOf(state, address.type)} />}
       <Relationships state={state} inspector={inspector} />
     </InspectorPanel>
   );

@@ -65,8 +65,14 @@ export const neighbourhood = (nodes: readonly GraphHistoryNode[], edges: readonl
   truncation: { truncated: truncated.length > 0, causes: truncated },
 });
 
-/** A resource of a find: how it stands now compared with the time that was read. */
-export const match = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = [], state: GraphHistoryNodeState = 'live'): GraphHistoryMatch => ({ resource: resource(type, id, scope), state, removed: false, removedAt: '', removedGap: '' });
+/** A resource of a find: how it stands now compared with the time that was read, and, for one that did not exist then, when its last state ended (`gap`: the start of the gap it ended in, when the host noticed it after one). */
+export const match = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = [], state: GraphHistoryNodeState = 'live', removal?: { readonly at: string; readonly gap?: string }): GraphHistoryMatch => ({
+  resource: resource(type, id, scope),
+  state,
+  removed: removal !== undefined,
+  removedAt: removal?.at ?? '',
+  removedGap: removal?.gap ?? '',
+});
 
 /** A page of a find: its matches, the cursor of the next page (none on the last), what was observed and which bounds ended it. */
 export const matches = (found: readonly GraphHistoryMatch[], next = '', coverage: Partial<GraphHistoryCoverage> = {}, truncated: GraphHistoryTruncation['causes'] = []): GraphHistoryMatches => ({
@@ -129,6 +135,18 @@ export const changes = (at: readonly string[], next = '', gap = ''): GraphHistor
   coverage: COMPLETE,
   truncation: { truncated: next !== '', causes: next === '' ? [] : ['rows'] },
 });
+
+/** A page of changes holding the changes it is given; `next` is the cursor of the page after it. */
+export const changePage = (nodes: GraphHistoryChanges['nodes'] = [], edges: GraphHistoryChanges['edges'] = [], next = ''): GraphHistoryChanges => ({
+  nodes,
+  edges,
+  next,
+  coverage: COMPLETE,
+  truncation: { truncated: next !== '', causes: next === '' ? [] : ['rows'] },
+});
+
+/** One change to a resource; `gap` is the start of the gap it was found after. */
+export const nodeChange = (kind: 'added' | 'removed' | 'modified', at: string, type: string, id: string, gap = '', scope: ReadonlyArray<readonly [string, string]> = []): GraphHistoryChanges['nodes'][number] => ({ kind, at, atGap: gap, resource: resource(type, id, scope) });
 
 export const coverageResult = (populations: GraphHistoryCoverageResult['populations'], truncated = false): GraphHistoryCoverageResult => ({
   populations,
@@ -312,7 +330,7 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
   };
 }
 
-export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined };
+export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
 export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly memory?: unknown; readonly nowMs?: number } = {}) {

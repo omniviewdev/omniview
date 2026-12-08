@@ -1,0 +1,248 @@
+import { instantOf, parseInstant, type ChangeListRow, type GraphMark, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
+import type { GraphHistoryChanges, GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode } from '@omniviewdev/runtime/models';
+import { resourceKeyOf, unobservedSet } from '@omniviewdev/runtime/ui/v1';
+import { COMPARE } from '../words';
+import { idOfEdge, visualOf } from './scene';
+
+// The neighbourhood of a resource at two times, and the changes between them, as one picture: the resources and relationships of both, each marked as added (not there at the earlier time), removed (not there at the later one) or changed (there at both, with
+// a change between them). The marks say only what the reads let them say. A resource that is absent from one read because its population was not observed then is not marked: that it was not there is unknown, not known. A resource drawn without a mark
+// is not shown to be unchanged unless the changes were read to the end (`changesCut` says they were not), and a resource that was joined to the centre only for a while between the two times is in neither read, so it is not here at all: the page says that
+// limit in its own words wherever a comparison is shown. Pure.
+
+/** What the host answered: the neighbourhood at each time, and the pages of changes in the window between them. `changesCut`: the changes were read only as far as the page's bound on them, and more exist. */
+export type CompareRead = {
+  readonly a: GraphHistoryNeighbourhood;
+  readonly b: GraphHistoryNeighbourhood;
+  readonly changes: readonly GraphHistoryChanges[];
+  readonly changesCut: boolean;
+};
+
+export type CompareMarks = { readonly nodes: ReadonlyMap<string, GraphMark>; readonly edges: ReadonlyMap<string, GraphMark> };
+
+export type CompareData = {
+  /** The earlier time, and the later: an instant, or `live`. */
+  readonly a: string;
+  readonly b: string;
+  /** The union of the two neighbourhoods, in the shape of one, for the scene. */
+  readonly read: GraphHistoryNeighbourhood;
+  readonly marks: CompareMarks;
+  /** The ids of the resources that are in one read only and whose population was not observed at the time of the other: they are drawn as last known, with no mark. */
+  readonly unknown: ReadonlySet<string>;
+  readonly counts: { readonly added: number; readonly removed: number; readonly changed: number; readonly unknown: number };
+  readonly changes: readonly GraphHistoryChanges[];
+  readonly changesCut: boolean;
+  /** The bounds that cut the neighbourhood at each time. */
+  readonly truncation: { readonly a: readonly string[]; readonly b: readonly string[] };
+  /** A change was found after a gap, so the time it happened at is not known. */
+  readonly undated: boolean;
+  /** Which of the two times is before the history starts: nothing is known of it, so nothing is marked added or removed against it. */
+  readonly beforeStart: { readonly a: boolean; readonly b: boolean };
+};
+
+type Keyed = { readonly id: string; readonly source: string; readonly target: string; readonly edge: GraphHistoryEdge };
+
+const edgesOf = (side: GraphHistoryNeighbourhood, keys: readonly string[]): Keyed[] =>
+  side.edges.flatMap((edge) => {
+    const source = keys[edge.source];
+    const target = keys[edge.target];
+    return source === undefined || target === undefined ? [] : [{ id: idOfEdge(edge, source, target), source, target, edge }];
+  });
+
+export function compareOf(read: CompareRead, ends: { readonly a: string; readonly b: string }): CompareData {
+  const keysA = read.a.nodes.map((node) => resourceKeyOf(node.resource.reference.address));
+  const keysB = read.b.nodes.map((node) => resourceKeyOf(node.resource.reference.address));
+  // A resource is there at a time when the read of that time holds it, whatever state the read gives it: that state says how it stands now, not then.
+  const inA = new Set(keysA);
+  const inB = new Set(keysB);
+
+  // The nodes of the union: those of the later time as it read them, then what only the earlier one had. The root first, the rest by distance from it.
+  const merged = new Map<string, GraphHistoryNode>();
+  read.b.nodes.forEach((node, index) => {
+    merged.set(keysB[index] ?? '', node);
+  });
+  read.a.nodes.forEach((node, index) => {
+    const key = keysA[index] ?? '';
+    if (!merged.has(key)) {
+      merged.set(key, node);
+    }
+  });
+  const rootKey = keysB[0] ?? keysA[0] ?? '';
+  const ordered = [...merged].sort(([one, a], [other, b]) => (one === rootKey ? -1 : other === rootKey ? 1 : Math.abs(a.depth) - Math.abs(b.depth)));
+  const indexOf = new Map(ordered.map(([key], index) => [key, index] as const));
+
+  const edgesA = edgesOf(read.a, keysA);
+  const edgesB = edgesOf(read.b, keysB);
+  const idsA = new Set(edgesA.map((edge) => edge.id));
+  const idsB = new Set(edgesB.map((edge) => edge.id));
+  const unionEdges = new Map<string, Keyed>();
+  for (const edge of [...edgesB, ...edgesA]) {
+    if (!unionEdges.has(edge.id)) {
+      unionEdges.set(edge.id, edge);
+    }
+  }
+
+  const union: GraphHistoryNeighbourhood = {
+    ...read.b,
+    nodes: ordered.map(([, node]) => node),
+    edges: [...unionEdges.values()].flatMap(({ edge, source, target }) => {
+      const from = indexOf.get(source);
+      const to = indexOf.get(target);
+      return from === undefined || to === undefined ? [] : [{ ...edge, source: from, target: to }];
+    }),
+  };
+
+  const modified = new Set<string>();
+  let undated = false;
+  for (const page of read.changes) {
+    for (const change of page.nodes) {
+      if (change.kind === 'modified') {
+        modified.add(resourceKeyOf(change.resource.reference.address));
+      }
+
+      undated ||= change.atGap !== '';
+    }
+
+    undated ||= page.edges.some((change) => change.atGap !== '');
+  }
+
+  const missingA = unobservedSet(read.a.coverage.unobserved);
+  const missingB = unobservedSet(read.b.coverage.unobserved);
+  const nodes = new Map<string, GraphMark>();
+  const unknown = new Set<string>();
+  for (const [key, node] of merged) {
+    const address = node.resource.reference.address;
+    const earlier = inA.has(key);
+    const later = inB.has(key);
+    if (earlier && later) {
+      if (modified.has(key)) {
+        nodes.set(key, 'changed');
+      }
+    } else if (later) {
+      if (read.a.coverage.beforeHistoryStart || missingA.holds(address)) {
+        unknown.add(key);
+      } else {
+        nodes.set(key, 'added');
+      }
+    } else if (read.b.coverage.beforeHistoryStart || missingB.holds(address)) {
+      unknown.add(key);
+    } else {
+      nodes.set(key, 'removed');
+    }
+  }
+
+  const edges = new Map<string, GraphMark>();
+  for (const [id, edge] of unionEdges) {
+    if ((idsA.has(id) && idsB.has(id)) || unknown.has(edge.source) || unknown.has(edge.target)) {
+      continue;
+    }
+
+    edges.set(id, idsB.has(id) ? 'added' : 'removed');
+  }
+
+  const count = (mark: GraphMark): number => [...nodes.values()].filter((held) => held === mark).length;
+  return {
+    a: ends.a,
+    b: ends.b,
+    read: union,
+    marks: { nodes, edges },
+    unknown,
+    counts: { added: count('added'), removed: count('removed'), changed: count('changed'), unknown: unknown.size },
+    changes: read.changes,
+    changesCut: read.changesCut,
+    truncation: { a: read.a.truncation.causes, b: read.b.truncation.causes },
+    undated,
+    beforeStart: { a: read.a.coverage.beforeHistoryStart, b: read.b.coverage.beforeHistoryStart },
+  };
+}
+
+/** The stretches of the window in which nothing was observed, from the bands of the axis, cut to the window. Not known (`undefined`) while the bands are not. */
+export function gapsIn(bands: readonly TimeBand[] | undefined, window: TimeSpan): readonly TimeSpan[] | undefined {
+  const start = parseInstant(window.from);
+  const end = parseInstant(window.to);
+  if (bands === undefined || start === undefined || end === undefined) {
+    return undefined;
+  }
+
+  return bands.flatMap((band): TimeSpan[] => {
+    const from = parseInstant(band.span.from);
+    const to = parseInstant(band.span.to);
+    if (band.kind !== 'not-observed' || from === undefined || to === undefined || to <= start || from >= end) {
+      return [];
+    }
+
+    return [{ from: instantOf(from < start ? start : from), to: instantOf(to > end ? end : to) }];
+  });
+}
+
+/** What a row of the list of changes stands for in the picture, so that choosing the row can choose it there. */
+export type RowTarget = { readonly kind: 'node'; readonly id: string } | { readonly kind: 'edge'; readonly type: string; readonly source: string; readonly target: string };
+
+export type ChangeRows = { readonly rows: readonly ChangeListRow[]; readonly targets: ReadonlyMap<string, RowTarget> };
+
+const timeOf = (at: string, gap: string): { readonly at: string } | { readonly between: TimeSpan } => (gap === '' ? { at } : { between: { from: gap, to: at } });
+
+/**
+ * The changes of the window as the list of changes draws them, newest first, and the stretches in which nothing was observed in the window (`gaps`) in line among them: a change that happened in one is not dated, and a gap says that what changed in it is unknown,
+ * not absent.
+ */
+export function changeRowsOf(input: { readonly changes: readonly GraphHistoryChanges[]; readonly gaps: readonly TimeSpan[]; readonly kindName: (type: string) => string; readonly relationshipName: (type: string) => string }): ChangeRows {
+  const { changes, gaps, kindName, relationshipName } = input;
+  const items: Array<{ readonly at: bigint; readonly order: number; readonly row: ChangeListRow }> = [];
+  const targets = new Map<string, RowTarget>();
+  const used = new Set<string>();
+  const unique = (id: string): string => {
+    let candidate = id;
+    for (let again = 2; used.has(candidate); again += 1) {
+      candidate = `${id}:${String(again)}`;
+    }
+
+    used.add(candidate);
+    return candidate;
+  };
+
+  for (const page of changes) {
+    for (const change of page.nodes) {
+      const key = resourceKeyOf(change.resource.reference.address);
+      const id = unique(`n:${change.kind}:${change.at}:${key}`);
+      targets.set(id, { kind: 'node', id: key });
+      items.push({
+        at: parseInstant(change.at) ?? 0n,
+        order: 0,
+        row: {
+          kind: 'change',
+          id,
+          change: change.kind === 'added' ? 'created' : change.kind === 'removed' ? 'removed' : 'updated',
+          ...timeOf(change.at, change.atGap),
+          subject: { type: kindName(change.resource.reference.address.type), name: change.resource.reference.address.id },
+          visual: visualOf(change.resource),
+        },
+      });
+    }
+
+    for (const change of page.edges) {
+      const source = resourceKeyOf(change.source.reference.address);
+      const target = resourceKeyOf(change.target.reference.address);
+      const id = unique(`e:${change.kind}:${change.at}:${change.type}:${source}:${target}`);
+      targets.set(id, { kind: 'edge', type: change.type, source, target });
+      items.push({
+        at: parseInstant(change.at) ?? 0n,
+        order: 0,
+        row: {
+          kind: 'change',
+          id,
+          change: 'relationship',
+          ...timeOf(change.at, change.atGap),
+          subject: { type: relationshipName(change.type), name: `${change.source.reference.address.id} → ${change.target.reference.address.id}` },
+          chips: [{ text: change.kind === 'added' ? COMPARE.chipJoined : change.kind === 'removed' ? COMPARE.chipLeft : COMPARE.chipChanged, tone: change.kind === 'added' ? 'added' : change.kind === 'removed' ? 'removed' : 'changed' }],
+        },
+      });
+    }
+  }
+
+  for (const span of gaps) {
+    items.push({ at: parseInstant(span.to) ?? 0n, order: 1, row: { kind: 'gap', id: `g:${span.from}:${span.to}`, span, reason: COMPARE.gapReason } });
+  }
+
+  items.sort((a, b) => (a.at === b.at ? a.order - b.order : a.at > b.at ? -1 : 1));
+  return { rows: items.map((item) => item.row), targets };
+}

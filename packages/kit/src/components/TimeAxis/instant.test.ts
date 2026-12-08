@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clamp, dateFromInstant, instantFromDate, instantFromMillis, instantOf, MICROS, parseInstant, roundTo } from './instant';
+import { clamp, dateFromInstant, instantFromDate, instantFromMillis, instantOf, justBefore, MICROS, parseInstant, roundTo } from './instant';
 import { instantAt, pointerQuantum, xOf, type TimeScale } from './scale';
 
 const TWO_53 = 2n ** 53n;
@@ -25,6 +25,20 @@ describe('parseInstant', () => {
   it('writes an instant back as the same text, and never as a negative count', () => {
     expect(instantOf(parseInstant('9007199254740993') ?? 0n)).toBe('9007199254740993');
     expect(instantOf(-5n)).toBe('0');
+  });
+});
+
+describe('justBefore', () => {
+  it('is one microsecond earlier, exactly, even past 2^53', () => {
+    expect(justBefore('1764931338000000')).toBe('1764931337999999');
+    expect(justBefore((TWO_53 + 2n).toString())).toBe((TWO_53 + 1n).toString());
+  });
+
+  it('has nothing before the epoch, and nothing for text that is not an instant', () => {
+    expect(justBefore('1')).toBe('0');
+    expect(justBefore('0')).toBeUndefined();
+    expect(justBefore('')).toBeUndefined();
+    expect(justBefore('-5')).toBeUndefined();
   });
 });
 

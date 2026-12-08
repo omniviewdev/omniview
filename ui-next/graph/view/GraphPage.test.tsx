@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { createTabsStore, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../plugins/host/connections';
@@ -9,8 +10,8 @@ import { createContributions, type PluginSource } from '../../plugins/host/contr
 import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
 import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
-import { FIND_PAGE } from '../core/model';
-import { address, changes, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, match, matches, neighbourhood, node, off, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
+import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
+import { address, changePage, changes, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -194,7 +195,7 @@ describe('the Graph page', () => {
   it('finds a resource by the start of its name within a kind, and centres on the one chosen: a new entry in the tab’s history', async () => {
     const made = await finding();
 
-    expect(made.history.calls.find.at(-1)?.request).toEqual({ target: { pluginID: PLUGIN, route: { connection: 'north' } }, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '' });
+    expect(made.history.calls.find.at(-1)?.request).toEqual({ target: { pluginID: PLUGIN, route: { connection: 'north' } }, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '', includeRemoved: false });
     const other = address('widgets', 'checkout-api', CHECKOUT);
     await act(async () => {
       made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'checkout-api', CHECKOUT)]));
@@ -246,7 +247,7 @@ describe('the Graph page', () => {
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
   });
 
-  it('does not say that nothing matches when the history stopped before it had looked through everything, and offers to keep looking', async () => {
+  it('says it is still looking while the history keeps stopping before it has looked through everything, and never that nothing matches', async () => {
     const made = await finding();
     await act(async () => {
       made.history.calls.find.at(-1)?.resolve(matches([], 'c1', {}, ['scan']));
@@ -254,8 +255,28 @@ describe('the Graph page', () => {
     });
 
     expect(screen.queryByText('No resource of this kind matches.')).toBeNull();
-    expect(screen.getByText('The search stopped before it had looked through all of them.')).toBeDefined();
-    expect(screen.getByRole('button', { name: 'Keep looking' })).toBeDefined();
+    expect(screen.getByText('Still looking… 1 page read, and the history has not looked through everything yet.')).toBeDefined();
+    expect(made.history.calls.find.map((call) => call.request.cursor)).toEqual(['', 'c1']);
+  });
+
+  it('stops after the stated number of pages, says so, and keeps looking when the person asks', async () => {
+    const made = await finding();
+    for (let page = 0; page < FIND_ROUND_PAGES; page += 1) {
+      await act(async () => {
+        made.history.calls.find[page]?.resolve(matches([], `c${String(page + 1)}`, {}, ['scan']));
+        await settle();
+      });
+    }
+
+    expect(screen.getByText(`The search read ${String(FIND_ROUND_PAGES)} pages and stopped before it had looked through all of them.`)).toBeDefined();
+    expect(screen.queryByText('No resource of this kind matches.')).toBeNull();
+    expect(screen.queryByText(/^Still looking/u)).toBeNull();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Keep looking' }));
+    });
+
+    expect(made.history.calls.find).toHaveLength(FIND_ROUND_PAGES + 1);
+    expect(made.history.calls.find.at(-1)?.request.cursor).toBe(`c${String(FIND_ROUND_PAGES)}`);
   });
 
   it('says that nothing matches when the history looked through everything', async () => {
@@ -266,6 +287,72 @@ describe('the Graph page', () => {
     });
 
     expect(screen.getByText('No resource of this kind matches.')).toBeDefined();
+  });
+
+  it('says the time when nothing of the kind matched at the past time the page shows, and not that nothing matches', async () => {
+    const made = await finding({ at: '1699990000000000' });
+    await act(async () => {
+      made.history.calls.find.at(-1)?.resolve(matches([]));
+      await settle();
+    });
+
+    expect(screen.getByText(/^No resource of this kind matched at .+\.$/u)).toBeDefined();
+    expect(screen.queryByText('No resource of this kind matches.')).toBeNull();
+  });
+
+  it('offers to include the resources that were removed, on once a name is typed, and says what the finder finds for each choice', async () => {
+    const made = await finding();
+    const include = () => screen.getByRole('switch', { name: 'Include removed resources' });
+
+    expect(include().getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByText(/^Finds the resources that exist now, by the start of their name\. Turn on “Include removed resources” to find the ones that were removed too\./u)).toBeDefined();
+    await act(async () => {
+      await userEvent.setup().type(screen.getByRole('searchbox', { name: 'Find by name' }), 'c');
+    });
+    await act(async () => {
+      made.timers.rest();
+      await settle();
+    });
+
+    expect(include().getAttribute('aria-checked')).toBe('true');
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c', includeRemoved: true });
+    expect(screen.getByText(/^Finds the resources that exist now and the ones that were removed, by the start of their name\. A resource removed before the history started is not found\./u)).toBeDefined();
+
+    await act(async () => {
+      await userEvent.setup().click(include());
+    });
+    expect(include().getAttribute('aria-checked')).toBe('false');
+    expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c', includeRemoved: false });
+  });
+
+  it('lists a resource that was removed with when it was, and opens the graph as it was just before, with a banner that says it was removed', async () => {
+    const made = await finding();
+    const removedAt = '1699990000000000';
+    await act(async () => {
+      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'old-api', CHECKOUT, 'removed', { at: removedAt })]));
+      await settle();
+    });
+
+    const row = screen.getByRole('button', { name: /old-api/u });
+    expect(row.textContent).toMatch(/Removed .+/u);
+    await act(async () => {
+      await userEvent.setup().click(row);
+    });
+    expect(made.params().at).toBe('1699989999999999');
+    expect(made.params().resource).toBe(addressKeyOf(address('widgets', 'old-api', CHECKOUT)));
+
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve(neighbourhood([node('widgets', 'old-api', 0, 'removed', CHECKOUT)]));
+      await settle();
+    });
+    expect(screen.queryByText('This resource was removed')).toBeNull();
+    await act(async () => {
+      made.history.calls.history.at(-1)?.resolve(versions([version('1699980000000000', removedAt, { endReason: 'removed' })]));
+      await settle();
+    });
+
+    expect(screen.getByText('This resource was removed')).toBeDefined();
+    expect(screen.getByText(/^It was removed .+\. What is drawn is what was recorded of it: it can’t be opened live\.$/u)).toBeDefined();
   });
 
   it('names the tab for the resource it shows', () => {
@@ -430,8 +517,10 @@ describe('the Graph page: what the history could not date', () => {
     await selectCentre();
     const ended = versions([version('1699990000000000', '1699999000000000', { endReason: 'removed', toGap: '1699998000000000' })]);
     await act(async () => {
-      made.history.calls.history[0]?.resolve(ended);
-      made.history.calls.history[1]?.resolve(ended);
+      for (const call of made.history.calls.history) {
+        call.resolve(ended);
+      }
+
       await settle();
     });
 
@@ -461,5 +550,198 @@ describe('the Graph page: what the history could not date', () => {
     });
 
     expect(screen.getByText(/^The history did not read every gap in what it observed for this range/u)).toBeDefined();
+  });
+});
+
+describe('the Graph page: the History view', () => {
+  const NEWEST = version('1699999000000000', '', { labels: { app: 'checkout', tier: 'web' }, withheldLabels: ['owner'] });
+  const OLDER = version('1699990000000000', '1699999000000000', { labels: { app: 'checkout' }, withheldLabels: [] });
+
+  /** The page on the History view of the centre, with its versions and gaps answered. */
+  async function listed(read: GraphHistoryVersions = versions([NEWEST, OLDER])): Promise<Mounted> {
+    const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.history[0]?.resolve(read);
+      made.history.calls.coverage[0]?.resolve(coverageResult([]));
+      await settle();
+    });
+    return made;
+  }
+
+  it('lists the versions of the resource, and says the current one in full: what changed from the one before it, a label held by name only as that', async () => {
+    await listed();
+
+    expect(screen.getByRole('tab', { name: 'History', selected: true })).toBeDefined();
+    expect(screen.getByRole('listbox', { name: /^Versions of .+ w1, newest first$/u })).toBeDefined();
+    const pane = within(screen.getByRole('complementary', { name: 'Version details' }));
+    expect(pane.getByRole('heading', { name: 'Labels changed' })).toBeDefined();
+    expect(pane.getByText('Current version')).toBeDefined();
+    expect(pane.getAllByText('Recorded by name only').length).toBeGreaterThan(0);
+    expect(pane.getByText(/^A version does not hold the relationships of the resource/u)).toBeDefined();
+  });
+
+  it('says the first version recorded has nothing before it to compare with, when it is chosen', async () => {
+    await listed();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('option', { name: /First recorded/u }));
+    });
+
+    const pane = within(screen.getByRole('complementary', { name: 'Version details' }));
+    expect(pane.getByText('The first version recorded')).toBeDefined();
+    expect(pane.getByText('Earlier version')).toBeDefined();
+  });
+
+  it('shows the graph at the time the version began, which leaves History for Explore at that time and writes it to the route', async () => {
+    const made = await listed();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Show the graph at this time' }));
+    });
+
+    expect(made.params()).toMatchObject({ at: '1699999000000000' });
+    expect(made.params().view).toBeUndefined();
+    expect(screen.getByRole('tab', { name: 'Explore', selected: true })).toBeDefined();
+  });
+
+  it('opens History from the strip of views and writes the view to the route, and Explore takes it out again', async () => {
+    const made = mount();
+    await ready(made);
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('tab', { name: 'History' }));
+    });
+
+    expect(made.params()).toMatchObject({ view: 'history' });
+    expect(made.history.calls.history).toHaveLength(1);
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('tab', { name: 'Explore' }));
+    });
+    expect(made.params().view).toBeUndefined();
+  });
+
+  it('says the versions could not be read, with a way to ask again, and not that there are none', async () => {
+    const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.history[0]?.reject(new Error('boom'));
+      await settle();
+    });
+
+    expect(screen.getByRole('button', { name: /retry|try again/iu })).toBeDefined();
+    expect(screen.queryByRole('listbox')).toBeNull();
+  });
+
+  it('says the gaps could not be read, which is unknown and not absent, while the versions are listed', async () => {
+    const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.history[0]?.resolve(versions([NEWEST, OLDER]));
+      made.history.calls.coverage[0]?.reject(new Error('boom'));
+      await settle();
+    });
+
+    expect(screen.getByText(/^The gaps in what was observed couldn’t be read/u)).toBeDefined();
+    expect(screen.getByRole('listbox', { name: /^Versions of/u })).toBeDefined();
+  });
+
+  it('lists the newest versions and offers the older ones when the history holds more, and asks for them with the cursor', async () => {
+    const made = await listed({ ...versions([NEWEST]), next: 'page-2' });
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: /^Load more/u }));
+    });
+
+    expect(made.history.calls.history[1]?.request).toMatchObject({ cursor: 'page-2' });
+  });
+});
+
+describe('the Graph page: the comparison of two times', () => {
+  const A = '1699990000000000';
+  const B = '1699999000000000';
+  const THEN = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
+  const NOW = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)], [edge(0, 1)]);
+  const CHANGED = changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT), nodeChange('added', '1699996000000000', 'sprockets', 's2')]);
+
+  /** The page on a comparison of A and B, its two neighbourhoods and the changes between them answered. */
+  async function comparing(read: { readonly then?: typeof THEN; readonly now?: typeof NOW; readonly changes?: typeof CHANGED } = {}): Promise<Mounted> {
+    const made = mount({ params: { ...paramsOf(REQUEST), at: A, compare: B } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.neighbourhood[0]?.resolve(read.then ?? THEN);
+      made.history.calls.neighbourhood[1]?.resolve(read.now ?? NOW);
+      made.history.calls.changes.filter((call) => call.request.from === A).at(-1)?.resolve(read.changes ?? CHANGED);
+      await settle();
+    });
+    return made;
+  }
+
+  it('lists the changes between the two times beside the graph, counts what was added, removed and changed, and says what is compared where it shows them', async () => {
+    await comparing();
+
+    expect(screen.getByRole('switch', { name: 'Compare two times', checked: true })).toBeDefined();
+    expect(screen.getByText('What is compared')).toBeDefined();
+    expect(screen.getByText(/^Only what is around the centre at the earlier time or at the later one is compared\. A resource that was joined to it only for a while between them is not here/u)).toBeDefined();
+    expect(screen.getByRole('listbox', { name: /^Changes between/u })).toBeDefined();
+    expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(2);
+    for (const count of ['1 added', '1 removed', '1 changed']) {
+      expect(screen.getByText(count)).toBeDefined();
+    }
+  });
+
+  it('says no change was found, and not that nothing changed, when part of what it compares was not observed; and that nothing changed only when all of it was', async () => {
+    const unobserved = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], { partial: true, unobserved: [{ environment: 'e', type: 'sprockets', scope: '' }], unobservedTotal: 1 });
+    await comparing({ then: unobserved, changes: changePage() });
+
+    expect(screen.getByText('No change was found between these times')).toBeDefined();
+    expect(screen.queryByText('Nothing changed between these times')).toBeNull();
+    expect(screen.getByText(/^1 resource is drawn as last known, with no mark/u)).toBeDefined();
+
+    cleanup();
+    const seen = await comparing({ then: THEN, now: THEN, changes: changePage() });
+    expect(screen.queryByText('Nothing changed between these times')).toBeNull();
+    await act(async () => {
+      seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [] }]));
+      await settle();
+    });
+    expect(screen.getByText('Nothing changed between these times')).toBeDefined();
+  });
+
+  it('says how a resource that changed stands at the two times, by comparing the versions it had at each', async () => {
+    const made = await comparing();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('option', { name: /w1/u }));
+    });
+    await act(async () => {
+      made.history.calls.history.at(-2)?.resolve(versions([version(A, '', { attributes: { phase: 'Running', restarts: 1 } })]));
+      made.history.calls.history.at(-1)?.resolve(versions([version(B, '', { attributes: { phase: 'Running', restarts: 3 } })]));
+      await settle();
+    });
+
+    const pane = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(pane.getByText('Changed between the two times.')).toBeDefined();
+    expect(pane.getByText('Earlier time')).toBeDefined();
+    expect(pane.getByText('Later time')).toBeDefined();
+    expect(pane.getByText('restarts')).toBeDefined();
+  });
+
+  it('turns the comparison off with the same switch, which keeps the later time', async () => {
+    const made = await comparing();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('switch', { name: 'Compare two times' }));
+    });
+
+    expect(made.params().compare).toBeUndefined();
+    expect(made.params()).toMatchObject({ at: B });
+    expect(screen.queryByRole('listbox', { name: /^Changes between/u })).toBeNull();
   });
 });

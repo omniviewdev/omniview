@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { address, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, off, PLUGIN, recording, scanned, version, versions, world } from '../testing';
+import { address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, scanned, version, versions, world } from '../testing';
 import { addressKeyOf } from '../route';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
-import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FOLLOW_MS, MAX_NODES, TICK_MS } from './model';
+import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FIND_ROUND_PAGES, FOLLOW_MS, HISTORY_PAGE, MAX_NODES, TICK_MS } from './model';
 
 // Every transition of the Graph page's model, over a host whose each answer the test gives: the reads it starts and with what, what it draws while they run and after, and what a person's choice does to the route and to the memory of the tab.
 
@@ -260,7 +260,7 @@ describe('the route', () => {
   it('is written when the person centres on another resource (a new entry in history), moves the time, or changes the steps (the entry stays)', async () => {
     const made = await drawn();
     const other = address('widgets', 'w2', CHECKOUT);
-    made.model.centreOn(other);
+    made.model.openFound({ address: other, addressKey: addressKeyOf(other), state: 'live', removed: undefined });
     made.model.setInstant('1764931338000000');
     made.model.setDepth(3);
     made.model.setInstant('live');
@@ -527,21 +527,21 @@ describe('the selection and the inspector', () => {
     const first = await drawn();
     first.model.select({ kind: 'node', id: resourceKeyOf(CENTRE) });
     first.model.toggleKind('sprockets');
-    first.model.setView('list');
+    first.model.setDisplay('list');
     first.model.setZone('utc');
     first.model.setAxisHidden(true);
     first.model.setShowRemoved(false);
     first.model.toggleRelationship('uses');
 
     const again = world({ memory: first.memory.read() });
-    expect(again.model.getSnapshot().ui).toMatchObject({ view: 'list', zone: 'utc', axisHidden: true, showRemoved: false, hiddenKinds: ['sprockets'], hiddenRelationships: ['uses'] });
+    expect(again.model.getSnapshot().ui).toMatchObject({ display: 'list', zone: 'utc', axisHidden: true, showRemoved: false, hiddenKinds: ['sprockets'], hiddenRelationships: ['uses'] });
     expect(again.model.getSnapshot().selection).toBeUndefined();
   });
 
   it('starts from the defaults when the memory is not what the model wrote', () => {
-    const made = world({ memory: { view: 3, hiddenKinds: 'x', preset: 'forever', selection: { kind: 'planet' } } });
+    const made = world({ memory: { display: 3, hiddenKinds: 'x', preset: 'forever', selection: { kind: 'planet' } } });
 
-    expect(made.model.getSnapshot().ui).toEqual({ view: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined });
+    expect(made.model.getSnapshot().ui).toEqual({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined });
   });
 
   it('draws the graph without a kind that is turned off, without reading again', async () => {
@@ -579,7 +579,7 @@ describe('the finder', () => {
 
   it('asks the history for the resources of a chosen kind, now, and for the start of the name typed after the typing has rested', async () => {
     const made = await finding();
-    expect(made.host.calls.find.map((call) => call.request)).toEqual([{ target: TARGET, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '' }]);
+    expect(made.host.calls.find.map((call) => call.request)).toEqual([{ target: TARGET, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: '', includeRemoved: false }]);
     made.model.setFinderText('che');
     made.model.setFinderText('chec');
     expect(made.host.calls.find).toHaveLength(1);
@@ -591,7 +591,7 @@ describe('the finder', () => {
 
     made.host.calls.find[1]?.resolve(matches([match('widgets', 'w1', CHECKOUT)]));
     await settle();
-    expect(made.model.getSnapshot().finder.results).toEqual({ kind: 'ready', found: [{ address: CENTRE, addressKey: addressKeyOf(CENTRE), state: 'live' }], more: { kind: 'end' }, coverage: COMPLETE, scanCut: false });
+    expect(made.model.getSnapshot().finder.results).toEqual({ kind: 'ready', found: [{ address: CENTRE, addressKey: addressKeyOf(CENTRE), state: 'live', removed: undefined }], more: { kind: 'end' }, coverage: COMPLETE, scanCut: false, pages: 1 });
   });
 
   it('reads as of the time the page shows, again when the time moves, and now when the page follows live', async () => {
@@ -613,7 +613,7 @@ describe('the finder', () => {
     made.model.findMore();
     made.model.findMore();
     expect(made.host.calls.find).toHaveLength(2);
-    expect(made.host.calls.find[1]?.request).toEqual({ target: TARGET, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: 'c1' });
+    expect(made.host.calls.find[1]?.request).toEqual({ target: TARGET, type: 'widgets', prefix: '', at: '', limit: FIND_PAGE, cursor: 'c1', includeRemoved: false });
     expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [{ address: { id: 'a' } }, { address: { id: 'b' } }], more: { kind: 'reading' } });
 
     made.host.calls.find[1]?.resolve(matches([match('widgets', 'c')]));
@@ -621,12 +621,92 @@ describe('the finder', () => {
     expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [{ address: { id: 'a' } }, { address: { id: 'b' } }, { address: { id: 'c' } }], more: { kind: 'end' } });
   });
 
-  it('does not take an empty page that the history’s bound on its work ended for the end of the list', async () => {
+  it('waits for the person after a page that the history’s bound on its work did not end: there is more to list, and nothing was left unread', async () => {
+    const made = await finding();
+    made.host.calls.find[0]?.resolve(matches([match('widgets', 'a')], 'c1'));
+    await settle();
+
+    expect(made.host.calls.find).toHaveLength(1);
+    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', more: { kind: 'available' }, scanCut: false, pages: 1 });
+  });
+
+  it('reads on by itself when the history’s bound on its work ended a page that holds few matches or none, and says it is still looking: an empty page is not the end of the list', async () => {
     const made = await finding();
     made.host.calls.find[0]?.resolve(matches([], 'c1', {}, ['scan']));
     await settle();
 
-    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [], more: { kind: 'available' }, scanCut: true });
+    expect(made.host.calls.find.map((call) => call.request.cursor)).toEqual(['', 'c1']);
+    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [], more: { kind: 'looking', pages: 1 }, scanCut: true });
+
+    made.host.calls.find[1]?.resolve(matches([match('widgets', 'a')], 'c2', {}, ['scan']));
+    await settle();
+    expect(made.host.calls.find.map((call) => call.request.cursor)).toEqual(['', 'c1', 'c2']);
+    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [{ address: { id: 'a' } }], more: { kind: 'looking', pages: 2 } });
+
+    made.host.calls.find[2]?.resolve(matches([match('widgets', 'b')]));
+    await settle();
+    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [{ address: { id: 'a' } }, { address: { id: 'b' } }], more: { kind: 'end' }, scanCut: false, pages: 3 });
+  });
+
+  it('stops after a stated number of pages, says so, and reads on for as many again when the person asks it to keep looking', async () => {
+    const made = await finding();
+    for (let page = 0; page < FIND_ROUND_PAGES; page += 1) {
+      made.host.calls.find[page]?.resolve(matches([], `c${String(page + 1)}`, {}, ['scan']));
+      await settle();
+    }
+
+    expect(made.host.calls.find).toHaveLength(FIND_ROUND_PAGES);
+    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [], more: { kind: 'available' }, scanCut: true, pages: FIND_ROUND_PAGES });
+
+    made.model.findMore();
+    expect(made.host.calls.find).toHaveLength(FIND_ROUND_PAGES + 1);
+    expect(made.host.calls.find.at(-1)?.request.cursor).toBe(`c${String(FIND_ROUND_PAGES)}`);
+    made.host.calls.find[FIND_ROUND_PAGES]?.resolve(matches([], 'more', {}, ['scan']));
+    await settle();
+    expect(made.host.calls.find).toHaveLength(FIND_ROUND_PAGES + 2);
+    expect(made.model.getSnapshot().finder.results).toMatchObject({ more: { kind: 'looking', pages: 1 } });
+  });
+
+  it('stops reading on by itself once the pages have brought as many matches as a page holds', async () => {
+    const made = await finding();
+    made.host.calls.find[0]?.resolve(matches(Array.from({ length: FIND_PAGE - 1 }, (_, index) => match('widgets', `w-${String(index)}`)), 'c1', {}, ['scan']));
+    await settle();
+    expect(made.host.calls.find).toHaveLength(2);
+
+    made.host.calls.find[1]?.resolve(matches([match('widgets', 'z-1'), match('widgets', 'z-2')], 'c2', {}, ['scan']));
+    await settle();
+    expect(made.host.calls.find).toHaveLength(2);
+    expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', more: { kind: 'available' }, scanCut: true });
+  });
+
+  it('includes the resources that were removed once a name is typed, and not for a whole kind, until the person chooses', async () => {
+    const made = await finding();
+    expect(made.model.getSnapshot().finder.includeRemoved).toBe(false);
+
+    made.model.setFinderText('c');
+    made.timers.rest();
+    expect(made.model.getSnapshot().finder.includeRemoved).toBe(true);
+    expect(made.host.calls.find.map((call) => [call.request.prefix, call.request.includeRemoved])).toEqual([['', false], ['c', true]]);
+
+    made.model.setFinderText('');
+    made.timers.rest();
+    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ prefix: '', includeRemoved: false });
+  });
+
+  it('keeps the person’s choice of whether to include the removed resources over the page’s, in the tab’s memory, and searches again for it', async () => {
+    const made = await finding();
+    made.model.setFinderRemoved(true);
+    expect(made.host.calls.find.map((call) => call.request.includeRemoved)).toEqual([false, true]);
+    expect(made.memory.writes.at(-1)).toMatchObject({ finderRemoved: true });
+
+    made.model.setFinderText('c');
+    made.timers.rest();
+    made.model.setFinderRemoved(false);
+    expect(made.host.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c', includeRemoved: false });
+    expect(made.model.getSnapshot().finder.includeRemoved).toBe(false);
+
+    const again = world({ memory: made.memory.read() });
+    expect(again.model.getSnapshot().ui.finderRemoved).toBe(false);
   });
 
   it('keeps the list when the next page fails, says so, and asks for the same page again on retry', async () => {
@@ -687,6 +767,34 @@ describe('the finder', () => {
     expect(made.model.getSnapshot().finder.results).toMatchObject({ kind: 'ready', found: [{ state: 'removed' }, { state: 'historical' }, { state: 'live' }], coverage: { partial: true } });
   });
 
+  it('keeps when a resource that did not exist at the time read was removed, and the start of the gap when the history noticed it after one', async () => {
+    const made = await finding({ params: { plugin: PLUGIN, connection: 'north', at: AT } });
+    made.host.calls.find[0]?.resolve(matches([match('widgets', 'gone', [], 'removed', { at: '1699990000000000', gap: '1699980000000000' }), match('widgets', 'seen', [], 'removed', { at: '1699991000000000' }), match('widgets', 'kept')]));
+    await settle();
+
+    expect(made.model.getSnapshot().finder.results).toMatchObject({
+      kind: 'ready',
+      found: [{ state: 'removed', removed: { at: '1699990000000000', after: '1699980000000000' } }, { state: 'removed', removed: { at: '1699991000000000', after: '' } }, { state: 'live', removed: undefined }],
+    });
+  });
+
+  it('opens a resource that was removed as it was at the last instant it existed, and one that existed at the time read at the time the page shows', async () => {
+    const made = await finding();
+    made.host.calls.find[0]?.resolve(matches([match('widgets', 'gone', CHECKOUT, 'removed', { at: '1699990000000000' }), match('widgets', 'here', CHECKOUT)]));
+    await settle();
+    const { results } = made.model.getSnapshot().finder;
+    const [gone, here] = results.kind === 'ready' ? results.found : [];
+    expect(gone).toBeDefined();
+
+    made.model.openFound(gone ?? { address: CENTRE, addressKey: '', state: 'live', removed: undefined });
+    expect(made.model.getSnapshot().request).toMatchObject({ at: '1699989999999999', resource: { id: 'gone' } });
+    expect(made.routes.at(-1)).toMatchObject({ how: 'push', params: { at: '1699989999999999' } });
+    expect(made.host.calls.neighbourhood.at(-1)?.request.at).toBe('1699989999999999');
+
+    made.model.openFound(here ?? { address: CENTRE, addressKey: '', state: 'live', removed: undefined });
+    expect(made.model.getSnapshot().request).toMatchObject({ at: '1699989999999999', resource: { id: 'here' } });
+  });
+
   it('drops the answer of a search that was left, and says a search failed in the page', async () => {
     const made = await opened();
     made.model.setFinderType('widgets');
@@ -705,6 +813,63 @@ describe('the finder', () => {
 
     expect(made.model.getSnapshot().finder.type).toBeUndefined();
     expect(made.host.calls.find).toHaveLength(0);
+  });
+});
+
+describe('a resource that is gone', () => {
+  const AT = '1699996400000000';
+  const PAST = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: AT };
+  const GONE = neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
+
+  it('reads when the resource the graph is centred on was removed, from the end of its newest version, and reads nothing for one that exists', async () => {
+    const live = await drawn();
+    expect(live.host.calls.history).toHaveLength(0);
+    expect(live.model.getSnapshot().centreGone).toEqual({ kind: 'idle' });
+
+    const made = await opened({ params: PAST });
+    made.host.calls.neighbourhood[0]?.resolve(GONE);
+    await settle();
+
+    expect(made.host.calls.history.map((call) => call.request)).toEqual([{ target: { pluginID: PLUGIN, route: { connection: 'north' }, reference: { address: CENTRE } }, limit: 1 }]);
+    expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'loading' });
+    made.host.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed', toGap: '1699985000000000' })]));
+    await settle();
+    expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'ready', gone: { when: { at: '1699990000000000', after: '1699985000000000' }, reason: 'removed' } });
+  });
+
+  it('says it could not read when the resource was removed when that read fails, and asks again on retry', async () => {
+    const made = await opened({ params: PAST });
+    made.host.calls.neighbourhood[0]?.resolve(GONE);
+    await settle();
+    made.host.calls.history[0]?.reject(new Error('boom'));
+    await settle();
+    expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'failed' });
+
+    made.model.retry('details');
+    expect(made.host.calls.history).toHaveLength(2);
+    expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'loading' });
+  });
+
+  it('reads nothing of when a name that holds another object now ended: its newest version is the other object’s', async () => {
+    const made = await opened({ params: PAST });
+    made.host.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'historical', CHECKOUT)]));
+    await settle();
+
+    expect(made.host.calls.history).toHaveLength(0);
+    expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'ready', gone: undefined });
+  });
+
+  it('forgets it when the graph is read for another resource', async () => {
+    const made = await opened({ params: PAST });
+    made.host.calls.neighbourhood[0]?.resolve(GONE);
+    await settle();
+    made.host.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed' })]));
+    await settle();
+    expect(made.model.getSnapshot().centreGone.kind).toBe('ready');
+
+    const other = address('widgets', 'w2', CHECKOUT);
+    made.model.openFound({ address: other, addressKey: addressKeyOf(other), state: 'live', removed: undefined });
+    expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'idle' });
   });
 });
 
@@ -787,5 +952,251 @@ describe('the gaps in what the history observed, in what is read', () => {
     cut.host.calls.changes[0]?.resolve(scanned(changes(['1699999000000000'])));
     await settle();
     expect(cut.model.getSnapshot().axis).toMatchObject({ changes: 'ready', changesScanCut: true });
+  });
+});
+
+describe('the History view', () => {
+  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' };
+  const NEWEST = version('3000000000000000', '', { labels: { app: 'checkout', tier: 'web' } });
+  const OLDER = version('1000000000000000', '3000000000000000');
+  const GAP = { population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [{ from: '2000000000000000', to: '2500000000000000' }] };
+
+  /** A page on the History view with its versions and gaps read. */
+  async function listed(): Promise<World & { readonly detach: () => void }> {
+    const made = await opened({ params: ROUTE });
+    made.host.calls.history[0]?.resolve(versions([NEWEST, OLDER]));
+    made.host.calls.coverage[0]?.resolve(coverageResult([GAP]));
+    await settle();
+    return made;
+  }
+
+  it('reads the versions of the resource and the gaps of its kind, and nothing of the graph', async () => {
+    const made = await opened({ params: ROUTE });
+
+    expect(made.host.calls.neighbourhood).toHaveLength(0);
+    expect(made.host.calls.changes).toHaveLength(0);
+    expect(made.host.calls.history.map((call) => call.request)).toEqual([{ target: { pluginID: PLUGIN, route: { connection: 'north' }, reference: { address: CENTRE } }, limit: HISTORY_PAGE, cursor: '' }]);
+    expect(made.host.calls.coverage).toHaveLength(1);
+    expect(made.host.calls.coverage[0]?.request).toMatchObject({ target: { pluginID: PLUGIN, route: { connection: 'north' } }, from: '', to: '' });
+    expect(made.model.getSnapshot().history).toMatchObject({ versions: { kind: 'loading' }, gaps: { kind: 'loading' }, list: undefined, selected: undefined });
+  });
+
+  it('lists the versions with the gaps in line, and selects the version that is current', async () => {
+    const { history } = (await listed()).model.getSnapshot();
+
+    expect(history.versions).toMatchObject({ kind: 'ready', more: { kind: 'end' }, scanCut: false });
+    expect(history.gaps).toEqual({ kind: 'ready', spans: [{ from: '2000000000000000', to: '2500000000000000' }], cut: false });
+    expect(history.list?.rows.filter((row) => row.kind !== 'start').map((row) => row.kind)).toEqual(['change', 'gap', 'change']);
+    expect(history.selected?.entry).toMatchObject({ kind: 'version', version: NEWEST });
+  });
+
+  it('asks for the next page with the cursor it was given, keeps what it has while it reads, and adds the page', async () => {
+    const made = await opened({ params: ROUTE });
+    made.host.calls.history[0]?.resolve({ ...versions([NEWEST]), next: 'page-2' });
+    made.host.calls.coverage[0]?.resolve(coverageResult([]));
+    await settle();
+    expect(made.model.getSnapshot().history.versions).toMatchObject({ kind: 'ready', more: { kind: 'available' } });
+
+    made.model.loadMoreVersions();
+    expect(made.host.calls.history[1]?.request).toMatchObject({ cursor: 'page-2', limit: HISTORY_PAGE });
+    expect(made.model.getSnapshot().history.versions).toMatchObject({ kind: 'ready', more: { kind: 'reading' }, versions: [NEWEST] });
+
+    made.host.calls.history[1]?.resolve(versions([OLDER]));
+    await settle();
+    expect(made.model.getSnapshot().history.versions).toMatchObject({ kind: 'ready', more: { kind: 'end' }, versions: [NEWEST, OLDER] });
+  });
+
+  it('says a page that could not be read without losing the versions it has, and asks for the same page on retry', async () => {
+    const made = await opened({ params: ROUTE });
+    made.host.calls.history[0]?.resolve({ ...versions([NEWEST]), next: 'page-2' });
+    await settle();
+    made.model.loadMoreVersions();
+    made.host.calls.history[1]?.reject(new Error('boom'));
+    await settle();
+    expect(made.model.getSnapshot().history.versions).toMatchObject({ kind: 'ready', more: { kind: 'failed' }, versions: [NEWEST] });
+
+    made.model.retry('history');
+    expect(made.host.calls.history[2]?.request).toMatchObject({ cursor: 'page-2' });
+    expect(made.model.getSnapshot().history.versions).toMatchObject({ kind: 'ready', more: { kind: 'reading' }, versions: [NEWEST] });
+  });
+
+  it('says a read that failed and a resource the host has no history of apart, and reads again on retry', async () => {
+    const failed = await opened({ params: ROUTE });
+    failed.host.calls.history[0]?.reject(new Error('boom'));
+    await settle();
+    expect(failed.model.getSnapshot().history.versions.kind).toBe('failed');
+    failed.model.retry('history');
+    expect(failed.host.calls.history).toHaveLength(2);
+    expect(failed.model.getSnapshot().history.versions.kind).toBe('loading');
+
+    const absent = await opened({ params: ROUTE });
+    absent.host.calls.history[0]?.reject(NOT_FOUND);
+    await settle();
+    expect(absent.model.getSnapshot().history.versions.kind).toBe('absent');
+  });
+
+  it('says the gaps could not be read, which the list does not draw as none, and reads them again on retry', async () => {
+    const made = await opened({ params: ROUTE });
+    made.host.calls.history[0]?.resolve(versions([NEWEST]));
+    made.host.calls.coverage[0]?.reject(new Error('boom'));
+    await settle();
+
+    expect(made.model.getSnapshot().history.gaps).toEqual({ kind: 'failed' });
+    expect(made.model.getSnapshot().history.versions.kind).toBe('ready');
+    made.model.retry('gaps');
+    expect(made.host.calls.coverage).toHaveLength(2);
+  });
+
+  it('selects the version the person chooses, falls back when it is not in the list, and has none selected when the pane is closed', async () => {
+    const made = await listed();
+    made.model.selectVersion('v:1000000000000000');
+    expect(made.model.getSnapshot().history.selected?.entry).toMatchObject({ kind: 'version', version: OLDER });
+
+    made.model.selectVersion('v:nonsense');
+    expect(made.model.getSnapshot().history.selected?.entry).toMatchObject({ kind: 'version', version: NEWEST });
+
+    made.model.selectVersion(undefined);
+    expect(made.model.getSnapshot().history.selectedId).toBeUndefined();
+  });
+
+  it('starts the list again for another resource, and keeps nothing of the first', async () => {
+    const made = await listed();
+    made.model.selectVersion('v:1000000000000000');
+    made.model.setRoute({ ...ROUTE, resource: addressKeyOf(address('sprockets', 's1')) });
+
+    expect(made.host.calls.history.at(-1)?.request).toMatchObject({ cursor: '', target: { reference: { address: address('sprockets', 's1') } } });
+    expect(made.model.getSnapshot().history).toMatchObject({ versions: { kind: 'loading' }, list: undefined, selected: undefined });
+  });
+
+  it('is the History of the resource that is selected on the graph, and the route carries the view', async () => {
+    const made = await drawn();
+    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's1')) });
+    made.model.setView('history');
+
+    expect(made.model.getSnapshot().request).toMatchObject({ view: 'history', resource: address('sprockets', 's1') });
+    expect(made.routes.at(-1)).toMatchObject({ how: 'push', params: { view: 'history', resource: addressKeyOf(address('sprockets', 's1')) } });
+    expect(made.host.calls.history.at(-1)?.request).toMatchObject({ target: { reference: { address: address('sprockets', 's1') } }, limit: HISTORY_PAGE });
+  });
+
+  it('shows the graph at the time that is asked, in Explore, and ends the reads of the list', async () => {
+    const made = await opened({ params: ROUTE });
+    made.model.showGraphAt('1000000000000000');
+
+    expect(made.model.getSnapshot().request).toMatchObject({ view: 'explore', at: '1000000000000000' });
+    expect(made.routes.at(-1)).toEqual({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: '1000000000000000' }, how: 'push' });
+    expect(made.host.calls.neighbourhood.at(-1)?.request).toMatchObject({ at: '1000000000000000' });
+    expect(made.host.calls.history[0]?.cancelled()).toBe(true);
+    expect(made.model.getSnapshot().history).toMatchObject({ versions: { kind: 'idle' }, gaps: { kind: 'idle' } });
+  });
+});
+
+describe('the comparison of two times', () => {
+  const A = '1699990000000000';
+  const B = '1699999000000000';
+  const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: A, compare: B };
+  const THEN = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
+  const NOW = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)], [edge(0, 1)]);
+  const windowOf = (made: World) => made.host.calls.changes.filter((call) => call.request.from === A).at(-1);
+
+  /** The page on a comparison, with both neighbourhoods and the changes between them answered. */
+  async function compared(route: Record<string, string> = ROUTE): Promise<World & { readonly detach: () => void }> {
+    const made = await opened({ params: route });
+    made.host.calls.neighbourhood[0]?.resolve(THEN);
+    made.host.calls.neighbourhood[1]?.resolve(NOW);
+    windowOf(made)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT)]));
+    await settle();
+    return made;
+  }
+
+  it('reads the graph at both times and the changes between them, and draws the union of the two with each resource marked', async () => {
+    const made = await opened({ params: ROUTE });
+
+    expect(made.host.calls.neighbourhood.map((call) => call.request.at)).toEqual([A, B]);
+    expect(windowOf(made)?.request).toMatchObject({ to: B });
+    expect(made.model.getSnapshot().compare.view.kind).toBe('loading');
+
+    made.host.calls.neighbourhood[0]?.resolve(THEN);
+    made.host.calls.neighbourhood[1]?.resolve(NOW);
+    windowOf(made)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '', CHECKOUT)]));
+    await settle();
+    const { compare, scene } = made.model.getSnapshot();
+
+    expect(compare.view.kind).toBe('ready');
+    expect(scene?.nodes.map((drawn) => [drawn.label, drawn.mark])).toEqual([
+      ['w1', 'changed'],
+      ['s2', 'added'],
+      ['s1', 'removed'],
+    ]);
+    expect(compare.rows?.rows).toHaveLength(1);
+  });
+
+  it('reads the later time as now when the route says live, follows it, and reads nothing of the single graph', async () => {
+    const made = await opened({ params: { ...ROUTE, compare: 'live' } });
+
+    expect(made.host.calls.neighbourhood.map((call) => call.request.at)).toEqual([A, '']);
+    expect(windowOf(made)?.request.to).toBe('');
+    expect(made.model.getSnapshot().following).toBe(true);
+  });
+
+  it('says the changes were cut when the history had more than the pages it reads, so that nothing drawn without a mark is called unchanged', async () => {
+    const made = await opened({ params: ROUTE });
+    made.host.calls.neighbourhood[0]?.resolve(THEN);
+    made.host.calls.neighbourhood[1]?.resolve(NOW);
+    for (let page = 0; page < CHANGES_PAGES; page += 1) {
+      windowOf(made)?.resolve(changePage([], [], `c${String(page)}`));
+      await settle();
+    }
+
+    const { view } = made.model.getSnapshot().compare;
+    expect(view.kind === 'ready' ? view.data.changesCut : undefined).toBe(true);
+  });
+
+  it('says a read that failed, and does not draw it as a comparison of nothing; it reads again on retry', async () => {
+    const made = await opened({ params: ROUTE });
+    made.host.calls.neighbourhood[0]?.reject(new Error('boom'));
+    await settle();
+
+    expect(made.model.getSnapshot().compare.view.kind).toBe('failed');
+    expect(made.model.getSnapshot().graph.kind).toBe('failed');
+    made.model.retry('graph');
+    expect(made.host.calls.neighbourhood).toHaveLength(4);
+    expect(made.model.getSnapshot().compare.view.kind).toBe('loading');
+  });
+
+  it('turns on with the earliest time of the range and the time the page shows, writes both to the route, and off keeps the later', async () => {
+    const made = await drawn();
+    made.model.setCompare(true);
+
+    expect(made.routes.at(-1)).toMatchObject({ how: 'push', params: { compare: 'live' } });
+    expect(typeof made.routes.at(-1)?.params.at).toBe('string');
+    made.model.setCompare(false);
+    expect(made.routes.at(-1)?.params.compare).toBeUndefined();
+    expect(made.routes.at(-1)?.params.at).toBeUndefined();
+
+    made.model.setWindow(A, B);
+    expect(made.routes.at(-1)).toMatchObject({ how: 'replace', params: { at: A, compare: B } });
+    made.model.setWindow(A, '1800000000000000');
+    expect(made.routes.at(-1)).toMatchObject({ how: 'replace', params: { at: A, compare: 'live' } });
+  });
+
+  it('reads the two versions of a resource that changed when it is selected, at each of the two times', async () => {
+    const made = await compared();
+    made.model.select({ kind: 'node', id: resourceKeyOf(CENTRE) });
+
+    expect(made.host.calls.history.map((call) => call.request.to ?? null)).toEqual(['1699990000000001', '1699999000000001']);
+    expect(made.model.getSnapshot().compare.detail.kind).toBe('loading');
+    made.host.calls.history.at(-2)?.resolve(versions([version(A)]));
+    made.host.calls.history.at(-1)?.resolve(versions([version(B, '', { attributes: { phase: 'Running', restarts: 2 } })]));
+    await settle();
+    expect(made.model.getSnapshot().compare.detail).toMatchObject({ kind: 'ready' });
+  });
+
+  it('selects on the graph what a row of the list of changes stands for, and the row of what is selected is the one that stands for it', async () => {
+    const made = await compared();
+    const [row] = made.model.getSnapshot().compare.rows?.rows ?? [];
+    made.model.selectChange(row?.id ?? '');
+
+    expect(made.model.getSnapshot().selection).toEqual({ kind: 'node', id: resourceKeyOf(CENTRE) });
+    expect(made.model.getSnapshot().compare.selectedRowId).toBe(row?.id);
   });
 });

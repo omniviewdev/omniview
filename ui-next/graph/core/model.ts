@@ -1,12 +1,15 @@
-import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes } from '@omniviewdev/kit';
-import type { GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryVersions, ResourceAddress } from '@omniviewdev/runtime/models';
+import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type TimeSpan } from '@omniviewdev/kit';
+import type { GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v1';
 import type { PageMemory } from '../../page';
 import type { ConnectionsStore, HostConnection } from '../../plugins/host/connections';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { Json, Params } from '../../shell/core/tabs/types';
-import { addressKeyOf, MAX_DEPTH, paramsOf, requestOf, sameRequest, type GraphRequest, type IgnoredParam } from '../route';
-import { detailsOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
+import { addressKeyOf, MAX_DEPTH, paramsOf, requestOf, sameRequest, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
+import { relationshipWord } from '../words';
+import { changeRowsOf, compareOf, gapsIn, type ChangeRows, type CompareData, type CompareRead } from './compare';
+import { defaultSelection, detailOf, rowsOf, spansOf, type Entry, type HistoryRows, type VersionDetail } from './history';
+import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
 import { cancellable, createLane, type Cancellable } from './lane';
 import { problemOf, type Problem } from './problem';
 import { sceneOf, type Scene } from './scene';
@@ -15,18 +18,25 @@ import type {
   Access,
   AxisView,
   Choice,
+  CompareDetail,
+  CompareState,
+  CompareView,
   ConnectionsView,
   FinderMore,
   FinderResults,
   FinderType,
   FinderView,
   Found,
+  GapsView,
+  GoneView,
   GraphView,
   HistoryPort,
+  HistoryView,
   KindsPort,
   Selection,
   Timers,
   UiState,
+  VersionsView,
 } from './types';
 
 // The model of one Graph tab: framework-free, one per page instance, and everything the page decides. React reads it with `useSyncExternalStore` (`getSnapshot`, `subscribe`) and draws the answers.
@@ -52,6 +62,10 @@ export const FIND_REST_MS = 250;
 /** The page size of the finder, and the most matches it lists: past that the person narrows the name. */
 export const FIND_PAGE = 50;
 export const FIND_MOST = 500;
+/** The pages the finder reads on its own for one search while the history keeps stopping before it has looked through everything and the pages hold few matches: past that it stops, says so, and waits for the person to ask it to keep looking. */
+export const FIND_ROUND_PAGES = 8;
+/** The versions of a resource the History view reads in a page. */
+export const HISTORY_PAGE = 50;
 /** The most resources a neighbourhood holds: the history's own bound. */
 export const MAX_NODES = 250;
 /** The page size of the changes read, and how many pages the density reads: at most this many changes are looked through. */
@@ -76,12 +90,18 @@ export type GraphSnapshot = {
   readonly selection: Selection;
   readonly inspector: NodeInspector | EdgeInspector | undefined;
   readonly details: Details | undefined;
+  /** When the resource the graph is centred on was removed, when the graph says it no longer exists. */
+  readonly centreGone: GoneView;
   readonly finder: FinderView;
   readonly ui: UiState;
   /** The page's now, as an instant: the clock when the range of the axis was last decided. */
   readonly now: string;
   /** The graph shows now and is read again on a timer. */
   readonly following: boolean;
+  /** What the History view is of: the versions of the resource, the gaps, the list they make and the version that is chosen. Nothing while another view is shown. */
+  readonly history: HistoryView;
+  /** What the comparison of the graph at two times is, while the route names two: its reads, the list of changes, and what is selected in it. */
+  readonly compare: CompareState;
 };
 
 export type GraphModelDeps = {
@@ -107,14 +127,30 @@ export type GraphModel = {
   /** The tab's route changed: adopts it when it is not what the model already shows. */
   readonly setRoute: (params: Params) => void;
   readonly chooseConnection: (plugin: string, key: string) => void;
-  readonly centreOn: (address: ResourceAddress) => void;
+  /** Opens a resource the finder found. One that did not exist at the time the finder read opens as it was at the last instant it did, and the page then shows that time. */
+  readonly openFound: (found: Found) => void;
   /** Shows the graph as of an instant, or now (`'live'`). */
   readonly setInstant: (at: string | 'live') => void;
   readonly setDepth: (depth: number) => void;
   readonly select: (selection: Selection) => void;
   /** Clears the selection when it is of that kind, and leaves it when it is not: the canvas says "no connection selected" as it selects a node, and that must not end the selection it just asked for. */
   readonly deselect: (kind: 'node' | 'edge') => void;
-  readonly setView: (view: UiState['view']) => void;
+  /** How the graph is shown: drawn, or as the list that is its text alternative. */
+  readonly setDisplay: (display: UiState['display']) => void;
+  /** Shows another view of the page. The History view is about one resource: the one that is selected on the graph when there is one, else the one the graph is centred on. */
+  readonly setView: (view: GraphPageView) => void;
+  /** Chooses the version the History view says in full, by the id of its row, or none. */
+  readonly selectVersion: (id: string | undefined) => void;
+  /** Asks for the next page of versions, which is added to the list. */
+  readonly loadMoreVersions: () => void;
+  /** Shows the graph as of an instant the History view names: when a version began, the last instant before a removal, or the start of a gap. */
+  readonly showGraphAt: (at: string) => void;
+  /** Turns the comparison of the graph at two times on or off. On, it compares the earliest time of the range with the time the page shows (now when it follows it); off, the later time stays. */
+  readonly setCompare: (on: boolean) => void;
+  /** Moves the two times of the comparison: the earlier, and the later (`live` for now). */
+  readonly setWindow: (from: string, to: string) => void;
+  /** Chooses, on the graph, what a row of the list of changes stands for. */
+  readonly selectChange: (id: string) => void;
   readonly toggleKind: (type: string) => void;
   readonly toggleRelationship: (type: string) => void;
   readonly setShowRemoved: (show: boolean) => void;
@@ -123,16 +159,18 @@ export type GraphModel = {
   readonly setPreset: (preset: UiState['preset']) => void;
   readonly setFinderType: (type: string) => void;
   readonly setFinderText: (text: string) => void;
+  /** Turns on or off whether the finder includes the resources that were removed. */
+  readonly setFinderRemoved: (on: boolean) => void;
   /** Asks for the next page of what the finder found: its matches are added to the list. */
   readonly findMore: () => void;
-  /** Asks again for what failed: `access`, `graph`, `coverage`, `changes`, `details` or `finder`. */
-  readonly retry: (what: 'access' | 'graph' | 'coverage' | 'changes' | 'details' | 'finder') => void;
+  /** Asks again for what failed: `access`, `graph`, `coverage`, `changes`, `details` or `finder`, and the versions the History view reads (`history`) and the gaps among them (`gaps`). */
+  readonly retry: (what: 'access' | 'graph' | 'coverage' | 'changes' | 'details' | 'finder' | 'history' | 'gaps') => void;
   /** Turns recording on for the connection the page is about, and reads again. */
   readonly turnOn: () => Promise<void>;
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ view: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined });
+const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined });
 
 const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
 
@@ -143,7 +181,7 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
   const kept = typeof selection === 'object' && selection !== null ? (selection as Record<string, unknown>) : undefined;
   return {
     ui: {
-      view: memory.view === 'list' ? 'list' : 'graph',
+      display: memory.display === 'list' ? 'list' : 'graph',
       hiddenKinds: isStrings(memory.hiddenKinds) ? memory.hiddenKinds : [],
       hiddenRelationships: isStrings(memory.hiddenRelationships) ? memory.hiddenRelationships : [],
       showRemoved: memory.showRemoved !== false,
@@ -151,6 +189,7 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       zone: memory.zone === 'utc' ? 'utc' : 'local',
       preset: isRangePresetValue(memory.preset) ? memory.preset : DEFAULT_UI.preset,
       finderType: typeof memory.finderType === 'string' ? memory.finderType : undefined,
+      finderRemoved: typeof memory.finderRemoved === 'boolean' ? memory.finderRemoved : undefined,
     },
     selection: (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string' ? { kind: kept.kind, id: kept.id } : undefined,
   };
@@ -209,6 +248,21 @@ function readChanges(history: HistoryPort, base: GraphHistoryChangesRequest, pag
   });
 }
 
+type CompareAsk = { readonly a: GraphHistoryNeighbourhoodRequest; readonly b: GraphHistoryNeighbourhoodRequest; readonly changes: GraphHistoryChangesRequest };
+
+/** The neighbourhood at each of two times and the changes between them, read together: ending the read ends all three. */
+function readCompare(history: HistoryPort, asked: CompareAsk, pages: number): Cancellable<CompareRead> {
+  const hoods = both(history.neighbourhood(asked.a), history.neighbourhood(asked.b));
+  const changes = readChanges(history, asked.changes, pages);
+  return cancellable(
+    Promise.all([hoods, changes]).then(([[a, b], read]): CompareRead => ({ a, b, changes: read.pages, changesCut: read.cut })),
+    () => {
+      hoods.cancel();
+      changes.cancel();
+    },
+  );
+}
+
 const connectionKey = (request: GraphRequest): string => JSON.stringify([request.plugin, request.connection]);
 
 const namesOf = (types: ReadonlyMap<string, string>): ((type: string) => string) => (type) => types.get(type) ?? type;
@@ -216,8 +270,9 @@ const namesOf = (types: ReadonlyMap<string, string>): ((type: string) => string)
 /** What is left of a find after a page: nothing when the history gave no cursor, and no more is offered when the list holds as many matches as it lists at most. */
 const moreOf = (next: string, listed: number): FinderMore => (next === '' ? { kind: 'end' } : listed >= FIND_MOST ? { kind: 'limit' } : { kind: 'available' });
 
-/** The matches of a page, as the finder lists them: the address a route holds, the host's key for it and how it stands now. */
-const foundOf = (page: GraphHistoryMatches): Found[] => page.matches.map((match) => ({ address: match.resource.reference.address, addressKey: match.resource.addressKey, state: match.state }));
+/** The matches of a page, as the finder lists them: the address a route holds, the host's key for it, how it stands now and, for one that did not exist at the time that was read, when it was removed. */
+const foundOf = (page: GraphHistoryMatches): Found[] =>
+  page.matches.map((match) => ({ address: match.resource.reference.address, addressKey: match.resource.addressKey, state: match.state, removed: match.removed ? { at: match.removedAt, after: match.removedGap } : undefined }));
 
 export function createGraphModel(deps: GraphModelDeps, params: Params): GraphModel {
   const { history, kinds, connections, recorded, writeRoute, memory, clock, timers } = deps;
@@ -237,6 +292,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let coverage: { readonly state: AxisView['coverage']; readonly bands: AxisView['bands']; readonly unitsCut: boolean } = { state: 'idle', bands: undefined, unitsCut: false };
   let changes: { readonly state: AxisView['changes']; readonly times: readonly bigint[]; readonly undated: readonly bigint[]; readonly cut: boolean; readonly scanCut: boolean; readonly range: string } = { state: 'idle', times: [], undated: [], cut: false, scanCut: false, range: '' };
   let details: Details | undefined;
+  let gone: GoneView = { kind: 'idle' };
+  let compareView: CompareView = { kind: 'off' };
+  let compareBase = '';
+  let compareDetail: CompareDetail = { kind: 'idle' };
+  let versions: VersionsView = { kind: 'idle' };
+  let gaps: GapsView = { kind: 'idle' };
+  /** What the list of versions is of, apart from the page and the retries: another resource starts it again, and the next page of the same one is added to it. */
+  let historyBase = '';
+  /** The cursor of the page of versions that is asked for (empty: the first), and the one the last page gave for the page after it. */
+  let historyCursor = '';
+  let historyNext = '';
+  /** The row of the list of versions that the person chose: `null` when they closed it, and `undefined` while they chose none, which leaves it to the page. */
+  let historySelected: string | null | undefined;
   let finderText = '';
   let finderQuery = '';
   let finderResults: FinderResults = { kind: 'idle' };
@@ -245,11 +313,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   /** The cursor of the page the finder asks for (empty: the first), and the one the last page gave for the page after it. */
   let finderCursor = '';
   let finderNext = '';
+  /** The pages the finder has read since the person last asked for the search or for more of it, and how many matches they brought: what decides whether it reads the next page on its own. */
+  let finderRound = { pages: 0, gained: 0 };
+  /** The page being read is one the finder asked for by itself. */
+  let finderAuto = false;
   let turningOn = { busy: false, failed: false };
 
   // Counters that make a read ask again for what is otherwise the same: a refresh while following live, and a retry of a failure.
   let refreshes = 0;
-  const retries = { access: 0, graph: 0, coverage: 0, changes: 0, details: 0, finder: 0 };
+  const retries = { access: 0, graph: 0, coverage: 0, changes: 0, details: 0, finder: 0, history: 0, gaps: 0 };
   /** What the last graph read was for, apart from refreshes: a read for the same base that is asked again keeps drawing the last answer while it runs. */
   let graphBase = '';
   let tick = 0;
@@ -262,6 +334,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const changesLane = createLane((asked: GraphHistoryChangesRequest) => readChanges(history, asked, CHANGES_PAGES));
   const detailsLane = createLane((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest));
   const findLane = createLane((asked: GraphHistoryFindRequest) => history.find(asked));
+  const goneLane = createLane((asked: GraphHistoryRequest) => history.history(asked));
+  const historyLane = createLane((asked: GraphHistoryRequest) => history.history(asked));
+  const gapsLane = createLane((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked));
+  const compareLane = createLane((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES));
+  const compareDetailLane = createLane((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest));
+  /** Every lane, to end them all. */
+  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, compareLane, compareDetailLane];
   let findRest: (() => void) | undefined;
 
   // ---- Derived ----
@@ -342,7 +421,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // ---- Snapshots ----
   let cached: GraphSnapshot | undefined;
-  let scene: { readonly read: unknown; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly value: Scene } | undefined;
+  let scene: { readonly read: unknown; readonly marks: unknown; readonly hiddenKinds: UiState['hiddenKinds']; readonly hiddenRelationships: UiState['hiddenRelationships']; readonly showRemoved: boolean; readonly names: ReadonlyMap<string, string>; readonly value: Scene } | undefined;
 
   const sceneNow = (): Scene | undefined => {
     if (graph.kind !== 'ready') {
@@ -350,21 +429,87 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const read = graph.data.read;
-    if (scene?.read === read && scene.hiddenKinds === ui.hiddenKinds && scene.hiddenRelationships === ui.hiddenRelationships && scene.showRemoved === ui.showRemoved && scene.names === kindNames) {
+    const marks = compareView.kind === 'ready' ? compareView.data.marks : undefined;
+    if (scene?.read === read && scene.marks === marks && scene.hiddenKinds === ui.hiddenKinds && scene.hiddenRelationships === ui.hiddenRelationships && scene.showRemoved === ui.showRemoved && scene.names === kindNames) {
       return scene.value;
     }
 
-    const value = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName: namesOf(kindNames) });
-    scene = { read, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, value };
+    const value = sceneOf(read, { hiddenKinds: new Set(ui.hiddenKinds), hiddenRelationships: new Set(ui.hiddenRelationships), showRemoved: ui.showRemoved, kindName: namesOf(kindNames), marks });
+    scene = { read, marks, hiddenKinds: ui.hiddenKinds, hiddenRelationships: ui.hiddenRelationships, showRemoved: ui.showRemoved, names: kindNames, value };
     return value;
   };
+
+  /** Whether the finder asks for the resources that were removed: the person's choice, else while a name is typed, because a whole kind is the widest search the history is asked and a name narrows it. */
+  const includesRemoved = (): boolean => ui.finderRemoved ?? finderQuery !== '';
 
   const finderOf = (access: Access): FinderView => {
     const types: FinderType[] = access.kind === 'ready'
       ? access.recording.types.filter((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted' || type.state === 'stopped').map((type) => ({ id: type.type, label: namesOf(kindNames)(type.type), partial: type.partial })).sort((a, b) => a.label.localeCompare(b.label))
       : [];
     const chosen = ui.finderType !== undefined && types.some((type) => type.id === ui.finderType) ? ui.finderType : undefined;
-    return { types, type: chosen, text: finderText, results: finderResults };
+    return { types, type: chosen, text: finderText, results: finderResults, includeRemoved: includesRemoved() };
+  };
+
+  let listCache: { readonly versions: readonly GraphHistoryVersion[]; readonly complete: boolean; readonly gaps: GapsView; readonly start: string; readonly value: HistoryRows } | undefined;
+  let detailCache: { readonly entry: Entry; readonly details: GraphHistoryDetails | undefined; readonly value: VersionDetail } | undefined;
+
+  /** The rows of the list of versions: made again only when the versions, the gaps or the start of the history are not what they were made of. */
+  const rowsNow = (access: Access): HistoryRows | undefined => {
+    if (versions.kind !== 'ready' || access.kind !== 'ready') {
+      return undefined;
+    }
+
+    const complete = versions.more.kind === 'end';
+    if (listCache?.versions !== versions.versions || listCache.complete !== complete || listCache.gaps !== gaps || listCache.start !== access.historyStart) {
+      listCache = { versions: versions.versions, complete, gaps, start: access.historyStart, value: rowsOf({ versions: versions.versions, complete, gaps: gaps.kind === 'ready' ? gaps.spans : undefined, historyStart: access.historyStart }) };
+    }
+
+    return listCache.value;
+  };
+
+  const historyOf = (access: Access): HistoryView => {
+    const list = rowsNow(access);
+    const subject = request.resource;
+    const kind = access.kind === 'ready' && subject !== undefined ? access.recording.types.find((type) => type.type === subject.type)?.details : undefined;
+    const chosen = list !== undefined && typeof historySelected === 'string' && list.entries.has(historySelected) ? historySelected : undefined;
+    const selectedId = list === undefined || historySelected === null ? undefined : (chosen ?? defaultSelection(list, versions.kind === 'ready' ? versions.versions : [], request.at));
+    const entry = selectedId === undefined ? undefined : list?.entries.get(selectedId);
+    let selected: VersionDetail | undefined;
+    if (entry !== undefined) {
+      if (detailCache?.entry !== entry || detailCache.details !== kind) {
+        detailCache = { entry, details: kind, value: detailOf(entry, kind) };
+      }
+
+      selected = detailCache.value;
+    }
+
+    return { versions, gaps, list, selectedId, selected };
+  };
+
+  let compareCache: { readonly data: CompareData; readonly names: ReadonlyMap<string, string>; readonly bands: AxisView['bands']; readonly to: string; readonly gaps: readonly TimeSpan[] | undefined; readonly rows: ChangeRows } | undefined;
+
+  /** What the comparison is: the list of changes (made again only when what it is made of changes), and the row of it that stands for what is selected. */
+  const compareStateNow = (): CompareState => {
+    if (compareView.kind !== 'ready') {
+      return { view: compareView, rows: undefined, gaps: undefined, selectedRowId: undefined, detail: compareDetail };
+    }
+
+    const { data } = compareView;
+    const to = data.b === 'live' ? instantNow() : data.b;
+    if (compareCache?.data !== data || compareCache.names !== kindNames || compareCache.bands !== coverage.bands || compareCache.to !== to) {
+      const gaps = gapsIn(coverage.bands, { from: data.a, to });
+      compareCache = { data, names: kindNames, bands: coverage.bands, to, gaps, rows: changeRowsOf({ changes: data.changes, gaps: gaps ?? [], kindName: namesOf(kindNames), relationshipName: relationshipWord }) };
+    }
+
+    const { rows, gaps } = compareCache;
+    const drawn = sceneNow();
+    const picked = selection;
+    const edge = picked?.kind === 'edge' ? drawn?.edgeById.get(picked.id) : undefined;
+    const selectedRowId = rows.rows.find((row) => {
+      const target = row.kind === 'change' ? rows.targets.get(row.id) : undefined;
+      return target === undefined ? false : picked?.kind === 'node' ? target.kind === 'node' && target.id === picked.id : edge !== undefined && target.kind === 'edge' && target.type === edge.edge.type && target.source === edge.source && target.target === edge.target;
+    })?.id;
+    return { view: compareView, rows, gaps, selectedRowId, detail: compareDetail };
   };
 
   const build = (): GraphSnapshot => {
@@ -407,10 +552,13 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       selection: node === undefined && edge === undefined ? undefined : chosen,
       inspector: node ?? edge,
       details: node === undefined ? undefined : details,
+      centreGone: gone,
+      history: historyOf(access),
+      compare: compareStateNow(),
       finder: finderOf(access),
       ui,
       now: nowInstant,
-      following: request.at === undefined && access.kind === 'ready' && request.resource !== undefined,
+      following: access.kind === 'ready' && request.resource !== undefined && request.view === 'explore' && (request.compare === undefined ? request.at === undefined : request.compare === 'live'),
     };
   };
 
@@ -473,7 +621,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   const neighbourhoodRequest = (access: Access): GraphHistoryNeighbourhoodRequest | undefined =>
-    request.resource === undefined || access.kind !== 'ready'
+    request.resource === undefined || access.kind !== 'ready' || request.view !== 'explore'
       ? undefined
       : { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: { address: request.resource } }, at: request.at ?? '', up: depthOf(access), down: depthOf(access), relationships: [], maxNodes: MAX_NODES };
 
@@ -481,10 +629,23 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const asked = neighbourhoodRequest(access);
     if (asked === undefined) {
       graphLane.stop();
+      compareLane.stop();
       graph = { kind: 'idle' };
+      compareView = { kind: 'off' };
       graphBase = '';
+      compareBase = '';
       return;
     }
+
+    if (request.compare !== undefined) {
+      graphLane.stop();
+      syncCompare(asked, access);
+      return;
+    }
+
+    compareLane.stop();
+    compareView = { kind: 'off' };
+    compareBase = '';
 
     const base = JSON.stringify([request.plugin, request.connection, request.resource === undefined ? '' : addressKeyOf(request.resource), request.at ?? null, depthOf(access), retries.graph]);
     const key = JSON.stringify([base, refreshes]);
@@ -511,8 +672,74 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     });
   };
 
+  /** The graph at two times and the changes between them, read as one: what is drawn is the union of the two neighbourhoods, marked. Until it is read the canvas says it is loading, and one that was read is drawn while it is read again. */
+  const syncCompare = (asked: GraphHistoryNeighbourhoodRequest, access: Access): void => {
+    const from = request.at ?? '';
+    const to = request.compare ?? '';
+    const base = JSON.stringify([request.plugin, request.connection, request.resource === undefined ? '' : addressKeyOf(request.resource), from, to, depthOf(access), retries.graph]);
+    const key = JSON.stringify([base, to === 'live' ? refreshes : 0]);
+    if (compareLane.key() === key) {
+      return;
+    }
+
+    const refreshing = base === compareBase && compareView.kind === 'ready';
+    const was = compareView;
+    const wasGraph = graph;
+    compareBase = base;
+    compareView = refreshing ? was : { kind: 'loading' };
+    graph = refreshing && wasGraph.kind === 'ready' ? { ...wasGraph, refreshing: true } : { kind: 'loading' };
+    const depth = depthOf(access);
+    const later = to === 'live' ? '' : to;
+    const began = clock.tick();
+    compareLane.start(key, { a: { ...asked, at: from }, b: { ...asked, at: later }, changes: { target: asked.target, up: depth, down: depth, relationships: [], from, to: later, limit: 0, cursor: '' } }, (outcome) => {
+      if (outcome.ok) {
+        const data = compareOf(outcome.answer, { a: from, b: to });
+        compareView = { kind: 'ready', data };
+        graph = { kind: 'ready', data: { read: data.read, at: from, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()) }, refreshing: false, stale: undefined };
+      } else {
+        const problem = problemOf(outcome.error);
+        if (refreshing && was.kind === 'ready' && wasGraph.kind === 'ready') {
+          compareView = was;
+          graph = { ...wasGraph, refreshing: false, stale: problem };
+        } else {
+          compareView = problem.kind === 'not-found' ? { kind: 'absent', problem } : { kind: 'failed', problem };
+          graph = problem.kind === 'not-found' ? { kind: 'absent', problem } : { kind: 'failed', problem };
+        }
+      }
+
+      sync();
+      emit();
+    });
+  };
+
+  /** The versions at the two times of a resource that the comparison marks as changed and that is selected, for the comparison of them. */
+  const syncCompareDetail = (access: Access): void => {
+    const picked = selection?.kind === 'node' && compareView.kind === 'ready' && compareView.data.marks.nodes.get(selection.id) === 'changed' ? sceneNow()?.byId.get(selection.id) : undefined;
+    if (picked === undefined || request.compare === undefined || access.kind !== 'ready') {
+      compareDetailLane.stop();
+      compareDetail = { kind: 'idle' };
+      return;
+    }
+
+    const from = request.at ?? '';
+    const to = request.compare;
+    const key = JSON.stringify([request.plugin, request.connection, picked.id, from, to, retries.details, to === 'live' ? refreshes : 0]);
+    if (compareDetailLane.key() === key) {
+      return;
+    }
+
+    compareDetail = { kind: 'loading' };
+    const target = { pluginID: request.plugin, route: { connection: request.connection }, reference: picked.resource.reference };
+    // A read of the versions up to an instant ends just after it, as the inspector's does.
+    const upTo = (instant: string): string => instantOf((parseInstant(instant) ?? 0n) + 1n);
+    compareDetailLane.start(key, { at: { target, limit: 1, to: upTo(from) }, newest: to === 'live' ? { target, limit: 1 } : { target, limit: 1, to: upTo(to) } }, (outcome) => {
+      compareDetail = outcome.ok ? { kind: 'ready', before: outcome.answer[0].versions[0], after: outcome.answer[1]?.versions[0] } : { kind: 'failed' };
+      emit();
+    });
+  };
+
   const syncAxis = (access: Access): void => {
-    if (access.kind !== 'ready' || request.resource === undefined) {
+    if (access.kind !== 'ready' || request.resource === undefined || request.view !== 'explore') {
       coverageLane.stop();
       changesLane.stop();
       coverage = { state: 'idle', bands: undefined, unitsCut: false };
@@ -569,7 +796,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const syncDetails = (access: Access): void => {
     const now = sceneNow();
     const picked = selection?.kind === 'node' && now !== undefined ? now.byId.get(selection.id) : undefined;
-    if (access.kind !== 'ready' || picked === undefined || graph.kind !== 'ready') {
+    if (access.kind !== 'ready' || picked === undefined || graph.kind !== 'ready' || request.compare !== undefined) {
       detailsLane.stop();
       details = undefined;
       return;
@@ -603,14 +830,19 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       finderResults = { kind: 'idle' };
       finderBase = '';
       finderCursor = '';
+      finderRound = { pages: 0, gained: 0 };
+      finderAuto = false;
       return;
     }
 
-    // The list is of one search: the connection, the kind, the start of the name and the time. Another search starts it again; the next page of the same one is added to it.
-    const base = JSON.stringify([request.plugin, request.connection, type, finderQuery, request.at ?? null]);
+    // The list is of one search: the connection, the kind, the start of the name, whether the removed resources are in it and the time. Another search starts the list again; the next page of the same one is added to it.
+    const removed = includesRemoved();
+    const base = JSON.stringify([request.plugin, request.connection, type, finderQuery, request.at ?? null, removed]);
     if (base !== finderBase) {
       finderBase = base;
       finderCursor = '';
+      finderRound = { pages: 0, gained: 0 };
+      finderAuto = false;
     }
 
     const key = JSON.stringify([base, finderCursor, retries.finder]);
@@ -619,12 +851,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const before = finderCursor !== '' && finderResults.kind === 'ready' ? finderResults : undefined;
-    finderResults = before === undefined ? { kind: 'loading' } : { ...before, more: { kind: 'reading' } };
-    findLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } }, type, prefix: finderQuery, at: request.at ?? '', limit: FIND_PAGE, cursor: finderCursor }, (outcome) => {
+    finderResults = before === undefined ? { kind: 'loading' } : { ...before, more: finderAuto ? { kind: 'looking', pages: finderRound.pages } : { kind: 'reading' } };
+    findLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } }, type, prefix: finderQuery, at: request.at ?? '', limit: FIND_PAGE, cursor: finderCursor, includeRemoved: removed }, (outcome) => {
+      finderAuto = false;
       if (outcome.ok) {
-        const found = [...(before?.found ?? []), ...foundOf(outcome.answer)];
-        finderNext = outcome.answer.next;
-        finderResults = { kind: 'ready', found, more: moreOf(outcome.answer.next, found.length), coverage: outcome.answer.coverage, scanCut: outcome.answer.truncation.causes.includes('scan') };
+        const page = outcome.answer;
+        const found = [...(before?.found ?? []), ...foundOf(page)];
+        const scanCut = page.truncation.causes.includes('scan');
+        finderNext = page.next;
+        finderRound = { pages: finderRound.pages + 1, gained: finderRound.gained + page.matches.length };
+        const more = moreOf(page.next, found.length);
+        // A page that the history's bound on its work ended holds few matches or none, and has a next: the finder reads the next page by itself, up to a few, so that nobody presses a button for each one; then it stops and says so.
+        const goOn = more.kind === 'available' && scanCut && finderRound.gained < FIND_PAGE && finderRound.pages < FIND_ROUND_PAGES;
+        finderResults = { kind: 'ready', found, more: goOn ? { kind: 'looking', pages: finderRound.pages } : more, coverage: page.coverage, scanCut, pages: finderRound.pages };
+        if (goOn) {
+          finderCursor = page.next;
+          finderAuto = true;
+          sync();
+        }
       } else {
         const problem = problemOf(outcome.error);
         finderResults = before === undefined ? { kind: 'failed', problem } : { ...before, more: { kind: 'failed', problem } };
@@ -632,6 +876,86 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
       emit();
     });
+  };
+
+  /** When the resource the graph is centred on was removed, when the graph says it no longer exists: the graph says only that it is gone, and the end of the newest version of the resource says when. */
+  const syncGone = (access: Access): void => {
+    const drawn = sceneNow();
+    const centre = drawn === undefined ? undefined : drawn.byId.get(drawn.centreId);
+    if (access.kind !== 'ready' || graph.kind !== 'ready' || centre === undefined || centre.state === 'live') {
+      goneLane.stop();
+      gone = { kind: 'idle' };
+      return;
+    }
+
+    if (centre.state === 'historical') {
+      // Its name holds another object now: the newest version is that object's, and says nothing of when this one ended.
+      goneLane.stop();
+      gone = { kind: 'ready', gone: undefined };
+      return;
+    }
+
+    const key = JSON.stringify([request.plugin, request.connection, centre.id, retries.details]);
+    if (goneLane.key() === key) {
+      return;
+    }
+
+    gone = { kind: 'loading' };
+    goneLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection }, reference: centre.resource.reference }, limit: 1 }, (outcome) => {
+      gone = outcome.ok ? { kind: 'ready', gone: goneOf(outcome.answer.versions[0]) } : { kind: 'failed' };
+      emit();
+    });
+  };
+
+  /** The versions of the resource the History view is about, a page at a time, and the stretches in which its kind was not observed, which the list draws in place among them. Nothing is read while another view is shown. */
+  const syncHistory = (access: Access): void => {
+    const subject = request.view === 'history' && access.kind === 'ready' ? request.resource : undefined;
+    if (subject === undefined) {
+      historyLane.stop();
+      gapsLane.stop();
+      versions = { kind: 'idle' };
+      gaps = { kind: 'idle' };
+      historyBase = '';
+      historyCursor = '';
+      historyNext = '';
+      return;
+    }
+
+    const base = JSON.stringify([request.plugin, request.connection, addressKeyOf(subject)]);
+    if (base !== historyBase) {
+      historyBase = base;
+      historyCursor = '';
+      historyNext = '';
+      historySelected = undefined;
+    }
+
+    const target = { pluginID: request.plugin, route: { connection: request.connection } };
+    const versionsKey = JSON.stringify([base, historyCursor, retries.history]);
+    if (historyLane.key() !== versionsKey) {
+      const before = historyCursor !== '' && versions.kind === 'ready' ? versions : undefined;
+      versions = before === undefined ? { kind: 'loading' } : { ...before, more: { kind: 'reading' } };
+      historyLane.start(versionsKey, { target: { ...target, reference: { address: subject } }, limit: HISTORY_PAGE, cursor: historyCursor }, (outcome) => {
+        if (outcome.ok) {
+          const page = outcome.answer;
+          historyNext = page.next;
+          versions = { kind: 'ready', versions: [...(before?.versions ?? []), ...page.versions], more: page.next === '' ? { kind: 'end' } : { kind: 'available' }, scanCut: (before?.scanCut ?? false) || page.truncation.causes.includes('scan') };
+        } else {
+          const problem = problemOf(outcome.error);
+          versions = before === undefined ? (problem.kind === 'not-found' ? { kind: 'absent', problem } : { kind: 'failed', problem }) : { ...before, more: { kind: 'failed', problem } };
+        }
+
+        emit();
+      });
+    }
+
+    const gapsKey = JSON.stringify([base, retries.gaps]);
+    if (gapsLane.key() !== gapsKey) {
+      gaps = { kind: 'loading' };
+      gapsLane.start(gapsKey, { target, units: coverageUnitsOf([subject]).units, from: '', to: '' }, (outcome) => {
+        gaps = outcome.ok ? { kind: 'ready', spans: spansOf(outcome.answer), cut: outcome.answer.truncation.truncated } : { kind: 'failed' };
+        emit();
+      });
+    }
   };
 
   /** A window with one connection that records and is connected opens the page on it, as if the route had named it. */
@@ -664,12 +988,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     syncSelection();
     syncAxis(access);
     syncDetails(access);
+    syncGone(access);
+    syncHistory(access);
+    syncCompareDetail(access);
     syncFinder(access);
   }
 
   /** Forgets what was read for a connection when the page is about another: nothing of one connection is drawn in another. */
   const resetConnection = (): void => {
-    for (const lane of [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane]) {
+    for (const lane of lanes) {
       lane.stop();
     }
 
@@ -682,12 +1009,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     coverage = { state: 'idle', bands: undefined, unitsCut: false };
     changes = { state: 'idle', times: [], undated: [], cut: false, scanCut: false, range: '' };
     details = undefined;
+    gone = { kind: 'idle' };
     finderResults = { kind: 'idle' };
     finderText = '';
     finderQuery = '';
     finderBase = '';
     finderCursor = '';
     finderNext = '';
+    versions = { kind: 'idle' };
+    gaps = { kind: 'idle' };
+    historyBase = '';
+    historyCursor = '';
+    historyNext = '';
+    historySelected = undefined;
+    compareView = { kind: 'off' };
+    compareBase = '';
+    compareDetail = { kind: 'idle' };
+    finderRound = { pages: 0, gained: 0 };
+    finderAuto = false;
     selection = undefined;
     turningOn = { busy: false, failed: false };
   };
@@ -773,7 +1112,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           stop();
         }
 
-        for (const lane of [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane]) {
+        for (const lane of lanes) {
           lane.stop();
         }
 
@@ -797,11 +1136,17 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       move(read.request, undefined);
     },
     chooseConnection: (plugin, key) => {
-      move({ plugin, connection: key, resource: undefined, at: undefined, depth: undefined }, 'push');
+      move({ plugin, connection: key, resource: undefined, at: undefined, depth: undefined, compare: undefined, view: request.view }, 'push');
     },
-    centreOn: (address) => {
+    openFound: (found) => {
+      // A resource that did not exist at the time the finder read opens as it was at the last instant it did: the one before its last state ended. The page then shows that time.
+      const at = found.removed === undefined ? undefined : justBefore(found.removed.at);
       selection = undefined;
-      move({ ...request, resource: address }, 'push');
+      if (at !== undefined) {
+        nowMs = clock.now();
+      }
+
+      move({ ...request, resource: found.address, ...(at === undefined ? {} : { at }) }, 'push');
     },
     setInstant: (at) => {
       nowMs = clock.now();
@@ -824,8 +1169,83 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         emit();
       }
     },
-    setView: (view) => {
-      press((held) => ({ ...held, view }));
+    setDisplay: (display) => {
+      press((held) => ({ ...held, display }));
+    },
+    setView: (next) => {
+      if (next === request.view) {
+        return;
+      }
+
+      // The History view is about one resource: the one that is selected on the graph when there is one, else the one it is centred on.
+      const drawn = sceneNow();
+      const picked = next === 'history' && selection?.kind === 'node' && drawn !== undefined ? drawn.byId.get(selection.id)?.resource.reference.address : undefined;
+      if (picked !== undefined) {
+        selection = undefined;
+      }
+
+      move({ ...request, view: next, ...(picked === undefined ? {} : { resource: picked }) }, 'push');
+    },
+    selectVersion: (id) => {
+      historySelected = id ?? null;
+      emit();
+    },
+    loadMoreVersions: () => {
+      if (versions.kind !== 'ready' || versions.more.kind !== 'available') {
+        return;
+      }
+
+      historyCursor = historyNext;
+      sync();
+      emit();
+    },
+    showGraphAt: (at) => {
+      nowMs = clock.now();
+      move({ ...request, view: 'explore', at, compare: undefined }, 'push');
+    },
+    setCompare: (on) => {
+      if (on) {
+        const later = request.at ?? 'live';
+        const access = accessOf(setupFor());
+        const range = rangeNow(access).from;
+        // A time before the history starts is a time nothing is known of: the comparison begins at the start of the history at the earliest.
+        const earliest = access.kind === 'ready' && (parseInstant(range) ?? 0n) < (parseInstant(access.historyStart) ?? 0n) ? access.historyStart : range;
+        const earlier = later === 'live' || (parseInstant(earliest) ?? 0n) < (parseInstant(later) ?? 0n) ? earliest : justBefore(later);
+        move({ ...request, at: earlier, compare: later }, 'push');
+      } else {
+        move({ ...request, at: request.compare === 'live' ? undefined : request.compare, compare: undefined }, 'push');
+      }
+    },
+    setWindow: (from, to) => {
+      nowMs = clock.now();
+      // A later end at or after now is the live end: the comparison then follows it.
+      move({ ...request, at: from, compare: (parseInstant(to) ?? 0n) >= (parseInstant(instantNow()) ?? 0n) ? 'live' : to }, 'replace');
+    },
+    selectChange: (id) => {
+      const target = compareStateNow().rows?.targets.get(id);
+      const drawn = sceneNow();
+      if (target === undefined || drawn === undefined) {
+        return;
+      }
+
+      if (target.kind === 'node') {
+        if (!drawn.byId.has(target.id)) {
+          return;
+        }
+
+        selection = { kind: 'node', id: target.id };
+      } else {
+        const found = [...drawn.edgeById.values()].find((edge) => edge.edge.type === target.type && edge.source === target.source && edge.target === target.target);
+        if (found === undefined) {
+          return;
+        }
+
+        selection = { kind: 'edge', id: found.id };
+      }
+
+      remember();
+      sync();
+      emit();
     },
     toggleKind: (type) => {
       press((held) => ({ ...held, hiddenKinds: toggled(held.hiddenKinds, type) }));
@@ -864,11 +1284,16 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       });
       emit();
     },
+    setFinderRemoved: (on) => {
+      press((held) => ({ ...held, finderRemoved: on }));
+    },
     findMore: () => {
       if (finderResults.kind !== 'ready' || finderResults.more.kind !== 'available') {
         return;
       }
 
+      // The person asked for more: a new round of pages begins.
+      finderRound = { pages: 0, gained: 0 };
       finderCursor = finderNext;
       sync();
       emit();

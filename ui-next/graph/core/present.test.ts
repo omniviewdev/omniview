@@ -2,10 +2,10 @@ import type { TimeBand } from '@omniviewdev/kit';
 import type { GraphHistoryCoverage } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
-import { changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, opened, PLUGIN, recording, REQUEST, scanned, settle } from '../testing';
+import { address, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, opened, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
 import { MAX_NODES } from './model';
-import { bannersOf, canvasLabelOf, canvasOf, failureRows, finderNotesOf, inspectorNotice, presetOptionsOf, problemLine, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
-import type { FinderResults } from './types';
+import { bannersOf, canvasLabelOf, canvasOf, failureRows, finderNotesOf, foundWordsOf, inspectorNotice, presetOptionsOf, problemLine, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
+import type { FinderMore, FinderResults, Found } from './types';
 
 // What the page says in each of its states, over a model that is driven into the state.
 
@@ -379,17 +379,96 @@ describe('the steps and the presets the page says', () => {
 });
 
 describe('what the finder says of how far to trust its list', () => {
-  const ready = (coverage: Partial<GraphHistoryCoverage>, scanCut = false): FinderResults => ({ kind: 'ready', found: [], more: { kind: 'available' }, coverage: { ...COMPLETE, ...coverage }, scanCut });
+  const ready = (coverage: Partial<GraphHistoryCoverage>, scanCut = false, pages = 1, more: FinderMore = { kind: 'available' }): FinderResults => ({ kind: 'ready', found: [], more, coverage: { ...COMPLETE, ...coverage }, scanCut, pages });
 
   it('says nothing of a list that was read completely, or while there is none', () => {
-    expect(finderNotesOf(ready({}), say)).toEqual([]);
-    expect(finderNotesOf({ kind: 'loading' }, say)).toEqual([]);
+    expect(finderNotesOf(ready({}), say, undefined)).toEqual([]);
+    expect(finderNotesOf({ kind: 'loading' }, say, undefined)).toEqual([]);
   });
 
   it('says that part of the kind was not observed, that the history starts after the time read, and that the history stopped before it had looked through everything', () => {
-    expect(finderNotesOf(ready({ partial: true }), say).map((note) => [note.id, note.tone])).toEqual([['partial', 'warning']]);
-    expect(finderNotesOf(ready({ beforeHistoryStart: true, historyStart: '1700000000000000' }), say)).toEqual([{ id: 'before-start', tone: 'info', message: 'History starts on @1700000000000000. Nothing is known of earlier times, so no resource is found.' }]);
-    expect(finderNotesOf(ready({}, true), say).map((note) => [note.id, note.tone])).toEqual([['scan', 'warning']]);
+    expect(finderNotesOf(ready({ partial: true }), say, undefined).map((note) => [note.id, note.tone])).toEqual([['partial', 'warning']]);
+    expect(finderNotesOf(ready({ beforeHistoryStart: true, historyStart: '1700000000000000' }), say, '1600000000000000')).toEqual([{ id: 'before-start', tone: 'info', message: 'History starts on @1700000000000000. Nothing is known of earlier times, so no resource is found.' }]);
+    expect(finderNotesOf(ready({}, true), say, undefined).map((note) => [note.id, note.tone])).toEqual([['scan', 'warning']]);
+  });
+
+  it('says, of a search that includes the removed resources over a history that was trimmed, that the ones removed before it started are not found, and not that no resource is', () => {
+    const trimmed = ready({ beforeHistoryStart: true, historyStart: '1700000000000000' });
+    const said = { id: 'before-start', tone: 'info', message: 'History starts on @1700000000000000. A resource that was removed before then is not found.' };
+
+    expect(finderNotesOf(trimmed, say, undefined)).toEqual([said]);
+    expect(finderNotesOf(trimmed, say, '1800000000000000')).toEqual([said]);
+  });
+
+  it('says how many pages it read when it stopped, and nothing of being cut while it is still looking', () => {
+    expect(finderNotesOf(ready({}, true, 8), say, undefined).map((note) => note.message)).toEqual(['The search read 8 pages and stopped before it had looked through all of them.']);
+    expect(finderNotesOf(ready({}, true, 3, { kind: 'looking', pages: 3 }), say, undefined)).toEqual([]);
+  });
+});
+
+describe('what a match of the finder says besides its name', () => {
+  const found = (state: Found['state'], removed?: Found['removed']): Found => ({ address: address('widgets', 'w1', [['region', 'checkout']]), addressKey: 'key', state, removed });
+
+  it('says where it is, and nothing more, for a resource that exists, and that it was removed since for one that existed then and does not now', () => {
+    expect(foundWordsOf(found('live'), 'checkout', say)).toEqual({ detail: 'checkout', meta: undefined, tip: undefined });
+    expect(foundWordsOf(found('live'), '', say)).toEqual({ detail: undefined, meta: undefined, tip: undefined });
+    expect(foundWordsOf(found('removed'), 'checkout', say)).toMatchObject({ detail: 'checkout', meta: 'removed since', tip: 'No longer exists' });
+    expect(foundWordsOf(found('historical'), 'checkout', say)).toMatchObject({ meta: 'replaced since' });
+  });
+
+  it('says when a resource that did not exist then was removed, and how its name stands now', () => {
+    expect(foundWordsOf(found('removed', { at: '300', after: '' }), 'checkout', say)).toEqual({ detail: 'checkout · Removed @300', meta: 'removed', tip: 'Removed @300. It doesn’t exist now.' });
+    expect(foundWordsOf(found('live', { at: '300', after: '' }), '', say)).toEqual({ detail: 'Removed @300', meta: 'removed, back now', tip: 'Removed @300. It exists now as the same object.' });
+    expect(foundWordsOf(found('historical', { at: '300', after: '' }), '', say).meta).toBe('removed, replaced');
+  });
+
+  it('says the removal happened some time between two moments when the history noticed it after a gap', () => {
+    expect(foundWordsOf(found('removed', { at: '300', after: '200' }), 'checkout', say).detail).toBe('checkout · Removed some time between @200 and @300');
+  });
+});
+
+describe('what the page says of a resource that is gone', () => {
+  const GONE = neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]);
+
+  it('says nothing of when while that is read, then when it was removed, and that it could not be read when it could not', async () => {
+    const made = await drawn(GONE, { params: PAST });
+    expect(bannersOf(made.model.getSnapshot(), say).map((banner) => banner.id)).toEqual(['past']);
+
+    made.host.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed' })]));
+    await settle();
+    expect(bannersOf(made.model.getSnapshot(), say).find((banner) => banner.id === 'gone')).toEqual({
+      id: 'gone',
+      tone: 'info',
+      title: 'This resource was removed',
+      message: 'It was removed @1699990000000000. What is drawn is what was recorded of it: it can’t be opened live.',
+      actions: [],
+    });
+
+    const failed = await drawn(GONE, { params: PAST });
+    failed.host.calls.history[0]?.reject(new Error('boom'));
+    await settle();
+    expect(bannersOf(failed.model.getSnapshot(), say).find((banner) => banner.id === 'gone')?.message).toBe('It no longer exists. What is drawn is what was recorded of it. When it was removed couldn’t be read.');
+  });
+
+  it('says it was removed some time between two moments when the history noticed that after a gap', async () => {
+    const made = await drawn(GONE, { params: PAST });
+    made.host.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed', toGap: '1699985000000000' })]));
+    await settle();
+
+    expect(bannersOf(made.model.getSnapshot(), say).find((banner) => banner.id === 'gone')?.message).toMatch(/^It was removed some time between @1699985000000000 and @1699990000000000\./u);
+  });
+
+  it('says a name that holds another object now is another object, and reads nothing of when', async () => {
+    const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'historical', CHECKOUT)]), { params: PAST });
+
+    expect(bannersOf(made.model.getSnapshot(), say).find((banner) => banner.id === 'replaced')).toMatchObject({ tone: 'info', title: 'This name holds another object now' });
+    expect(made.host.calls.history).toHaveLength(0);
+  });
+
+  it('says nothing for a resource that exists', async () => {
+    const made = await drawn(READ, { params: PAST });
+
+    expect(bannersOf(made.model.getSnapshot(), say).map((banner) => banner.id)).toEqual(['past']);
   });
 });
 
