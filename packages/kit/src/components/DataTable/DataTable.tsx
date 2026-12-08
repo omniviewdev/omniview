@@ -73,6 +73,7 @@ export function DataTable<TRow>({
   maxHeight,
   rowMenu,
   pending = false,
+  planKey,
   groupStart,
   ...rest
 }: DataTableProps<TRow>) {
@@ -100,6 +101,7 @@ export function DataTable<TRow>({
     available: width,
     scope: regionRef,
     epoch: rowHeight,
+    planKey,
   });
 
   // The pins are one object for the table, with the same identity until the pinned set changes.

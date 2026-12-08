@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useState, type RefObject } from 'react';
-import { fitInputs, type FitColumnDeclaration } from './fitColumns';
+import { fitInputs, FIT_FLOOR, type FitColumnDeclaration } from './fitColumns';
+import { recallPlan, rememberPlan } from './planMemory';
 import { planFit, type FitPlan } from './planFit';
 import {
   createTextMeasurer,
@@ -27,6 +28,11 @@ export type TableFitOptions<TRow> = {
   readonly scope: RefObject<Element | null>;
   /** Changes when something that changes text widths from outside did (a text size, a row height); it makes the measurer read the font again. */
   readonly epoch: number;
+  /**
+   * Names the list the table draws: the table then keeps ONE plan for as long as it is drawn, so that no column moves when its rows arrive. The plan opens on what the rows of this list measured the last time it was drawn, or, on a first visit, on the floors the
+   * columns declare; what the rows measure now is kept for the next time. Without it the plan follows the rows.
+   */
+  readonly planKey?: string | undefined;
 };
 
 // Before the first layout there is no font to measure with, and a test without a canvas has none at all: seven pixels a character.
@@ -96,14 +102,17 @@ function grow(columns: readonly unknown[], measure: TextMeasurer, fresh: Readonl
  * a width only grows from one measurement to the next with the same measurer. The plan is arithmetic over those numbers and runs for every
  * change of container width.
  */
-export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch }: TableFitOptions<TRow>): FitPlan {
+export function useTableFit<TRow>({ columns, rows, window, available, scope, epoch, planKey }: TableFitOptions<TRow>): FitPlan {
   const [measure, setMeasure] = useState<TextMeasurer>(() => estimate);
+  // Whether the measure is the one the text is drawn with (the canvas), or the table has no canvas to wait for: only then are the widths worth keeping for the next visit.
+  const [measured, setMeasured] = useState(false);
 
   useLayoutEffect(() => {
     const element = scope.current;
     const first = element === null ? null : canvasContext(element);
     // A page without a canvas (a test) keeps the estimate and has no faces to wait for.
     if (element === null || first === null) {
+      setMeasured(true);
       return undefined;
     }
 
@@ -113,6 +122,7 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     const read = (context: CanvasRenderingContext2D | null) => {
       if (context !== null) {
         setMeasure(() => createTextMeasurer(fontsOf(element), context));
+        setMeasured(true);
       }
     };
 
@@ -149,6 +159,47 @@ export function useTableFit<TRow>({ columns, rows, window, available, scope, epo
     const visible = first === undefined || last === undefined ? undefined : { first, last };
     return grow(columns, measure, measureSample(rows, sampleIndexes(rows.length, visible), flexible, measure, longest));
   }, [rows, columns, flexible, longest, first, last, measure]);
-  const inputs = useMemo(() => fitInputs(columns, samples, measure), [columns, samples, measure]);
+  // A table with a list's key plans from the samples it opened on, never from the rows it has now: a plan that followed the rows would move the columns the frame they arrive.
+  const planned = useHeldSamples(planKey, columns, samples, rows.length > 0 && measured);
+  const inputs = useMemo(() => fitInputs(columns, planned, measure), [columns, planned, measure]);
   return useMemo(() => planFit(inputs, available), [inputs, available]);
+}
+
+
+/** What a column that has not been measured takes: the floor of its text, the same for every list, so that a table that has not seen its rows is planned as the declared columns want to be. */
+function floorSamples(columns: readonly FitColumnDeclaration[]): ReadonlyMap<string, ColumnSample> {
+  const floors = new Map<string, ColumnSample>();
+  for (const column of columns) {
+    if (column.kind !== 'fixed') {
+      floors.set(column.id, { textWidth: FIT_FLOOR[column.kind], tailWidth: 0 });
+    }
+  }
+
+  return floors;
+}
+
+/**
+ * The samples a plan is made from. With no key, the measured ones. With a key, the ones the table opened on (what this list measured last time, else the floors of its columns), for as long as the columns are those: the measured ones are written down
+ * for the next visit once they are of the real text. The key of a list of columns includes their ids, so a list drawn with other columns opens on its own.
+ */
+function useHeldSamples(
+  planKey: string | undefined,
+  columns: readonly FitColumnDeclaration[],
+  measured: ReadonlyMap<string, ColumnSample>,
+  keep: boolean,
+): ReadonlyMap<string, ColumnSample> {
+  const key = planKey === undefined ? undefined : `${planKey}\u0000${columns.map((column) => column.id).join('\u0001')}`;
+  const [opened, setOpened] = useState(() => ({ key, samples: key === undefined ? undefined : (recallPlan(key) ?? floorSamples(columns)) }));
+  let held = opened;
+  if (opened.key !== key) {
+    held = { key, samples: key === undefined ? undefined : (recallPlan(key) ?? floorSamples(columns)) };
+    setOpened(held);
+  }
+
+  useLayoutEffect(() => {
+    if (key !== undefined && keep) {
+      rememberPlan(key, measured);
+    }
+  }, [key, keep, measured]);
+  return held.samples ?? measured;
 }

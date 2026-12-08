@@ -12,6 +12,9 @@
     height: 100%;
     max-height: var(--_max-height, none);
     overflow: auto;
+
+    /* The width the columns share is the region's without its scrollbar: reserved from the first frame, the columns do not move by the bar's width when the rows grow past the region (placeholder rows never do). */
+    scrollbar-gutter: stable;
     scroll-padding-inline: var(--_cover-start, 0) var(--_cover-end, 0);
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);

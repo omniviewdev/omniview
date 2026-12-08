@@ -785,6 +785,8 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   }, [commands, deletion, selectionIdentity, selectionScope]);
   // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
   const selectionHint = useMemo(() => state.kind === 'loading' || refreshing ? recallOffered(listKey) : undefined, [state.kind, refreshing, listKey]);
+  // The page's own word, said ahead of its data, stands in only where there is no memory: what it offered when it was last ready is the fact about this list.
+  const selectionDeclared = page.selection === 'rows' && selectionHint === undefined && (state.kind === 'loading' || refreshing);
   useLayoutEffect(() => {
     if (listKey !== undefined && state.kind === 'ready' && !refreshing) {
       rememberOffered(listKey, selectionOptions?.actions.map(({ id, label, icon, tone }) => ({ id, label, icon, tone })) ?? []);
@@ -813,11 +815,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       return <ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} />;
     }
 
-    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} selectionDeclared={selectionDeclared} planKey={listKey} legacyFilterScope={memory.legacyFilterScope}
       selection={selectionOptions} withMenus={withMenus} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selectionDeclared={selectionDeclared} planKey={listKey} selection={selectionOptions} withMenus={withMenus} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */

@@ -416,12 +416,20 @@ export type ListPageViewV1<TRow> = {
 };
 
 /**
+ * What a list page says, ahead of its data, about the selection it will offer on its rows (an optional member of a list page; a bundle that says nothing is read as before). `'rows'`: the page offers selection on its rows (a checkbox column, and commands on the selected rows), once its
+ * data hook has the commands, which may be after the rows are read. The host draws the selection column in the first frame of the page, before any data, so the header and the columns do not move when the rows arrive. A page that declares it and later offers no command (a connection that
+ * allows none) loses the column when it is ready; say it only for a page that offers selection to the connections it is read in. Absent: the column is drawn only once the page offers a command, or from what the page offered the last time it was ready.
+ */
+export type ListSelectionV1 = 'rows';
+
+/**
  * A list page: a static definition the host's list page draws (the columns, the words, the quick filters), and the page's one data hook
  * (docs/ui-next/optimisations.md MNR-T8). The host calls `usePage` unconditionally, in a component keyed by the page, inside the page's own error
  * boundary: a hook that throws takes this page down and no other contribution.
  */
 export type ListPageV1<TRow> = {
   readonly kind: 'list';
+  readonly selection?: ListSelectionV1 | undefined;
   readonly definition: ListPageDefinition<TRow>;
   readonly usePage: (context: ContextV1) => ListPageViewV1<TRow>;
 };
@@ -437,6 +445,7 @@ export type ListFilterPageViewV1<TRow> = Omit<ListPageViewV1<TRow>, 'source'> & 
  */
 export type FilterListPageV1<TRow> = {
   readonly kind: 'filter-list';
+  readonly selection?: ListSelectionV1 | undefined;
   readonly definition: ListFilterDefinition<TRow>;
   readonly usePage: (context: ContextV1) => ListFilterPageViewV1<TRow>;
 };

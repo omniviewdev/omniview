@@ -31,6 +31,13 @@ type ListMenus<TRow> = {
    * The host gives it only while the rows load or are being read again, and only from what the page offered; a page that offered none draws no column.
    */
   readonly selectionHint?: readonly OfferedAction[] | undefined;
+  /**
+   * The page said ahead of its data that it offers selection on its rows (`ListPageV1.selection`), and the host has no memory of what it offered: while the rows load or are read again the table has the selection column from the first frame. The host gives it only
+   * while the rows load or are being read again; once the page is ready only what it offers decides.
+   */
+  readonly selectionDeclared?: boolean | undefined;
+  /** Names the list for the table, which keeps one column plan for it (`DataTableProps.planKey`): the columns do not move when the rows arrive, and a list that is drawn again opens on the widths its rows had. The host keys it as it keys the selection memory. */
+  readonly planKey?: string | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
 };
@@ -562,7 +569,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, selectionHint,
+  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, selectionHint, selectionDeclared, planKey,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -609,7 +616,7 @@ function ListCollection<TRow>({
   )?.limit?.reason ?? selected.captureReason;
   const identityText = enabled ? definition.columns.find(column => column.fit === 'id')?.text : undefined;
   // While the rows load or are read again the table keeps the selection column the page offered when it was last ready (its checkboxes do nothing), so no header or cell moves when the rows arrive.
-  const columnKept = (!enabled && selectionHint !== undefined && selectionHint.length !== 0) || (enabled && !ready);
+  const columnKept = (!enabled && (selectionDeclared === true || (selectionHint !== undefined && selectionHint.length !== 0))) || (enabled && !ready);
   const selection = enabled && ready ? {
     selected: selected.checked,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
@@ -735,6 +742,7 @@ function ListCollection<TRow>({
         sort,
         onSortChange,
         rowsAreImmutable: true,
+        planKey,
         selection,
         rowMenu: actionRows === undefined || (definition.rowMenu === undefined && extendRowMenu === undefined && (!ready || rowItems === undefined)) ? undefined : rowMenu,
       }}

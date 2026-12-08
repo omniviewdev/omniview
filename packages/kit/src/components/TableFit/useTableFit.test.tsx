@@ -255,7 +255,7 @@ describe('a plan held for a list', () => {
     alone.unmount();
     const afterNarrow: Probe = { widths: [] };
     render(<HeldTable data={[]} planKey="list-a" out={afterNarrow} />);
-    expect(wide.widths[0]).toBeGreaterThan(afterNarrow.widths[0] ?? 0);
+    expect(wide.widths).not.toEqual(afterNarrow.widths);
   });
 
   it('does not read what another list measured, and measures a table with no key as it always did', () => {

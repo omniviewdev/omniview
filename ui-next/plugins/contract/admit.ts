@@ -291,6 +291,10 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
     problems.push(`${at}.definition needs getRowKey and searchText functions`);
   }
 
+  if (page.selection !== undefined && page.selection !== 'rows') {
+    problems.push(`${at}.selection is not "rows"`);
+  }
+
   if (page.kind === 'filter-list') {
     if (!isListFilterCatalog(definition.filters)) {
       problems.push(`${at}.definition.filters is not a valid list filter catalog`);

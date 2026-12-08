@@ -109,6 +109,11 @@ export type DataTableProps<TRow> = {
    */
   readonly pending?: boolean | undefined;
   /**
+   * Names the list the table draws (an opaque string: the same list gets the same key every time it is drawn). A table with a key keeps ONE column plan while it is drawn, so no column moves when the rows arrive or change: the plan opens on the widths the rows of this list had
+   * the last time it was drawn, or, on a first visit, on the floors its columns declare, and the widths its rows have now are kept for the next visit (numbers only, for at most 48 lists). Without a key the plan follows the rows, and a column can move as they arrive.
+   */
+  readonly planKey?: string | undefined;
+  /**
    * Whether a row is the first of a group of rows that belong together (the mounts of one volume): each group after the first draws a rule above its first row, inside the row's own height, so the rows stay one
    * line. Groups are read in the order the rows are given: a table that is sorted has none, and the rule is not drawn.
    */
