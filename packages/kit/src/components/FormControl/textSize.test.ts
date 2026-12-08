@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeSize, pasteRefusal, textSize } from './textSize';
+import { describeSize, normalised, pasteRefusal, textSize } from './textSize';
 
 describe('textSize', () => {
   it('counts the lines of a text, and a line break at its end does not open another', () => {
@@ -49,5 +49,12 @@ describe('pasteRefusal', () => {
     expect(pasteRefusal('abcdef', 2, 5, '€', 6)).toBeUndefined();
     expect(pasteRefusal('abcdef', 2, 4, '€', 6)).toContain('3 bytes would make 7 of 6');
     expect(pasteRefusal('abcdef', 2, 4, '€€', 6)).toContain('6 bytes would make 10 of 6');
+  });
+});
+
+describe('normalised', () => {
+  it('turns every line ending into one line feed, as a textarea holds it, and touches nothing else', () => {
+    expect(normalised('a\r\nb\rc\nd')).toBe('a\nb\nc\nd');
+    expect(normalised('\u2028\t x')).toBe('\u2028\t x');
   });
 });

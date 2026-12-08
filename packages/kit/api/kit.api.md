@@ -2882,23 +2882,15 @@ export type SearchFieldProps = {
     readonly pending?: boolean | undefined;
 } & DataAttributes;
 
-// @public
+// @public (undocumented)
 export function SecretInput(input: SecretInputProps): JSX.Element;
 
+// Warning: (ae-forgotten-export) The symbol "SecretInputBase" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "SingleLine" needs to be exported by the entry point index.d.ts
+// Warning: (ae-forgotten-export) The symbol "MultiLine" needs to be exported by the entry point index.d.ts
+//
 // @public (undocumented)
-export type SecretInputProps = {
-    readonly presence: 'set' | 'unset';
-    readonly changed: boolean;
-    readonly onValueChange: (value: string) => void;
-    readonly onCommit?: (() => void) | undefined;
-    readonly onBlur?: (() => void) | undefined;
-    readonly onRevert?: (() => void) | undefined;
-    readonly label?: string | undefined;
-    readonly width?: SecretInputWidth | undefined;
-    readonly invalid?: boolean | undefined;
-    readonly readOnly?: boolean | undefined;
-    readonly disabledReason?: string | undefined;
-} & DataAttributes;
+export type SecretInputProps = SecretInputBase & (SingleLine | MultiLine);
 
 // @public
 export type SecretInputWidth = 'short' | 'normal' | 'wide' | 'fill';
