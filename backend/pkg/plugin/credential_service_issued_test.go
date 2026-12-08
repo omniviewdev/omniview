@@ -646,9 +646,14 @@ func TestTheStateOfALeaseIsToldInTheWordsOfTheStateWhateverCombinationTheCacheAn
 	}
 	renewing := served
 	renewing.Renewing = true
-	parked := credentialhost.LeaseState{Entry: true, Status: credential.StatusNeedsInteraction, Parked: true}
+	parked := credentialhost.LeaseState{Entry: true, Status: credential.StatusNeedsInteraction, Parked: credentialhost.ParkSignIn}
 	parkedServing := served
-	parkedServing.Parked = true
+	parkedServing.Parked = credentialhost.ParkSignIn
+	parkedFor := func(why credentialhost.ParkReason) credentialhost.LeaseState {
+		held := parked
+		held.Parked = why
+		return held
+	}
 	expired := credentialhost.LeaseState{Entry: true, Status: credential.StatusExpired}
 	for name, tc := range map[string]struct {
 		held    credentialhost.LeaseState
@@ -667,12 +672,14 @@ func TestTheStateOfALeaseIsToldInTheWordsOfTheStateWhateverCombinationTheCacheAn
 		"a lease is served and is renewed":       {renewing, true, IssuedLeaseRenewing, IssuedFailureNone, &later},
 		"a lease is served and renewals fail":    {failed(served, credentialhost.ErrUnavailable), true, IssuedLeaseActive, IssuedFailureUnavailable, &later},
 		"the lease ended":                        {failed(expired, credentialhost.ErrUnavailable), true, IssuedLeaseExpired, IssuedFailureUnavailable, nil},
-		"the host stopped asking":                {parked, true, IssuedLeaseNeedsAttention, IssuedFailureNone, nil},
-		"the host stopped asking, lease served":  {parkedServing, true, IssuedLeaseNeedsAttention, IssuedFailureNone, &later},
+		"the host stopped asking":                {parked, true, IssuedLeaseNeedsAttention, IssuedFailureSignIn, nil},
+		"the host stopped asking, lease served":  {parkedServing, true, IssuedLeaseNeedsAttention, IssuedFailureSignIn, &later},
+		"the issuer refused what it was asked":   {parkedFor(credentialhost.ParkRefused), true, IssuedLeaseNeedsAttention, IssuedFailureRefused, nil},
+		"the target rejected the replacement":    {parkedFor(credentialhost.ParkRejected), true, IssuedLeaseNeedsAttention, IssuedFailureRejected, nil},
 		"the issuer cannot be asked":             {credentialhost.LeaseState{}, false, IssuedLeaseIssuerUnavailable, IssuedFailureNone, nil},
 		"the issuer cannot be asked, served":     {renewing, false, IssuedLeaseIssuerUnavailable, IssuedFailureNone, &later},
 		"the issuer cannot be asked, ended":      {expired, false, IssuedLeaseIssuerUnavailable, IssuedFailureNone, nil},
-		"the issuer cannot be asked, parked":     {parked, false, IssuedLeaseNeedsAttention, IssuedFailureNone, nil},
+		"the issuer cannot be asked, parked":     {parked, false, IssuedLeaseNeedsAttention, IssuedFailureSignIn, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			lease := leaseWords(tc.held, tc.canAsk)
@@ -713,6 +720,12 @@ func TestEveryReasonOfAnIssuedCredentialHasWordsAndEveryRefusalOfOneIsToldWithIt
 		app := asAppError(t, refused)
 		require.Equal(t, words.title, app.Title)
 		require.Equal(t, words.detail, app.Detail)
+		if words.named != "" {
+			named := asAppError(t, frontendError(invalidIssuedParameter(reason, "role")))
+			require.Equal(t, words.sentence("role"), named.Detail)
+			require.Contains(t, named.Detail, `"role"`, "the parameter that the refusal is about is named")
+			require.Equal(t, "role", named.Instance, "and is the instance of the error, so that a form can mark it")
+		}
 		require.Equal(t, http.StatusUnprocessableEntity, app.Status)
 		require.NotContains(t, app.Detail, "%", "no placeholder is left in %s", words.code)
 		require.ErrorIs(t, app, ErrIssuedCredentialInvalid, "the failure is still there for a caller of the host")

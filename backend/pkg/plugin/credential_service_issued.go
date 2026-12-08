@@ -171,7 +171,8 @@ func (s *CredentialService) CreateIssuedCredential(
 		return CredentialInfo{}, s.failure(invalidIssued(IssuedReasonMaxTTL))
 	}
 	id, err := issued.Create(ctx, pluginID, NewIssuedCredential{
-		IssuerPlugin: request.IssuerPlugin, Issuer: request.Issuer, Candidate: request.Parameters.Candidate, Label: request.Label, MaxTTL: maxTTL,
+		IssuerPlugin: request.IssuerPlugin, Issuer: request.Issuer, Candidate: request.Parameters.Candidate, Label: request.Label,
+		Parameters: nil, MaxTTL: maxTTL,
 	})
 	s.refreshStatus(ctx)
 	if !made(err) {

@@ -87,7 +87,7 @@ func serveCredentialSources(t *testing.T, id string) {
 			{ID: id + ".jwt/v1", Extends: credential.TypeBearer, Validate: valid, Fields: []credential.Field{{Name: "audience"}}},
 		},
 		Slots: []credential.Slot{{
-			Name: "api", Accepts: []string{token, id + ".login/v1", id + ".jwt/v1", credential.TypeBearer, credential.TypeBasic},
+			Name: "api", Accepts: []string{token, id + ".login/v1", id + ".jwt/v1", credential.TypeBearer, credential.TypeBasic, credential.TypeAWSCredentials},
 		}},
 	}))
 	controller, err := resourcev2.NewController(resourcev2.Config[credentialConsumerClient]{

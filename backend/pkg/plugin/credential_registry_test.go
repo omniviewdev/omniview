@@ -426,7 +426,7 @@ func startRegistryHarness(t *testing.T, source credentialhost.LeaseSource) *regi
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	_, err = client.Negotiate(ctx, []protocol.Feature{
-		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureTypes, protocol.FeatureSlots,
+		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureTypes, protocol.FeatureSlots, protocol.FeatureAWSCredentials,
 	})
 	require.NoError(t, err)
 	_, err = client.Declarations(ctx, credentialPluginID)

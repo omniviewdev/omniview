@@ -892,7 +892,7 @@ func TestTheMetaOfARecipeIsReadBackAsItWasWrittenAndNothingElseIsRead(t *testing
 	for name, bad := range map[string]map[string]string{
 		"an entry that is missing":                       change(issuedMetaKey, ""),
 		"another layout":                                 change(storedMetaFormat, "1"),
-		"a layout that is not known":                     change(storedMetaFormat, "3"),
+		"a layout that is not known":                     change(storedMetaFormat, "4"),
 		"another source":                                 change(issuedMetaSource, "stored"),
 		"an entry that is not one":                       change("extra", "entry"),
 		"a time that is not in UTC":                      change(storedMetaCreated, "2030-01-02T04:04:05.000000006+01:00"),
@@ -921,9 +921,12 @@ func TestTheMetaOfARecipeIsReadBackAsItWasWrittenAndNothingElseIsRead(t *testing
 	require.False(t, isIssuedSummary(credentialstore.Summary{Kind: credentialstore.KindCredential, Meta: encoded, Damaged: true}),
 		"a record that failed authentication is not read for what it says")
 
-	require.True(t, decodeIssuedSecret([]byte{issuedSecretLayout}))
+	parameters, ok := decodeIssuedSecret([]byte{issuedSecretLayout}, 0)
+	require.True(t, ok)
+	require.Nil(t, parameters)
 	for _, secret := range [][]byte{nil, {}, {issuedSecretLayout + 1}, {issuedSecretLayout, 0}} {
-		require.False(t, decodeIssuedSecret(secret))
+		_, ok = decodeIssuedSecret(secret, 0)
+		require.False(t, ok)
 	}
 }
 

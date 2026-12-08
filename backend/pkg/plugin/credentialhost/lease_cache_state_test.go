@@ -76,7 +76,7 @@ func TestLeaseCacheStateSaysIssuingUntilALeaseLandsAndThenActiveUntilItsExpiry(t
 	require.False(t, state.Served)
 	require.True(t, state.Expires.IsZero())
 	require.False(t, state.Renewing)
-	require.False(t, state.Parked)
+	require.Equal(t, ParkNone, state.Parked)
 	require.NoError(t, state.Failure)
 	require.Zero(t, rig.issuer.callCount(), "and starts no attempt")
 
@@ -89,7 +89,7 @@ func TestLeaseCacheStateSaysIssuingUntilALeaseLandsAndThenActiveUntilItsExpiry(t
 	require.True(t, state.Served)
 	require.True(t, state.Expires.Equal(start.Add(100*time.Second)), "the expiry that the issuer gave: %s", state.Expires)
 	require.False(t, state.Renewing)
-	require.False(t, state.Parked)
+	require.Equal(t, ParkNone, state.Parked)
 	require.NoError(t, state.Failure)
 }
 
@@ -141,7 +141,7 @@ func TestLeaseCacheStateSaysExpiredOnceTheLeaseEndedAndHowTheLastAttemptFailed(t
 			require.Equal(t, credential.StatusExpired, state.Status)
 			require.False(t, state.Served, "a lease that ended is not served")
 			require.True(t, state.Expires.IsZero())
-			require.False(t, state.Parked, "the host keeps trying")
+			require.Equal(t, ParkNone, state.Parked, "the host keeps trying")
 			require.ErrorIs(t, state.Failure, failure, "and says how the last attempt failed")
 		})
 	}
@@ -158,7 +158,7 @@ func TestLeaseCacheStateSaysHowTheFirstAttemptFailedWhileNoLeaseHasLandedAndForg
 	require.True(t, state.Entry)
 	require.Equal(t, credential.StatusIssuing, state.Status, "there is no lease, and the host tries again after a wait")
 	require.False(t, state.Served)
-	require.False(t, state.Parked)
+	require.Equal(t, ParkNone, state.Parked)
 	require.ErrorIs(t, state.Failure, ErrAccessRequired)
 
 	rig.issuer.failWith(nil)
@@ -176,7 +176,7 @@ func TestLeaseCacheStateSaysParkedUntilAResetAndAParkedEntryHasNoFailureToTell(t
 	require.ErrorIs(t, err, ErrSignInRequired)
 
 	state := rig.state()
-	require.True(t, state.Parked)
+	require.Equal(t, ParkSignIn, state.Parked)
 	require.Equal(t, credential.StatusNeedsInteraction, state.Status)
 	require.False(t, state.Served)
 	require.NoError(t, state.Failure, "what it waits for is a person, and nothing is said of an attempt")
@@ -186,7 +186,7 @@ func TestLeaseCacheStateSaysParkedUntilAResetAndAParkedEntryHasNoFailureToTell(t
 	rig.settle()
 
 	state = rig.state()
-	require.False(t, state.Parked, "a reset ends it")
+	require.Equal(t, ParkNone, state.Parked, "a reset ends it")
 	require.True(t, state.Served, "and the attempt that it made landed")
 	require.Equal(t, credential.StatusActive, state.Status)
 }
@@ -202,7 +202,7 @@ func TestLeaseCacheStateSaysParkedWhileTheLeaseThatIsServedIsStillServedAndExpir
 	rig.step(70 * time.Second)
 
 	state := rig.state()
-	require.True(t, state.Parked, "the host stopped asking the issuer")
+	require.Equal(t, ParkSignIn, state.Parked, "the host stopped asking the issuer")
 	require.True(t, state.Served, "and what it holds is served until it ends")
 	require.True(t, state.Expires.Equal(start.Add(100*time.Second)))
 	require.Equal(t, credential.StatusActive, state.Status)
@@ -210,9 +210,71 @@ func TestLeaseCacheStateSaysParkedWhileTheLeaseThatIsServedIsStillServedAndExpir
 	rig.step(30 * time.Second)
 
 	state = rig.state()
-	require.True(t, state.Parked)
+	require.Equal(t, ParkSignIn, state.Parked)
 	require.False(t, state.Served)
 	require.Equal(t, credential.StatusNeedsInteraction, state.Status, "what it waits for, once the lease ended, is a person")
+}
+
+// A parked entry answers the plugin that asks the same whatever parked it, and says to a person what did: the issuer needs a person, the
+// issuer refused for good what it was asked or made, or the target rejected a lease and then its replacement. A reset ends it.
+func TestLeaseCacheStateSaysWhatParkedTheEntry(t *testing.T) {
+	for name, tc := range map[string]struct {
+		park func(t *testing.T, rig *cacheRig)
+		want ParkReason
+	}{
+		"the issuer needs a person": {func(t *testing.T, rig *cacheRig) {
+			rig.issuer.failWith(ErrSignInRequired)
+			_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
+			require.ErrorIs(t, err, ErrSignInRequired)
+		}, ParkSignIn},
+		"the issuer refuses for good what it was asked": {func(t *testing.T, rig *cacheRig) {
+			rig.issuer.failWith(ErrPermanent)
+			_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
+			require.ErrorIs(t, err, ErrSignInRequired, "a plugin is told that attention is needed, as when a person is")
+		}, ParkRefused},
+		"the target rejects a lease and then its replacement": {func(_ *testing.T, rig *cacheRig) {
+			rig.issuer.ttl = time.Hour
+			first := rig.lease()
+			defer rig.cache.Release(first)
+			rig.reject(first)
+			rig.settle()
+			second := rig.lease()
+			defer rig.cache.Release(second)
+			rig.reject(second)
+		}, ParkRejected},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newCacheRig(t)
+
+			tc.park(t, rig)
+
+			require.Equal(t, tc.want, rig.state().Parked)
+			_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
+			require.Equal(t, ErrSignInRequired, err, "and a caller is answered the same")
+			rig.issuer.failWith(nil)
+			require.True(t, rig.cache.Reset(rig.who.Plugin, rig.id))
+			rig.settle()
+			require.Equal(t, ParkNone, rig.state().Parked, "a reset ends it")
+		})
+	}
+}
+
+// The rejection of the lease that a parked entry still serves withdraws it and leaves the entry parked for what parked it, and not for
+// the rejection.
+func TestLeaseCacheTheRejectionOfTheLeaseThatAParkedEntryStillServesDoesNotChangeWhatParkedIt(t *testing.T) {
+	rig := newCacheRig(t)
+	rig.issuer.renewable = true
+	held := rig.lease()
+	defer rig.cache.Release(held)
+	rig.issuer.script(issuerStep{err: ErrPermanent})
+	rig.step(70 * time.Second) // the renewal is refused for good, and the lease is still good
+	require.Equal(t, ParkRefused, rig.state().Parked)
+
+	rig.reject(held)
+	rig.settle()
+
+	require.Equal(t, ParkRefused, rig.state().Parked)
+	require.False(t, rig.state().Served, "the lease that was rejected is withdrawn")
 }
 
 func TestLeaseCacheStateSaysExpiredForALeaseThatReachedItsExpiryWhetherOrNotItsTimerRan(t *testing.T) {

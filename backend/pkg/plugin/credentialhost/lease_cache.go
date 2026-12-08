@@ -86,6 +86,10 @@ import (
 // A recipe whose cap is below the least cap that can be served (MinLeaseTTL) is refused as ErrNotConfigured when its entry is made: no
 // lease of it could ever be served.
 //
+// Parking. A parked entry answers ErrSignInRequired to every caller, whatever parked it, so that a plugin is told one thing; what a
+// person is told is why (ParkReason): the issuer needs a person, the issuer refused what it was asked or what it made for good, or
+// the target rejected a lease and then its replacement. What parked the entry stays its reason until Reset.
+//
 // Rejection. Reject acts only when the lease it names (by its revision and its handle) is the current one: a lease that has run
 // out is not, whether or not the function of its expiry has run. The first rejection of an entry withdraws that lease (ISSUING
 // is published) and makes one new issue. A second rejection within 2 minutes of the first, which is a rejection of the
@@ -140,7 +144,7 @@ import (
 //
 // Later changes. A recipe, a call to the backend and what comes back from it are structs, and the backend has three methods, so
 // that what a later change adds is a field and not a signature: the inputs an issuer takes from other credentials, the target a
-// lease is for, the parameters of a recipe beyond its candidate, an attempt that a person started and that may ask questions.
+// lease is for, an attempt that a person started and that may ask questions.
 // Each is a field of Recipe (which the recipe book fills), of the call (which the cache fills from the recipe and its own state)
 // and of Issued, and the zero value of each is what this version does: silent, no inputs, no target. The Generation and whatever
 // routes to the cache call LeaseSource as they do today, and a backend that does not read a new field does not change.
@@ -212,8 +216,8 @@ var errBackendPanic = errors.New("the issuer backend failed")
 var ErrPermanent = errors.New("the issuer's answer cannot be used")
 
 // Recipe is what an issuer is asked to issue for one credential ID of a plugin: the issuer, the type of the credential that
-// comes out, the candidate that the issuer is asked for, and how long a lease of it may live. It is host metadata, with no
-// material in it.
+// comes out, the candidate that the issuer is asked for, the typed parameters that it is asked with, and how long a lease of it
+// may live. It is host metadata, with no material in it.
 type Recipe struct {
 	// Issuer is the issuer plugin and the issuer within it. The lease the cache serves names it.
 	Issuer credential.IssuerRef
@@ -221,6 +225,10 @@ type Recipe struct {
 	Type string
 	// Candidate is the candidate key that the issuer is asked for.
 	Candidate string
+	// Parameters are the values of the parameters that the issuer declares, by name, which every issue of the recipe is given: the
+	// same for the life of the recipe, and none for an issuer that declares none. They are never secret, and the cache never changes
+	// them.
+	Parameters map[string]string
 	// MaxTTL is the longest that a lease of the recipe may live, from the moment it was received. Zero is DefaultLeaseTTL, and
 	// no recipe gets more than MaxLeaseTTL. A cap that is not zero and is below MinLeaseTTL is refused: no lease could be served.
 	MaxTTL time.Duration
@@ -236,7 +244,7 @@ type RecipeBook interface {
 
 // IssueCall is one attempt to issue a lease of a recipe. The attempt is silent: the backend never prompts, opens or asks
 // anything of the user, and answers ErrSignInRequired for an issuer that would have. A later change adds fields (inputs, a
-// target, parameters, an attempt a person started) that a backend that does not read them does not need to know of.
+// target, an attempt a person started) that a backend that does not read them does not need to know of.
 type IssueCall struct {
 	Recipe Recipe
 	// Operation is the operation ID of the attempt, fresh for each: never the same for two attempts, a renewal included.
@@ -409,8 +417,9 @@ type entry struct {
 	revision uint64
 	// cur is the lease that is served, nil when there is none.
 	cur *grant
-	// blocked is the answer of an entry that needs a person, and nil otherwise.
+	// blocked is the answer of an entry that needs a person, and nil otherwise. parked is why it is parked, and none when it is not.
 	blocked error
+	parked  ParkReason
 	// failed is the answer for the last failed attempt, failures how many failed in a row, and retryAt when the next may be made.
 	failed   error
 	failures int
@@ -631,6 +640,20 @@ func (c *LeaseCache) AudienceOf(plugin string, id CredentialID, revision uint64)
 	return slices.Clone(e.cur.audience), true
 }
 
+// ParkReason says why an entry is parked, as a fixed word and nothing of what the issuer said.
+type ParkReason string
+
+const (
+	// ParkNone: the entry is not parked.
+	ParkNone ParkReason = ""
+	// ParkSignIn: the issuer needs a person (ErrSignInRequired).
+	ParkSignIn ParkReason = "sign-in"
+	// ParkRefused: the issuer refused what it was asked, or what it made, for good (ErrPermanent).
+	ParkRefused ParkReason = "refused"
+	// ParkRejected: the target rejected a lease and then its replacement.
+	ParkRejected ParkReason = "rejected"
+)
+
 // LeaseState is what the cache holds of the lease of one recipe of one plugin when State read it: what a person is told of a
 // credential that a plugin issues. There is no material, handle or reference in it, and reading it changes nothing and starts no
 // attempt.
@@ -647,8 +670,8 @@ type LeaseState struct {
 	Expires time.Time
 	// Renewing says that the lease that is served is being extended in place now.
 	Renewing bool
-	// Parked says that the entry needs a person, and nothing is attempted for it until Reset.
-	Parked bool
+	// Parked is why the entry needs a person, and nothing is attempted for it until Reset: it is ParkNone for an entry that is not parked.
+	Parked ParkReason
 	// Failure is how the last attempt failed when it did and the entry is not parked: ErrAccessRequired, ErrNotConfigured or
 	// ErrUnavailable, matched with errors.Is. It is nil after an attempt that succeeded, and before any.
 	Failure error
@@ -661,10 +684,10 @@ func (c *LeaseCache) State(plugin string, id CredentialID) LeaseState {
 	defer c.mu.Unlock()
 	e := c.entries[entryKey{plugin: plugin, id: id}]
 	if e == nil {
-		return LeaseState{Entry: false, Status: "", Served: false, Expires: time.Time{}, Renewing: false, Parked: false, Failure: nil}
+		return LeaseState{Entry: false, Status: "", Served: false, Expires: time.Time{}, Renewing: false, Parked: ParkNone, Failure: nil}
 	}
 	state := LeaseState{
-		Entry: true, Status: e.status, Served: false, Expires: time.Time{}, Renewing: false, Parked: e.blocked != nil, Failure: nil,
+		Entry: true, Status: e.status, Served: false, Expires: time.Time{}, Renewing: false, Parked: e.parked, Failure: nil,
 	}
 	if e.blocked == nil {
 		state.Failure = e.failed
@@ -772,7 +795,7 @@ func (c *LeaseCache) Reject(_ context.Context, who Requester, id CredentialID, h
 	c.endFlightLocked(e, g)
 	drop := c.endLocked(g)
 	if e.blocked != nil || (!e.rejectedAt.IsZero() && now.Sub(e.rejectedAt) < rejectWindow) {
-		c.blockLocked(e)
+		c.blockLocked(e, ParkRejected)
 	} else {
 		e.rejectedAt = now
 		c.cancelAttemptLocked(e)
@@ -833,6 +856,7 @@ func (c *LeaseCache) Reset(plugin string, id CredentialID) bool {
 		return false
 	}
 	e.blocked, e.failed, e.failures, e.retryAt, e.rejectedAt = nil, nil, 0, time.Time{}, time.Time{}
+	e.parked = ParkNone
 	c.noteLocked(e)
 	now := c.clock.Now()
 	e.activity = now
@@ -960,7 +984,7 @@ func (c *LeaseCache) newEntryLocked(key entryKey, recipe Recipe) *entry {
 	c.revision++
 	e := &entry{
 		protected: protected{}, key: key, recipe: recipe, limit: leaseLimit(recipe),
-		status: credential.StatusIssuing, revision: c.revision, cur: nil, blocked: nil, failed: nil, failures: 0,
+		status: credential.StatusIssuing, revision: c.revision, cur: nil, blocked: nil, parked: ParkNone, failed: nil, failures: 0,
 		retryAt: time.Time{}, rejectedAt: time.Time{}, flight: nil, attempt: nil, epoch: 0, idle: nil,
 		activity: c.clock.Now(), clones: 0, subs: make(map[*subscription]struct{}), changed: make(chan struct{}), removed: false,
 	}
@@ -1157,9 +1181,13 @@ func (c *LeaseCache) retire(g *grant) {
 	})
 }
 
-// blockLocked parks the entry: it needs a person, nothing is attempted until Reset, and its subscribers are told when it has no
-// lease to serve (one that is served is withdrawn when it expires, and they are told then).
-func (c *LeaseCache) blockLocked(e *entry) {
+// blockLocked parks the entry for the reason: it needs a person, nothing is attempted until Reset, and its subscribers are told when it
+// has no lease to serve (one that is served is withdrawn when it expires, and they are told then). An entry that is parked already keeps
+// the reason that it was parked for.
+func (c *LeaseCache) blockLocked(e *entry, why ParkReason) {
+	if e.blocked == nil {
+		e.parked = why
+	}
 	e.blocked, e.failed = ErrSignInRequired, ErrSignInRequired
 	c.cancelAttemptLocked(e)
 	if e.cur == nil {
@@ -1290,9 +1318,12 @@ func (c *LeaseCache) landLocked(e *entry, fl *flight, issued Issued, err error, 
 func (c *LeaseCache) failLocked(e *entry, err error, now time.Time) {
 	e.failed = failureOf(err)
 	e.failures++
-	if errors.Is(e.failed, ErrSignInRequired) || errors.Is(e.failed, ErrPermanent) {
-		c.blockLocked(e)
-	} else {
+	switch {
+	case errors.Is(e.failed, ErrSignInRequired):
+		c.blockLocked(e, ParkSignIn)
+	case errors.Is(e.failed, ErrPermanent):
+		c.blockLocked(e, ParkRefused)
+	default:
 		e.retryAt = now.Add(c.backoff(e.failures))
 		c.scheduleLocked(e, e.retryAt)
 	}
