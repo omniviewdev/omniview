@@ -863,7 +863,7 @@ export type FieldContextValue = {
 };
 
 // @public
-export type FieldLayout = 'aligned' | 'stacked' | 'row';
+export type FieldLayout = 'aligned' | 'stacked' | 'row' | 'line';
 
 // @public (undocumented)
 export type FieldMessage = {
@@ -890,11 +890,19 @@ export type FieldProps = {
     readonly disabledReason?: string | undefined;
     readonly readOnly?: boolean | undefined;
 } & DataAttributes & ({
-    readonly layout?: Exclude<FieldLayout, 'row'> | undefined;
+    readonly layout?: Exclude<FieldLayout, 'row' | 'line'> | undefined;
     readonly trailing?: undefined;
 } | {
     readonly layout: 'row';
     readonly trailing?: ReactNode;
+} | {
+    readonly layout: 'line';
+    readonly trailing?: undefined;
+    readonly help?: undefined;
+    readonly info?: undefined;
+    readonly message?: undefined;
+    readonly lane?: undefined;
+    readonly onRetry?: undefined;
 });
 
 // @public
@@ -3287,6 +3295,7 @@ export type TimeAxisProps = {
     readonly liveDetail?: string | undefined;
     readonly changeAt?: ((from: TimeInstant, direction: 'previous' | 'next') => TimeInstant | undefined) | undefined;
     readonly followLive?: boolean | undefined;
+    readonly coverageMark?: boolean | undefined;
     readonly rangePreset?: string | undefined;
     readonly rangePresets?: readonly RangePresetOption[] | undefined;
     readonly onPreview?: ((at: TimeInstant | undefined, end: TimeEnd, where: TimeCoverage | undefined) => void) | undefined;

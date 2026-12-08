@@ -9,6 +9,7 @@ import { Icon } from '../Icon';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { tip } from '../TooltipHost';
 import type { ChangeFace, DayEntry, GapFace, RowEntry, StartFace } from './model';
+import { Sign } from './signs';
 import styles from './TimelineList.module.css';
 import type { HistoryChip, HistoryChipTone, TimelineChange } from './types';
 import { KINDS, visibleChips } from './words';
@@ -121,7 +122,7 @@ export function ChangeRow({ id, entry, row, face, index, size, selected, active,
       </span>
       <span className={styles.rail} aria-hidden="true">
         <span {...dataAttributes(tip(kind.word))} className={styles.mark} data-ov-part="mark">
-          {kind.sign}
+          <Sign name={kind.sign} />
         </span>
       </span>
       <div className={styles.body} data-ov-part="body" data-ov-titled={titled ? undefined : 'false'}>

@@ -74,6 +74,11 @@ export type TimeAxisProps = {
   readonly changeAt?: ((from: TimeInstant, direction: 'previous' | 'next') => TimeInstant | undefined) | undefined;
   /** Offer Follow live. On by default; turn it off where there is no live, such as the record of something that is gone. */
   readonly followLive?: boolean | undefined;
+  /**
+   * Draw the mark after the readout that says what is known about the chosen time when it is not the common case (not observed, partly observed, before the record begins, unknown). On by default; turn it off where the page already says it with its own mark beside the time, so
+   * that it is said once. The handle's value for assistive technology says it either way. A comparison's mark (the gaps between its two times) is not this one and stays.
+   */
+  readonly coverageMark?: boolean | undefined;
   /** The value of the range preset in force. */
   readonly rangePreset?: string | undefined;
   /** The presets; `24 h`, `7 d` and `All` when left out. */
@@ -150,7 +155,7 @@ type ReadyProps = {
 };
 
 function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyProps) {
-  const { label, range, bands, density, bucketMinutes, value, compareWith, now, zone, timeZone, busy, loading, onCollapsedChange, restIn, liveDetail, changeAt, followLive = true, ...rest } = props;
+  const { label, range, bands, density, bucketMinutes, value, compareWith, now, zone, timeZone, busy, loading, onCollapsedChange, restIn, liveDetail, changeAt, followLive = true, coverageMark = true, ...rest } = props;
   const compare = compareWith !== undefined;
   const ends = compare ? ENDS_PAIR : ENDS_SINGLE;
   const shared = useShared({ props, data, ids, width, size, zoneFor: value, summaryPrefix: '' });
@@ -320,6 +325,10 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
     readout = liveReadout(liveDetail);
   } else {
     readout = pastReadout(text, first.at, coverageOf(first.at));
+    if (!coverageMark) {
+      readout = { ...readout, marks: [] };
+    }
+
     if (first.outside) {
       readout = { ...readout, detail: `${readout.detail} \u00b7 ${WORDS.outsideShort}` };
     }
@@ -342,6 +351,8 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
       name: compare ? (end === 'value' ? WORDS.timeA : WORDS.timeB) : WORDS.time,
       shown: at,
       committed: committed[end],
+      // The pill over a handle at rest says the time the readout says: it is drawn while the handle is moved (a preview to read) and in a comparison, whose readout says no time.
+      labelled: compare || !atRest,
       labelText: labelOf(at, isLive && atRest),
       ghostText: labelOf(committed[end], isLive),
       note: atRest ? undefined : scrub.via === 'pointer' ? WORDS.releaseToRead : WORDS.enterToRead,

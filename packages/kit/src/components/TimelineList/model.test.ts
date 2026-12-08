@@ -82,13 +82,31 @@ describe('grouping by day', () => {
 
   it('reads the day in the zone it is given', () => {
     const late = [update('late', '2026-12-05T02:30:00Z')];
-    expect(outline(late)).toEqual(['# Saturday, Dec 5 (1 change)', 'late']);
-    expect(outline(late, { zone: 'America/Chicago', nouns })).toEqual(['# Friday, Dec 4 (1 change)', 'late']);
+    expect(outline(late)).toEqual(['# Saturday, Dec 5 ()', 'late']);
+    expect(outline(late, { zone: 'America/Chicago', nouns })).toEqual(['# Friday, Dec 4 ()', 'late']);
   });
 
   it('counts with the nouns it is given', () => {
-    expect(outline([update('c1', '2026-12-05T09:00:00Z')], { zone: 'UTC', nouns: { noun: 'version', plural: 'versions' } })[0]).toBe('# Saturday, Dec 5 (1 version)');
-    expect(outline([gap('g', '2026-12-05T08:00:00Z', '2026-12-05T09:00:00Z')])[0]).toBe('# Saturday, Dec 5 (1 gap)');
+    const versions = { zone: 'UTC', nouns: { noun: 'version', plural: 'versions' } };
+    expect(outline([update('c1', '2026-12-05T09:00:00Z'), update('c0', '2026-12-04T09:00:00Z')], versions)[0]).toBe('# Saturday, Dec 5 (1 version)');
+    expect(outline([gap('g', '2026-12-05T08:00:00Z', '2026-12-05T09:00:00Z'), update('c0', '2026-12-04T09:00:00Z')])[0]).toBe('# Saturday, Dec 5 (1 gap)');
+  });
+
+  it('puts the counts in the headers only when the rows fall on more than one day: in a list of one day the footer is the count, and the headers say none', () => {
+    const oneDay = [update('c1', '2026-12-05T09:00:00Z'), update('c2', '2026-12-05T08:00:00Z'), gap('g', '2026-12-05T06:00:00Z', '2026-12-05T07:00:00Z')];
+    expect(outline(oneDay)).toEqual(['# Saturday, Dec 5 ()', 'c1', 'c2', 'g']);
+    expect(buildTimeline(oneDay, utc)).toMatchObject({ spansDays: false, changes: 2, gaps: 1 });
+    const twoDays = [...oneDay, update('c0', '2026-12-04T09:00:00Z')];
+    expect(outline(twoDays)).toEqual(['# Saturday, Dec 5 (2 changes · 1 gap)', 'c1', 'c2', 'g', '# Friday, Dec 4 (1 change)', 'c0']);
+    expect(buildTimeline(twoDays, utc)).toMatchObject({ spansDays: true, changes: 3, gaps: 1 });
+    // The start of the history counts for nothing, so it standing under a day of its own makes the list no longer than one day.
+    const start: TimelineRow = { kind: 'start', id: 's', at: at('2026-12-04T11:40:05Z') };
+    expect(outline([...oneDay, start])).toEqual(['# Saturday, Dec 5 ()', 'c1', 'c2', 'g', '# Friday, Dec 4 ()', 's']);
+    expect(buildTimeline([...oneDay, start], utc)).toMatchObject({ spansDays: false, changes: 2, gaps: 1 });
+    // A row of no time that comes first is a day of its own, as it is drawn.
+    const nameless: TimelineRow = { kind: 'change', id: 'n', change: 'updated', subject: { type: 'Worker', name: 'w' } };
+    expect(buildTimeline([nameless, update('a', '2026-12-05T09:00:00Z')], utc).spansDays).toBe(true);
+    expect(buildTimeline([], utc).spansDays).toBe(false);
   });
 
   it('names the year of a day only when it is not the year of the newest time in the list', () => {
@@ -101,21 +119,21 @@ describe('grouping by day', () => {
 
   it('keeps a row with no time in the group it follows, and gives one that comes first a group that says so', () => {
     const nameless: TimelineRow = { kind: 'change', id: 'n', change: 'updated', subject: { type: 'Worker', name: 'w' } };
-    expect(outline([update('a', '2026-12-05T09:00:00Z'), nameless])).toEqual(['# Saturday, Dec 5 (2 changes)', 'a', 'n']);
+    expect(outline([update('a', '2026-12-05T09:00:00Z'), nameless])).toEqual(['# Saturday, Dec 5 ()', 'a', 'n']);
     expect(outline([nameless, update('a', '2026-12-05T09:00:00Z')])).toEqual(['# Time unknown (1 change)', 'n', '# Saturday, Dec 5 (1 change)', 'a']);
   });
 
   it('treats an instant that is not one, or that no clock can write, as no time at all', () => {
     const broken: TimelineRow = { kind: 'change', id: 'b', at: 'yesterday', change: 'updated', subject: { type: 'Worker', name: 'w' } };
     const beyond: TimelineRow = { kind: 'change', id: 'c', at: '9223372036854775807', change: 'updated', subject: { type: 'Worker', name: 'w' } };
-    expect(outline([update('a', '2026-12-05T09:00:00Z'), broken, beyond])).toEqual(['# Saturday, Dec 5 (3 changes)', 'a', 'b', 'c']);
+    expect(outline([update('a', '2026-12-05T09:00:00Z'), broken, beyond])).toEqual(['# Saturday, Dec 5 ()', 'a', 'b', 'c']);
     expect(faceOf(broken, context)).toMatchObject({ clock: '~', dated: false });
     expect(faceOf(beyond, context)).toMatchObject({ clock: '~', dated: false });
   });
 
   it('draws the start of the history in its day without counting it', () => {
     const start: TimelineRow = { kind: 'start', id: 's', at: at('2026-12-04T11:40:05Z') };
-    expect(outline([update('c', '2026-12-04T14:18:02Z'), start])).toEqual(['# Friday, Dec 4 (1 change)', 'c', 's']);
+    expect(outline([update('n', '2026-12-05T09:00:00Z'), update('c', '2026-12-04T14:18:02Z'), start])).toEqual(['# Saturday, Dec 5 (1 change)', 'n', '# Friday, Dec 4 (1 change)', 'c', 's']);
     expect(outline([start])).toEqual(['# Friday, Dec 4 ()', 's']);
   });
 

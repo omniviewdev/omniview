@@ -1,4 +1,4 @@
-import { adjacentChange, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphLegendEntry, type GraphNode, type GraphTime } from '@omniviewdev/kit';
+import { adjacentChange, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphLegendEntry, type GraphNode, type GraphTime } from '@omniviewdev/kit';
 import { useId } from 'react';
 import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
@@ -60,9 +60,6 @@ const LEGENDS = {
 const STEPS = [1, 2, 3, 4, 5].map((count) => ({ value: String(count), label: TOOLBAR.stepOption(count) }));
 
 function Toolbar({ model, state }: { readonly model: GraphModel; readonly state: GraphSnapshot }) {
-  const { scene } = state;
-  const centre = scene?.nodes.find((node) => node.id === scene.centreId);
-  const kind = centre === undefined ? undefined : scene?.kinds[centre.kind]?.label;
   return (
     <WorkspaceToolbar
       label={LANDMARK.toolbar}
@@ -73,7 +70,6 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
         </>
       }
     >
-      {centre === undefined || kind === undefined ? null : <Chip tone="neutral">{TOOLBAR.centredOn(kind, centre.label)}</Chip>}
       <Select
         label={TOOLBAR.stepsLabel}
         value={String(state.depth)}
@@ -175,12 +171,14 @@ function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
   }
 }
 
-function Axis({ model, state, now, timeZone, say }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly now: string; readonly timeZone: string | undefined; readonly say: Say }) {
+/** `marked`: the banner over the graph already says, with its own glyph beside the time, what is known about it (not observed, before the history, partly observed), so the readout under the canvas draws no mark for it. */
+function Axis({ model, state, now, timeZone, say, marked }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly now: string; readonly timeZone: string | undefined; readonly say: Say; readonly marked: boolean }) {
   const { axis, request, graph, ui } = state;
   const following = state.following && graph.kind === 'ready';
   return (
     <TimeAxis
       label={AXIS.label}
+      coverageMark={!marked}
       range={axis.range}
       bands={axis.bands}
       density={axis.density}
@@ -219,6 +217,7 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
   const plan = canvasOf(state, say);
   const comparing = state.request.compare !== undefined;
   const banners = comparing ? compareBannersOf(state, say) : bannersOf(state, say);
+  const marked = banners.some((banner) => banner.id === 'past' && banner.icon !== undefined);
   const line = statusLineOf(state, say);
   const where = whereAt(state.axis.bands, state.request.at);
   const time: GraphTime = state.request.at === undefined ? 'live' : where.state === 'not-observed' || where.state === 'before-start' ? 'gap' : 'past';
@@ -258,7 +257,7 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
           </Disclosure>
         </div>
       ) : null}
-      <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} now={now} timeZone={timeZone} /> : <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} />}</div>
+      <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} now={now} timeZone={timeZone} /> : <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} marked={marked} />}</div>
       {comparing || line.length === 0 ? null : (
         <div className={styles.status}>
           <StatusSummary label={LANDMARK.status} items={line} />

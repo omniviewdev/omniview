@@ -102,3 +102,35 @@ describe('the stylesheet of the row layout', () => {
     }
   });
 });
+
+const LINE = '.root[data-ov-layout=\'line\']';
+
+// The line layout: the label at the start and the control at the end of one line, centred on it. The Graph page's filter pane had a settings row there, whose
+// held slot of 32 px kept the switch from the end of the line and whose top alignment put it 4 px under the centre of its label.
+describe('the stylesheet of the line layout', () => {
+  it('is one flex line that centres both ends on it, as wide as its place and 24 px high at least', () => {
+    const root = rule(LINE);
+    expect(root.display).toBe('flex');
+    expect(root['align-items']).toBe('center');
+    expect(root['justify-content']).toBe('space-between');
+    expect(root.width).toBe('100%');
+    expect(root['min-height']).toBe('24px');
+    expect(root['box-sizing']).toBe('border-box');
+    expect(root.flex).toBe('0 0 auto');
+  });
+
+  it('lets the label take what the control leaves and wrap, and keeps the size of the control', () => {
+    const label = rule(`${LINE} > .label`);
+    expect(label.flex).toBe('1 1 auto');
+    expect(label['min-width']).toBe('0');
+    expect(label['overflow-wrap']).toBe('anywhere');
+    expect(rule(`${LINE} > :not(.label)`).flex).toBe('none');
+  });
+
+  it('holds no gutter, no padding and no slot: the line starts and ends where its place does', () => {
+    const root = rule(LINE);
+    expect(root['padding-inline-start']).toBeUndefined();
+    expect(root['padding-block']).toBeUndefined();
+    expect(root.padding).toBeUndefined();
+  });
+});

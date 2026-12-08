@@ -18,6 +18,8 @@ export type AxisEnd = {
   readonly shown: bigint;
   /** Where the caller has it. */
   readonly committed: bigint;
+  /** The pill over the handle is drawn: while the handle is moved away from the time the caller has, and where nothing else says the time. At rest beside a readout that says it, it would say it twice. */
+  readonly labelled: boolean;
   /** The text of the label over the handle. */
   readonly labelText: string;
   /** The text of the label over the place it was read at, while the handle is moved away from it. */
@@ -50,7 +52,10 @@ export function AxisHandles({ ends, describedBy, onKeyDown }: AxisHandlesProps) 
     const pixel = (at: bigint) => Math.min(Math.max(xOf(scale, at), 0), width);
     const slots: Slot[] = [];
     for (const handle of ends) {
-      slots.push({ key: handle.end, center: pixel(handle.shown), text: handle.labelText, marker: handle.marker, tone: handle.tone, note: handle.note });
+      if (handle.labelled) {
+        slots.push({ key: handle.end, center: pixel(handle.shown), text: handle.labelText, marker: handle.marker, tone: handle.tone, note: handle.note });
+      }
+
       if (handle.shown !== handle.committed) {
         slots.push({ key: `${handle.end}-read`, center: pixel(handle.committed), text: handle.ghostText, marker: handle.marker, tone: handle.tone, note: undefined });
       }

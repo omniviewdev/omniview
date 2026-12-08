@@ -1,13 +1,14 @@
 // What a list says when it has no rows to draw, and the footer that says how many it has. Each state is its own thing with its own words: an
 // empty list is never the answer to a read that failed, that was partial or that saw nothing.
 import type { ReactNode } from 'react';
+import { Badge } from '../Badge';
 import { Button } from '../Button';
 import { EmptyState } from '../EmptyState';
 import type { IconName } from '../Icon';
 import { Notice } from '../Notice';
 import styles from './TimelineList.module.css';
 import type { HistoryAction, HistoryEmptyReason } from './types';
-import { DETAILS, RETRY, failedTitle, loadingName, type Nouns } from './words';
+import { DETAILS, GAPS, RETRY, failedTitle, loadingName, type Nouns } from './words';
 
 /** The widths of the bars of the skeleton: a fixed set, so that it is the same placeholder every time. */
 const BARS = [78, 62, 70, 54] as const;
@@ -84,6 +85,8 @@ type FooterProps = {
   readonly text: string;
   /** The list holds part of what exists: the count is a warning. */
   readonly partial: boolean;
+  /** How many gaps the rows hold, as a mark with a number after the count; 0 draws none. The caller gives it when the day headers do not carry the counts (a list of one day). */
+  readonly gaps: number;
   /** The caller's words at the end: `Window: Dec 4`. */
   readonly note: string | undefined;
   /** Buttons after the note: `Load more`, the caller's advice. */
@@ -91,16 +94,26 @@ type FooterProps = {
 };
 
 /**
- * The line under the list: how many rows it shows and how many exist at least, then what the caller adds and what the person can do. The count is a polite
- * status, so it is announced when it changes; the buttons are not part of it.
+ * The line under the list: how many rows it shows and how many exist at least, with the gaps in them as a mark and a number when the headers do not say them, then what the caller adds and what the person can do. The
+ * count is a polite status, so it is announced when it changes; the mark and the buttons are not part of it.
  */
-export function Footer({ text, partial, note, actions }: FooterProps) {
+export function Footer({ text, partial, gaps, note, actions }: FooterProps) {
   const hasEnd = (note !== undefined && note !== '') || actions !== null;
+  const count = (
+    <span className={styles.count} role="status" data-ov-tone={partial ? 'warning' : undefined} data-ov-part="count">
+      {text}
+    </span>
+  );
   return (
     <div className={styles.footer} data-ov-part="footer">
-      <span className={styles.count} role="status" data-ov-tone={partial ? 'warning' : undefined} data-ov-part="count">
-        {text}
-      </span>
+      {gaps === 0 ? (
+        count
+      ) : (
+        <span className={styles.counts}>
+          {count}
+          <Badge icon="eye-off" count={gaps} tone="warning" label={GAPS.label} detail={GAPS.detail} />
+        </span>
+      )}
       {hasEnd ? (
         <span className={styles.footerEnd}>
           {note === undefined || note === '' ? null : <span className={styles.note}>{note}</span>}

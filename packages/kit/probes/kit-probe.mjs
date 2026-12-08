@@ -707,6 +707,76 @@ async function commands(browser, url, where) {
   await context.close();
 }
 
+// ---- the rail of the timeline lists: the ink of every sign is at the centre of its ring ---------------------------------------------
+// The rail of a HistoryList and a ChangeList draws a sign in a ring for every row: `+`, `−`, `≠` and `↔` (shapes of the list, on a 12 px artboard), and the glyphs of a gap and of the start of the history (registry
+// glyphs). The ink of each (the geometry of its paths and half a stroke round them, in page pixels) must be at the centre of its ring in both directions, within the registry's own tolerance for the ink of a glyph (0.5 px
+// at this size), and every ring of a list must stand on one vertical: the line of the rail. The text characters the signs were drawn with before sat 1.4 to 1.9 px under the centre, whatever the engine.
+// Also here: the line layout of Field, whose label and switch are centred on one line and whose switch ends where the line does.
+const INK_OFF_CENTRE_RAIL = 0.5;
+async function railGeometry(page, where) {
+  const marks = await page.locator('[data-example^="HistoryList/"] [data-ov-part="mark"], [data-example^="ChangeList/"] [data-ov-part="mark"]').evaluateAll((elements) => elements.map((mark) => {
+    const ring = mark.getBoundingClientRect();
+    const svg = mark.querySelector('svg');
+    if (svg === null) return { drawn: `text ${mark.textContent}` };
+    const box = svg.viewBox.baseVal.width;
+    const scale = svg.getBoundingClientRect().width / box;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const path of svg.querySelectorAll('path')) {
+      const b = path.getBBox();
+      const stroked = path.getAttribute('stroke') !== null || path.getAttribute('data-ov-stroke') !== null || getComputedStyle(path).stroke !== 'none';
+      const pad = stroked ? Number.parseFloat(getComputedStyle(path).strokeWidth || path.getAttribute('stroke-width') || '1') / 2 : 0;
+      minX = Math.min(minX, b.x - pad); minY = Math.min(minY, b.y - pad); maxX = Math.max(maxX, b.x + b.width + pad); maxY = Math.max(maxY, b.y + b.height + pad);
+    }
+
+    const at = svg.getBoundingClientRect();
+    return {
+      drawn: svg.getAttribute('data-ov-sign') === null ? `glyph ${svg.getAttribute('data-ov-glyph')}` : `sign ${svg.getAttribute('data-ov-sign')}`,
+      ringW: ring.width,
+      list: mark.closest('[data-example]')?.getAttribute('data-example'),
+      centreX: ring.left + ring.width / 2,
+      offX: at.left + ((minX + maxX) / 2) * scale - (ring.left + ring.width / 2),
+      offY: at.top + ((minY + maxY) / 2) * scale - (ring.top + ring.height / 2),
+    };
+  }));
+  const text = marks.filter((mark) => mark.drawn.startsWith('text '));
+  if (text.length > 0) fail(where, `the rail draws a sign as text: ${[...new Set(text.map((mark) => mark.drawn))].join(', ')}`);
+  const drawn = marks.filter((mark) => !mark.drawn.startsWith('text '));
+  const kinds = new Set(drawn.map((mark) => mark.drawn));
+  for (const want of ['sign plus', 'sign minus', 'sign not-equal', 'sign both-ways', 'glyph eye-off', 'glyph history']) {
+    if (!kinds.has(want)) fail(where, `no ring of the rail draws ${want} on the parts page: the check of its centring proves nothing for it`);
+  }
+
+  for (const mark of drawn) {
+    if (Math.abs(mark.offX) > INK_OFF_CENTRE_RAIL + 0.01 || Math.abs(mark.offY) > INK_OFF_CENTRE_RAIL + 0.01) fail(where, `${mark.list}: ${mark.drawn} has its ink ${mark.offX.toFixed(2)}, ${mark.offY.toFixed(2)} px from the centre of its ring (at most ${INK_OFF_CENTRE_RAIL})`);
+  }
+
+  const byList = Map.groupBy(drawn, (mark) => mark.list);
+  for (const [list, rings] of byList) {
+    const xs = rings.map((mark) => mark.centreX);
+    if (Math.max(...xs) - Math.min(...xs) > 0.5) fail(where, `${list}: the rings of the rail stand ${(Math.max(...xs) - Math.min(...xs)).toFixed(2)} px apart sideways`);
+  }
+
+  const worstOf = (marks) => Math.max(...marks.map((mark) => Math.max(Math.abs(mark.offX), Math.abs(mark.offY))));
+  const perKind = [...kinds].sort().map((kind) => `${kind} ${worstOf(drawn.filter((mark) => mark.drawn === kind)).toFixed(2)}`).join(', ');
+  report.notes.push(`${where} rail: ${drawn.length} rings, ink off centre in px at most: ${perKind}`);
+
+  const line = await page.locator('[data-example="Field/LineWithToggle"] [data-ov-layout="line"]').evaluate((root) => {
+    const label = root.querySelector('label').getBoundingClientRect();
+    const toggle = root.querySelector('[role="switch"]').getBoundingClientRect();
+    const row = root.getBoundingClientRect();
+    const place = root.parentElement;
+    const style = getComputedStyle(place);
+    const widthGap = place.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight) - row.width;
+    return { centreOff: toggle.top + toggle.height / 2 - (label.top + label.height / 2), endGap: row.right - toggle.right, startGap: label.left - row.left, widthGap, height: row.height };
+  });
+  if (Math.abs(line.centreOff) > 0.5) fail(where, `Field line: the switch is ${line.centreOff.toFixed(2)} px from the centre of its label`);
+  if (Math.abs(line.endGap) > 0.5) fail(where, `Field line: the switch ends ${line.endGap.toFixed(2)} px short of the end of the line`);
+  if (Math.abs(line.startGap) > 0.5) fail(where, `Field line: the label starts ${line.startGap.toFixed(2)} px in from the start of the line`);
+  if (line.height < 23.99) fail(where, `Field line: ${line.height} px high, 24 at least`);
+  if (Math.abs(line.widthGap) > 0.5) fail(where, `Field line: ${line.widthGap.toFixed(2)} px narrower than its place`);
+  report.notes.push(`${where} field line: switch ${line.centreOff.toFixed(2)} px off its label's centre, ${line.endGap.toFixed(2)} px short of the end of the line, ${line.height} px high`);
+}
+
 // ---- MiddleEllipsis: a cut name is announced and copied once, whole -----------------------------------------------------------
 // Head and tail are two boxes of a flex row, which both engines read as two words (`alertmanager-5d5bcf5596 -qxv45`) and copy with a line
 // break between. The name is the single string `data-ov-full` holds: the accessibility tree (Playwright's aria snapshot, both engines) of
@@ -752,8 +822,8 @@ try {
       }
 
       const { page, context, errors } = await open(browser, partsUrl, viewport);
-      if (ONLY === 'glyphs') {
-        await glyphGeometry(page, where);
+      if (ONLY === 'glyphs' || ONLY === 'rail') {
+        await (ONLY === 'glyphs' ? glyphGeometry(page, where) : railGeometry(page, where));
         if (errors.length) fail(where, `page errors: ${errors.join(' | ')}`);
         await context.close();
         continue;
@@ -765,6 +835,7 @@ try {
       await keyboard(browser, partsUrl, viewport, engineName, where);
       await a11y(page, engineName, where);
       await ellipsisName(page, where);
+      await railGeometry(page, where);
       if (viewportName === viewportNames[0]) {
         await lane(browser, partsUrl, engineName);
         await applied(browser, partsUrl, engineName);

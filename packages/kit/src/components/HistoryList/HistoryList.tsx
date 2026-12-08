@@ -15,12 +15,12 @@ export type HistoryListReadyProps = HistoryListReady<HistoryRow> & HistoryListCo
 export type HistoryListProps = HistoryListFrame & DataAttributes & (HistoryListReadyProps | HistoryListLoading | HistoryListEmpty | HistoryListFailed);
 
 /**
- * The versions of one thing over time, newest first, grouped by calendar day under a header that sticks to the top while its day scrolls. Each
+ * The versions of one thing over time, newest first, grouped by calendar day under a header that sticks to the top while its day scrolls (and says how many versions and gaps the day holds when the list spans more than one day). Each
  * version has a time, a sign on the rail (created, removed, updated, relationship) with its word, a short headline and chips for what changed
  * (`Restarts 0 → 1`; at most three, then a count). Time that nobody observed is kept in line as a gap row: a hatched divider with how long it lasted and nothing else on the page, whose tip and
  * accessible name say from when to when, why, and that changes in it are unknown, not absent: a gap is never folded away and never reads as a quiet time. A version found after a gap has no
  * time (a tilde and a dashed sign): its tip and its name say the span it must have happened in. The start of the history is a row of its own, a tick with its time, whose tip says why it begins
- * there, and the first thing recorded says "first seen", not "created". The footer is the count: `5 versions`, or `500 of 1,204+ versions` when the list holds part.
+ * there, and the first thing recorded says "first seen", not "created". The footer is the count: `5 versions`, or `500 of 1,204+ versions` when the list holds part; in a list of one day, whose header says no count, it also says the gaps as a mark with a number.
  *
  * The list is the caller's data in, the caller's callbacks out: it reads nothing, keeps no selection and no marks, and never sorts (where a row sits is
  * the caller's to say). Instants are text: the decimal digits of microseconds since the Unix epoch. A short list is drawn whole; past a few hundred rows

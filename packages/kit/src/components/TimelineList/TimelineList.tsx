@@ -65,7 +65,7 @@ export function TimelineList({ variant, list }: TimelineListProps) {
       return (
         <Frame variant={variant} list={list} dense={dense} marks={false}>
           <LoadingBody nouns={nouns} />
-          <Footer text={LOADING_FOOTER} partial={false} note={undefined} actions={null} />
+          <Footer text={LOADING_FOOTER} partial={false} gaps={0} note={undefined} actions={null} />
         </Frame>
       );
     case 'empty':
@@ -428,7 +428,7 @@ function ReadyList({ variant, list, nouns, dense }: ReadyListProps) {
         </div>
         <DayProbe probe={probe} />
       </div>
-      <Footer text={footerText(timeline.changes, truncated?.atLeast, nouns)} partial={truncated !== undefined} note={list.note} actions={actions} />
+      <Footer text={footerText(timeline.changes, truncated?.atLeast, nouns)} partial={truncated !== undefined} gaps={timeline.spansDays ? 0 : timeline.gaps} note={list.note} actions={actions} />
     </Frame>
   );
 }

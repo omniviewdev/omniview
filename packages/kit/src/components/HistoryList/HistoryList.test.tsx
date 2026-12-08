@@ -70,6 +70,26 @@ describe('HistoryList rows', () => {
     expect(options().every((option) => option.getAttribute('aria-setsize') === '6')).toBe(true);
   });
 
+  it('says each number once: a list of one day carries its counts in the footer, the gaps as a mark with a number, and its header carries none; a list of two days carries them in the headers', () => {
+    const oneDay: readonly HistoryRow[] = [version('c1', '2026-12-05T09:00:00Z'), version('c2', '2026-12-05T08:00:00Z'), { ...GAP, id: 'g2', span: { from: at('2026-12-05T05:00:00Z'), to: at('2026-12-05T06:00:00Z') } }, { ...GAP, id: 'g3', span: { from: at('2026-12-05T03:00:00Z'), to: at('2026-12-05T04:00:00Z') } }];
+    const { container, unmount } = render(ready({ rows: oneDay }));
+    expect([...container.querySelectorAll('[data-ov-part="day"]')].map((day) => day.textContent)).toEqual(['Saturday, Dec 5']);
+    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('2 versions');
+    const mark = container.querySelector('[data-ov-part="footer"] [data-ov-part="badge"]');
+    expect(mark?.getAttribute('aria-label')).toBe('Gaps: 2');
+    expect(mark?.querySelector('svg[data-ov-glyph="eye-off"]')).not.toBeNull();
+    expect(mark?.previousElementSibling).toBe(container.querySelector('[data-ov-part="count"]'));
+    unmount();
+
+    const quiet = render(ready({ rows: [version('c1', '2026-12-05T09:00:00Z')] }));
+    expect(quiet.container.querySelector('[data-ov-part="footer"] [data-ov-part="badge"]')).toBeNull();
+    quiet.unmount();
+
+    const two = render(ready());
+    expect(two.container.querySelector('[data-ov-part="footer"] [data-ov-part="badge"]')).toBeNull();
+    expect(two.container.querySelector('[data-ov-part="count"]')?.textContent).toBe('4 versions');
+  });
+
   it('names a row in full: the words it draws, in the order it draws them, and the ones it keeps for its tip; and says first that the time of a row found after a gap is unknown', () => {
     render(ready());
     expect(names()).toEqual([

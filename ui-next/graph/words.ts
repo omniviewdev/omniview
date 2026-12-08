@@ -316,7 +316,6 @@ export const TOOLBAR = {
   steps: 'Steps',
   stepsLabel: 'Steps from the centre',
   view: 'Show as',
-  centredOn: (kind: string, name: string): string => `Centred on ${kind} ${name}`,
   stepOption: (count: number): string => plural(count, 'step', 'steps'),
 } as const;
 

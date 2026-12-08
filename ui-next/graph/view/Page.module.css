@@ -144,10 +144,12 @@
     min-block-size: 0;
   }
 
+  /* The switch of the toolbar: its label and the switch on one line as high as the toolbar's other controls. */
   .switch {
     display: inline-flex;
     align-items: center;
     gap: var(--ov-spacing-8);
+    min-height: var(--ov-control-height);
     font: inherit;
     cursor: pointer;
   }

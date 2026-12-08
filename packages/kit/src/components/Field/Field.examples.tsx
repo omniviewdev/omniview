@@ -358,3 +358,13 @@ export const InfoInRow = () => {
     </Field>
   );
 };
+
+/** A switch on a line of a narrow pane: the label at the start, the switch at the end of the line, both centred on it, with no description, no lane and no slot. */
+export const LineWithToggle = () => {
+  const [on, setOn] = useState(true);
+  return (
+    <Field layout="line" label="Show removed resources">
+      <Toggle checked={on} onCheckedChange={setOn} />
+    </Field>
+  );
+};

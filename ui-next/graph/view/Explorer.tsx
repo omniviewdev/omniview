@@ -215,7 +215,7 @@ function Finder({ model, state, say }: FinderProps) {
               <div className={styles.field}>
                 <SearchField label={FINDER.name} value={finder.text} onValueChange={model.setFinderText} />
               </div>
-              <Field label={FINDER.includeRemoved} layout="row">
+              <Field label={FINDER.includeRemoved} layout="line">
                 <Toggle checked={finder.includeRemoved} onCheckedChange={model.setFinderRemoved} />
               </Field>
               <Results model={model} state={state} say={say} />
@@ -258,7 +258,7 @@ function Filters({ model, state }: PaneProps) {
             }
           }}
         />
-        <Field label={FILTERS.showRemoved} layout="row">
+        <Field label={FILTERS.showRemoved} layout="line">
           <Toggle checked={state.ui.showRemoved} onCheckedChange={model.setShowRemoved} />
         </Field>
       </div>
