@@ -48,7 +48,7 @@ const coverage: GraphHistoryCoverageRequest = {
   from: '1',
   to: '2',
 };
-// A find names one type and what its names begin with, in one scope or in every scope.
+// A find names one type and what its names begin with, in one scope or in every scope, and may ask for the removed resources too.
 const find: GraphHistoryFindRequest = {
   target,
   type: 'core::v1::Pod',
@@ -57,6 +57,7 @@ const find: GraphHistoryFindRequest = {
   at: '1700000000123456',
   limit: 50,
   cursor: 'next',
+  includeRemoved: true,
 };
 
 beforeEach(() => transport.call.mockReset());
@@ -78,6 +79,11 @@ describe('graph history client', () => {
     expectTypeOf<keyof GraphHistoryMatch>().toEqualTypeOf<keyof GeneratedMatch>();
     expectTypeOf<keyof GraphHistoryMatches>().toEqualTypeOf<keyof GeneratedMatches>();
     expectTypeOf<keyof GraphHistoryRecordedType>().toEqualTypeOf<keyof GeneratedRecordedType>();
+    // A find that asks for the removed resources says of each match whether it was removed and when, in the generated types as in the generated names.
+    expectTypeOf<NonNullable<GraphHistoryFindRequest['includeRemoved']>>().toEqualTypeOf<GeneratedFindRequest['includeRemoved']>();
+    expectTypeOf<GraphHistoryMatch['removed']>().toEqualTypeOf<GeneratedMatch['removed']>();
+    expectTypeOf<GraphHistoryMatch['removedAt']>().toEqualTypeOf<GeneratedMatch['removedAt']>();
+    expectTypeOf<GraphHistoryMatch['removedGap']>().toEqualTypeOf<GeneratedMatch['removedGap']>();
   });
 
   it.each([

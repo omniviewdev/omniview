@@ -126,9 +126,8 @@ export type GraphHistoryNeighbourhoodRequest = {
 /**
  * The resources of one type whose names begin with a prefix, as of an instant.
  *
- * It finds the resources that exist at the instant, and only those: one that was removed before it, or began after it, is not found, and each match says
- * whether it still exists now. Something that no longer exists is found as of an instant at which it did. The read is of one type of the connection, in one
- * scope or in every scope the caller may read.
+ * It finds the resources that exist at the instant: one that was removed before it, or began after it, is not found, unless `includeRemoved` asks for the
+ * removed resources too. Each match says whether it still exists now. The read is of one type of the connection, in one scope or in every scope the caller may read.
  */
 export type GraphHistoryFindRequest = {
   /** The connection. A resource is not allowed. */
@@ -145,6 +144,12 @@ export type GraphHistoryFindRequest = {
   readonly limit?: number;
   /** The `next` of the page before. */
   readonly cursor?: string;
+  /**
+   * Also find the resources that were removed before the instant, each as its last state: see `GraphHistoryMatch`. The read then has to consider every resource of the scope that was
+   * ever recorded, so a find of a whole type, or with a short prefix, may meet the bound on its work often: its page is then short, or empty, and has a `next`. Follow `next` until
+   * it is empty, and never take an empty page for the end of the list.
+   */
+  readonly includeRemoved?: boolean;
 };
 
 /**
@@ -244,6 +249,10 @@ export type GraphHistoryCoverage = {
   /** How many populations were not observed, when more than `unobserved` lists. */
   readonly unobservedTotal: number;
   readonly historyStart: GraphHistoryInstant;
+  /**
+   * True when the read reaches before `historyStart`, so that the answer covers only the part from it on. A find that asks for the removed resources reaches back without a bound:
+   * it is true of it whenever the retention has deleted history, whether or not a removed resource was left out.
+   */
   readonly beforeHistoryStart: boolean;
 };
 
@@ -275,16 +284,38 @@ export type GraphHistoryNeighbourhood = {
   readonly truncation: GraphHistoryTruncation;
 };
 
-/** One resource of a find. `state` says whether it exists now, compared with the instant that was read: a window never offers a live link to a resource that is gone. */
+/**
+ * One resource of a find: one that exists at the instant that was read, as it was then or, when the find asked for the removed resources (`includeRemoved`), one that did not exist
+ * then and had existed before it, as its last state.
+ *
+ * `removed` asks whether the resource existed at the instant that was read, and `state` how its name stands now, compared with the state that was returned of it. These are all the
+ * answers that go together:
+ *
+ * - `removed` false, `state` `live`: it existed at the instant, and exists now as the same object.
+ * - `removed` false, `state` `historical`: it existed at the instant, and its name now holds another object.
+ * - `removed` false, `state` `removed`: it existed at the instant, and has been removed since.
+ * - `removed` true, `state` `removed`: it did not exist at the instant, its last state having ended, and does not exist now.
+ * - `removed` true, `state` `live`: it did not exist at the instant, its last state having ended, and is back now as the same object.
+ * - `removed` true, `state` `historical`: it did not exist at the instant, its last state having ended, and its name now holds another object.
+ *
+ * A find of the state now, with no instant, returns the first and the fourth of these only. A window never offers a live link to a resource that is gone.
+ */
 export type GraphHistoryMatch = {
   readonly resource: GraphHistoryResource;
   readonly state: GraphHistoryNodeState;
+  /** True when the resource did not exist at the instant that was read. Only a find that asked for the removed resources has such a match. */
+  readonly removed: boolean;
+  /** When the last state of a removed resource ended, as the host noticed it: at or before the instant that was read. Empty when `removed` is false. */
+  readonly removedAt: GraphHistoryInstant;
+  /** As `GraphHistoryNodeChange.atGap` says of a change: the resource was removed after `removedGap` and no later than `removedAt`. Empty when the host saw the removal, and when `removed` is false. */
+  readonly removedGap: GraphHistoryInstant;
 };
 
 /**
  * A page of the resources a find matched, in ascending order of scope and then name, byte for byte. `next` is the cursor of the next page, empty on the last. A
  * page may hold fewer matches than its limit, or none, and still have a `next`, when the bound on the work of the read ended it (`truncation` names `scan`): an
- * empty page is not the end of the list.
+ * empty page is not the end of the list. A find that asked for the removed resources of a history that the retention has trimmed has `coverage.beforeHistoryStart`: the resources
+ * that were removed before `coverage.historyStart` are not found, whether or not there were any.
  */
 export type GraphHistoryMatches = {
   readonly matches: readonly GraphHistoryMatch[];

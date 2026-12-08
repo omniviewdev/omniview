@@ -1079,8 +1079,9 @@ export class GraphHistoryEdgeChange {
  * GraphHistoryFindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now.
  * 
  * The read is of one type of one connection, within one scope or within every scope the caller may read. It finds the
- * resources that exist at the instant, and only those: one that was removed before it, or began after it, is not found, and
- * each match says whether it still exists now. Something that no longer exists is found as of an instant at which it did.
+ * resources that exist at the instant: one that was removed before it, or began after it, is not found, unless the request
+ * asks for the resources that were removed too (IncludeRemoved). Each match says whether it still exists now. Something that
+ * no longer exists is found as of an instant at which it did, or by asking for the removed resources.
  */
 export class GraphHistoryFindRequest {
     /**
@@ -1120,6 +1121,14 @@ export class GraphHistoryFindRequest {
      */
     "cursor": string;
 
+    /**
+     * IncludeRemoved asks for the resources that were removed before the instant as well: each is returned as its last state,
+     * with removed set. A find of a whole type, or with a short prefix, may meet the bound on the work of the read often, and
+     * its page is then short, or empty, and has a cursor: follow the cursor until it is empty, and never take an empty page
+     * for the end of the list. See graphhistory.FindQuery.
+     */
+    "includeRemoved": boolean;
+
     /** Creates a new GraphHistoryFindRequest instance. */
     constructor($$source: Partial<GraphHistoryFindRequest> = {}) {
         if (!("target" in $$source)) {
@@ -1142,6 +1151,9 @@ export class GraphHistoryFindRequest {
         }
         if (!("cursor" in $$source)) {
             this["cursor"] = "";
+        }
+        if (!("includeRemoved" in $$source)) {
+            this["includeRemoved"] = false;
         }
 
         Object.assign(this, $$source);
@@ -1282,16 +1294,36 @@ export class GraphHistoryInfoRequest {
 }
 
 /**
- * GraphHistoryMatch is one resource of a find.
+ * GraphHistoryMatch is one resource of a find: one that exists at the instant that was read, as it was then or, when the find
+ * asked for the resources that were removed, one that did not exist then and had existed before it, as its last state. What
+ * each combination of Removed and State means is set out in the documentation of graphhistory.Match.
  */
 export class GraphHistoryMatch {
     "resource": GraphHistoryResource;
 
     /**
-     * State says whether the resource exists now, compared with the instant that was read. A view offers a live link only to a
-     * resource that is live.
+     * State says whether the resource exists now, compared with the state that was returned of it. A view offers a live link
+     * only to a resource that is live.
      */
     "state": graphhistory$0.NodeState;
+
+    /**
+     * Removed is true when the resource did not exist at the instant that was read. Only a find that asked for the removed
+     * resources has such a match.
+     */
+    "removed": boolean;
+
+    /**
+     * RemovedAt is when the last state of a removed resource ended, as the host noticed it: at or before the instant that was
+     * read. It is empty when Removed is false.
+     */
+    "removedAt": graphhistory$0.Instant;
+
+    /**
+     * RemovedGap says of RemovedAt what AtGap says of the instant of a change: the resource was removed some time after
+     * RemovedGap and no later than RemovedAt. It is empty when the host saw the removal, and when Removed is false.
+     */
+    "removedGap": graphhistory$0.Instant;
 
     /** Creates a new GraphHistoryMatch instance. */
     constructor($$source: Partial<GraphHistoryMatch> = {}) {
@@ -1300,6 +1332,15 @@ export class GraphHistoryMatch {
         }
         if (!("state" in $$source)) {
             this["state"] = graphhistory$0.NodeState.$zero;
+        }
+        if (!("removed" in $$source)) {
+            this["removed"] = false;
+        }
+        if (!("removedAt" in $$source)) {
+            this["removedAt"] = "";
+        }
+        if (!("removedGap" in $$source)) {
+            this["removedGap"] = "";
         }
 
         Object.assign(this, $$source);
@@ -1320,7 +1361,9 @@ export class GraphHistoryMatch {
 
 /**
  * GraphHistoryMatches is a page of the resources a find matched, in ascending order of scope and then name, byte for byte.
- * Its truncation names rows when the page limit cut the answer, and scan when the bound on the work of the read did.
+ * Its truncation names rows when the page limit cut the answer, and scan when the bound on the work of the read did. A find
+ * that asked for the removed resources of a history that the retention has trimmed has beforeHistoryStart in its coverage:
+ * the resources that were removed before historyStart are not found, whether or not there were any.
  */
 export class GraphHistoryMatches {
     "matches": GraphHistoryMatch[];

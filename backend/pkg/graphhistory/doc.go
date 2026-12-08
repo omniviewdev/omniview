@@ -5,9 +5,9 @@
 // A [Backend] has three parts. The [Sink] takes what the host's ingest observes: environments, and for each
 // population (an environment, a resource type and a scope) snapshots, changes and resets. The [Reader] answers the reads
 // of the windows: the history of one resource, the neighbourhood of a resource at an instant, the resources of a type
-// whose names begin with a prefix, the changes of a window, the coverage of a connection, one bounded statement and a
-// catalog. [Maintenance] keeps the history within the age and the size the person chose, one paced step at a time. The
-// host has no other way in.
+// whose names begin with a prefix (and, when asked, those of them that are gone), the changes of a window, the coverage of
+// a connection, one bounded statement and a catalog. [Maintenance] keeps the history within the age and the size the
+// person chose, one paced step at a time. The host has no other way in.
 //
 // # What the host guarantees, and what it asks
 //
@@ -57,6 +57,17 @@
 // ends no gap. The history reads the gaps of the populations of a page within the bounds of the read of the page, and a
 // result that left some unread says so with [CauseScan]: an entry without a gap is then not known to have been seen as it
 // happened.
+//
+// # What is gone
+//
+// A find reads the resources that exist at an instant, and can read, with them, those that had existed and did not
+// ([FindQuery.IncludeRemoved]): each is returned as its last state, with [Match.Removed] set, [Match.RemovedAt] the instant
+// that state ended and [Match.RemovedGap] the start of the gap it ended in, as a version says it ([Version.ToGap]). Whether a
+// resource existed at the instant that was read ([Match.Removed]) is not whether it exists now ([Match.State]): the
+// documentation of [Match] says what each combination means. The history holds only what its retention keeps, so such a
+// find is complete only for the resources that were removed since the history start, and says so with
+// [Coverage.BeforeHistoryStart] once the retention has deleted history. It must consider every resource of its scope, so a
+// broad one meets the bound on its work: its page is then short, or empty, and has a cursor, and the caller continues from it.
 //
 // # Building an implementation
 //

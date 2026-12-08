@@ -189,6 +189,41 @@ func TestGraphHistoryDeletesTheOldestPartOfAHistoryThatIsOverItsSizeLimit(t *tes
 	assert.Equal(t, graphhistory.InstantOf(maintenanceNow().Add(-time.Hour)), young.backend.requests[0].Horizon, "the last hour is never deleted for its size")
 }
 
+func TestGraphHistoryTrimsAHistoryYoungerThanItsRetentionFromItsFirstWrite(t *testing.T) {
+	// The retention is thirty days and the history began two days ago. The horizon of the retention lies before the first
+	// write, where nothing was recorded, and the history starts at its first write and not at that horizon: the part to
+	// delete for the size is reckoned from the start that the history reports.
+	now := maintenanceNow()
+	first := now.AddDate(0, 0, -2)
+	retention := now.AddDate(0, 0, -30)
+	micros := func(instant graphhistory.Instant) int64 {
+		value, err := instant.Micros()
+		require.NoError(t, err)
+		return value
+	}
+
+	over := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 20}, invocation.NewScope(invocation.TrustedUI))
+	over.backend.usage = graphhistory.Usage{UsedBytes: 2 << 20, HistoryStart: graphhistory.InstantOf(first)}
+	over.service.trim(context.Background())
+	require.Len(t, over.backend.requests, 1)
+	horizon := over.backend.requests[0].Horizon
+	assert.Equal(t, graphhistory.InstantOf(first.Add(now.Sub(first)/graphHistoryTrimShare)), horizon, "the oldest eighth of what is recorded goes, reckoned from the first write")
+	assert.Greater(t, micros(horizon), micros(graphhistory.InstantOf(first)), "so the horizon reaches into what was recorded")
+
+	within := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	within.backend.usage = graphhistory.Usage{UsedBytes: 1 << 20, HistoryStart: graphhistory.InstantOf(first)}
+	within.service.trim(context.Background())
+	require.Len(t, within.backend.requests, 1)
+	assert.Equal(t, graphhistory.InstantOf(retention), within.backend.requests[0].Horizon, "a history within its size is kept for the retention, which here is all of it")
+	assert.Less(t, micros(within.backend.requests[0].Horizon), micros(graphhistory.InstantOf(first)), "the history is asked all the same, and a horizon before its first write moves no start")
+
+	empty := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 20}, invocation.NewScope(invocation.TrustedUI))
+	empty.backend.usage = graphhistory.Usage{UsedBytes: 2 << 20, HistoryStart: ""}
+	empty.service.trim(context.Background())
+	require.Len(t, empty.backend.requests, 1)
+	assert.Equal(t, graphhistory.InstantOf(retention), empty.backend.requests[0].Horizon, "a history that has recorded nothing has no start to reckon a share from")
+}
+
 func TestGraphHistoryLetsTheSinkRecordAgainAfterItFreedRoom(t *testing.T) {
 	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
 	rig.backend.usage = graphhistory.Usage{UsedBytes: 1, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}
