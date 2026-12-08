@@ -179,20 +179,26 @@ func TestAPluginWhoseStartFailedOffersStartAgain(t *testing.T) {
 
 	starting := describe(devPlugin("p", "Plugin", "resource"), idle("p"), nil, ActionStart, "")
 	assert.Equal(t, PhaseStarting, starting.Phase)
-	assert.Equal(t, []ActionState{{Action: ActionStart, Disabled: "The plugin is starting."}, {Action: ActionStop}}, starting.Actions)
+	assert.Equal(t, []ActionState{{Action: ActionStart, Disabled: "The plugin is starting."}, {Action: ActionStop, Disabled: "The plugin is starting."}}, starting.Actions)
 }
 
-func TestABusyPluginOffersOnlyStop(t *testing.T) {
+func TestABusyPluginOffersNothingUntilItsActionEnds(t *testing.T) {
 	plugin := describe(devPlugin("p", "Plugin", "ui", "resource"), ready("p", "g1"), nil, ActionReload, "")
 
 	assert.Equal(t, ActionReload, plugin.Busy)
 	assert.Equal(t, []ActionState{
 		{Action: ActionRestart, Disabled: "The plugin is reloading."}, {Action: ActionRebuild, Disabled: "The plugin is reloading."},
-		{Action: ActionReload, Disabled: "The plugin is reloading."}, {Action: ActionStop},
-	}, plugin.Actions)
+		{Action: ActionReload, Disabled: "The plugin is reloading."}, {Action: ActionStop, Disabled: "The plugin is reloading."},
+	}, plugin.Actions, "the service refuses every action while one runs, stop too, so none is offered")
 
 	stopping := describe(devPlugin("p", "Plugin", "ui", "resource"), ready("p", "g1"), nil, ActionStop, "")
 	assert.Equal(t, "The plugin is stopping.", disabled(t, stopping, ActionStop))
+
+	building := describe(devPlugin("p", "Plugin", "ui", "resource"), devserver.DevServerState{
+		Mode: devserver.DevServerModeManaged, GoStatus: devserver.DevProcessStatusBuilding, BuildStatus: devserver.StageBuilding,
+	}, nil, "", "")
+	assert.Equal(t, PhaseBuilding, building.Phase)
+	assert.Empty(t, disabled(t, building, ActionStop), "a build the watcher runs is no action of the service: it can be stopped")
 }
 
 func TestTheRunningActionIsSaidBeforeAnythingElse(t *testing.T) {

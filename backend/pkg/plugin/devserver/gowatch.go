@@ -678,10 +678,7 @@ func (gw *goWatcherProcess) runGoBuild() error {
 			}
 		}
 
-		problems := parseGoProblems(errOutput, gw.devPath)
-		if len(problems) == 0 {
-			problems = []Problem{unlocatedProblem(logSourceGoBuild, errOutput)}
-		}
+		problems := buildFailureProblems(gw.devPath, errOutput, err)
 		return &compileError{
 			err:      apperror.New(apperror.TypePluginBuildFailed, http.StatusInternalServerError, "Plugin build failed", errOutput),
 			problems: problems,
@@ -785,12 +782,28 @@ type compileError struct {
 func (c *compileError) Error() string { return c.err.Error() }
 func (c *compileError) Unwrap() error { return c.err }
 
+// buildFailureProblems are the problems of a failed `go build`: the compiler's,
+// each with its place, else one that says what the failure was. A build that
+// failed before it printed anything (the go tool is not there, or it was
+// killed) says why with the error of the command.
+func buildFailureProblems(devPath, errOutput string, runErr error) []Problem {
+	if problems := parseGoProblems(errOutput, devPath); len(problems) > 0 {
+		return problems
+	}
+	message := strings.TrimSpace(errOutput)
+	if message == "" {
+		message = runErr.Error()
+	}
+	return []Problem{unlocatedProblem(logSourceGoBuild, message)}
+}
+
 // reportBuildProblems replaces the build's problems with what the build that
 // just ended found: the compiler's problems, one problem for a failure after
 // the compile (installing or attesting the binary), none for a success. A
-// build that was cancelled because the watcher stops says nothing.
+// build that was cancelled because the watcher stops says nothing: killed with
+// it, the compiler fails with an exit error that is not a cancellation.
 func (gw *goWatcherProcess) reportBuildProblems(result error) {
-	if gw.reportProblems == nil || errors.Is(result, context.Canceled) {
+	if gw.reportProblems == nil || errors.Is(result, context.Canceled) || gw.ctx.Err() != nil {
 		return
 	}
 	var compile *compileError

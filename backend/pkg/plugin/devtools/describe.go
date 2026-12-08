@@ -282,12 +282,12 @@ func actionsOf(plugin Plugin, managed bool) []ActionState {
 	return actions
 }
 
+// disabledReason says why an action cannot run now; empty when it can. While
+// an action of the service runs, none can: the service runs one at a time for
+// a plugin, so offering stop then would offer what it refuses.
 func disabledReason(plugin Plugin, action Action) string {
-	if plugin.Busy != "" && action != ActionStop {
+	if plugin.Busy != "" {
 		return busyWord(plugin.Busy)
-	}
-	if plugin.Busy == ActionStop {
-		return busyWord(ActionStop)
 	}
 	switch action {
 	case ActionRebuild:

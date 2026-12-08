@@ -219,6 +219,12 @@ func (s *Service) remake() (Snapshot, bool, []func()) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.known = records
+	// Why an action failed is said of a plugin that is linked: one that was unlinked and is linked again later starts with no failure.
+	for id := range s.failures {
+		if _, ok := records[id]; !ok && s.busy[id] == "" {
+			delete(s.failures, id)
+		}
+	}
 	previous := s.last
 	changed := previous.Revision == 0 || !reflect.DeepEqual(plugins, previous.Plugins)
 	if changed {

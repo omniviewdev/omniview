@@ -368,6 +368,28 @@ func TestAFailedStartIsSaidAndTheNextStartClearsIt(t *testing.T) {
 	assert.Empty(t, plugin.Error)
 }
 
+// Why an action failed is said of a plugin that is linked: a plugin unlinked
+// after a failed start, and linked again, is stopped and not failed.
+func TestAFailureIsForgottenWithItsPluginWhenItIsUnlinked(t *testing.T) {
+	stopped := devPlugin("p", "Plugin", "ui", "resource")
+	stopped.Phase = "Stopped"
+	host := newFakeHost(stopped)
+	host.fail["start"] = errors.New("pkg/main.go:3:1: syntax error: unexpected }")
+	service, _ := newService(t, host)
+	_, err := service.Start(context.Background(), "p")
+	require.Error(t, err)
+	require.Equal(t, PhaseFailed, service.List().Plugins[0].Phase)
+
+	host.set(func(h *fakeHost) { delete(h.plugins, "p") })
+	require.Empty(t, service.List().Plugins, "unlinked")
+	host.set(func(h *fakeHost) { h.plugins["p"] = stopped })
+
+	linkedAgain, err := service.Get("p")
+	require.NoError(t, err)
+	assert.Equal(t, PhaseStopped, linkedAgain.Phase)
+	assert.Empty(t, linkedAgain.Error)
+}
+
 func TestAPluginRunsOneActionAtATime(t *testing.T) {
 	host := newFakeHost(devPlugin("p", "Plugin", "ui", "resource"))
 	host.states["p"] = ready("p", "g1")
@@ -386,9 +408,11 @@ func TestAPluginRunsOneActionAtATime(t *testing.T) {
 	assert.Equal(t, ActionRebuild, busy.Busy)
 	assert.Equal(t, []ActionState{
 		{Action: ActionRestart, Disabled: "A build is running."}, {Action: ActionRebuild, Disabled: "A build is running."},
-		{Action: ActionReload, Disabled: "A build is running."}, {Action: ActionStop},
+		{Action: ActionReload, Disabled: "A build is running."}, {Action: ActionStop, Disabled: "A build is running."},
 	}, busy.Actions)
 	_, err = service.Reload(context.Background(), "p")
+	requireConflict(t, err, "A build is running.")
+	_, err = service.Stop(context.Background(), "p")
 	requireConflict(t, err, "A build is running.")
 
 	close(host.release)

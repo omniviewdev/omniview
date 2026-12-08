@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -47,7 +48,8 @@ func hostCatalog(families []HostTools) ([]ToolInfo, map[string]hostCall) {
 	var catalog []ToolInfo
 	calls := map[string]hostCall{}
 	for _, family := range families {
-		declared := family.Tools()
+		// A copy: the family's slice is its own, and the relay may sort in two goroutines at once.
+		declared := slices.Clone(family.Tools())
 		sort.SliceStable(declared, func(i, j int) bool { return declared[i].Name < declared[j].Name })
 		for _, tool := range declared {
 			info := toolInfo(family.ID(), family.Name(), tool.Descriptor)

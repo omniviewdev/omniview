@@ -766,7 +766,8 @@ func (r *Relay) toolsChanged() {
 // finalizeCatalog sorts the catalog and marks the tools whose MCP name is
 // taken twice as conflicts. A name the host's own tool holds (list_connections,
 // a grouped resource tool, a host family's tool) stays the host's: a plugin's
-// tool cannot take it or knock it out.
+// tool cannot take it or knock it out. So does a host family's ID, which is
+// its policy switch's key: no tool of a plugin that bears it is offered.
 func finalizeCatalog(catalog []ToolInfo) {
 	sort.SliceStable(catalog, func(i, j int) bool {
 		if catalog[i].MCPName != catalog[j].MCPName {
@@ -777,7 +778,11 @@ func finalizeCatalog(catalog []ToolInfo) {
 	owns := func(tool ToolInfo) bool { return tool.BuiltIn || tool.Group != "" || tool.Host }
 	counts := make(map[string]int, len(catalog))
 	hostNames := make(map[string]bool)
+	families := make(map[string]bool)
 	for _, tool := range catalog {
+		if tool.Host {
+			families[tool.PluginID] = true
+		}
 		if tool.Status == StatusOK || tool.Status == StatusConflict {
 			counts[tool.MCPName]++
 			if owns(tool) && tool.Status == StatusOK {
@@ -788,6 +793,9 @@ func finalizeCatalog(catalog []ToolInfo) {
 	for i := range catalog {
 		tool := &catalog[i]
 		if tool.Status == StatusOK && counts[tool.MCPName] > 1 && (!owns(*tool) || !hostNames[tool.MCPName]) {
+			tool.Status = StatusConflict
+		}
+		if tool.Status == StatusOK && !tool.Host && families[tool.PluginID] {
 			tool.Status = StatusConflict
 		}
 	}

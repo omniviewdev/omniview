@@ -1,6 +1,8 @@
 package devserver
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -149,4 +151,33 @@ func TestInstanceNumbersItsLinesAndTellsViteProblems(t *testing.T) {
 	assert.Len(t, told[0], 1)
 	assert.Empty(t, told[1])
 	assert.Empty(t, inst.Problems())
+}
+
+func TestABuildThatFailedBeforeItPrintedAnythingSaysWhy(t *testing.T) {
+	blank := buildFailureProblems("/src/p", "  \n", errors.New(`exec: "go": executable file not found in $PATH`))
+	require.Len(t, blank, 1)
+	assert.Equal(t, `exec: "go": executable file not found in $PATH`, blank[0].Message, "a problem with no words is of no use")
+
+	located := buildFailureProblems("/src/p", "# p/pkg\npkg/main.go:3:1: undefined: x\n", errors.New("exit status 1"))
+	require.Len(t, located, 1)
+	assert.Equal(t, "undefined: x", located[0].Message)
+	assert.Equal(t, 3, located[0].Line)
+}
+
+// A build the watcher's stop kills ends with the exit error of a killed
+// compiler, which is no cancellation: it must not be told as a problem of the
+// source.
+func TestABuildKilledWithTheWatcherReportsNoProblem(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	var told [][]Problem
+	watcher := &goWatcherProcess{ctx: ctx, pluginID: "p", reportProblems: func(_ string, problems []Problem) { told = append(told, problems) }}
+	failed := &compileError{err: errors.New("signal: killed"), problems: []Problem{{Source: logSourceGoBuild, Severity: SeverityError}}}
+
+	watcher.reportBuildProblems(failed)
+	require.Len(t, told, 1, "a build that failed while the watcher runs is told")
+	assert.Equal(t, failed.problems, told[0])
+
+	cancel()
+	watcher.reportBuildProblems(failed)
+	assert.Len(t, told, 1, "and not when the watcher was stopped")
 }
