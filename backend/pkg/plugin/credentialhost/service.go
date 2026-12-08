@@ -66,9 +66,14 @@ func (g *Generation) stillBound(b *binding) bool {
 }
 
 // requester is who a call of the lease source is made for: the plugin of this bind, and the connection, the slot and the set revision
-// of the binding whose reference was presented, with the target that the plugin reported with the call, when it made one.
+// of the binding whose reference was presented, with the target that the plugin reported with the call, when it made one. For an input of
+// an operation (BeginOperation) it is the plugin and the input, with no connection, no set and no target: the SDK passes none for an
+// input, and what a plugin says of one would not be looked at.
 func (g *Generation) requester(b *binding, target []credential.Claim) Requester {
-	return Requester{Plugin: g.plugin, Connection: b.connection, Slot: b.slot, Revision: b.revision, Bind: g.id, Target: target}
+	if b.operation != nil {
+		return Requester{Plugin: g.plugin, Connection: "", Slot: b.slot, Revision: 0, Bind: g.id, Target: nil, Input: true}
+	}
+	return Requester{Plugin: g.plugin, Connection: b.connection, Slot: b.slot, Revision: b.revision, Bind: g.id, Target: target, Input: false}
 }
 
 // Get returns the current lease of the credential the reference is bound to. The reference is authorized when the call
@@ -96,6 +101,9 @@ func (g *Generation) Get(ctx context.Context, ref []byte, target []credential.Cl
 	if err != nil {
 		g.refuse(lease, err)
 		return credential.Lease{}, failure(b, err)
+	}
+	if b.operation != nil {
+		b.operation.served(b.slot, b.credentialID, &lease)
 	}
 	return lease, nil
 }
@@ -169,7 +177,7 @@ var errNotReported = errors.New("the rejection was not reported")
 // dealt with, and a report on a revoked reference is refused whatever became of it at the source.
 func (g *Generation) Invalidate(ctx context.Context, ref, handle []byte, revision uint64, reason credential.RejectionReason) error {
 	b := g.authorize(ref)
-	if b == nil {
+	if b == nil || b.operation != nil {
 		return errDenied()
 	}
 	if reason != credential.TargetRejected {
@@ -278,7 +286,7 @@ func (g *Generation) open(ctx context.Context, ref []byte) (*binding, *watch) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	b := g.refs[digest]
-	if b == nil || !b.live {
+	if b == nil || !b.live || b.operation != nil {
 		return nil, nil
 	}
 	w := &watch{

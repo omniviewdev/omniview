@@ -130,6 +130,9 @@ type binding struct {
 	watches map[*watch]struct{}
 	// rejected is the report of the newest lease that was reported on the reference, and its outcome.
 	rejected *rejection
+	// operation is the operation that the reference was minted for, for an input of an issuer plugin's operation (BeginOperation), and nil
+	// for a binding of a connection. Such a reference can be used for a Get, and for nothing else.
+	operation *Operation
 }
 
 // Attachment is a source set that Prepare has minted for a connection and that the plugin has not acknowledged yet: the
@@ -238,6 +241,7 @@ func (g *Generation) Prepare(id string, slots map[string]CredentialID) (*Attachm
 			live:         false,
 			watches:      nil,
 			rejected:     nil,
+			operation:    nil,
 		}
 		g.refs[b.digest] = b
 		set.bindings = append(set.bindings, b)
