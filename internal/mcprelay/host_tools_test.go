@@ -42,7 +42,9 @@ func (f *fakeFamily) Tools() []sdktools.Tool {
 				Annotations: sdktools.Annotations{ReadOnly: new(true), Destructive: new(false)},
 			},
 			Handler: func(_ *sdktypes.PluginContext, arguments json.RawMessage) (*sdktools.Result, error) {
-				var request struct{ Word string }
+				var request struct {
+					Word string `json:"word"`
+				}
 				if err := json.Unmarshal(arguments, &request); err != nil {
 					return nil, err
 				}

@@ -45,7 +45,6 @@ func TestManager_StartupFailureRetainsOutputAfterCleanup(t *testing.T) {
 	_, err := mgr.StartDevServerForPath("install-failure", source)
 	require.Error(t, err)
 	require.False(t, mgr.IsManaged("install-failure"))
-	require.Empty(t, mgr.GetDevServerLogs("install-failure", 200))
 	var startup *StartupError
 	require.ErrorAs(t, err, &startup)
 	var output strings.Builder
@@ -53,6 +52,12 @@ func TestManager_StartupFailureRetainsOutputAfterCleanup(t *testing.T) {
 		output.WriteString(entry.Message)
 	}
 	require.Contains(t, output.String(), "dependency resolution failed: incompatible peer")
+	// The failed start keeps its output readable after its cleanup, until the next start.
+	var kept strings.Builder
+	for _, entry := range mgr.GetDevServerLogs("install-failure", 200) {
+		kept.WriteString(entry.Message)
+	}
+	require.Contains(t, kept.String(), "dependency resolution failed: incompatible peer")
 }
 
 func TestNewDevServerManager(t *testing.T) {

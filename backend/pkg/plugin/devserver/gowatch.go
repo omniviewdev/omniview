@@ -682,7 +682,7 @@ func (gw *goWatcherProcess) runGoBuild() error {
 		if len(problems) == 0 {
 			problems = []Problem{unlocatedProblem(logSourceGoBuild, errOutput)}
 		}
-		return &compileFailure{
+		return &compileError{
 			err:      apperror.New(apperror.TypePluginBuildFailed, http.StatusInternalServerError, "Plugin build failed", errOutput),
 			problems: problems,
 		}
@@ -776,14 +776,14 @@ func (gw *goWatcherProcess) syncPluginYaml() error {
 	return nil
 }
 
-// compileFailure is a failed compile and the problems the compiler reported.
-type compileFailure struct {
+// compileError is a failed compile and the problems the compiler reported.
+type compileError struct {
 	err      error
 	problems []Problem
 }
 
-func (c *compileFailure) Error() string { return c.err.Error() }
-func (c *compileFailure) Unwrap() error { return c.err }
+func (c *compileError) Error() string { return c.err.Error() }
+func (c *compileError) Unwrap() error { return c.err }
 
 // reportBuildProblems replaces the build's problems with what the build that
 // just ended found: the compiler's problems, one problem for a failure after
@@ -793,7 +793,7 @@ func (gw *goWatcherProcess) reportBuildProblems(result error) {
 	if gw.reportProblems == nil || errors.Is(result, context.Canceled) {
 		return
 	}
-	var compile *compileFailure
+	var compile *compileError
 	switch {
 	case result == nil:
 		gw.reportProblems(gw.pluginID, nil)

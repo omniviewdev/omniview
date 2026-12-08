@@ -5,11 +5,12 @@ import (
 	"testing"
 
 	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/stretchr/testify/require"
+
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	sdktools "github.com/omniviewdev/plugin-sdk/pkg/v1/tools"
-	"github.com/stretchr/testify/require"
 )
 
 func TestResourceGroupToolsAreTheSameForEveryPlugin(t *testing.T) {
@@ -66,13 +67,13 @@ func TestResourceGroupOperations(t *testing.T) {
 				}
 				require.NoError(t, resolved.Validate(args))
 				delete(args, "connection_id")
-				raw, err := json.Marshal(args)
-				require.NoError(t, err)
-				selected, err := resourceGroupSelectedOperation(tool.Group, raw)
-				require.NoError(t, err)
+				raw, marshalErr := json.Marshal(args)
+				require.NoError(t, marshalErr)
+				selected, selectErr := resourceGroupSelectedOperation(tool.Group, raw)
+				require.NoError(t, selectErr)
 				require.Equal(t, operation, selected.name)
-				_, err = parseResourceGroupArguments(selected, raw)
-				require.NoError(t, err)
+				_, parseErr := parseResourceGroupArguments(selected, raw)
+				require.NoError(t, parseErr)
 			})
 		}
 		require.Error(t, resolved.Validate(map[string]any{"connection_id": "cluster", "arguments": map[string]any{}}))
@@ -176,8 +177,8 @@ func TestResolveResourceGroupTool(t *testing.T) {
 		{"ambiguous", string(valid), "alpha", "cluster", []ToolInfo{tool, tool}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, _, err := resolveResourceGroupTool(op, tc.plugin, tc.connection, []byte(tc.raw), tc.catalog)
-			require.Error(t, err)
+			_, _, resolveErr := resolveResourceGroupTool(op, tc.plugin, tc.connection, []byte(tc.raw), tc.catalog)
+			require.Error(t, resolveErr)
 		})
 	}
 }

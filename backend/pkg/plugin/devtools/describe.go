@@ -189,12 +189,16 @@ func describe(info plugintypes.PluginInfo, state devserver.DevServerState, probl
 		plugin.Error = cmp.Or(failure, failedRecord(info))
 	}
 	plugin.Phase = phaseOf(managed, plugin.Error != "", state, busy)
-	plugin.Actions = actionsOf(plugin)
+	plugin.Actions = actionsOf(plugin, managed)
 	return plugin
 }
 
+// stageCount is how many stages a plugin has at most: build, ui, backend and controllers.
+const stageCount = 4
+
+// stagesOf are the stages a plugin's source needs, in the order they run.
 func stagesOf(plugin Plugin, state devserver.DevServerState) []Stage {
-	stages := make([]Stage, 0, 4)
+	stages := make([]Stage, 0, stageCount)
 	if plugin.Backend {
 		stages = append(stages, Stage{Name: "build", State: string(state.BuildStatus)})
 	}
@@ -258,13 +262,17 @@ func busyWord(action Action) string {
 }
 
 // actionsOf is what a plugin offers in its state, the one it needs most first:
-// start a stopped plugin, rebuild a failed backend, else restart.
-func actionsOf(plugin Plugin) []ActionState {
-	if plugin.Phase == PhaseStopped {
-		return []ActionState{{Action: ActionStart, Disabled: ""}}
-	}
+// start a plugin that no dev server runs (stopped, starting, or whose start
+// failed: nothing runs to rebuild or reload), rebuild a failed backend, else
+// restart.
+func actionsOf(plugin Plugin, managed bool) []ActionState {
 	order := []Action{ActionRestart, ActionRebuild, ActionReload, ActionStop}
-	if plugin.Phase == PhaseFailed && plugin.Backend {
+	switch {
+	case plugin.Phase == PhaseStopped:
+		order = []Action{ActionStart}
+	case !managed:
+		order = []Action{ActionStart, ActionStop}
+	case plugin.Phase == PhaseFailed && plugin.Backend:
 		order = []Action{ActionRebuild, ActionRestart, ActionReload, ActionStop}
 	}
 	actions := make([]ActionState, 0, len(order))

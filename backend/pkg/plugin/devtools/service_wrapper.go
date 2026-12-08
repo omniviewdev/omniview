@@ -54,7 +54,7 @@ func (w *ServiceWrapper) ServiceShutdown() error {
 // List returns every development plugin.
 func (w *ServiceWrapper) List() Snapshot { return w.Service.List() }
 
-// Start starts a stopped development plugin and waits until it is ready.
+// Start starts a development plugin that is stopped or whose start failed, and waits until it is ready.
 func (w *ServiceWrapper) Start(ctx context.Context, id string) (Plugin, error) {
 	return w.Service.Start(ctx, id)
 }

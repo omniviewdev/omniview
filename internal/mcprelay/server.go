@@ -1118,7 +1118,7 @@ func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, arg
 		if !approved {
 			return errorResult("the user denied this call or authorization expired"), nil
 		}
-		if err := r.authority.approveResolvedResource(ctx); err != nil {
+		if err = r.authority.approveResolvedResource(ctx); err != nil {
 			return nil, err
 		}
 	}

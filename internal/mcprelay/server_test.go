@@ -492,8 +492,8 @@ func TestRelayResourceGroupsStartNativeConnectionAndConfirm(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_resource_read", Arguments: map[string]any{"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": map[string]any{"limit": 1}}})
-		done <- outcome{result, err}
+		result, callErr := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_resource_read", Arguments: map[string]any{"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": map[string]any{"limit": 1}}})
+		done <- outcome{result, callErr}
 	}()
 	var pending []PendingConfirmation
 	require.Eventually(t, func() bool {
@@ -525,8 +525,8 @@ func TestRelayResourceGroupsStartNativeConnectionAndConfirm(t *testing.T) {
 	require.True(t, provider.started.Load())
 	require.EqualValues(t, 1, provider.starts.Load())
 	go func() {
-		result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_resource_discover", Arguments: map[string]any{"connection_id": "route-a", "operation": "catalog", "arguments": map[string]any{}}})
-		done <- outcome{result, err}
+		result, callErr := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_resource_discover", Arguments: map[string]any{"connection_id": "route-a", "operation": "catalog", "arguments": map[string]any{}}})
+		done <- outcome{result, callErr}
 	}()
 	require.Eventually(t, func() bool {
 		pending = service.ListPendingConfirmations()
