@@ -38,6 +38,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/settingseffects"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/tools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/types"
@@ -685,6 +686,7 @@ func main() {
 	settingsController := settings.NewController(log, settingsStore)
 	coreSettings.AttachPlugins(settingsController)
 	settingsController.OnConnectionSettingsChange(coreSettings.ConnectionChanged)
+	defer settingseffects.Wire(settingsController, resourceController, log.Named("settings-effects"))()
 
 	execController, networkerController, logsController, logsV2Controller, metricController := newUICapabilityControllers(
 		log, settingsProvider, resourceController, resourceUIRealm,

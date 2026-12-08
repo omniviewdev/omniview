@@ -50,6 +50,27 @@ export class Category {
 }
 
 /**
+ * Effect names a subsystem a setting drives. A setting that declares an effect says that changing
+ * its value makes that subsystem react, so the host or the SDK runs the reaction and the plugin does
+ * not have to watch the setting itself. An effect the receiver does not know is ignored, so a plugin
+ * may declare an effect that only newer hosts act on.
+ */
+export enum Effect {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * EffectConnectionDiscovery re-runs connection discovery of the plugin when the setting changes:
+     * the host asks the plugin to load its connections again, and publishes the result to every window.
+     * Connections that are no longer discovered are retired, and the ones that are new appear. Nothing
+     * restarts and no other connection is touched.
+     */
+    EffectConnectionDiscovery = "connections.discovery",
+};
+
+/**
  * Setting describes a typed preference, its default, and optional validation.
  * Sensitive values are hidden by GetValue; validators must not disclose secrets.
  */
@@ -120,6 +141,13 @@ export class Setting {
      */
     "connectionOverridable": boolean;
 
+    /**
+     * Effects names the subsystems that react when this setting changes (see Effect). The host runs the
+     * reaction after the new value is in effect in the plugin; the plugin declares it and writes no code.
+     * A subsystem the receiver does not know is ignored.
+     */
+    "effects"?: Effect[];
+
     /** Creates a new Setting instance. */
     constructor($$source: Partial<Setting> = {}) {
         if (!("id" in $$source)) {
@@ -171,12 +199,16 @@ export class Setting {
     static createFrom($$source: any = {}): Setting {
         const $$createField6_0 = $$createType3;
         const $$createField7_0 = $$createType5;
+        const $$createField13_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("options" in $$parsedSource) {
             $$parsedSource["options"] = $$createField6_0($$parsedSource["options"]);
         }
         if ("fileSelection" in $$parsedSource) {
             $$parsedSource["fileSelection"] = $$createField7_0($$parsedSource["fileSelection"]);
+        }
+        if ("effects" in $$parsedSource) {
+            $$parsedSource["effects"] = $$createField13_0($$parsedSource["effects"]);
         }
         return new Setting($$parsedSource as Partial<Setting>);
     }
@@ -245,7 +277,7 @@ export class SettingFileSelection {
      * Creates a new SettingFileSelection instance from a string or object.
      */
     static createFrom($$source: any = {}): SettingFileSelection {
-        const $$createField2_0 = $$createType6;
+        const $$createField2_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("extensions" in $$parsedSource) {
             $$parsedSource["extensions"] = $$createField2_0($$parsedSource["extensions"]);
@@ -397,3 +429,4 @@ const $$createType3 = $Create.Array($$createType2);
 const $$createType4 = SettingFileSelection.createFrom;
 const $$createType5 = $Create.Nullable($$createType4);
 const $$createType6 = $Create.Array($Create.Any);
+const $$createType7 = $Create.Array($Create.Any);

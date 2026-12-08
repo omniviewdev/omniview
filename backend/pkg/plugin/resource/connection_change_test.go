@@ -465,3 +465,137 @@ func TestRetiredConnectionListenerCannotBorrowReplacementGeneration(t *testing.T
 		})
 	}
 }
+
+func TestRediscoverConnectionsPublishesNewAndRemovedConnectionsToWindows(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider(profileTestConnection("kept", "A"), profileTestConnection("gone", "A"))
+	registerMockPlugin(ctrl, "plugin", provider)
+	_, err := ctrl.LoadConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	before := len(emitter.EventsWithKey("plugin/connection/sync"))
+
+	discovered := []types.Connection{profileTestConnection("kept", "A"), profileTestConnection("added", "A")}
+	provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) { return discovered, nil }
+	// A real plugin's discovery also replaces the inventory it lists.
+	provider.NativeConnectionsFunc = func(context.Context) ([]types.Connection, error) { return discovered, nil }
+	require.NoError(t, ctrl.RediscoverConnections(testInvocationContext(), "plugin"))
+
+	listed, err := ctrl.ListConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	ids := make([]string, 0, len(listed))
+	for _, connection := range listed {
+		ids = append(ids, connection.ID)
+	}
+	require.ElementsMatch(t, []string{"kept", "added"}, ids, "the removed connection is gone and the new one is listed")
+	require.Len(t, emitter.EventsWithKey("plugin/connection/sync"), before+1, "the windows are told once")
+}
+
+// A discovery that fails leaves the plugin running on the inventory it has: the host keeps listing it, and tells the windows so
+// they do not go on showing a list the host has lost.
+func TestARediscoveryThatFailsKeepsTheRetainedInventoryAndTellsTheWindows(t *testing.T) {
+	ctrl, emitter := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider(profileTestConnection("kept", "A"))
+	registerMockPlugin(ctrl, "plugin", provider)
+	_, err := ctrl.LoadConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	before := len(emitter.EventsWithKey("plugin/connection/sync"))
+	provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) {
+		return nil, errors.New("discovery failed")
+	}
+
+	require.Error(t, ctrl.RediscoverConnections(testInvocationContext(), "plugin"))
+
+	listed, err := ctrl.ListConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	require.Len(t, listed, 1, "the retained inventory is still listed")
+	require.Equal(t, "kept", listed[0].ID)
+	require.Len(t, emitter.EventsWithKey("plugin/connection/sync"), before+1, "the windows are told what the host lists")
+}
+
+// A started connection whose source the rediscovery no longer finds is retired: its credential sources are revoked before
+// the new list is published, and it leaves the list.
+func TestARediscoveryThatLosesAStartedConnectionRetiresItAndRevokesItsSources(t *testing.T) {
+	c1, c2 := listedConnection("c1", "One", "https://one"), listedConnection("c2", "Two", "https://two")
+	h := newBindingHarness(t, c1, c2)
+	h.binds.bind("c1", "cred-1")
+	require.NoError(t, h.startErr("c1"))
+	require.NoError(t, h.startErr("c2"))
+	syncs := len(h.emitter.EventsWithKey(failurePlugin + "/connection/sync"))
+	var listedWhenRevoked []string
+	h.hook.revoke = func(string, []string) {
+		for _, connection := range h.ctrl.getConnections(failurePlugin) {
+			listedWhenRevoked = append(listedWhenRevoked, connection.ID)
+		}
+	}
+	h.setList(c2)
+
+	require.NoError(t, h.ctrl.RediscoverConnections(testInvocationContext(), failurePlugin))
+
+	require.Equal(t, []credentialCall{{plugin: failurePlugin, connections: []string{"c1"}}}, h.hook.revocations())
+	require.ElementsMatch(t, []string{"c1", "c2"}, listedWhenRevoked, "the sources were revoked before the new list was published")
+	listed, err := h.ctrl.ListConnections(testInvocationContext(), failurePlugin)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+	require.Equal(t, "c2", listed[0].ID)
+	require.Empty(t, h.hook.revocations()[1:], "the connection that is still discovered keeps its sources")
+	require.Greater(t, len(h.emitter.EventsWithKey(failurePlugin+"/connection/sync")), syncs)
+}
+
+// A failed discovery never shows the inventory empty, to the windows or to the relay: whoever is told that it changed reads the
+// list the host still holds.
+func TestAFailedRediscoveryNeverNotifiesAnEmptyInventory(t *testing.T) {
+	ctrl, _ := newTestControllerWithEmitter(t)
+	provider := connectionOverlayTestProvider(profileTestConnection("kept", "A"))
+	registerMockPlugin(ctrl, "plugin", provider)
+	_, err := ctrl.LoadConnections(testInvocationContext(), "plugin")
+	require.NoError(t, err)
+	var mu sync.Mutex
+	var seenEmpty bool
+	defer ctrl.OnInventoryChange(func() {
+		listed, listErr := ctrl.ListConnections(testInvocationContext(), "plugin")
+		mu.Lock()
+		defer mu.Unlock()
+		if listErr == nil && len(listed) == 0 {
+			seenEmpty = true
+		}
+	})()
+	provider.LoadConnectionsFunc = func(context.Context) ([]types.Connection, error) { return nil, errors.New("discovery failed") }
+
+	require.Error(t, ctrl.RediscoverConnections(testInvocationContext(), "plugin"))
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.False(t, seenEmpty, "a subscriber read an empty inventory after a failed discovery")
+}
+
+// The plugin's own watch and the host's rediscovery both run after a setting changes, in either order. A started connection
+// that no longer is discovered is retired by whichever comes first, and the second finds nothing left to retire.
+func TestADroppedConnectionIsRetiredWhicheverDiscoveryRunsFirst(t *testing.T) {
+	c1, c2 := listedConnection("c1", "One", "https://one"), listedConnection("c2", "Two", "https://two")
+	for _, tc := range []struct {
+		name  string
+		first func(h *bindingHarness)
+	}{
+		{"the watch refresh first", func(h *bindingHarness) { h.watchRefresh() }},
+		{"the rediscovery first", func(h *bindingHarness) {
+			require.NoError(t, h.ctrl.RediscoverConnections(testInvocationContext(), failurePlugin))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newBindingHarness(t, c1, c2)
+			require.NoError(t, h.startErr("c1"))
+			require.NoError(t, h.startErr("c2"))
+			epoch, other := h.sourceEpoch("c1"), h.sourceEpoch("c2")
+			h.setList(c2)
+
+			tc.first(h)
+			require.NoError(t, h.ctrl.RediscoverConnections(testInvocationContext(), failurePlugin))
+
+			require.Greater(t, h.sourceEpoch("c1"), epoch, "the source epoch of the dropped connection moved: its routes were retired")
+			require.Equal(t, other, h.sourceEpoch("c2"), "a connection that is still discovered keeps its source")
+			listed, err := h.ctrl.ListConnections(testInvocationContext(), failurePlugin)
+			require.NoError(t, err)
+			require.Len(t, listed, 1)
+		})
+	}
+}

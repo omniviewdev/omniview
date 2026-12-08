@@ -93,6 +93,10 @@ type Controller interface {
 	// plugin contexts are built from, says the source's name.
 	GetDisplayedConnection(context.Context, string, string) (types.Connection, error)
 	SetCrashCallback(cb func(pluginID string))
+	// RediscoverConnections runs the plugin's connection discovery again and tells every window the result: new connections
+	// appear, and ones the plugin no longer finds are retired as for any other discovery change. It is what a setting that declares
+	// the connection discovery effect asks for.
+	RediscoverConnections(ctx context.Context, pluginID string) error
 	// RetireSourceOwner releases a native window's sources and scope value watches without exposing a browser binding.
 	RetireSourceOwner(owner string)
 	ValidateReference(context.Context, string, resource.AccessRoute, resource.ResourceReference) error
@@ -914,16 +918,26 @@ func (c *controller) CheckConnection(ctx context.Context, pluginID, connectionID
 
 }
 
-func (c *controller) LoadConnections(ctx context.Context, pluginID string) (_result []types.Connection, retErr error) {
+func (c *controller) LoadConnections(ctx context.Context, pluginID string) ([]types.Connection, error) {
+	return c.loadConnections(ctx, pluginID, false)
+}
+
+// loadConnections is LoadConnections, with the choice of what a failed load does to the list the host holds (see loadConfiguredConnections).
+//
+//nolint:nonamedreturns // Deferred finishResource classifies the returned error.
+func (c *controller) loadConnections(ctx context.Context, pluginID string, keepList bool) (_result []types.Connection, retErr error) {
 	defer c.notifyInventory()
 	ctx, admissionErr := c.admit(ctx, "resource.LoadConnections", invocation.Target{Provider: pluginID})
 	if admissionErr != nil {
-		return _result, admissionErr
+		return nil, admissionErr
 	}
 	defer finishResource(ctx, &retErr)
 	ctx, span := tracer.Start(ctx, "resource.LoadConnections")
 	defer span.End()
 	span.SetAttributes(attribute.String("plugin_id", pluginID))
+	if keepList {
+		ctx = context.WithValue(ctx, keepListKey{}, true)
+	}
 	conns, err := c.loadConfiguredConnections(ctx, pluginID)
 	if err != nil {
 		telemetryutil.RecordError(span, err)
