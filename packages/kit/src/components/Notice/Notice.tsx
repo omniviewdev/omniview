@@ -1,13 +1,32 @@
 import type { ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Button } from '../Button';
+import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { Icon, type IconName } from '../Icon';
+import { IconButton } from '../IconButton';
 import styles from './Notice.module.css';
 
 /** The state a notice reports, by the roles of the design: its border, fill and glyph take the role. A tone is never the only cue: the glyph and the words carry it. */
 export type NoticeTone = 'info' | 'success' | 'warning' | 'error';
 
+/** The rest of a message, held back behind a button at the end of the line until the person opens it: the notice stays one line until then. Controlled (`open` and `onOpenChange`) or uncontrolled (`defaultOpen`). */
+export type NoticeDetails = {
+  /** What is held back. It wraps under the message. */
+  readonly text: string;
+  /** What the button that opens it says ("More"): one fixed name, since whether the text is shown is for `aria-expanded` to say. */
+  readonly label: string;
+} & ExpandState;
+
+/** Lets the person close the notice. */
+export type NoticeDismiss = {
+  /** The accessible name of the close button ("Dismiss"). */
+  readonly label: string;
+  /** The person closed the notice. The notice does not go away by itself: the caller stops drawing it, and remembers that if it is not to come back. */
+  readonly onDismiss: () => void;
+};
+
 export type NoticeProps = {
-  /** Picks the status glyph and the colours. Default `info`. */
+  /** Picks the status glyph and the colors. Default `info`. */
   readonly tone?: NoticeTone | undefined;
   /** A bold lead sentence before the message. */
   readonly title?: string | undefined;
@@ -17,6 +36,10 @@ export type NoticeProps = {
   readonly live?: 'alert' | 'status' | undefined;
   /** Commands at the end (compact `Button`s such as Retry): at most two. */
   readonly actions?: ReactNode;
+  /** The rest of the message, behind a button before the commands. */
+  readonly details?: NoticeDetails | undefined;
+  /** A close button after the commands. */
+  readonly dismiss?: NoticeDismiss | undefined;
 } & DataAttributes;
 
 const GLYPHS: Readonly<Record<NoticeTone, IconName>> = {
@@ -28,10 +51,14 @@ const GLYPHS: Readonly<Record<NoticeTone, IconName>> = {
 
 /**
  * An inline message in a box tinted by its tone: a 16 px status glyph, 13/16 text (a bold title and the message) and the commands at
- * the end. It is a live region only when asked (`live`). Props are closed: no `className`, no `style`; `data-*` passes through.
+ * the end. It is a live region only when asked (`live`). `details` holds back the rest of the message behind a disclosure button, and
+ * `dismiss` adds a close button. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function Notice({ tone = 'info', title, children, live, actions, ...rest }: NoticeProps) {
+export function Notice({ tone = 'info', title, children, live, actions, details, dismiss, ...rest }: NoticeProps) {
   const hasTitle = title !== undefined && title !== '';
+  const { open, toggle, bodyId } = useExpanded({ open: details?.open, defaultOpen: details?.defaultOpen, onOpenChange: details?.onOpenChange });
+  const hasActions = actions !== undefined && actions !== null && actions !== false && actions !== '';
+  const showsDetails = details !== undefined && open;
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="notice" data-ov-tone={tone} role={live}>
       <span className={styles.glyph}>
@@ -41,10 +68,21 @@ export function Notice({ tone = 'info', title, children, live, actions, ...rest 
         {hasTitle ? <strong className={styles.title}>{title}</strong> : null}
         {hasTitle ? ' ' : null}
         {children}
+        {showsDetails ? (
+          <span id={bodyId} className={styles.details} data-ov-part="details">
+            {details.text}
+          </span>
+        ) : null}
       </div>
-      {actions !== undefined && actions !== null && actions !== false && actions !== '' ? (
+      {hasActions || details !== undefined || dismiss !== undefined ? (
         <div className={styles.actions} data-ov-part="actions">
-          {actions}
+          {details === undefined ? null : (
+            <Button variant="ghost" size="compact" aria-expanded={open} aria-controls={showsDetails ? bodyId : undefined} onClick={toggle}>
+              {details.label}
+            </Button>
+          )}
+          {hasActions ? actions : null}
+          {dismiss === undefined ? null : <IconButton icon="close" label={dismiss.label} variant="ghost" onClick={dismiss.onDismiss} />}
         </div>
       ) : null}
     </div>

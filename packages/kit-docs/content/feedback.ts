@@ -65,6 +65,8 @@ export const entries = {
       'Pick tone for the status glyph and colors: info, success, warning, or error. Write the message as a string; an optional title leads it.',
       'Add live="alert" for a problem that appears after an action, or "status" for a result. Without live, the notice is plain content.',
       'Put at most two compact Buttons in actions, such as Retry.',
+      'Keep the message to one sentence that stands alone, and put the rest in details (a label such as “More” and the text): the notice stays one line until the person opens it. Pass open and onOpenChange to own whether it is open.',
+      'Pass dismiss (a label and onDismiss) to let the person close a note. The notice does not close itself: stop drawing it, and keep that where it is not to come back. Never make a warning dismissible: it says what the person has to know.',
     ],
   },
 } satisfies Record<string, Guide>;

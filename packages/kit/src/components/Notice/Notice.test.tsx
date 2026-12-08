@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Notice, type NoticeProps } from './Notice';
 import * as examples from './Notice.examples';
 
@@ -49,6 +49,71 @@ describe('Notice', () => {
     expect(container.firstElementChild?.lastElementChild).toBe(actions);
     expect(screen.getByRole('button', { name: 'Retry' }).tabIndex).toBe(0);
     rerender(<Notice>Failed.</Notice>);
+    expect(container.querySelector('[data-ov-part="actions"]')).toBeNull();
+  });
+
+  it('holds back its details until the button before the commands opens them, and says which it is with aria-expanded', () => {
+    const { container } = render(
+      <Notice details={{ label: 'More', text: 'The rest of it.' }} actions={<button type="button">Retry</button>}>
+        The start of it.
+      </Notice>,
+    );
+    const more = screen.getByRole('button', { name: 'More' });
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    expect(more.hasAttribute('aria-controls')).toBe(false);
+    expect(container.textContent).not.toContain('The rest of it.');
+    // The disclosure comes before the commands the caller gave, and is a Tab stop like them.
+    expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['More', 'Retry']);
+    expect(more.tabIndex).toBe(0);
+
+    fireEvent.click(more);
+    const details = container.querySelector('[data-ov-part="details"]')!;
+    expect(details.textContent).toBe('The rest of it.');
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(more.getAttribute('aria-controls')).toBe(details.id);
+    // It is part of the message, which a screen reader reads from the notice.
+    expect(container.querySelector('[data-ov-part="message"]')?.textContent).toBe('The start of it.The rest of it.');
+
+    fireEvent.click(more);
+    expect(container.querySelector('[data-ov-part="details"]')).toBeNull();
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('lets the caller own whether the details are open, and starts open when asked', () => {
+    const onOpenChange = vi.fn();
+    const { container, rerender } = render(
+      <Notice details={{ label: 'More', text: 'The rest of it.', open: false, onOpenChange }}>The start of it.</Notice>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+    // The caller said it stays closed: it does.
+    expect(container.querySelector('[data-ov-part="details"]')).toBeNull();
+    rerender(<Notice details={{ label: 'More', text: 'The rest of it.', open: true, onOpenChange }}>The start of it.</Notice>);
+    expect(container.querySelector('[data-ov-part="details"]')?.textContent).toBe('The rest of it.');
+    cleanup();
+    const fresh = render(<Notice details={{ label: 'More', text: 'The rest of it.', defaultOpen: true }}>The start of it.</Notice>);
+    expect(fresh.container.querySelector('[data-ov-part="details"]')).not.toBeNull();
+  });
+
+  it('draws a close button after the commands that asks the caller to stop drawing the notice, and does not go away itself', () => {
+    const onDismiss = vi.fn();
+    const { container } = render(
+      <Notice dismiss={{ label: 'Dismiss', onDismiss }} actions={<button type="button">Retry</button>}>
+        Saved.
+      </Notice>,
+    );
+    expect(screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent)).toEqual(['Retry', 'Dismiss']);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[data-ov-part="notice"]')).not.toBeNull();
+  });
+
+  it('draws its group of commands for details or a close button alone, and none for neither', () => {
+    const { container, rerender } = render(<Notice details={{ label: 'More', text: 'x' }}>Saved.</Notice>);
+    expect(container.querySelector('[data-ov-part="actions"]')).not.toBeNull();
+    rerender(<Notice dismiss={{ label: 'Dismiss', onDismiss: vi.fn() }}>Saved.</Notice>);
+    expect(container.querySelector('[data-ov-part="actions"]')).not.toBeNull();
+    rerender(<Notice>Saved.</Notice>);
     expect(container.querySelector('[data-ov-part="actions"]')).toBeNull();
   });
 

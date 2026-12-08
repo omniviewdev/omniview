@@ -1433,7 +1433,10 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   if (hosted !== undefined) {
     return (
       <ContributionBoundary name={`host page ${hosted.id}`} resetKey={hosted.id} fallback={(retry) => <PlaceholderPage title={hosted.title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
-        <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} openSettings={settings.open} />
+        {/* The links of a page of the host open as those of a plugin's page do: through the tab model, with the address they show. They name a page of the host (`host`) and its parameters. */}
+        <LinkProvider handler={handler}>
+          <hosted.Page tabs={tabs} tabId={tabId} plugins={source} onRetry={onRetry} connections={connections} openPlugin={openPlugin} canOpenPlugin={canOpenPlugin} slots={slots} openSettings={settings.open} />
+        </LinkProvider>
       </ContributionBoundary>
     );
   }

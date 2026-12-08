@@ -31,6 +31,8 @@ export const graphPage = createGraphPage({
       coverage: (request) => GraphHistoryClient.Coverage(request),
       history: (request) => GraphHistoryClient.History(request),
       find: (request) => GraphHistoryClient.Find(request),
+      statement: (request) => GraphHistoryClient.Statement(request),
+      catalog: (request) => GraphHistoryClient.Catalog(request),
       /* eslint-enable @typescript-eslint/promise-function-async */
     },
     {

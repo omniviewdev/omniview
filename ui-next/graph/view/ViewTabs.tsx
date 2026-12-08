@@ -7,6 +7,7 @@ import { VIEWS } from '../words';
 const TABS: readonly TabsItem[] = [
   { id: 'explore', label: VIEWS.explore },
   { id: 'history', label: VIEWS.history },
+  { id: 'advanced', label: VIEWS.advanced },
 ];
 
 /** `id` is the strip's base id, the one the panel that it switches has too: it is made for each page, since several tabs of the page may be mounted at once. */
@@ -18,7 +19,7 @@ export function ViewTabs({ id, model, state }: { readonly id: string; readonly m
       tabs={TABS}
       selected={state.request.view}
       onSelect={(chosen) => {
-        if (chosen === 'explore' || chosen === 'history') {
+        if (chosen === 'explore' || chosen === 'history' || chosen === 'advanced') {
           model.setView(chosen);
         }
       }}

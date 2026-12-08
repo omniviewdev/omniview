@@ -108,4 +108,16 @@ describe('editor leases', () => {
     expect(update).toHaveBeenCalledWith('json', [expect.objectContaining({ schema: local })]);
     model.release();
   });
+  it('holds plain text as plain text, and applies no schema to it: one that is given is said to be unusable, and nothing is registered', async () => {
+    const update = vi.fn();
+    const text = createModels(update).acquire({}, 'source', 'statement', 'text', 'MATCH (n) RETURN n');
+    await Promise.resolve();
+
+    expect(text.model).toMatchObject({ language: 'plaintext' });
+    expect(text.configure('text', { type: 'object' })).toBe(false);
+    expect(text.configure('text')).toBe(true);
+    await Promise.resolve();
+    expect(update).not.toHaveBeenCalled();
+    text.release();
+  });
 });
