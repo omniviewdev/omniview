@@ -354,13 +354,15 @@ func (c *controller) refreshWatchedConnections(ctx context.Context, pluginID str
 	// credential sources of such a connection are the ones the stale attachments above name.
 	if dropped := c.droppedConnections(pluginID, connections, stale); len(dropped) != 0 {
 		// Only the generation that is current retires anything: a listener that was replaced must not touch its successor's routes.
-		c.pluginsMu.RLock()
-		listenerCurrent := c.plugins[pluginID] == generation && generation.ctx.Err() == nil
-		c.pluginsMu.RUnlock()
-		if !listenerCurrent {
+		// The check and the invalidation share one write lock so a restart between them cannot retire the new generation's routes.
+		c.pluginsMu.Lock()
+		if c.plugins[pluginID] != generation || generation.ctx.Err() != nil {
+			c.pluginsMu.Unlock()
 			return nil, resourcev2.NewError("RESET_REQUIRED", "Connection listener generation retired.")
 		}
-		if invalidateErr := c.invalidateProfileRoutes(pluginID, dropped); invalidateErr != nil {
+		invalidateErr := c.invalidateProfileRoutesLocked(pluginID, dropped)
+		c.pluginsMu.Unlock()
+		if invalidateErr != nil {
 			return nil, invalidateErr
 		}
 	}
