@@ -371,6 +371,18 @@ describe('admit: the filter list', () => {
   });
 });
 
+describe('admit: the selection declaration of a list', () => {
+  it.each(['list', 'filter-list'])('admits a %s page that declares row selection, and one that says nothing', (kind) => {
+    const filters = { fields: [], primary: undefined };
+    const declared = page({ kind, selection: 'rows', definition: definition(kind === 'list' ? {} : { filters }) });
+    expect(problemsOf(contribution({ pages: { widgets: declared } }))).toEqual([]);
+  });
+
+  it.each([true, 'resources', 1, ''])('refuses a list whose selection is %j, naming it', (selection) => {
+    expect(problemsOf(contribution({ pages: { widgets: page({ selection }) } }))).toEqual([expect.stringContaining('pages.widgets.selection')]);
+  });
+});
+
 // The overview page was added to contract version 1 as a minor addition (HM3; the rule is at the head of `v1.ts`): the page of a SCOPE (a connection), where the detail page is the page of an object. What a bundle written
 // before it said is read as before (the tests above are unchanged), and what a host that lacks it meets is a refusal by name: that host reads `kind` as `list` or `detail` only, so a bundle that writes `overview` is refused at
 // admission, in the words its own check had: `pages.<id>.kind is "overview", and this version draws "list" and "detail" pages`, which is what the first test below prints when it runs against that host's admission.

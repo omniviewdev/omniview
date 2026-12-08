@@ -457,6 +457,15 @@ describe('loading', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
+  it('keeps the plan of its columns when the rows arrive, for a table that is given the key of its list: no column moves', () => {
+    const widths = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>('col')].map((col) => col.style.getPropertyValue('--_width'));
+    const { container, rerender } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} planKey="items" pending />);
+    const loading = widths(container);
+    expect(loading).toHaveLength(columns.length);
+    rerender(<DataTable<Item> label="Items" rows={items(50)} getRowKey={getRowKey} columns={columns} planKey="items" pending />);
+    expect(widths(container)).toEqual(loading);
+  });
+
   it('is not loading unless it is told so: no rows is an empty table', () => {
     const { container } = render(<DataTable<Item> label="Items" rows={[]} getRowKey={getRowKey} columns={columns} />);
     expect(container.querySelector('[data-ov-placeholder]')).toBeNull();

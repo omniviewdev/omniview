@@ -5,6 +5,7 @@
 import { act, render } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { forgetPlans, MAX_FIT_PLANS, planCount } from './planMemory';
 import { useTableFit, type FitColumn } from './useTableFit';
 
 type Row = { readonly name: string; readonly note: string };
@@ -46,6 +47,7 @@ function fakeFonts() {
 beforeEach(() => {
   fontsSeen = [];
   canvases = 0;
+  forgetPlans();
   widthOf = (text) => text.length * 5;
   // jsdom has no canvas: this one measures what `widthOf` says. Like a real one it keeps the face it resolved when its font was set: a
   // face that arrives afterwards is seen by a canvas that sets its font again, which is a new canvas.
@@ -196,5 +198,97 @@ describe('the widths of the columns', () => {
     render(<Table data={rows(4, 4)} epoch={24} out={out} />);
     expect(fontsSeen.length).toBeGreaterThan(0);
     expect(fontsSeen.every((font) => /\d+(\.\d+)?px/.test(font))).toBe(true);
+  });
+});
+
+type HeldProps = { readonly data: readonly Row[]; readonly planKey: string | undefined; readonly out: Probe; readonly available?: number };
+
+function HeldTable({ data, planKey, out, available = 1000 }: HeldProps) {
+  const scope = useRef<HTMLDivElement>(null);
+  const plan = useTableFit({ columns, rows: data, window: undefined, available, scope, epoch: 24, planKey });
+  out.widths = plan.widths;
+  return <div ref={scope} />;
+}
+
+// A table that is given the key of its list keeps ONE plan for as long as it is drawn, so no column moves when its rows arrive (the owner's ask: no layout shift while data loads): it opens on what the list measured the last time
+// (or, a first visit, on the floors its columns declare) and what its rows measure is kept for the next visit.
+describe('a plan held for a list', () => {
+  it('does not move a column when the rows of a first visit arrive, and when others arrive', () => {
+    const out: Probe = { widths: [] };
+    const view = render(<HeldTable data={[]} planKey="list-a" out={out} />);
+    const loading = out.widths;
+    expect(loading).toHaveLength(2);
+    view.rerender(<HeldTable data={rows(40, 30)} planKey="list-a" out={out} />);
+    expect(out.widths).toEqual(loading);
+    view.rerender(<HeldTable data={rows(90, 80)} planKey="list-a" out={out} />);
+    expect(out.widths).toEqual(loading);
+  });
+
+  it('opens a revisit on what the rows measured the last time, with and without rows, and holds it', () => {
+    const first: Probe = { widths: [] };
+    const cold = render(<HeldTable data={[]} planKey="list-a" out={first} />);
+    const floors = first.widths;
+    cold.rerender(<HeldTable data={rows(40, 30)} planKey="list-a" out={first} />);
+    cold.unmount();
+
+    const again: Probe = { widths: [] };
+    const view = render(<HeldTable data={[]} planKey="list-a" out={again} />);
+    const placeholder = again.widths;
+    expect(placeholder).not.toEqual(floors);
+    view.rerender(<HeldTable data={rows(40, 30)} planKey="list-a" out={again} />);
+    expect(again.widths).toEqual(placeholder);
+    view.rerender(<HeldTable data={rows(120, 100)} planKey="list-a" out={again} />);
+    expect(again.widths).toEqual(placeholder);
+  });
+
+  it('opens the visit after on what the latest visit\'s rows measured', () => {
+    for (const [name, note] of [[40, 30], [120, 100]] as const) {
+      const view = render(<HeldTable data={rows(name, note)} planKey="list-a" out={{ widths: [] }} />);
+      view.unmount();
+    }
+
+    const wide: Probe = { widths: [] };
+    render(<HeldTable data={[]} planKey="list-a" out={wide} />);
+    const narrow: Probe = { widths: [] };
+    forgetPlans();
+    const alone = render(<HeldTable data={rows(40, 30)} planKey="list-a" out={narrow} />);
+    alone.unmount();
+    const afterNarrow: Probe = { widths: [] };
+    render(<HeldTable data={[]} planKey="list-a" out={afterNarrow} />);
+    expect(wide.widths[0]).toBeGreaterThan(afterNarrow.widths[0] ?? 0);
+  });
+
+  it('does not read what another list measured, and measures a table with no key as it always did', () => {
+    render(<HeldTable data={rows(40, 30)} planKey="list-a" out={{ widths: [] }} />).unmount();
+    const other: Probe = { widths: [] };
+    const floors: Probe = { widths: [] };
+    render(<HeldTable data={[]} planKey="list-b" out={other} />).unmount();
+    forgetPlans();
+    render(<HeldTable data={[]} planKey="list-b" out={floors} />);
+    expect(other.widths).toEqual(floors.widths);
+
+    const free: Probe = { widths: [] };
+    const view = render(<HeldTable data={[]} planKey={undefined} out={free} />);
+    const empty = free.widths;
+    view.rerender(<HeldTable data={rows(40, 30)} planKey={undefined} out={free} />);
+    expect(free.widths).not.toEqual(empty);
+  });
+
+  it('remembers at most MAX_FIT_PLANS lists, the oldest going first, and no list for rows it never had', () => {
+    render(<HeldTable data={[]} planKey="empty" out={{ widths: [] }} />).unmount();
+    expect(planCount()).toBe(0);
+    for (let index = 0; index < MAX_FIT_PLANS + 5; index++) {
+      render(<HeldTable data={rows(10, 10)} planKey={`list-${String(index)}`} out={{ widths: [] }} />).unmount();
+    }
+
+    expect(planCount()).toBe(MAX_FIT_PLANS);
+  });
+
+  it('still fits the container: the width that the held plan is planned for follows the container', () => {
+    const out: Probe = { widths: [] };
+    const view = render(<HeldTable data={[]} planKey="list-a" out={out} available={800} />);
+    const narrow = out.widths.reduce((sum, width) => sum + width, 0);
+    view.rerender(<HeldTable data={[]} planKey="list-a" out={out} available={1000} />);
+    expect(out.widths.reduce((sum, width) => sum + width, 0)).toBeGreaterThan(narrow);
   });
 });

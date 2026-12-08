@@ -422,6 +422,20 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
   });
 
+  it('draws the selection column from the first frame of a first visit when the page declared it, and keeps it when the rows arrive', () => {
+    const heads = () => screen.getAllByRole('columnheader').map((head) => head.getAttribute('data-ov-kind') ?? head.textContent);
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} selectionDeclared />);
+    expect(heads()[0]).toBe('select');
+    const loadingHeads = heads();
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} selectionDeclared />);
+    expect(heads()).toEqual(loadingHeads);
+  });
+
+  it('draws no selection column while loading when the page declared none', () => {
+    render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
+    expect(screen.getAllByRole('columnheader')[0]?.getAttribute('data-ov-kind')).not.toBe('select');
+  });
+
   it('says it is refreshing in the footer, beside the rows it keeps, while a list is read again', () => {
     render(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} />);
     expect(names()).toHaveLength(5);
