@@ -33,10 +33,11 @@ import (
 // The recipe. A recipe is one record of kind credentialstore.KindCredential, the kind of the credentials that were entered, and not
 // a kind of its own: a store that an older host reads lists a kind that it does not know as damaged, as a whole, and lists a record
 // of this kind in a layout that it does not know as unreadable, one record, which its user can delete (decodeStoredMeta reads only
-// format 1, and says no to a record of this one). Its meta, sealed at rest with the record, is nine entries, all text, and ten for a
-// recipe whose issuer takes typed parameters:
+// format 1, and says no to a record of this one). Its meta, sealed at rest with the record, is nine entries, all text, ten for a
+// recipe whose issuer takes typed parameters, and eleven for one whose issuer takes input credentials:
 //
-//	format         "2": the layout of the record. The credentials that were entered have "1". A recipe that has typed parameters has "3"
+//	format         "2": the layout of the record. The credentials that were entered have "1". A recipe that has typed parameters and no input
+//	               credential has "3", and one that has input credentials has "4"
 //	source         "issued"
 //	type           the type of the credential that comes out: what the issuer declares that it produces
 //	label          the user's name for it: 1 to 256 bytes of printable UTF-8
@@ -45,30 +46,39 @@ import (
 //	issuer         the issuer within it
 //	key            the candidate that the issuer is asked for: 1 to 128 bytes of printable UTF-8
 //	max_ttl        the longest that a lease of the recipe may live, in nanoseconds, or 0 for the host's default
-//	params         in format "3" only: how many typed parameters the secret holds, 1 to 16, with no leading zero
+//	params         in formats "3" and "4": how many typed parameters the secret holds, 1 to 16 in "3" and 0 to 16 in "4", with no leading zero
+//	inputs         in format "4" only: how many input credentials the secret names, 1 to 16, with no leading zero
 //
-// Its secret in format "2" is the one byte of its layout (1). In format "3" it is layout 2, which holds the typed parameters that the
-// issuer is asked with: they are what the user gave, they are not secret (the SDK's contract), and the meta has no room for them (it
-// holds 4 KiB, and a value is up to 2 KiB):
+// Its secret in format "2" is the one byte of its layout (1). In formats "3" and "4" it is layout 2, which holds the typed parameters that
+// the issuer is asked with, which are what the user gave, are not secret (the SDK's contract), and have no room in the meta (it holds
+// 4 KiB, and a value is up to 2 KiB), and the credentials that the issuer reads as its inputs, each by the name of the input and the ID
+// of the credential, which only the secret says:
 //
 //	u8 layout, 2 | u8 count, as params says | for each parameter, in byte order of the names: u8 name length | name | u16 value
-//	length | value | u8 count of input credentials, 0
+//	length | value | u8 count of input credentials, as inputs says, and 0 in format "3" | for each, in byte order of the names of the inputs:
+//	u8 name length | name | u8 ID length | ID
 //
-// A recipe that has no parameters is written in format "2", byte for byte as it was before parameters existed, so that a host that
-// does not know format "3" reads it as it always did, and reads one that has parameters as a record in a layout that it does not know:
-// it lists it as unreadable, one record, which its user can delete, and refuses a start that is bound to it. The count of input
-// credentials is the one place for those that an issuer takes, which this host does not give it: a record that names any is not read.
-// Its ID is "issue-" and 26 letters and digits from crypto/rand, which no credential that was entered has (theirs are 26 capitals and
-// digits), so that the lease source tells a recipe from such a credential by its ID alone, with no read of the store.
+// A recipe that has no parameters and no input credential is written in format "2", byte for byte as it was before parameters existed, and
+// one that has parameters and no input credential in format "3", byte for byte as it was before input credentials existed, so that a host
+// that does not know a format reads what it knew as it always did, and reads the others as a record in a layout that it does not know: it
+// lists it as unreadable, one record, which its user can delete, and refuses a start that is bound to it. Its ID is "issue-" and 26
+// letters and digits from crypto/rand, which no credential that was entered has (theirs are 26 capitals and digits), so that the lease
+// source tells a recipe from such a credential by its ID alone, with no read of the store.
 //
 // What is allowed. The consumer and the issuer are plugins that are bound now, so that their declarations are known: the issuer
-// declares the issuer, which produces one type and issues with no input credential, no person and no revocation (ttl-bound),
-// because those are what this host serves; a slot of the consumer accepts that type; the issuer offers the candidate; the values are
-// of the parameters that the issuer declares, as the SDK holds both peers to it when the issuer is asked (each declared name is given
-// or not, a required one is given, and each value is 1 to 2048 bytes of printable UTF-8 on one line), which the refusal says by the
-// parameter and never by a value; and the cap is zero or between the least that the cache can serve (credentialhost.MinLeaseTTL) and
-// the longest lease that it serves. A recipe is checked again, with what the plugins declare then, at every start that is bound to
-// it (bindingsAdmitted) and when the cache first reads it.
+// declares the issuer, which produces one type and issues with no person and no revocation (ttl-bound), because those are what this host
+// serves; a slot of the consumer accepts that type; the issuer offers the candidate; the values are of the parameters that the issuer
+// declares, as the SDK holds both peers to it when the issuer is asked (each declared name is given or not, a required one is given, and
+// each value is 1 to 2048 bytes of printable UTF-8 on one line), which the refusal says by the parameter and never by a value; and the
+// cap is zero or between the least that the cache can serve (credentialhost.MinLeaseTTL) and the longest lease that it serves. An issuer
+// that declares inputs (Requires) is served with a credential for each of them, and for no other name: it is a credential that the
+// issuer's plugin entered, of a type that the input takes, which is a stored credential in this version (a recipe that another recipe
+// reads is not yet served), and the chain of recipes is at most maxChainDepth deep. A recipe is checked again, with what the plugins
+// declare then, at every start that is bound to it (bindingsAdmitted) and when the cache first reads it.
+//
+// Its inputs. The issuer reads them through references that the host mints for one call (credentialhost.Operation), once it has read them
+// itself, so that a credential that is gone, needs a sign-in or ends too soon is found before the issuer is asked, and the issuer is not
+// asked for what cannot be made (credential_issued_inputs.go).
 //
 // The issuer's end. The recipes that name a plugin as their issuer are erased with the plugin's own records when it is uninstalled,
 // by the same erase and the same list of what is owed (CredentialRecords), so that a plugin installed later under its ID inherits
@@ -78,12 +88,14 @@ import (
 // are erased are forgotten by the cache as well.
 
 const (
-	// issuedFormat is the layout of the record of a recipe that takes no typed parameters, in its meta and in its secret, and
-	// issuedFormatParameters the layout of one that does.
+	// issuedFormat is the layout of the record of a recipe that takes no typed parameters and no input credential, in its meta and in its
+	// secret, issuedFormatParameters the layout of one that takes parameters, and issuedFormatInputs the layout of one that takes input
+	// credentials.
 	issuedFormat           = "2"
 	issuedFormatParameters = "3"
+	issuedFormatInputs     = "4"
 	// issuedSecretLayout is the first, and only, byte of the secret of a recipe in format "2", and issuedSecretParameters the first byte
-	// of the secret of one in format "3".
+	// of the secret of one in format "3" or "4".
 	issuedSecretLayout     byte = 1
 	issuedSecretParameters byte = 2
 	// issuedIDPrefix begins the ID of every recipe.
@@ -96,9 +108,12 @@ const (
 	issuedMetaKey          = "key"
 	issuedMetaMaxTTL       = "max_ttl"
 	issuedMetaParameters   = "params"
+	issuedMetaInputs       = "inputs"
 	issuedMetaEntries      = 9
-	// issuedMetaEntriesParameters is the entries of the meta of a recipe in format "3": those of format "2" and params.
+	// issuedMetaEntriesParameters is the entries of the meta of a recipe in format "3": those of format "2" and params, and
+	// issuedMetaEntriesInputs those of format "4": those of format "3" and inputs.
 	issuedMetaEntriesParameters = 10
+	issuedMetaEntriesInputs     = 11
 	// issuedSource is the value of the source entry.
 	issuedSource = "issued"
 	// maxIssuedTextBytes is the longest candidate key and issuer name: the SDK's limit (credentialwire.MaxIDBytes).
@@ -107,6 +122,12 @@ const (
 	// has: the SDK's limits of the parameters of an issuer (credentialwire.MaxParameters and MaxParameterBytes).
 	maxIssuerParameters     = 16
 	maxIssuerParameterBytes = 2 << 10
+	// maxIssuerInputs is the most input credentials that a recipe has: the SDK's limit of the references that a call of an issuer carries
+	// (credentialwire.MaxParentLeases).
+	maxIssuerInputs = 16
+	// maxChainDepth is the most hops that a chain of recipes has: a recipe whose inputs are credentials that were entered is one, and a
+	// recipe that reads another recipe is one more than that recipe.
+	maxChainDepth = 4
 	// issuedDiscoverTimeout bounds an ask of an issuer for its candidates, which the listing of them and the creation of a recipe make
 	// (boundDiscovery).
 	issuedDiscoverTimeout = 10 * time.Second
@@ -116,8 +137,8 @@ const (
 type IssuedReason string
 
 const (
-	// IssuedReasonIssuer: the plugin does not declare that issuer, or it is one that this host does not serve: it takes input
-	// credentials, asks the user, or makes leases that are revoked rather than left to end.
+	// IssuedReasonIssuer: the plugin does not declare that issuer, or it is one that this host does not serve: it asks the user, or makes
+	// leases that are revoked rather than left to end.
 	IssuedReasonIssuer IssuedReason = "issuer"
 	// IssuedReasonCandidate: the issuer does not offer that candidate, or offers it for another type.
 	IssuedReasonCandidate IssuedReason = "candidate"
@@ -134,6 +155,20 @@ const (
 	// IssuedReasonParameterInvalid: the value of a parameter is empty, is longer than the SDK admits, or is not one line of printable
 	// text. The error names the parameter, and never says the value.
 	IssuedReasonParameterInvalid IssuedReason = "parameter-invalid"
+	// IssuedReasonInputUnknown: a credential was given for a name that the issuer does not declare as an input. The error does not name
+	// it: it is a name that was entered.
+	IssuedReasonInputUnknown IssuedReason = "input-unknown"
+	// IssuedReasonInputMissing: the issuer declares an input, and no credential was given for it. The error names it.
+	IssuedReasonInputMissing IssuedReason = "input-missing"
+	// IssuedReasonInputCredential: the credential that was given for an input is not one that the issuer's plugin entered: it is not
+	// there, or is another plugin's, or cannot be read, or is a recipe, which this host does not read an input from. The error names the
+	// input.
+	IssuedReasonInputCredential IssuedReason = "input-credential" //nolint:gosec // G101: the name of a reason, not a credential.
+	// IssuedReasonInputType: the credential that was given for an input is of a type that the input does not take. The error names the
+	// input.
+	IssuedReasonInputType IssuedReason = "input-type"
+	// IssuedReasonInputDepth: the chain of recipes that the new recipe would make is longer than the host serves (maxChainDepth).
+	IssuedReasonInputDepth IssuedReason = "input-depth"
 )
 
 var (
@@ -158,8 +193,8 @@ var (
 // fixed code: nothing of what a plugin said is in it.
 type IssuedCredentialError struct {
 	Reason IssuedReason
-	// Parameter is the parameter that the refusal is about, for a reason that is about one: always one that the issuer declares, and
-	// never a name or a value that was entered.
+	// Parameter is the parameter or the input that the refusal is about, for a reason that is about one: always one that the issuer
+	// declares, and never a name or a value that was entered.
 	Parameter string
 }
 
@@ -177,13 +212,14 @@ func invalidIssued(reason IssuedReason) error {
 	return &IssuedCredentialError{Reason: reason, Parameter: ""}
 }
 
-// invalidIssuedParameter is the refusal of a recipe for a parameter that the issuer declares.
+// invalidIssuedParameter is the refusal of a recipe for a parameter or an input that the issuer declares.
 func invalidIssuedParameter(reason IssuedReason, parameter string) error {
 	return &IssuedCredentialError{Reason: reason, Parameter: parameter}
 }
 
 // NewIssuedCredential is what Create is given: the issuer, the candidate that it is asked for, the values of its typed parameters, the
-// user's label and the cap of the leases. The type is the issuer's, which the caller does not choose.
+// credentials that it reads as its inputs, the user's label and the cap of the leases. The type is the issuer's, which the caller does
+// not choose.
 type NewIssuedCredential struct {
 	IssuerPlugin string
 	Issuer       string
@@ -192,12 +228,17 @@ type NewIssuedCredential struct {
 	// Parameters are the values of the parameters that the issuer declares, by name: none for an issuer that declares none, or whose
 	// parameters are all optional and are left out. Create checks them against the declaration and does not keep the map.
 	Parameters map[string]string
+	// Inputs are the credentials that the issuer reads, by the name of the input that it declares: one for each, and none for an issuer
+	// that declares none. Each is the ID of a credential that the issuer's plugin entered. Create checks them against the declaration and
+	// the plugin's credentials and does not keep the map.
+	Inputs map[string]credentialhost.CredentialID
 	// MaxTTL is the longest that a lease may live, or zero for credentialhost.DefaultLeaseTTL.
 	MaxTTL time.Duration
 }
 
 // IssuedCredentialInfo is what is known of a recipe: it has no field that could hold a secret, and there is none to hold. The values of
-// its typed parameters are settings, which the SDK holds to non-secret text, and are known as the candidate is.
+// its typed parameters are settings, which the SDK holds to non-secret text, and are known as the candidate is, and the credentials that
+// it reads as inputs are named by their IDs, which are metadata of the store as the ID of the recipe is.
 type IssuedCredentialInfo struct {
 	ID           credentialhost.CredentialID
 	Plugin       string
@@ -207,11 +248,14 @@ type IssuedCredentialInfo struct {
 	// Parameters are the values of the typed parameters of the recipe, by name: nil for a recipe that has none, and for one whose values
 	// cannot be read, which List shows all the same.
 	Parameters map[string]string
-	Type       string
-	Label      string
-	MaxTTL     time.Duration
-	Created    time.Time
-	Updated    time.Time
+	// Inputs are the credentials that the issuer reads, by the name of its input: nil for a recipe that has none, and for one whose
+	// secret cannot be read, which List shows all the same.
+	Inputs  map[string]credentialhost.CredentialID
+	Type    string
+	Label   string
+	MaxTTL  time.Duration
+	Created time.Time
+	Updated time.Time
 }
 
 // issuedMeta is what the record of a recipe says.
@@ -223,18 +267,20 @@ type issuedMeta struct {
 	issuer       string
 	key          string
 	maxTTL       time.Duration
-	// parameterCount is how many typed parameters the meta says that the recipe has, which every read of the meta knows, and parameters
-	// are their values, which are in the secret of the record: they are known of a recipe that was read whole (fetch) or is made
-	// (Create), and are nil for one that has none.
+	// parameterCount is how many typed parameters, and inputCount how many input credentials, the meta says that the recipe has, which
+	// every read of the meta knows, and parameters and inputs are their values and IDs, which are in the secret of the record: they are
+	// known of a recipe that was read whole (fetch) or is made (Create), and are nil for one that has none.
 	parameterCount int
 	parameters     map[string]string
+	inputCount     int
+	inputs         map[string]credentialhost.CredentialID
 }
 
 // recipe is what the lease cache is told of the recipe.
 func (m issuedMeta) recipe() credentialhost.Recipe {
 	return credentialhost.Recipe{
 		Issuer: credential.IssuerRef{Plugin: m.issuerPlugin, Issuer: m.issuer}, Type: m.typeID, Candidate: m.key, Parameters: m.parameters,
-		MaxTTL: m.maxTTL,
+		Inputs: m.inputs, MaxTTL: m.maxTTL,
 	}
 }
 
@@ -268,14 +314,17 @@ type IssuedCredentials struct {
 	asked map[discoveryKey]*discovery
 }
 
-func newIssuedCredentials(records *CredentialRecords, processOf func(pluginID string) (credentialProcess, bool)) *IssuedCredentials {
+func newIssuedCredentials(
+	records *CredentialRecords, processOf func(pluginID string) (credentialProcess, bool), source func() credentialhost.LeaseSource,
+) *IssuedCredentials {
 	s := &IssuedCredentials{
 		records: records, processOf: processOf, cache: nil, now: time.Now, bound: boundDiscovery, asking: sync.Mutex{},
 		asked: make(map[discoveryKey]*discovery),
 	}
-	s.cache = credentialhost.NewLeaseCache(issuedBackend{processOf: processOf, logger: records.logger}, issuedBook{issued: s})
-	// The one way that the cache learns that a recipe was deleted: the door tells it of every record that it deletes, whichever call of
-	// the host deleted it (IssuedCredentials.Delete, or StoredCredentials.Delete, which deletes any record of a plugin's that it is given).
+	s.cache = credentialhost.NewLeaseCache(issuedBackend{processOf: processOf, source: source, logger: records.logger}, issuedBook{issued: s})
+	// The one way that the cache learns that a recipe was deleted, or that a credential that a recipe reads was: the door tells it of every
+	// record that it deletes, whichever call of the host deleted it (IssuedCredentials.Delete, or StoredCredentials.Delete, which deletes
+	// any record of a plugin's that it is given).
 	records.deleted = s.forgetRecord
 	return s
 }
@@ -312,18 +361,40 @@ func issuerDeclared(inventory credential.Inventory, issuer string) (credential.I
 	return inventory.Issuers[i], true
 }
 
-// issuerServes says whether the declaration is one that this host serves for a recipe of the type: the issuer produces that type,
-// takes no input credential, asks no person, and makes leases that end of themselves.
+// issuerServes says whether the declaration is one that this host serves for a recipe of the type: the issuer produces that type, asks
+// no person, and makes leases that end of themselves. The inputs that it takes are not asked here: a recipe names a credential for each
+// (declaresInputs).
 func issuerServes(declared credential.IssuerDeclaration, typeID string) bool {
 	return declared.Produces == typeID && unservedReason(declared) == IssuerReasonNone
+}
+
+// declaresInputs says whether the credentials that a recipe names are for the inputs that the issuer declares: one for each, by the name
+// of the input, and none for another name.
+func declaresInputs(declared credential.IssuerDeclaration, inputs map[string]credentialhost.CredentialID) bool {
+	return len(inputs) == len(declared.Requires) && !slices.ContainsFunc(declared.Requires, func(slot credential.Slot) bool {
+		_, named := inputs[slot.Name]
+		return !named
+	})
+}
+
+// recipeServed says whether the declaration is one that this host serves for the recipe that the metadata says: the issuer serves its
+// type, and takes the inputs that the recipe names. The names are those of a recipe that was read whole; of one that was listed by its
+// metadata only the count is known, which is what is compared, as the first check of a start, which reads the recipe whole when it has
+// inputs (declaresRecipe).
+func recipeServed(declared credential.IssuerDeclaration, m issuedMeta) bool {
+	if !issuerServes(declared, m.typeID) {
+		return false
+	}
+	if m.inputs == nil {
+		return len(declared.Requires) == m.inputCount
+	}
+	return declaresInputs(declared, m.inputs)
 }
 
 // unservedReason is why this host does not serve the issuer that the declaration says, whatever it produces, and IssuerReasonNone for
 // one that it serves.
 func unservedReason(declared credential.IssuerDeclaration) IssuerReason {
 	switch {
-	case len(declared.Requires) != 0:
-		return IssuerReasonNeedsInput
 	case len(declared.Interaction) != 0:
 		return IssuerReasonAsksAPerson
 	case declared.Revocation != credential.TTLBound:
@@ -376,54 +447,126 @@ func checkedParameters(declared []credential.Field, values map[string]string) er
 	return nil
 }
 
-// checkedIssuer checks a new recipe against what the consumer and the issuer pinned, and returns the type that the recipe is of. It
-// asks no plugin, and says nothing of what it was given but which parameter is refused.
-func (s *IssuedCredentials) checkedIssuer(pluginID string, in NewIssuedCredential) (string, error) {
+// checkedInputNames checks the credentials that a recipe is made with against the inputs that its issuer declares: every one is for a
+// declared input, and every declared input has one. It says which input, when it is one that the issuer declares, and never a name that
+// was entered.
+func checkedInputNames(declared []credential.Slot, inputs map[string]credentialhost.CredentialID) error {
+	for name := range inputs {
+		if !slices.ContainsFunc(declared, func(slot credential.Slot) bool { return slot.Name == name }) {
+			return invalidIssued(IssuedReasonInputUnknown)
+		}
+	}
+	for _, slot := range declared {
+		if _, given := inputs[slot.Name]; !given {
+			return invalidIssuedParameter(IssuedReasonInputMissing, slot.Name)
+		}
+	}
+	return nil
+}
+
+// checkedIssuer checks a new recipe against what the consumer and the issuer pinned, and returns the declaration of the issuer, which
+// says the type that the recipe is of. It asks no plugin and reads no record, and says nothing of what it was given but which parameter or
+// input is refused.
+func (s *IssuedCredentials) checkedIssuer(pluginID string, in NewIssuedCredential) (credential.IssuerDeclaration, error) {
+	var none credential.IssuerDeclaration
 	inventory, bound := s.processOf(pluginID)
 	if !bound {
-		return "", ErrCredentialPluginNotBound
+		return none, ErrCredentialPluginNotBound
 	}
 	if !validIssuedText(in.Issuer) || !validIssuedText(in.Candidate) || in.IssuerPlugin == "" ||
 		!indexOwnerValid(in.IssuerPlugin) {
-		return "", invalidIssued(IssuedReasonKey)
+		return none, invalidIssued(IssuedReasonKey)
 	}
 	if !validIssuedCap(in.MaxTTL) {
-		return "", invalidIssued(IssuedReasonMaxTTL)
+		return none, invalidIssued(IssuedReasonMaxTTL)
 	}
 	_, err := s.issuerFor(in.IssuerPlugin, in.Issuer, "")
 	if err != nil && !errors.Is(err, ErrIssuedCredentialInvalid) {
-		return "", err
+		return none, err
 	}
 	// issuerFor refuses a declaration whose type it was not told: the type is the issuer's own, so it is read from the declaration.
 	process, _ := s.processOf(in.IssuerPlugin)
 	declared, ok := issuerDeclared(process.declarations, in.Issuer)
 	if !ok || !issuerServes(declared, declared.Produces) {
-		return "", invalidIssued(IssuedReasonIssuer)
+		return none, invalidIssued(IssuedReasonIssuer)
 	}
 	if !slotsAccept(inventory.declarations, declared.Produces) {
-		return "", invalidCredential(StoredReasonType, "")
+		return none, invalidCredential(StoredReasonType, "")
 	}
 	if err = checkedParameters(declared.Parameters, in.Parameters); err != nil {
-		return "", err
+		return none, err
 	}
-	return declared.Produces, nil
+	if err = checkedInputNames(declared.Requires, in.Inputs); err != nil {
+		return none, err
+	}
+	return declared, nil
+}
+
+// chainDepth is how many hops the chain of a recipe has, whose inputs are the credentials that have these depths: none for a recipe that
+// reads no credential, and one more than the deepest of them for one that does. A credential that was entered is no hop, so that a recipe
+// that reads only those is one.
+func chainDepth(inputs []int) int {
+	if len(inputs) == 0 {
+		return 0
+	}
+	return 1 + slices.Max(inputs)
+}
+
+// checkedInputCredentials checks the credentials that a recipe is made with against what the issuer's plugin has: each is a credential
+// that it entered, which is in its own records and is no recipe (a recipe that another recipe reads is not yet served), of a type that
+// its input takes, and the chain that the recipe makes is not longer than the host serves. It says which input, and nothing of the
+// credential. It reads the records of the issuer's plugin, as the issuer is served them, and is made under the gate of the writes.
+func (s *IssuedCredentials) checkedInputCredentials(
+	ctx context.Context, in NewIssuedCredential, declared credential.IssuerDeclaration,
+) error {
+	if len(declared.Requires) == 0 {
+		return nil
+	}
+	view, err := s.records.OwnerView(ctx, in.IssuerPlugin)
+	if err != nil {
+		return storedFailure(err)
+	}
+	typesOf, recipes, damaged, err := credentialTypesOf(ctx, view)
+	if err != nil {
+		return storedFailure(err)
+	}
+	depths := make([]int, 0, len(declared.Requires))
+	for _, slot := range declared.Requires {
+		id := in.Inputs[slot.Name]
+		_, isRecipe := recipes[id]
+		_, isDamaged := damaged[id]
+		typeID, found := typesOf[id]
+		switch {
+		case !found || isRecipe || isDamaged:
+			return invalidIssuedParameter(IssuedReasonInputCredential, slot.Name)
+		case !slices.Contains(slot.Accepts, typeID):
+			return invalidIssuedParameter(IssuedReasonInputType, slot.Name)
+		}
+		depths = append(depths, 0)
+	}
+	if chainDepth(depths) > maxChainDepth {
+		return invalidIssued(IssuedReasonInputDepth)
+	}
+	return nil
 }
 
 // Create stores a recipe for the plugin and returns its ID. The issuer must be one that the host serves (see the record above), a
-// slot of the plugin must accept the type that it produces, the values must be those of the parameters that the issuer declares, and
-// the issuer must offer the candidate: the issuer is asked for its candidates, with no gate held, before anything is written, and what
-// the plugins declare is checked again under the gate, where the issuer that is bound must be the one that answered: one that replaced
-// it since has not said that it offers the candidate. A plugin that has no credential bind now, or an issuer that has none, is refused
-// before anything is written. The ID comes with ErrCredentialCommitIncomplete when the recipe was made and the store owes its last
-// steps: the recipe exists.
+// slot of the plugin must accept the type that it produces, the values must be those of the parameters that the issuer declares, the
+// credentials must be those that its inputs take, and the issuer must offer the candidate: the issuer is asked for its candidates, with no
+// gate held, before anything is written, and what the plugins declare is checked again under the gate, where the issuer that is bound
+// must be the one that answered: one that replaced it since has not said that it offers the candidate. The credentials that the inputs
+// name are read under the gate as well, so that one that is deleted is not named by a recipe that is written after it. A plugin that has no
+// credential bind now, or an issuer that has none, is refused before anything is written. The ID comes with
+// ErrCredentialCommitIncomplete when the recipe was made and the store owes its last steps: the recipe exists.
 func (s *IssuedCredentials) Create(ctx context.Context, pluginID string, in NewIssuedCredential) (credentialhost.CredentialID, error) {
 	if !validCredentialLabel(in.Label) {
 		return "", invalidCredential(StoredReasonLabel, "")
 	}
-	typeID, err := s.checkedIssuer(pluginID, in)
+	declared, err := s.checkedIssuer(pluginID, in)
 	if err != nil {
 		return "", err
 	}
+	typeID := declared.Produces
 	answered, err := s.offered(ctx, in, typeID)
 	if err != nil {
 		return "", err
@@ -439,20 +582,24 @@ func (s *IssuedCredentials) Create(ctx context.Context, pluginID string, in NewI
 	// The plugins' binds and declarations are checked again under the gate: the uninstall of either retires its bind, and then
 	// erases its records, and those that name it, under the gate, so that a Create that waited for it finds a plugin that is not bound
 	// and writes nothing: a recipe is never made for an issuer that its uninstall has already purged.
-	if checked, checkErr := s.checkedIssuer(pluginID, in); checkErr != nil || checked != typeID {
-		if checkErr == nil {
-			checkErr = invalidIssued(IssuedReasonIssuer)
-		}
-		return "", checkErr
+	checked, err := s.checkedIssuer(pluginID, in)
+	if err == nil && checked.Produces != typeID {
+		err = invalidIssued(IssuedReasonIssuer)
+	}
+	if err != nil {
+		return "", err
 	}
 	// What the issuer offered is what the issuer that answered offered: the one that is bound now may be another generation of the
 	// plugin, and declares the issuer and its type all the same, with other candidates.
 	if process, bound := s.processOf(in.IssuerPlugin); !bound || process.generation != answered {
 		return "", invalidIssued(IssuedReasonCandidate)
 	}
+	if err = s.checkedInputCredentials(ctx, in, checked); err != nil {
+		return "", err
+	}
 	meta := issuedMeta{
 		typeID: typeID, label: in.Label, created: s.now().UTC(), issuerPlugin: in.IssuerPlugin, issuer: in.Issuer, key: in.Candidate,
-		maxTTL: in.MaxTTL, parameterCount: len(in.Parameters), parameters: in.Parameters,
+		maxTTL: in.MaxTTL, parameterCount: len(in.Parameters), parameters: in.Parameters, inputCount: len(in.Inputs), inputs: in.Inputs,
 	}
 	for range storedIDAttempts {
 		id := credentialhost.CredentialID(issuedIDPrefix + rand.Text())
@@ -532,8 +679,8 @@ const (
 	// IssuedLeaseExpired: the lease reached its expiry, and no other has been made yet.
 	IssuedLeaseExpired IssuedLeaseState = "expired"
 	// IssuedLeaseNeedsAttention: the host stopped asking the issuer. The issuer needs a person or refused what it was asked, or the
-	// target rejected a lease and then its replacement. A lease that the host still holds is served until it expires. Resetting the
-	// credential makes the host ask again.
+	// target rejected a lease and then its replacement, or the credential that an input reads was deleted. A lease that the host still
+	// holds is served until it expires. Resetting the credential makes the host ask again.
 	IssuedLeaseNeedsAttention IssuedLeaseState = "needs-attention"
 	// IssuedLeaseIssuerUnavailable: the issuer cannot be asked, because its plugin is not running or no longer declares the issuer as
 	// the credential was made for. A lease that the host still holds is served until it expires.
@@ -565,6 +712,13 @@ const (
 	// IssuedFailureRejected: the host stopped asking the issuer, because the target rejected a lease and then its replacement. A reset
 	// makes it ask again.
 	IssuedFailureRejected IssuedFailure = "rejected"
+	// IssuedFailureInputGone: the host stopped asking the issuer, because the credential that an input of the recipe reads was deleted,
+	// and a recipe keeps its inputs for its life: only another recipe can be served. A reset asks again, and the recipe is stopped again.
+	IssuedFailureInputGone IssuedFailure = "input-gone"
+	// IssuedFailureInputSignIn: the credential that an input of the recipe reads cannot be used until a person acts: the service that it
+	// is for rejected it, or the store that holds it is locked. The host tries again after a wait, and is served once it is replaced or
+	// the store is unlocked.
+	IssuedFailureInputSignIn IssuedFailure = "input-sign-in"
 )
 
 // IssuedLease is where the lease of an issued credential stands, as a person is told it. There is no material, handle or reference in
@@ -575,6 +729,9 @@ type IssuedLease struct {
 	Expires *time.Time `json:"expires,omitempty"`
 	// Failure is how the last attempt to make or renew a lease failed, while the host keeps trying, and why it stopped when it did.
 	Failure IssuedFailure `json:"failure"`
+	// Input is the name of the input that Failure is about, when it is about one (IssuedFailureInputGone, IssuedFailureInputSignIn), and
+	// is empty when it is not.
+	Input string `json:"input"`
 }
 
 // LeaseOf says where the lease of the recipe stands: what the cache holds of it, and whether the issuer can be asked now. It asks no
@@ -587,7 +744,7 @@ func (s *IssuedCredentials) LeaseOf(info IssuedCredentialInfo) IssuedLease {
 // needs attention is told so before anything else, because only a person ends it; one whose issuer cannot be asked is told so next, and
 // still says when the lease that the host holds ends; then the lease that is served, and the lack of one.
 func leaseWords(held credentialhost.LeaseState, canAsk bool) IssuedLease {
-	lease := IssuedLease{State: IssuedLeaseIssuing, Expires: nil, Failure: failureWords(held.Failure)}
+	lease := IssuedLease{State: IssuedLeaseIssuing, Expires: nil, Failure: failureWords(held.Failure), Input: held.Input}
 	if held.Served {
 		expires := held.Expires.UTC()
 		lease.Expires = &expires
@@ -618,6 +775,8 @@ func parkWords(why credentialhost.ParkReason) IssuedFailure {
 		return IssuedFailureRefused
 	case credentialhost.ParkRejected:
 		return IssuedFailureRejected
+	case credentialhost.ParkInputGone:
+		return IssuedFailureInputGone
 	case credentialhost.ParkNone:
 	}
 	return IssuedFailureNone
@@ -631,14 +790,19 @@ func (s *IssuedCredentials) canAsk(info IssuedCredentialInfo) bool {
 		return false
 	}
 	declared, declares := issuerDeclared(process.declarations, info.Issuer)
-	return declares && issuerServes(declared, info.Type)
+	return declares && issuerServes(declared, info.Type) && declaresInputs(declared, info.Inputs)
 }
 
 // failureWords is the fixed word for the answer that the lease cache kept of a failed attempt.
 func failureWords(failure error) IssuedFailure {
+	var input *credentialhost.InputError
 	switch {
 	case failure == nil:
 		return IssuedFailureNone
+	case errors.As(failure, &input) && input.Failure == credentialhost.InputGone:
+		return IssuedFailureInputGone
+	case input != nil:
+		return IssuedFailureInputSignIn
 	case errors.Is(failure, credentialhost.ErrAccessRequired):
 		return IssuedFailureAccessRequired
 	case errors.Is(failure, credentialhost.ErrNotConfigured):
@@ -664,7 +828,8 @@ func (s *IssuedCredentials) Info(ctx context.Context, pluginID string, id creden
 
 // List returns the plugin's recipes, oldest first. A record that is not a recipe is not listed here: the credentials that were
 // entered are StoredCredentials.List's, and what is neither is that list's to show as unreadable or damaged. It reads the record of
-// each recipe that has typed parameters, for their values, which the list of records does not carry.
+// each recipe that has typed parameters or inputs, for their values and the credentials that they name, which the list of records does
+// not carry.
 func (s *IssuedCredentials) List(ctx context.Context, pluginID string) ([]IssuedCredentialInfo, error) {
 	view, err := s.records.OwnerView(ctx, pluginID)
 	if err != nil {
@@ -683,8 +848,8 @@ func (s *IssuedCredentials) List(ctx context.Context, pluginID string) ([]Issued
 		if !ok {
 			continue
 		}
-		if meta.parameterCount > 0 {
-			meta.parameters, err = parametersOf(ctx, view, summary.ID, meta.parameterCount)
+		if meta.parameterCount > 0 || meta.inputCount > 0 {
+			meta.parameters, meta.inputs, err = detailsOf(ctx, view, summary.ID, meta)
 			if errors.Is(err, credentialstore.ErrNotFound) {
 				continue // Deleted since it was listed.
 			}
@@ -703,22 +868,25 @@ func (s *IssuedCredentials) List(ctx context.Context, pluginID string) ([]Issued
 	return infos, nil
 }
 
-// parametersOf reads the values of the typed parameters of a recipe, which only its record holds. A secret that is not the one that the
-// meta says is read as no values, so that a recipe that cannot be shown whole is listed all the same, and a person can delete it.
-func parametersOf(ctx context.Context, view *OwnerRecords, id string, count int) (map[string]string, error) {
+// detailsOf reads what only the secret of a recipe holds: the values of its typed parameters and the credentials that its inputs name. A
+// secret that is not the one that the meta says is read as none of them, so that a recipe that cannot be shown whole is listed all the
+// same, and a person can delete it.
+func detailsOf(
+	ctx context.Context, view *OwnerRecords, id string, meta issuedMeta,
+) (map[string]string, map[string]credentialhost.CredentialID, error) {
 	record, err := view.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer record.Wipe()
-	values, _ := decodeIssuedSecret(record.Secret(), count)
-	return values, nil
+	parameters, inputs, _ := decodeIssuedSecret(record.Secret(), meta.parameterCount, meta.inputCount)
+	return parameters, inputs, nil
 }
 
 func issuedInfoOf(pluginID string, id credentialhost.CredentialID, meta issuedMeta, updated time.Time) IssuedCredentialInfo {
 	return IssuedCredentialInfo{
 		ID: id, Plugin: pluginID, IssuerPlugin: meta.issuerPlugin, Issuer: meta.issuer, Candidate: meta.key, Parameters: meta.parameters,
-		Type: meta.typeID, Label: meta.label, MaxTTL: meta.maxTTL, Created: meta.created, Updated: updated,
+		Inputs: meta.inputs, Type: meta.typeID, Label: meta.label, MaxTTL: meta.maxTTL, Created: meta.created, Updated: updated,
 	}
 }
 
@@ -747,17 +915,28 @@ func (s *IssuedCredentials) Delete(ctx context.Context, pluginID string, id cred
 	return err
 }
 
-// forgetRecord makes the cache forget the recipe that the credential records deleted (CredentialRecords.deleted), by whichever call
-// deleted it: its subscribers are told that it is unbound, the lease that it served is withdrawn, and an attempt that is under way
-// to issue one is ended, so that nothing is served or issued for it from then on. A record that is not a recipe's is nothing that the
-// cache holds: the ID tells (isIssuedID), and the entries are not looked through for it.
+// forgetRecord tells the cache of a record that the credential records deleted (CredentialRecords.deleted), by whichever call deleted it.
+// A recipe: its subscribers are told that it is unbound, the lease that it served is withdrawn, and an attempt that is under way to issue
+// one is ended, so that nothing is served or issued for it from then on. A credential that a plugin entered, which recipes of its issuers
+// may read as an input: the recipes that name it are stopped (credentialhost.LeaseCache.InputGone), and the ID tells which of the two it
+// is (isIssuedID), so that the entries are not looked through for a record of bindings.
 func (s *IssuedCredentials) forgetRecord(owner, id string) {
+	if isBindingID(id) {
+		return
+	}
 	if !isIssuedID(credentialhost.CredentialID(id)) {
+		s.cache.InputGone(owner, credentialhost.CredentialID(id))
 		return
 	}
 	s.cache.Forget(func(plugin string, forgotten credentialhost.CredentialID, _ credential.IssuerRef) bool {
 		return plugin == owner && string(forgotten) == id
 	})
+}
+
+// parentReplaced tells the cache that the material of a credential that a plugin entered was replaced: the recipes that read it as an
+// input and that the issuer refused for good may be served now (credentialhost.LeaseCache.InputReplaced).
+func (s *IssuedCredentials) parentReplaced(owner string, id credentialhost.CredentialID) {
+	s.cache.InputReplaced(owner, id)
 }
 
 // forgetPlugin makes the cache forget what the plugin's records held, and what its issuers made for any plugin: its recipes were
@@ -797,7 +976,7 @@ func (s *IssuedCredentials) fetch(
 	}
 	meta, ok := decodeIssuedMeta(record.Kind, record.Meta)
 	if ok {
-		meta.parameters, ok = decodeIssuedSecret(record.Secret(), meta.parameterCount)
+		meta.parameters, meta.inputs, ok = decodeIssuedSecret(record.Secret(), meta.parameterCount, meta.inputCount)
 	}
 	if !ok {
 		record.Wipe()
@@ -806,17 +985,35 @@ func (s *IssuedCredentials) fetch(
 	return record, meta, nil
 }
 
+// declaresRecipe says whether the issuer declares what the recipe was made for, as the lease says it (issuedBook.Recipe): its type and the
+// inputs that it names, by name. The names of the inputs are in the sealed part of the record, which a listing does not read, so that it
+// is read whole, and a recipe that is not one now, or does not decode, is a no. A store that cannot be read, or a record that fails
+// authentication, is the error that it answered with.
+func (s *IssuedCredentials) declaresRecipe(
+	ctx context.Context, view *OwnerRecords, id credentialhost.CredentialID, declared credential.IssuerDeclaration,
+) (bool, error) {
+	record, meta, err := s.fetch(ctx, view, id)
+	if errors.Is(err, credentialstore.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	record.Wipe()
+	return recipeServed(declared, meta), nil
+}
+
 // write puts the record of a recipe in the store, and returns nil only when the store has it and owes nothing.
 func (s *IssuedCredentials) write(ctx context.Context, view *OwnerRecords, id credentialhost.CredentialID, meta issuedMeta) error {
 	record := credentialstore.Record{
 		ID: string(id), Owner: "", Kind: credentialstore.KindCredential, Meta: encodeIssuedMeta(meta), Updated: time.Time{},
-	}.WithSecret(encodeIssuedSecret(meta.parameters))
+	}.WithSecret(encodeIssuedSecret(meta.parameters, meta.inputs))
 	defer record.Wipe()
 	return owesSteps(view.Put(ctx, record))
 }
 
 // encodeIssuedMeta is the meta of the record of a recipe: format "2", byte for byte as it was before parameters, for a recipe that has
-// none.
+// none, and format "3", byte for byte as it was before inputs, for one that has parameters and no input.
 func encodeIssuedMeta(meta issuedMeta) map[string]string {
 	encoded := map[string]string{
 		storedMetaFormat:       issuedFormat,
@@ -829,30 +1026,46 @@ func encodeIssuedMeta(meta issuedMeta) map[string]string {
 		issuedMetaKey:          meta.key,
 		issuedMetaMaxTTL:       strconv.FormatInt(int64(meta.maxTTL), 10),
 	}
-	if len(meta.parameters) != 0 {
+	switch {
+	case len(meta.inputs) != 0:
+		encoded[storedMetaFormat] = issuedFormatInputs
+		encoded[issuedMetaParameters], encoded[issuedMetaInputs] = strconv.Itoa(len(meta.parameters)), strconv.Itoa(len(meta.inputs))
+	case len(meta.parameters) != 0:
 		encoded[storedMetaFormat], encoded[issuedMetaParameters] = issuedFormatParameters, strconv.Itoa(len(meta.parameters))
 	}
 	return encoded
 }
 
-// issuedParameterCount is how many typed parameters the meta of a record says that the recipe has: none for the meta of format "2", and
-// for that of format "3" the count in it, which is a number from 1 to maxIssuerParameters as encodeIssuedMeta writes it. A meta of
-// another layout, or of another count of entries, is not known.
-func issuedParameterCount(meta map[string]string) (int, bool) {
+// issuedCounts is how many typed parameters and how many input credentials the meta of a record says that the recipe has, and whether it
+// is a meta that encodeIssuedMeta makes: none of either for the meta of format "2"; for that of format "3" the number of parameters in it,
+// from 1 to maxIssuerParameters, and no input; for that of format "4" the number of both, from 0 to maxIssuerParameters and from 1 to
+// maxIssuerInputs, as encodeIssuedMeta writes them, with no leading zero. A meta of another layout, or of another count of entries, is
+// not known.
+func issuedCounts(meta map[string]string) (int, int, bool) {
 	switch {
 	case meta[storedMetaFormat] == issuedFormat && len(meta) == issuedMetaEntries:
-		return 0, true
+		return 0, 0, true
 	case meta[storedMetaFormat] == issuedFormatParameters && len(meta) == issuedMetaEntriesParameters:
-		count, err := strconv.Atoi(meta[issuedMetaParameters])
-		return count, err == nil && count >= 1 && count <= maxIssuerParameters && strconv.Itoa(count) == meta[issuedMetaParameters]
+		parameters, ok := issuedCount(meta[issuedMetaParameters], 1, maxIssuerParameters)
+		return parameters, 0, ok
+	case meta[storedMetaFormat] == issuedFormatInputs && len(meta) == issuedMetaEntriesInputs:
+		parameters, parametersOK := issuedCount(meta[issuedMetaParameters], 0, maxIssuerParameters)
+		inputs, inputsOK := issuedCount(meta[issuedMetaInputs], 1, maxIssuerInputs)
+		return parameters, inputs, parametersOK && inputsOK
 	}
-	return 0, false
+	return 0, 0, false
+}
+
+// issuedCount reads a count of a meta: a number from least to most, written as encodeIssuedMeta writes it.
+func issuedCount(text string, least, most int) (int, bool) {
+	count, err := strconv.Atoi(text)
+	return count, err == nil && count >= least && count <= most && strconv.Itoa(count) == text
 }
 
 // decodeIssuedMeta reads the meta of a record, and is strict: it is the meta that encodeIssuedMeta makes, and nothing else is.
 func decodeIssuedMeta(kind credentialstore.Kind, meta map[string]string) (issuedMeta, bool) {
 	var none issuedMeta
-	count, known := issuedParameterCount(meta)
+	parameterCount, inputCount, known := issuedCounts(meta)
 	if kind != credentialstore.KindCredential || !known || meta[issuedMetaSource] != issuedSource {
 		return none, false
 	}
@@ -866,7 +1079,8 @@ func decodeIssuedMeta(kind credentialstore.Kind, meta map[string]string) (issued
 	}
 	decoded := issuedMeta{
 		typeID: meta[storedMetaType], label: meta[storedMetaLabel], created: created.UTC(), issuerPlugin: meta[issuedMetaIssuerPlugin],
-		issuer: meta[issuedMetaIssuer], key: meta[issuedMetaKey], maxTTL: time.Duration(nanos), parameterCount: count, parameters: nil,
+		issuer: meta[issuedMetaIssuer], key: meta[issuedMetaKey], maxTTL: time.Duration(nanos), parameterCount: parameterCount,
+		parameters: nil, inputCount: inputCount, inputs: nil,
 	}
 	if decoded.typeID == "" || len(decoded.typeID) > maxStoredTypeBytes || !validCredentialLabel(decoded.label) ||
 		!indexOwnerValid(decoded.issuerPlugin) || !validIssuedText(decoded.issuer) ||
@@ -876,10 +1090,16 @@ func decodeIssuedMeta(kind credentialstore.Kind, meta map[string]string) (issued
 	return decoded, true
 }
 
-// encodeIssuedSecret is the secret of a recipe that has these typed parameters, which decodeIssuedSecret reads: the one byte of format
-// "2" for none.
-func encodeIssuedSecret(parameters map[string]string) []byte {
-	if len(parameters) == 0 {
+// validInputID says whether the text is the ID of a record of the store: 1 to credentialstore.MaxIDBytes of the characters that the store
+// allows an ID and an owner (indexOwnerValid).
+func validInputID(id string) bool {
+	return len(id) <= credentialstore.MaxIDBytes && indexOwnerValid(id)
+}
+
+// encodeIssuedSecret is the secret of a recipe that has these typed parameters and input credentials, which decodeIssuedSecret reads: the
+// one byte of format "2" for none of either.
+func encodeIssuedSecret(parameters map[string]string, inputs map[string]credentialhost.CredentialID) []byte {
+	if len(parameters) == 0 && len(inputs) == 0 {
 		return []byte{issuedSecretLayout}
 	}
 	out := []byte{issuedSecretParameters, byte(len(parameters))} //nolint:gosec // G115: a recipe has at most maxIssuerParameters.
@@ -890,34 +1110,77 @@ func encodeIssuedSecret(parameters map[string]string) []byte {
 		out = binary.BigEndian.AppendUint16(out, uint16(len(value))) //nolint:gosec // G115: a value has at most maxIssuerParameterBytes.
 		out = append(out, value...)
 	}
-	return append(out, 0) // The input credentials that the recipe names: none, which is all that this host reads.
+	out = append(out, byte(len(inputs))) //nolint:gosec // G115: a recipe has at most maxIssuerInputs.
+	for _, name := range slices.Sorted(maps.Keys(inputs)) {
+		id := inputs[name]
+		out = append(out, byte(len(name))) //nolint:gosec // G115: a name has at most maxIssuedTextBytes bytes.
+		out = append(out, name...)
+		out = append(out, byte(len(id))) //nolint:gosec // G115: an ID has at most credentialstore.MaxIDBytes bytes.
+		out = append(out, id...)
+	}
+	return out
 }
 
-// decodeIssuedSecret reads the secret of a recipe whose meta says that it has count typed parameters (none for format "2"), and is
-// strict: it is a secret that encodeIssuedSecret could have made, and nothing else is. The parameters that it returns are copies.
-func decodeIssuedSecret(secret []byte, count int) (map[string]string, bool) {
-	if count == 0 {
-		return nil, bytes.Equal(secret, []byte{issuedSecretLayout})
+// decodeIssuedSecret reads the secret of a recipe whose meta says that it has these numbers of typed parameters and input credentials (none
+// of either for format "2"), and is strict: it is a secret that encodeIssuedSecret could have made, and nothing else is. What it returns
+// is copies, and nil for what the recipe has none of.
+func decodeIssuedSecret(
+	secret []byte, parameterCount, inputCount int,
+) (map[string]string, map[string]credentialhost.CredentialID, bool) {
+	if parameterCount == 0 && inputCount == 0 {
+		return nil, nil, bytes.Equal(secret, []byte{issuedSecretLayout})
 	}
 	cur := storedCursor{b: secret, bad: false}
-	if cur.u8() != int(issuedSecretParameters) || cur.u8() != count {
-		return nil, false
+	if cur.u8() != int(issuedSecretParameters) || cur.u8() != parameterCount {
+		return nil, nil, false
+	}
+	parameters, ok := decodeIssuedParameters(&cur, parameterCount)
+	if !ok || cur.u8() != inputCount {
+		return nil, nil, false
+	}
+	inputs, ok := decodeIssuedInputs(&cur, inputCount)
+	if !ok || cur.bad || len(cur.b) != 0 {
+		return nil, nil, false
+	}
+	return parameters, inputs, true
+}
+
+// decodeIssuedParameters reads the typed parameters of a secret: names in byte order, each valid, with a valid value.
+func decodeIssuedParameters(cur *storedCursor, count int) (map[string]string, bool) {
+	if count == 0 {
+		return nil, true
 	}
 	parameters := make(map[string]string, count)
 	previous := ""
 	for range count {
 		name := string(cur.take(cur.u8()))
-		value := string(cur.take(bindingU16(&cur)))
+		value := string(cur.take(bindingU16(cur)))
 		if cur.bad || !validIssuedText(name) || (len(parameters) > 0 && name <= previous) || !validIssuerParameter(value) {
 			return nil, false
 		}
 		previous = name
 		parameters[name] = value
 	}
-	if cur.u8() != 0 || cur.bad || len(cur.b) != 0 {
-		return nil, false
-	}
 	return parameters, true
+}
+
+// decodeIssuedInputs reads the input credentials of a secret: names in byte order, each valid, with the ID of a record.
+func decodeIssuedInputs(cur *storedCursor, count int) (map[string]credentialhost.CredentialID, bool) {
+	if count == 0 {
+		return nil, true
+	}
+	inputs := make(map[string]credentialhost.CredentialID, count)
+	previous := ""
+	for range count {
+		name := string(cur.take(cur.u8()))
+		id := string(cur.take(cur.u8()))
+		if cur.bad || !validIssuedText(name) || (len(inputs) > 0 && name <= previous) || !validInputID(id) {
+			return nil, false
+		}
+		previous = name
+		inputs[name] = credentialhost.CredentialID(id)
+	}
+	return inputs, true
 }
 
 // isIssuedSummary says whether the listed record is a recipe of a credential that a plugin issues.
@@ -957,8 +1220,8 @@ func eraseIssuedBy(ctx context.Context, store recordStore, issuer string) error 
 type issuedBook struct{ issued *IssuedCredentials }
 
 // Recipe returns the plugin's recipe that the ID names. An ID that is not a recipe of the plugin is credentialhost.ErrNotConfigured,
-// and so is a recipe whose issuer no longer declares what it was made for; an issuer that is not running is
-// credentialhost.ErrUnavailable; and what the store says is told as the stored source tells it (leaseFailure).
+// and so is a recipe whose issuer no longer declares what it was made for, the inputs that it names included; an issuer that is not
+// running is credentialhost.ErrUnavailable; and what the store says is told as the stored source tells it (leaseFailure).
 func (b issuedBook) Recipe(
 	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID,
 ) (credentialhost.Recipe, error) {
@@ -977,7 +1240,7 @@ func (b issuedBook) Recipe(
 	if !bound {
 		return credentialhost.Recipe{}, credentialhost.ErrUnavailable
 	}
-	if declared, ok := issuerDeclared(process.declarations, meta.issuer); !ok || !issuerServes(declared, meta.typeID) {
+	if declared, ok := issuerDeclared(process.declarations, meta.issuer); !ok || !recipeServed(declared, meta) {
 		return credentialhost.Recipe{}, credentialhost.ErrNotConfigured
 	}
 	return meta.recipe(), nil
@@ -989,51 +1252,64 @@ func (b issuedBook) Recipe(
 const issuerPanicked = "a call to an issuer plugin panicked, and is told as a failure that may end"
 
 // issuedBackend is the backend of the lease cache: the host's side of the issuer plugins, which it reaches through the client that
-// the plugin's bind holds, so that a plugin that was reloaded is the one that is asked. It never prompts, and every call is silent.
+// the plugin's bind holds, so that a plugin that was reloaded is the one that is asked. It never prompts, and every call is silent. The
+// inputs of a recipe are read from source, which is the lease source of every bind, once for the call and as the issuer is served them
+// (credential_issued_inputs.go).
 type issuedBackend struct {
 	processOf func(pluginID string) (credentialProcess, bool)
+	source    func() credentialhost.LeaseSource
 	// logger is told of a call that panicked (guarded).
 	logger logging.Logger
 }
 
-// issuer is the client and the declaration of the issuer that a recipe names, as the issuer's current bind has them.
-func (b issuedBackend) issuer(recipe credentialhost.Recipe) (issuerClient, credential.IssuerDeclaration, error) {
+// issuer is the bind and the declaration of the issuer that a recipe names, as the issuer's current bind has them.
+func (b issuedBackend) issuer(recipe credentialhost.Recipe) (credentialProcess, credential.IssuerDeclaration, error) {
 	process, bound := b.processOf(recipe.Issuer.Plugin)
 	if !bound || process.issuer == nil {
-		return nil, credential.IssuerDeclaration{}, credentialhost.ErrUnavailable
+		return credentialProcess{}, credential.IssuerDeclaration{}, credentialhost.ErrUnavailable
 	}
 	declared, ok := issuerDeclared(process.declarations, recipe.Issuer.Issuer)
-	if !ok || !issuerServes(declared, recipe.Type) {
-		return nil, credential.IssuerDeclaration{}, credentialhost.ErrNotConfigured
+	if !ok || !issuerServes(declared, recipe.Type) || !declaresInputs(declared, recipe.Inputs) {
+		return credentialProcess{}, credential.IssuerDeclaration{}, credentialhost.ErrNotConfigured
 	}
-	return process.issuer, declared, nil
+	return process, declared, nil
 }
 
 func (b issuedBackend) Issue(ctx context.Context, call credentialhost.IssueCall) (credentialhost.Issued, error) {
 	return b.guarded(ctx, "issue", call.Recipe, func() (credentialhost.Issued, error) {
-		client, declared, err := b.issuer(call.Recipe)
+		process, declared, err := b.issuer(call.Recipe)
 		if err != nil {
 			return credentialhost.Issued{}, err
 		}
-		result, err := client.Issue(ctx, credential.IssueRequest{
+		inputs, err := b.begin(ctx, process, declared, call.Recipe, call.MaxTTL)
+		if err != nil {
+			return credentialhost.Issued{}, err
+		}
+		defer inputs.end()
+		result, err := process.issuer.Issue(ctx, credential.IssueRequest{
 			IssuerID: declared.ID, CandidateKey: call.Recipe.Candidate, OperationID: call.Operation, Silent: true, PendingHandle: nil,
-			Target: nil, Parameters: call.Recipe.Parameters, MaxTTL: call.MaxTTL, Inputs: nil, ProtectedPromptAnswer: nil,
+			Target: nil, Parameters: call.Recipe.Parameters, MaxTTL: inputs.maxTTL, Inputs: inputs.sources(), ProtectedPromptAnswer: nil,
 		})
-		return issuedOf(declared, result, err)
+		return inputs.answered(ctx, declared, result, err)
 	})
 }
 
 func (b issuedBackend) Renew(ctx context.Context, call credentialhost.RenewCall) (credentialhost.Issued, error) {
 	return b.guarded(ctx, "renew", call.Recipe, func() (credentialhost.Issued, error) {
-		client, declared, err := b.issuer(call.Recipe)
+		process, declared, err := b.issuer(call.Recipe)
 		if err != nil {
 			return credentialhost.Issued{}, err
 		}
-		result, err := client.Renew(ctx, credential.LeaseOperation{
+		inputs, err := b.begin(ctx, process, declared, call.Recipe, call.MaxTTL)
+		if err != nil {
+			return credentialhost.Issued{}, err
+		}
+		defer inputs.end()
+		result, err := process.issuer.Renew(ctx, credential.LeaseOperation{
 			IssuerID: declared.ID, OperationID: call.Operation, LeaseHandle: call.Handle, IssuerPrivateState: call.State, PendingHandle: nil,
-			Revision: call.Revision, Silent: true, MaxTTL: call.MaxTTL, Inputs: nil, ProtectedPromptAnswer: nil,
+			Revision: call.Revision, Silent: true, MaxTTL: inputs.maxTTL, Inputs: inputs.sources(), ProtectedPromptAnswer: nil,
 		})
-		return issuedOf(declared, result, err)
+		return inputs.answered(ctx, declared, result, err)
 	})
 }
 
@@ -1060,7 +1336,7 @@ func (b issuedBackend) guarded(
 // Retire does nothing: the leases that this host serves end of themselves (ttl-bound), so that there is nothing to revoke upstream.
 func (issuedBackend) Retire(credentialhost.RetireCall) {}
 
-var _ credentialhost.IssuerBackend = issuedBackend{processOf: nil, logger: nil}
+var _ credentialhost.IssuerBackend = issuedBackend{processOf: nil, source: nil, logger: nil}
 
 // errIssuedPending is the failure of an attempt that the issuer answered with a continuation: this host serves issuers that do
 // not ask a person, and a silent attempt that is not finished is not one that it can wait for.
@@ -1126,6 +1402,10 @@ func issuerFailure(err error) error {
 // the way to a lease, and it gives a lease back to the source that made it, which it tells by the issuer that the lease names: the
 // reserved name (storedLeaseIssuer) is the stored source's, and no plugin can declare it (declaresReservedIssuer). It is also where a
 // use of a binding is held to the target that the binding was approved for, whichever source the credential comes from (credential_pin.go).
+// An issuer plugin's read of an input of its operation (Requester.Input) is no use of a binding, and is held to none of that: it has no
+// connection, no slot of one and no target to hold, and what is served is the issuer's own credential, which carries what it is for (the
+// address that it is to be sent to is a field of the credential that the issuer's plugin declares, and not a setting that a later edit
+// can change).
 type credentialRouter struct {
 	stored *StoredCredentials
 	issued *credentialhost.LeaseCache
@@ -1166,7 +1446,7 @@ func (r *credentialRouter) audienceOf(who credentialhost.Requester, id credentia
 // the call finished) has no audience that can be told, and is given back as well: the plugin's next call finds the lease that is served.
 func (r *credentialRouter) Lease(ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID) (credential.Lease, error) {
 	lease, err := r.sourceOf(id).Lease(ctx, who, id)
-	if err != nil || r.pins == nil {
+	if err != nil || r.pins == nil || who.Input {
 		return lease, err
 	}
 	audience, known := r.audienceOf(who, id, lease.Revision)

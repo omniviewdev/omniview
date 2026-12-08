@@ -99,6 +99,10 @@ type issuedFixture struct {
 	// front, when a test sets it, puts the store that lock's function opens behind a hook of the test.
 	front func(*credentialstore.Store) recordStore
 
+	// source, when a test sets it, is the lease source that the backend of the recipes reads the inputs of a recipe from, in place of the
+	// router of the stored credentials and the recipes' cache.
+	source func() credentialhost.LeaseSource
+
 	mu        sync.Mutex
 	processes map[string]credentialProcess
 }
@@ -134,8 +138,14 @@ func (f *issuedFixture) rebuild() {
 	if f.issued != nil {
 		f.issued.Cache().Close()
 	}
-	f.issued = newIssuedCredentials(f.records, f.processOf)
+	f.issued = newIssuedCredentials(f.records, f.processOf, func() credentialhost.LeaseSource {
+		if f.source != nil {
+			return f.source()
+		}
+		return &credentialRouter{stored: f.stored, issued: f.issued.Cache(), pins: nil}
+	})
 	f.records.erased = func(plugin string) { f.issued.forgetPlugin(plugin) }
+	f.stored.replaced = f.issued.parentReplaced
 	issued := f.issued
 	f.t.Cleanup(issued.Cache().Close)
 }
@@ -290,12 +300,12 @@ func TestARecipeThatTheDeclarationsDoNotAdmitIsRefusedWithAFixedReasonAndNothing
 	}
 	for name, tc := range map[string]refusal{
 		"an issuer that the plugin does not declare": {change: func(_ *issuedFixture, in *NewIssuedCredential) { in.Issuer = "nobody" }, reason: IssuedReasonIssuer},
-		"an issuer that takes an input credential": {change: func(f *issuedFixture, _ *NewIssuedCredential) {
+		"an issuer that takes an input credential, and a recipe that names none": {change: func(f *issuedFixture, _ *NewIssuedCredential) {
 			declares(f, credential.IssuerDeclaration{
 				ID: "k8s", Produces: credential.TypeBearer, Revocation: credential.TTLBound,
 				Requires: []credential.Slot{{Name: "login", Accepts: []string{credential.TypeBasic}}},
 			})
-		}, reason: IssuedReasonIssuer},
+		}, reason: IssuedReasonInputMissing},
 		"an issuer that asks a person": {change: func(f *issuedFixture, _ *NewIssuedCredential) {
 			declares(f, credential.IssuerDeclaration{
 				ID: "k8s", Produces: credential.TypeBearer, Revocation: credential.TTLBound,
@@ -921,11 +931,12 @@ func TestTheMetaOfARecipeIsReadBackAsItWasWrittenAndNothingElseIsRead(t *testing
 	require.False(t, isIssuedSummary(credentialstore.Summary{Kind: credentialstore.KindCredential, Meta: encoded, Damaged: true}),
 		"a record that failed authentication is not read for what it says")
 
-	parameters, ok := decodeIssuedSecret([]byte{issuedSecretLayout}, 0)
+	parameters, inputs, ok := decodeIssuedSecret([]byte{issuedSecretLayout}, 0, 0)
 	require.True(t, ok)
 	require.Nil(t, parameters)
+	require.Nil(t, inputs)
 	for _, secret := range [][]byte{nil, {}, {issuedSecretLayout + 1}, {issuedSecretLayout, 0}} {
-		_, ok = decodeIssuedSecret(secret, 0)
+		_, _, ok = decodeIssuedSecret(secret, 0, 0)
 		require.False(t, ok)
 	}
 }

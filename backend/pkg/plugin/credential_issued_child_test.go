@@ -38,6 +38,14 @@ import (
 // and, for the typed issuer, by its role: the role credentialIssuerRefusedRole is refused, as an issuer refuses a combination of values
 // that it cannot accept (credential.ErrInvalidParameters).
 //
+// The third issuer, chained, takes an input, session, which is a credential of the plugin's own type (credentialIssuerSessionType) that a
+// person enters for it, and reads it as an issuer of a service that it signs in to does: what it makes is decided by the session that it was
+// served, as a service decides by the token that it is given. A session that begins with credentialIssuerRejectedSession is one that the
+// service rejects (credential.ErrInteractionRequired, which names the input), and one that begins with credentialIssuerMalformedSession is
+// one that the issuer cannot use at all (credential.ErrInvalidMaterial); any other makes a lease of a minute, whose token is "chain.", the
+// session, ".", and the operation ID, and which cannot be renewed. Its line in the file of calls names the session by its digest and never
+// by its text.
+//
 // Its token is "fake.", the key, ".", and the operation ID of the attempt that made it, so that the test knows what a plugin that was
 // served it reads without the issuer ever writing a token down. The issuer writes one line for each call it receives to the file that
 // the test names (credentialIssuerLogEnv): the call, the key, whether it was silent, the cap it was given, and the operation ID, and
@@ -59,6 +67,15 @@ const (
 	// credentialIssuerTyped is the issuer of the plugin that takes parameters, and credentialIssuerRefusedRole the role that it refuses.
 	credentialIssuerTyped       = "typed"
 	credentialIssuerRefusedRole = "refused-role"
+	// credentialIssuerChained is the issuer that takes an input, credentialIssuerInput the name of the input, and credentialIssuerSessionType
+	// the type of the credential that it takes: the plugin's own.
+	credentialIssuerChained     = "chained"
+	credentialIssuerInput       = "session"
+	credentialIssuerSessionType = "credissuer.session/v1"
+	// credentialIssuerRejectedSession and credentialIssuerMalformedSession begin the text of a session that the service rejects, and of one
+	// that the issuer cannot use.
+	credentialIssuerRejectedSession  = "rejected."
+	credentialIssuerMalformedSession = "malformed."
 )
 
 // fakeIssuerCandidates are the candidates that the fake issuer offers.
@@ -95,12 +112,21 @@ func serveFakeIssuer(t *testing.T, id string) {
 	issuer := &fakeIssuer{log: os.Getenv(credentialIssuerLogEnv), gate: os.Getenv(credentialIssuerGateEnv)}
 	plugin := sdk.NewPlugin(sdk.PluginOpts{ID: id})
 	require.NoError(t, credential.RegisterPlugin(plugin, credential.PluginOpts{
+		Types: []credential.Type{{
+			ID: credentialIssuerSessionType, Fields: []credential.Field{{Name: "token", Secret: true, Required: true}},
+			Validate: func(context.Context, credential.Material) error { return nil },
+		}},
 		Issuers: []credential.Issuer{{
 			ID: credentialIssuerName, Produces: credential.TypeBearer, Revocation: credential.TTLBound,
 			Discover: issuer.discover, Issue: issuer.issue, Renew: issuer.renew,
 		}, {
 			ID: credentialIssuerTyped, Produces: credential.TypeBearer, Revocation: credential.TTLBound,
 			Parameters: fakeIssuerParameters(), Discover: issuer.discover, Issue: issuer.issue, Renew: issuer.renew,
+		}, {
+			ID: credentialIssuerChained, Produces: credential.TypeBearer, Revocation: credential.TTLBound,
+			Requires: []credential.Slot{{Name: credentialIssuerInput, Accepts: []string{credentialIssuerSessionType}}},
+			Discover: credential.OneCandidate("ttl60s", credential.Metadata{Type: credential.TypeBearer, IdentityLabel: "ttl60s"}),
+			Issue:    issuer.issueChained,
 		}},
 	}))
 	plugin.Serve()
@@ -143,6 +169,28 @@ func (f *fakeIssuer) issue(ctx context.Context, in credential.IssueRequest) (cre
 		return nil, credential.ErrInvalidParameters
 	}
 	return f.make(ctx, in.CandidateKey, in.OperationID, 1)
+}
+
+// issueChained is the issue of the chained issuer: it reads its input, and makes a lease of what it read (see the top of this file).
+func (f *fakeIssuer) issueChained(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {
+	lease, err := in.Input(ctx, credentialIssuerInput)
+	if err != nil {
+		f.recordf("issue key=%s silent=%t max_ttl=%d op=%s input=failed", in.CandidateKey, in.Silent, int64(in.MaxTTL/time.Second), in.OperationID)
+		return nil, err
+	}
+	defer lease.Wipe()
+	session := string(lease.Material["token"])
+	f.recordf("issue key=%s silent=%t max_ttl=%d op=%s session=%s", in.CandidateKey, in.Silent, int64(in.MaxTTL/time.Second), in.OperationID,
+		credentialDigest([]byte(session)))
+	switch {
+	case strings.HasPrefix(session, credentialIssuerRejectedSession):
+		return nil, &credential.FailureError{Kind: credential.ErrInteractionRequired, Slot: credentialIssuerInput, SuggestedIssuer: nil}
+	case strings.HasPrefix(session, credentialIssuerMalformedSession):
+		return nil, credential.ErrInvalidMaterial
+	}
+	return credential.Issued(
+		credential.Material{"token": []byte("chain." + session + "." + in.OperationID)}, credential.Until(time.Now().Add(time.Minute)),
+	), nil
 }
 
 // recordedParameters is the text that an issue is recorded with for the parameters it was given: none, for none.

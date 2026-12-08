@@ -63,8 +63,6 @@ type IssuerReason string
 const (
 	// IssuerReasonNone: the host serves the issuer. The reason is empty.
 	IssuerReasonNone IssuerReason = ""
-	// IssuerReasonNeedsInput: the issuer takes other credentials as input, which this host does not give it.
-	IssuerReasonNeedsInput IssuerReason = "needs-input"
 	// IssuerReasonAsksAPerson: the issuer may ask the user to sign in or to answer, which this host has no surface for.
 	IssuerReasonAsksAPerson IssuerReason = "asks-a-person"
 	// IssuerReasonRevokes: the issuer makes leases that are revoked upstream rather than left to end, which this host does not do.
@@ -144,9 +142,8 @@ type IssuedCredentialReset struct {
 }
 
 // ListCredentialIssuers lists the issuers that the plugins that run declare, by plugin and issuer: the type of credential that each
-// makes, the typed parameters that it declares, and whether the host serves it (an issuer that takes input credentials, asks a person or
-// revokes what it made is declared and not served). A plugin that is not running has no declarations known, and none of its issuers is
-// listed.
+// makes, the typed parameters that it declares, and whether the host serves it (an issuer that asks a person or revokes what it made is
+// declared and not served). A plugin that is not running has no declarations known, and none of its issuers is listed.
 func (s *CredentialService) ListCredentialIssuers() []CredentialIssuer {
 	return s.manager.CredentialIssuers()
 }

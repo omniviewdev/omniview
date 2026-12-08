@@ -1285,6 +1285,19 @@ export enum IssuedFailure {
      * makes it ask again.
      */
     IssuedFailureRejected = "rejected",
+
+    /**
+     * IssuedFailureInputGone: the host stopped asking the issuer, because the credential that an input of the recipe reads was deleted,
+     * and a recipe keeps its inputs for its life: only another recipe can be served. A reset asks again, and the recipe is stopped again.
+     */
+    IssuedFailureInputGone = "input-gone",
+
+    /**
+     * IssuedFailureInputSignIn: the credential that an input of the recipe reads cannot be used until a person acts: the service that it
+     * is for rejected it, or the store that holds it is locked. The host tries again after a wait, and is served once it is replaced or
+     * the store is unlocked.
+     */
+    IssuedFailureInputSignIn = "input-sign-in",
 };
 
 /**
@@ -1304,6 +1317,12 @@ export class IssuedLease {
      */
     "failure": IssuedFailure;
 
+    /**
+     * Input is the name of the input that Failure is about, when it is about one (IssuedFailureInputGone, IssuedFailureInputSignIn), and
+     * is empty when it is not.
+     */
+    "input": string;
+
     /** Creates a new IssuedLease instance. */
     constructor($$source: Partial<IssuedLease> = {}) {
         if (!("state" in $$source)) {
@@ -1311,6 +1330,9 @@ export class IssuedLease {
         }
         if (!("failure" in $$source)) {
             this["failure"] = IssuedFailure.$zero;
+        }
+        if (!("input" in $$source)) {
+            this["input"] = "";
         }
 
         Object.assign(this, $$source);
@@ -1362,8 +1384,8 @@ export enum IssuedLeaseState {
 
     /**
      * IssuedLeaseNeedsAttention: the host stopped asking the issuer. The issuer needs a person or refused what it was asked, or the
-     * target rejected a lease and then its replacement. A lease that the host still holds is served until it expires. Resetting the
-     * credential makes the host ask again.
+     * target rejected a lease and then its replacement, or the credential that an input reads was deleted. A lease that the host still
+     * holds is served until it expires. Resetting the credential makes the host ask again.
      */
     IssuedLeaseNeedsAttention = "needs-attention",
 
@@ -1424,11 +1446,6 @@ export enum IssuerReason {
      * IssuerReasonNone: the host serves the issuer. The reason is empty.
      */
     IssuerReasonNone = "",
-
-    /**
-     * IssuerReasonNeedsInput: the issuer takes other credentials as input, which this host does not give it.
-     */
-    IssuerReasonNeedsInput = "needs-input",
 
     /**
      * IssuerReasonAsksAPerson: the issuer may ask the user to sign in or to answer, which this host has no surface for.

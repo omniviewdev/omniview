@@ -165,19 +165,35 @@ func TestAnAttemptThatIsUnderWayWhenTheCredentialOfItsInputIsDeletedLandsOnAPark
 	require.Len(t, rig.issuer.retiredLeases(), 1, "and is retired")
 }
 
-func TestAnEntryThatIsAlreadyParkedKeepsItsReasonWhenTheCredentialOfItsInputIsDeleted(t *testing.T) {
-	rig := newChainedRig(t)
-	rig.issuer.script(issuerStep{err: ErrSignInRequired})
-	_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
-	require.ErrorIs(t, err, ErrSignInRequired)
-	require.Equal(t, ParkSignIn, rig.state().Parked)
+// A credential that is deleted is what a recipe waits for, whatever parked its entry before: the issuer that needed a person, or refused
+// what it was asked for good, is not helped by anyone once the credential that the recipe reads is gone, so that the plugin is told that
+// the credential is not configured, and which input is gone, and not that a sign-in is wanted.
+func TestTheCredentialOfAnInputThatIsDeletedTakesThePlaceOfWhateverParkedTheEntryBefore(t *testing.T) {
+	for name, tc := range map[string]struct {
+		failure error
+		parked  ParkReason
+	}{
+		"the issuer needed a person":  {ErrSignInRequired, ParkSignIn},
+		"the issuer refused for good": {ErrPermanent, ParkRefused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newChainedRig(t)
+			rig.issuer.script(issuerStep{err: tc.failure})
+			_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
+			require.ErrorIs(t, err, ErrSignInRequired)
+			require.Equal(t, tc.parked, rig.state().Parked)
 
-	rig.cache.InputGone(inputsIssuerPlugin, inputsCredential)
+			rig.cache.InputGone(inputsIssuerPlugin, inputsCredential)
 
-	require.Equal(t, ParkSignIn, rig.state().Parked, "what parked an entry stays its reason until a reset")
-	require.Empty(t, rig.state().Input)
-	_, err = rig.cache.Lease(t.Context(), rig.who, rig.id)
-	require.ErrorIs(t, err, ErrSignInRequired)
+			state := rig.state()
+			require.Equal(t, ParkInputGone, state.Parked, "the deleted credential is what the recipe waits for now")
+			require.Equal(t, "vault", state.Input, "and the input that is gone is told")
+			_, err = rig.cache.Lease(t.Context(), rig.who, rig.id)
+			require.ErrorIs(t, err, ErrNotConfigured, "the plugin is told that the credential is not configured")
+			require.NotErrorIs(t, err, ErrSignInRequired, "and no longer that a sign-in is wanted, which no one can give")
+			require.Equal(t, 1, rig.issuer.callCount(), "and nothing is attempted")
+		})
+	}
 }
 
 func TestAReplacementOfTheCredentialOfAnInputResetsTheRecipesThatTheIssuerRefusedAndNoOthers(t *testing.T) {

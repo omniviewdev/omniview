@@ -234,7 +234,7 @@ func TestTheIssuersThatPluginsThatRunDeclareAreListedWithWhetherTheHostServesThe
 	require.Equal(t, []CredentialIssuer{
 		{Plugin: issuerOne, Issuer: "k8s", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone, Parameters: none},
 		{Plugin: issuerTwo, Issuer: "asking", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonAsksAPerson, Parameters: none},
-		{Plugin: issuerTwo, Issuer: "chained", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonNeedsInput, Parameters: none},
+		{Plugin: issuerTwo, Issuer: "chained", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone, Parameters: none},
 		{Plugin: issuerTwo, Issuer: "plain", Produces: credential.TypeBasic, Serving: true, Reason: IssuerReasonNone, Parameters: none},
 		{Plugin: issuerTwo, Issuer: "revoking", Produces: credential.TypeBearer, Serving: false, Reason: IssuerReasonRevokes, Parameters: none},
 	}, listed, "by plugin and issuer, with the plugin that declares no issuer (the consumer) left out")
