@@ -119,7 +119,10 @@ func TestIngestSaysWhatItRecordsOfAConnection(t *testing.T) {
 	}, 10*time.Second, time.Millisecond)
 	recording := rig.ingest.recording("p1", "conn-1")
 	assert.True(t, recording.Connected)
-	assert.Equal(t, []GraphHistoryRecordedType{{Type: "nodes", State: GraphHistoryTypeRecording}, {Type: "pods", State: GraphHistoryTypeRecording}}, recording.Types)
+	assert.Equal(t, []GraphHistoryRecordedType{
+		{Type: "nodes", State: GraphHistoryTypeRecording, Details: GraphHistoryDetailsUndeclared},
+		{Type: "pods", State: GraphHistoryTypeRecording, Details: GraphHistoryDetailsUndeclared},
+	}, recording.Types, "the plugin of this connection declares facts and the tracking of none of them")
 	assert.Equal(t, []string{"selects"}, recording.UnrecordedRelationships, "a selector is not recorded, and the window is told which relationship that leaves out")
 }
 
@@ -141,8 +144,8 @@ func TestIngestSaysWhichRecordedTypesCanNeverBeComplete(t *testing.T) {
 	}, 10*time.Second, time.Millisecond)
 
 	assert.Equal(t, []GraphHistoryRecordedType{
-		{Type: "nodes", State: GraphHistoryTypeRecording, Partial: false},
-		{Type: "pods", State: GraphHistoryTypeRecording, Partial: true},
+		{Type: "nodes", State: GraphHistoryTypeRecording, Partial: false, Details: GraphHistoryDetailsUndeclared},
+		{Type: "pods", State: GraphHistoryTypeRecording, Partial: true, Details: GraphHistoryDetailsUndeclared},
 	}, rig.ingest.recording("p1", "conn-1").Types,
 		"the pods are listed scope by scope as they are met: they are recorded, and a scope that was never listed cannot be ruled out")
 }

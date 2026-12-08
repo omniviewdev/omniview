@@ -1,6 +1,7 @@
 package graphhistory_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -113,6 +114,61 @@ func TestAResourceIsRefusedForWhatTheHistoryCannotHold(t *testing.T) {
 	none := validUpsert()
 	none.Edges, none.EdgeOrigins, none.Labels, none.Attributes, none.EventTime = nil, nil, nil, nil, ""
 	assert.NoError(t, none.Validate(), "a resource with a name and nothing else is held")
+}
+
+func TestAResourceHoldsLabelsAndTheKeysOfWithheldLabelsWithinOneBoundAndNeverAKeyInBoth(t *testing.T) {
+	keys := func(prefix string, count int) []string {
+		list := make([]string, 0, count)
+		for i := range count {
+			list = append(list, fmt.Sprintf("%s%03d", prefix, i))
+		}
+		return list
+	}
+	labelsOf := func(count int) map[string]string {
+		labels := make(map[string]string, count)
+		for _, key := range keys("l", count) {
+			labels[key] = "v"
+		}
+		return labels
+	}
+
+	carried := validUpsert()
+	carried.WithheldLabels = []string{"owner", "api-token"}
+	require.NoError(t, carried.Validate(), "labels the resource carries whose values are withheld, beside the ones recorded")
+	carried.Labels, carried.WithheldLabels = map[string]string{"empty": ""}, []string{"owner"}
+	require.NoError(t, carried.Validate(), "a label with an empty value is a label, and a withheld key is another")
+	carried.WithheldLabels = []string{}
+	require.NoError(t, carried.Validate(), "no withheld key is none, however it is written")
+
+	// The bound is on the labels together: the ones whose values are held and the ones whose values are withheld.
+	split := validUpsert()
+	split.Labels, split.WithheldLabels = labelsOf(graphhistory.MaxLabels-10), keys("w", 10)
+	require.NoError(t, split.Validate(), "as many labels as are held, some of them withheld")
+	split.WithheldLabels = keys("w", 11)
+	require.ErrorIs(t, split.Validate(), graphhistory.ErrInvalid, "one label more is refused, whichever kind it is")
+	only := validUpsert()
+	only.Labels, only.WithheldLabels = nil, keys("w", graphhistory.MaxLabels)
+	require.NoError(t, only.Validate(), "a resource all of whose labels are withheld")
+	only.WithheldLabels = keys("w", graphhistory.MaxLabels+1)
+	require.ErrorIs(t, only.Validate(), graphhistory.ErrInvalid)
+
+	for name, damage := range map[string]func(*graphhistory.Upsert){
+		"a key that is withheld and recorded": func(u *graphhistory.Upsert) { u.WithheldLabels = []string{"app"} },
+		"a key named twice":                   func(u *graphhistory.Upsert) { u.WithheldLabels = []string{"owner", "api-token", "owner"} },
+		"no key":                              func(u *graphhistory.Upsert) { u.WithheldLabels = []string{"owner", ""} },
+		"a key over bound": func(u *graphhistory.Upsert) {
+			u.WithheldLabels = []string{strings.Repeat("k", graphhistory.MaxNameBytes+1)}
+		},
+		"a key with a NUL":        func(u *graphhistory.Upsert) { u.WithheldLabels = []string{"a\x00b"} },
+		"a key that is not UTF-8": func(u *graphhistory.Upsert) { u.WithheldLabels = []string{string([]byte{0xff})} },
+	} {
+		upsert := validUpsert()
+		damage(&upsert)
+		require.ErrorIs(t, upsert.Validate(), graphhistory.ErrInvalid, name)
+	}
+	atBound := validUpsert()
+	atBound.WithheldLabels = []string{strings.Repeat("k", graphhistory.MaxNameBytes)}
+	assert.NoError(t, atBound.Validate(), "a key of the bound of a name is held")
 }
 
 func TestAttributesAreOneObjectWithinTheBounds(t *testing.T) {

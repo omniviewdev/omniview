@@ -1,9 +1,11 @@
 package resource
 
 import (
-	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -16,9 +18,19 @@ import (
 )
 
 // What the history keeps of a member is chosen here. A member is never recorded as it is: its name, its incarnation, its
-// source revision, its labels as the plugin carried them (clamped to what the history holds), the derived facts its
-// type declares, and the edges its type's declarations read from its body. Nothing else leaves the host's memory, and
-// a body is read only to find the references of a declaration.
+// source revision, its labels as the declaration of its plugin allows (each is recorded with its value, recorded by its key
+// alone, or left out), the derived facts its type declares and does not leave untracked, and the edges its type's
+// declarations read from its body. Nothing else leaves the host's memory, and a body is read only to find the references of
+// a declaration.
+//
+// What makes a version is decided here too. The history opens a version whenever the content it is given differs from the
+// live version's, so the ingest sends a member only when something a version is made of changed: its identity, its labels,
+// the facts its plugin tracks, or its edges. A fact the plugin declares as last known is sent with the version that another
+// change makes, with the value it has then, and while the ingest goes on following the type a change of it alone sends
+// nothing. For that the ingest remembers, for each member it sent, a digest of what a version is made of (see [digestOf]).
+// What it remembers goes with the source that follows the type: the first listing of a source that starts afresh (after a
+// restart of the application, a reconnect, recording turned off and on, or a change of the catalog) sends the facts as they
+// are then, and the history opens a version for a member whose only difference from its live version is one of them.
 
 const (
 	// maxGraphIngestAttributeBytes bounds the attributes of a member. They are a handful of derived facts, never a
@@ -31,14 +43,36 @@ const (
 	// maxGraphIngestOrigins bounds the origins a member lists: the declarations of its type, and the ones dropped since
 	// whose edges are still to close.
 	maxGraphIngestOrigins = 256
+	// graphIngestDigestBytes is the size of the digest of a member: the first bytes of a SHA-256 of what a version is made
+	// of. Two states of one member that the history would hold as two versions are never taken for one, short of a chance of
+	// 2 to the power of minus 128 for each change.
+	graphIngestDigestBytes = 16
+	// graphIngestDigestHint is the size a digest's input is first given: most members are well within it.
+	graphIngestDigestHint = 512
 )
 
-// ingestMember is what the ingest remembers of a member it recorded: enough to name its removal, which the source
-// reports by address key alone.
+// ingestDigest says, in sixteen bytes, what a version of a member is made of: the digests of two states of a member are the
+// same when the history would hold one version for both.
+type ingestDigest [graphIngestDigestBytes]byte
+
+// ingestMember is what the ingest remembers of a member it sent to the history: enough to name its removal, which the
+// source reports by address key alone, and to tell a change that makes a version from one that does not.
+//
+// It costs the digest, 16 bytes, and a header of 16 bytes for the facts the type keeps as last known, whose text is held
+// only for a type that has some: at most maxGraphIngestAttributeBytes, which bounds all the attributes of a member, and a few
+// tens of bytes for a counter. A source holds one for each member its session holds, at most maxSourceSessionMembers, and
+// lets them go when it ends.
 type ingestMember struct {
 	scope       string
 	name        string
 	incarnation string
+	// digest is the digest of what was last sent for the member: see [digestOf].
+	digest ingestDigest
+	// latest holds the facts the type keeps as last known, as the members of a JSON object, with the values they had when the
+	// member was last sent. A listing sends them again while nothing else of the member changed, so that facts that moved
+	// since are not a change the history takes for one, for as long as the source lasts: a source that starts afresh holds
+	// none, and sends the facts as they are.
+	latest string
 }
 
 // clampText returns text as the history can hold it, at most limit bytes: none when it is not valid text, and cut at the
@@ -58,70 +92,148 @@ func clampText(text string, limit int) string {
 	return text[:cut]
 }
 
-// clampGraphLabels returns the labels the history can hold: the pairs of text it accepts, the first of them in the
-// order of their keys when there are more than it keeps.
-func clampGraphLabels(labels map[string]string) map[string]string {
-	keys := make([]string, 0, len(labels))
-	for key, value := range labels {
-		if key != "" && graphhistory.ValidText(key) && graphhistory.ValidText(value) {
-			keys = append(keys, key)
-		}
-	}
-	if len(keys) == 0 {
-		return nil
-	}
-	slices.Sort(keys)
-	if len(keys) > graphhistory.MaxLabels {
-		keys = keys[:graphhistory.MaxLabels]
-	}
-	kept := make(map[string]string, len(keys))
-	for _, key := range keys {
-		kept[key] = labels[key]
-	}
-	return kept
+// ingestLabelKind says what the history records of a label of a member.
+type ingestLabelKind uint8
+
+const (
+	// ingestLabelLeftOut: nothing, neither the key nor the value.
+	ingestLabelLeftOut ingestLabelKind = iota
+	// ingestLabelWithheld: the key alone.
+	ingestLabelWithheld
+	// ingestLabelRecorded: the key and the value.
+	ingestLabelRecorded
+)
+
+// ingestLabel is a label of a member that the history records, and how.
+type ingestLabel struct {
+	key  string
+	kind ingestLabelKind
 }
 
-// graphAttributes returns the derived facts of a member that its type declares, as a JSON object, or nil when there are
-// none. A fact the type does not declare is never recorded, whatever the plugin derived: the declaration is the
-// plugin's word that the fact says something about the resource and nothing private.
-func graphAttributes(facts *derived.FactSet, names []string) json.RawMessage {
-	if facts == nil {
-		return nil
+// graphLabel applies the declaration of a type to one label of a member. The judgement is the SDK's own
+// ([resourcev2.HistoryPolicy.LabelDisposition], which serves a type with no declaration as well), and the bounds of the
+// history are the last word (see [ingestLabelOf]).
+func (t *ingestType) graphLabel(key, value string) ingestLabelKind {
+	return ingestLabelOf(t.history.LabelDisposition(key, value), key, value)
+}
+
+// ingestLabelOf says what the history records of a label, given the disposition the declaration of its type gives it. The
+// disposition is not the last word: a key the history cannot hold is left out, and a value it cannot hold is withheld,
+// never cut, and so is one that holds a control character ([graphhistory.ValidLabelValue]), whatever the disposition says,
+// so that no frame the ingest sends carries a value that the history refuses or may reserve.
+func ingestLabelOf(disposition resourcev2.LabelDisposition, key, value string) ingestLabelKind {
+	if key == "" || !graphhistory.ValidText(key) {
+		return ingestLabelLeftOut
 	}
-	var out bytes.Buffer
-	for _, name := range names {
-		value, found := facts.Lookup(name)
+	switch disposition {
+	case resourcev2.LabelRecord:
+		if graphhistory.ValidLabelValue(value) {
+			return ingestLabelRecorded
+		}
+		return ingestLabelWithheld
+	case resourcev2.LabelKeyOnly:
+		return ingestLabelWithheld
+	case resourcev2.LabelDrop:
+	}
+	return ingestLabelLeftOut
+}
+
+// graphLabels applies the declaration of a type to the labels of one of its members, label by label. It returns the labels
+// whose values are recorded and the keys of the labels whose values are withheld, sorted: together no more than the history
+// holds, the first of them in the order of their keys when there are more. A sensitive type records neither.
+func (t *ingestType) graphLabels(labels map[string]string) (map[string]string, []string) {
+	if len(labels) == 0 || (t.history != nil && t.history.Sensitive) {
+		return nil, nil
+	}
+	kept := make([]ingestLabel, 0, len(labels))
+	for key, value := range labels {
+		if kind := t.graphLabel(key, value); kind != ingestLabelLeftOut {
+			kept = append(kept, ingestLabel{key: key, kind: kind})
+		}
+	}
+	slices.SortFunc(kept, func(a, b ingestLabel) int { return cmp.Compare(a.key, b.key) })
+	kept = kept[:min(len(kept), graphhistory.MaxLabels)]
+	var recorded map[string]string
+	var withheld []string
+	for _, label := range kept {
+		if label.kind == ingestLabelWithheld {
+			withheld = append(withheld, label.key)
+			continue
+		}
+		if recorded == nil {
+			recorded = make(map[string]string, len(kept))
+		}
+		recorded[label.key] = labels[label.key]
+	}
+	return recorded, withheld
+}
+
+// graphAttributes returns the derived facts of a member that its type records, as the members of two JSON objects: the
+// facts a change of which makes a version, and the facts kept as last known, each in the order of the names, or none. A
+// fact the type does not record is never read, whatever the plugin derived: the declaration is the plugin's word that
+// the fact says something about the resource and nothing private. A fact that does not fit is left out, so that both
+// together are never more than maxGraphIngestAttributeBytes and never a body.
+func graphAttributes(facts *derived.FactSet, recorded []ingestFact) ([]byte, []byte) {
+	if facts == nil {
+		return nil, nil
+	}
+	var changing, latest []byte
+	size, members := 2, 0 // the braces of the object that both make
+	for _, fact := range recorded {
+		value, found := facts.Lookup(fact.name)
 		if !found {
 			continue
 		}
 		raw, err := value.MarshalJSON()
-		key, keyErr := json.Marshal(name)
-		if err != nil || keyErr != nil || len(raw) > maxGraphIngestFactBytes || out.Len()+len(key)+len(raw)+2 > maxGraphIngestAttributeBytes {
+		key, keyErr := json.Marshal(fact.name)
+		add := len(key) + 1 + len(raw)
+		if members > 0 {
+			add++
+		}
+		if err != nil || keyErr != nil || len(raw) > maxGraphIngestFactBytes || size+add > maxGraphIngestAttributeBytes {
 			continue
 		}
-		if out.Len() == 0 {
-			out.WriteByte('{')
-		} else {
-			out.WriteByte(',')
+		size += add
+		members++
+		part := &latest
+		if fact.changes {
+			part = &changing
 		}
-		out.Write(key)
-		out.WriteByte(':')
-		out.Write(raw)
+		if len(*part) > 0 {
+			*part = append(*part, ',')
+		}
+		*part = append(*part, key...)
+		*part = append(*part, ':')
+		*part = append(*part, raw...)
 	}
-	if out.Len() == 0 {
-		return nil
-	}
-	out.WriteByte('}')
-	return out.Bytes()
+	return changing, latest
 }
 
-// upsertOf projects a member, without its edges. It reports false for a member the history cannot name: one whose
-// name or scope is not text the history holds.
-func (t *ingestType) upsertOf(member sourceMember) (graphhistory.Upsert, ingestMember, bool) {
+// joinAttributes returns the attributes that the two halves of the facts of a member make: one JSON object, or none when
+// it has no fact to record.
+func joinAttributes(changing []byte, latest string) json.RawMessage {
+	if len(changing)+len(latest) == 0 {
+		return nil
+	}
+	object := make([]byte, 0, len(changing)+len(latest)+len("{,}"))
+	object = append(object, '{')
+	object = append(object, changing...)
+	if len(changing) > 0 && len(latest) > 0 {
+		object = append(object, ',')
+	}
+	object = append(object, latest...)
+	return append(object, '}')
+}
+
+// upsertOf projects a member, without its edges, and returns with it the facts a change of which makes a version, as
+// [graphAttributes] gives them. It reports false for a member the history cannot name: one whose name or scope is not text
+// the history holds.
+func (t *ingestType) upsertOf(member sourceMember) (graphhistory.Upsert, ingestMember, []byte, bool) {
 	var none graphhistory.Upsert
+	var unnamed ingestMember
 	header := member.header
 	if header == nil {
-		return none, ingestMember{scope: "", name: "", incarnation: ""}, false
+		return none, unnamed, nil, false
 	}
 	address := header.reference.Address
 	entries := make([]graphhistory.ScopeEntry, 0, len(address.Scope))
@@ -130,7 +242,7 @@ func (t *ingestType) upsertOf(member sourceMember) (graphhistory.Upsert, ingestM
 	}
 	scope := graphhistory.ScopeKey(entries)
 	if address.ID == "" || !graphhistory.ValidText(address.ID) || !graphhistory.ValidText(scope) {
-		return none, ingestMember{scope: "", name: "", incarnation: ""}, false
+		return none, unnamed, nil, false
 	}
 	incarnation := ""
 	if held := header.reference.Incarnation; held != nil && graphhistory.ValidText(*held) {
@@ -141,14 +253,57 @@ func (t *ingestType) upsertOf(member sourceMember) (graphhistory.Upsert, ingestM
 		revision = *held
 	}
 	var labels map[string]string
+	var withheld []string
 	if member.metadata != nil {
-		labels = clampGraphLabels(member.metadata.Labels)
+		labels, withheld = t.graphLabels(member.metadata.Labels)
 	}
+	changing, latest := graphAttributes(member.facts, t.facts)
+	latestText := string(latest)
 	upsert := graphhistory.Upsert{
-		Scope: scope, Name: address.ID, Incarnation: incarnation, Labels: labels, Attributes: graphAttributes(member.facts, t.facts),
+		Scope: scope, Name: address.ID, Incarnation: incarnation, Labels: labels, WithheldLabels: withheld, Attributes: joinAttributes(changing, latestText),
 		SourceRevision: revision, EventTime: "", Edges: nil, EdgeOrigins: nil,
 	}
-	return upsert, ingestMember{scope: scope, name: address.ID, incarnation: incarnation}, true
+	return upsert, ingestMember{scope: scope, name: address.ID, incarnation: incarnation, digest: ingestDigest{}, latest: latestText}, changing, true
+}
+
+// appendDigestText appends text to what a digest is made of, with its length, so that no two sequences of texts make one.
+func appendDigestText(buf []byte, text string) []byte {
+	return append(binary.AppendUvarint(buf, uint64(len(text))), text...)
+}
+
+// digestOf says what a version of a member is made of, for the upsert that projects it and the facts a change of which
+// makes a version: its identity and incarnation, its labels with their values, the keys of the labels it withholds, those
+// facts, its edges and the origins it claims. The source revision and the event time are evidence and not in it, nor are
+// the values of withheld labels and of the facts kept as last known: a change of those alone is no change.
+func digestOf(upsert *graphhistory.Upsert, changing []byte) ingestDigest {
+	buf := make([]byte, 0, graphIngestDigestHint)
+	buf = appendDigestText(appendDigestText(appendDigestText(buf, upsert.Scope), upsert.Name), upsert.Incarnation)
+	buf = binary.AppendUvarint(buf, uint64(len(upsert.Labels)))
+	for _, key := range slices.Sorted(maps.Keys(upsert.Labels)) {
+		buf = appendDigestText(appendDigestText(buf, key), upsert.Labels[key])
+	}
+	buf = binary.AppendUvarint(buf, uint64(len(upsert.WithheldLabels)))
+	for _, key := range slices.Sorted(slices.Values(upsert.WithheldLabels)) {
+		buf = appendDigestText(buf, key)
+	}
+	buf = append(binary.AppendUvarint(buf, uint64(len(changing))), changing...)
+	buf = binary.AppendUvarint(buf, uint64(len(upsert.EdgeOrigins)))
+	for _, origin := range upsert.EdgeOrigins {
+		buf = appendDigestText(buf, origin)
+	}
+	buf = binary.AppendUvarint(buf, uint64(len(upsert.Edges)))
+	for i := range upsert.Edges {
+		edge := &upsert.Edges[i]
+		buf = appendDigestText(appendDigestText(appendDigestText(buf, edge.Relationship), edge.Label), edge.Origin)
+		buf = appendDigestText(appendDigestText(appendDigestText(appendDigestText(buf, string(edge.Target.Environment)), edge.Target.Type), edge.Target.Scope), edge.Target.Name)
+		inverse := byte(0)
+		if edge.Inverse {
+			inverse = 1
+		}
+		buf = append(buf, inverse)
+	}
+	sum := sha256.Sum256(buf)
+	return ingestDigest(sum[:graphIngestDigestBytes])
 }
 
 // targetScope is the scope of the targets of a declaration read from the body of the declaring resource: its literal

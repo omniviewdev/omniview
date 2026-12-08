@@ -68,7 +68,8 @@ export function Coverage(request: $models.GraphHistoryCoverageRequest): $Cancell
 
 /**
  * History returns the versions of one resource, newest first, a page at a time. A resource that was never recorded, and
- * one the caller may not read, are answered alike.
+ * one the caller may not read, are answered alike. A label whose value the host withholds is a key of the version's
+ * WithheldLabels, and never of its Labels: a version says that the label exists and that its value is not recorded.
  */
 export function History(request: $models.GraphHistoryRequest): $CancellablePromise<graphhistory$0.HistoryResult> {
     return $Call.ByID(183067576, request).then(($result: any) => {

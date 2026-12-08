@@ -771,12 +771,24 @@ export class Version {
     "incarnation": string;
 
     /**
-     * Labels are the labels of the version.
+     * Labels are the labels of the version whose values the history holds. A label with an empty value is one of them, and no
+     * value holds a control character: see [ValidLabelValue].
      */
     "labels": { [_ in string]?: string };
 
     /**
-     * Attributes is the recorded projection of the version, a JSON object, or empty for none.
+     * WithheldLabels are the keys, in the order of the keys, of the labels the resource carried in this version and whose
+     * values the history does not hold: see [Upsert.WithheldLabels]. A view says that the resource has the label and that
+     * its value is not recorded, and never that it has none or an empty one. A key is in Labels or here and never both.
+     * The list is empty, never null, when there is none.
+     */
+    "withheldLabels": string[];
+
+    /**
+     * Attributes is the recorded projection of the version, a JSON object, or empty for none. A fact its plugin declares as
+     * last known holds the value it had when the version began. While the host goes on observing the resource's type a
+     * change of such facts alone opens no version, and the first listing after it starts observing the type again may open
+     * one for a resource whose only difference from its live version is one of them: see [Upsert.Attributes].
      */
     "attributes": json$0.RawMessage;
 
@@ -815,6 +827,9 @@ export class Version {
         if (!("labels" in $$source)) {
             this["labels"] = {};
         }
+        if (!("withheldLabels" in $$source)) {
+            this["withheldLabels"] = [];
+        }
         if (!("attributes" in $$source)) {
             this["attributes"] = null;
         }
@@ -839,9 +854,13 @@ export class Version {
      */
     static createFrom($$source: any = {}): Version {
         const $$createField3_0 = $$createType13;
+        const $$createField4_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
             $$parsedSource["labels"] = $$createField3_0($$parsedSource["labels"]);
+        }
+        if ("withheldLabels" in $$parsedSource) {
+            $$parsedSource["withheldLabels"] = $$createField4_0($$parsedSource["withheldLabels"]);
         }
         return new Version($$parsedSource as Partial<Version>);
     }
@@ -862,3 +881,4 @@ const $$createType10 = Gap.createFrom;
 const $$createType11 = $Create.Array($$createType10);
 const $$createType12 = $Create.Array($Create.Any);
 const $$createType13 = $Create.Map($Create.Any, $Create.Any);
+const $$createType14 = $Create.Array($Create.Any);

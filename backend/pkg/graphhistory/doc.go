@@ -27,6 +27,23 @@
 // or authority, because those belong to a connection and the history outlives connections. The host translates
 // between its addresses and a Ref, and re-admits every resource a read returns before it shows it.
 //
+// # What a version holds
+//
+// A version of a resource holds its incarnation, its labels and its attributes, and a revision and times as evidence. The
+// host decides what of those it records from what the plugin of the resource declares, so an implementation holds what it
+// is given and never asks. A label is held with its value, or by its key alone when the host withholds the value
+// ([Upsert.WithheldLabels]): a key that is withheld is not a label that is absent, and is not a label with an empty value.
+// The value of a label holds no control character (U+0000 to U+001F, U+007F; see [ValidLabelValue]): such a value is not
+// text a person reads in a history, an implementation may reserve such values for itself, and the host withholds the
+// value of a label that has one. A resource whose plugin declares it sensitive arrives with no label and no attribute.
+//
+// A fact the plugin declares as last known arrives in the attributes of the versions that other changes open, with the
+// value it had then. While the host goes on observing a type, a change of such facts alone is not sent, so it opens no
+// version. The first listing after the host starts observing the type again (after a restart of the application, a
+// reconnect of the connection, recording turned off and on, or a change of the plugin's catalog) sends the values they
+// have then, and the history opens a version for each resource whose only difference from its live version is one of
+// them. An implementation opens a version when the content it is given differs from the live version's.
+//
 // # Building an implementation
 //
 // An implementation is a package of its own, which imports this one and nothing else of the host:

@@ -53,7 +53,25 @@ export type GraphHistoryRecordedType = {
   readonly state: GraphHistoryTypeState;
   /** True when what is recorded of the type can never be complete: its members are listed scope by scope as they are met, so a scope never listed is a gap that cannot be ruled out. It is recorded, but nothing says that nothing else existed. */
   readonly partial: boolean;
+  /** What the host records of the labels and the facts of the type's resources. Absent for a type the host does not follow. */
+  readonly details?: GraphHistoryDetails;
 };
+
+/**
+ * What the host records of the labels and the facts of the resources of a type it follows, beyond what it records of every type: identity, incarnation,
+ * revision and relationships. The plugin of the type decides it, and the host applies what the plugin declares from the next observation on.
+ *
+ * - `recorded`: the labels as the plugin declares them recordable, some of them by their key alone (see `GraphHistoryVersion.withheldLabels`), and the facts
+ *   the plugin declares. A change of a fact it tracks makes a version. A fact it declares as last known is recorded with the version that another change
+ *   makes: while the host goes on observing the type a change of such facts alone makes no version, and the first listing after it starts observing the type
+ *   again (after a restart, a reconnect, recording turned off and on, or a change of the plugin's catalog) may make one for a resource whose last-known facts
+ *   moved meanwhile.
+ * - `undeclared`: the plugin does not declare which facts of the type to track, as a plugin built on an older SDK does not. Every fact is kept as last
+ *   known (as above), so while the host goes on observing the type only a change of labels or of relationships makes a version, and the first listing after it
+ *   starts observing the type again may make one for a change of facts alone.
+ * - `sensitive`: the plugin declares the type sensitive. Its identity, incarnation, revision and relationships are recorded, and no label and no fact.
+ */
+export type GraphHistoryDetails = 'recorded' | 'undeclared' | 'sensitive';
 
 /** What the host records of one connection whose recording is on, and what it leaves out. */
 export type GraphHistoryRecording = {
@@ -259,8 +277,19 @@ export type GraphHistoryVersion = {
   /** Empty while the version is current. */
   readonly to: GraphHistoryInstant;
   readonly incarnation: string;
+  /** The labels of the version whose values the history holds. A label whose value is the empty string is one of them, and no value holds a control character. */
   readonly labels: Readonly<Record<string, string>>;
-  /** The projection the host chose to record: a JSON object, or null for none. Never a body. */
+  /**
+   * The keys, in order, of the labels the resource carried in this version and whose values the history does not hold: the plugin declares them secret,
+   * personal or volatile, the value looks like a credential, or it holds a control character. Say that the resource has the label and that its value is not
+   * recorded, and never that it has none or an empty one. A key is in `labels` or here, never both. Empty when there is none.
+   */
+  readonly withheldLabels: readonly string[];
+  /**
+   * The projection the host chose to record: a JSON object, or null for none. Never a body. A fact its plugin declares as last known holds the value it had
+   * when the version began. While the host goes on observing the type a change of such facts alone makes no version; the first listing after it starts observing
+   * the type again may make one for a resource whose last-known facts moved meanwhile.
+   */
   readonly attributes: unknown;
   readonly endReason: GraphHistoryEndReason;
   readonly sourceRevision: string;

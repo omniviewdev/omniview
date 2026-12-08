@@ -2,6 +2,8 @@ package resource
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -63,9 +65,16 @@ type ingestSink struct {
 	handler func(graphhistory.Event)
 	failing map[string][]error
 	broken  []string
+	// live is what the sink says the history holds as the live version of each resource it was given, and opened how many
+	// versions it opened for it: the history opens one when the content it is given differs from the live version's, as
+	// [graphhistory.Upsert] says.
+	live   map[string]string
+	opened map[string]int
 }
 
-func newIngestSink() *ingestSink { return &ingestSink{failing: make(map[string][]error)} }
+func newIngestSink() *ingestSink {
+	return &ingestSink{failing: make(map[string][]error), live: make(map[string]string), opened: make(map[string]int)}
+}
 
 func (s *ingestSink) record(frame ingestFrame) error {
 	s.mu.Lock()
@@ -76,7 +85,43 @@ func (s *ingestSink) record(frame ingestFrame) error {
 		s.failing[frame.kind] = queue[1:]
 		return queue[0]
 	}
+	for _, upsert := range frame.upserts {
+		key := frame.population.Type + "/" + upsert.Scope + "/" + upsert.Name
+		if content := ingestContent(upsert); s.live[key] != content {
+			s.live[key] = content
+			s.opened[key]++
+		}
+	}
+	for _, remove := range frame.removes {
+		delete(s.live, frame.population.Type+"/"+remove.Scope+"/"+remove.Name)
+	}
 	return nil
+}
+
+// ingestContent is what a version of a resource is made of, as the history holds it: the incarnation, the labels, the keys
+// of the withheld labels and the attributes, which the history holds in a canonical form.
+func ingestContent(upsert graphhistory.Upsert) string {
+	var attributes any
+	if len(upsert.Attributes) > 0 {
+		_ = json.Unmarshal(upsert.Attributes, &attributes)
+	}
+	encoded, _ := json.Marshal([]any{upsert.Incarnation, upsert.Labels, slices.Sorted(slices.Values(upsert.WithheldLabels)), attributes})
+	return string(encoded)
+}
+
+// versions is how many versions the history opened for an unscoped resource of a type.
+func (s *ingestSink) versions(typ, name string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.opened[typ+"//"+name]
+}
+
+// emit tells the ingest what a sink tells it.
+func (s *ingestSink) emit(event graphhistory.Event) {
+	s.mu.Lock()
+	handler := s.handler
+	s.mu.Unlock()
+	handler(event)
 }
 
 // failNext makes the next frame of the kind answer err.
@@ -196,6 +241,10 @@ type ingestProvider struct {
 	mu           sync.Mutex
 	revision     string
 	declarations map[string][]resourcev2.RelationshipDescriptor
+	// facts and history are what the plugin declares of the details of each type: a type with no entry declares the fact
+	// "phase" and no tracking for it, as a plugin built on an SDK that predates the declarations does.
+	facts   map[string][]resourcev2.FactField
+	history map[string]*resourcev2.HistoryPolicy
 }
 
 func (p *ingestProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
@@ -205,6 +254,13 @@ func (p *ingestProvider) Features(context.Context) (resourcev2.FeatureSet, error
 func (p *ingestProvider) set(revision string, declarations map[string][]resourcev2.RelationshipDescriptor) {
 	p.mu.Lock()
 	p.revision, p.declarations = revision, declarations
+	p.mu.Unlock()
+}
+
+// declare sets what the plugin declares of the details of a type: its facts, and its history policy or none.
+func (p *ingestProvider) declare(typ string, facts []resourcev2.FactField, history *resourcev2.HistoryPolicy) {
+	p.mu.Lock()
+	p.facts[typ], p.history[typ] = facts, history
 	p.mu.Unlock()
 }
 
@@ -234,7 +290,10 @@ func newIngestRig(t *testing.T, scope resourcev2.QueryScope, dimensions ...strin
 		for _, descriptor := range []*resourcev2.ResourceType{&pods, &nodes} {
 			descriptor.DefaultRepresentation = "native"
 			descriptor.Environment = ingestTestEnvironment("uid-1")
-			descriptor.Facts = []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString, Description: ""}}
+			descriptor.Facts, descriptor.History = []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString, Description: ""}}, nil
+			if facts, declared := rig.provider.facts[descriptor.Type]; declared {
+				descriptor.Facts, descriptor.History = facts, rig.provider.history[descriptor.Type]
+			}
 			descriptor.Capabilities = append(slicesClone(descriptor.Capabilities), resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
 		}
 		pods.IdentityDimensions, pods.QueryDimensions = ingestDimensions(dimensions), ingestDimensions(dimensions)
@@ -253,7 +312,10 @@ func newIngestRig(t *testing.T, scope resourcev2.QueryScope, dimensions ...strin
 		defer rig.provider.mu.Unlock()
 		return rig.provider.declarations[resourceType], nil
 	}
-	rig.provider = &ingestProvider{scriptedSourceProvider: &scriptedSourceProvider{mockProvider: base, opens: make(chan scriptedSourceOpen, 16)}, mu: sync.Mutex{}, revision: "", declarations: nil}
+	rig.provider = &ingestProvider{
+		scriptedSourceProvider: &scriptedSourceProvider{mockProvider: base, opens: make(chan scriptedSourceOpen, 16)}, mu: sync.Mutex{}, revision: "", declarations: nil,
+		facts: make(map[string][]resourcev2.FactField), history: make(map[string]*resourcev2.HistoryPolicy),
+	}
 	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{
 		"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},
 	})
@@ -313,13 +375,18 @@ func ingestSnapshot(open scriptedSourceOpen, enumeration string, observations ..
 	sourceSend(open.stream, sourceBoundary(enumeration))
 }
 
-// ingestObservation is a record of a type with a body, an incarnation and labels.
+// ingestObservation is a record of a type with a body, an incarnation and labels, whose phase is running.
 func ingestObservation(open scriptedSourceOpen, id, incarnation string, body map[string]resourcev2.Value, labels map[string]string) resourcev2.SourceObservation {
+	return ingestObservationFacts(open, id, incarnation, body, labels, map[string]resourcev2.FactValue{"phase": resourcev2.StringFact("Running")})
+}
+
+// ingestObservationFacts is a record of a type with a body, an incarnation, labels and the derived facts a test names.
+func ingestObservationFacts(open scriptedSourceOpen, id, incarnation string, body map[string]resourcev2.Value, labels map[string]string, facts map[string]resourcev2.FactValue) resourcev2.SourceObservation {
 	record := sourceTestRecord(open.request.Target, id, incarnation)
 	record.Body = resourcev2.Value{Kind: "map", Map: body}
 	return resourcev2.SourceObservation{
 		Record: resourcev2.CompactSourceRecord(record), Metadata: &resourcev2.ResourceMetadata{Labels: labels},
-		Derived: &resourcev2.DerivedFacts{Facts: map[string]resourcev2.FactValue{"phase": resourcev2.StringFact("Running")}},
+		Derived: &resourcev2.DerivedFacts{Facts: facts},
 	}
 }
 

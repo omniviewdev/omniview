@@ -67,7 +67,35 @@ type GraphHistoryRecordedType struct {
 	// type as they are met, scope by scope, so a scope that was never listed is a gap that cannot be ruled out. The type is
 	// recorded, and its history says what was seen and never that nothing else existed.
 	Partial bool `json:"partial"`
+	// Details says what the host records of the labels and the facts of the resources of the type, beyond what it records
+	// of every type it follows: identity, incarnation, revision and relationships. It is empty for a type the host does not
+	// follow.
+	Details GraphHistoryDetails `json:"details,omitempty"`
 }
+
+// GraphHistoryDetails says what the host records of the labels and the facts of the resources of a type it follows. The
+// plugin of the type decides it, by what it declares of the type, and the host applies the declaration from the next
+// observation on.
+type GraphHistoryDetails string
+
+// What is recorded of the details of a type.
+const (
+	// GraphHistoryDetailsRecorded means the labels are recorded as the plugin declares them recordable, some of them by their
+	// key alone, and so are the facts it declares: a change of a fact it declares as tracked makes a version, and a fact it
+	// declares as last known is recorded with the version that another change makes. While the host goes on observing the
+	// type, a change of such facts alone makes no version; the first listing after it starts observing the type again (after
+	// a restart, a reconnect, recording turned off and on, or a change of the plugin's catalog) may make one for a resource
+	// whose last-known facts moved meanwhile.
+	GraphHistoryDetailsRecorded GraphHistoryDetails = "recorded"
+	// GraphHistoryDetailsUndeclared means the plugin does not declare which of the facts of the type to track, as a plugin
+	// built on an older SDK does not. Each fact is kept as last known, so while the host goes on observing the type only a
+	// change of labels or of relationships makes a version, and the first listing after it starts observing the type again
+	// may make one for a change of facts alone. Labels are recorded as they are for a declared type.
+	GraphHistoryDetailsUndeclared GraphHistoryDetails = "undeclared"
+	// GraphHistoryDetailsSensitive means the plugin declares the type sensitive: the host records its identity, incarnation,
+	// revision and relationships, and no label and no fact.
+	GraphHistoryDetailsSensitive GraphHistoryDetails = "sensitive"
+)
 
 // GraphHistoryTypeState says what the host does with a type of a connection: it follows it, or it says why not.
 type GraphHistoryTypeState string

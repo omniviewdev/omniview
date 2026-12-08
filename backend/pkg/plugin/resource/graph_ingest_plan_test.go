@@ -1,7 +1,6 @@
 package resource
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
@@ -75,7 +74,7 @@ func TestIngestPlanRecordsTheTypesOfARecordedRelationshipAndNoOthers(t *testing.
 	for _, t2 := range plan.types {
 		if t2.typ == "pods" {
 			assert.Len(t, t2.declarations, 2)
-			assert.Equal(t, []string{"phase"}, t2.facts, "the facts a type declares are the only ones recorded")
+			assert.Equal(t, []ingestFact{{name: "phase", changes: false}}, t2.facts, "the facts a type declares are the only ones recorded, and one whose plugin declares no tracking is kept as last known")
 		}
 	}
 }
@@ -210,39 +209,32 @@ func TestIngestScopesFollowWhatTheSessionLists(t *testing.T) {
 	assert.Equal(t, ingestScopeMember, tooMany.mode, "more scopes than populations are written as their members name them")
 }
 
-func TestIngestLabelsAreClampedToWhatTheHistoryHolds(t *testing.T) {
-	labels := map[string]string{"": "no key", "bad\x00key": "x", "a-ok": "fine", "bad-value": "a\x00b", "invalid": string([]byte{0xff, 0xfe}), "long": strings.Repeat("v", graphhistory.MaxNameBytes+1)}
-	for i := range 300 {
-		labels[fmt.Sprintf("k%03d", i)] = "v"
-	}
-
-	kept := clampGraphLabels(labels)
-
-	assert.Len(t, kept, graphhistory.MaxLabels, "no more than the history keeps")
-	assert.Equal(t, "fine", kept["a-ok"])
-	for key, value := range kept {
-		assert.True(t, graphhistory.ValidText(key) && graphhistory.ValidText(value) && key != "", key)
-	}
-	assert.Contains(t, kept, "k000", "the first by key order are kept")
-	assert.NotContains(t, kept, "k299")
-	assert.Nil(t, clampGraphLabels(map[string]string{"": "x"}))
-}
-
-func TestIngestAttributesAreOnlyTheFactsATypeDeclares(t *testing.T) {
+func TestIngestAttributesAreOnlyTheFactsATypeRecords(t *testing.T) {
 	facts, err := derived.NewFactSet(&resourcev2.DerivedFacts{
 		Facts: map[string]resourcev2.FactValue{"phase": resourcev2.StringFact("Running"), "token": resourcev2.StringFact("do-not-record"), "ready": {Bool: new(true)}},
 		Parts: nil, Links: nil,
 	}, nil)
 	require.NoError(t, err)
+	recorded := []ingestFact{{name: "phase", changes: true}, {name: "ready", changes: false}, {name: "absent", changes: true}}
 
-	attributes := graphAttributes(facts, []string{"phase", "ready", "absent"})
+	changing, latest := graphAttributes(facts, recorded)
 
-	assert.JSONEq(t, `{"phase":"Running","ready":true}`, string(attributes), "a fact the type does not declare is never recorded, and an absent one is left out")
-	assert.Nil(t, graphAttributes(facts, []string{"absent"}))
-	assert.Nil(t, graphAttributes(nil, []string{"phase"}))
+	assert.JSONEq(t, `{"phase":"Running"}`, "{"+string(changing)+"}", "the facts whose change makes a version, and not one the type does not record, whatever the plugin derived")
+	assert.JSONEq(t, `{"ready":true}`, "{"+string(latest)+"}", "the facts kept as last known, apart from them")
+	assert.JSONEq(t, `{"phase":"Running","ready":true}`, string(joinAttributes(changing, string(latest))), "and an absent fact is left out")
+	assert.JSONEq(t, `{"ready":true}`, string(joinAttributes(nil, string(latest))))
+	assert.Nil(t, joinAttributes(nil, ""), "no fact is no attributes")
+	none, noneLatest := graphAttributes(facts, []ingestFact{{name: "absent", changes: true}})
+	assert.Nil(t, none)
+	assert.Nil(t, noneLatest)
+	none, noneLatest = graphAttributes(nil, recorded)
+	assert.Nil(t, none)
+	assert.Nil(t, noneLatest)
 	big, err := derived.NewFactSet(&resourcev2.DerivedFacts{Facts: map[string]resourcev2.FactValue{"phase": resourcev2.StringFact(strings.Repeat("x", maxGraphIngestFactBytes))}, Parts: nil, Links: nil}, nil)
 	require.NoError(t, err)
-	assert.Nil(t, graphAttributes(big, []string{"phase"}), "a fact that does not fit is left out, and the attributes are never a body")
+	bigChanging, bigLatest := graphAttributes(big, recorded)
+	assert.Nil(t, bigChanging, "a fact that does not fit is left out, and the attributes are never a body")
+	assert.Nil(t, bigLatest)
 }
 
 func TestIngestEdgesAreReadFromTheBodyOfTheDeclaringResource(t *testing.T) {

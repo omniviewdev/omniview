@@ -32,6 +32,7 @@ export {
     GraphHistoryChanges,
     GraphHistoryChangesRequest,
     GraphHistoryCoverageRequest,
+    GraphHistoryDetails,
     GraphHistoryEdge,
     GraphHistoryEdgeChange,
     GraphHistoryInfo,

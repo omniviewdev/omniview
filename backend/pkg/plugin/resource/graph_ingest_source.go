@@ -80,9 +80,14 @@ type ingestSource struct {
 	baseline  bool
 	watermark sourceReadWatermark
 	attempt   string
-	members   map[string]ingestMember
-	units     map[string]bool
-	failures  int
+	// members is what the source last sent for each member it recorded, by address key: enough to name a removal and to tell
+	// a change that makes a version from one that does not. A reset ends coverage and no fact, so it leaves members as they
+	// are: the history still holds those resources, and the listing after it sends them as they were unless something a
+	// version is made of differs. A listing replaces it, and it goes with the source: a source that starts afresh knows
+	// nothing of what the history holds, and its first listing sends the facts kept as last known as they are then.
+	members  map[string]ingestMember
+	units    map[string]bool
+	failures int
 	// leftOut counts the members that a pass could not name to the history, and left out.
 	leftOut int
 }
@@ -406,7 +411,7 @@ func (l *ingestListing) end(complete bool) error {
 // uncertain: a row the session kept as stale is not part of what it listed.
 func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, exhaustive bool) error {
 	listing := &ingestListing{source: s, begun: make(map[string]bool), pending: make(map[string][]graphhistory.Upsert)}
-	s.members = make(map[string]ingestMember)
+	next := make(map[string]ingestMember, len(s.members))
 	complete := exhaustive && s.typ.scopes.mode != ingestScopeMember
 	uncertain := false
 	// A type listed by every scope, or by a list of them, has its units whether or not a member names them: a unit with
@@ -421,51 +426,84 @@ func (s *ingestSource) list(ctx context.Context, snapshot *sourceReadSnapshot, e
 			uncertain = true
 			return nil
 		}
-		upsert, held, ok, err := s.project(row.member)
+		projected, ok, err := s.project(row.member)
 		if err != nil || !ok {
 			return err
 		}
-		unit, listed := s.unitOf(held.scope)
+		unit, listed := s.unitOf(projected.member.scope)
 		if !listed {
 			return nil
 		}
-		s.members[row.member.header.key] = held
-		return listing.add(unit, upsert)
+		next[row.member.header.key] = projected.member
+		return listing.add(unit, projected.upsert)
 	})
 	if err != nil {
+		// What was sent before the listing failed is what the history may hold, so it is what the source remembers.
+		maps.Copy(s.members, next)
 		return err
 	}
+	s.members = next
 	return listing.end(complete && !uncertain)
+}
+
+// ingestProjected is what the source makes of a member to send it.
+type ingestProjected struct {
+	upsert graphhistory.Upsert
+	member ingestMember
+	// repeat says that nothing a version is made of differs from what the source last sent for the member: the history
+	// already holds this state, and a change of facts kept as last known is not a change.
+	repeat bool
 }
 
 // project reads one member into the upsert the history takes, with the edges of the declarations of its type. It reports
 // false for a member the history cannot name, and counts it. The history refuses a frame that breaks a bound whole, and
 // the type would be listed again for ever, so the projection keeps within the bounds by construction; a member whose
 // name or scope is past them is left out.
-func (s *ingestSource) project(member sourceMember) (graphhistory.Upsert, ingestMember, bool, error) {
-	upsert, held, ok := s.typ.upsertOf(member)
+//
+// A member that is a repeat of what the source last sent for it carries the facts kept as last known that were sent then,
+// so that a listing that names it again says what the history holds and opens no version for facts that moved since.
+func (s *ingestSource) project(member sourceMember) (ingestProjected, bool, error) {
+	var none ingestProjected
+	upsert, held, changing, ok := s.typ.upsertOf(member)
 	if !ok {
 		s.leftOut++
-		return upsert, held, false, nil
+		return none, false, nil
 	}
+	if err := s.withEdges(&upsert, member); err != nil {
+		return none, false, err
+	}
+	held.digest = digestOf(&upsert, changing)
+	projected := ingestProjected{upsert: upsert, member: held, repeat: false}
+	if earlier, known := s.members[member.header.key]; known && earlier.digest == held.digest {
+		projected.member.latest = earlier.latest
+		projected.upsert.Attributes = joinAttributes(changing, earlier.latest)
+		projected.repeat = true
+	}
+	return projected, true, nil
+}
+
+// withEdges completes the upsert of a member with the edges of the declarations of its type, read from its body, and
+// with the origins the source claims. A member whose body the session does not hold whole claims none, and says nothing of
+// its edges.
+func (s *ingestSource) withEdges(upsert *graphhistory.Upsert, member sourceMember) error {
 	if len(s.claimed) == 0 {
-		return upsert, held, true, nil
+		return nil
 	}
 	if len(s.typ.declarations) == 0 {
 		upsert.EdgeOrigins = slices.Clone(s.claimed)
-		return upsert, held, true, nil
+		return nil
 	}
 	if member.header.coverage.Kind != readCoverageComplete {
-		return upsert, held, true, nil
+		return nil
 	}
 	raw, err := s.conn.ingest.ctrl.ingestBody(member)
 	if errors.Is(err, errSourceReadLimit) {
-		return upsert, held, false, err
+		return err
 	}
 	if err == nil {
-		s.typ.attach(&upsert, s.env, raw, s.claimed)
+		s.typ.attach(upsert, s.env, raw, s.claimed)
 	}
-	return upsert, held, true, nil
+	return nil
 }
 
 // reportLeftOut says, once for a pass, how many members it could not name to the history.
@@ -539,7 +577,8 @@ func (s *ingestSource) listedUnits() []string {
 }
 
 // collectUpserts reads the members the session reported as changed. A member that is gone by the time it is read is a
-// removal, and one that names a scope the source never listed makes the type be listed again.
+// removal, one that names a scope the source never listed makes the type be listed again, and one that differs from what
+// was last sent in nothing a version is made of is not sent: a change of the facts kept as last known is that.
 func (s *ingestSource) collectUpserts(ctx context.Context, snapshot *sourceReadSnapshot, keys []string, updates map[string]*ingestUpdate) error {
 	for _, key := range keys {
 		if err := ctx.Err(); err != nil {
@@ -549,7 +588,7 @@ func (s *ingestSource) collectUpserts(ctx context.Context, snapshot *sourceReadS
 		if err != nil {
 			return err
 		}
-		upsert, held, ok, projectErr := s.projectRow(row)
+		projected, ok, projectErr := s.projectRow(row)
 		row.member.release()
 		switch {
 		case projectErr != nil:
@@ -559,24 +598,28 @@ func (s *ingestSource) collectUpserts(ctx context.Context, snapshot *sourceReadS
 		case !ok || row.stale:
 			continue
 		default:
-			unit, listed := s.unitOf(held.scope)
+			unit, listed := s.unitOf(projected.member.scope)
 			if !listed {
 				continue
 			}
 			if !s.units[unit] {
 				return errIngestNewUnit
 			}
-			s.members[key] = held
+			s.members[key] = projected.member
+			if projected.repeat {
+				continue
+			}
 			update := updateOf(updates, unit)
-			update.upserts = append(update.upserts, upsert)
+			update.upserts = append(update.upserts, projected.upsert)
 		}
 	}
 	return nil
 }
 
-func (s *ingestSource) projectRow(row sourceReadMember) (graphhistory.Upsert, ingestMember, bool, error) {
+func (s *ingestSource) projectRow(row sourceReadMember) (ingestProjected, bool, error) {
 	if row.member.header == nil || row.stale {
-		return graphhistory.Upsert{Scope: "", Name: "", Incarnation: "", Labels: nil, Attributes: nil, SourceRevision: "", EventTime: "", Edges: nil, EdgeOrigins: nil}, ingestMember{scope: "", name: "", incarnation: ""}, false, nil
+		var none ingestProjected
+		return none, false, nil
 	}
 	return s.project(row.member)
 }
@@ -612,7 +655,8 @@ func (s *ingestSource) sinkError(err error) error {
 	return err
 }
 
-// reset tells the history that the source stopped observing every unit it wrote, and forgets what it knew of them.
+// reset tells the history that the source stopped observing every unit it wrote. What it remembers of the members stays: a
+// reset ends coverage and no fact, and the resources are still the last state that was seen.
 func (s *ingestSource) reset(reason graphhistory.ResetReason) {
 	for _, unit := range slices.Sorted(maps.Keys(s.units)) {
 		if err := s.conn.ingest.sink.Reset(s.population(unit), reason); err != nil {
@@ -620,7 +664,6 @@ func (s *ingestSource) reset(reason graphhistory.ResetReason) {
 		}
 	}
 	clear(s.units)
-	clear(s.members)
 	s.baseline, s.attempt, s.watermark = false, "", sourceReadWatermark{epoch: "", revision: 0}
 	s.following.Store(false)
 	s.publishUnits()

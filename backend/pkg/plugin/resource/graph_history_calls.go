@@ -167,7 +167,8 @@ func historyStartOf(horizons []graphhistory.Horizon, environment graphhistory.En
 }
 
 // History returns the versions of one resource, newest first, a page at a time. A resource that was never recorded, and
-// one the caller may not read, are answered alike.
+// one the caller may not read, are answered alike. A label whose value the host withholds is a key of the version's
+// WithheldLabels, and never of its Labels: a version says that the label exists and that its value is not recorded.
 func (s *GraphHistoryService) History(ctx context.Context, request GraphHistoryRequest) (graphhistory.HistoryResult, error) {
 	if err := validateGraphHistoryTarget(request.Target, targetResource); err != nil {
 		return graphhistory.HistoryResult{}, err
@@ -192,6 +193,11 @@ func (s *GraphHistoryService) History(ctx context.Context, request GraphHistoryR
 		}
 		if err = checkGraphHistoryBounds(len(out.Versions), graphhistory.MaxHistoryVersions, out.Coverage); err != nil {
 			return err
+		}
+		for i := range out.Versions {
+			if out.Versions[i].WithheldLabels == nil {
+				out.Versions[i].WithheldLabels = []string{}
+			}
 		}
 		result = out
 		return nil

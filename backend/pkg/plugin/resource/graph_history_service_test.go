@@ -337,6 +337,26 @@ func TestGraphHistoryAsksForTheCallersPopulationsAndNamesTheResourceByItsIdentit
 	require.Len(t, result.Versions, 1)
 }
 
+func TestGraphHistoryNamesTheLabelsWhoseValuesTheHostWithholdsAndNeverAnswersNull(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+		return graphhistory.HistoryResult{Versions: []graphhistory.Version{
+			{From: "1700000000000003", Labels: map[string]string{"app": "web", "empty": ""}, WithheldLabels: []string{"owner", "token"}},
+			{From: "1700000000000001", Labels: map[string]string{"app": "web"}, WithheldLabels: nil},
+		}}, nil
+	}
+
+	result, err := fixture.service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
+
+	require.NoError(t, err)
+	require.Len(t, result.Versions, 2)
+	assert.Equal(t, []string{"owner", "token"}, result.Versions[0].WithheldLabels, "the keys of the labels whose values are withheld reach the window")
+	assert.Contains(t, result.Versions[0].Labels, "empty", "a label with an empty value is a label whose value is recorded, and is not a withheld one")
+	encoded, err := json.Marshal(result.Versions[1])
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"withheldLabels":[]`, "a history that withholds nothing may answer none, and a window reads an array")
+}
+
 func TestGraphHistoryAdmitsTheTargetBeforeItAsksForAnything(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{
 		deny: func(target invocation.Target) bool { return target.Object == "secret-pod" },
