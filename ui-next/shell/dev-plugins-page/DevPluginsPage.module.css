@@ -5,7 +5,7 @@
     min-width: 0;
   }
 
-  /* The lifecycle of a plugin, one stage after the other, wrapping when the card is narrow: the stage's name, muted, and how it stands. */
+  /* The lifecycle of a plugin, one stage after the other, wrapping when the card is narrow: each stage is a kit `Line` of its name, muted, and how it stands. */
   .stages {
     display: flex;
     flex-wrap: wrap;
@@ -14,17 +14,6 @@
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  .stage {
-    display: inline-flex;
-    align-items: baseline;
-    gap: var(--ov-spacing-4);
-    min-width: 0;
-  }
-
-  .stageName {
-    color: var(--ov-fg-muted);
   }
 
   /* The output: a log view in a box with a height of its own (the view fills what it is given and scrolls inside it, as the Logs tool's panel body does), 320 px, which is about fourteen lines and the strip. */

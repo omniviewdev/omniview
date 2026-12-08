@@ -425,10 +425,6 @@ describe('the KeyValue stylesheet', () => {
     expect(rule('.code')).toMatchObject({ 'font-family': 'var(--ov-font-code)', 'font-size': 'var(--ov-fs-12)', 'line-height': 'var(--ov-lh-16)', 'font-variant-ligatures': 'none' });
   });
 
-  it('aligns a status to the top of its line, so its word sits on the baseline', () => {
-    expect(rule('.value > [data-ov-role]')['vertical-align']).toBe('top');
-  });
-
   it('steps down with the width of the part itself, never the window: three to two below 900 px, two and three to one below 640 px', () => {
     const containers = cssRules(css).filter((entry) => entry.context.some((context) => context.startsWith('@container')));
     expect(cssRules(css).filter((entry) => entry.context.some((context) => context.startsWith('@media')))).toEqual([]);

@@ -1,15 +1,19 @@
 @layer ov.components {
   /* A state (design 13 S1, A2): the glyph, 4 px, the word. The glyph sits at the start of the box, so glyphs share one left axis
      whatever the length of the word; the word is 13/16 regular in the plain text colour, because severity colours the glyph and never
-     the word. A status is a fixed column: it never wraps and never shrinks. */
+     the word. A status is a fixed column: it never wraps and never shrinks.
+
+     The box stands on its word's baseline: the word is aligned on its baseline and the glyph is centred on the line, so the box's own
+     baseline is the word's (a flex box takes the baseline of its items that are aligned on theirs, and the glyph is not one of them). In a
+     line of text, in a cell, beside a stage's name, the word shares the baseline of the words around it, with no alignment of the
+     caller's; a box whose glyph came first had the glyph's bottom edge for a baseline, 3 px under its word. */
   .root {
     display: inline-flex;
     flex-shrink: 0;
     box-sizing: border-box;
-    align-items: center;
+    align-items: baseline;
     gap: var(--ov-spacing-4);
     min-width: 0;
-    vertical-align: middle;
     color: var(--ov-fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -21,8 +25,10 @@
     white-space: nowrap;
   }
 
-  /* The glyph takes the icon role; the glyphs that pin a paint of their own (the status colours, the play glyph) keep it. */
+  /* The glyph is centred on the line, which is the word's: in Inter the capitals are centred in their line. It takes the icon role; the glyphs that pin a paint
+     of their own (the status colours, the play glyph) keep it. */
   .root > svg {
+    align-self: center;
     color: var(--ov-icon);
   }
 }

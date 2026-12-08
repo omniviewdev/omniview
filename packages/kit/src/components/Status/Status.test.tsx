@@ -193,10 +193,8 @@ describe('the Status stylesheet', () => {
     expect(rule('.root')).toMatchObject({
       display: 'inline-flex',
       'flex-shrink': '0',
-      'align-items': 'center',
       gap: 'var(--ov-spacing-4)',
       'min-width': '0',
-      'vertical-align': 'middle',
       color: 'var(--ov-fg)',
       'font-size': 'var(--ov-fs-13)',
       'line-height': 'var(--ov-lh-16)',
@@ -206,8 +204,14 @@ describe('the Status stylesheet', () => {
     });
   });
 
+  it('stands on its word\'s baseline: the word is aligned on its baseline and the glyph is centred, so the box offers the word\'s baseline to its line and takes no alignment of its own', () => {
+    expect(rule('.root')['align-items']).toBe('baseline');
+    expect(Object.keys(rule('.root'))).not.toContain('vertical-align');
+    expect(rule('.root > svg')['align-self']).toBe('center');
+  });
+
   it('puts the glyph in the icon role, and the glyphs that pin a paint of their own keep it', () => {
-    expect(rule('.root > svg')).toEqual({ color: 'var(--ov-icon)' });
+    expect(rule('.root > svg').color).toBe('var(--ov-icon)');
   });
 
   it('never paints the word in a state colour: severity is the glyph\'s, the word stays plain', () => {

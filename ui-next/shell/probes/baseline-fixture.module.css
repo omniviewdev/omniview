@@ -1,0 +1,22 @@
+/* The baseline fixture (baseline-probe.mjs): every case is a block of its own, one under the other, on the window's surface, at the width a page column has. */
+@layer ov.shell {
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    box-sizing: border-box;
+    inline-size: 960px;
+    padding: var(--ov-spacing-16);
+  }
+
+  .case {
+    min-inline-size: 0;
+  }
+
+  /* Home and the Dev plugins page fill the box a tab gives a page; this one is as tall as the cards need. */
+  .frame {
+    display: flex;
+    block-size: 720px;
+    min-inline-size: 0;
+  }
+}

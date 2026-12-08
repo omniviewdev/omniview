@@ -318,10 +318,6 @@ describe('the SectionCard stylesheet', () => {
     });
   });
 
-  it('keeps the title and the fragment together, 8 px apart', () => {
-    expect(rule('.lead')).toMatchObject({ display: 'flex', 'align-items': 'center', gap: 'var(--ov-spacing-8)', 'min-width': '0' });
-  });
-
   it('draws the heading 13/16 at weight 600 with no margin, one line, clipped with an ellipsis', () => {
     expect(rule('.heading')).toMatchObject({
       margin: '0',

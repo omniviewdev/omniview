@@ -1,4 +1,4 @@
-import { Button, Icon, KindTile, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { Button, Icon, KindTile, Line, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import { scoreCandidate, wordsOf } from '../../shell/core/palette/match';
@@ -131,7 +131,7 @@ type PluginsProps = {
   readonly onOpen: HomeProps['onOpenPlugin'];
 };
 
-/** The plugins that can be opened: one native button each, in a roving list (one Tab stop, the arrows, Home and End move the focus). The state word, when there is one, follows the name. */
+/** The plugins that can be opened: one native button each, in a roving list (one Tab stop, the arrows, Home and End move the focus). The state word, when there is one, follows the name on its baseline. */
 const Plugins = memo(function Plugins({ entries, onOpen }: PluginsProps) {
   return (
     <section className={styles.section} aria-label="Plugins you can open">
@@ -151,12 +151,14 @@ const Plugins = memo(function Plugins({ entries, onOpen }: PluginsProps) {
               }}
             >
               <KindTile icon={entry.icon} tone={entry.tone} />
-              <Text variant="title">{entry.label}</Text>
-              {entry.state === undefined ? null : (
-                <Text variant="caption" tone="muted">
-                  {entry.state}
-                </Text>
-              )}
+              <Line gap={8}>
+                <Text variant="title">{entry.label}</Text>
+                {entry.state === undefined ? null : (
+                  <Text variant="caption" tone="muted">
+                    {entry.state}
+                  </Text>
+                )}
+              </Line>
               <Icon name="chevron-right" />
             </button>
           ))}

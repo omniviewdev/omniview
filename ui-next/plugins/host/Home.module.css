@@ -121,7 +121,7 @@
   }
 
   /* A row is one native button and paints its own hover; its focus ring is drawn inside it, as the mock's row button draws it. The mock's row (`.listrow__main`): the row height at the least, the row padding above and below and 12 px
-     beside the content, 8 px between its parts, the control radius. */
+     beside the content, 8 px between its parts, the control radius. It takes the page's type, as its words do, so the line of a plugin's name and state is one line of it. */
   .row {
     display: flex;
     align-items: center;
@@ -137,6 +137,7 @@
     border-radius: var(--ov-radius-control);
     background-color: transparent;
     color: var(--ov-fg);
+    font: inherit;
     text-align: start;
     cursor: default;
   }

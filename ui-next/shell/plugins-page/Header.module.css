@@ -62,12 +62,11 @@
     block-size: 28px;
   }
 
+  /* The lane under the name: 20 px high, its line (a kit `Line`: the version, the chips and the state on one baseline, 8 px apart) centred in it. */
   .meta {
     display: flex;
     grid-column: 2;
-    flex-wrap: nowrap;
     align-items: center;
-    gap: var(--ov-spacing-8);
     min-inline-size: 0;
     block-size: 20px;
     color: var(--ov-fg-muted);
@@ -77,7 +76,7 @@
     line-height: var(--ov-lh-16);
   }
 
-  /* The version in the code face: the kit's chip has no code face, so this is its box (12/16, a 1 px subtle edge, the control radius, 6 px inside). */
+  /* The version in the code face, as the mock draws it: one box that holds its words (12/16, a 1 px subtle edge, the control radius, 6 px inside), which the Plugins page probe holds to the mock's paint. */
   .version {
     display: inline-block;
     box-sizing: border-box;
@@ -93,7 +92,6 @@
     font-variant-ligatures: none;
     line-height: var(--ov-lh-16);
     text-overflow: ellipsis;
-    vertical-align: middle;
     white-space: nowrap;
   }
 

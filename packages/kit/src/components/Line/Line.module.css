@@ -1,0 +1,55 @@
+@layer ov.components {
+  /* A line of parts on one baseline (Line.tsx). It is a grid of one row: each part is a column as wide as it needs (the short ones keep
+     theirs first, a long one gives way), every part with words is aligned on the row's baseline, and the row is centred in a box one line
+     of the context's type high. A 12 px text beside 13 px words sits lower in its own line on the shared baseline (a third of a pixel in
+     WebKit, a pixel in Chromium), so the row is that much taller than a line: centred in the line's box, it takes no height of the line's
+     parent. A part taller than the line stands out of it evenly. */
+  .root {
+    display: grid;
+    grid-auto-columns: minmax(0, max-content);
+    grid-auto-flow: column;
+    align-content: center;
+    align-items: baseline;
+    justify-content: start;
+    box-sizing: border-box;
+    min-width: 0;
+    block-size: 1lh;
+  }
+
+  /* A glyph or a tile has no words and no baseline of its own: it is centred on the line. Whatever is hidden from assistive technology is one. */
+  .root > :is(svg, [aria-hidden='true']) {
+    align-self: center;
+  }
+
+  .root[data-ov-gap='2'] {
+    column-gap: var(--ov-spacing-2);
+  }
+
+  .root[data-ov-gap='4'] {
+    column-gap: var(--ov-spacing-4);
+  }
+
+  .root[data-ov-gap='6'] {
+    column-gap: var(--ov-spacing-6);
+  }
+
+  .root[data-ov-gap='8'] {
+    column-gap: var(--ov-spacing-8);
+  }
+
+  .root[data-ov-gap='12'] {
+    column-gap: var(--ov-spacing-12);
+  }
+
+  .root[data-ov-gap='16'] {
+    column-gap: var(--ov-spacing-16);
+  }
+
+  .root[data-ov-gap='20'] {
+    column-gap: var(--ov-spacing-20);
+  }
+
+  .root[data-ov-gap='24'] {
+    column-gap: var(--ov-spacing-24);
+  }
+}

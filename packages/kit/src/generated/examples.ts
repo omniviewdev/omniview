@@ -38,6 +38,7 @@ import * as keyHintModule from '../components/KeyHint/KeyHint.examples';
 import * as keyValueModule from '../components/KeyValue/KeyValue.examples';
 import * as kindLabelModule from '../components/KindLabel/KindLabel.examples';
 import * as kindTileModule from '../components/KindTile/KindTile.examples';
+import * as lineModule from '../components/Line/Line.examples';
 import * as linkModule from '../components/Link/Link.examples';
 import * as listFilterBarModule from '../components/ListFilterBar/ListFilterBar.examples';
 import * as listRowsModule from '../components/ListRows/ListRows.examples';
@@ -130,6 +131,7 @@ export const partExamples = {
   KeyValue: keyValueModule,
   KindLabel: kindLabelModule,
   KindTile: kindTileModule,
+  Line: lineModule,
   Link: linkModule,
   ListFilterBar: listFilterBarModule,
   ListRows: listRowsModule,

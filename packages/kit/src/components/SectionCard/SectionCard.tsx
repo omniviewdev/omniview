@@ -3,6 +3,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import commandStyles from '../../shared/command.module.css';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { Icon } from '../Icon';
+import { Line } from '../Line';
 import styles from './SectionCard.module.css';
 
 export type SectionCardProps = {
@@ -33,9 +34,9 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
 /**
  * A section of a page: no box and no fill, a heading lane (28 px, a 1 px rule under it) and a body (the mock's `H.card`, design 12 section 13).
  * The lane holds the title (13/16, 600, a real `h2`, `h3` or `h4`: the heading is the page's outline, so the card itself is a plain `div`),
- * an optional muted fragment after it (a count, a scope), and the commands at the end. A body with `pad` sits on the 12 px inset; a table
- * sits flush. A command in the lane keeps the lane at its height when it is a `row` size button (24 px): the lane takes the button's
- * padding back. With `collapse` the body unmounts while closed. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * an optional muted fragment after it (a count, a scope) on the title's baseline (a `Line`), and the commands at the end. A body with `pad` sits
+ * on the 12 px inset; a table sits flush. A command in the lane keeps the lane at its height when it is a `row` size button (24 px): the lane
+ * takes the button's padding back. With `collapse` the body unmounts while closed. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function SectionCard({ title, level = 2, meta, actions, pad, collapse, children, ...rest }: SectionCardProps) {
   const Heading = HEADINGS[level];
@@ -44,7 +45,7 @@ export function SectionCard({ title, level = 2, meta, actions, pad, collapse, ch
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="section-card">
       <div className={styles.lane} data-ov-part="lane">
-        <div className={styles.lead}>
+        <Line as="div" gap={8}>
           <Heading className={styles.heading} data-ov-part="heading" data-ov-clip="">
             {title}
           </Heading>
@@ -53,7 +54,7 @@ export function SectionCard({ title, level = 2, meta, actions, pad, collapse, ch
               {meta}
             </span>
           ) : null}
-        </div>
+        </Line>
         {drawn(actions) || collapse !== undefined ? (
           <div className={styles.actions} data-ov-part="actions">
             {actions}

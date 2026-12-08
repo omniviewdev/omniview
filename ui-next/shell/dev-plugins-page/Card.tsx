@@ -1,4 +1,4 @@
-import { Button, Disclosure, KeyValue, MiddleEllipsis, Notice, ProblemList, SectionCard, Stack, Status, Text, compactAge, useAge, type KeyValueRow } from '@omniviewdev/kit';
+import { Button, Disclosure, KeyValue, Line, MiddleEllipsis, Notice, ProblemList, SectionCard, Stack, Status, Text, compactAge, useAge, type KeyValueRow } from '@omniviewdev/kit';
 import { memo } from 'react';
 import { cardOf, type CardAction, type StageFact } from './core/model';
 import type { Action, Build, Face, Plugin } from './core/types';
@@ -33,14 +33,15 @@ export function FaceStatus({ face }: { readonly face: Face }) {
   );
 }
 
+/** The stages, one after the other: each is a `Line` of its name, muted, and how it stands, on one baseline. */
 function Stages({ stages }: { readonly stages: readonly StageFact[] }) {
   return (
     <ul className={styles.stages} aria-label={FACTS.stages}>
       {stages.map(({ name, face }) => (
-        <li key={name} className={styles.stage}>
-          <span className={styles.stageName}>{name}</span>
+        <Line key={name} as="li" gap={4}>
+          <Text tone="muted">{name}</Text>
           <FaceStatus face={face} />
-        </li>
+        </Line>
       ))}
     </ul>
   );

@@ -1,8 +1,7 @@
 @layer ov.components {
+  /* The decoration stays in the text's flow, 4 px before the name; the glyph and the tile centre themselves on the capitals of the first line (Icon, KindTile). */
   .label > :is(span, svg) {
     margin-inline-end: var(--ov-spacing-4);
-    /* Center the 16px decoration on the first line’s capitals without taking the label out of text flow. */
-    vertical-align: calc((1cap - 16px) / 2);
   }
 
   .label > svg {

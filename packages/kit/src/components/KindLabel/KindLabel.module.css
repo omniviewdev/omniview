@@ -1,14 +1,14 @@
 @layer ov.components {
   /* A kind's glyph and its word on one line (the Files tab's "File", "Dir", "Pipe"): the glyph at the icon role, 4 px, the word muted at 13/16 (the size of a state, whose neighbour it is in a table), so the
-     name of the row leads. A box as tall as a line, so a row of 24 px holds it. It never wraps: the word gives way with an ellipsis. */
+     name of the row leads. A box as tall as a line, so a row of 24 px holds it. It never wraps: the word gives way with an ellipsis. It stands on its word's baseline, as a state does: the word is aligned on its
+     baseline and the glyph is centred on the line, so in a cell the word shares the baseline of the words around it. */
   .root {
     display: inline-flex;
     box-sizing: border-box;
-    align-items: center;
+    align-items: baseline;
     gap: var(--ov-spacing-4);
     min-width: 0;
     max-width: 100%;
-    vertical-align: top;
     color: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
@@ -22,6 +22,7 @@
 
   .root > svg {
     flex: none;
+    align-self: center;
     color: var(--ov-icon);
   }
 
