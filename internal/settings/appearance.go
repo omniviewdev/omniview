@@ -21,7 +21,7 @@ var Appearance = settings.Category{
 	Label:       "Appearance",
 	Description: "Customize the look and feel of the application",
 	Icon:        "LuPaintbrush",
-	Settings: withWindowMaterials(map[string]settings.Setting{
+	Settings: withNextAppearance(map[string]settings.Setting{
 		settingTheme: {
 			ID:          settingTheme,
 			Type:        settings.Text,

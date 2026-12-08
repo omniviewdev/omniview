@@ -1,4 +1,4 @@
-import { Button, KeyValue, KindTile, Link, LinkProvider, Status, Text, isIconName, type LinkActivation, type LinkHandler } from '@omniviewdev/kit';
+import { Button, KindTile, Link, LinkProvider, Status, TabTooltip, Text, isIconName, type LinkActivation, type LinkHandler } from '@omniviewdev/kit';
 import { useMemo, useState } from 'react';
 import type { Route, SessionId } from '../core/panel';
 import { SessionGlyph, SubjectGlyph } from '../SubjectGlyph';
@@ -54,7 +54,11 @@ function Action({ action, route }: { readonly action: CardAction; readonly route
   );
 }
 
-/** What the card of a session draws: the plugin's description, completed by the host (`cardOf`, ./card.ts). A description that throws is the host's own card. */
+/**
+ * What the card of a session draws: the plugin's description, completed by the host (`cardOf`, ./card.ts), in the kit's `TabTooltip` that the tabs of the strip open too. Where the session belongs (`Session.context`, the host's registration) is
+ * the card's own rows: the plugin it is of, with its icon, and the connection by its name, before the plugin's facts; a fact of the plugin's under the label of a row the host holds is that row's, so the connection is never said twice.
+ * A description that throws is the host's own card.
+ */
 export function SessionCard({ id }: { readonly id: SessionId }) {
   const { cardOf: describe } = usePanel();
   const session = useSession(id);
@@ -75,8 +79,10 @@ export function SessionCard({ id }: { readonly id: SessionId }) {
   }
 
   const card = cardOf(session, tool, given, now, off);
+  const { plugin, connection } = session.context ?? {};
+  const named = connection !== undefined && connection.name !== '';
   const facts = [
-    ...card.facts.map(([label, value]) => ({ label, value })),
+    ...card.facts.filter(([label]) => !(named && label.trim().toLowerCase() === 'connection')).map(([label, value]) => ({ label, value })),
     {
       label: 'State',
       value: (
@@ -90,32 +96,28 @@ export function SessionCard({ id }: { readonly id: SessionId }) {
   // The resource's own glyph: the one its card names, else the tool's. A session that is about a resource draws the resource as the store knows it; the glyph is what draws until it does.
   const resourceIcon = card.resource?.icon !== undefined && isIconName(card.resource.icon) ? card.resource.icon : isIconName(tool.icon) ? tool.icon : FALLBACK_GLYPH;
   return (
-    <div className={styles.card} data-shell-part="sessionCard">
-      <div className={styles.head}>
-        <SessionGlyph icon={isIconName(card.icon) ? card.icon : FALLBACK_GLYPH} subject={session.subject} />
-        <Text variant="title">{card.kind}</Text>
-      </div>
-      {card.resource === undefined ? null : (
-        <div className={styles.resource}>
-          {session.subject === undefined ? <KindTile icon={resourceIcon} /> : <SubjectGlyph icon={resourceIcon} subject={session.subject} size={20} />}
-          <span className={styles.resourceName}>
-            <Resource label={card.resource.label} route={card.resource.route} disabled={card.resource.disabledReason !== undefined} />
-          </span>
-        </div>
-      )}
-      <KeyValue rows={facts} labelWidth={96} />
-      {card.state.reason === '' ? null : (
-        <Text variant="caption" as="p">
-          {card.state.reason}
-        </Text>
-      )}
-      {card.actions.length === 0 ? null : (
-        <div className={styles.actions}>
-          {card.actions.map((action) => (
-            <Action key={action.label} action={action} route={card.resource?.route} />
-          ))}
-        </div>
-      )}
-    </div>
+    <TabTooltip
+      data-shell-part="sessionCard"
+      title={card.kind}
+      glyph={<SessionGlyph icon={isIconName(card.icon) ? card.icon : FALLBACK_GLYPH} subject={session.subject} />}
+      subject={
+        card.resource === undefined ? undefined : (
+          <>
+            {session.subject === undefined ? <KindTile icon={resourceIcon} /> : <SubjectGlyph icon={resourceIcon} subject={session.subject} size={20} />}
+            <span className={styles.resourceName}>
+              <Resource label={card.resource.label} route={card.resource.route} disabled={card.resource.disabledReason !== undefined} />
+            </span>
+          </>
+        )
+      }
+      plugin={plugin === undefined ? undefined : { name: plugin.name, icon: plugin.icon?.glyph, tone: plugin.icon?.tone }}
+      connection={connection === undefined ? undefined : { name: connection.name, visual: connection.visual }}
+      rows={facts}
+      note={card.state.reason}
+    >
+      {card.actions.length === 0
+        ? null
+        : card.actions.map((action) => <Action key={action.label} action={action} route={card.resource?.route} />)}
+    </TabTooltip>
   );
 }

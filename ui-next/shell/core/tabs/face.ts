@@ -1,3 +1,4 @@
+import { normaliseContext } from './context';
 import { isObject } from './json';
 import { normaliseRoute, paramsText } from './route';
 import { normaliseSubject } from './subject';
@@ -49,6 +50,7 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
   const scope = scopeOf(source.scope);
   const pluginName = text(source.pluginName);
   const subject = normaliseSubject(source.subject);
+  const context = normaliseContext(source.context);
   return Object.freeze({
     title: text(source.title) || titleOf(route),
     icon: text(source.icon),
@@ -59,6 +61,7 @@ export function faceOf(route: TabRoute, description: Description | undefined): F
     singleton: route.kind === undefined && source.singleton === true,
     identity: route.kind === undefined && source.identity === 'none' ? ('none' as const) : ('key' as const),
     ...(subject === undefined ? {} : { subject }),
+    ...(context === undefined ? {} : { context }),
   });
 }
 
@@ -96,6 +99,7 @@ export function savedFace(value: unknown, route: Route): Face {
     singleton: source.singleton === true,
     identity: source.identity === 'none' ? 'none' : undefined,
     subject: normaliseSubject(source.subject),
+    context: normaliseContext(source.context),
   });
 }
 

@@ -1,3 +1,4 @@
+import { normaliseContext } from '../tabs/context';
 import { normaliseRoute } from '../tabs/route';
 import { normaliseSubject } from '../tabs/subject';
 import { effectiveSession, identifier, isLive, own, patch, refuse, sessionVisible, settle, unchanged, visibleSessions, type Context, type Step } from './state';
@@ -55,6 +56,8 @@ export function openSession(state: PanelState, input: SessionInput, ctx: Context
 
   // A subject that is not one costs the session its badge and nothing more: the tab draws the tool's glyph alone, as it does for a session that is about no resource.
   const subject = normaliseSubject(input.subject);
+  // The same for the context: a session whose context is not one is a session the host says nothing of, and its tab and card say what they always did.
+  const context = normaliseContext(input.context);
 
   if (!isLive(state, plugin)) {
     return refuse(state, 'missing', `The plugin ${plugin} is not live.`);
@@ -82,6 +85,7 @@ export function openSession(state: PanelState, input: SessionInput, ctx: Context
     cause: settled(initial) ? text(input.cause) : '',
     ...(route === undefined ? {} : { route }),
     ...(subject === undefined ? {} : { subject }),
+    ...(context === undefined ? {} : { context }),
   });
   let next = patch(state, {
     sessions: Object.freeze({ ...state.sessions, [id]: session }),

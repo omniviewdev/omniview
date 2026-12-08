@@ -1,5 +1,5 @@
 import type { LogFeed, LogFeedDimension, LogFeedSnapshot, LogFeedSource } from '@omniviewdev/kit';
-import type { RouteInput } from '../../core/tabs';
+import type { RouteInput, TabContext } from '../../core/tabs';
 import type { ResourceIdentity } from '../resourceSubject';
 import type { LogSourceCatalog, LogSourceSelection } from './catalog';
 
@@ -113,6 +113,8 @@ export type LogTarget = {
   readonly scope?: string | undefined;
   /** The resource the lines belong to: its display text, the word of the card's button, its glyph and its page (a route of the tab model), and the host's key for it and its type, from which the tab and the card draw it as a badge (`ResourceIdentity`). */
   readonly resource?: ({ readonly label: string; readonly kind?: string | undefined; readonly icon?: string | undefined; readonly route?: RouteInput | undefined } & ResourceIdentity) | undefined;
+  /** Where the session belongs (`TabContext`), as the host's registration says it: the plugin, the connection and the resource. Absent: the host says none. */
+  readonly context?: TabContext | undefined;
   /** Starts the stream. Called once, when the session opens, and with the options the host reopens it with (none the first time). */
   readonly open: (options?: LogOpenOptions) => LogFeedHandle;
 };

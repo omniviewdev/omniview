@@ -115,13 +115,22 @@ function infoOf(face: Face): FaceInfo {
   return info;
 }
 
-/** Where a tab sits, for its tooltip: the plugin's path, with the scope's label in the place of the crumb it begins with, so a path that names its scope is not told twice. */
-function whereOf(face: Face): string[] {
-  const labels = face.path.map((crumb) => crumb.label);
+/**
+ * Where a tab sits under its plugin and its connection, for the tooltip's own breadcrumb: the crumbs of its path (with the qualifier on the leaf when the path does not hold it, as the status bar's path has it) without the plugin's name that begins
+ * it and without the crumb that says the connection, both of which the card has a line for. The connection is said by the scope's label (clipped as every scope label is) and by the context's name (whole): a crumb that is either, or that the scope's label
+ * continues (`name · qualifier`), is the connection's.
+ */
+function placeOf(face: Face, path: readonly Crumb[]): readonly string[] {
+  const labels = path.map((crumb) => crumb.label);
   const rest = labels[0] === face.pluginName ? labels.slice(1) : labels;
-  const scope = face.scope?.label ?? '';
-  const at = scope === '' ? -1 : rest.findIndex((crumb) => scope === crumb || scope.startsWith(`${crumb} ·`));
-  return at >= 0 ? rest.map((crumb, i) => (i === at ? scope : crumb)) : [scope, ...rest];
+  const says = [face.scope?.label ?? '', face.context?.connection?.name ?? ''].filter((name) => name !== '');
+  return Object.freeze(rest.filter((crumb) => !says.some((name) => name === crumb || name.startsWith(`${crumb} ·`))));
+}
+
+/** The title in the short label format: the name of the resource the tab is about, as the host's context says it, and the title for a tab that is about none or whose resource has no name. */
+function shortTitleOf(face: Face): string {
+  const name = face.context?.resource?.name;
+  return name === undefined || name === '' ? face.title : name;
 }
 
 function identityOf(id: TabId, face: Face, parts: readonly string[]): Identity {
@@ -129,7 +138,6 @@ function identityOf(id: TabId, face: Face, parts: readonly string[]): Identity {
   const scope = face.scope?.label ?? '';
   const says = (text: string) => parts.every((part) => text.includes(part));
   const where = scope !== '' && parts.some((part) => part.includes(scope)) ? parts : [scope, ...parts];
-  const tip = [face.pluginName, ...whereOf(face)].filter((part) => part !== '').join(' › ');
   const labels = face.path.map((crumb) => crumb.label).join(' › ');
   const path: Crumb[] = face.path.slice();
   const leaf = path.at(-1);
@@ -140,22 +148,23 @@ function identityOf(id: TabId, face: Face, parts: readonly string[]): Identity {
   return Object.freeze({
     id,
     title: face.title,
+    shortTitle: shortTitleOf(face),
     qualifier,
     parts: Object.freeze(parts.slice()),
     label: qualifier === '' ? face.title : `${face.title} · ${qualifier}`,
     name: [face.title, ...new Set(where)].filter((part) => part !== '').join(', '),
-    tip: qualifier !== '' && !says(tip) ? `${tip} · ${qualifier}` : tip,
+    place: placeOf(face, path),
     path: Object.freeze(path),
   });
 }
 
-const sameIdentity = (a: Identity, b: Identity): boolean =>
-  a.title === b.title && a.qualifier === b.qualifier && a.label === b.label && a.name === b.name && a.tip === b.tip && a.path.length === b.path.length
-  && a.path.every((crumb, i) => crumb.label === b.path[i]?.label && crumb.route === b.path[i]?.route);
-
 const NO_PARTS: readonly string[] = Object.freeze([]);
 
 const sameParts = (a: readonly string[], b: readonly string[]): boolean => a === b || (a.length === b.length && a.every((part, i) => part === b[i]));
+
+const sameIdentity = (a: Identity, b: Identity): boolean =>
+  a.title === b.title && a.shortTitle === b.shortTitle && a.qualifier === b.qualifier && a.label === b.label && a.name === b.name && sameParts(a.place, b.place) && a.path.length === b.path.length
+  && a.path.every((crumb, i) => crumb.label === b.path[i]?.label && crumb.route === b.path[i]?.route);
 
 /** What the strip keeps of a tab's identity between two passes: the inputs it was made from, so that the next pass can see at a glance that it need not be made again. */
 export type IdentityEntry = {

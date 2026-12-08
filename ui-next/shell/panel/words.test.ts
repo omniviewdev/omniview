@@ -6,7 +6,7 @@ import { bodyId, sessionName, sessionTabId, stateWord, toolTabId, toggleChordKey
 
 const PREFIX = ':r1:-panel';
 
-const item = (extra: Partial<SessionItem> = {}): SessionItem => ({ id: 's1', tool: 'terminal', title: 'zsh', head: 'zsh', tail: '', scope: '', name: 'zsh', state: 'running', since: 1, ...extra });
+const item = (extra: Partial<SessionItem> = {}): SessionItem => ({ id: 's1', tool: 'terminal', title: 'zsh', head: 'zsh', tail: '', scope: '', name: 'zsh', state: 'running', since: 1, context: {}, ...extra });
 
 describe('the DOM ids of the panel (CodeRabbit, words.ts:18)', () => {
   const MAKERS = { tool: toolTabId, session: sessionTabId, body: bodyId };

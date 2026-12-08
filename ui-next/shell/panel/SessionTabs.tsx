@@ -2,6 +2,7 @@ import { Icon, IconButton, Text, hoverCard, hoverCardAnchor, isIconName, menuTri
 import { useSyncExternalStore } from 'react';
 import { platformOf } from '../core/chords';
 import type { SessionId, SessionState, ToolId } from '../core/panel';
+import { useTabLabels } from '../labels';
 import { useMaybeNotices } from '../notices/context';
 import { SessionGlyph } from '../SubjectGlyph';
 import { useTablist } from '../tablist';
@@ -48,6 +49,7 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
   const item = useSessionItem(id);
   const tool = useToolItem(item?.tool ?? '');
   const mark = useSessionMark(id);
+  const labels = useTabLabels();
   if (item === undefined) {
     return null;
   }
@@ -68,7 +70,7 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
   const stateGlyph = item.state === 'running' ? undefined : STATE_GLYPHS[item.state];
   const toolGlyph = tool !== undefined && isIconName(tool.icon) ? tool.icon : FALLBACK_GLYPH;
   return (
-    <div className={styles.sessionItem} data-tab-id={id} data-selected={selected ? '' : undefined} data-shell-part="sessionTab" data-ov-menu-label={`Actions for ${item.name}`} {...menuTrigger(menu, id, 'context')} {...hoverCardAnchor()}>
+    <div className={styles.sessionItem} data-tab-id={id} data-selected={selected ? '' : undefined} data-shell-part="sessionTab" data-labels={labels === 'full' ? undefined : labels} data-ov-menu-label={`Actions for ${item.name}`} {...menuTrigger(menu, id, 'context')} {...hoverCardAnchor()}>
       <button
         type="button"
         role="tab"
@@ -111,28 +113,30 @@ function SessionTab({ id, stop, selected, controls, prefix, menu, renaming, onRe
         <span className={styles.lead} data-shell-part="sessionLead" data-state={item.state === 'running' ? undefined : item.state}>
           <SessionGlyph icon={stateGlyph ?? toolGlyph} subject={item.subject} />
         </span>
-        <span className={styles.sessionLabel} data-shell-part="sessionLabel" dir="auto">
-          <span className={styles.sessionTitle}>
-            <span className={styles.sessionHead} data-shell-part="sessionHead">
-              <Text>{item.head}</Text>
-            </span>
-            {item.tail === '' ? null : (
-              <span className={styles.sessionTail} data-shell-part="sessionTail">
-                <Text>{item.tail}</Text>
+        {labels === 'icon' ? null : (
+          <span className={styles.sessionLabel} data-shell-part="sessionLabel" dir="auto">
+            <span className={styles.sessionTitle}>
+              <span className={styles.sessionHead} data-shell-part="sessionHead">
+                <Text>{item.head}</Text>
               </span>
+              {item.tail === '' ? null : (
+                <span className={styles.sessionTail} data-shell-part="sessionTail">
+                  <Text>{item.tail}</Text>
+                </span>
+              )}
+            </span>
+            {item.scope === '' || labels !== 'full' ? null : (
+              <>
+                {' '}
+                <span className={styles.sessionScope} data-shell-part="sessionScope">
+                  <Text variant="caption" tone="muted">
+                    {item.scope}
+                  </Text>
+                </span>
+              </>
             )}
           </span>
-          {item.scope === '' ? null : (
-            <>
-              {' '}
-              <span className={styles.sessionScope} data-shell-part="sessionScope">
-                <Text variant="caption" tone="muted">
-                  {item.scope}
-                </Text>
-              </span>
-            </>
-          )}
-        </span>
+        )}
         {mark === undefined ? null : <span className={styles.sessionMark} data-shell-part="sessionMark" />}
       </button>
       <button

@@ -75,6 +75,7 @@ import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicat
 import * as statusModule from '../components/Status/Status.examples';
 import * as statusSummaryModule from '../components/StatusSummary/StatusSummary.examples';
 import * as swatchPickerModule from '../components/SwatchPicker/SwatchPicker.examples';
+import * as tabTooltipModule from '../components/TabTooltip/TabTooltip.examples';
 import * as tabsModule from '../components/Tabs/Tabs.examples';
 import * as tagListModule from '../components/TagList/TagList.examples';
 import * as textModule from '../components/Text/Text.examples';
@@ -163,6 +164,7 @@ export const partExamples = {
   Status: statusModule,
   StatusSummary: statusSummaryModule,
   SwatchPicker: swatchPickerModule,
+  TabTooltip: tabTooltipModule,
   Tabs: tabsModule,
   TagList: tagListModule,
   Text: textModule,

@@ -68,6 +68,36 @@ export type VisualSubject = {
   readonly fallback?: string | undefined;
 };
 
+/** The hues a plugin's icon is drawn in: the design's brand hues (the token scale has seven). */
+export type ContextTone = 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
+
+/** A reference to a glyph the window draws: a name of the kit's registry and the hue it is drawn in. The model keeps the text and never reads it (`context.ts`). */
+export type ContextIcon = { readonly glyph: string; readonly tone?: ContextTone | undefined };
+
+/** The plugin a tab belongs to: its id as it is installed (what the tabs of one plugin are grouped by), its name and its icon. */
+export type ContextPlugin = { readonly id: string; readonly name: string; readonly icon?: ContextIcon | undefined };
+
+/**
+ * The connection a tab is read in: the plugin's own key for it, which tells connections apart and is never drawn, and the NAME a person knows it by (empty while the window knows none: nothing says the key). `visual` is its key in the
+ * window's visual store (`conn:<plugin>/<key>`), from which it is drawn and, one day, coloured; the host makes it, the model never reads it.
+ */
+export type ContextConnection = { readonly id: string; readonly name: string; readonly visual?: string | undefined };
+
+/** The resource a tab is about: what kind of thing it is, and its own name. */
+export type ContextResource = { readonly kind: string; readonly name: string };
+
+/**
+ * Where a tab belongs: ONE descriptor for every tab of the window, a page of the top strip or a session of the bottom panel alike, supplied by the host's registration (the plugin host makes it from what the plugin says and what the host's
+ * own lists hold: `plugins/host/tabContext.ts`) and never worked out by what draws it. Plain JSON that holds nothing of one window (no tab id, no handle, no node), so it is saved with the tab, travels with it to another window and is
+ * read by whatever groups, colours, lists or describes tabs (`connectionGroup`). Every member is optional: a page of the host's own belongs to no plugin, a page of a plugin read in no connection has no connection, and a tab about
+ * no one resource has none.
+ */
+export type TabContext = {
+  readonly plugin?: ContextPlugin | undefined;
+  readonly connection?: ContextConnection | undefined;
+  readonly resource?: ContextResource | undefined;
+};
+
 /** What a plugin says about a route (ch16 DM1: the closed set `describe(route)` returns). The host reads nothing else. */
 export type Description = {
   /** The page's own name: `{name} · {Kind}` for an object (TI1), at most three words for a page (S17). */
@@ -75,6 +105,8 @@ export type Description = {
   readonly icon?: string | undefined;
   /** What the page is about, for the glyph of its tab (`VisualSubject`). Absent: the tab draws its `icon`. */
   readonly subject?: VisualSubject | undefined;
+  /** Where the page belongs, for the tab's tooltip and its short label (`TabContext`). Absent: the host says none. */
+  readonly context?: TabContext | undefined;
   readonly scope?: Scope | undefined;
   /** The status bar's crumbs, root first; the last is the page itself (S61). Empty for a host page. */
   readonly path?: readonly CrumbInput[] | undefined;
@@ -143,6 +175,8 @@ export type Face = {
   readonly identity: 'key' | 'none';
   /** What the page is about: the tab draws the resource's own visual, or its type's, over `icon` (`VisualSubject`). */
   readonly subject?: VisualSubject | undefined;
+  /** Where the tab belongs (`TabContext`). */
+  readonly context?: TabContext | undefined;
 };
 
 /** Where the page on screen is: all a page host needs to draw a tab's page. It changes when the route does, not when a title does. */
@@ -410,11 +444,13 @@ export type ModifierEvent = {
 /** One entry of Back and Forward's list (ch16 S50), nearest first. */
 export type HistoryItem = { readonly index: number; readonly route: TabRoute; readonly title: string };
 
-/** The answer for every surface that names a tab: its label, accessible name, tooltip and path (ch16 TI1). No surface builds its own. */
+/** The answer for every surface that names a tab: its label, accessible name, tooltip's breadcrumb and path (ch16 TI1). No surface builds its own. */
 export type Identity = {
   readonly id: TabId;
   /** The plugin's own title. */
   readonly title: string;
+  /** The title in the short label format: the name of the resource the tab is about, without its kind, when the host says one (`TabContext.resource`); else the title. Drawn in place of `title` when the window is set to short labels. */
+  readonly shortTitle: string;
   /** The shortest text that tells this tab from another that reads the same; empty when none is needed. */
   readonly qualifier: string;
   readonly parts: readonly string[];
@@ -422,8 +458,8 @@ export type Identity = {
   readonly label: string;
   /** The accessible name, without state words. */
   readonly name: string;
-  /** The tooltip's first line: `Plugin › Scope › Path`, with the qualifier when the path does not say it. */
-  readonly tip: string;
+  /** Where the tab sits under its plugin and its connection, for the tooltip's breadcrumb: the crumbs of `path` without the plugin's name and the connection's, which the card says on lines of their own. */
+  readonly place: readonly string[];
   /** The status bar's crumbs, with the qualifier on the leaf when the path does not hold it. */
   readonly path: readonly Crumb[];
 };
@@ -434,6 +470,8 @@ export type StripItem = {
   readonly identity: Identity;
   readonly icon: string;
   readonly subject?: VisualSubject | undefined;
+  /** Where the tab belongs: always an object, empty for a tab the host says nothing of. */
+  readonly context: TabContext;
   /** The scope's label, for the face's muted text. */
   readonly scope: string;
   readonly pinned: boolean;

@@ -81,6 +81,21 @@ describe('the handle a plugin gets (`ctx.panel`)', () => {
     });
   });
 
+  it('gives the session the context the window makes for it: the plugin it is in, the connection its resource is in by the name the window holds, and the resource: the same descriptor a tab of the strip carries', () => {
+    const { store, streams } = harness();
+    const asked: unknown[][] = [];
+    const hostOf = panelHostsOf(streams, undefined, undefined, (plugin, connection, resource) => {
+      asked.push([plugin, connection, resource]);
+      return { plugin: { id: plugin, name: 'Acme' }, ...(connection === undefined ? {} : { connection: { id: connection, name: 'north' } }), ...(resource === undefined ? {} : { resource }) };
+    });
+    const opened = hostOf('acme').logs.open(target({ resource: { label: 'orders-api', kind: 'Item', route: { page: 'item', connection: 'north-1', params: {} } } }));
+    expect(asked).toEqual([['acme', 'north-1', { kind: 'Item', name: 'orders-api' }]]);
+    expect(store.getSnapshot().sessions[opened?.id ?? '']?.context).toEqual({ plugin: { id: 'acme', name: 'Acme' }, connection: { id: 'north-1', name: 'north' }, resource: { kind: 'Item', name: 'orders-api' } });
+    // A target about no resource is in no connection, and says none; the plugin is still the one that holds the handle.
+    const bare = hostOf('acme').logs.open(target({ id: 'item/other/app' }));
+    expect(store.getSnapshot().sessions[bare?.id ?? '']?.context).toEqual({ plugin: { id: 'acme', name: 'Acme' } });
+  });
+
   it('hands back a session that closes: its tab goes, and the stream with it', () => {
     const { store, hostOf } = harness();
     const feed = fakeFeed();

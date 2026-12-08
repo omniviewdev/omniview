@@ -1,8 +1,10 @@
 import { useId, useRef, useState, type ReactNode } from 'react';
+import { Cards } from './Cards';
 import { platformOf } from './core/chords';
 import type { ModifierEvent, TabId, TabsStore } from './core/tabs';
 import { createTreeMemory } from './core/tree';
 import { InspectorSlot } from './Inspector';
+import { DEFAULT_TAB_LABELS, TabLabelsContext, type TabLabels } from './labels';
 import { NoticesProvider } from './notices/context';
 import type { NoticesBindings } from './notices/host';
 import { Toasts } from './notices/Toasts';
@@ -12,7 +14,6 @@ import { Palette } from './palette/Palette';
 import { Panel } from './panel/Panel';
 import { PanelProvider } from './panel/context';
 import type { PanelBindings } from './panel/host';
-import { SessionCards } from './panel/SessionCards';
 import { usePanelChords } from './panel/usePanelChords';
 import { Rail } from './Rail';
 import type { ShellRegistration } from './registration';
@@ -87,13 +88,18 @@ export type ShellProps = {
    * Absent: the bar has the toggle, the path and the bell.
    */
   readonly statusItems?: ReactNode;
+  /**
+   * How much of a tab's name its tab draws, for the strip of pages and the strip of sessions: the window's setting (Settings, Appearance, Tab labels), which the host reads and the shell never does. `full`, the default, is the title; `short` the
+   * name of the resource the tab is about; `icon` the glyph alone. The accessible name and the card of a tab say the whole name in every case.
+   */
+  readonly tabLabels?: TabLabels | undefined;
 };
 
 /**
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
-export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSelectRail, onNewTab, onCloseWindow, panel, palette, notices, settings, statusItems }: ShellProps) {
+export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSelectRail, onNewTab, onCloseWindow, panel, palette, notices, settings, statusItems, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
   const { plugin, rail, sidebar, scope, layout = 'document', pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
@@ -136,7 +142,9 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   );
   const framed = (
     <PanelProvider panel={panel ?? null}>
-      <SessionCards>{content}</SessionCards>
+      <TabLabelsContext value={tabLabels}>
+        <Cards tabs={tabs}>{content}</Cards>
+      </TabLabelsContext>
     </PanelProvider>
   );
   const noticed = notices === undefined ? framed : <NoticesProvider notices={notices}>{framed}</NoticesProvider>;

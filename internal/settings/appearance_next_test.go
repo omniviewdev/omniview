@@ -6,6 +6,7 @@ import (
 	"math"
 	"testing"
 
+	"github.com/omniviewdev/plugin-sdk/settings"
 	"github.com/stretchr/testify/require"
 )
 
@@ -30,4 +31,25 @@ func TestMaterialSchema(t *testing.T) {
 			require.Error(t, setting.Validate(invalid))
 		}
 	}
+}
+
+func TestTabLabelsSchema(t *testing.T) {
+	setting := Appearance.Settings["tabLabels"]
+	require.Equal(t, "full", setting.Default)
+	require.Equal(t, []string{"full", "short", "icon"}, optionValues(setting))
+	for _, choice := range []string{"full", "short", "icon"} {
+		require.NoError(t, setting.Validate(choice))
+	}
+	for _, invalid := range []any{"unsupported", "", "Full", nil, 1, true} {
+		require.Error(t, setting.Validate(invalid))
+	}
+}
+
+func optionValues(setting settings.Setting) []string {
+	values := make([]string, 0, len(setting.Options))
+	for _, option := range setting.Options {
+		text, _ := option.Value.(string)
+		values = append(values, text)
+	}
+	return values
 }

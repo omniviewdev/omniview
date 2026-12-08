@@ -1,3 +1,4 @@
+import { normaliseContext } from '../tabs/context';
 import { isPlainObject } from '../tabs/json';
 import { migrate, type MigrateResult, type Migration } from '../tabs/persist';
 import { normaliseRoute } from '../tabs/route';
@@ -5,7 +6,7 @@ import { normaliseSubject } from '../tabs/subject';
 import { limitsOf, MIN_HEIGHT } from './height';
 import { emptyPanel, identifier, own, patch, settle } from './state';
 import { RATIO_EPSILON, equalRatios } from './ratios';
-import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type ToolId, type VisualSubject } from './types';
+import { LAYOUT_VERSION, LIMITS, PANEL_VERSION, type PaneAxis, type PaneGroup, type PanelState, type PersistedLayout, type PersistedPanel, type PersistedPanes, type PersistedSession, type Route, type Session, type SessionId, type TabContext, type ToolId, type VisualSubject } from './types';
 
 // The saved panel (ch16 S103, S116, S150). The document carries its version, `migrate` brings an older one up to the current, and what is read back is repaired rather than discarded: a
 // damaged session is dropped alone and the rest is kept. It saves what the user chose (open, height, the tool, the session of each tool) and each session's identity; never what a session
@@ -38,6 +39,7 @@ export function serialise(state: PanelState): PersistedPanel {
         ...(session.titlePinned === true ? { titlePinned: true as const } : {}),
         ...(session.route === undefined ? {} : { route: session.route }),
         ...(session.subject === undefined ? {} : { subject: session.subject }),
+        ...(session.context === undefined ? {} : { context: session.context }),
       });
     }
   }
@@ -200,6 +202,14 @@ function readSession(entry: unknown, now: number, taken: ReadonlyMap<SessionId, 
     }
   }
 
+  let context: TabContext | undefined;
+  if (entry.context !== undefined) {
+    context = normaliseContext(entry.context);
+    if (context === undefined) {
+      note('had a context that is not valid');
+    }
+  }
+
   return Object.freeze({
     id,
     tool,
@@ -212,6 +222,7 @@ function readSession(entry: unknown, now: number, taken: ReadonlyMap<SessionId, 
     ...(entry.titlePinned === true ? { titlePinned: true as const } : {}),
     ...(route === undefined ? {} : { route }),
     ...(subject === undefined ? {} : { subject }),
+    ...(context === undefined ? {} : { context }),
   });
 }
 

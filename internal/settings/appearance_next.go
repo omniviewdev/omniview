@@ -7,12 +7,23 @@ import "github.com/omniviewdev/plugin-sdk/settings"
 const (
 	windowMaterial = "windowMaterial"
 	glassStyle     = "glassStyle"
+	tabLabels      = "tabLabels"
 	fullOpacity    = 100
 )
 
-// Only the next shell can render and edit window materials. The current shell
+// Only the next shell can render and edit window materials and the tab label format. The current shell
 // enumerates every setting the host supplies, so omit these definitions there.
-func withWindowMaterials(fields map[string]settings.Setting) map[string]settings.Setting {
+func withNextAppearance(fields map[string]settings.Setting) map[string]settings.Setting {
+	fields[tabLabels] = settings.Setting{
+		ID: tabLabels, Type: settings.Text, Label: "Tab labels", Default: "full",
+		Description: "How much of a tab's name its tab shows: the full title, the name of the resource without its kind, or the icon alone. A tab's tooltip always says the full name.",
+		Options: []settings.SettingOption{
+			{Value: "full", Label: "Full", Description: ""},
+			{Value: "short", Label: "Short", Description: ""},
+			{Value: "icon", Label: "Icon only", Description: ""},
+		},
+		Validator: validateAppearanceChoice("full", "short", "icon"),
+	}
 	fields[windowMaterial] = settings.Setting{
 		ID: windowMaterial, Type: settings.Text, Label: "Material", Default: "opaque",
 		Options: []settings.SettingOption{

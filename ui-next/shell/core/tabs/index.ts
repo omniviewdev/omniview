@@ -13,6 +13,7 @@ export type { Saver, SaverOptions } from './saver';
 export { checkInvariants, navigationOrigin, staleOrigin } from './state';
 export { DEFAULT_KEEP_ALIVE } from './keepAlive';
 export { normaliseExtensionView, normaliseRoute, normaliseTabRoute, sameRoute } from './route';
+export { CONTEXT_LIMITS, connectionGroup, NO_CONTEXT, normaliseContext, sameContext } from './context';
 export { fitsUtf8 } from './json';
 export type { ErrorHook } from './plugins';
 export { LIMITS, STATE_VERSION } from './types';
