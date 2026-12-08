@@ -41,7 +41,14 @@ export function wkperfStatusItem(host: WkPerfHost = wailsHost): ReactNode {
     return undefined;
   }
 
-  return <WkPerfIndicator store={createWkPerfStore((window as ProbedWindow).__omniviewWKPerf?.status, host)} />;
+  const probe = (window as ProbedWindow).__omniviewWKPerf;
+  return (
+    <WkPerfIndicator
+      store={createWkPerfStore(probe?.status, host, (stage) => {
+        probe?.mark(stage);
+      })}
+    />
+  );
 }
 
 /** Marks the commit of the first render: a layout effect runs when React has committed the tree it is in. */

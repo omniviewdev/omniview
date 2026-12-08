@@ -1,3 +1,5 @@
+import type { IconName } from '@omniviewdev/kit';
+
 // What the profiling indicator knows of the host's recorder, and how it is read. The host (`internal/wkperf/live.go`) tells the window its status on an event; this is the page's side of that shape, the rules that make a status of
 // whatever arrives, and the words, numbers and states the indicator draws from it. Host only, and only in the profiling build: no shared module exports it and no plugin reads it.
 
@@ -119,10 +121,15 @@ export type WkPerfState = 'off' | 'idle' | 'capturing';
 /** Whether the recorder lost anything: nothing, events it was sent and could not keep, or the trace itself. */
 export type WkPerfHealth = 'ok' | 'attention' | 'error';
 
+/** What the recorder lost, as the bar words it: events the page's own queue overflowed, and batches the host refused as invalid. */
+export type WkPerfLoss = 'dropped' | 'rejected';
+
 /** What the status bar draws: a few facts, so that it is told only when one of them changes. */
 export type WkPerfFace = {
   readonly state: WkPerfState;
   readonly health: WkPerfHealth;
+  /** What was lost, in the order the name words it. The trace failing is `health: 'error'` and is not in it. */
+  readonly lost: readonly WkPerfLoss[];
   /** The programs attached to the host's listener and its Inspector. */
   readonly clients: number;
   readonly captures: readonly WkPerfCaptureKind[];
@@ -131,17 +138,34 @@ export type WkPerfFace = {
 /** The face of the recorder, from what the host told at load (`undefined`: it launched with no controls) and from its newest status. */
 export function faceOf(boot: WkPerfStatus | undefined, live: WkPerfLive | undefined): WkPerfFace {
   if (boot === undefined) {
-    return { state: 'off', health: 'ok', clients: 0, captures: [] };
+    return { state: 'off', health: 'ok', lost: [], clients: 0, captures: [] };
   }
 
   const captures = live?.captures.map((capture) => capture.kind) ?? [];
-  const health: WkPerfHealth = live?.trace.failed === true ? 'error' : live !== undefined && (live.trace.dropped > 0 || live.trace.rejected > 0) ? 'attention' : 'ok';
-  return { state: captures.length > 0 ? 'capturing' : 'idle', health, clients: live?.clients.length ?? 0, captures };
+  const lost: WkPerfLoss[] = [];
+  if (live !== undefined && live.trace.dropped > 0) {
+    lost.push('dropped');
+  }
+
+  if (live !== undefined && live.trace.rejected > 0) {
+    lost.push('rejected');
+  }
+
+  const health: WkPerfHealth = live?.trace.failed === true ? 'error' : lost.length > 0 ? 'attention' : 'ok';
+  return { state: captures.length > 0 ? 'capturing' : 'idle', health, lost, clients: live?.clients.length ?? 0, captures };
 }
 
 /** Two faces that draw the same: nothing of the bar needs to change. */
 export function sameFace(a: WkPerfFace, b: WkPerfFace): boolean {
-  return a.state === b.state && a.health === b.health && a.clients === b.clients && a.captures.length === b.captures.length && a.captures.every((kind, index) => kind === b.captures[index]);
+  return (
+    a.state === b.state &&
+    a.health === b.health &&
+    a.clients === b.clients &&
+    a.lost.length === b.lost.length &&
+    a.lost.every((loss, index) => loss === b.lost[index]) &&
+    a.captures.length === b.captures.length &&
+    a.captures.every((kind, index) => kind === b.captures[index])
+  );
 }
 
 /** What a client is called: the tool's own name where the host knows it, else the program's. */
@@ -161,6 +185,12 @@ export function clientName(client: Pick<WkPerfClient, 'kind' | 'agent'>): string
 /** What a capture is called. */
 export const CAPTURE_NAMES: Readonly<Record<WkPerfCaptureKind, string>> = { cpu: 'CPU', trace: 'Trace', webkit: 'WebKit' };
 
+/** The glyph of each capture, in the bar and in the panel. */
+export const CAPTURE_GLYPHS: Readonly<Record<WkPerfCaptureKind, IconName>> = { cpu: 'cpu', trace: 'waypoints', webkit: 'globe' };
+
+/** The glyph of each kind of client: a command-line tool, a reader of profiles, the native Inspector, anything else. */
+export const CLIENT_GLYPHS: Readonly<Record<WkPerfClientKind, IconName>> = { wkperf: 'square-terminal', pprof: 'search', inspector: 'globe', other: 'plug' };
+
 /** What a process is called: a plugin by its id, the others by their role. */
 export function processName(process: Pick<WkPerfProcess, 'role' | 'name'>): string {
   switch (process.role) {
@@ -175,27 +205,33 @@ export function processName(process: Pick<WkPerfProcess, 'role' | 'name'>): stri
   }
 }
 
+const LOSS_WORDS: Readonly<Record<WkPerfLoss, string>> = { dropped: 'events dropped', rejected: 'batches rejected' };
+
 /**
- * The name of the indicator, for assistive technology and the tip: the state in a word, then what is attached and what went wrong, a phrase that is a name and not a sentence ("Profiling, capturing CPU and WebKit, 2 clients,
+ * What the indicator says of its state, for assistive technology after its name and in the tip: the state in a word, then what is attached and what went wrong, a phrase and not a sentence ("capturing CPU and WebKit, 2 clients,
  * events dropped").
  */
-export function labelOf(face: WkPerfFace): string {
+export function stateOf(face: WkPerfFace): string {
   if (face.state === 'off') {
-    return 'Profiling off';
+    return 'off';
   }
 
-  const parts = ['Profiling', face.state === 'capturing' ? `capturing ${face.captures.map((kind) => CAPTURE_NAMES[kind]).join(' and ')}` : 'idle'];
+  const parts = [face.state === 'capturing' ? `capturing ${face.captures.map((kind) => CAPTURE_NAMES[kind]).join(' and ')}` : 'idle'];
   if (face.clients > 0) {
     parts.push(`${String(face.clients)} ${face.clients === 1 ? 'client' : 'clients'}`);
   }
 
   if (face.health === 'error') {
     parts.push('trace write failed');
-  } else if (face.health === 'attention') {
-    parts.push('events dropped');
   }
 
+  parts.push(...face.lost.map((loss) => LOSS_WORDS[loss]));
   return parts.join(', ');
+}
+
+/** The tip of the indicator: its name, then its state ("Profiling, capturing CPU, 2 clients"; "Profiling off"). */
+export function labelOf(face: WkPerfFace): string {
+  return face.state === 'off' ? 'Profiling off' : `Profiling, ${stateOf(face)}`;
 }
 
 const UNITS = ['B', 'KiB', 'MiB', 'GiB'] as const;
@@ -216,6 +252,15 @@ export function formatBytes(bytes: number): string {
 export function formatCount(value: number): string {
   return Math.round(value).toLocaleString('en-US');
 }
+
+/** A load or a rate: one decimal below ten and whole above, so that a quiet process is not zero: "0.4", "3", "12", "1,204". */
+export function formatFigure(value: number): string {
+  const figure = Math.max(0, value);
+  return figure >= 10 ? Math.round(figure).toLocaleString('en-US') : (Math.round(figure * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
+}
+
+/** The top of a CPU line: 100, one core, or the next hundred above the highest sample, so that a process that runs on several cores is not clipped. */
+export const cpuCeiling = (values: readonly number[]): number => Math.max(100, Math.ceil(Math.max(0, ...values) / 100) * 100);
 
 /** A span of time: "0:07", "12:34", "1:02:03". */
 export function formatClock(ms: number): string {

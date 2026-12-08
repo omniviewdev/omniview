@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createWkPerfStore, WATCH_INTERVAL_MS, type WkPerfHost } from './store';
+import { createWkPerfStore, PANEL_CLOSE, PANEL_OPEN, WATCH_INTERVAL_MS, type WkPerfHost } from './store';
 import { bootStatus, statusPayload } from './testing';
 
 /** A host the test drives: it holds what the store asked of it and says when its events come. */
@@ -14,6 +14,8 @@ function fakeHost() {
       return stop;
     }),
     status: vi.fn<WkPerfHost['status']>(async () => undefined),
+    watch: vi.fn<WkPerfHost['watch']>(async () => undefined),
+    unwatch: vi.fn<WkPerfHost['unwatch']>(async () => undefined),
     revealTrace: vi.fn<WkPerfHost['revealTrace']>(async () => undefined),
     copy: vi.fn<WkPerfHost['copy']>(async () => true),
   };
@@ -40,7 +42,8 @@ describe('the store of the host\'s status', () => {
     const stopFace = store.face.subscribe(() => undefined);
     const stopDetail = store.detail.subscribe(() => undefined);
     expect(feed.host.onStatus).toHaveBeenCalledTimes(1);
-    expect(feed.host.status).toHaveBeenCalledExactlyOnceWith(false);
+    expect(feed.host.status).toHaveBeenCalledExactlyOnceWith();
+    expect(feed.host.watch).not.toHaveBeenCalled();
 
     stopFace();
     expect(feed.listening()).toBe(true);
@@ -52,7 +55,7 @@ describe('the store of the host\'s status', () => {
   it('draws a face from what the page was told at load until the host says more', () => {
     const store = createWkPerfStore(bootStatus, fakeHost().host);
 
-    expect(store.face.getSnapshot()).toEqual({ state: 'idle', health: 'ok', clients: 0, captures: [] });
+    expect(store.face.getSnapshot()).toEqual({ state: 'idle', health: 'ok', lost: [], clients: 0, captures: [] });
     expect(store.detail.getSnapshot()).toBeUndefined();
   });
 
@@ -92,6 +95,19 @@ describe('the store of the host\'s status', () => {
     expect(bar).toHaveBeenCalledTimes(1);
   });
 
+  it('tells the bar when a refused batch is the one thing that changed, because the bar draws it', () => {
+    const feed = fakeHost();
+    const store = createWkPerfStore(bootStatus, feed.host);
+    const bar = vi.fn();
+    store.face.subscribe(bar);
+
+    feed.emit(statusPayload({ seq: 1 }));
+    feed.emit(statusPayload({ seq: 2, trace: { rejected: 1 } }));
+
+    expect(bar).toHaveBeenCalledTimes(1);
+    expect(store.face.getSnapshot()).toMatchObject({ health: 'attention', lost: ['rejected'] });
+  });
+
   it('keeps the newest status when an older one arrives late, and drops what is not a status', () => {
     const feed = fakeHost();
     const store = createWkPerfStore(bootStatus, feed.host);
@@ -106,33 +122,67 @@ describe('the store of the host\'s status', () => {
     expect(store.detail.getSnapshot()?.uptimeMs).toBe(9000);
   });
 
-  it('asks again while a window watches, every five seconds, and stops when the last watcher goes', () => {
+  it('asks again while a window watches, every five seconds, by one name of its own, and ends the lease when the last watcher goes', () => {
     const feed = fakeHost();
     const store = createWkPerfStore(bootStatus, feed.host);
 
     const first = store.watch();
     const second = store.watch();
-    expect(feed.host.status).toHaveBeenCalledTimes(1);
-    expect(feed.host.status).toHaveBeenLastCalledWith(true);
+    expect(feed.host.watch).toHaveBeenCalledTimes(1);
+    const [window] = feed.host.watch.mock.calls[0] ?? [];
+    expect(window).toMatch(/^w[a-z0-9]{2,}$/);
 
     vi.advanceTimersByTime(WATCH_INTERVAL_MS);
-    expect(feed.host.status).toHaveBeenCalledTimes(2);
+    expect(feed.host.watch).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(2 * WATCH_INTERVAL_MS);
-    expect(feed.host.status).toHaveBeenCalledTimes(4);
+    expect(feed.host.watch).toHaveBeenCalledTimes(4);
+    expect(new Set(feed.host.watch.mock.calls.map(([name]) => name))).toEqual(new Set([window]));
 
+    // One of two watchers going changes nothing, however often it says so.
     first();
     first();
     vi.advanceTimersByTime(WATCH_INTERVAL_MS);
-    expect(feed.host.status).toHaveBeenCalledTimes(5);
+    expect(feed.host.watch).toHaveBeenCalledTimes(5);
+    expect(feed.host.unwatch).not.toHaveBeenCalled();
 
     second();
+    expect(feed.host.unwatch).toHaveBeenCalledExactlyOnceWith(window);
     vi.advanceTimersByTime(10 * WATCH_INTERVAL_MS);
-    expect(feed.host.status).toHaveBeenCalledTimes(5);
+    expect(feed.host.watch).toHaveBeenCalledTimes(5);
+    expect(feed.host.unwatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives each window a name of its own, so that one closing the detail does not end the lease of another', () => {
+    const one = fakeHost();
+    const other = fakeHost();
+
+    createWkPerfStore(bootStatus, one.host).watch();
+    createWkPerfStore(bootStatus, other.host).watch();
+
+    expect(one.host.watch.mock.calls[0]?.[0]).not.toBe(other.host.watch.mock.calls[0]?.[0]);
+  });
+
+  it('writes a mark to the trace when the detail comes on screen and when it goes, once each however many watch', () => {
+    const feed = fakeHost();
+    const mark = vi.fn<(stage: string) => void>();
+    const store = createWkPerfStore(bootStatus, feed.host, mark);
+
+    const first = store.watch();
+    const second = store.watch();
+    expect(mark.mock.calls).toEqual([[PANEL_OPEN]]);
+
+    first();
+    expect(mark).toHaveBeenCalledTimes(1);
+    second();
+    expect(mark.mock.calls).toEqual([[PANEL_OPEN], [PANEL_CLOSE]]);
+    expect([PANEL_OPEN, PANEL_CLOSE]).toEqual(['wkperf.panel.open', 'wkperf.panel.close']);
   });
 
   it('leaves the window with the status it has when the host does not answer', async () => {
     const feed = fakeHost();
     feed.host.status.mockRejectedValue(new Error('no binding'));
+    feed.host.watch.mockRejectedValue(new Error('no binding'));
+    feed.host.unwatch.mockRejectedValue(new Error('no binding'));
     feed.host.revealTrace.mockRejectedValue(new Error('no file manager'));
     const store = createWkPerfStore(bootStatus, feed.host);
     store.face.subscribe(() => undefined);
@@ -143,6 +193,8 @@ describe('the store of the host\'s status', () => {
     expect(store.face.getSnapshot().state).toBe('idle');
     expect(await store.revealTrace()).toBe(false);
     stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(feed.host.unwatch).toHaveBeenCalledTimes(1);
   });
 
   it('copies the path of the trace, and shows it by the host\'s call, which takes no path', async () => {
@@ -157,7 +209,8 @@ describe('the store of the host\'s status', () => {
 
   it('is off, and touches nothing of the host, when the host launched with no recorder', async () => {
     const feed = fakeHost();
-    const store = createWkPerfStore(undefined, feed.host);
+    const mark = vi.fn();
+    const store = createWkPerfStore(undefined, feed.host, mark);
 
     store.face.subscribe(() => undefined)();
     store.detail.subscribe(() => undefined)();
@@ -168,5 +221,8 @@ describe('the store of the host\'s status', () => {
     expect(await store.copyTrace()).toBe(false);
     expect(feed.host.onStatus).not.toHaveBeenCalled();
     expect(feed.host.status).not.toHaveBeenCalled();
+    expect(feed.host.watch).not.toHaveBeenCalled();
+    expect(feed.host.unwatch).not.toHaveBeenCalled();
+    expect(mark).not.toHaveBeenCalled();
   });
 });

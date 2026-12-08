@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { Profiler } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachWkPerf, wkperfStatusItem } from './wkperf';
-import { createWkPerfStore, WATCH_INTERVAL_MS, type WkPerfHost } from './store';
+import { createWkPerfStore, PANEL_CLOSE, PANEL_OPEN, WATCH_INTERVAL_MS, type WkPerfHost } from './store';
 import { bootStatus, statusPayload } from './testing';
 import { WkPerfIndicator } from './WkPerfIndicator';
 
@@ -19,6 +19,8 @@ function fakeHost() {
       };
     }),
     status: vi.fn<WkPerfHost['status']>(async () => undefined),
+    watch: vi.fn<WkPerfHost['watch']>(async () => undefined),
+    unwatch: vi.fn<WkPerfHost['unwatch']>(async () => undefined),
     revealTrace: vi.fn<WkPerfHost['revealTrace']>(async () => undefined),
     copy: vi.fn<WkPerfHost['copy']>(async () => true),
   };
@@ -38,12 +40,16 @@ const cpuCapture = { kind: 'cpu', startMs: 50_000, durationMs: 30_000 };
 
 function setup(boot = bootStatus) {
   const feed = fakeHost();
-  const store = createWkPerfStore(boot, feed.host);
+  const mark = vi.fn<(stage: string) => void>();
+  const store = createWkPerfStore(boot, feed.host, mark);
   const view = render(<WkPerfIndicator store={store} />);
-  return { ...feed, store, view };
+  return { ...feed, store, mark, view };
 }
 
-const trigger = (name: string | RegExp) => screen.getByRole('button', { name });
+const trigger = (name: string | RegExp = 'Profiling') => screen.getByRole('button', { name });
+
+/** What a screen reader says of the trigger after its name: the text its `aria-describedby` points to. */
+const described = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent;
 
 // jsdom has the Popover API's methods and not its `:popover-open` state, so a panel it "shows" stays `display: none` and out of the accessibility tree. The kit draws a fixed box in an engine without the API, which is what these tests read.
 const showPopover = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'showPopover');
@@ -64,49 +70,70 @@ afterEach(() => {
 });
 
 describe('the item in the bar', () => {
-  it('is the profiler\'s glyph in a button named for assistive technology, and draws no word', () => {
+  it('is the profiler\'s glyph in a button named "Profiling" that says its state to assistive technology, and draws no word', () => {
     setup();
 
-    const button = trigger('Profiling, idle');
+    const button = trigger();
     expect(button.querySelector('svg[data-ov-glyph="activity"]')).not.toBeNull();
     expect(button.textContent).toBe('');
     expect(button.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(button.getAttribute('aria-busy')).toBeNull();
-    // The tip is the name and nothing more.
+    expect(described(button)).toBe('idle');
+    // The tip is the name and the state, for the eye.
     expect(button.getAttribute('data-ov-tip')).toBe('Profiling, idle');
   });
 
-  it('turns the loader while a capture runs, and counts the programs attached', () => {
+  it('shows the glyph of what is captured and counts the programs attached, and nothing in it moves while the capture runs', () => {
     const { emit } = setup();
 
     emit(statusPayload({ clients: [client, { kind: 'inspector', agent: '', conns: 1, sinceMs: 57_000 }], captures: [cpuCapture] }));
 
-    const button = trigger('Profiling, capturing CPU, 2 clients');
-    expect(button.querySelector('svg[data-ov-glyph="loader-circle"]')).not.toBeNull();
+    const button = trigger();
+    expect(described(button)).toBe('capturing CPU, 2 clients');
+    expect(button.getAttribute('data-ov-tip')).toBe('Profiling, capturing CPU, 2 clients');
+    expect(button.querySelector('svg[data-ov-glyph="cpu"]')).not.toBeNull();
     expect(button.querySelector('svg[data-ov-glyph="activity"]')).toBeNull();
-    expect(button.getAttribute('aria-busy')).toBe('true');
-    expect(button.getAttribute('data-ov-busy')).toBe('true');
+    // A glyph that turns is drawn again by the compositor for as long as the capture runs, in the window that is being profiled: the face is still.
+    expect(button.querySelector('svg[data-ov-glyph="loader-circle"]')).toBeNull();
+    expect(button.hasAttribute('data-ov-busy')).toBe(false);
+    expect(button.hasAttribute('aria-busy')).toBe(false);
     expect(button.querySelector('svg[data-ov-glyph="plug"]')).not.toBeNull();
     expect(button.textContent).toBe('2');
   });
 
-  it('marks what the recorder lost: a warning for events it was sent and could not keep, an error for a trace it could not write', () => {
+  it('shows one glyph for each kind that is captured, once, in the order the captures started', () => {
+    const { emit } = setup();
+
+    emit(statusPayload({ captures: [cpuCapture, { kind: 'webkit', startMs: 51_000, durationMs: 0 }, { kind: 'webkit', startMs: 52_000, durationMs: 0 }] }));
+
+    const glyphs = [...trigger().querySelectorAll('svg')].map((glyph) => glyph.getAttribute('data-ov-glyph'));
+    expect(glyphs).toEqual(['cpu', 'globe']);
+    expect(described(trigger())).toBe('capturing CPU and WebKit and WebKit');
+  });
+
+  it('marks what the recorder lost, and says which: a warning for events it was sent and could not keep or batches it refused, an error for a trace it could not write', () => {
     const { emit } = setup();
 
     emit(statusPayload({ seq: 2, trace: { dropped: 3 } }));
-    expect(trigger('Profiling, idle, events dropped').querySelector('svg[data-ov-glyph="status-warning"]')).not.toBeNull();
+    expect(described(trigger())).toBe('idle, events dropped');
+    expect(trigger().querySelector('svg[data-ov-glyph="status-warning"]')).not.toBeNull();
 
-    emit(statusPayload({ seq: 3, trace: { failed: true } }));
-    expect(trigger('Profiling, idle, trace write failed').querySelector('svg[data-ov-glyph="status-error"]')).not.toBeNull();
+    emit(statusPayload({ seq: 3, trace: { rejected: 1 } }));
+    expect(described(trigger())).toBe('idle, batches rejected');
+    expect(trigger().querySelector('svg[data-ov-glyph="status-warning"]')).not.toBeNull();
+
+    emit(statusPayload({ seq: 4, trace: { failed: true } }));
+    expect(described(trigger())).toBe('idle, trace write failed');
+    expect(trigger().querySelector('svg[data-ov-glyph="status-error"]')).not.toBeNull();
   });
 
-  it('is the stopped glyph, an image and not a button, when the host launched with no recorder', () => {
+  it('is the power-off glyph, an image that can take the focus and not a button, when the host launched with no recorder', () => {
     const feed = fakeHost();
     render(<WkPerfIndicator store={createWkPerfStore(undefined, feed.host)} />);
 
     const mark = screen.getByRole('img', { name: 'Profiling off' });
-    expect(mark.querySelector('svg[data-ov-glyph="circle-minus"]')).not.toBeNull();
+    expect(mark.querySelector('svg[data-ov-glyph="power-off"]')).not.toBeNull();
     expect(mark.getAttribute('data-ov-tip')).toBe('Profiling off');
+    expect(mark.getAttribute('tabindex')).toBe('0');
     expect(screen.queryByRole('button')).toBeNull();
     expect(feed.host.onStatus).not.toHaveBeenCalled();
   });
@@ -117,23 +144,32 @@ describe('the detail it opens', () => {
     const { emit } = setup();
     emit(statusPayload({ clients: [client], captures: [cpuCapture], processes: [hostProcess, acme], trace: { bytes: 2048, events: 4512, marks: 812, dropped: 0, rejected: 0, failed: false, rate: [30, 38] } }));
 
-    fireEvent.click(trigger(/^Profiling/));
+    fireEvent.click(trigger());
 
-    const panel = screen.getByRole('dialog', { name: 'Profiling, capturing CPU, 1 client' });
+    // The panel's name is the name of the indicator, which does not change as the state does.
+    const panel = screen.getByRole('dialog', { name: 'Profiling' });
     expect(within(panel).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Trace', 'Clients', 'Captures', 'Processes']);
-    const trace = within(panel).getByRole('heading', { level: 3, name: 'Trace' }).closest('[data-ov-part="section-card"]')!;
+    const trace = within(panel).getByRole('heading', { level: 3, name: 'Trace' }).closest<HTMLElement>('[data-ov-part="section-card"]')!;
     expect(trace.textContent).toContain('1:01');
     expect(trace.textContent).toContain('2.0 KiB');
-    expect(trace.textContent).toContain('4,512');
-    expect(trace.textContent).toContain('812');
-    expect(trace.textContent).toContain('38/s');
     expect(trace.textContent).toContain('127.0.0.1:50321');
+    // The total is its own row, and the sparkline sits by the rate, which is what it draws.
+    const rows = [...trace.querySelectorAll('[data-ov-part="key-value"] [data-ov-part="row"]')].map((row) => row.textContent);
+    expect(rows.find((row) => row?.startsWith('Events'))).toBe('Events4,512');
+    expect(rows.find((row) => row?.startsWith('Rate'))).toBe('Rate38 /s');
+    expect(rows.find((row) => row?.startsWith('Marks'))).toBe('Marks812');
+    expect(within(trace).getByRole('img', { name: 'Events per second, last minute' })).toBeTruthy();
     expect(within(panel).getByRole('list', { name: 'Clients' }).textContent).toBe('wkperf-wails0:05');
     expect(within(panel).getByRole('list', { name: 'Captures' }).textContent).toContain('0:11 / 0:30');
     expect(within(panel).getByRole('progressbar', { name: 'CPU capture' }).getAttribute('aria-valuenow')).toBe(String((11_000 / 30_000) * 100));
-    expect(within(panel).getByRole('img', { name: 'Host CPU, 12%' })).toBeTruthy();
-    expect(within(panel).getByRole('img', { name: 'Host memory, 305 MiB' })).toBeTruthy();
-    expect(within(panel).getByRole('img', { name: 'acme CPU, 3%' })).toBeTruthy();
+    // The lines are named for the trend and their numbers are printed beside them, each once.
+    for (const name of ['Host CPU, last minute', 'Host memory, last minute', 'acme CPU, last minute', 'acme memory, last minute']) {
+      expect(within(panel).getByRole('img', { name })).toBeTruthy();
+    }
+
+    const processes = within(panel).getByRole('heading', { level: 3, name: 'Processes' }).closest<HTMLElement>('[data-ov-part="section-card"]')!;
+    const hostRow = [...processes.querySelectorAll('[data-ov-part="key-value"] [data-ov-part="row"]')].find((row) => row.textContent?.startsWith('Host'));
+    expect(hostRow?.textContent).toBe('Host12%305 MiB');
     for (const buttonName of ['Copy trace path', 'Reveal trace']) {
       expect(within(panel).getByRole('button', { name: buttonName })).toBeTruthy();
     }
@@ -144,11 +180,25 @@ describe('the detail it opens', () => {
     }
   });
 
+  it('writes a quiet process as a decimal and sets a process on several cores against the next hundred', () => {
+    const { emit } = setup();
+    emit(statusPayload({ processes: [{ ...hostProcess, cpu: [0.04, 0.4] }, { ...acme, key: 'plugin:busy', name: 'busy', cpu: [50, 250] }] }));
+
+    fireEvent.click(trigger());
+
+    const panel = screen.getByRole('dialog', { name: 'Profiling' });
+    expect(within(panel).getByText('0.4%')).toBeTruthy();
+    expect(within(panel).getByText('250%')).toBeTruthy();
+    // 250% of one core on a top of 300: the newest sample is a dot at a quarter... of the way up, not clipped at the top of a track of 100.
+    const busy = within(panel).getByRole('img', { name: 'busy CPU, last minute' }).querySelector('[data-ov-part="point"]');
+    expect(Number(busy?.getAttribute('cy'))).toBeGreaterThan(2);
+  });
+
   it('shows a section with nothing in it as its heading and a zero, and the processes only when the host reads them', () => {
     const { emit } = setup();
     emit(statusPayload());
 
-    fireEvent.click(trigger('Profiling, idle'));
+    fireEvent.click(trigger());
 
     const panel = screen.getByRole('dialog');
     const sections = within(panel).getAllByRole('heading', { level: 3 }).map((heading) => heading.closest('[data-ov-part="section-card"]')?.querySelector('[data-ov-part="meta"]')?.textContent);
@@ -157,43 +207,61 @@ describe('the detail it opens', () => {
     expect(within(panel).queryByText('Processes')).toBeNull();
   });
 
-  it('asks the host to keep the detail coming while it is open, and stops when it is closed', () => {
-    const { host } = setup();
-    expect(host.status).toHaveBeenCalledTimes(1);
-    expect(host.status).toHaveBeenLastCalledWith(false);
+  it('gives a client the glyph of its kind', () => {
+    const { emit } = setup();
+    emit(statusPayload({ clients: [client, { kind: 'pprof', agent: 'pprof', conns: 1, sinceMs: 57_000 }, { kind: 'inspector', agent: '', conns: 1, sinceMs: 58_000 }, { kind: 'other', agent: 'curl', conns: 1, sinceMs: 59_000 }] }));
 
-    fireEvent.click(trigger('Profiling, idle'));
-    expect(host.status).toHaveBeenCalledTimes(2);
-    expect(host.status).toHaveBeenLastCalledWith(true);
+    fireEvent.click(trigger());
+
+    const list = within(screen.getByRole('dialog')).getByRole('list', { name: 'Clients' });
+    const glyphs = [...list.querySelectorAll('svg')].map((glyph) => glyph.getAttribute('data-ov-glyph'));
+    expect(glyphs).toEqual(['square-terminal', 'search', 'globe', 'plug']);
+  });
+
+  it('asks the host to keep the detail coming while it is open, by its own lease, and ends the lease when it is closed', () => {
+    const { host, mark } = setup();
+    expect(host.status).toHaveBeenCalledTimes(1);
+    expect(host.watch).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger());
+    expect(host.watch).toHaveBeenCalledTimes(1);
+    const [window] = host.watch.mock.calls[0] ?? [];
+    expect(window).toMatch(/^w[a-z0-9]{2,}$/);
+    expect(mark).toHaveBeenLastCalledWith(PANEL_OPEN);
 
     act(() => {
       vi.advanceTimersByTime(WATCH_INTERVAL_MS);
     });
-    expect(host.status).toHaveBeenCalledTimes(3);
+    expect(host.watch).toHaveBeenCalledTimes(2);
+    expect(host.watch).toHaveBeenLastCalledWith(window);
+    expect(host.unwatch).not.toHaveBeenCalled();
 
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+    // The host is told at once, and not left to let the lease run out; the trace has a mark at each end of the stretch the detail was on screen.
+    expect(host.unwatch).toHaveBeenCalledExactlyOnceWith(window);
+    expect(mark.mock.calls.map(([stage]) => stage)).toEqual([PANEL_OPEN, PANEL_CLOSE]);
     act(() => {
       vi.advanceTimersByTime(10 * WATCH_INTERVAL_MS);
     });
-    expect(host.status).toHaveBeenCalledTimes(3);
+    expect(host.watch).toHaveBeenCalledTimes(2);
   });
 
   it('follows the host while it is open', () => {
     const { emit } = setup();
-    fireEvent.click(trigger('Profiling, idle'));
-    expect(screen.queryByRole('img', { name: 'Host CPU, 12%' })).toBeNull();
+    fireEvent.click(trigger());
+    expect(screen.queryByText('12%')).toBeNull();
 
     emit(statusPayload({ seq: 2, processes: [hostProcess] }));
-    expect(screen.getByRole('img', { name: 'Host CPU, 12%' })).toBeTruthy();
+    expect(screen.getByText('12%')).toBeTruthy();
 
     emit(statusPayload({ seq: 3, processes: [{ ...hostProcess, cpu: [10, 12, 55] }] }));
-    expect(screen.getByRole('img', { name: 'Host CPU, 55%' })).toBeTruthy();
+    expect(screen.getByText('55%')).toBeTruthy();
   });
 
   it('copies the path of the trace, shows the check for a moment, and asks the host to reveal it', async () => {
     const { host } = setup();
-    fireEvent.click(trigger('Profiling, idle'));
+    fireEvent.click(trigger());
 
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy trace path' }));
@@ -223,7 +291,7 @@ describe('what the bar costs while the host measures', () => {
       </Profiler>,
     );
     if (open) {
-      fireEvent.click(trigger('Profiling, idle'));
+      fireEvent.click(trigger());
     }
 
     const mounted = commits.length;
@@ -258,7 +326,14 @@ describe('what the bar costs while the host measures', () => {
 });
 
 describe('where it is drawn', () => {
-  const noHost: WkPerfHost = { onStatus: () => () => undefined, status: async () => undefined, revealTrace: async () => undefined, copy: async () => false };
+  const noHost: WkPerfHost = {
+    onStatus: () => () => undefined,
+    status: async () => undefined,
+    watch: async () => undefined,
+    unwatch: async () => undefined,
+    revealTrace: async () => undefined,
+    copy: async () => false,
+  };
 
   it('is in no build but the profiling build, whatever the page holds', () => {
     (window as Page).__omniviewWKPerf = { attach: vi.fn(), mark: vi.fn(), status: bootStatus };
@@ -272,7 +347,20 @@ describe('where it is drawn', () => {
 
     render(<>{wkperfStatusItem(noHost)}</>);
 
-    expect(screen.getByRole('button', { name: 'Profiling, idle' })).toBeTruthy();
+    expect(trigger()).toBeTruthy();
+    expect(described(trigger())).toBe('idle');
+  });
+
+  it('writes its marks through the probe of the page, so that the trace says when the detail was on screen', () => {
+    vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', true);
+    const probe = { attach: vi.fn(), mark: vi.fn(), status: bootStatus };
+    (window as Page).__omniviewWKPerf = probe;
+    render(<>{wkperfStatusItem(noHost)}</>);
+
+    fireEvent.click(trigger());
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+
+    expect(probe.mark.mock.calls.map(([stage]) => stage)).toEqual([PANEL_OPEN, PANEL_CLOSE]);
   });
 
   it('is in the profiling build with no probe in the page too, as the stopped mark: a profiling build launched with no controls', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientName, faceOf, formatBytes, formatClock, formatCount, labelOf, parseStatus, processName, sameFace, type WkPerfFace } from './status';
+import { clientName, cpuCeiling, faceOf, formatBytes, formatClock, formatCount, formatFigure, labelOf, parseStatus, processName, sameFace, stateOf, type WkPerfFace } from './status';
 import { bootStatus, statusPayload } from './testing';
 
 const live = (changes: Record<string, unknown> = {}) => {
@@ -56,33 +56,36 @@ describe('reading a status the host sent', () => {
 
 describe('the face of the recorder', () => {
   it('is off with no recorder, whatever the host says', () => {
-    expect(faceOf(undefined, live({ clients: [{ kind: 'pprof', conns: 1, sinceMs: 0 }] }))).toEqual({ state: 'off', health: 'ok', clients: 0, captures: [] });
+    expect(faceOf(undefined, live({ clients: [{ kind: 'pprof', conns: 1, sinceMs: 0 }] }))).toEqual({ state: 'off', health: 'ok', lost: [], clients: 0, captures: [] });
   });
 
   it('is idle with a recorder and nothing running, before the first status and after it', () => {
-    expect(faceOf(bootStatus, undefined)).toEqual({ state: 'idle', health: 'ok', clients: 0, captures: [] });
-    expect(faceOf(bootStatus, live())).toEqual({ state: 'idle', health: 'ok', clients: 0, captures: [] });
+    expect(faceOf(bootStatus, undefined)).toEqual({ state: 'idle', health: 'ok', lost: [], clients: 0, captures: [] });
+    expect(faceOf(bootStatus, live())).toEqual({ state: 'idle', health: 'ok', lost: [], clients: 0, captures: [] });
   });
 
   it('is capturing while any capture runs, with the kinds in the order they started, and counts the clients', () => {
     const face = faceOf(bootStatus, live({ clients: [{ kind: 'wkperf', conns: 1, sinceMs: 0 }, { kind: 'inspector', conns: 1, sinceMs: 0 }], captures: [{ kind: 'cpu', startMs: 1 }, { kind: 'webkit', startMs: 2 }] }));
 
-    expect(face).toEqual({ state: 'capturing', health: 'ok', clients: 2, captures: ['cpu', 'webkit'] });
+    expect(face).toEqual({ state: 'capturing', health: 'ok', lost: [], clients: 2, captures: ['cpu', 'webkit'] });
   });
 
-  it('is in attention when events were dropped or batches refused, and in error when the trace stopped being written, which outranks it', () => {
-    expect(faceOf(bootStatus, live({ trace: { dropped: 4 } })).health).toBe('attention');
-    expect(faceOf(bootStatus, live({ trace: { rejected: 1 } })).health).toBe('attention');
+  it('is in attention when events were dropped or batches refused, and says which, and is in error when the trace stopped being written, which outranks it', () => {
+    expect(faceOf(bootStatus, live({ trace: { dropped: 4 } }))).toMatchObject({ health: 'attention', lost: ['dropped'] });
+    expect(faceOf(bootStatus, live({ trace: { rejected: 1 } }))).toMatchObject({ health: 'attention', lost: ['rejected'] });
+    expect(faceOf(bootStatus, live({ trace: { dropped: 4, rejected: 1 } }))).toMatchObject({ health: 'attention', lost: ['dropped', 'rejected'] });
     expect(faceOf(bootStatus, live({ trace: { dropped: 4, failed: true } })).health).toBe('error');
   });
 
   it('is the same face when nothing it draws changed, and a different one when anything did', () => {
-    const base: WkPerfFace = { state: 'capturing', health: 'ok', clients: 1, captures: ['cpu'] };
+    const base: WkPerfFace = { state: 'capturing', health: 'ok', lost: [], clients: 1, captures: ['cpu'] };
 
     expect(sameFace(base, { ...base, captures: ['cpu'] })).toBe(true);
-    for (const changed of [{ state: 'idle' }, { health: 'attention' }, { clients: 2 }, { captures: ['cpu', 'trace'] }, { captures: ['trace'] }] as const) {
+    for (const changed of [{ state: 'idle' }, { health: 'attention' }, { lost: ['dropped'] }, { lost: ['rejected'] }, { clients: 2 }, { captures: ['cpu', 'trace'] }, { captures: ['trace'] }] as const) {
       expect(sameFace(base, { ...base, ...changed }), JSON.stringify(changed)).toBe(false);
     }
+
+    expect(sameFace({ ...base, lost: ['dropped'] }, { ...base, lost: ['rejected'] })).toBe(false);
   });
 });
 
@@ -93,6 +96,17 @@ describe('what the indicator is called', () => {
     const busy = faceOf(bootStatus, live({ clients: [{ kind: 'wkperf', conns: 1, sinceMs: 0 }, { kind: 'inspector', conns: 1, sinceMs: 0 }], captures: [{ kind: 'cpu', startMs: 1 }, { kind: 'webkit', startMs: 2 }], trace: { dropped: 1 } }));
     expect(labelOf(busy)).toBe('Profiling, capturing CPU and WebKit, 2 clients, events dropped');
     expect(labelOf(faceOf(bootStatus, live({ clients: [{ kind: 'pprof', conns: 1, sinceMs: 0 }], trace: { failed: true } })))).toBe('Profiling, idle, 1 client, trace write failed');
+  });
+
+  it('words a refused batch as a refused batch and not as a dropped event, and both when both happened', () => {
+    expect(labelOf(faceOf(bootStatus, live({ trace: { rejected: 2 } })))).toBe('Profiling, idle, batches rejected');
+    expect(labelOf(faceOf(bootStatus, live({ trace: { dropped: 1, rejected: 2 } })))).toBe('Profiling, idle, events dropped, batches rejected');
+  });
+
+  it('says the state alone for a screen reader that has the name already', () => {
+    expect(stateOf(faceOf(undefined, undefined))).toBe('off');
+    expect(stateOf(faceOf(bootStatus, undefined))).toBe('idle');
+    expect(stateOf(faceOf(bootStatus, live({ clients: [{ kind: 'wkperf', conns: 1, sinceMs: 0 }], captures: [{ kind: 'cpu', startMs: 1 }] })))).toBe('capturing CPU, 1 client');
   });
 
   it('calls a client by its tool, and a process by its role or its plugin', () => {
@@ -128,5 +142,25 @@ describe('the numbers', () => {
   it('separates thousands', () => {
     expect(formatCount(4512)).toBe('4,512');
     expect(formatCount(12.6)).toBe('13');
+  });
+
+  it('writes a load or a rate with a decimal below ten, so that a quiet process is not zero, and whole above', () => {
+    expect(formatFigure(0.4)).toBe('0.4');
+    expect(formatFigure(0)).toBe('0');
+    expect(formatFigure(0.04)).toBe('0');
+    expect(formatFigure(3)).toBe('3');
+    expect(formatFigure(3.46)).toBe('3.5');
+    expect(formatFigure(9.96)).toBe('10');
+    expect(formatFigure(12.4)).toBe('12');
+    expect(formatFigure(1204.5)).toBe('1,205');
+    expect(formatFigure(-3)).toBe('0');
+  });
+
+  it('draws a load against one core, or the next hundred above its peak when a process uses more', () => {
+    expect(cpuCeiling([])).toBe(100);
+    expect(cpuCeiling([3, 99])).toBe(100);
+    expect(cpuCeiling([100])).toBe(100);
+    expect(cpuCeiling([40, 150])).toBe(200);
+    expect(cpuCeiling([201])).toBe(300);
   });
 });
