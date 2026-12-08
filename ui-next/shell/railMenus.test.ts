@@ -1,7 +1,7 @@
 import type { MenuAction, MenuCheckbox, MenuGroup, MenuItem } from '@omniviewdev/kit';
 import { describe, expect, it, vi } from 'vitest';
 import type { ShellRailEntry } from './registration';
-import { entryItems, overflowItems } from './railMenus';
+import { entryItems, menuRevision, overflowItems } from './railMenus';
 
 const entry = (id: string, hidden?: boolean): ShellRailEntry => ({ id, label: `Entry ${id}`, icon: 'box', ...(hidden === undefined ? {} : { hidden }) });
 const list = [entry('a'), entry('b', true), entry('c'), entry('d')];
@@ -72,5 +72,27 @@ describe('entryItems', () => {
 
   it('has no items where the rail cannot be arranged', () => {
     expect(entryItems(list, 'a', { select: vi.fn() })).toEqual([]);
+  });
+});
+
+describe('menuRevision', () => {
+  const [a, b, c, d] = [entry('a'), entry('b', true), entry('c'), entry('d')] as const;
+  const first = menuRevision([a, b, c, d], [b]);
+
+  it('is the same for the same entries drawn again, and for what the menus do not show', () => {
+    expect(menuRevision([a, b, c, d].map((one) => ({ ...one })), [{ ...b }])).toBe(first);
+    expect(menuRevision([a, b, c, d].map((one) => ({ ...one, status: 'error' as const, problem: 'It did not load.' })), [b])).toBe(first);
+  });
+
+  it('changes with the order, a name, a glyph, whether an entry is on the rail, and which entries the overflow menu lists', () => {
+    expect(menuRevision([c, a, b, d], [b])).not.toBe(first);
+    expect(menuRevision([{ ...a, label: 'Another' }, b, c, d], [b])).not.toBe(first);
+    expect(menuRevision([{ ...a, icon: 'layers' }, b, c, d], [b])).not.toBe(first);
+    expect(menuRevision([a, { ...b, hidden: false }, c, d], [b])).not.toBe(first);
+    expect(menuRevision([a, b, c, d], [b, d])).not.toBe(first);
+  });
+
+  it('does not take two lists for one when a name ends where another begins', () => {
+    expect(menuRevision([{ id: 'a', label: 'b', icon: 'box' }], [])).not.toBe(menuRevision([{ id: 'ab', label: '', icon: 'box' }], []));
   });
 });

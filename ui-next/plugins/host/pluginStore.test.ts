@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { BundleTimeoutError } from '../loader/failure';
 import { CONTRIBUTION_EXPORT_V1 } from '../contract/admit';
 import { acme } from '../testing';
-import { PluginStore, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';
+import { PluginStore, sameLoad, type LoaderDeps, type PluginDescriptor, type PluginEntry } from './pluginStore';
 
 // The store with an injected loader: what a load comes to, one at a time, in a bounded pool, and a retry that supersedes a stale answer. No bundle, no browser.
 
@@ -576,5 +576,29 @@ describe('arrange', () => {
     expect(imported).not.toHaveBeenCalled();
     expect(loader.cleared).toEqual([]);
     expect(entry(store, 'a')).toMatchObject({ phase: 'ready' });
+  });
+
+  it('is another entry object for the same load: `sameLoad` tells a plugin that was put elsewhere from a load that ended', async () => {
+    const store = new PluginStore(deps(async () => good()));
+    const one = { ...descriptor('a'), generation: 'one' };
+    await store.load(one);
+    store.arrange(['a']);
+    const held = entry(store, 'a')!;
+    store.arrange(['b', 'a']);
+    const moved = entry(store, 'a');
+    expect(moved).not.toBe(held);
+    expect(sameLoad(moved, held)).toBe(true);
+
+    // Its icon changing is no other load either.
+    await store.load({ ...one, iconUrl: '/_/plugins/a/icon?v=2' });
+    expect(entry(store, 'a')).not.toBe(moved);
+    expect(sameLoad(entry(store, 'a'), held)).toBe(true);
+
+    await store.load({ ...one, generation: 'two' });
+    expect(entry(store, 'a')).toMatchObject({ phase: 'ready' });
+    expect(sameLoad(entry(store, 'a'), held)).toBe(false);
+    store.unload('a', 'crashed');
+    expect(sameLoad(entry(store, 'a'), held)).toBe(false);
+    expect(sameLoad(undefined, held)).toBe(false);
   });
 });

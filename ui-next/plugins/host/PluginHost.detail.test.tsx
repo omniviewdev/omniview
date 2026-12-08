@@ -388,6 +388,29 @@ describe('a detail page local draft', () => {
     expect(screen.queryByRole('dialog', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
   });
 
+  it('keeps a hidden draft when its owner is only put elsewhere on the rail, and closes it without a question when the owner loads again', async () => {
+    const source = pluginSource([...catalog, readyEntry('neighbor', 'Neighbor')]);
+    const { user } = mount({ link: deep('alpha'), plugins: source });
+    await user.click(screen.getByRole('tab', { name: /Notes/ }));
+    await user.type(screen.getByRole('textbox', { name: 'Local draft' }), 'edited');
+    const draft = screen.getByRole('tab', { name: /alpha · Sprocket.*unsaved changes/ });
+    await user.click(screen.getByRole('button', { name: 'New tab' }));
+    expect(draft).toHaveAccessibleName(/unsaved changes/);
+
+    // The host's rail puts the owner in another place: the store has another entry for the same load, and the draft is still there to lose.
+    const put = (entries: readonly PluginEntry[], place: number): PluginEntry[] => entries.map((one) => ({ ...one, place }));
+    act(() => {
+      source.set([...put(catalog, 1), ...put([readyEntry('neighbor', 'Neighbor')], 0)]);
+    });
+    expect(draft).toHaveAccessibleName(/unsaved changes/);
+
+    // A plugin that loaded again is another load: the page that held the draft is not the page of the new one.
+    act(() => {
+      source.set([ready(draftPage), readyEntry('neighbor', 'Neighbor')]);
+    });
+    expect(draft).not.toHaveAccessibleName(/unsaved changes/);
+  });
+
   it.each(['foreground', 'hidden'] as const)('closes a %s page without a question after a crash destroys its draft', async (visibility) => {
     const mounted = Promise.withResolvers<() => void>();
     const crashing: DetailPageV1 = {

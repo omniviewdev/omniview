@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ShellRailEntry } from '../registration';
-import { beyondDrawn, fitRail, placeAfter, RAIL_ENTRY, slotsOf } from './rail';
+import { fitRail, placeAfter, RAIL_ENTRY, slotsOf } from './rail';
 
 const entry = (id: string, hidden?: boolean): ShellRailEntry => ({ id, label: id, icon: 'box', ...(hidden === undefined ? {} : { hidden }) });
 const ids = (entries: readonly ShellRailEntry[]) => entries.map((one) => one.id);
@@ -79,18 +79,5 @@ describe('placeAfter', () => {
 
   it('is the last place for a neighbour that is not in the list', () => {
     expect(placeAfter(['a', 'b'], 'a', 'zzz')).toBe(2);
-  });
-});
-
-describe('beyondDrawn', () => {
-  const all = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
-
-  it('is the entry after the last cell that is drawn, for a drop past the last cell: the entries of the overflow menu stand after the cells', () => {
-    expect(beyondDrawn(all, all.slice(0, 2), 'a')).toBe('c');
-  });
-
-  it('is none when every entry has a cell, and none for the entry that is the last cell', () => {
-    expect(beyondDrawn(all, all, 'a')).toBeUndefined();
-    expect(beyondDrawn(all, all.slice(0, 2), 'b')).toBeUndefined();
   });
 });

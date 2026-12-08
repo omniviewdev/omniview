@@ -7,7 +7,7 @@ import { openResourceShellFeed, type ResourceShellLaunch, type ResourceShellTran
 import type { TerminalFeedHandle } from '../../shell/panel/terminal/feed';
 import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
 import type { ConnectionsStore } from './connections/store';
-import type { PluginEntry } from './pluginStore';
+import { sameLoad, type PluginEntry } from './pluginStore';
 import type { PluginSource } from './contributions';
 import type { ContextOf } from './tabContext';
 import { resourceShellTransport } from './resourceShellTransport';
@@ -118,8 +118,6 @@ export function createResourceShells({ plugins, connections, sessions, activated
   const origins = new WeakMap<TerminalFeedHandle, FeedOrigin>();
   const handles = new WeakMap<ShellOwner, Map<string, NonNullable<PanelHostV1['terminal']>>>();
   const ownerOf = (id: string) => plugins.getSnapshot().find(entry => entry.id === id);
-  // The plugin's load is its contribution and its generation: moving the entry on the rail gives the store another entry object, and the same load.
-  const sameLoad = (live: PluginEntry | undefined, entry: ShellOwner) => live?.phase === 'ready' && live.contribution === entry.contribution && live.generation === entry.generation;
   function connected(entry: ShellOwner, connection: string) {
     const state = connections.getSnapshot();
     if (!state.loaded || state.failed || !sameLoad(ownerOf(entry.id), entry)) {

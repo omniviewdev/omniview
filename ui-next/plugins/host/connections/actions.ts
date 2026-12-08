@@ -2,7 +2,7 @@ import type { Route, TabId, TabsStore } from '../../../shell';
 import { navigationOrigin, type ExtensionViewRoute, type OpenResult, type TabResult, type TabRoute } from '../../../shell/core/tabs';
 import type { ExtensionBinding } from '../extensionAuthority';
 import { connectionOf, readsNoConnection, type PluginSource } from '../contributions';
-import type { PluginEntry } from '../pluginStore';
+import { sameLoad, type PluginEntry } from '../pluginStore';
 import { NO_WINDOWS } from '../windows';
 import type { AskDiscard } from '../useViewNavigation';
 import type { ConnectionsStore } from './store';
@@ -162,7 +162,7 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
           return { ok: true };
         }
 
-        if (readyEntry(from.plugin) !== entry || !connected(from.plugin, key)) {
+        if (!sameLoad(readyEntry(from.plugin), entry) || !connected(from.plugin, key)) {
           return { ok: false, reason: NOT_AVAILABLE };
         }
 
@@ -199,7 +199,7 @@ export function createConnectionActions({ tabs, plugins, connections, viewBindin
     const result = tabs.open({ route }, options);
     const origin = result.status === 'confirm' ? options.origin ?? navigationOrigin(tabs.getSnapshot()) : undefined;
     return afterDiscard(result, () => {
-      if (readyEntry(plugin) !== entry || !connected(plugin, key)) {
+      if (!sameLoad(readyEntry(plugin), entry) || !connected(plugin, key)) {
         return { ok: false, reason: NOT_AVAILABLE };
       }
 

@@ -350,6 +350,145 @@ describe('moving an entry', () => {
     expect(onMove).toHaveBeenLastCalledWith('a', 'd');
     expect(screen.getByRole('status').textContent).toBe('Entry a moved to place 2 of 3');
   });
+
+  it('moves along the whole order, the entries of the overflow menu included: the last cell drawn is moved past the first entry that has no cell, and a drop past the cells goes before it', () => {
+    const onMove = vi.fn();
+    // Three slots: a and b are drawn, c to e are in the menu.
+    columnHeight = ENTRY * 3;
+    mount(railOf(FIVE), { onMove });
+    act(() => {
+      button('Entry b').focus();
+    });
+    fireEvent.keyDown(button('Entry b'), { key: 'ArrowDown', altKey: true });
+    expect(onMove).toHaveBeenLastCalledWith('b', 'd');
+    expect(screen.getByRole('status').textContent).toBe('Entry b moved to place 3 of 5');
+
+    drag('a', 40 + 5 * ENTRY);
+    expect(onMove).toHaveBeenLastCalledWith('a', 'c');
+    expect(screen.getByRole('status').textContent).toBe('Entry a moved to place 2 of 5');
+  });
+
+  it('does not move the last cell drawn past its own end by a drop: it is before the first entry of the menu already', () => {
+    const onMove = vi.fn();
+    columnHeight = ENTRY * 3;
+    mount(railOf(FIVE), { onMove });
+    drag('b', 40 + 5 * ENTRY);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+});
+
+describe('the menus of the rail while the entries change under them', () => {
+  const handlers = { onMove: vi.fn(), onHide: vi.fn() };
+  const three = [entry('a'), entry('b'), entry('c')];
+
+  it('keep an open menu for the same entries drawn again, and dismiss it for another order: a Move up that was made for the old order is not made for the new', () => {
+    const onMove = vi.fn();
+    const { rerender } = mount(railOf(three, { current: 'a' }), { ...handlers, onMove });
+    fireEvent.contextMenu(button('Entry c'), { button: 2, clientX: 20, clientY: 120 });
+    expect(screen.getByRole('menu')).toBeDefined();
+
+    rerender(view(railOf(three.map((one) => ({ ...one })), { current: 'a' }), { ...handlers, onMove }));
+    expect(screen.getByRole('menu')).toBeDefined();
+
+    // Another window moved the entries: b, a, c. The menu of c was opened on a, b, c, where Move up is before b.
+    rerender(view(railOf([three[1], three[0], three[2]] as ShellRailEntry[], { current: 'a' }), { ...handlers, onMove }));
+    expect(screen.queryByRole('menu')).toBeNull();
+
+    fireEvent.contextMenu(button('Entry c'), { button: 2, clientX: 20, clientY: 120 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move up' }));
+    expect(onMove).toHaveBeenCalledExactlyOnceWith('c', 'a');
+  });
+
+  it('dismiss the overflow menu when an entry is taken off the rail under it, and keep it when only a badge changed', () => {
+    columnHeight = ENTRY * 2;
+    const { rerender } = mount(railOf(three, { current: 'a' }), handlers);
+    open('More plugins');
+    expect(menuNames()).toEqual(['Entry b', 'Entry c', 'Entry a', 'Entry b', 'Entry c']);
+
+    rerender(view(railOf(three.map((one) => ({ ...one, status: 'progress' as const })), { current: 'a' }), handlers));
+    expect(screen.getByRole('menu')).toBeDefined();
+
+    rerender(view(railOf([three[0], { ...three[1], hidden: true }, three[2]] as ShellRailEntry[], { current: 'a' }), handlers));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+});
+
+describe('the focus when a cell goes away', () => {
+  const outside = () => {
+    const one = document.createElement('button');
+    one.textContent = 'Outside';
+    document.body.append(one);
+    return one;
+  };
+
+  const active = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName;
+
+  it('goes to the overflow button when the column has no room for the cell that had it any more', () => {
+    columnHeight = ENTRY * 5;
+    mount(railOf(FIVE));
+    act(() => {
+      button('Entry e').focus();
+    });
+    resize(ENTRY * 3);
+    expect(names()).toEqual(['Entry a', 'Entry b', 'More plugins']);
+    expect(active()).toBe('More plugins');
+  });
+
+  it('goes to the cell that stands for the rail when the entry is gone and there is no overflow button', () => {
+    const three = [entry('a'), entry('b'), entry('c')];
+    const { rerender } = mount(railOf(three, { current: 'a' }));
+    act(() => {
+      button('Entry c').focus();
+    });
+    rerender(view(railOf([three[0], three[1]] as ShellRailEntry[], { current: 'a' })));
+    expect(active()).toBe('Entry a');
+  });
+
+  it('goes to the overflow button when the host took the entry that had it off the rail', () => {
+    const three = [entry('a'), entry('b'), entry('c')];
+    const handlers = { onHide: vi.fn() };
+    const { rerender } = mount(railOf(three, { current: 'a' }), handlers);
+    act(() => {
+      button('Entry b').focus();
+    });
+    rerender(view(railOf([three[0], { ...three[1], hidden: true }, three[2]] as ShellRailEntry[], { current: 'a' }), handlers));
+    expect(active()).toBe('More plugins');
+  });
+
+  it('leaves a focus that is not on a cell of the rail where it is', () => {
+    columnHeight = ENTRY * 5;
+    mount(railOf(FIVE));
+    const away = outside();
+    act(() => {
+      away.focus();
+    });
+    resize(ENTRY * 3);
+    expect(document.activeElement).toBe(away);
+    away.remove();
+  });
+
+  it('does not take back a focus that had left the cell before it went', () => {
+    columnHeight = ENTRY * 5;
+    mount(railOf(FIVE));
+    act(() => {
+      button('Entry e').focus();
+    });
+    act(() => {
+      button('Entry e').blur();
+    });
+    resize(ENTRY * 3);
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('stays on the cell that is still there when the cells that went were not the one that had it', () => {
+    columnHeight = ENTRY * 5;
+    mount(railOf(FIVE));
+    act(() => {
+      button('Entry a').focus();
+    });
+    resize(ENTRY * 3);
+    expect(active()).toBe('Entry a');
+  });
 });
 
 describe('the rail with nothing to show', () => {

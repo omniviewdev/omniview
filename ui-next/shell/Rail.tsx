@@ -1,7 +1,7 @@
 import { RailItem, RovingGroup, menuTrigger, sortableItem, useMenu, useSortable } from '@omniviewdev/kit';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { beyondDrawn, fitRail, placeAfter, slotsOf } from './core/rail';
-import { entryItems, overflowItems, type RailMenuActions } from './railMenus';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { fitRail, placeAfter, slotsOf } from './core/rail';
+import { entryItems, menuRevision, overflowItems, type RailMenuActions } from './railMenus';
 import type { ShellRail } from './registration';
 import styles from './Rail.module.css';
 
@@ -45,37 +45,48 @@ function ArrangedRail({ rail, onSelect, onMove, onHide }: RailProps & { readonly
   // What is said to a screen reader about a move, which the eye sees and the ear does not.
   const [said, setSaid] = useState('');
   const track = useRef<HTMLDivElement | null>(null);
+  // The cell of the rail that last had the focus, for as long as it has it. A cell that goes away (the column has no room for it now, the person took it off the rail, the host moved it out) takes the focus with it, and no
+  // event of React says so: the focus is on nothing, and the next Tab starts from the top of the window.
+  const held = useRef<Element | null>(null);
 
   const placed = useMemo(() => entries.filter((entry) => entry.hidden !== true).map((entry) => entry.id), [entries]);
   const move = useCallback(
     (id: string, before: string | undefined) => {
       const entry = entries.find((one) => one.id === id);
-      // The cells know only their neighbours: a drop past the last cell is before the first entry of the overflow menu, and not the end of the order.
-      const target = before ?? beyondDrawn(entries, drawn, id);
-      setSaid(entry === undefined ? '' : `${entry.label} moved to place ${String(placeAfter(placed, id, target))} of ${String(placed.length)}`);
-      onMove?.(id, target);
+      setSaid(entry === undefined ? '' : `${entry.label} moved to place ${String(placeAfter(placed, id, before))} of ${String(placed.length)}`);
+      onMove?.(id, before);
     },
-    [entries, drawn, placed, onMove],
-  );
-  // An entry that was taken off the rail has no cell to go back to: the focus goes to the cell that stands for the rail now.
-  const hide = useCallback(
-    (id: string, hidden: boolean) => {
-      onHide?.(id, hidden);
-      requestAnimationFrame(() => {
-        if (document.activeElement === null || document.activeElement === document.body) {
-          track.current?.querySelector<HTMLElement>('[data-shell-focus]')?.focus({ preventScroll: true });
-        }
-      });
-    },
-    [onHide],
+    [entries, placed, onMove],
   );
 
-  const actions: RailMenuActions = { select: (id) => {
-    onSelect?.(id); 
-  }, move: onMove === undefined ? undefined : move, hide: onHide === undefined ? undefined : hide };
-  const overflow = useMenu(() => overflowItems(entries, more, actions));
-  const own = useMenu((key) => (key === undefined ? null : entryItems(entries, key, actions)));
-  const sortable = useSortable({ axis: 'block', onMove: move, enabled: onMove !== undefined });
+  const actions: RailMenuActions = {
+    select: (id) => {
+      onSelect?.(id);
+    },
+    move: onMove === undefined ? undefined : move,
+    hide: onHide,
+  };
+  // An open menu is a snapshot of what it was opened on, and Move up and Move down act on the order it saw: the host, or another window, can change that under it, and the menu is then dismissed.
+  const revision = menuRevision(entries, more);
+  const overflow = useMenu(() => overflowItems(entries, more, actions), revision);
+  const own = useMenu((key) => (key === undefined ? null : entryItems(entries, key, actions)), revision);
+  // The cells hold the first entries of the order and the overflow menu the rest: the sortable is given the order whole, so that a key, or a drop at the end of the cells, moves along it and not along the cells.
+  const sortable = useSortable({ axis: 'block', onMove: move, enabled: onMove !== undefined, order: placed });
+
+  // The focus of a cell that is gone goes to the overflow button, where the entry is now if it is anywhere, else to the cell that stands for the rail. A focus that was not on a cell is left where it is.
+  useLayoutEffect(() => {
+    const lost = held.current;
+    if (lost === null || lost.isConnected) {
+      return;
+    }
+
+    held.current = null;
+    const { activeElement, body } = lost.ownerDocument;
+    if (activeElement === null || activeElement === body) {
+      const cells = track.current;
+      (cells?.querySelector<HTMLElement>('[data-shell-part="railMore"]') ?? cells?.querySelector<HTMLElement>('[data-shell-focus]'))?.focus({ preventScroll: true });
+    }
+  });
 
   const hasMore = more.length > 0;
   const holdsCurrent = more.some((entry) => entry.id === current);
@@ -111,6 +122,12 @@ function ArrangedRail({ rail, onSelect, onMove, onHide }: RailProps & { readonly
       className={styles.rail}
       data-shell-part="rail"
       data-shell-region="rail"
+      onFocus={(event) => {
+        held.current = event.target instanceof Element ? event.target : null;
+      }}
+      onBlur={() => {
+        held.current = null;
+      }}
       {...(onHide === undefined ? {} : { ...menuTrigger(overflow, undefined, 'context'), 'data-ov-menu-label': rail.label })}
     >
       <RovingGroup label={rail.label} kind="column">

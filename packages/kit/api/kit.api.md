@@ -2981,6 +2981,7 @@ export type SortableOptions = {
     readonly axis: SortableAxis;
     readonly onMove: (id: string, before: string | undefined) => void;
     readonly enabled?: boolean | undefined;
+    readonly order?: readonly string[] | undefined;
 };
 
 // @public

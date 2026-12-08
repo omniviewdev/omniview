@@ -113,6 +113,7 @@ export const entries = {
       'A press that travels 6 px is a drag, so a click stays a click and the click that ends a drag is swallowed. Touch is ignored. Escape, a lost focus or a cancelled pointer ends a drag with nothing changed.',
       'The dragged item follows the pointer and a marker in the top layer shows where it will land. Style the item being dragged with data-ov-sortable-dragging and the container with data-ov-sorting.',
       'Alt with the arrows moves the focused item one place and keeps the focus on it. Use sortableStep(ids, id, step) to ask where a step lands for a menu command such as Move up.',
+      'Pass order, the whole list in order, when the container draws only the first of it and the rest is in an overflow menu: a key, or a drop past the last drawn item, then moves along the whole list, and before names an item of it.',
       'enabled={false} turns the drag and the keys off, for a list the person may not change.',
     ],
   },

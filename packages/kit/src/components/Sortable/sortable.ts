@@ -5,8 +5,8 @@ import styles from './Sortable.module.css';
 // committed once, on the release, through `onMove`. The items are measured once, when the drag begins, so a pointer move reads nothing from the layout; ONE animation-frame callback writes the
 // dragged item's `translate` (it follows the pointer along the axis) and the marker's (the place a release would drop it), each with ONE style write. The marker is a popover, which the top
 // layer holds over everything without a z-index. The container carries `data-ov-sorting` and the item dragged `data-ov-sortable-dragging` for as long as the drag runs, for the stylesheets of
-// whoever draws them. Escape (before anything below it), the window's blur and a cancelled pointer put everything back as it was; a release that leaves the item where it is, and a drop that
-// finds the list changed since the drag began, call nothing.
+// whoever draws them. Escape (before anything below it), the window's blur, a cancelled pointer and the list being turned off put everything back as it was; a release that leaves the item where it is, and a drop
+// that finds the list changed since the drag began, call nothing. The drop is where the pointer is let go, worked out at the release from the pointer's own coordinates: a browser need not run a frame between a move and the release.
 
 /** Which way the items run in their container: `block` is a column (the pointer's `y`), `inline` a row (its `x`). */
 export type SortableAxis = 'block' | 'inline';
@@ -20,6 +20,11 @@ export type SortableOptions = {
   readonly onMove: (id: string, before: string | undefined) => void;
   /** `false`: no drag and no keys. Absent: on. */
   readonly enabled?: boolean | undefined;
+  /**
+   * The whole list, in order, when the container holds only the first items of it: the rest is not drawn (the entries of an overflow menu stand after the ones on the rail). `before` then names an item of the whole list: a key moves an item
+   * one place along it, which can take the item out of the container, and an item dropped past the last one the container holds goes before the one that follows that item here, and is last only when nothing does. Absent: the items of the container are the list.
+   */
+  readonly order?: readonly string[] | undefined;
 };
 
 /** The attribute that makes an element an item: its value is the item's id, unique in the container. */
@@ -63,6 +68,17 @@ export function sortableStep(ids: readonly string[], id: string, step: -1 | 1): 
   return { before: step === -1 ? ids[to] : ids[to + 1] };
 }
 
+/**
+ * Where a drop after the last of `items` (the ones the container holds) lands along `order` (the whole list): before the item that follows that last one, the one dropped (`id`) left out, and last only when none does. A container that
+ * holds the first of the list does not hold the rest, which stand after its items, so a drop past its last item is not a drop past them.
+ */
+export function dropBeyond(order: readonly string[], items: readonly string[], id: string): string | undefined {
+  const last = items[items.length - 1];
+  const rest = order.filter((one) => one !== id);
+  const at = last === undefined ? -1 : rest.indexOf(last);
+  return at < 0 ? undefined : rest[at + 1];
+}
+
 type Press = {
   readonly id: string;
   readonly item: HTMLElement;
@@ -87,7 +103,6 @@ type Drag = {
   readonly lower: number;
   readonly upper: number;
   readonly sign: 1 | -1;
-  slot: Slot | undefined;
   frame: number;
 };
 
@@ -145,11 +160,14 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
     setTimeout(drop, 0);
 
     if (release) {
-      const slot = dragged.slot;
+      // Where the pointer is let go, from the pointer's last place: the frame that draws the marker may not have run since the last move.
+      const slot = dropSlot(pressed.at, dragged.spans, dragged.from);
       const ids = itemsOf(container).map((item) => idOf(item));
       const unchanged = ids.length === dragged.spans.length && dragged.spans.every((span, index) => span.id === ids[index]);
-      if (slot !== undefined && !slot.stays && unchanged) {
-        read().onMove(pressed.id, slot.before);
+      if (!slot.stays && unchanged) {
+        const { order, onMove } = read();
+        // The container knows only its own items: a drop past the last of them is before the first item of the list that it does not hold.
+        onMove(pressed.id, slot.before ?? (order === undefined ? undefined : dropBeyond(order, dragged.spans.map((span) => span.id), pressed.id)));
       }
     }
   }
@@ -166,7 +184,6 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
     const travel = Math.min(Math.max(pressed.at - pressed.start, dragged.lower), dragged.upper);
     pressed.item.style.translate = axis === 'block' ? `0 ${String(travel * dragged.sign)}px` : `${String(travel * dragged.sign)}px 0`;
     const slot = dropSlot(pressed.at, dragged.spans, dragged.from);
-    dragged.slot = slot;
     dragged.marker.hidden = slot.stays;
     const along = slot.edge * dragged.sign;
     dragged.marker.style.translate = axis === 'block' ? `${String(dragged.crossStart)}px ${String(along)}px` : `${String(along)}px ${String(dragged.crossStart)}px`;
@@ -237,7 +254,6 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
       lower: first.start - own.start,
       upper: last.end - own.end,
       sign,
-      slot: undefined,
       frame: 0,
     };
   }
@@ -248,17 +264,14 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
       return;
     }
 
-    if (event.type === 'pointerup') {
-      end(true);
-      return;
-    }
-
-    if (event.type === 'pointercancel') {
+    // A press goes on only while the list is on: one that the caller turned off after it began does not drag, and does not drop.
+    const options = read();
+    if (event.type === 'pointercancel' || options.enabled === false) {
       end(false);
       return;
     }
 
-    const { axis } = read();
+    const { axis } = options;
     const rtl = axis === 'inline' && getComputedStyle(container).direction === 'rtl';
     const along = axis === 'block' ? event.clientY : event.clientX;
     pressed.at = rtl ? -along : along;
@@ -269,6 +282,12 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
         end(false);
         return;
       }
+    }
+
+    // The release is the last move, and the drop is decided at its coordinates, not by a frame that may not have run.
+    if (event.type === 'pointerup') {
+      end(true);
+      return;
     }
 
     if (drag?.frame === 0) {
@@ -326,7 +345,7 @@ export function bindSortable(container: HTMLElement, read: () => SortableOptions
 
     // The key is the list's even at an end, where nothing moves.
     event.preventDefault();
-    const ids = itemsOf(container).map((one) => idOf(one) ?? '');
+    const ids = options.order ?? itemsOf(container).map((one) => idOf(one) ?? '');
     const moved = sortableStep(ids, id, event.key === keys.back ? -1 : 1);
     if (moved === undefined) {
       return;

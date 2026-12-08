@@ -53,6 +53,14 @@ function placed(entry: PluginEntry, place: number | undefined): PluginEntry {
   return place === undefined ? rest : { ...rest, place };
 }
 
+/**
+ * Whether `now` is the load that `held` is of: the plugin's interface as it was read (its contribution) under the generation the host issued. The entry object is not the identity of a load: the store gives a plugin another object when the host's
+ * rail puts it elsewhere (`arrange`) or its icon changes, and the load is the same. A load that ended is another contribution, another generation, or no longer ready.
+ */
+export function sameLoad(now: PluginEntry | undefined, held: PluginEntry): boolean {
+  return now?.phase === 'ready' && held.phase === 'ready' && now.contribution === held.contribution && now.generation === held.generation;
+}
+
 const named = ({ id, name, generation, dev, iconUrl }: PluginDescriptor): Named => ({
   id,
   name,

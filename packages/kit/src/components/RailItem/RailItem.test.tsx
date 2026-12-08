@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import type { ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { RailItem } from './RailItem';
@@ -89,11 +91,62 @@ describe('RailItem paint', () => {
   });
 });
 
-describe('RailItem examples', () => {
-  it('has the examples the parts page draws', () => {
-    expect(Object.keys(examples)).toEqual(['Rail', 'WithProblem']);
+// The a11y matrix of the examples: what a person who does not see the rail meets in each one.
+type Row = { readonly group: string; readonly items: ReadonlyArray<{ readonly name: string; readonly tip: string }>; readonly current?: string };
+const MATRIX: Readonly<Record<string, Row>> = {
+  Rail: { group: 'Tools', items: [{ name: 'Layers', tip: 'Layers' }, { name: 'Boxes', tip: 'Boxes' }, { name: 'Servers', tip: 'Servers' }], current: 'Layers' },
+  WithProblem: { group: 'Tools', items: [{ name: 'Servers, did not load', tip: 'Servers, did not load\nThe interface could not be read.' }] },
+};
+
+describe('RailItem examples: the a11y matrix', () => {
+  it('has a row for every example, and an example for every row', () => {
+    expect(Object.keys(examples).sort()).toEqual(Object.keys(MATRIX).sort());
   });
 
+  for (const [exampleName, row] of Object.entries(MATRIX)) {
+    const Example = (examples as Record<string, () => ReactElement>)[exampleName];
+    it(`${exampleName}: a group named ${row.group} of ${String(row.items.length)} native buttons named by their labels, one Tab stop, a tip that opens at once${row.current === undefined ? '' : `, and ${row.current} as the place that is shown`}`, async () => {
+      expect(Example).toBeDefined();
+      if (Example === undefined) {
+        return;
+      }
+
+      const { container } = render(<Example />);
+      const buttons = within(screen.getByRole('group', { name: row.group })).getAllByRole('button');
+      const nameOf = (one: HTMLElement) => one.getAttribute('aria-label');
+      expect(buttons.map(nameOf)).toEqual(row.items.map((one) => one.name));
+      for (const [index, one] of buttons.entries()) {
+        expect(one.tagName).toBe('BUTTON');
+        expect(one.getAttribute('type')).toBe('button');
+        expect(one.getAttribute('data-ov-tip')).toBe(row.items[index]?.tip);
+        expect(one.getAttribute('data-ov-tip-delay')).toBe('0');
+        // The mark is decoration: the name is the label, and a tip is not a `title`.
+        expect(one.hasAttribute('title')).toBe(false);
+        expect(one.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+      }
+
+      // The place that is shown says so, and is the one Tab stop; with none shown, the first is.
+      expect(buttons.filter((one) => one.hasAttribute('aria-current')).map(nameOf)).toEqual(row.current === undefined ? [] : [row.current]);
+      expect(buttons.filter((one) => one.tabIndex === 0).map(nameOf)).toEqual([row.current ?? row.items[0]?.name]);
+
+      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+    });
+  }
+
+  it('Rail: choosing another place moves aria-current and the Tab stop to it', () => {
+    render(<examples.Rail />);
+    fireEvent.click(screen.getByRole('button', { name: 'Boxes' }));
+    const boxes = screen.getByRole('button', { name: 'Boxes' });
+    const layers = screen.getByRole('button', { name: 'Layers' });
+    expect(boxes.getAttribute('aria-current')).toBe('true');
+    expect(layers.hasAttribute('aria-current')).toBe(false);
+    expect(boxes.tabIndex).toBe(0);
+    expect(layers.tabIndex).toBe(-1);
+  });
+});
+
+describe('RailItem mark', () => {
   it('draws the item\'s own image in the box, with what happened to it as a badge on it, and the 24 px glyph while it has none', () => {
     const { container, rerender } = render(<RailItem icon="layers" label="Alpha" image="/_/plugins/alpha/icon?v=1" status="error" />);
     expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/alpha/icon?v=1');

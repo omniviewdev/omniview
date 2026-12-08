@@ -288,6 +288,29 @@ describe('the window\'s copy of the host\'s order', () => {
       expect(idsOf(store.getSnapshot().places)).toEqual(['c', 'a', 'b']);
     });
 
+    it('reads again once its change is answered, when the host said the order changed while the change was on its way: the answer to a change need not describe what another window did', async () => {
+      const { client, set } = fakeHost(places('a', 'b', 'c'));
+      const store = createRailLayout(client);
+      store.start();
+      await settle();
+
+      // This window's move is on its way. The host answers it with the order as it stood when it made the move, before the other window took `c` off the rail.
+      const answer = Promise.withResolvers<readonly RailPlace[]>();
+      client.moves.mockImplementation(async () => answer.promise);
+      store.move('b', 'a');
+      await settle();
+
+      // The host says so: what it reads is not shown, for the person's change is the one on screen.
+      set([place('b'), place('a'), place('c', true)]);
+      client.tell();
+      await settle();
+      expect(store.getSnapshot().places).toEqual(places('b', 'a', 'c'));
+
+      answer.resolve(places('b', 'a', 'c'));
+      await settle();
+      expect(store.getSnapshot().places).toEqual([place('b'), place('a'), place('c', true)]);
+    });
+
     it('does nothing before the host has answered: there is no order to change', () => {
       const { client } = fakeHost(places('a', 'b'));
       const store = createRailLayout(client);

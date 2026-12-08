@@ -44,17 +44,3 @@ export function placeAfter(ids: readonly string[], id: string, before: string | 
   const at = before === undefined ? -1 : rest.indexOf(before);
   return (at < 0 ? rest.length : at) + 1;
 }
-
-/**
- * Where a drop "last" among the cells that are drawn lands in the whole order: before the entry that follows the last drawn cell (none: last of all), for the entries the column has no cell
- * for stand after the cells. The cells know only their neighbours; a drop past the last of them is not a drop past the overflow menu's entries.
- */
-export function beyondDrawn(entries: ReadonlyArray<{ readonly id: string }>, drawn: ReadonlyArray<{ readonly id: string }>, id: string): string | undefined {
-  const last = drawn[drawn.length - 1];
-  if (last === undefined || last.id === id) {
-    return undefined;
-  }
-
-  const rest = entries.filter((one) => one.id !== id);
-  return rest[rest.findIndex((one) => one.id === last.id) + 1]?.id;
-}

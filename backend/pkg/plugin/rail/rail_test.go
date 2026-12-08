@@ -331,7 +331,7 @@ func TestAWriteThatFailsChangesNothing(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, hidden(layout))
 
-	// A place made for a new plugin is answered all the same, and made again until it can be written.
+	// A place made for a new plugin is answered all the same, and kept in the order until it can be written (the tests below).
 	var told []error
 	store = NewStore(brokenRoot{Root: svc.RootDir()}, func(err error) { told = append(told, err) })
 	layout, changed, err = store.Layout([]Candidate{{ID: "a"}, {ID: "b"}, {ID: "c", InstalledAt: at(3)}})
@@ -342,6 +342,68 @@ func TestAWriteThatFailsChangesNothing(t *testing.T) {
 	data, readErr := svc.RootDir().ReadFile(FileName)
 	require.NoError(t, readErr)
 	assert.NotContains(t, string(data), `"c"`)
+}
+
+// flakyRoot is a state root whose writes fail for as long as broken is set: a disk that is full, until it is not.
+type flakyRoot struct {
+	Root
+	broken bool
+}
+
+func (r *flakyRoot) OpenFile(name string, flag int, perm fs.FileMode) (*os.File, error) {
+	if r.broken {
+		return nil, errors.New("no space left on device")
+	}
+	return r.Root.OpenFile(name, flag, perm)
+}
+
+func TestAPlaceThatCouldNotBeWrittenIsKeptSoThePluginCanBeMovedOnceItCan(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	root := &flakyRoot{Root: svc.RootDir(), broken: true}
+	var told []error
+	store := NewStore(root, func(err error) { told = append(told, err) })
+
+	layout, changed, err := store.Layout([]Candidate{{ID: "a", InstalledAt: at(1)}, {ID: "b", InstalledAt: at(2)}})
+	require.NoError(t, err)
+	assert.False(t, changed)
+	assert.Equal(t, []string{"a", "b"}, ids(layout))
+	require.Len(t, told, 1)
+
+	// The disk has room again. The plugin that was placed while it had none is in the order, so the person can move it.
+	root.broken = false
+	layout, changed, err = store.Move("b", "a")
+	require.NoError(t, err)
+	assert.True(t, changed)
+	assert.Equal(t, []string{"b", "a"}, ids(layout))
+
+	// What the file holds is the whole order, and not only the move.
+	restarted, err := NewStore(svc.RootDir(), nil).Current()
+	require.NoError(t, err)
+	assert.Equal(t, []string{"b", "a"}, ids(restarted))
+}
+
+func TestAPlaceThatCouldNotBeWrittenIsWrittenByTheNextCall(t *testing.T) {
+	svc := appstate.NewTestService(t)
+	root := &flakyRoot{Root: svc.RootDir(), broken: true}
+	store := NewStore(root, nil)
+	candidates := []Candidate{{ID: "a", InstalledAt: at(1)}, {ID: "b", InstalledAt: at(2)}}
+	_, changed, err := store.Layout(candidates)
+	require.NoError(t, err)
+	assert.False(t, changed)
+
+	root.broken = false
+	layout, changed, err := store.Layout(candidates)
+	require.NoError(t, err)
+	assert.True(t, changed, "nothing is new to the order, but it is not in the file")
+	assert.Equal(t, []string{"a", "b"}, ids(layout))
+	data, readErr := svc.RootDir().ReadFile(FileName)
+	require.NoError(t, readErr)
+	assert.Contains(t, string(data), `"b"`)
+
+	// Written, it is not written again.
+	_, changed, err = store.Layout(candidates)
+	require.NoError(t, err)
+	assert.False(t, changed)
 }
 
 func TestWhatIsAnsweredIsACopy(t *testing.T) {

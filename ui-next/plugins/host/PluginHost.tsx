@@ -114,7 +114,7 @@ import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
 import { PlaceholderPage } from './PlaceholderPage';
 import { QuickView } from './QuickView';
-import type { PluginEntry } from './pluginStore';
+import { sameLoad, type PluginEntry } from './pluginStore';
 import { Published } from './published';
 import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
 import type { RailControls } from './railLayout';
@@ -946,7 +946,7 @@ const DELETE_PENDING: PageOperation = {
   title: 'Delete resource', state: 'running', text: 'Deletion requested', progress: 'indeterminate',
 };
 
-/** Owner loss discards its drafts, including the ones in hidden Activity slots. */
+/** Owner loss discards its drafts, including the ones in hidden Activity slots. A move of the owner on the rail gives the store another entry for the same load, and is not a loss. */
 function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
   let entries = plugins.getSnapshot();
   return plugins.subscribe(() => {
@@ -960,7 +960,7 @@ function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
       }
 
       const owner = before.find(entry => entry.id === tab.location.route.plugin);
-      if (owner?.phase === 'ready' && !next.includes(owner)) {
+      if (owner?.phase === 'ready' && !sameLoad(next.find(entry => entry.id === owner.id), owner)) {
         tabs.setUnsaved(id, false);
       }
     }

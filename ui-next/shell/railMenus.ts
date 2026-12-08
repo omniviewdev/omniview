@@ -12,6 +12,15 @@ export type RailMenuActions = {
 };
 
 /**
+ * What the two menus are made from, as one value: an open menu is a snapshot of the entries it was opened on (the kit's `useMenu` takes this as its `revision` and dismisses the menu when it changes). It holds what the menus show, the
+ * name and glyph of each entry and whether it is on the rail, in the order of the rail, which is what Move up and Move down act on, and which entries the overflow menu lists. What the rail draws and the menus do not (a badge, a tip) is not in it.
+ */
+export function menuRevision(entries: readonly ShellRailEntry[], more: readonly ShellRailEntry[]): string {
+  const each = ({ id, label, icon, hidden }: ShellRailEntry) => `${id}\u0000${label}\u0000${icon}\u0000${hidden === true ? '1' : '0'}`;
+  return `${entries.map(each).join('\u0001')}\u0002${more.map(({ id }) => id).join('\u0001')}`;
+}
+
+/**
  * The overflow menu: the entries that are not on the rail (`more`, in the order of the rail) to choose from, and, when the rail can be arranged, a checkbox for each entry of the rail that says whether it is on it
  * (checked: on the rail, unless there is no room for it). An entry that does not fit the column is checked and in the first list: it is the window's size that keeps it off the rail, not the person.
  */
