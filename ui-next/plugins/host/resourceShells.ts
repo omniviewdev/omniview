@@ -118,9 +118,11 @@ export function createResourceShells({ plugins, connections, sessions, activated
   const origins = new WeakMap<TerminalFeedHandle, FeedOrigin>();
   const handles = new WeakMap<ShellOwner, Map<string, NonNullable<PanelHostV1['terminal']>>>();
   const ownerOf = (id: string) => plugins.getSnapshot().find(entry => entry.id === id);
+  // The plugin's load is its contribution and its generation: moving the entry on the rail gives the store another entry object, and the same load.
+  const sameLoad = (live: PluginEntry | undefined, entry: ShellOwner) => live?.phase === 'ready' && live.contribution === entry.contribution && live.generation === entry.generation;
   function connected(entry: ShellOwner, connection: string) {
     const state = connections.getSnapshot();
-    if (!state.loaded || state.failed || ownerOf(entry.id) !== entry) {
+    if (!state.loaded || state.failed || !sameLoad(ownerOf(entry.id), entry)) {
       return false;
     }
 

@@ -99,6 +99,8 @@ export function createRailLayout(client: RailClient, fail: (message: string, err
   // What the person has changed so far, and how many of the changes are on their way to the host.
   let changes = 0;
   let sending = 0;
+  // A read whose answer was not shown because a change was on its way, or was made: the host may have said more since, and nothing else would ask again.
+  let stale = false;
   let queue: Promise<void> = Promise.resolve();
 
   const publish = (status: RailLayoutState['status'], next: readonly RailPlace[]): void => {
@@ -129,6 +131,8 @@ export function createRailLayout(client: RailClient, fail: (message: string, err
           // The person has changed the order since the question was asked, or is changing it: the host's answer to that change is the one to show.
           if (asked === changes && sending === 0) {
             publish('ready', places);
+          } else {
+            stale = true;
           }
         } catch (error) {
           fail('The order of the rail could not be read from the host', error);
@@ -154,11 +158,16 @@ export function createRailLayout(client: RailClient, fail: (message: string, err
       } catch (error) {
         fail('The order of the rail could not be changed', error);
         sending -= 1;
+        stale = false;
         await read();
         return;
       }
 
       sending -= 1;
+      if (sending === 0 && stale) {
+        stale = false;
+        await read();
+      }
     });
   };
 

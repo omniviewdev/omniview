@@ -43,6 +43,8 @@ type Store struct {
 
 	mu     sync.Mutex
 	loaded bool
+	// unsaved: the order in memory is not the one in the file, for a write that failed; the next call writes it again.
+	unsaved bool
 	order  []Entry
 }
 
@@ -70,8 +72,8 @@ func (s *Store) Current() (Layout, error) {
 }
 
 // Layout places the candidates that the order does not hold after those it does (see the package's rules), forgets the plugins that are gone beyond MaxRemembered
-// and answers the order. `changed` says that the order was changed and written. When it could not be written the order is answered all the same and the failure is
-// reported: the same places are made again on the next call, for it is the file, not the answer, that failed.
+// and answers the order. `changed` says that the order was changed and written. When it could not be written the order is kept and answered all the same (a plugin that
+// stands on the rail can be moved or hidden) and the failure is reported: the next call writes it again, for it is the file, not the answer, that failed.
 func (s *Store) Layout(candidates []Candidate) (Layout, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -79,14 +81,16 @@ func (s *Store) Layout(candidates []Candidate) (Layout, bool, error) {
 		return Layout{Entries: make([]Entry, 0)}, false, err
 	}
 	next := extended(s.order, candidates)
-	if same(next, s.order) {
+	if same(next, s.order) && !s.unsaved {
 		return layoutOf(s.order), false, nil
 	}
+	s.order = next
 	if err := s.write(next); err != nil {
+		s.unsaved = true
 		s.tell(err)
 		return layoutOf(next), false, nil
 	}
-	s.order = next
+	s.unsaved = false
 	return layoutOf(next), true, nil
 }
 
@@ -117,7 +121,7 @@ func (s *Store) change(edit func([]Entry) ([]Entry, error)) (Layout, bool, error
 	if err = s.write(next); err != nil {
 		return layoutOf(s.order), false, err
 	}
-	s.order = next
+	s.order, s.unsaved = next, false
 	return layoutOf(next), true, nil
 }
 

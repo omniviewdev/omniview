@@ -1,6 +1,6 @@
 import { RailItem, RovingGroup, menuTrigger, sortableItem, useMenu, useSortable } from '@omniviewdev/kit';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { fitRail, placeAfter, slotsOf } from './core/rail';
+import { beyondDrawn, fitRail, placeAfter, slotsOf } from './core/rail';
 import { entryItems, overflowItems, type RailMenuActions } from './railMenus';
 import type { ShellRail } from './registration';
 import styles from './Rail.module.css';
@@ -50,10 +50,12 @@ function ArrangedRail({ rail, onSelect, onMove, onHide }: RailProps & { readonly
   const move = useCallback(
     (id: string, before: string | undefined) => {
       const entry = entries.find((one) => one.id === id);
-      setSaid(entry === undefined ? '' : `${entry.label} moved to place ${String(placeAfter(placed, id, before))} of ${String(placed.length)}`);
-      onMove?.(id, before);
+      // The cells know only their neighbours: a drop past the last cell is before the first entry of the overflow menu, and not the end of the order.
+      const target = before ?? beyondDrawn(entries, drawn, id);
+      setSaid(entry === undefined ? '' : `${entry.label} moved to place ${String(placeAfter(placed, id, target))} of ${String(placed.length)}`);
+      onMove?.(id, target);
     },
-    [entries, placed, onMove],
+    [entries, drawn, placed, onMove],
   );
   // An entry that was taken off the rail has no cell to go back to: the focus goes to the cell that stands for the rail now.
   const hide = useCallback(
