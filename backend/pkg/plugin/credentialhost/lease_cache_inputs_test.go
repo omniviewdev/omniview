@@ -222,7 +222,7 @@ func TestAReplacementOfTheCredentialOfAnInputResetsTheRecipesThatTheIssuerRefuse
 	require.Equal(t, 2, rig.issuer.callCount(), "a lease that is served is not made again for a replacement")
 }
 
-func TestAReplacementOfTheCredentialOfAnInputLeavesTheEntriesThatNeedAPersonOrArePausedForItAsTheyAre(t *testing.T) {
+func TestAReplacementOfTheCredentialOfAnInputLeavesTheEntriesThatNeedAPersonOrAreGoneForItAsTheyAre(t *testing.T) {
 	for name, tc := range map[string]struct {
 		fail error
 		park ParkReason
@@ -244,12 +244,12 @@ func TestAReplacementOfTheCredentialOfAnInputLeavesTheEntriesThatNeedAPersonOrAr
 		})
 	}
 	rig := newChainedRig(t)
-	rig.issuer.script(issuerStep{err: &InputError{Slot: "vault", Failure: InputSignIn}})
+	rig.issuer.script(issuerStep{err: &InputError{Slot: "other", Failure: InputSignIn}})
 	_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
 	require.ErrorIs(t, err, ErrSignInRequired)
 	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
 	rig.settle()
-	require.Equal(t, 1, rig.issuer.callCount(), "one that backs off for its input finds the replacement at its next attempt, and is not made to go sooner")
+	require.Equal(t, 1, rig.issuer.callCount(), "one that backs off for another input finds the replacement of this one at its next attempt")
 }
 
 func TestWhatAnInputErrorSaysIsFixedWords(t *testing.T) {
@@ -290,4 +290,123 @@ func TestTheCapOfALeaseIsTheLeastOfTheRecipesAndWhatTheInputsHaveLeft(t *testing
 			require.Equal(t, tc.capped, capped)
 		})
 	}
+}
+
+// expiredOnSignIn is the rig of a recipe over inputsCredential whose lease was served, whose renewals failed because the input needs a sign-in,
+// and whose lease has run out, with a watcher that was told of all that. The issuer is healed, and the backoff of the entry has not run out.
+func expiredOnSignIn(t *testing.T) (*cacheRig, *watcher) {
+	t.Helper()
+	rig := newChainedRig(t)
+	watching, _, _ := rig.subscribe()
+	first := rig.lease()
+	rig.cache.Release(first)
+	rig.issuer.failWith(&InputError{Slot: "vault", Failure: InputSignIn})
+	rig.walk(200 * time.Second)
+	state := rig.state()
+	require.Equal(t, credential.StatusExpired, state.Status)
+	require.Equal(t, "vault", state.Input)
+	require.Equal(t, []credential.ReplacementStatus{credential.StatusActive, credential.StatusExpired}, statuses(watching.told()))
+	rig.withEntry(func(e *entry) {
+		require.True(t, e.retryAt.After(rig.clock.Now()), "the next attempt is not due: the backoff of the entry has not run out")
+	})
+	rig.issuer.failWith(nil)
+	return rig, watching
+}
+
+func TestTheReplacementOfTheInputThatNeedsASignInStartsTheExpiredEntryAtOnceAndTheWatcherIsToldOfTheNewLease(t *testing.T) {
+	rig, watching := expiredOnSignIn(t)
+	calls := rig.issuer.callCount()
+
+	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.settle() // No time passes: the attempt is the replacement's, and not the backoff's.
+
+	require.Equal(t, calls+1, rig.issuer.callCount(), "the issuer is asked once")
+	require.Equal(t, []credential.ReplacementStatus{credential.StatusIssuing, credential.StatusActive}, statuses(watching.told()))
+	healed := rig.lease()
+	require.Equal(t, "tok-2", token(healed))
+	rig.cache.Release(healed)
+	state := rig.state()
+	require.True(t, state.Served)
+	require.NoError(t, state.Failure)
+	require.Empty(t, state.Input)
+}
+
+func TestTheReplacementOfTheInputThatNeedsASignInStartsTheEntryWhoseLeaseIsStillServedAndWhoseRenewalFailed(t *testing.T) {
+	rig := newChainedRig(t)
+	first := rig.lease()
+	rig.cache.Release(first)
+	rig.issuer.failWith(&InputError{Slot: "vault", Failure: InputSignIn})
+	rig.walk(75 * time.Second) // The renewal is due between 60 and 80 seconds, and fails.
+	require.True(t, rig.state().Served, "the lease is served still")
+	require.Equal(t, "vault", rig.state().Input)
+	rig.issuer.failWith(nil)
+	calls := rig.issuer.callCount()
+
+	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.settle()
+
+	require.Equal(t, calls+1, rig.issuer.callCount())
+	replaced := rig.lease()
+	require.Equal(t, "tok-2", token(replaced))
+	rig.cache.Release(replaced)
+	require.Empty(t, rig.state().Input)
+}
+
+func TestTheReplacementOfACredentialThatNothingWaitsForStartsNoAttempt(t *testing.T) {
+	rig, _ := expiredOnSignIn(t)
+	calls := rig.issuer.callCount()
+
+	rig.cache.InputReplaced(inputsIssuerPlugin, "another-credential")
+	rig.cache.InputReplaced(rig.who.Plugin, inputsCredential)
+	rig.settle()
+
+	require.Equal(t, calls, rig.issuer.callCount(), "an entry waits for the credential that its input names, of its issuer's plugin")
+
+	healthy := newChainedRig(t)
+	held := healthy.lease()
+	healthy.cache.Release(held)
+	calls = healthy.issuer.callCount()
+
+	healthy.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	healthy.settle()
+
+	require.Equal(t, calls, healthy.issuer.callCount(), "and an entry that waits for nothing is not asked again")
+	require.True(t, healthy.state().Served)
+}
+
+func TestTheReplacementOfAnInputThatFailedAnAttemptForAnotherReasonLeavesTheBackoffAlone(t *testing.T) {
+	rig := newChainedRig(t)
+	rig.issuer.script(issuerStep{err: ErrUnavailable})
+	_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.Equal(t, 1, rig.issuer.callCount())
+
+	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.settle()
+
+	require.Equal(t, 1, rig.issuer.callCount(), "the failure was not the input's: the attempt is made when its backoff ends")
+	rig.step(2 * time.Second)
+	require.Equal(t, 2, rig.issuer.callCount())
+}
+
+// A person's reset of a recipe that needs one is the other way that a park ends: what a consumer that holds a watch is told is the same as
+// for a replacement of an input.
+func TestTheResetOfAParkedRecipeStartsItAtOnceAndTheWatcherIsToldOfTheNewLease(t *testing.T) {
+	rig := newCacheRig(t)
+	watching, _, _ := rig.subscribe()
+	first := rig.lease()
+	rig.cache.Release(first)
+	rig.issuer.failWith(ErrSignInRequired)
+	rig.walk(100 * time.Second) // The renewal parks the entry, and the lease that is served ends.
+	require.Equal(t, ParkSignIn, rig.state().Parked)
+	require.Equal(t, []credential.ReplacementStatus{credential.StatusActive, credential.StatusNeedsInteraction}, statuses(watching.told()))
+	rig.issuer.failWith(nil)
+
+	require.True(t, rig.cache.Reset(rig.who.Plugin, rig.id))
+	rig.settle()
+
+	require.Equal(t, []credential.ReplacementStatus{credential.StatusIssuing, credential.StatusActive}, statuses(watching.told()))
+	healed := rig.lease()
+	require.Equal(t, "tok-2", token(healed))
+	rig.cache.Release(healed)
 }
