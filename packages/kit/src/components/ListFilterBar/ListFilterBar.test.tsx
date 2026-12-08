@@ -938,7 +938,8 @@ const EXAMPLE_MATRIX = [
 
 describe('ListFilterBar examples: the a11y matrix', () => {
   it('has one row for every example', () => {
-    expect(EXAMPLE_MATRIX.map(({ name }) => name).sort()).toEqual(Object.keys(examples).sort());
+    // Pending has no panel to open: its own test below drives it.
+    expect(EXAMPLE_MATRIX.map(({ name }) => name).sort()).toEqual(Object.keys(examples).filter((name) => name !== 'Pending').sort());
   });
 
   it.each(EXAMPLE_MATRIX)('$name: names filters and gives keyboard access to choices', async ({ name, lane, facets, state, applied, failed }) => {
@@ -1065,4 +1066,11 @@ it('dismisses an open panel when the collection starts loading, and removes or c
   rerender(bar('ready'));
   fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
   expect(onClear).toHaveBeenCalledOnce();
+});
+
+it('draws the Pending example with its filters unavailable and its search editable', () => {
+  mockFacetLane(300);
+  render(<examples.Pending />);
+  expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('aria-busy')).toBe('true');
 });

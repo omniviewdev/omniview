@@ -576,7 +576,8 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
       return problem === undefined;
     },
   });
-  // What was typed while the list loaded is applied when it can be; a saved search the person did not touch is put in the field. Every transition out of pending is seen, whichever way the toolbar came to it.
+  // What was typed while the list loaded is applied when it can be; a saved search the person did not touch is put in the field. Every transition out of pending is seen, whichever way the toolbar came to it. The draft hook is told
+  // what the list really applies first, and applies the draft through its own path, so a later clear is a change like any other.
   useLayoutEffect(() => {
     const left = wasPending.current && !pending;
     wasPending.current = pending;
@@ -585,18 +586,11 @@ export function FilterListToolbar<TRow>(props: FilterListToolbarProps<TRow>) {
     }
 
     if (typed.current) {
-      // The draft is committed against what is applied now (the draft's own record of it is from before the list loaded), so a text typed and then cleared still clears a saved search.
-      if (search.draft !== applied.text) {
-        const problem = commit({ ...applied, text: search.draft });
-        // A refusal is said after this commit, not in it.
-        queueMicrotask(() => {
-          setSearchProblem(problem);
-        });
-      }
-
       typed.current = false;
-    } else if (applied.text !== '') {
-      search.change(applied.text);
+      search.adopt(applied.text, true);
+      search.flush();
+    } else {
+      search.adopt(applied.text);
     }
   });
   const byField = useMemo(() => {

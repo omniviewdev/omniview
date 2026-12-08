@@ -1,6 +1,6 @@
 # Status: view-loading (chrome first, load only the data region, no layout shift)
 
-- Goal: on a kind switch the header, search, filters, selection lane, table header and footer lane are on screen at once and never move; only the rows are a loading state; a revisited list may show its last rows after the first paint.
+- Goal: on a kind switch the header, search, filters, selection lane, table header and footer lane are on screen at once and never move; only the rows are a loading state; a refresh keeps the rows on screen.
 - Worktree `~/omniview/wt/view-loading-dev`, branch `feat/view-loading-states` (host); plugin branch `ui-next/view-loading-states`. Plugin-author doc: `docs/ui-next/loading-states.md`. Rows MNR-T17 and MNR-D11 in `optimisations.md`.
 
 ## Finding
@@ -41,7 +41,6 @@ Layout shift, cold switches before (main) and after, one run each series: body s
 
 Reading it: the retained rows never delay the first paint (chrome at 126 to 143 ms with them, 141 to 170 without), they bring rows 20 to 60 ms earlier on a LAN cluster whose backend answers a revisit in about 300 ms, and they cost 45 to 210 ms of settle time because the fresh rows replace them (rows are new objects). On this cluster the cache is a wash; it can only win where the backend is slower than mounting the rows. A keep-alive page (the last five) never uses it: those pages come back as they were. The runs are grouped by whether the retained state showed (`Refreshing…` in the footer in the frame sequence), because the on/off toggle of the harness (a local edit that reads `window.__vlNoRetain`) did not take effect on every run. A delay of the data calls was not usable: wrapping `fetch` for `OpenSourceView`, `Enumerate` and `SyncSourceView` did not delay them on this build.
 
-First visits: Nodes cold shows the toolbar growing by 28 px and the selection column arriving with the rows (no memory yet); a revisit with memory does not.
 
 Row height: placeholder `tr` 28 px, real `tr` 28 px, probe 28 px after (24, 28, 24 before).
 

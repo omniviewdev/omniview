@@ -25,7 +25,7 @@ function setMixed(element: HTMLInputElement | null, state: boolean | 'mixed') {
   }
 }
 
-function SelectAll({ state, label, onToggle }: AllProps) {
+function SelectAll({ state, label, onToggle, disabled }: AllProps & { readonly disabled?: boolean | undefined }) {
   return (
     <input
       ref={(element) => {
@@ -34,8 +34,9 @@ function SelectAll({ state, label, onToggle }: AllProps) {
       type="checkbox"
       className={styles.check}
       checked={state === true}
-      onChange={onToggle}
+      onChange={disabled === true ? undefined : onToggle}
       aria-label={label}
+      aria-disabled={disabled === true ? 'true' : undefined}
     />
   );
 }
@@ -58,7 +59,7 @@ export function TableHeader<TRow>({ columns, selection, sort, onSort, pins }: He
             data-ov-edge={pins.edge === 0 ? '' : undefined}
             aria-label={selection.all === undefined ? 'Selection' : undefined}
           >
-            {selection.all === undefined ? null : <SelectAll state={selection.all.state} label={selection.all.label} onToggle={selection.all.onToggle} />}
+            {selection.all === undefined ? null : <SelectAll state={selection.all.state} label={selection.all.label} onToggle={selection.all.onToggle} disabled={selection.disabled} />}
           </th>
         )}
         {columns.map((column, position) => {

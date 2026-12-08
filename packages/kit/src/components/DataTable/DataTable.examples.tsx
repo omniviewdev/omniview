@@ -193,3 +193,28 @@ const inReach: ReadonlyArray<DataTableColumn<Job>> = [
 
 /** A table wider than its room, as a page with the quick view beside it is: the identity pinned at the start, and the last column, fixed and with no header word (the row's commands), at the end, with the others passing under them. */
 export const CommandsInReach = () => <DataTable label="Jobs" rows={SMALL} getRowKey={getRowKey} columns={inReach} maxHeight={320} />;
+
+/** The rows are on their way: the header stays as it will be, and eight placeholder rows as tall as rows stand where they will be (after 250 ms). Nothing around the table moves when the rows arrive. */
+export const Pending = () => (
+  <DataTable
+    label="Jobs"
+    rows={[]}
+    getRowKey={getRowKey}
+    columns={columns}
+    maxHeight={320}
+    pending
+    selection={{ selected: new Set(), label: (row) => `Select ${row.name}`, onToggle: () => undefined, disabled: true }}
+  />
+);
+
+/** The rows are read again and stay on screen: the selection column is held. It shows what is selected, says it is unavailable, and keeps its width. */
+export const SelectionHeld = () => (
+  <DataTable
+    label="Jobs"
+    rows={SMALL}
+    getRowKey={getRowKey}
+    columns={columns}
+    maxHeight={320}
+    selection={{ selected: new Set(['job-1', 'job-2']), label: (row) => `Select ${row.name}`, onToggle: () => undefined, disabled: true, all: { state: 'mixed', label: 'Select all rows', onToggle: () => undefined } }}
+  />
+);

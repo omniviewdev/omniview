@@ -74,6 +74,7 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
             index={item.index}
             selected={selection === undefined ? undefined : selection.selected.has(row.id)}
             selectLabel={selection === undefined ? '' : selection.label(row.original)}
+            selectDisabled={selection?.disabled}
             columns={columns}
             pins={pins}
             menu={menu}

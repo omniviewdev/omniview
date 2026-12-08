@@ -96,6 +96,7 @@ function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { r
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
       pending={pending ?? table.pending}
+      rowGlyph={table.rowGlyph}
     />
   );
 }

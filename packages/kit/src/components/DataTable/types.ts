@@ -63,6 +63,10 @@ export type DataTableSelection<TRow> = {
   readonly selected: ReadonlySet<string>;
   /** A row's checkbox was used. */
   readonly onToggle: (row: TRow) => void;
+  /**
+   * The column is there and the checkboxes show what is held, but none can be changed now (the rows are being read again): each says `aria-disabled`, a press or a key changes nothing, and `onToggle` is not called. The column keeps its width, so nothing moves when it is available again.
+   */
+  readonly disabled?: boolean | undefined;
   /** The accessible name of a row's checkbox: "Select" and the row's name. */
   readonly label: (row: TRow) => string;
   /** The checkbox of the header, when the table has a select-all. Without it the header cell stays empty (no invented select-all). */
@@ -84,6 +88,10 @@ export type DataTableProps<TRow> = {
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   /** Two-line rows (an identity with a line under it) are 40 px; one-line rows 24 px. Compact density takes 2 px off each. */
   readonly lines?: 1 | 2 | undefined;
+  /**
+   * The size in px of the tile that leads the identity cell, when it is taller than a row's text: rows are then as tall as the tile and the cell padding (28 px for the mock's 20 px tile at the default density), and the table's probe, its placeholders and its windowed rows all read that one height. Absent: rows are the density's own height (24 px), whatever a column's `lead` is.
+   */
+  readonly rowGlyph?: 20 | undefined;
   /** The sort in force. Sortable columns show a button in their header when `onSortChange` is given. */
   readonly sort?: DataTableSort | undefined;
   readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;

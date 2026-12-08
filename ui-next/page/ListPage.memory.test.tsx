@@ -329,13 +329,11 @@ describe('ListPage: what it keeps of where the table is scrolled', () => {
     expect([region().scrollTop, region().scrollLeft]).toEqual([120, 230]);
     fireEvent.scroll(region());
     settle(SCROLL_SETTLE_MS);
-    // The table is one element through the loading state, so it may write the same offset again; it never writes another.
-    expect(new Set(kept.writes.map((write) => JSON.stringify(write)))).toEqual(new Set([JSON.stringify({ scroll: { top: 120, left: 230 } })]));
+    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }]);
 
     scrollTo(122, 230);
     settle(SCROLL_SETTLE_MS);
-    expect(kept.writes.at(-1)).toEqual({ scroll: { top: 122, left: 230 } });
-    expect(new Set(kept.writes.map((write) => JSON.stringify(write)))).toEqual(new Set([JSON.stringify({ scroll: { top: 120, left: 230 } }), JSON.stringify({ scroll: { top: 122, left: 230 } })]));
+    expect(kept.writes).toEqual([{ scroll: { top: 120, left: 230 } }, { scroll: { top: 122, left: 230 } }]);
   });
 
   it('puts it back once, and never again over a person who scrolled since: the table is theirs', () => {

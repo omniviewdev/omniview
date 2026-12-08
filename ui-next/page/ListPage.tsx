@@ -244,10 +244,11 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const appliedFilter = useMemo(() => !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses), [selectable, clauses]);
   const plan = useMemo(() => query === undefined ? undefined : compileListFilter(definition, query), [definition, query]);
   const pendingPlan = useMemo(() => compileListFilter(definition, EMPTY_LIST_FILTER), [definition]);
-  // The toolbar keeps one seat while the list loads and when its first scope arrives (so its focus and draft survive), and a new one when the scope changes after that.
+  // The toolbar keeps one seat while the list loads and across a gap in which it has no scope (a source that opens again publishes another key when it has rows), so its focus and what was typed survive; a scope that
+  // changes with no gap is another list's, and takes a new seat.
   const [toolbarSeat, setToolbarSeat] = useState<{ readonly scope: string | undefined; readonly n: number }>({ scope: undefined, n: 0 });
-  if (scope !== undefined && toolbarSeat.scope !== scope) {
-    setToolbarSeat({ scope, n: toolbarSeat.scope === undefined ? toolbarSeat.n : toolbarSeat.n + 1 });
+  if (scope !== toolbarSeat.scope) {
+    setToolbarSeat({ scope, n: scope !== undefined && toolbarSeat.scope !== undefined ? toolbarSeat.n + 1 : toolbarSeat.n });
   }
 
   const toolbarKey = toolbarSeat.n;
@@ -628,9 +629,12 @@ function ListCollection<TRow>({
       },
     },
   } : columnKept ? {
-    selected: NO_SELECTED,
-    label: () => 'Select unavailable while the list loads',
+    // Shown as it is held and not to be changed: the rows stay on screen while they are read again, and what was selected stays selected.
+    selected: enabled ? selected.checked : NO_SELECTED,
+    label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
     onToggle: () => undefined,
+    disabled: true,
+    all: enabled && selected.all !== undefined ? { state: selected.all, label: 'Select all loaded rows', onToggle: () => undefined } : undefined,
   } : undefined;
   // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
   const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
@@ -732,6 +736,7 @@ function ListCollection<TRow>({
         getRowKey,
         columns: definition.columns,
         lines: definition.lines,
+        rowGlyph: definition.rowGlyph,
         sort,
         onSortChange,
         rowsAreImmutable: true,
