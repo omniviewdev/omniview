@@ -15,9 +15,9 @@ export const Default = () => (
   </Popover>
 );
 
-/** Work under way: the glyph that starts the face turns, and the trigger is busy for assistive technology. */
+/** Work under way: the glyph that starts the face turns where motion is allowed, and the description says the state to a screen reader after the name. */
 export const Busy = () => (
-  <Popover label="Export" busy face={<><Icon name="loader-circle" />45%</>}>
+  <Popover label="Export" description="45% done" busy face={<><Icon name="loader-circle" />45%</>}>
     <KeyValue labelWidth={96} rows={[{ label: 'Rows', value: '12,408' }, { label: 'Size', value: '3.2 MiB' }]} />
   </Popover>
 );

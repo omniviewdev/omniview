@@ -37,15 +37,22 @@ describe('the line of a sparkline', () => {
   });
 
   it('draws against its own range when asked to fit, so that a slope of a value that hardly moves is a slope', () => {
-    const { line } = geometry([300, 301, 302], WIDTH, 'fit', undefined);
+    const { line } = geometry([100, 150, 200], WIDTH, 'fit', undefined);
 
     expect(line).toBe('M2 14L24 8L46 2');
-    // The same samples against zero are a flat line at the top, which is what fit is for.
-    expect(geometry([300, 301, 302], WIDTH, 'zero', undefined).line).toBe('M2 2.08L24 2.04L46 2');
+    // The same samples against zero are held up near the top, which is what fit is for.
+    expect(geometry([100, 150, 200], WIDTH, 'zero', undefined).line).toBe('M2 8L24 5L46 2');
+  });
+
+  it('never draws a change of a hair as a cliff: a fitted range is at least a tenth of the value, around its middle', () => {
+    // 300 to 302 is a range of 2 against a least span of 30.1: the line moves 0.8 px of its 12.
+    expect(geometry([300, 301, 302], WIDTH, 'fit', undefined).line).toBe('M2 8.4L24 8L46 7.6');
+    expect(geometry([302, 301, 300], WIDTH, 'fit', undefined).line).toBe('M2 7.6L24 8L46 8.4');
   });
 
   it('draws samples that are all equal across the middle when fitted, and at the top when not', () => {
     expect(geometry([7, 7, 7], WIDTH, 'fit', undefined).line).toBe('M2 8L24 8L46 8');
+    expect(geometry([0, 0, 0], WIDTH, 'fit', undefined).line).toBe('M2 8L24 8L46 8');
     expect(geometry([7, 7, 7], WIDTH, 'zero', undefined).line).toBe('M2 2L24 2L46 2');
     expect(geometry([0, 0, 0], WIDTH, 'zero', undefined).line).toBe('M2 14L24 14L46 14');
   });
@@ -55,6 +62,22 @@ describe('the line of a sparkline', () => {
 
     expect(line).toBe('M2 14L13 2M35 2L46 14');
     expect(last).toEqual({ x: 46, y: 14 });
+  });
+
+  it('anchors the newest sample on the right edge at the spacing of a full line when given a capacity, so a series that is not full does not stretch', () => {
+    // Five slots over the 44 px between the margins: 11 px apart.
+    const { line, last } = geometry([0, 10], WIDTH, 'zero', undefined, 5);
+
+    expect(line).toBe('M35 14L46 2');
+    expect(last).toEqual({ x: 46, y: 2 });
+    expect(geometry([0, 5, 10, 5, 0], WIDTH, 'zero', undefined, 5).line).toBe(geometry([0, 5, 10, 5, 0], WIDTH, 'zero', undefined).line);
+  });
+
+  it('ignores a capacity below the samples it is given, and one that is not a number', () => {
+    const plain = geometry([0, 5, 10], WIDTH, 'zero', undefined).line;
+
+    expect(geometry([0, 5, 10], WIDTH, 'zero', undefined, 2).line).toBe(plain);
+    expect(geometry([0, 5, 10], WIDTH, 'zero', undefined, Number.NaN).line).toBe(plain);
   });
 
   it('keeps every point inside the box, whatever the samples', () => {

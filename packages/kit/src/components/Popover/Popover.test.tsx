@@ -155,11 +155,28 @@ describe('Popover', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('says it is busy, for the eye by its first glyph and for assistive technology by aria-busy', () => {
+  it('turns its first glyph for the eye when it is busy and never sets aria-busy, which would tell a screen reader to wait for a button', () => {
     render(<Sync busy />);
 
-    expect(trigger().getAttribute('aria-busy')).toBe('true');
     expect(trigger().getAttribute('data-ov-busy')).toBe('true');
+    expect(trigger().hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('says its state to a screen reader after its name by a description that is never drawn, and the panel keeps the name alone', () => {
+    const { rerender } = render(<Sync />);
+    expect(trigger().hasAttribute('aria-describedby')).toBe(false);
+
+    rerender(<Sync description="capturing CPU, 2 clients" />);
+
+    const button = trigger();
+    const description = document.getElementById(button.getAttribute('aria-describedby') ?? '');
+    expect(description?.textContent).toBe('capturing CPU, 2 clients');
+    expect(description?.hasAttribute('hidden')).toBe(true);
+    expect(button.textContent).toBe('3');
+
+    fireEvent.click(button);
+    expect(panel().getAttribute('aria-label')).toBe('Sync');
+    expect(panel().textContent).toBe('Detail');
   });
 
   it('keeps its props closed: data attributes reach the trigger and nothing else does', () => {

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { heightOf } from '../DataTable/useMeasure';
@@ -14,13 +14,15 @@ const WIDTHS: Readonly<Record<PopoverWidth, number>> = { narrow: 280, standard: 
 export type PopoverProps = {
   /** Names the trigger and the panel: a name, not a sentence ("Profiling"). It is what a screen reader says of the trigger, whose face is for the eye. */
   readonly label: string;
+  /** What the trigger says of its state to a screen reader: a short phrase ("capturing CPU, 2 clients"), said after the name. It is never drawn, and it is not the panel's name. */
+  readonly description?: string | undefined;
   /** What the trigger draws: glyphs and short values ("an Icon, 2"), set 4 px apart in a quiet 24 px button. */
   readonly face: ReactNode;
   /** The panel's width: narrow, standard (default) or wide. */
   readonly width?: PopoverWidth | undefined;
   /** The edge of the trigger the panel lines up with: its start (default) or its end, for a trigger at the end of a lane. The panel opens below the trigger or above it, wherever there is room. */
   readonly align?: 'start' | 'end' | undefined;
-  /** Work is under way (a capture, a transfer): the glyph that starts the face turns, and the trigger is `aria-busy`. Reduced motion stills it. */
+  /** Work is under way (a capture, a transfer): the glyph that starts the face turns, where motion is allowed. Reduced motion stills it. It is for the eye only: `aria-busy` tells a screen reader to wait for the button, so it is not set; say the state in `description`. */
   readonly busy?: boolean | undefined;
   /** What the panel holds. It is drawn only while the panel is open, so a closed popover holds nothing. */
   readonly children?: ReactNode;
@@ -33,9 +35,10 @@ export type PopoverProps = {
  * inert, and the panel goes when something else is used (a press or the focus elsewhere). The focus moves into it when it opens; Escape closes it and gives the focus back to the trigger. Controlled (`open` and `onOpenChange`) or
  * uncontrolled (`defaultOpen`). Props are closed: no `className`, no `style`; `data-*` goes to the trigger.
  */
-export function Popover({ label, face, width = 'standard', align = 'start', busy, children, open: controlled, defaultOpen, onOpenChange, ...rest }: PopoverProps) {
+export function Popover({ label, description, face, width = 'standard', align = 'start', busy, children, open: controlled, defaultOpen, onOpenChange, ...rest }: PopoverProps) {
   const { open, set, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
   const trigger = useRef<HTMLButtonElement>(null);
+  const descriptionId = useId();
   const close = (restoreFocus: boolean) => {
     if (restoreFocus) {
       trigger.current?.focus({ preventScroll: true });
@@ -57,10 +60,10 @@ export function Popover({ label, face, width = 'standard', align = 'start', busy
         data-ov-part="popover-trigger"
         data-ov-busy={busy === true ? 'true' : undefined}
         aria-label={label}
+        aria-describedby={description === undefined ? undefined : descriptionId}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? bodyId : undefined}
-        aria-busy={busy === true ? 'true' : undefined}
         onClick={() => {
           set(!open);
         }}
@@ -70,6 +73,11 @@ export function Popover({ label, face, width = 'standard', align = 'start', busy
       >
         {face}
       </button>
+      {description === undefined ? null : (
+        <span id={descriptionId} hidden>
+          {description}
+        </span>
+      )}
       {open ? (
         <Panel id={bodyId} label={label} anchor={trigger} width={WIDTHS[width]} align={align} onClose={close}>
           {children}

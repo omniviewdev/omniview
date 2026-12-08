@@ -2,8 +2,10 @@
 export const HEIGHT = 16;
 /** The margin that keeps the stroke and the end dot inside the box, in px. */
 const INSET = 2;
+/** The least range of a `fit` line, as a share of its value: a value that creeps by a hair is a line that hardly moves, not a cliff. */
+const FIT_MIN_SPAN = 0.1;
 
-/** `zero` draws the samples against a baseline of zero (a load, a count); `fit` draws them against their own lowest and highest (a size that creeps, where the change is the news). */
+/** `zero` draws the samples against a baseline of zero (a load, a count); `fit` draws them against their own lowest and highest (a size that creeps, where the change is the news), a range of at least a tenth of the value. */
 export type SparklineScale = 'zero' | 'fit';
 
 export type Geometry = {
@@ -19,11 +21,12 @@ const fmt = (value: number): string => String(Math.round(value * 100) / 100);
 type Point = { readonly x: number; readonly y: number };
 
 /**
- * The line of `values` (oldest first) in a box `width` wide and HEIGHT high. The samples are spread evenly from edge to edge, the newest on the right edge, and one alone sits there. A sample that is not a finite number is a gap in the line, never a
- * zero. With `zero` the bottom is 0 (or the lowest sample, if one is below it) and the top is `max`, or the highest sample; a sample above `max` is drawn at the top. With `fit` the bottom and the top are the lowest and highest samples, and
- * samples that are all equal draw a line across the middle.
+ * The line of `values` (oldest first) in a box `width` wide and HEIGHT high. The samples are spread evenly from edge to edge, the newest on the right edge, and one alone sits there; with a `capacity` they are spaced as if the
+ * line held that many, so the newest is still on the right edge and the line grows from it. A sample that is not a finite number is a gap in the line, never a zero. With `zero` the bottom is 0 (or the lowest sample, if one is below
+ * it) and the top is `max`, or the highest sample; a sample above `max` is drawn at the top. With `fit` the bottom and the top are the lowest and highest samples, widened around their middle to at least a tenth of it, and samples
+ * that are all equal draw a line across the middle.
  */
-export function geometry(values: readonly number[], width: number, scale: SparklineScale, max: number | undefined): Geometry {
+export function geometry(values: readonly number[], width: number, scale: SparklineScale, max: number | undefined, capacity?: number): Geometry {
   let low = Number.POSITIVE_INFINITY;
   let high = Number.NEGATIVE_INFINITY;
   for (const value of values) {
@@ -40,12 +43,18 @@ export function geometry(values: readonly number[], width: number, scale: Sparkl
   if (scale === 'zero') {
     low = Math.min(0, low);
     high = max !== undefined && Number.isFinite(max) ? max : high;
+  } else {
+    const middle = (low + high) / 2;
+    const half = Math.max(high - low, Math.abs(middle) * FIT_MIN_SPAN) / 2;
+    low = middle - half;
+    high = middle + half;
   }
 
   const flat = scale === 'fit' && high === low;
   const span = high > low ? high - low : 1;
   const room = HEIGHT - 2 * INSET;
-  const step = values.length > 1 ? (width - 2 * INSET) / (values.length - 1) : 0;
+  const slots = Math.max(capacity !== undefined && Number.isFinite(capacity) ? Math.floor(capacity) : 0, values.length);
+  const step = slots > 1 ? (width - 2 * INSET) / (slots - 1) : 0;
   const runs: Point[][] = [];
   let run: Point[] | undefined;
   values.forEach((value, index) => {
@@ -54,7 +63,7 @@ export function geometry(values: readonly number[], width: number, scale: Sparkl
       return;
     }
 
-    const x = values.length > 1 ? INSET + index * step : width - INSET;
+    const x = slots > 1 ? width - INSET - (values.length - 1 - index) * step : width - INSET;
     const y = flat ? HEIGHT / 2 : INSET + (1 - (Math.min(Math.max(value, low), Math.max(high, low)) - low) / span) * room;
     if (run === undefined) {
       run = [];

@@ -50,6 +50,12 @@ describe('Sparkline', () => {
     expect(image.getAttribute('viewBox')).toBe('0 0 96 16');
   });
 
+  it('makes room for the samples it is given a capacity for, and grows from the right edge', () => {
+    render(<Sparkline label="Young line" values={[0, 10]} max={10} capacity={5} />);
+
+    expect(screen.getByRole('img', { name: 'Young line' }).querySelector('[data-ov-part="line"]')?.getAttribute('d')).toBe('M35 14L46 2');
+  });
+
   it('does not replace its line when the samples are the same, and follows them when they change', () => {
     const { rerender } = render(<Sparkline label="Line" values={[1, 2, 3]} />);
     const before = screen.getByRole('img', { name: 'Line' }).querySelector('[data-ov-part="line"]');

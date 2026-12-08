@@ -54,6 +54,7 @@ export * from './components/Popover';
 export * from './components/ProgressBar';
 export * from './components/QuickFilters';
 export * from './components/Rating';
+export * from './components/Readout';
 export * from './components/ResourceCard';
 export * from './components/ResourceChip';
 export * from './components/ResourceGlyph';

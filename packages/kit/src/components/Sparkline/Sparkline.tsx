@@ -4,21 +4,23 @@ import styles from './Sparkline.module.css';
 
 export type { SparklineScale } from './path';
 
-/** The state a line carries, by the roles of the design: its stroke takes the role's colour. A tone is never the only cue: the name says what the line is and its value. */
+/** The state a line carries, by the roles of the design: its stroke takes the role's colour. A tone says what the line is about, never which of two series it is, and is never the only cue: the name says what the line is. */
 export type SparklineTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
 
 /** The widths of the closed scale, in px. Every line is as high as a line of text. */
 export type SparklineWidth = 48 | 64 | 96;
 
 export type SparklineProps = {
-  /** What the line is, with its newest value ("Host CPU, 12%"). A sparkline is an image, so it has a name and no more: the numbers are the caller's to print beside it. */
+  /** What the line is and what it spans ("Host CPU, last minute"). A sparkline is an image, so it has a name and no more: print the newest value beside it (a Readout), so that a screen reader does not hear it twice. */
   readonly label: string;
   /** The samples, oldest first. A value that is not a finite number is a gap in the line. */
   readonly values: readonly number[];
-  /** `zero` (default) draws against a baseline of zero, so loads can be compared; `fit` draws against the samples' own range, to show a change in a value that hardly moves. */
+  /** `zero` (default) draws against a baseline of zero, so loads can be compared; `fit` draws against the samples' own range, which is never less than a tenth of the value, to show a change in a value that hardly moves. */
   readonly scale?: SparklineScale | undefined;
   /** The value at the top of the track, with `zero`: the line of a load that is a percent of one core has 100. Default: the highest sample. */
   readonly max?: number | undefined;
+  /** The samples a full line holds. With it the newest sample is on the right edge and the line grows from there at the spacing of a full one, so a series that is not full yet does not stretch across the box. Default: as many as it was given. */
+  readonly capacity?: number | undefined;
   readonly tone?: SparklineTone | undefined;
   readonly width?: SparklineWidth | undefined;
 } & DataAttributes;
@@ -27,8 +29,8 @@ export type SparklineProps = {
  * A line of recent samples, small enough to sit in a row of text: the trend of a value, with a dot on the newest sample. It is an image named by `label` and takes no focus. Props are closed: no `className`, no `style`; `data-*` passes
  * through. With no sample it draws only its baseline, so a row keeps its shape while it waits for data.
  */
-export function Sparkline({ label, values, scale = 'zero', max, tone = 'neutral', width = 48, ...rest }: SparklineProps) {
-  const { line, last } = geometry(values, width, scale, max);
+export function Sparkline({ label, values, scale = 'zero', max, capacity, tone = 'neutral', width = 48, ...rest }: SparklineProps) {
+  const { line, last } = geometry(values, width, scale, max, capacity);
   return (
     <svg
       {...dataAttributes(rest)}
