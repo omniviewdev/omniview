@@ -1,9 +1,16 @@
 import type { MouseEventHandler } from 'react';
 import type { VirtualRow } from '../../table/useVirtualRows';
+import bars from '../../shared/placeholder.module.css';
 import styles from './DataTable.module.css';
 import { Row, type Pins } from './Row';
 import type { DataTableColumn, DataTableSelection } from './types';
 import type { SortedRow } from './useRowModel';
+
+/** The placeholder rows of a table that is loading: the mock's eight (core.js `H.skeleton`). */
+const PLACEHOLDER_ROWS = 8;
+
+/** The width of one bar in percent: the mock's own formula, so a placeholder is the same every time. */
+const barWidth = (row: number, column: number) => 40 + ((row * 37 + column * 53) % 51);
 
 type BodyProps<TRow> = {
   readonly rows: ReadonlyArray<SortedRow<TRow>>;
@@ -24,6 +31,8 @@ type BodyProps<TRow> = {
   readonly groupStart: ((row: TRow) => boolean) | undefined;
   /** The count of cell slots: the columns, and the selection column when there is one. */
   readonly span: number;
+  /** Draw placeholder rows in place of rows (`DataTableProps.pending`). */
+  readonly placeholder: boolean;
   /** The table's one click handler. */
   readonly onClick: MouseEventHandler<HTMLTableSectionElement>;
 };
@@ -32,11 +41,28 @@ type BodyProps<TRow> = {
  * The rows in the window, in normal flow between two spacer rows that stand for the rows above and below it (plan 3.3 item 2; the
  * layout the measurement chose, `docs/ui-next/baseline/`). The body has one click handler for all rows.
  */
-export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, reason, reasonId, pins, menu, groupStart, span, onClick }: BodyProps<TRow>) {
+export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, selection, reason, reasonId, pins, menu, groupStart, span, placeholder, onClick }: BodyProps<TRow>) {
   const first = items[0];
   const last = items.at(-1);
   const above = first === undefined ? 0 : first.start;
   const below = last === undefined ? 0 : Math.max(0, totalSize - last.start - rowHeight);
+  if (placeholder) {
+    return (
+      <tbody aria-hidden="true">
+        {Array.from({ length: PLACEHOLDER_ROWS }, (_, index) => (
+          <tr key={index} className={styles.row} data-ov-placeholder="">
+            {selection === undefined ? null : <td className={styles.cell} data-ov-kind="select" />}
+            {columns.map((column, position) => (
+              <td key={column.id} className={styles.cell} data-ov-align={column.align === 'end' ? 'end' : undefined} data-ov-flexible={column.fit === 'fixed' ? undefined : ''}>
+                {column.hideHeader === true && column.sortKey === undefined ? null : <span className={bars.bar} data-ov-bar="" style={{ '--_w': `${String(barWidth(index, position))}%` }} />}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    );
+  }
+
   return (
     <tbody onClick={onClick}>
       {above > 0 ? <Spacer height={above} span={span} /> : null}

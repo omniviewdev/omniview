@@ -511,3 +511,36 @@ describe('a start that fails with an error', () => {
     expect(shown(result)).toEqual({ phase: 'error', message: 'The operation could not be completed.' });
   });
 });
+
+describe('recovery of a page that saw the server fail', () => {
+  const refused = status('ERROR', { error: 'Connection Refused', details: 'The connection was refused.' });
+
+  it.each([
+    ['the window was focused', async () => { act(() => { window.dispatchEvent(new Event('focus')); }); }],
+    ['Retry was pressed', async (result: { current: { retry: () => Promise<void> } }) => { await act(async () => { await result.current.retry(); }); }],
+  ])('shows the connection connected again when the host says it answers, whichever way %s and saw the failure first', async (_name, saw) => {
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+
+    transport.check.mockResolvedValue(refused);
+    await saw(result);
+    await waitFor(() => expect(result.current.phase).toBe('error'));
+
+    emit('connection/status', { pluginID: 'kubernetes', connectionID: 'cluster', status: 'CONNECTED' });
+    expect(result.current.phase).toBe('connected');
+    expect(result.current.message).toBeUndefined();
+  });
+
+  it('shows what the host found when it says the connection stopped answering, with its line', async () => {
+    transport.check.mockResolvedValue(status('CONNECTED'));
+    const { result } = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(result.current.phase).toBe('connected'));
+
+    emit('connection/status', {
+      pluginID: 'kubernetes', connectionID: 'cluster', status: 'FAILED',
+      error: { type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The source is unavailable.', code: 'UNAVAILABLE', recovery: 'reconnect' },
+    });
+    expect(result.current).toMatchObject({ phase: 'error', message: 'The source is unavailable.' });
+  });
+});

@@ -19,3 +19,9 @@ export const WithCount = () => <Draft initial="orders" count="3 of 12" />;
 
 /** The text cannot be searched for: the field and its lane take the error colour, and the field says so to assistive technology. */
 export const Invalid = () => <Draft initial="(orders" count="Invalid pattern" invalid />;
+
+/** The collection has nothing to search yet (it is loading): the field keeps its place and stays editable, with its edge drawn as unavailable and the field marked busy. What is typed is a draft the page applies when the rows arrive. */
+export const Pending = () => {
+  const [draft, setDraft] = useState('orders');
+  return <SearchField label="Search items" value={draft} onValueChange={setDraft} pending />;
+};

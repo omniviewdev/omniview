@@ -239,7 +239,7 @@ describe('structured list refresh', () => {
       expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Loading' })).toHaveAttribute('aria-disabled', 'true');
       fireEvent.click(retry);
       expect(nextRefresh).not.toHaveBeenCalled();
-      expect(screen.queryByRole('table')).toBeNull();
+      expect(screen.getAllByRole('row')).toHaveLength(1);
 
       const deniedRetry = vi.fn();
       rerender(page({
@@ -354,7 +354,7 @@ describe('the filter list through the real toolbar and table', () => {
     const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
     expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
     expect(screen.queryByText('0 Items')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryAllByRole('row').filter((row) => !row.hasAttribute('data-ov-placeholder') && row.closest('tbody') !== null)).toEqual([]);
 
     rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'page', enumeration: 'partial' }, [])} />);
     expect(screen.getByText('No Items loaded in the selected scope yet')).toBeVisible();
@@ -365,6 +365,129 @@ describe('the filter list through the real toolbar and table', () => {
     rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
     expect(screen.getByText('No Items match')).toBeVisible();
     expect(screen.getByText('0 of 5 Items')).toBeVisible();
+  });
+
+  it('draws the search lane, the filters and the table header at once while the list loads, and the lane takes text once the rows are here', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} />);
+    expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
+    expect(search().getAttribute('aria-busy')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    expect(search().hasAttribute('aria-busy')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Add filter' }).hasAttribute('aria-disabled')).toBe(false);
+    expect(names()).toHaveLength(5);
+  });
+
+  it('says a view that is reopening is loading, not that its data is stale: no error flashes while the source says it is on its way', () => {
+    const reopening: ListFilterSource<Item> = { ...source({ access: 'stale', received: 'none' }, []), state: { kind: 'loading' }, complete: false };
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={reopening} />);
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText('Items data is stale')).toBeNull();
+
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...reopening, state: { kind: 'failed', message: 'Current results are not available.' } }} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Current results are not available.');
+    expect(screen.queryByText('Items data is stale')).toBeNull();
+  });
+
+  it('keeps one toolbar from the first frame: its focus and what was typed while the list loaded survive, and the text is applied when the rows arrive', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    const input = search();
+    input.focus();
+    fireEvent.change(input, { target: { value: 'beta' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(document.activeElement).toBe(input);
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    expect(search()).toBe(input);
+    expect(document.activeElement).toBe(input);
+    expect(input).toHaveValue('beta');
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+  });
+
+  it('clears a saved search that was restored under a loading list when the person cleared the field before the rows arrived', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    const input = search();
+    fireEvent.change(input, { target: { value: 'beta' } });
+    fireEvent.change(input, { target: { value: '' } });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(input).toHaveValue('');
+    expect(names()).toHaveLength(5);
+  });
+
+  it('applies a draft typed under a list that was ready, then reloaded, when the same scope returns', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    fireEvent.change(search(), { target: { value: 'beta' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+  });
+
+  it('clears a search that was typed under a loading list and applied when the rows arrived: the field, the list and the draft agree', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    fireEvent.change(search(), { target: { value: 'beta' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source()} />);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+    fireEvent.change(search(), { target: { value: '' } });
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(search()).toHaveValue('');
+    expect(names()).toHaveLength(5);
+  });
+
+  it('keeps one toolbar across a source that opens again under another key: focus and a draft typed in the gap survive A, pending, B', () => {
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ contextKey: 'items/east' })} />);
+    const input = search();
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none', contextKey: 'pending' }, [])} />);
+    input.focus();
+    fireEvent.change(search(), { target: { value: 'beta' } });
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={source({ contextKey: 'items/east:2' })} />);
+    expect(search()).toBe(input);
+    expect(document.activeElement).toBe(input);
+    act(() => {
+      vi.advanceTimersByTime(600);
+    });
+    expect(names()).toEqual(['beta/core']);
+  });
+
+  it('keeps the header and the selection column the page offered while its rows load or are read again, so no column moves when they arrive', () => {
+    const hint = [{ id: 'delete', label: 'Delete selected', icon: 'trash' as const, tone: 'danger' as const }];
+    const heads = () => screen.getAllByRole('columnheader').map((head) => head.getAttribute('data-ov-kind') ?? head.textContent);
+    const { rerender } = render(<ListPage kind="filter-list" definition={DEFINITION} source={source({ received: 'none' })} selectionHint={hint} />);
+    const loadingHeads = heads();
+    expect(loadingHeads[0]).toBe('select');
+    rerender(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} selectionHint={hint} />);
+    expect(heads()).toEqual(loadingHeads);
+    expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
+  });
+
+  it('says it is refreshing in the footer, beside the rows it keeps, while a list is read again', () => {
+    render(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} />);
+    expect(names()).toHaveLength(5);
+    expect(screen.getByText('Refreshing…')).toBeVisible();
   });
 
   it('keeps descriptions and counts separate from option names before and after counts arrive', () => {
@@ -467,8 +590,9 @@ describe('the filter list through the real toolbar and table', () => {
     const pending = source({ received: 'none', enumeration: 'unknown', contextKey: 'pending' });
     rerender(<ListPage kind="filter-list" definition={definition} source={pending} />);
     expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
-    expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.getByRole('searchbox')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('searchbox')).toHaveValue('');
+    expect(screen.getAllByRole('row')).toHaveLength(1);
 
     const replacement = source({ contextKey: 'items/west' }, [{ name: 'zeta', state: 'running', node: 'Worker-02' }]);
     rerender(<ListPage kind="filter-list" definition={definition} source={replacement} />);
@@ -1518,12 +1642,13 @@ describe('a stale reply: the last rows stay on screen', () => {
       expect(checkbox('alpha/core')).not.toHaveAttribute('aria-disabled');
     });
 
-    it('has no column of checkboxes where the page shows no table, and so leaves the skeleton as it is', () => {
+    it('has no column of checkboxes where the table is only placeholder rows, and so leaves them as they are', () => {
       render(listed(stale([], { received: 'none', contextKey: 'pending' })));
       expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
       expect(screen.queryByRole('checkbox')).toBeNull();
-      // The skeleton counts the columns it will have: the selection's is not among them until there are rows.
-      expect(document.querySelector('[data-ov-skeleton-row]')?.getAttribute('style')).toContain('--_cols: 1');
+      // The placeholder rows are the table's own, with the columns it will have: the selection's is not among them until there are rows.
+      expect(document.querySelectorAll('[data-ov-placeholder]')).toHaveLength(8);
+      expect(document.querySelector('[data-ov-placeholder]')?.querySelectorAll('td')).toHaveLength(1);
     });
 
     it('keeps the header\'s labelled commands, unavailable, and writes no line for them that would move the page', () => {
@@ -1634,7 +1759,8 @@ describe('a stale reply: the last rows stay on screen', () => {
     render(page(stale([], { received: 'none', contextKey: 'pending' })));
     expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.queryByRole('table')).toBeNull();
+    // The table's own placeholder rows are the loading, not a stale page's rows.
+    expect(document.querySelector('table[data-ov-loading]')).not.toBeNull();
     advance(STALE_GRACE_MS * 2);
     expect(screen.queryByRole('img', { name: /Items/ })).toBeNull();
     expect(screen.queryAllByText(/out of date/, { selector: '[role="status"]' })).toHaveLength(0);
@@ -1709,7 +1835,7 @@ describe('a stale reply: the last rows stay on screen', () => {
     }) };
     const { rerender } = render(page(stale(), memory));
     expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
-    expect(screen.queryByRole('table')).toBeNull();
+    expect(document.querySelector('table[data-ov-loading]')).not.toBeNull();
     expect(memory.write).not.toHaveBeenCalled();
 
     rerender(page(source(), memory));

@@ -86,6 +86,8 @@ export type ListPageDefinition<TRow> = {
   readonly defaultSort?: DataTableSort | undefined;
   /** Lines in a row: 1, or 2 for an identity over a second line. */
   readonly lines: 1 | 2;
+  /** The tile that leads the identity cell, when it is taller than a row's text (20 px): rows are then as tall as the tile, in the placeholders and in the rows alike. Absent: the density's own row. */
+  readonly rowGlyph?: 20 | undefined;
   /** The identity of a row: the source's own key, never a field a person can edit. */
   readonly getRowKey: (row: TRow) => string;
   /** Everything a person can read in the row, in lower case. The search is a substring match on it, as the design's search is. */

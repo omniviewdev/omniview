@@ -72,6 +72,8 @@ export function DataTable<TRow>({
   rowsAreImmutable = false,
   maxHeight,
   rowMenu,
+  pending = false,
+  rowGlyph,
   groupStart,
   ...rest
 }: DataTableProps<TRow>) {
@@ -87,6 +89,7 @@ export function DataTable<TRow>({
   const windowed = useVirtualRows({ count: sorted.length, getScrollElement: () => regionRef.current, rowHeight, overscan: OVERSCAN, rangeStep: RANGE_STEP });
 
   const hasSelection = selection !== undefined;
+  const placeholder = pending && sorted.length === 0;
   // The selection is unavailable for a reason: its column stays, its checkboxes say why and do nothing. A blank reason is no reason, as a command reads its own.
   const reasonId = useId();
   const unavailable = selection?.disabledReason;
@@ -169,6 +172,7 @@ export function DataTable<TRow>({
       aria-label={label}
       tabIndex={0}
       data-ov-lines={lines}
+      data-ov-glyph={rowGlyph}
       style={{ '--_max-height': maxHeight === undefined ? undefined : `${maxHeight}px`, '--_cover-start': coverStart === 0 ? undefined : `${coverStart}px`, '--_cover-end': coverEnd === 0 ? undefined : `${coverEnd}px` }}
       data-ov-scrolled={scrolled ? '' : undefined}
       onScroll={(event) => {
@@ -184,6 +188,7 @@ export function DataTable<TRow>({
       onMouseDownCapture={onPress}
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
+      {placeholder ? <span className={styles.hidden} role="status" aria-busy="true" aria-label={`Loading ${label}`} /> : null}
       {selectReason === undefined ? null : (
         <span id={reasonId} hidden>
           {selectReason}
@@ -201,6 +206,7 @@ export function DataTable<TRow>({
         }}
         aria-rowcount={sorted.length + 1}
         data-ov-activatable={onRowActivate === undefined ? undefined : ''}
+        data-ov-loading={placeholder ? '' : undefined}
       >
         <colgroup>
           {plan.widths.map((columnWidth, slot) => (
@@ -231,6 +237,7 @@ export function DataTable<TRow>({
           menu={rowMenu}
           groupStart={sort === undefined ? groupStart : undefined}
           span={fitted.length}
+          placeholder={placeholder}
           onClick={onBodyClick}
         />
       </table>

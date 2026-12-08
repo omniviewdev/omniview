@@ -1,7 +1,7 @@
 import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
-import { DetailPage, headingOf, ListPage, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
+import { DetailPage, headingOf, ListPage, recallOffered, rememberOffered, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ListStatusPage } from '../../page/ListPage';
 import {
@@ -771,7 +771,10 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const history = useHistory(historyHosts, entry.id, readIn);
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(chosen === undefined ? {} : { scope: chosen }), ...(ask === undefined ? {} : { deleteResources: ask }) }), [entry.id, pageId, connection, panelHost, history, chosen, ask]);
   const view = page.usePage(context);
-  const { frame, source } = view;
+  const { frame } = view;
+  const source = view.source;
+  // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
+  const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, chosen ?? null]), [entry.id, entry.generation, readIn, pageId, chosen]);
   const { refresh, refreshing, state } = source;
   const { deleteTarget, selectionIdentity } = view;
   const ready = state.kind === 'ready' && !refreshing;
@@ -809,6 +812,13 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       subscribe: deletion?.subscribe,
     };
   }, [commands, deletion, selectionIdentity, selectionScope]);
+  // What the page offered the last time it was ready is what its toolbar and table keep a place for while the rows load or are read again: nothing is predicted from what the host could offer any page.
+  const selectionHint = useMemo(() => state.kind === 'loading' || refreshing ? recallOffered(listKey) : undefined, [state.kind, refreshing, listKey]);
+  useLayoutEffect(() => {
+    if (listKey !== undefined && state.kind === 'ready' && !refreshing) {
+      rememberOffered(listKey, selectionOptions?.actions.map(({ id, label, icon, tone }) => ({ id, label, icon, tone })) ?? []);
+    }
+  }, [listKey, state.kind, refreshing, selectionOptions]);
   const ownerKey = useMemo(() => page.kind === 'filter-list' ? JSON.stringify([entry.id, pageId]) : undefined, [entry.id, pageId, page.kind]);
   const withMenus: NonNullable<ListPageProps<TRow>['withMenus']> = (rows, draw, scope, visibleRows, verifyFilter) => (
     <>
@@ -832,11 +842,11 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
       return <ListStatusPage definition={page.definition} state={{ kind: 'error', message: 'This plugin did not supply a valid filtering source.' }} />;
     }
 
-    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} legacyFilterScope={memory.legacyFilterScope}
+    return <ListPage kind="filter-list" definition={page.definition} source={source} memory={memory} ownerKey={ownerKey} selectionHint={selectionHint} legacyFilterScope={memory.legacyFilterScope}
       selection={selectionOptions} withMenus={withMenus} />;
   }
 
-  return <ListPage definition={page.definition} source={source} memory={memory} selection={selectionOptions} withMenus={withMenus} />;
+  return <ListPage definition={page.definition} source={source} memory={memory} selectionHint={selectionHint} selection={selectionOptions} withMenus={withMenus} />;
 }
 
 /** A readable scope gets its own evidence identity, even if it returns after being withdrawn. */

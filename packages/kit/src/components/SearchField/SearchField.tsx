@@ -1,5 +1,6 @@
 import { useId, useRef, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { usePending } from '../../shared/pending';
 import { Icon } from '../Icon';
 import styles from './SearchField.module.css';
 
@@ -22,6 +23,11 @@ export type SearchFieldProps = {
   readonly count?: string | undefined;
   /** The text cannot be searched for (a malformed pattern): the field and its count take the error colour. */
   readonly invalid?: boolean | undefined;
+  /**
+   * The collection has nothing to search yet (it is loading): the field keeps its place and stays editable, with the edge and the glyph drawn as unavailable and the field marked busy. What is typed is a draft: the caller
+   * applies it when the collection can be searched. Absent, the field takes it from the `DataView` it sits in.
+   */
+  readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 /**
@@ -30,7 +36,8 @@ export type SearchFieldProps = {
  * submits it. It is one tab stop: the clear button is for the pointer, Escape is the keyboard's way. Props are closed: no `className`,
  * no `style`, no `title`; `data-*` passes through to the input.
  */
-export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, ...rest }: SearchFieldProps) {
+export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, pending: ownPending, ...rest }: SearchFieldProps) {
+  const pending = usePending(ownPending);
   const input = useRef<HTMLInputElement>(null);
   const laneId = useId();
   const counted = count !== undefined;
@@ -52,7 +59,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   };
 
   return (
-    <div className={styles.root} data-ov-counted={counted ? 'true' : undefined}>
+    <div className={styles.root} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined}>
       <Icon name="search" />
       <input
         {...dataAttributes(rest)}
@@ -61,6 +68,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
         type="search"
         aria-label={label}
         aria-invalid={invalid === true ? 'true' : undefined}
+        aria-busy={pending ? 'true' : undefined}
         aria-describedby={counted ? laneId : undefined}
         placeholder={placeholder ?? label}
         autoComplete="off"

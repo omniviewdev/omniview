@@ -168,6 +168,11 @@ export type TerminalFeedSnapshot = {
   readonly exit?: TerminalExit | undefined;
   /** The program the session runs, as its producer names it (`zsh`), when it says. It names the tab, and the card's shell. */
   readonly program?: string | undefined;
+  /**
+   * How the shell of a session inside a resource was chosen, as its provider reported it: the name of the program its path resolves to when that is another one (`busybox` behind `sh`), and the shells tried before it that the
+   * resource does not have, in order. Absent when the producer did not say (the host's own terminals, a provider that does not report).
+   */
+  readonly shellChoice?: { readonly target?: string | undefined; readonly missing: readonly string[] } | undefined;
   /** Set when this page lost a terminal that still runs (T2-go `DETACHED`): the state is `ended` for this page, the process is not. Input is off; nothing more comes. */
   readonly detached?: TerminalDetached | undefined;
   /** The host did not know this feed's writer when its stream came back (a host restart, an evicted writer), or applied none of what was resent: what was typed while the connection was away may be lost, and the lane says so until the next thing is typed. */

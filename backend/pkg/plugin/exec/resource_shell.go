@@ -44,10 +44,12 @@ func isResourceProcessID(id string) bool { return strings.HasPrefix(id, resource
 
 // ResourceShellAttachment is returned only to the launching window. Read the provider's first
 // attach replay before calling ReadResourceShell for later output. Neither ID is persisted.
+// Shell is the provider's report of the shell it started, when the replay had it.
 type ResourceShellAttachment struct {
-	ID         string `json:"id"`
-	Attachment string `json:"attachment"`
-	Replay     []byte `json:"replay"`
+	ID         string                 `json:"id"`
+	Attachment string                 `json:"attachment"`
+	Replay     []byte                 `json:"replay"`
+	Shell      *ResourceShellIdentity `json:"shell,omitempty"`
 }
 
 type resourceShellRequest struct {
@@ -151,10 +153,14 @@ func (c *controller) createResourceShell(ctx context.Context, owner shellOwner, 
 	if pc == nil {
 		return nil, shellUnavailable()
 	}
+	labels, err := c.withRemoteShells(nil)
+	if err != nil {
+		return nil, err
+	}
 	// reserveShell binds the private ID and registered command. No legacy resource body is sent.
 	opts := sdkexec.SessionOptions{
 		Params:         r.Params,
-		Labels:         nil,
+		Labels:         labels,
 		ID:             "",
 		ResourcePlugin: "",
 		ResourceKey:    "",
@@ -223,8 +229,10 @@ func (c *controller) launchReservedResourceShell(
 		return nil, c.launchFailure(caller, s, err)
 	}
 	c.mu.Lock()
+	var shell *ResourceShellIdentity
 	if c.resourceShells[s.id] == s && s.lifetime.Err() == nil && c.streams[s.plugin].done == s.stream.done && launch.Err() == nil {
 		s.created = created
+		shell = s.output.takeShell()
 		published = true
 	}
 	c.mu.Unlock()
@@ -234,7 +242,7 @@ func (c *controller) launchReservedResourceShell(
 	if replay == nil {
 		replay = []byte{} // always base64 text on the wire, including an empty replay
 	}
-	return &ResourceShellAttachment{ID: s.id, Attachment: s.attachment, Replay: replay}, nil
+	return &ResourceShellAttachment{ID: s.id, Attachment: s.attachment, Replay: replay, Shell: shell}, nil
 }
 
 func (c *controller) attachResourceProcess(pc *sdktypes.PluginContext, s *resourceShell, created time.Time) ([]byte, error) {
@@ -255,6 +263,12 @@ func (c *controller) attachResourceProcess(pc *sdktypes.PluginContext, s *resour
 		c.mu.Lock()
 		s.output.produced = true
 		s.output.reason = nil // an error frame that came before the host had the replay was taken for the end of a shell that wrote nothing
+		// The replay is the start of the output. A report that it holds only part of goes back before the frames that came after it, and the reads wait for the rest.
+		var ready bool
+		if replay, ready = s.output.identify(replay, false); !ready {
+			s.output.pending = append(slices.Clone(replay), s.output.pending...)
+			replay = []byte{}
+		}
 		c.mu.Unlock()
 	}
 	// Attach also succeeds against the SDK's retained output after process exit. Prove the process independently.
