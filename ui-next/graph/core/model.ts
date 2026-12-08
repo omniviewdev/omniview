@@ -796,7 +796,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const syncDetails = (access: Access): void => {
     const now = sceneNow();
     const picked = selection?.kind === 'node' && now !== undefined ? now.byId.get(selection.id) : undefined;
-    if (access.kind !== 'ready' || picked === undefined || graph.kind !== 'ready' || request.compare !== undefined) {
+    // A resource that a relationship only names has no state at the time shown: there is nothing to read, and the inspector says so.
+    if (access.kind !== 'ready' || picked === undefined || picked.unresolved || graph.kind !== 'ready' || request.compare !== undefined) {
       detailsLane.stop();
       details = undefined;
       return;
@@ -882,7 +883,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const syncGone = (access: Access): void => {
     const drawn = sceneNow();
     const centre = drawn === undefined ? undefined : drawn.byId.get(drawn.centreId);
-    if (access.kind !== 'ready' || graph.kind !== 'ready' || centre === undefined || centre.state === 'live') {
+    if (access.kind !== 'ready' || graph.kind !== 'ready' || centre === undefined || centre.unresolved || centre.state === 'live') {
       goneLane.stop();
       gone = { kind: 'idle' };
       return;

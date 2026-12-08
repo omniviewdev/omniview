@@ -997,7 +997,7 @@ func TestGraphHistoryAcceptsRequestsAtTheirBounds(t *testing.T) {
 		return graphhistory.NeighbourhoodResult{Nodes: []graphhistory.Node{{Ref: historyRef("web-0")}}}, nil
 	}
 	fixture.backend.statement = func(graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
-		return graphhistory.StatementResult{EnvelopeVersion: 1, Envelope: []byte(`{}`)}, nil
+		return graphhistory.StatementResult{EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Envelope: []byte(`{"version":1}`)}, nil
 	}
 	fixture.backend.changes = func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
 		return graphhistory.ChangesResult{}, nil

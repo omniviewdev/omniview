@@ -58,6 +58,22 @@ describe('the marks of a comparison', () => {
     expect(Object.fromEntries(data.marks.nodes)).toEqual({ [key('sprockets', 's2')]: 'added' });
   });
 
+  it('marks nothing of a resource that one read holds only because a relationship names it: the history has no state of it then, so that it was not there is unknown', () => {
+    const named = neighbourhood([node('widgets', 'w1', 0), node('sprockets', 's2', 1, 'live', [], true)], [edge(0, 1)]);
+    const recorded = neighbourhood([node('widgets', 'w1', 0), node('sprockets', 's2', 1)], [edge(0, 1)]);
+
+    for (const data of [compareOf(read(named, recorded), ENDS), compareOf(read(recorded, named), ENDS), compareOf(read(named, named), ENDS)]) {
+      expect(data.marks.nodes.get(key('sprockets', 's2'))).toBeUndefined();
+      expect(data.unknown.has(key('sprockets', 's2'))).toBe(true);
+      expect(data.counts).toEqual({ added: 0, removed: 0, changed: 0, unknown: 1 });
+      expect(data.marks.edges.size).toBe(0);
+    }
+
+    const drawn = compareOf(read(recorded, named), ENDS).read.nodes.find((held) => held.resource.reference.address.id === 's2');
+    expect(drawn?.unresolved, 'the union draws the read that holds a state of it').toBe(false);
+    expect(compareOf(read(named, recorded), ENDS).read.nodes.find((held) => held.resource.reference.address.id === 's2')?.unresolved).toBe(false);
+  });
+
   it('says a change was found after a gap, and what bound cut each neighbourhood', () => {
     const data = compareOf(read(neighbourhood([node('widgets', 'w1', 0)], [], {}, ['depth']), B, [changePage([nodeChange('modified', '150', 'widgets', 'w1', '120')])], true), ENDS);
 

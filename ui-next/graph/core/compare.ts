@@ -26,7 +26,7 @@ export type CompareData = {
   /** The union of the two neighbourhoods, in the shape of one, for the scene. */
   readonly read: GraphHistoryNeighbourhood;
   readonly marks: CompareMarks;
-  /** The ids of the resources that are in one read only and whose population was not observed at the time of the other: they are drawn as last known, with no mark. */
+  /** The ids of the resources that are in one read only and whose population was not observed at the time of the other, and of those that a read holds only because a relationship names them: they are drawn as last known, with no mark. */
   readonly unknown: ReadonlySet<string>;
   readonly counts: { readonly added: number; readonly removed: number; readonly changed: number; readonly unknown: number };
   readonly changes: readonly GraphHistoryChanges[];
@@ -51,9 +51,12 @@ const edgesOf = (side: GraphHistoryNeighbourhood, keys: readonly string[]): Keye
 export function compareOf(read: CompareRead, ends: { readonly a: string; readonly b: string }): CompareData {
   const keysA = read.a.nodes.map((node) => resourceKeyOf(node.resource.reference.address));
   const keysB = read.b.nodes.map((node) => resourceKeyOf(node.resource.reference.address));
-  // A resource is there at a time when the read of that time holds it, whatever state the read gives it: that state says how it stands now, not then.
+  // A resource is there at a time when the read of that time holds it, whatever state the read gives it: that state says how it stands now, not then. A resource that a read holds only because a relationship names it (the history holds no state of it
+  // then) is not there in that sense, and is not known to be missing either: it is neither added nor removed, but unknown.
   const inA = new Set(keysA);
   const inB = new Set(keysB);
+  const referredA = new Set(read.a.nodes.filter((node) => node.unresolved).map((node) => resourceKeyOf(node.resource.reference.address)));
+  const referredB = new Set(read.b.nodes.filter((node) => node.unresolved).map((node) => resourceKeyOf(node.resource.reference.address)));
 
   // The nodes of the union: those of the later time as it read them, then what only the earlier one had. The root first, the rest by distance from it.
   const merged = new Map<string, GraphHistoryNode>();
@@ -62,7 +65,9 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
   });
   read.a.nodes.forEach((node, index) => {
     const key = keysA[index] ?? '';
-    if (!merged.has(key)) {
+    const held = merged.get(key);
+    // Of a resource that one read holds only as referred to, the read that holds a state of it draws it.
+    if (held === undefined || (held.unresolved && !node.unresolved)) {
       merged.set(key, node);
     }
   });
@@ -110,6 +115,11 @@ export function compareOf(read: CompareRead, ends: { readonly a: string; readonl
   const nodes = new Map<string, GraphMark>();
   const unknown = new Set<string>();
   for (const [key, node] of merged) {
+    if (referredA.has(key) || referredB.has(key)) {
+      unknown.add(key);
+      continue;
+    }
+
     const address = node.resource.reference.address;
     const earlier = inA.has(key);
     const later = inB.has(key);

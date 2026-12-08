@@ -414,7 +414,7 @@ describe('the axis', () => {
     const range = made.model.getSnapshot().axis.range;
     const inside = BigInt(range.to) - 3_600_000_000n;
     made.host.calls.changes[0]?.resolve(changes([String(inside), String(inside + 1n)]));
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [] }]));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
     await settle();
 
     const { axis } = made.model.getSnapshot();
@@ -453,7 +453,7 @@ describe('the axis', () => {
 
   it('says there are too many gaps to draw when the coverage was cut, and draws no bands', async () => {
     const made = await drawn();
-    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: '' }, observedSince: '', gaps: [] }], true));
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: '' }, firstObserved: '1', observedSince: '', gaps: [] }], true));
     await settle();
 
     expect(made.model.getSnapshot().axis).toMatchObject({ coverage: 'too-many-gaps', bands: undefined });
@@ -521,6 +521,18 @@ describe('the selection and the inspector', () => {
     expect(made.model.getSnapshot().details).toEqual({ kind: 'failed' });
     made.model.retry('details');
     expect(made.host.calls.history).toHaveLength(2);
+  });
+
+  it('reads nothing of a resource that a relationship only names: the history holds no state of it at the time shown, and the inspector says so', async () => {
+    const made = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: '1764931338000000' } });
+    made.host.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's9', 1, 'removed', CHECKOUT, true)], [edge(0, 1)]));
+    await settle();
+    made.model.select({ kind: 'node', id: resourceKeyOf(address('sprockets', 's9', CHECKOUT)) });
+
+    expect(made.model.getSnapshot().inspector?.kind).toBe('node');
+    expect(made.model.getSnapshot().details).toBeUndefined();
+    expect(made.host.calls.history).toHaveLength(0);
+    expect(made.model.getSnapshot().inspector).toMatchObject({ node: { unresolved: true, state: 'removed' } });
   });
 
   it('is kept in the tab’s memory, and restored with it when the page comes back', async () => {
@@ -859,6 +871,16 @@ describe('a resource that is gone', () => {
     expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'ready', gone: undefined });
   });
 
+  it('reads nothing of when a resource ended that the graph is centred on and a relationship only names: it has no state at that time, so nothing of it was removed', async () => {
+    const made = await opened({ params: PAST });
+    made.host.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT, true)]));
+    await settle();
+
+    expect(made.host.calls.history).toHaveLength(0);
+    expect(made.model.getSnapshot().centreGone).toEqual({ kind: 'idle' });
+    expect(made.model.getSnapshot().scene?.byId.get(made.model.getSnapshot().scene?.centreId ?? '')?.unresolved).toBe(true);
+  });
+
   it('forgets it when the graph is read for another resource', async () => {
     const made = await opened({ params: PAST });
     made.host.calls.neighbourhood[0]?.resolve(GONE);
@@ -959,7 +981,7 @@ describe('the History view', () => {
   const ROUTE = { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' };
   const NEWEST = version('3000000000000000', '', { labels: { app: 'checkout', tier: 'web' } });
   const OLDER = version('1000000000000000', '3000000000000000');
-  const GAP = { population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [{ from: '2000000000000000', to: '2500000000000000' }] };
+  const GAP = { population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '2000000000000000', to: '2500000000000000' }] };
 
   /** A page on the History view with its versions and gaps read. */
   async function listed(): Promise<World & { readonly detach: () => void }> {

@@ -115,8 +115,8 @@ export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest)
 }
 
 /**
- * Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the opaque,
- * versioned envelope of the history. It is for the host's own Graph page: a plugin's views use the typed reads.
+ * Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the versioned
+ * envelope of the history, which the host checks against the rules of the seam and passes on. It is for the host's own Graph page: a plugin's views use the typed reads.
  * 
  * A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor
  * can show what is wrong beside the text, whether the statement was to run or to be explained. Any other failure is

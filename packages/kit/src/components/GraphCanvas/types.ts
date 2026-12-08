@@ -7,8 +7,8 @@ import type { GraphEngine } from './engine';
 
 /**
  * What a node says about the thing it stands for. `present` exists in the graph's own time; `removed` is gone (dashed ring, no live action); `last-seen` was seen before a
- * gap and not known since (hatched fill, clock badge); `unknown` could not be observed (dotted ring, "?"); `unavailable` is connected but not shown yet (dotted ring, no arrow
- * on its connection); `group` stands for several things that were left out, with a count.
+ * gap and not known since (hatched fill, clock badge); `unknown` is known by name only: it could not be observed, or only a connection names it and nothing was recorded of what it is (dotted ring, "?");
+ * `unavailable` is connected but not shown yet (dotted ring, no arrow on its connection); `group` stands for several things that were left out, with a count.
  */
 export type GraphNodeState = 'present' | 'removed' | 'last-seen' | 'unknown' | 'unavailable' | 'group';
 

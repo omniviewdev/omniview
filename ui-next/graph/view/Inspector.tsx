@@ -76,20 +76,20 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
     ...address.scope.map((entry) => ({ label: dimensionLabel(entry.dimension), value: entry.value })),
     ...(ready === undefined ? [] : [{ label: INSPECTOR.began, value: whenText(ready.recorded.began, say, 'row') }]),
   ];
-  const notice = inspectorNotice({ unobserved: node.unobserved, removed: ready?.removed?.when }, say);
+  const notice = inspectorNotice({ unresolved: node.unresolved, unobserved: node.unobserved, removed: ready?.removed?.when }, say);
   return (
     <InspectorPanel
       title={address.id}
       visual={inspector.visual}
       meta={state.kindName(address.type)}
-      status={node.unobserved ? { role: 'attention', label: INSPECTOR.lastKnown } : node.state === 'live' ? { role: 'healthy', label: INSPECTOR.stateExists } : { role: 'stopped', label: node.state === 'historical' ? INSPECTOR.replaced : INSPECTOR.removedTitle }}
+      status={node.unresolved ? { role: 'attention', label: INSPECTOR.notRecorded } : node.unobserved ? { role: 'attention', label: INSPECTOR.lastKnown } : node.state === 'live' ? { role: 'healthy', label: INSPECTOR.stateExists } : { role: 'stopped', label: node.state === 'historical' ? INSPECTOR.replaced : INSPECTOR.removedTitle }}
       rows={rows}
       notice={notice}
       onClose={() => {
         model.select(undefined);
       }}
     >
-      <DetailsState model={model} details={details} />
+      {node.unresolved ? null : <DetailsState model={model} details={details} />}
       {ready?.scanCut === true ? <Notice tone="warning">{INSPECTOR.timesScan}</Notice> : null}
       {ready === undefined ? null : <RecordedFacts recorded={ready.recorded} kindDetails={typeDetailsOf(state, address.type)} />}
       <Relationships state={state} inspector={inspector} />

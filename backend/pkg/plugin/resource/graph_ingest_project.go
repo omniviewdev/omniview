@@ -92,6 +92,17 @@ func clampText(text string, limit int) string {
 	return text[:cut]
 }
 
+// edgeLabel returns the label a declaration gives its edges as the history can hold it: at most the bound of a label of an edge, and
+// none when it is not valid text or holds a control character ([graphhistory.ValidLabelValue]), which the words a person reads for
+// an edge never need.
+func edgeLabel(text string) string {
+	label := clampText(text, graphhistory.MaxEdgeLabelBytes)
+	if !graphhistory.ValidLabelValue(label) {
+		return ""
+	}
+	return label
+}
+
 // ingestLabelKind says what the history records of a label of a member.
 type ingestLabelKind uint8
 
@@ -354,7 +365,7 @@ func (d ingestDeclaration) edges(environment graphhistory.Environment, raw []byt
 		return nil
 	}
 	key := graphhistory.ScopeKey(scope)
-	label := clampText(d.descriptor.Label, graphhistory.MaxEdgeLabelBytes)
+	label := edgeLabel(d.descriptor.Label)
 	edges := make([]graphhistory.Edge, 0, len(names))
 	for _, name := range names {
 		target := graphhistory.Ref{Environment: environment, Type: d.descriptor.TargetType, Scope: key, Name: name}

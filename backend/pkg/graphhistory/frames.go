@@ -13,14 +13,15 @@ import (
 // those bounds, so that the host and a test of it hold a frame to the same rules, and so that an implementation can check
 // a frame it is given by the same.
 
-// Validate refuses an edge the history cannot hold: no relationship, a label of more than MaxEdgeLabelBytes bytes, a
-// target that is not a valid reference, or no origin. Text must be valid: see [ValidText].
+// Validate refuses an edge the history cannot hold: no relationship, a label of more than MaxEdgeLabelBytes bytes or one that
+// holds a control character (see [ValidLabelValue]), a target that is not a valid reference, or no origin. Text must be
+// valid: see [ValidText].
 func (e Edge) Validate() error {
 	if e.Relationship == "" || !ValidText(e.Relationship) {
 		return fmt.Errorf("%w: an edge needs a relationship the history can hold", ErrInvalid)
 	}
-	if len(e.Label) > MaxEdgeLabelBytes || !ValidText(e.Label) {
-		return fmt.Errorf("%w: the label of an edge is at most %d bytes of text the history can hold", ErrInvalid, MaxEdgeLabelBytes)
+	if len(e.Label) > MaxEdgeLabelBytes || !ValidLabelValue(e.Label) {
+		return fmt.Errorf("%w: the label of an edge is at most %d bytes of text the history can hold, with no control character", ErrInvalid, MaxEdgeLabelBytes)
 	}
 	if err := e.Target.Validate(); err != nil {
 		return err

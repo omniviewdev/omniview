@@ -64,8 +64,8 @@ describe('the rows of the list of versions', () => {
 
   it('reads the gaps of every population a coverage read names', () => {
     const populations = [
-      { population: { environment: 'env', type: 'widgets', scope: '' }, observedSince: '', gaps: [{ from: at(1), to: at(2) }] },
-      { population: { environment: 'env', type: 'sprockets', scope: '' }, observedSince: '', gaps: [] },
+      { population: { environment: 'env', type: 'widgets', scope: '' }, firstObserved: at(0), observedSince: '', gaps: [{ from: at(1), to: at(2) }] },
+      { population: { environment: 'env', type: 'sprockets', scope: '' }, firstObserved: at(0), observedSince: '', gaps: [] },
     ];
 
     expect(spansOf(coverageResult(populations))).toEqual([{ from: at(1), to: at(2) }]);

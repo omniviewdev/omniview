@@ -417,7 +417,7 @@ export type GraphHistoryEdgeChange = {
 // @public
 export type GraphHistoryEndReason = '' | 'changed' | 'removed' | 'recreated' | 'absent';
 
-// @public (undocumented)
+// @public
 export type GraphHistoryGap = {
     readonly from: GraphHistoryInstant;
     readonly to: GraphHistoryInstant;
@@ -451,11 +451,12 @@ export type GraphHistoryNeighbourhood = {
     readonly truncation: GraphHistoryTruncation;
 };
 
-// @public (undocumented)
+// @public
 export type GraphHistoryNode = {
     readonly resource: GraphHistoryResource;
     readonly depth: number;
     readonly state: GraphHistoryNodeState;
+    readonly unresolved: boolean;
 };
 
 // @public (undocumented)
@@ -479,6 +480,7 @@ export type GraphHistoryPopulation = {
 // @public (undocumented)
 export type GraphHistoryPopulationCoverage = {
     readonly population: GraphHistoryPopulation;
+    readonly firstObserved: GraphHistoryInstant;
     readonly observedSince: GraphHistoryInstant;
     readonly gaps: readonly GraphHistoryGap[];
 };

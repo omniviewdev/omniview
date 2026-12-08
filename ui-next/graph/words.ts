@@ -237,7 +237,7 @@ export const COMPARE = {
   undated: 'A change that was found after a gap has no time of its own: its row says between which moments it happened.',
   gaps: (count: number): string => `${plural(count, 'stretch', 'stretches')} of this window ${count === 1 ? 'was' : 'were'} not observed. What changed in ${count === 1 ? 'it' : 'them'} is unknown, not absent.`,
   unknown: (count: number): string =>
-    `${plural(count, 'resource', 'resources')} ${count === 1 ? 'is' : 'are'} drawn as last known, with no mark: what ${count === 1 ? 'it is' : 'they are'} was not observed at the earlier or at the later time, so whether ${count === 1 ? 'it was' : 'they were'} there is unknown.`,
+    `${plural(count, 'resource', 'resources')} ${count === 1 ? 'is' : 'are'} drawn as last known, with no mark: what ${count === 1 ? 'it is' : 'they are'} was not observed or not recorded at the earlier or at the later time, so whether ${count === 1 ? 'it was' : 'they were'} there is unknown.`,
   coverageFailed: 'What was observed in this window couldn’t be read, so no gap in it is listed. That is unknown, not absent.',
   failed: 'The comparison couldn’t be read',
   empty: {
@@ -250,7 +250,7 @@ export const COMPARE = {
     removed: 'Removed: it was not there at the later time.',
     changed: 'Changed between the two times.',
     unchanged: 'No change to it was found between the two times.',
-    unknown: 'Not marked: what it is was not observed at one of the two times, so whether it was there is unknown.',
+    unknown: 'Not marked: what it is was not observed or not recorded at one of the two times, so whether it was there is unknown.',
     versionsFailed: 'The two versions couldn’t be read, so nothing is compared.',
     versionsMissing: 'It has no version at one of the two times, so there is nothing to compare.',
   },
@@ -298,6 +298,7 @@ export const CANVAS = {
   keyExists: 'Exists',
   keyRemoved: 'Removed: dashed, no live link',
   keyLastSeen: 'Last seen before a gap',
+  keyUnresolved: 'Referred to, not recorded',
   keyHidden: 'More connections: click to show',
   steps: (count: number): string => plural(count, 'step', 'steps'),
   label: (parts: { readonly resources: number; readonly relationships: number; readonly centre: string; readonly steps: number; readonly when: string }): string =>
@@ -320,6 +321,8 @@ export const BANNER = {
   goneUnknown: 'It no longer exists. What is drawn is what was recorded of it. When it was removed couldn’t be read.',
   replacedTitle: 'This name holds another object now',
   replacedMessage: 'The resource drawn here was replaced: its name is another object now. What is drawn is what was recorded of the earlier one.',
+  unresolvedTitle: 'Only referred to at this time',
+  unresolvedMessage: 'A relationship names this resource at this time, and the history holds no state of it: it was not listed yet, or never. What is drawn around it is what the relationships say.',
   gapTitle: 'Nothing was watching at this time',
   gapMessage: (lastKnown: string, from: string, to: string): string => `The last known state is shown, from ${lastKnown}. Nothing was observed from ${from} to ${to}, so what changed in between is not known.`,
   beforeStartTitle: (start: string): string => `History starts on ${start}`,
@@ -426,6 +429,9 @@ export const INSPECTOR = {
   removedMessage: (moment: string): string => `This resource no longer exists. It was removed ${moment}.`,
   lastSeenTitle: 'Last known state',
   lastSeenMessage: 'This resource’s kind was not observed at this time. What is shown is the last state that was recorded.',
+  notRecorded: 'Not recorded',
+  unresolvedTitle: 'Not recorded at this time',
+  unresolvedMessage: 'A relationship names this resource at this time, but the history holds no state of it: it was not listed yet, or never. Its labels and details are not known.',
   from: 'From',
   to: 'To',
   since: 'Since',
@@ -552,6 +558,11 @@ export const stateWords = {
     }
 
     return state === 'historical' ? 'Replaced since: the name is another object now' : 'No longer exists';
+  },
+  /** What a resource that only a relationship names says in the same two places: the history holds no state of it at the time shown, and its name stands now as it stands. */
+  unresolved: {
+    sublabel: 'not recorded',
+    label: (state: GraphHistoryNodeState): string => `Referred to by a relationship, and not recorded at this time. ${state === 'live' ? 'Something of that name exists now' : 'Nothing of that name exists now'}`,
   },
 } as const;
 

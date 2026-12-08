@@ -210,6 +210,11 @@ export type GraphHistoryStatementRequest = {
   readonly text: string;
   /** A JSON object of at most 16 KiB. */
   readonly params?: unknown;
+  /**
+   * The instant the statement reads as of, and now when empty. It is a parameter of the request: the host never edits the text of a statement to apply it. A statement whose
+   * text says `AS OF` reads as of that instant instead, and one that reads a window has no instant to apply; the answer's meta says which instant it is as of.
+   */
+  readonly at?: GraphHistoryInstant;
   /** Asks for the plan of the statement instead of its rows. */
   readonly explain?: boolean;
   /** At most 10000. 1000 when zero. */
@@ -251,6 +256,11 @@ export type GraphHistoryCoverage = {
   readonly unobserved: readonly GraphHistoryPopulation[];
   /** How many populations were not observed, when more than `unobserved` lists. */
   readonly unobservedTotal: number;
+  /**
+   * The earliest instant from which the history answers for what the read depends on. For one environment it is the start of its history. A read that reaches before the first
+   * observation of a population its answer depends on (`firstObserved`) names the latest of the start of the environment and of those first observations: the first instant from which
+   * every population it depends on has a history. Set whenever it is known, and always when `beforeHistoryStart` is.
+   */
   readonly historyStart: GraphHistoryInstant;
   /**
    * True when the read reaches before `historyStart`, so that the answer covers only the part from it on. A find that asks for the removed resources reaches back without a bound:
@@ -259,14 +269,34 @@ export type GraphHistoryCoverage = {
   readonly beforeHistoryStart: boolean;
 };
 
-/** Whether a resource still exists. A window never offers a live link to a resource that is gone. */
+/**
+ * Whether a resource still exists. A window never offers a live link to a resource that is gone. For a node that is `unresolved` there is no state that was returned, so the name is
+ * compared with nothing: `live` when something of that name exists now and `removed` when nothing does, never `historical`.
+ */
 export type GraphHistoryNodeState = 'live' | 'historical' | 'removed';
 
+/**
+ * One resource of a neighbourhood. `unresolved` asks whether the history holds a state of the resource at the instant that was read, and `state` how its name stands now. These are all
+ * the answers that go together:
+ *
+ * - `unresolved` false, `state` `live`: it existed at the instant, and exists now as the same object.
+ * - `unresolved` false, `state` `historical`: it existed at the instant, and its name now holds another object.
+ * - `unresolved` false, `state` `removed`: it existed at the instant, and has been removed since.
+ * - `unresolved` true, `state` `live`: a relationship names it at the instant, the history holds no state of it then, and something of that name exists now.
+ * - `unresolved` true, `state` `removed`: a relationship names it at the instant, the history holds no state of it then, and nothing of that name exists now.
+ *
+ * An unresolved node that is `historical` does not exist: there is no earlier state for the name to differ from.
+ */
 export type GraphHistoryNode = {
   readonly resource: GraphHistoryResource;
   /** Edges from the root, followed in the sense of their relationships: negative for the nodes reached by `up`, positive for the ones reached by `down`. */
   readonly depth: number;
   readonly state: GraphHistoryNodeState;
+  /**
+   * True when the history holds no state of the resource at the instant that was read, and the resource is in the answer only because a relationship names it: it was never listed, or not yet
+   * listed then. Draw it as a resource that a relationship refers to and the history has not recorded, and offer no history of it at that instant.
+   */
+  readonly unresolved: boolean;
 };
 
 /** A relationship between two nodes of a neighbourhood, as it was recorded. `source` and `target` index `nodes`. */
@@ -405,12 +435,19 @@ export type GraphHistoryVersions = {
   readonly truncation: GraphHistoryTruncation;
 };
 
+/** An interval in which a population was not observed, after it was first observed: the time before its first observation is before its history, and is never a gap. */
 export type GraphHistoryGap = { readonly from: GraphHistoryInstant; readonly to: GraphHistoryInstant };
 
 export type GraphHistoryPopulationCoverage = {
   readonly population: GraphHistoryPopulation;
-  /** Empty when the population is not observed now. */
+  /**
+   * The instant the population was first observed: when its first complete listing ended. It is the start of its history. Before it the history holds nothing of the population, and that is not a
+   * gap. Set for every population that was ever observed, however long ago, and empty for one that never was: the whole window is a gap then.
+   */
+  readonly firstObserved: GraphHistoryInstant;
+  /** Empty when the population is not observed now. Never before `firstObserved`. */
   readonly observedSince: GraphHistoryInstant;
+  /** The gaps of the window, oldest first. None begins before `firstObserved`. */
   readonly gaps: readonly GraphHistoryGap[];
 };
 
@@ -430,8 +467,9 @@ export type GraphHistoryDiagnostic = { readonly message: string; readonly line: 
 
 /**
  * The result of a statement: the envelope, or the diagnostic of its refusal, never both. A statement refused without a
- * diagnostic is not a result but the host's error for an invalid request. A window rejects an envelope version it does
- * not know.
+ * diagnostic is not a result but the host's error for an invalid request. A window rejects an envelope version it does not
+ * know: the version is 1, and the host has checked the envelope against the rules of its seam (a label recorded by name only is
+ * the cell `{"withheld": true}`, a relationship says its sense in `inverse`, and no label holds a control character).
  */
 export type GraphHistoryStatementResult =
   | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null }
