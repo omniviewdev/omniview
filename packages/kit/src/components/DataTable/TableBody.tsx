@@ -1,5 +1,6 @@
 import type { MouseEventHandler } from 'react';
 import type { VirtualRow } from '../../table/useVirtualRows';
+import bars from '../../shared/placeholder.module.css';
 import styles from './DataTable.module.css';
 import { Row, type Pins } from './Row';
 import type { DataTableColumn, DataTableSelection } from './types';
@@ -49,7 +50,7 @@ export function TableBody<TRow>({ rows, items, totalSize, rowHeight, columns, se
             {selection === undefined ? null : <td className={styles.cell} data-ov-kind="select" />}
             {columns.map((column, position) => (
               <td key={column.id} className={styles.cell} data-ov-align={column.align === 'end' ? 'end' : undefined} data-ov-flexible={column.fit === 'fixed' ? undefined : ''}>
-                {column.hideHeader === true && column.sortKey === undefined ? null : <span className={styles.bar} style={{ '--_w': `${String(barWidth(index, position))}%` }} />}
+                {column.hideHeader === true && column.sortKey === undefined ? null : <span className={bars.bar} data-ov-bar="" style={{ '--_w': `${String(barWidth(index, position))}%` }} />}
               </td>
             ))}
           </tr>

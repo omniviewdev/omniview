@@ -294,15 +294,7 @@
 
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
      appear 250 ms after they mount, so a fast read never flashes them, and at once when the person asked for less motion (the first-load skeleton's rule). */
-  .bar {
-    display: block;
-    width: var(--_w, 60%);
-    height: 8px;
-    border-radius: var(--ov-radius-mark);
-    background-color: var(--ov-progress-track);
-  }
-
-  .cell[data-ov-align='end'] > .bar {
+  .cell[data-ov-align='end'] > [data-ov-bar] {
     margin-inline-start: auto;
   }
 
