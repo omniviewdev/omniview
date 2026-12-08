@@ -67,6 +67,7 @@ import (
 	"github.com/omniviewdev/omniview/internal/uiinspection"
 	"github.com/omniviewdev/omniview/internal/version"
 	"github.com/omniviewdev/omniview/internal/windowmaterial"
+	"github.com/omniviewdev/omniview/internal/wkperf"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	sdkactivity "github.com/omniviewdev/plugin-sdk/pkg/activity"
 	sdkprofiling "github.com/omniviewdev/plugin-sdk/pkg/profiling"
@@ -82,6 +83,9 @@ const (
 	MinWebviewHeight     = 800
 
 	appName = "Omniview"
+
+	// developmentKind is the Kind of a development instance's descriptor (instance.ResolveEnvironment).
+	developmentKind = "development"
 
 	// serverModePort is the port used when built with -tags server.
 	serverModePort = 34115
@@ -167,6 +171,7 @@ func boundServiceTypes() []any {
 		(*mcprelay.ServiceWrapper)(nil),
 		(*pluginlog.ServiceWrapper)(nil), // registered only when plugin logging is available
 		(*window.Service)(nil),
+		(*wkperf.Service)(nil), // registered only by a build with the wkperf tag, and only for opt-in profiling
 	}
 }
 
@@ -182,10 +187,9 @@ func checkAuditPolicy(instances ...any) error {
 
 // compareServiceTypes reports every service type that is registered but not
 // declared in boundServiceTypes, declared but not registered, or registered
-// twice. The plugin log service is declared but registered only when plugin
-// logging is available, so its absence is allowed.
+// twice. The plugin log and profiling probe services may be absent.
 func compareServiceTypes(declared, registered []any) error {
-	return compareServiceTypesWith(declared, registered, []any{(*pluginlog.ServiceWrapper)(nil)})
+	return compareServiceTypesWith(declared, registered, []any{(*pluginlog.ServiceWrapper)(nil), (*wkperf.Service)(nil)})
 }
 
 // compareServiceTypesWith is compareServiceTypes with an explicit list of
@@ -274,11 +278,26 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 //
 //nolint:funlen // main function is expected to be long
 func main() {
-	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it.
+	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it. The first statement of main (main_launch_environment_test.go).
 	shellenv.RememberLaunchEnvironment()
+	// The profiling controls are host-only and leave the environment next, before anything can start a child, so neither the login shell nor a plugin inherits them. The record above keeps
+	// them, and a terminal's shell never gets them from it: OMNIVIEW_* is host-private (shellenv.HostPrivate).
+	perfControls, err := instance.ConsumeWKPerfEnvironment()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot consume wkperf controls: %v\n", err)
+		os.Exit(1)
+	}
 	updater.HandleHelperMode()
 	if handled, exit := hostruntime.HandleNativeProfileRemoval(os.Args[1:]); handled {
 		os.Exit(exit)
+	}
+	perf, err := wkperf.Start(perfControls.TracePath, perfControls.ReadyPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fatal: cannot start wkperf: %v\n", err)
+		os.Exit(1)
+	}
+	if perf != nil {
+		defer perf.Close()
 	}
 	// Identity and native availability must be resolved before any state,
 	// migration, telemetry, or plugin side effect.
@@ -287,6 +306,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "fatal: invalid runtime profile: %v\n", err)
 		os.Exit(1)
 	}
+	perf.Mark("host.profile.resolved")
+	inspectorRequested := profile.Descriptor.Kind == developmentKind && perfControls.InspectorEndpointPath != ""
 	var releaseProfile func() error
 	if profile.Descriptor.Kind == "production" {
 		releaseProfile, err = instance.LockSwitchProfile(context.Background(), profile.Descriptor.StateRoot)
@@ -304,6 +325,7 @@ func main() {
 	if err := shellenv.Restore(context.Background()); err != nil {
 		fmt.Fprintln(os.Stderr, "warning: login environment unavailable; keeping inherited environment")
 	}
+	perf.Mark("host.shell.environment.ready")
 	var pluginAssets, defaultAssets http.Handler
 	options := application.Options{
 		Name:        profile.Descriptor.DisplayName,
@@ -326,7 +348,18 @@ func main() {
 			}
 			next.ServeHTTP(w, r)
 		})
-		return instance.BootMiddleware(profile.Descriptor.BootIdentity())(dispatch)
+		identity := profile.Descriptor.BootIdentity()
+		if perf == nil {
+			return instance.BootMiddleware(identity)(dispatch)
+		}
+		serve := instance.BootMiddleware(identity, perf.BootScript(inspectorRequested))(dispatch)
+		return perf.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && r.URL.Path == "/" {
+				perf.Mark("host.asset.root.entry")
+				defer perf.Mark("host.asset.root.return")
+			}
+			serve.ServeHTTP(w, r)
+		}))
 	}
 	// Inside the policy, so a refused request is never held.
 	if sockets := hostruntime.EventsSocketMiddleware(); sockets != nil {
@@ -413,7 +446,9 @@ func main() {
 	// open, even for two explicit roots in one channel. The canonical root
 	// flock above remains authoritative for every profile; duplicate-root
 	// launches fail early and do not promise focus/activation.
+	perf.Mark("host.wails.new.entry")
 	app := application.New(options)
+	perf.Mark("host.wails.new.return")
 	if err := hostruntime.PrepareProfileRuntime(profile); err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: cannot prepare runtime directories: %v\n", err)
 		os.Exit(1)
@@ -493,9 +528,22 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	// What diagnostics.New is given, which fills in SessionID and ConfigScope; the profiling trace records exactly this.
+	diagnosticsIdentity := appdiagnostics.Identity{
+		InstanceID:  profile.Descriptor.InstanceID,
+		Version:     version.Version,
+		Revision:    version.GitCommit,
+		ConfigID:    fmt.Sprintf("application-v1:metrics=%t:traces=%t:profiling=%t", telemetryCfg.Metrics, telemetryCfg.Traces, telemetryCfg.Profiling),
+		SessionID:   "",
+		Generation:  profile.Descriptor.Generation,
+		SourceState: appdiagnostics.SourceState(),
+		BuildDate:   version.BuildDate,
+		ConfigScope: "",
+	}
+	perf.MarkDetail("host.diagnostics.identity", diagnosticsIdentity)
 	applicationDiagnostics, err := appdiagnostics.New(appdiagnostics.Options{
 		Directory: filepath.Join(profile.Descriptor.StateRoot, "diagnostics", "captures"),
-		Identity:  appdiagnostics.Identity{InstanceID: profile.Descriptor.InstanceID, Generation: profile.Descriptor.Generation, Version: version.Version, Revision: version.GitCommit, SourceState: appdiagnostics.SourceState(), BuildDate: version.BuildDate, ConfigID: fmt.Sprintf("application-v1:metrics=%t:traces=%t:profiling=%t", telemetryCfg.Metrics, telemetryCfg.Traces, telemetryCfg.Profiling)},
+		Identity:  diagnosticsIdentity,
 	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fatal: diagnostics initialization: %v\n", err)
@@ -931,6 +979,9 @@ func main() {
 			application.NewService(&pluginlog.ServiceWrapper{Mgr: pluginLogManager}),
 		)
 	}
+	if perf != nil {
+		services = append(services, application.NewService(perf.Service()))
+	}
 
 	registered := make([]any, 0, len(services))
 	for _, service := range services {
@@ -985,7 +1036,46 @@ func main() {
 	mainWindowOptions.Height = DefaultWebviewHeight
 	mainWindowOptions.MinWidth = MinWebviewWidth
 	mainWindowOptions.MinHeight = MinWebviewHeight
+	perf.Mark("host.window.new.entry")
 	mainWindow := window.NewWebviewWindow(app, mainWindowOptions)
+	perf.Mark("host.window.new.return")
+	if perf != nil {
+		startWKPerfStatus(app, perf)
+		if profile.Descriptor.Kind == developmentKind {
+			stopSampling := startWKPerfProcessSampling(mainWindow, perf, pluginManager)
+			defer stopSampling()
+			app.OnShutdown(stopSampling)
+			if perfControls.Presentation {
+				registerWKPerfPresentation(app, mainWindow, perf)
+			}
+		}
+		app.Event.RegisterApplicationEventHook(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+			perf.Mark("host.wails.application.started")
+		})
+		mainWindow.RegisterHook(events.Mac.WebViewDidStartProvisionalNavigation, func(_ *application.WindowEvent) {
+			perf.Mark("host.wails.navigation.provisional")
+		})
+		mainWindow.RegisterHook(events.Mac.WebViewDidCommitNavigation, func(_ *application.WindowEvent) {
+			perf.Mark("host.wails.navigation.commit")
+		})
+		mainWindow.RegisterHook(events.Mac.WebViewDidFinishNavigation, func(_ *application.WindowEvent) {
+			perf.Mark("host.wails.navigation.finish")
+		})
+		mainWindow.RegisterHook(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+			perf.Mark("host.wails.runtime.ready")
+		})
+	}
+	if inspectorRequested {
+		defer stopWKPerfInspector()
+		app.OnShutdown(shutdownWKPerfInspector)
+		mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
+			startWKPerfInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript, perf)
+		})
+	}
+	if perf != nil {
+		// AppKit may terminate the process without returning to main.
+		app.OnShutdown(perf.Close)
+	}
 	if runtimeReady != nil {
 		mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
 			runtimeReady()
@@ -1012,9 +1102,11 @@ func main() {
 	}, menus.AppMenuOptions{Reload: profile.Descriptor.Kind == "development"})
 
 	// Run the application
+	perf.Mark("host.wails.run.entry")
 	if runErr := app.Run(); runErr != nil {
 		log.Fatalw(context.Background(), "wails app exited with error", "error", runErr)
 	}
+	perf.Mark("host.wails.run.return")
 }
 
 func pluginTelemetryConfig(svc *telemetry.Service, id string) (plugin.TelemetryEnvConfig, error) {

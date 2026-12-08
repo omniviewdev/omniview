@@ -49,9 +49,11 @@ import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
+import * as popoverModule from '../components/Popover/Popover.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
 import * as ratingModule from '../components/Rating/Rating.examples';
+import * as readoutModule from '../components/Readout/Readout.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
 import * as resourceChipModule from '../components/ResourceChip/ResourceChip.examples';
 import * as resourceGlyphModule from '../components/ResourceGlyph/ResourceGlyph.examples';
@@ -64,6 +66,7 @@ import * as selectModule from '../components/Select/Select.examples';
 import * as sheetModule from '../components/Sheet/Sheet.examples';
 import * as sliderModule from '../components/Slider/Slider.examples';
 import * as sourceChipsModule from '../components/SourceChips/SourceChips.examples';
+import * as sparklineModule from '../components/Sparkline/Sparkline.examples';
 import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicator.examples';
 import * as statusModule from '../components/Status/Status.examples';
 import * as statusSummaryModule from '../components/StatusSummary/StatusSummary.examples';
@@ -130,9 +133,11 @@ export const partExamples = {
   NumberInput: numberInputModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
+  Popover: popoverModule,
   ProgressBar: progressBarModule,
   QuickFilters: quickFiltersModule,
   Rating: ratingModule,
+  Readout: readoutModule,
   ResourceCard: resourceCardModule,
   ResourceChip: resourceChipModule,
   ResourceGlyph: resourceGlyphModule,
@@ -145,6 +150,7 @@ export const partExamples = {
   Sheet: sheetModule,
   Slider: sliderModule,
   SourceChips: sourceChipsModule,
+  Sparkline: sparklineModule,
   StaleIndicator: staleIndicatorModule,
   Status: statusModule,
   StatusSummary: statusSummaryModule,

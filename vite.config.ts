@@ -79,6 +79,8 @@ const forksOnly = [
 // https://vitejs.dev/config/
 export default defineConfig({
   root: uiNextRoot,
+  // The new UI's profiling hook (ui-next/perf/wkperf.tsx) exists only in the profiling build: OMNIVIEW_WKPERF=1, set by `task build:wkperf` together with the host's wkperf tag.
+  define: { OMNIVIEW_WKPERF_BUILD: JSON.stringify(process.env.OMNIVIEW_WKPERF === '1') },
   // Source transforms must not recompile generated optimized dependencies.
   cacheDir: ownedViteCacheDirectory
     ? path.join(ownedViteCacheDirectory, 'node_modules', '.vite')

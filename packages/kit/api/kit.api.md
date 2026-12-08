@@ -2413,6 +2413,23 @@ export type PageOperationAction = {
 export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 
 // @public
+export function Popover(input: PopoverProps): JSX.Element;
+
+// @public (undocumented)
+export type PopoverProps = {
+    readonly label: string;
+    readonly description?: string | undefined;
+    readonly face: ReactNode;
+    readonly width?: PopoverWidth | undefined;
+    readonly align?: 'start' | 'end' | undefined;
+    readonly busy?: boolean | undefined;
+    readonly children?: ReactNode;
+} & ExpandState & DataAttributes;
+
+// @public
+export type PopoverWidth = 'narrow' | 'standard' | 'wide';
+
+// @public
 export function ProgressBar(input: ProgressBarProps): JSX.Element;
 
 // @public (undocumented)
@@ -2479,6 +2496,18 @@ export type RatingProps = {
     readonly variant: 'stars';
     readonly count?: never;
 }) & DataAttributes;
+
+// @public
+export function Readout(input: ReadoutProps): JSX.Element;
+
+// @public (undocumented)
+export type ReadoutProps = {
+    readonly children: string;
+    readonly width?: ReadoutWidth | undefined;
+} & DataAttributes;
+
+// @public
+export type ReadoutWidth = 'short' | 'medium' | 'long';
 
 // @public
 export function ResourceCard(input: ResourceCardProps): JSX.Element;
@@ -2724,6 +2753,29 @@ export type SourceChipsProps = {
 
 // @public (undocumented)
 export type SpacingStep = 2 | 4 | 6 | 8 | 12 | 16 | 20 | 24;
+
+// @public
+export function Sparkline(input: SparklineProps): JSX.Element;
+
+// @public (undocumented)
+export type SparklineProps = {
+    readonly label: string;
+    readonly values: readonly number[];
+    readonly scale?: SparklineScale | undefined;
+    readonly max?: number | undefined;
+    readonly capacity?: number | undefined;
+    readonly tone?: SparklineTone | undefined;
+    readonly width?: SparklineWidth | undefined;
+} & DataAttributes;
+
+// @public
+export type SparklineScale = 'zero' | 'fit';
+
+// @public
+export type SparklineTone = 'neutral' | 'info' | 'success' | 'warning' | 'error';
+
+// @public
+export type SparklineWidth = 48 | 64 | 96;
 
 // @public
 export function Stack(input: StackProps): JSX.Element;
