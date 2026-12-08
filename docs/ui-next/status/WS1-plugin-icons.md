@@ -19,7 +19,7 @@
 
 ## Not done
 
-- Plugin repos (one PR each, off origin/main): the official mark (`assets/icon.svg`), `icon_url: assets/icon.svg` in `plugin.yaml`, and the copy into the package, for kubernetes, aws, vault, containers (WS1PluginRepos). Until they merge, a plugin without `icon_url` keeps its glyph.
+- Plugin repos: merged (kubernetes#366, aws#13, vault#4, containers#9): each ships `assets/icon.svg`, names it in `icon_url` and copies it in its packaging step.
 - Adoption outside the scope: Home rows and the palette (one glyph by design), tabs (WS3).
 
 ## Checks
