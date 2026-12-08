@@ -144,22 +144,31 @@ func ingestDimensionNames(dimensions []resourcev2.Dimension) []string {
 }
 
 // ingestScopesOf says how the members of a type fall into populations, given the scope of its session. It reports false
-// for a scope the ingest does not record: one that constrains a dimension that is not part of the identity of the type,
-// leaves one out, or selects nothing.
+// for a scope the ingest does not record: one that constrains a dimension the type does not query, leaves one out, selects
+// nothing, or selects some values of a dimension that is not part of the identity.
+//
+// A query dimension that is not part of the identity (a name a read can select by) selects what a read lists and says
+// nothing of where a member lives. A session that lists every value of it lists whole populations, as one that has no such
+// dimension does; one that lists only some lists part of each population, which no list of members can say.
 func ingestScopesOf(descriptor resourcev2.ResourceType, scope resourcev2.QueryScope) (ingestScopes, bool) {
 	var none ingestScopes
 	identity := ingestDimensionNames(descriptor.IdentityDimensions)
-	if !slices.Equal(identity, ingestDimensionNames(descriptor.QueryDimensions)) || len(scope) != len(identity) {
+	selection := ingestDimensionNames(descriptor.QueryDimensions)
+	if len(scope) != len(selection) || slices.ContainsFunc(identity, func(name string) bool { return !slices.Contains(selection, name) }) {
 		return none, false
 	}
 	finite := true
 	values := make(map[string][]string, len(scope))
 	for _, constraint := range scope {
+		if !slices.Contains(selection, constraint.Dimension) {
+			return none, false
+		}
+		member := slices.Contains(identity, constraint.Dimension)
 		switch constraint.Match {
 		case resourcev2.ScopeAny:
-			finite = false
+			finite = finite && !member
 		case resourcev2.ScopeOneOf:
-			if constraint.Values == nil || len(*constraint.Values) == 0 {
+			if !member || constraint.Values == nil || len(*constraint.Values) == 0 {
 				return none, false
 			}
 			selected := slices.Clone(*constraint.Values)

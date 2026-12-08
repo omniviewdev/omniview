@@ -1,6 +1,7 @@
 package resource
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -32,6 +33,19 @@ func ingestTestType(typ string, dimensions ...string) resourcev2.ResourceType {
 		Capabilities: []resourcev2.Capability{{Operation: resourcev2.OperationSourceUpdates, Scope: scope, Guarantee: ""}},
 		Facts:        []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString, Description: ""}},
 	}
+}
+
+// ingestTestSelectable is ingestTestType with a dimension that only selects what a read lists and is no part of the
+// identity, as a name a read can select by is: the session lists every name.
+func ingestTestSelectable(typ string, dimensions ...string) resourcev2.ResourceType {
+	descriptor := ingestTestType(typ, dimensions...)
+	descriptor.QueryDimensions = append(slices.Clone(descriptor.QueryDimensions), resourcev2.Dimension{Name: "name", AllowEmpty: false})
+	descriptor.Capabilities = []resourcev2.Capability{{
+		Operation: resourcev2.OperationSourceUpdates,
+		Scope:     append(slices.Clone(descriptor.Capabilities[0].Scope), resourcev2.ScopeConstraint{Dimension: "name", Match: resourcev2.ScopeAny, Values: nil}),
+		Guarantee: "",
+	}}
+	return descriptor
 }
 
 func ingestFieldPath(path string) *resourcev2.RelationshipExtractor {
@@ -207,6 +221,48 @@ func TestIngestScopesFollowWhatTheSessionLists(t *testing.T) {
 	tooMany, ok := ingestScopesOf(ingestTestType("pods", "namespace"), resourcev2.QueryScope{oneOf("namespace", many...)})
 	require.True(t, ok)
 	assert.Equal(t, ingestScopeMember, tooMany.mode, "more scopes than populations are written as their members name them")
+}
+
+func TestIngestScopesIgnoreADimensionThatOnlySelects(t *testing.T) {
+	oneOf := func(dimension string, values ...string) resourcev2.ScopeConstraint {
+		return resourcev2.ScopeConstraint{Dimension: dimension, Match: resourcev2.ScopeOneOf, Values: &values}
+	}
+	anyOf := func(dimension string) resourcev2.ScopeConstraint {
+		return resourcev2.ScopeConstraint{Dimension: dimension, Match: resourcev2.ScopeAny, Values: nil}
+	}
+	namespaced := ingestTestSelectable("pods", "namespace")
+
+	whole, ok := ingestScopesOf(namespaced, resourcev2.QueryScope{anyOf("name"), anyOf("namespace")})
+	require.True(t, ok, "every name of every namespace is the whole of the type, as it is with no dimension that only selects")
+	assert.Equal(t, ingestScopeWhole, whole.mode)
+
+	finite, ok := ingestScopesOf(namespaced, resourcev2.QueryScope{anyOf("name"), oneOf("namespace", "b", "a")})
+	require.True(t, ok, "every name of some namespaces is a whole population for each of them")
+	assert.Equal(t, ingestScopeFinite, finite.mode)
+	assert.Equal(t, []string{"namespace=a", "namespace=b"}, finite.keys)
+
+	clusterWide, ok := ingestScopesOf(ingestTestSelectable("nodes"), resourcev2.QueryScope{anyOf("name")})
+	require.True(t, ok)
+	assert.Equal(t, ingestScopeWhole, clusterWide.mode)
+
+	_, ok = ingestScopesOf(namespaced, resourcev2.QueryScope{oneOf("name", "web"), anyOf("namespace")})
+	assert.False(t, ok, "some names of a population is part of it, and no list of members can say what else is there")
+	_, ok = ingestScopesOf(namespaced, resourcev2.QueryScope{anyOf("namespace")})
+	assert.False(t, ok, "the scope leaves out a dimension the type queries")
+	_, ok = ingestScopesOf(namespaced, resourcev2.QueryScope{anyOf("zone"), anyOf("namespace")})
+	assert.False(t, ok, "a dimension the type does not query")
+}
+
+func TestIngestPlanRecordsTypesWhoseQueryHasADimensionThatOnlySelects(t *testing.T) {
+	catalog := resourcev2.Catalog{Revision: "r1", Types: []resourcev2.ResourceType{ingestTestSelectable("pods", "namespace"), ingestTestSelectable("nodes")}}
+	declared := map[string][]resourcev2.RelationshipDescriptor{
+		"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},
+	}
+
+	plan := planIngest(catalog, declared, maxGraphIngestTypes)
+
+	assert.Equal(t, []string{"nodes", "pods"}, ingestTypeTokens(plan), "the name that a read can select by is no reason not to record a type")
+	assert.Empty(t, plan.skipped)
 }
 
 func TestIngestAttributesAreOnlyTheFactsATypeRecords(t *testing.T) {
