@@ -61,6 +61,7 @@ export class AppearancePreferences {
     "density": string;
     "textSize": string;
     "motion": string;
+    "tabLabels": string;
 
     /** Creates a new AppearancePreferences instance. */
     constructor($$source: Partial<AppearancePreferences> = {}) {
@@ -93,6 +94,9 @@ export class AppearancePreferences {
         }
         if (!("motion" in $$source)) {
             this["motion"] = "";
+        }
+        if (!("tabLabels" in $$source)) {
+            this["tabLabels"] = "";
         }
 
         Object.assign(this, $$source);

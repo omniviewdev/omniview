@@ -470,12 +470,12 @@ describe('through the tab model, with a key that is not a name', () => {
     for (const id of state.order) {
       const identity = w.tabs.selectors.identity(state, id);
       if (identity !== undefined) {
-        out.push(identity.title, identity.qualifier, identity.label, identity.name, identity.tip, ...identity.parts, ...identity.path.map((crumb) => crumb.label));
+        out.push(identity.title, identity.qualifier, identity.label, identity.name, identity.shortTitle, ...identity.place, ...identity.parts, ...identity.path.map((crumb) => crumb.label));
       }
     }
 
     for (const item of w.tabs.selectors.strip(state)) {
-      out.push(item.scope, item.identity.label, item.identity.name, item.identity.tip);
+      out.push(item.scope, item.identity.label, item.identity.name, ...item.identity.place, item.context.plugin?.name ?? '', item.context.connection?.name ?? '', item.context.resource?.name ?? '');
     }
 
     return out;
@@ -524,7 +524,8 @@ describe('through the tab model, with a key that is not a name', () => {
     expect(keysIn(strings)).toEqual([]);
     expect(strings.filter((text) => text.includes(NAME)).length).toBeGreaterThan(2);
     const state = w.tabs.getSnapshot();
-    expect(state.order.map((id) => w.tabs.selectors.identity(state, id)?.tip)).toEqual([`Acme › ${NAME} › Widgets`, `Acme › ${NAME} › Gadgets`]);
+    expect(state.order.map((id) => w.tabs.selectors.identity(state, id)?.place)).toEqual([['Widgets'], ['Gadgets']]);
+    expect(state.order.map((id) => w.tabs.selectors.stripItem(state, id)?.context.connection?.name)).toEqual([NAME, NAME]);
   });
 
   it('says nothing of the key while its plugin is loading, for a tab that was just opened at it', () => {

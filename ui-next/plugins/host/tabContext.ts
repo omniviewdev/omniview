@@ -1,0 +1,47 @@
+import { isIconName } from '@omniviewdev/kit';
+import { connectionVisualKey } from '@omniviewdev/runtime/ui/v1';
+import type { TabContext } from '../../shell/core/tabs';
+import type { RailV1 } from '../contract/v1';
+import type { ConnectionNames } from './connectionName';
+import type { PluginSource } from './contributions';
+import type { PluginEntry } from './pluginStore';
+import { DEFAULT_RAIL_ICON } from './rail';
+
+// The ONE place a tab's context is made (`TabContext`, shell/core/tabs/types.ts): the host's registration says which plugin a page belongs to, with the icon the rail draws it by, which connection it is read in, by the NAME the window holds
+// for it (`connectionName.ts`: the key is carried for telling connections apart and is never drawn), and which resource it is about, from the plugin's own definition. The tabs of the strip are described with it (`contributions.ts`), and so are the
+// sessions of the bottom panel (`panelHost.ts`, `resourceShells.ts`), so what a tab's card says of where it belongs is the same wherever the tab is. Nothing here is drawn and nothing knows a plugin: the plugin is an id, a name and an icon.
+
+/** What a context is made from: the plugin's entry in the window's store, the connection (its key and the name the window holds, when it holds one) and the resource, when the tab is about one. */
+export type ContextSources = {
+  readonly entry: PluginEntry;
+  readonly connection?: string | undefined;
+  readonly connectionName?: string | undefined;
+  readonly resource?: { readonly kind: string; readonly name: string } | undefined;
+};
+
+/**
+ * The context of a tab: the plugin (its id, its name as its contribution says it and its manifest before that, and the glyph and hue the rail draws it in: a plugin that has not loaded says no icon, and the card draws the generic one),
+ * the connection when the page is read in one, and the resource when it is about one.
+ */
+export function tabContextOf({ entry, connection, connectionName, resource }: ContextSources): TabContext {
+  const loaded = entry.phase === 'ready' ? entry.contribution : undefined;
+  const rail: RailV1 | undefined = loaded !== undefined && typeof loaded.rail === 'object' ? loaded.rail : undefined;
+  const glyph = loaded === undefined ? undefined : rail !== undefined && isIconName(rail.icon) ? rail.icon : DEFAULT_RAIL_ICON;
+  const tone = loaded?.plugin.accent;
+  return {
+    plugin: { id: entry.id, name: loaded?.plugin.name ?? entry.name, ...(glyph === undefined ? {} : { icon: { glyph, ...(tone === undefined ? {} : { tone }) } }) },
+    ...(connection === undefined ? {} : { connection: { id: connection, name: connectionName ?? '', visual: connectionVisualKey(entry.id, connection) } }),
+    ...(resource === undefined ? {} : { resource }),
+  };
+}
+
+/** Makes the context of a session of the bottom panel for the plugin that opens it: `connection` is the key of the connection its resource is in, if any. `undefined` for a plugin the window does not hold. */
+export type ContextOf = (plugin: string, connection: string | undefined, resource?: ContextSources['resource']) => TabContext | undefined;
+
+/** The window's way to make a context for a session: from its plugins and the names it holds for their connections, as `describe` makes a tab's (`contributions.ts`), so the two say one thing. */
+export function contextResolver(plugins: PluginSource, names: ConnectionNames): ContextOf {
+  return (plugin, connection, resource) => {
+    const entry = plugins.getSnapshot().find((one) => one.id === plugin);
+    return entry === undefined ? undefined : tabContextOf({ entry, connection, connectionName: connection === undefined ? undefined : names.named(plugin, connection), resource });
+  };
+}

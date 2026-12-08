@@ -15,7 +15,7 @@ export const SUBJECT_LIMITS = Object.freeze({ key: 4096, fallback: 64 });
 const NOT_IN_A_KEY = /[\p{Cc}\u2028\u2029]/u;
 
 /** Whether a text is within `limit` bytes of UTF-8, counted without making the bytes: a UTF-16 unit is at least one byte, so a text of more units than the limit is over it, and is not counted. */
-function withinBytes(text: string, limit: number): boolean {
+export function withinBytes(text: string, limit: number): boolean {
   if (text.length > limit) {
     return false;
   }
@@ -40,7 +40,7 @@ function withinBytes(text: string, limit: number): boolean {
 }
 
 /** A member of a subject: a trimmed, non-empty line that `fits`, or nothing. */
-function member(value: unknown, fits: (text: string) => boolean): string | undefined {
+export function member(value: unknown, fits: (text: string) => boolean): string | undefined {
   if (typeof value !== 'string') {
     return undefined;
   }
@@ -49,7 +49,7 @@ function member(value: unknown, fits: (text: string) => boolean): string | undef
   return text === '' || NOT_IN_A_KEY.test(text) || !fits(text) ? undefined : text;
 }
 
-const keyFits = (text: string): boolean => withinBytes(text, SUBJECT_LIMITS.key);
+export const keyFits = (text: string): boolean => withinBytes(text, SUBJECT_LIMITS.key);
 const nameFits = (text: string): boolean => text.length <= SUBJECT_LIMITS.fallback;
 
 /**

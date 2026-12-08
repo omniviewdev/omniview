@@ -1,4 +1,4 @@
-import type { RouteInput } from '../../core/tabs';
+import type { RouteInput, TabContext } from '../../core/tabs';
 import type { ResourceIdentity } from '../resourceSubject';
 
 // What the Terminal tool of the host reads and is told, in the host's own terms. A terminal session is a feed: a pty (or anything that speaks like one) that the host's registry owns from the moment
@@ -353,6 +353,8 @@ export type TerminalTarget = {
   readonly scope?: string | undefined;
   /** The resource the session belongs to: its display text, the word of the card's button, its glyph and its page, and the host's key for it and its type, from which the tab and the card draw it as a badge (`ResourceIdentity`). */
   readonly resource?: ({ readonly label: string; readonly kind?: string | undefined; readonly icon?: string | undefined; readonly route?: RouteInput | undefined } & ResourceIdentity) | undefined;
+  /** Where the session belongs (`TabContext`), as the host's registration says it: the plugin, the connection and the resource. Absent: the host says none. */
+  readonly context?: TabContext | undefined;
   /** Starts the process. Called once, when the session opens. */
   readonly open: () => TerminalFeedHandle;
   /**

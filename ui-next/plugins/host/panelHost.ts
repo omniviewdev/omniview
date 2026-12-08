@@ -4,6 +4,7 @@ import { routeInputOf } from './panel';
 import { MAX_FORWARDS_PER_CONNECTION, MAX_FORWARDS_PER_WINDOW, portsOf, type PortForwarding } from './portForward';
 import { createForwardLedger } from './portLedger';
 import type { ResourceShells } from './resourceShells';
+import type { ContextOf } from './tabContext';
 
 // The plugin's side of the panel handle (contract/v1.ts, `ContextV1.panel`): what a plugin asks of the window's bottom panel, bound to the plugin that asks. The Logs registry (ui-next/shell/panel/logs) is
 // the host's; this only writes the plugin's words in the host's: a target with no plugin id (the handle knows whose it is, so a plugin cannot open a session in another's name) and a `RouteV1` for the
@@ -13,14 +14,16 @@ import type { ResourceShells } from './resourceShells';
 // replace what the others call.
 
 /** The host's descriptor for a plugin's target. A member the plugin did not write well is passed on as it is, for the registry to refuse by name. */
-function descriptorOf(plugin: string, given: unknown): LogTarget {
+function descriptorOf(plugin: string, given: unknown, contextOf: ContextOf | undefined): LogTarget {
   const target: Partial<LogTargetV1> = typeof given === 'object' && given !== null ? given : {};
   const { resource } = target;
+  const place = typeof resource === 'object' && resource !== null ? resource : undefined;
   return {
     plugin,
     id: target.id ?? '',
     title: target.title ?? '',
     scope: target.scope,
+    context: contextOf?.(plugin, place?.route?.connection, place === undefined ? undefined : { kind: place.kind ?? '', name: place.label }),
     resource: typeof resource === 'object' && resource !== null ? {
       label: resource.label, kind: resource.kind, icon: resource.icon, route: resource.route === undefined ? undefined : routeInputOf(plugin, resource.route),
       addressKey: resource.addressKey, type: resource.type,
@@ -32,10 +35,10 @@ function descriptorOf(plugin: string, given: unknown): LogTarget {
 }
 
 /** What `ctx.panel.logs` is for one plugin. */
-function logsOf(plugin: string, streams: LogStreams): PanelHostV1['logs'] {
+function logsOf(plugin: string, streams: LogStreams, contextOf: ContextOf | undefined): PanelHostV1['logs'] {
   return Object.freeze({
     open: (target: LogTargetV1): LogSessionV1 | undefined => {
-      const opened = streams.open(descriptorOf(plugin, target));
+      const opened = streams.open(descriptorOf(plugin, target, contextOf));
       return opened === undefined ? undefined : { id: opened.id, close: opened.close };
     },
   });
@@ -50,13 +53,13 @@ type PluginHandles = { readonly logs: PanelHostV1['logs']; readonly byConnection
  * one) and share a handle with no ports member. With no `forwarding` the window has no port-forward service and no handle has one, as on a host that predates it. Every handle and every member is frozen. The count of the forwards the
  * window has started (`portLedger.ts`) is made once here and shared by every handle, whatever its plugin and connection: the caps on a plugin's forwards in a connection and on the window's are what that one count says.
  */
-export function panelHostsOf(streams: LogStreams, forwarding?: PortForwarding, shells?: ResourceShells): (plugin: string, connection?: string) => PanelHostV1 {
+export function panelHostsOf(streams: LogStreams, forwarding?: PortForwarding, shells?: ResourceShells, contextOf?: ContextOf): (plugin: string, connection?: string) => PanelHostV1 {
   const plugins = new Map<string, PluginHandles>();
   const counted = forwarding === undefined ? undefined : { forwarding, ledger: createForwardLedger(forwarding, { connection: MAX_FORWARDS_PER_CONNECTION, window: MAX_FORWARDS_PER_WINDOW }) };
   return (plugin, connection) => {
     let handles = plugins.get(plugin);
     if (handles === undefined) {
-      handles = { logs: logsOf(plugin, streams), byConnection: new Map() };
+      handles = { logs: logsOf(plugin, streams, contextOf), byConnection: new Map() };
       plugins.set(plugin, handles);
     }
 

@@ -14,7 +14,7 @@ const PAGE_ORDER = ['appearance', 'resourceVisuals', 'general', 'editor', 'termi
 
 export const THEME_FIELD = 'appearance.theme';
 const TEXT_SIZE = 'appearance.textSize';
-export const LAYOUT_FIELDS: readonly string[] = ['appearance.density', TEXT_SIZE, 'appearance.motion'];
+export const LAYOUT_FIELDS: readonly string[] = ['appearance.density', TEXT_SIZE, 'appearance.motion', 'appearance.tabLabels'];
 const APPEARANCE_ORDER: readonly string[] = [THEME_FIELD, ...LAYOUT_FIELDS, ...MATERIAL_FIELDS];
 const appearanceOrder = (id: string): number => {
   const index = APPEARANCE_ORDER.indexOf(id);

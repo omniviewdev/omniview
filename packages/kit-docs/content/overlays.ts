@@ -11,6 +11,15 @@ export const entries = {
       'The native popover stays in the React tree but draws in the browser top layer. It opens below the anchor or flips above; it caps its width at 336 px and scrolls its body if height is constrained.',
     ],
   },
+  TabTooltip: {
+    category: 'Overlays',
+    summary: 'TabTooltip is the body of the card a tab opens on hover and keyboard focus: its name, the plugin and connection it belongs to, a path and its states.',
+    guidance: [
+      'Return it from the render function of HoverCardHost, with the tab’s key on the tab through hoverCard(key). It draws the content only; the host places, labels and closes the card.',
+      'Give title the tab’s full name whatever the tab draws, plugin and connection as the names a person knows, and path as the page’s crumbs from the root. An empty connection name draws no row: never put a key or an id in it.',
+      'status draws each state as its role’s glyph and its word, so a state is never colour alone. Add rows for the caller’s own facts, note for a sentence under them, and children for the card’s actions.',
+    ],
+  },
   Popover: {
     category: 'Overlays',
     summary: 'Popover is a button whose press opens a non-modal panel of the caller’s content: the state of something at a glance in the face, and its detail in the panel.',

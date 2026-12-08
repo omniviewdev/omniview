@@ -653,7 +653,7 @@ export function createLogStreams(store: PanelStore, options: LogStreamsOptions =
         getSnapshot: () => viewOf(entries.get(id), entry.feed.getSnapshot()),
       };
       entries.set(id, entry);
-      const opened = store.openSession({ id, tool: LOGS_TOOL_ID, plugin, title: target.title, scope: target.scope, route: target.resource?.route, subject: subjectOfResource(target.resource), ...sessionStateOf(first) });
+      const opened = store.openSession({ id, tool: LOGS_TOOL_ID, plugin, title: target.title, scope: target.scope, route: target.resource?.route, subject: subjectOfResource(target.resource), context: target.context, ...sessionStateOf(first) });
       if (opened.status === 'refused') {
         entries.delete(id);
         closeFeed(plugin, (): Promise<void> | void => feed.close());

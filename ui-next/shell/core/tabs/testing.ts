@@ -74,6 +74,11 @@ const stack: FixturePlugin = {
       title,
       icon: isObject ? 'box' : 'boxes',
       pluginName: 'Stack',
+      context: {
+        plugin: { id: 'stack', name: 'Stack', icon: { glyph: 'layers', tone: 'blue' } },
+        ...(connection ? { connection: { id: connection, name: `${connection} (north)`, visual: `conn:stack/${connection}` } } : {}),
+        ...(isObject ? { resource: { kind: 'Service', name } } : {}),
+      },
       scope: connection ? { id: connection, label: connection } : undefined,
       path: ['Stack', ...(connection ? [connection] : []), 'Services', ...(isObject ? [name] : [])],
       facets: isObject ? [group, connection] : [connection],

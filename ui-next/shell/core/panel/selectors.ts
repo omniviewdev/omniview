@@ -1,3 +1,4 @@
+import { NO_CONTEXT, sameContext } from '../tabs/context';
 import { sameItems } from '../tabs/json';
 import { sameSubject } from '../tabs/subject';
 import { SESSION_RULE, splitTitle } from '../title';
@@ -95,6 +96,7 @@ function itemOf(session: Session, face: Face): SessionItem {
     name: nameOf(session.title, face.ordinal, face.scope),
     state: session.state,
     since: session.since,
+    context: session.context ?? NO_CONTEXT,
     ...(session.subject === undefined ? {} : { subject: session.subject }),
   });
 }
@@ -137,7 +139,7 @@ const sameLayout = (a: PaneLayout | null, b: PaneLayout | null): boolean =>
 
 /** Whether two items say the same: the old one is kept then, so the tab that shows it does not render. The tool is part of it: an id that is closed and opened again in another tool is another item. */
 const sameItem = (a: SessionItem, b: SessionItem): boolean =>
-  a.tool === b.tool && a.title === b.title && a.head === b.head && a.tail === b.tail && a.scope === b.scope && a.name === b.name && a.state === b.state && a.since === b.since && sameSubject(a.subject, b.subject);
+  a.tool === b.tool && a.title === b.title && a.head === b.head && a.tail === b.tail && a.scope === b.scope && a.name === b.name && a.state === b.state && a.since === b.since && sameSubject(a.subject, b.subject) && sameContext(a.context, b.context);
 
 /** The selectors of one store. Their caches belong to it: two stores share nothing. */
 export function createSelectors(): Selectors {

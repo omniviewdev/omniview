@@ -1,0 +1,78 @@
+@layer ov.components {
+  /* The body of the card a tab opens (design 12, "Hover card"; 16 SCD1; the mock's `.psession-card`): the surface, its place and its behaviour are the hover card's; this lays the parts out. A column of rows 8 px apart, which the
+     card's padding (12 px) holds inside its border. Every part may be as wide as the card allows and no wider: a name wraps and is never cut. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    color: var(--ov-fg);
+  }
+
+  /* The head: the tab's glyph and its name on one line. The glyph is the host's, in the icon colour, and does not shrink. */
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .glyph {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    color: var(--ov-icon);
+  }
+
+  /* A line under the head: the subject the host gives, and the plugin's icon and name. A tile of 20 px, 8 px, the words. */
+  .line {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  .name {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* The connection's glyph and name in the value of its row. */
+  .connection {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    vertical-align: top;
+  }
+
+  /* The breadcrumb: the crumbs in one row that wraps, each after the one before it and a chevron. The chevron is paint, so a reader of the list hears the crumbs and nothing else. */
+  .path {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--ov-spacing-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .path > li + li::before {
+    content: '\203A';
+    margin-inline-end: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+  }
+
+  /* The states of the tab, one after another, each its glyph and its word. */
+  .status {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0 var(--ov-spacing-12);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+}

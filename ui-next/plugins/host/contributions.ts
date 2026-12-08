@@ -3,11 +3,12 @@ import type { Contributions, Description, Route, RouteInput } from '../../shell'
 import type { TabRoute } from '../../shell/core/tabs';
 import type { CustomPageV1, FrameV1, OverviewPageDefinition, PageV1, SidebarNodeV1 } from '../contract/v1';
 import { failureWords } from '../loader/failure';
-import { ConnectionNames, laneNameOf, pathSaid, restoredFace } from './connectionName';
+import { ConnectionNames, laneNameOf, pathSaid, restoredContext, restoredFace } from './connectionName';
 import { HOME_ROUTE, hostPageOf } from './hostPages';
 import { MAX_PARAM, MAX_PARAMS } from './openLimits';
 import type { PluginEntry } from './pluginStore';
 import type { Published } from './published';
+import { tabContextOf } from './tabContext';
 
 // The tab model's side of the seam (ui-next/shell/core/tabs/README.md, "The seam: Contributions"): what the model asks the plugin host, answered from what the host knows of each
 // installed plugin. The model asks five pure, synchronous questions and never a plugin; each answer here is read from the loaded contributions and from the frames the mounted pages
@@ -315,7 +316,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         // starting plugin (ch16 S89, PO1), where nothing failed, and keeps the plugin's own.
         const standIn = entry.phase === 'loading' ? { provisional: true as const } : {};
         const faulted = entry.phase === 'failed' && failureWords(entry.failure).faulted;
-        return { title: entry.name, icon: faulted ? 'status-error' : 'box', pluginName: entry.name, path: [entry.name], scope, facets, ...standIn };
+        return { title: entry.name, icon: faulted ? 'status-error' : 'box', pluginName: entry.name, path: [entry.name], scope, facets, context: tabContextOf({ entry, connection, connectionName: name }), ...standIn };
       }
 
       const { contribution } = entry;
@@ -324,19 +325,25 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
       if (found?.kind === 'detail') {
         // An object's face is the route's, the definition's and the connection's name alone: it is the same before the page's hook has run (the name is the one this window has learned, if any), in every state of the data, and in a tab that was never shown.
         // The one thing the page adds is the key of its object's visual, once it has read the object: the tab keeps it, so a restored tab draws the object as its page does.
-        return describeDetail(contribution.plugin.name, route, found.definition, name, frame?.tab.visual);
+        return {
+          ...describeDetail(contribution.plugin.name, route, found.definition, name, frame?.tab.visual),
+          context: tabContextOf({ entry, connection, connectionName: name, resource: { kind: found.definition.kind, name: nameOf(found.definition, route.params) } }),
+        };
       }
 
       if (found?.kind === 'overview') {
         // A scope's face is the same, from the definition, the plugin and the connection's name alone: what the page publishes says the same words, so a tab that was never shown names its place as the tab on screen does.
-        return describeOverview(contribution.plugin.name, route, found.definition, name);
+        return { ...describeOverview(contribution.plugin.name, route, found.definition, name), context: tabContextOf({ entry, connection, connectionName: name }) };
       }
 
       if (found?.kind === 'custom') {
         // The plugin draws the whole page, so its face is the definition's, the plugin's and the connection's name alone, as a scope's is. A page about a connection of its plugin (LH8) says the name the host's list gives that connection, and is a stand-in while the host holds none: a tab keeps the face it was saved with, and never says the key.
         const key = found.scope === 'plugin' && typeof found.subject === 'string' ? route.params[found.subject] : undefined;
         const about = typeof key === 'string' ? names.named(route.plugin, key) : undefined;
-        const face = describeCustom(contribution.plugin.name, route, found, found.scope === 'plugin' ? about : name);
+        const face = {
+          ...describeCustom(contribution.plugin.name, route, found, found.scope === 'plugin' ? about : name),
+          context: tabContextOf({ entry, connection: found.scope === 'plugin' ? undefined : connection, connectionName: name }),
+        };
         return typeof key === 'string' && about === undefined ? { ...face, provisional: true } : face;
       }
 
@@ -353,6 +360,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
         path: pathSaid(frame?.path ?? [contribution.plugin.name, ...(name === undefined ? [] : [name]), title], connection, name, lane ?? undefined),
         scope,
         facets,
+        context: tabContextOf({ entry, connection, connectionName: name }),
       };
     },
     availability: (route) => {
@@ -426,7 +434,7 @@ export function createContributions({ plugins, frames, names = new ConnectionNam
     // graph-history: remove at publication (`HostPageDefinition.unavailable`).
     restore: (route) => (hostPageOf(route)?.unavailable?.() === undefined ? route : false),
     // A saved tab's face, as the host lets it stand: a build before the names saved the key in it, and a tab drawn while its plugin loads must say none (`restoredFace`).
-    restoreFace: (face, route) => restoredFace(face, route, names),
+    restoreFace: (face, route) => restoredContext(restoredFace(face, route, names), route, names),
     // The window opens no page of its own (decision A17: it is empty, and the session brings back what the user had): a home is a plugin's, asked for by its id.
     home: (plugin) => {
       const entry = plugin === undefined ? undefined : entryOf(plugin);

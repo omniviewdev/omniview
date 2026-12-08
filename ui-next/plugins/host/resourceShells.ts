@@ -9,6 +9,7 @@ import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessio
 import type { ConnectionsStore } from './connections/store';
 import type { PluginEntry } from './pluginStore';
 import type { PluginSource } from './contributions';
+import type { ContextOf } from './tabContext';
 import { resourceShellTransport } from './resourceShellTransport';
 
 export type ShellOwner = PluginEntry & { readonly phase: 'ready' };
@@ -27,6 +28,8 @@ export type ResourceShells = {
 type Dependencies = {
   readonly plugins: PluginSource; readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'>; readonly sessions: TerminalSessions;
   readonly activated: () => boolean | undefined;
+  /** Where a shell's session belongs (the window's way to make a context): the plugin, the connection and the resource it is in. Absent: the host says none. */
+  readonly contextOf?: ContextOf | undefined;
   readonly transport?: ResourceShellTransport;
 };
 const refused = () => new Error('This resource shell is unavailable.');
@@ -111,7 +114,7 @@ function fields(input: unknown, maximum: number): Readonly<Record<string, string
 }
 
 /** Per-window private index, by live feed identity. It has no setter for targets, restored records, strings, or plugins. */
-export function createResourceShells({ plugins, connections, sessions, activated, transport = resourceShellTransport }: Dependencies): ResourceShells {
+export function createResourceShells({ plugins, connections, sessions, activated, contextOf, transport = resourceShellTransport }: Dependencies): ResourceShells {
   const origins = new WeakMap<TerminalFeedHandle, FeedOrigin>();
   const handles = new WeakMap<ShellOwner, Map<string, NonNullable<PanelHostV1['terminal']>>>();
   const ownerOf = (id: string) => plugins.getSnapshot().find(entry => entry.id === id);
@@ -196,6 +199,7 @@ export function createResourceShells({ plugins, connections, sessions, activated
       const { address } = proof.reference;
       const page = entry.contribution.pages[route.page];
       const opened = sessions.open({ plugin: entry.id, id: 'resource-shell', title: named || address.id,
+        context: contextOf?.(entry.id, connection, { kind: page?.kind === 'detail' ? page.definition.kind : '', name: named || address.id }),
         resource: { label: named || address.id, icon: page?.kind === 'detail' ? page.definition.tile.icon : undefined, addressKey: record.addressKey, type: { provider: address.provider, type: address.type } },
         open: () => {
           pending.launch = openResourceShellFeed(transport, entry.id, id, encoded); return pending.launch.feed;

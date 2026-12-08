@@ -3129,6 +3129,43 @@ export type TabsProps = {
     readonly id: string;
 } & DataAttributes;
 
+// @public
+export function TabTooltip(input: TabTooltipProps): JSX.Element;
+
+// @public
+export type TabTooltipConnection = {
+    readonly name: string;
+    readonly visual?: string | undefined;
+};
+
+// @public
+export type TabTooltipPlugin = {
+    readonly name: string;
+    readonly icon?: string | undefined;
+    readonly tone?: KindTileTone | undefined;
+};
+
+// @public (undocumented)
+export type TabTooltipProps = {
+    readonly title: string;
+    readonly glyph?: ReactNode;
+    readonly subject?: ReactNode;
+    readonly plugin?: TabTooltipPlugin | undefined;
+    readonly connection?: TabTooltipConnection | undefined;
+    readonly rows?: readonly KeyValueRow[] | undefined;
+    readonly path?: readonly string[] | undefined;
+    readonly status?: readonly TabTooltipStatus[] | undefined;
+    readonly statusLabel?: string | undefined;
+    readonly note?: string | undefined;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
+export type TabTooltipStatus = {
+    readonly role: StatusRole;
+    readonly label: string;
+};
+
 // @public (undocumented)
 export type TagItem = {
     readonly key: string;

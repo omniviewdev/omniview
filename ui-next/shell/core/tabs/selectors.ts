@@ -1,3 +1,4 @@
+import { NO_CONTEXT, sameContext } from './context';
 import { identities, type IdentityEntry } from './identity';
 import { sameItems } from './json';
 import { sameSubject } from './subject';
@@ -21,6 +22,7 @@ const stripItemOf = (id: TabId, identity: Identity, tab: Tab): StripItem =>
     id,
     identity,
     icon: tab.face.icon,
+    context: tab.face.context ?? NO_CONTEXT,
     scope: tab.face.scope?.label ?? '',
     pinned: tab.flags.pinned,
     preview: tab.flags.preview,
@@ -32,7 +34,7 @@ const stripItemOf = (id: TabId, identity: Identity, tab: Tab): StripItem =>
 
 const sameStripItem = (item: StripItem, identity: Identity, tab: Tab): boolean =>
   item.identity === identity && item.icon === tab.face.icon && item.scope === (tab.face.scope?.label ?? '') && item.pinned === tab.flags.pinned && item.preview === tab.flags.preview
-  && item.unsaved === tab.flags.unsaved && item.attention === tab.flags.attention && item.singleton === tab.face.singleton && sameSubject(item.subject, tab.face.subject);
+  && item.unsaved === tab.flags.unsaved && item.attention === tab.flags.attention && item.singleton === tab.face.singleton && sameSubject(item.subject, tab.face.subject) && sameContext(item.context, tab.face.context ?? NO_CONTEXT);
 
 /** The selectors of one store. Their caches belong to it: two stores share nothing. */
 export function createSelectors(): Selectors {

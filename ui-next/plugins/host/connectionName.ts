@@ -347,3 +347,17 @@ function renamed(face: Face, scope: NonNullable<Face['scope']>, name: string): F
   const says = label === scope.label && path.every((crumb, index) => crumb === face.path[index]) && facets.every((facet, index) => facet === face.facets[index]);
   return says ? face : Object.freeze({ ...face, scope: Object.freeze({ id: scope.id, label }), path: Object.freeze(path), facets: Object.freeze(facets) });
 }
+
+/**
+ * The face a saved tab comes back with, its context's connection said by the name the window holds now (`ConnectionNames.named`: the host's list, or the last it gave) and not by the one it was saved with: a connection renamed while the tab was not drawn is
+ * said by its new name before its plugin has said anything. The face itself when it has no context, no connection or no newer name. The key is never put in the name's place.
+ */
+export function restoredContext(face: Face, route: Route, names: ConnectionNames): Face {
+  const connection = face.context?.connection;
+  const name = connection === undefined ? undefined : names.named(route.plugin, connection.id);
+  if (face.context === undefined || connection === undefined || name === undefined || name === connection.name) {
+    return face;
+  }
+
+  return Object.freeze({ ...face, context: Object.freeze({ ...face.context, connection: Object.freeze({ ...connection, name }) }) });
+}

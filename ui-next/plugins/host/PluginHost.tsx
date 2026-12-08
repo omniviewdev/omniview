@@ -1,6 +1,7 @@
 import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omniviewdev/kit';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { useTabLabelsSetting } from '../../appearance';
 import { DetailPage, headingOf, ListPage, recallOffered, rememberOffered, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ListStatusPage } from '../../page/ListPage';
@@ -95,6 +96,7 @@ import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1,
 import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
 import { createResourceShells } from './resourceShells';
+import { contextResolver } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
 import { createTerminalExtensionMenu, type TerminalExtensionMenu } from './terminalExtensionMenu';
 import { TerminalMenuContent } from './TerminalMenuContent';
@@ -422,8 +424,10 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
   // The Terminal's screen reader choice is the window's: it comes back from the session as the person left it (off when the session says nothing), and the session saves it again. A command that ran long in a terminal that is not in front is
   // told to the window's notices (the tool's own rule); what a test gives as the options wins.
   const terminals = createTerminals(store, { notices: notices.store, ...terminalOptions }, { screenReader: restored?.terminalScreenReader });
-  const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation });
-  const panelHosts = panelHostsOf(logs, forwarding, shells);
+  // Where a session of the bottom panel belongs is said as a tab's is, from the window's plugins and the names it holds for their connections.
+  const contextOf = contextResolver(plugins, names);
+  const shells = connections && createResourceShells({ plugins, connections: connections.store, sessions: terminals.sessions, activated: userActivation ?? windowActivation, contextOf });
+  const panelHosts = panelHostsOf(logs, forwarding, shells, contextOf);
   // Showing a resource in the Graph page opens that page in a new tab beside the page that asked, as the palette's command does; the tab model's refusal is the answer.
   const historyHosts = history === undefined ? undefined : historyHostsOf(history, ({ contribution, params }) => {
     const opened = tabs.open({ route: { plugin: HOST_PLUGIN, contribution, params } }, { how: 'new', source: 'history' });
@@ -1764,6 +1768,7 @@ function useSidebarMenuNavigation(
 
 export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems, history }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
+  const tabLabels = useTabLabelsSetting();
   const authority = useContext(ExtensionAuthorityContext);
   const [host] = useState(() => createHost(plugins, given, session, onCloseWindow, savedNotices, openSettingsWindow, terminalOptions, connectionsApi, activity, networker, userActivation, portsOptions, windows, authority, scopes, history));
   const [platform] = useState(() => platformOf(navigator));
@@ -2309,6 +2314,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         notices={host.notices}
         settings={host.settings}
         statusItems={statusItems}
+        tabLabels={tabLabels}
       />
       {navigationDialog}
       {terminals.prompt}

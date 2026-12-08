@@ -1,6 +1,7 @@
 import type { IconName } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
-import { createTabsStore, type TabsStore, type VisualSubject } from './core/tabs';
+import { createTabsStore, type TabContext, type TabsStore, type VisualSubject } from './core/tabs';
+import type { TabLabels } from './labels';
 import type { NoticesBindings } from './notices/host';
 import type { PaletteBindings } from './palette/host';
 import type { PanelBindings } from './panel/host';
@@ -20,6 +21,8 @@ export type StaticPage = {
   readonly scope?: string | undefined;
   /** What the page is about, by the keys the window's visual store knows it by: the tab draws it in place of the page's glyph. */
   readonly subject?: VisualSubject | undefined;
+  /** Where the page belongs, as the host's registration would say it (`TabContext`): the plugin, the connection and the resource. */
+  readonly context?: TabContext | undefined;
 };
 
 const PLUGIN = 'acme';
@@ -43,7 +46,7 @@ export function staticTabs(pages: readonly StaticPage[], active = 0): TabsStore 
         const page = pages[Number(route.contribution.slice(1))];
         return page === undefined
           ? undefined
-          : { title: page.title, icon: page.icon, path: page.path, pluginName: 'Acme', scope: page.scope === undefined ? undefined : { id: page.scope, label: page.scope }, facets: page.scope === undefined ? [] : [page.scope], subject: page.subject };
+          : { title: page.title, icon: page.icon, path: page.path, pluginName: 'Acme', scope: page.scope === undefined ? undefined : { id: page.scope, label: page.scope }, facets: page.scope === undefined ? [] : [page.scope], subject: page.subject, context: page.context };
       },
       home: () => ({ plugin: PLUGIN, contribution: 'p0' }),
     },
@@ -69,12 +72,14 @@ type StaticShellProps = {
   readonly palette?: PaletteBindings | undefined;
   /** The toast layer (`notices/host.ts`). Absent: the window has none. */
   readonly notices?: NoticesBindings | undefined;
+  /** How much of a tab's name its tab draws (the window's setting). Absent: the full title. */
+  readonly tabLabels?: TabLabels | undefined;
   /** The page of every tab. */
   readonly children?: ReactNode;
 };
 
 /** The shell with the same page in every tab. */
-export function StaticShell({ registration, tabs, onNewTab, onSelectRail, onCloseWindow, panel, palette, notices, children }: StaticShellProps) {
+export function StaticShell({ registration, tabs, onNewTab, onSelectRail, onCloseWindow, panel, palette, notices, tabLabels, children }: StaticShellProps) {
   const [store] = useState(() => tabs ?? staticTabs([{ title: 'Widgets', icon: 'box', path: ['Acme', 'Widgets'] }]));
-  return <Shell registration={registration} tabs={store} renderPage={() => <>{children}</>} empty={null} onNewTab={onNewTab} onSelectRail={onSelectRail} onCloseWindow={onCloseWindow} panel={panel} palette={palette} notices={notices} />;
+  return <Shell registration={registration} tabs={store} renderPage={() => <>{children}</>} empty={null} onNewTab={onNewTab} onSelectRail={onSelectRail} onCloseWindow={onCloseWindow} panel={panel} palette={palette} notices={notices} tabLabels={tabLabels} />;
 }

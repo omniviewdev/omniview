@@ -6,6 +6,7 @@ import { createTabsStore, type TabWindows } from '../core/tabs';
 import { boot, cloudPage, dest, stackPage } from '../core/tabs/testing';
 import { createNoticesAnnouncer } from '../notices/host';
 import { Shell } from '../Shell';
+import { TabCard } from './TabCard';
 
 // The strip is read through the whole shell: it needs the tab model, the page region it controls and the ids they share. The model is the real one, over the fixture world's
 // plugins (invented: cloud, stack, compute, database); nothing here is a real screen's word.
@@ -150,7 +151,7 @@ describe('what tells two tabs apart: the connection by its name (the mock: a fac
           const key = route.params.connection === KEYS.north ? KEYS.north : KEYS.south;
           const connection = key === KEYS.north ? 'north' : 'south';
           const title = route.contribution === 'nodes' ? 'Nodes' : 'Services';
-          return { title, icon: 'box', pluginName: 'Acme', scope: { id: key, label: connection }, path: ['Acme', connection, title], facets: [] };
+          return { title, icon: 'box', pluginName: 'Acme', scope: { id: key, label: connection }, path: ['Acme', connection, title], facets: [], context: { plugin: { id: 'acme', name: 'Acme' }, connection: { id: key, name: connection } } };
         },
         home: () => undefined,
       },
@@ -162,26 +163,35 @@ describe('what tells two tabs apart: the connection by its name (the mock: a fac
     store.goto(1);
     render(<Shell registration={{ plugin: { name: 'Acme' } }} tabs={store} renderPage={() => null} empty={null} />);
     const text = (index: number) => screen.getAllByRole('tab')[index]?.textContent;
-    return { store, text, tipOf: (index: number) => screen.getAllByRole('tab')[index]?.getAttribute('data-ov-tip') };
+    /** What the card of the tab at `index` says: the kit's tooltip over the tab's own record, as the window's hover host draws it. */
+    const cardOf = (index: number) => {
+      const id = store.getSnapshot().order[index] ?? '';
+      const card = render(<TabCard store={store} id={id} />);
+      const said = card.container.textContent;
+      card.unmount();
+      return said;
+    };
+
+    return { store, text, cardOf };
   }
 
   it('says the connection of each of two tabs that read alike, by its name: the face draws it after the title, the accessible name carries it, and the key is in no text, name or tip', () => {
-    const { text, tipOf } = mountConnections([['nodes', 'north'], ['nodes', 'south']]);
+    const { text, cardOf } = mountConnections([['nodes', 'north'], ['nodes', 'south']]);
 
     expect(screen.getAllByRole('tab').map((element) => element.getAttribute('aria-label'))).toEqual(['Nodes, north', 'Nodes, south']);
     expect([text(0), text(1)]).toEqual(['Nodesnorth', 'Nodessouth']);
-    const everything = [document.body.textContent, ...[...document.body.querySelectorAll('[aria-label], [data-ov-tip]')].flatMap((element) => [element.getAttribute('aria-label'), element.getAttribute('data-ov-tip')])].join('\n');
+    const everything = [document.body.textContent, ...[...document.body.querySelectorAll('[aria-label], [data-ov-card]')].flatMap((element) => [element.getAttribute('aria-label'), element.getAttribute('data-ov-card')]), cardOf(0), cardOf(1)].join('\n');
     expect(everything).not.toContain('57a082bd74');
     expect(everything).not.toContain('0f3c9d21aa');
-    expect(tipOf(0)).toContain('north');
+    expect(cardOf(0)).toContain('north');
   });
 
-  it('says nothing of the connection on a tab that reads like no other, in its face (a window has one connection, and the strip names none), and still carries it in its accessible name and its tip', () => {
-    const { text, tipOf } = mountConnections([['nodes', 'north'], ['services', 'north']]);
+  it('says nothing of the connection on a tab that reads like no other, in its face (a window has one connection, and the strip names none), and still carries it in its accessible name and its card', () => {
+    const { text, cardOf } = mountConnections([['nodes', 'north'], ['services', 'north']]);
 
     expect([text(0), text(1)]).toEqual(['Nodes', 'Services']);
     expect(screen.getAllByRole('tab').map((element) => element.getAttribute('aria-label'))).toEqual(['Nodes, north', 'Services, north']);
-    expect(tipOf(0)).toBe('Acme › north › Nodes');
+    expect(cardOf(0)).toBe('NodesAcmeConnectionnorthPathNodes');
   });
 
   it('tells only the twins apart: a third tab that reads like neither says no connection, whatever the others say', () => {

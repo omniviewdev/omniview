@@ -77,6 +77,7 @@ export * from './components/StaleIndicator';
 export * from './components/Status';
 export * from './components/StatusSummary';
 export * from './components/SwatchPicker';
+export * from './components/TabTooltip';
 export * from './components/Tabs';
 export * from './components/TagList';
 export * from './components/Text';

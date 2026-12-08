@@ -252,6 +252,24 @@
     outline-offset: -2px;
   }
 
+  /* The window is set to icon-only labels (Settings, Appearance, Tab labels): the face is as wide as its parts, not the strip's equal share, with the title and the qualifier gone. It keeps its glyph, the pin or the eye of S23 and S24, and
+     the close control, 24 px at the face's right edge: 8 px, the glyph, 4 px, the control and 4 px. The name is the tab's accessible name and the card's, which are the full ones. */
+  .item[data-labels='icon'] {
+    flex: 0 0 auto;
+    inline-size: auto;
+    min-inline-size: 0;
+    max-inline-size: none;
+  }
+
+  .item[data-labels='icon'] .tab {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the close control's 24 px with 4 px each side of it: the scale has no 32 */
+    padding-inline-end: calc(var(--ov-spacing-4) + 24px + var(--ov-spacing-4));
+  }
+
+  .item[data-labels='icon'] .close {
+    inset-inline-end: var(--ov-spacing-4);
+  }
+
   /* The new-tab control, 4 px after the last face. */
   .new {
     display: grid;

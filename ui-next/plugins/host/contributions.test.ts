@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createTabsStore, type Route } from '../../shell';
+import { createTabsStore, type Description, type Route } from '../../shell';
 import type { CustomPageV1, FrameV1, OverviewPageV1 } from '../contract/v1';
 import { unloadedFailure } from '../loader/failure';
 import { acme } from '../testing';
@@ -11,6 +11,9 @@ import type { PluginEntry } from './pluginStore';
 import { Published } from './published';
 
 // What the tab model asks the host, answered from fake entries: no React, no plugin code runs.
+
+/** A description without its context: what these tests compare whole is the page's face, and the context has tests of its own. */
+const plain = (description: Description | undefined): Description | undefined => (description === undefined ? undefined : { ...description, context: undefined });
 
 const ready = (id = 'acme', name = 'Acme plugin', patch: Parameters<typeof acme>[0] = {}): PluginEntry => ({ id, name, phase: 'ready', contribution: acme(patch) });
 const loading = (id = 'slow', name = 'Slow plugin'): PluginEntry => ({ id, name, phase: 'loading' });
@@ -59,7 +62,7 @@ describe('describe', () => {
   it('names a ready plugin\'s page from its definition, its glyph from the sidebar entry, and its path from the plugin and the title', () => {
     const { contributions } = world([ready()]);
 
-    expect(contributions.describe(route('acme', 'gadgets'))).toEqual({
+    expect(plain(contributions.describe(route('acme', 'gadgets')))).toEqual({
       title: 'Gadgets',
       icon: 'box',
       pluginName: 'Acme',
@@ -67,6 +70,30 @@ describe('describe', () => {
       scope: undefined,
       facets: [],
     });
+  });
+
+  it('says where a page belongs, as the host\'s registration holds it: the plugin and its icon, the connection by its NAME with its key and its visual, and no resource for a page that is about none', () => {
+    const { contributions, names } = world([ready()]);
+    const at = route('acme', 'gadgets', { connection: 'north-0123456789' });
+    names.give('acme', 'north-0123456789', 'north');
+
+    const { context } = contributions.describe(at) ?? {};
+    expect(context?.plugin).toMatchObject({ id: 'acme', name: 'Acme', icon: { glyph: expect.any(String) } });
+    expect(context?.connection).toEqual({ id: 'north-0123456789', name: 'north', visual: 'conn:acme/north-0123456789' });
+    expect(context).not.toHaveProperty('resource');
+    // A page read in no connection says none, and a plugin that is loading says its id and its name and no icon.
+    expect(contributions.describe(route('acme', 'gadgets'))?.context).not.toHaveProperty('connection');
+    const stand = world([loading()]).contributions.describe(route('slow', 'widgets', { connection: 'k' }));
+    expect(stand?.context).toEqual({ plugin: { id: 'slow', name: 'Slow plugin' }, connection: { id: 'k', name: '', visual: 'conn:slow/k' } });
+  });
+
+  it('puts a renamed connection in the context of its tab with no reload: the host\'s list is the name', () => {
+    const { contributions, names } = world([ready()]);
+    const at = route('acme', 'gadgets', { connection: 'north-0123456789' });
+    names.give('acme', 'north-0123456789', 'north');
+    expect(contributions.describe(at)?.context?.connection?.name).toBe('north');
+    names.give('acme', 'north-0123456789', 'north (renamed)');
+    expect(contributions.describe(at)?.context?.connection?.name).toBe('north (renamed)');
   });
 
   it('reads the scope from the connection the route names, by the name its page said: the key is the scope\'s id and is never drawn', () => {
@@ -286,7 +313,7 @@ describe('describe: an overview page', () => {
     const { contributions, names } = world([home()]);
     names.learn('acme', KEY, 'north');
 
-    expect(contributions.describe(route('acme', 'overview', { connection: KEY }))).toEqual({
+    expect(plain(contributions.describe(route('acme', 'overview', { connection: KEY })))).toEqual({
       title: 'Overview',
       icon: 'server',
       pluginName: 'Acme',
@@ -299,8 +326,8 @@ describe('describe: an overview page', () => {
   it('says no connection when none is known: the plugin alone in the path, no qualifier, and the scope the key tells places apart by, with no label', () => {
     const { contributions } = world([home()]);
 
-    expect(contributions.describe(route('acme', 'overview', { connection: KEY }))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme'], scope: { id: KEY, label: '' }, facets: [] });
-    expect(contributions.describe(route('acme', 'overview'))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme'], scope: undefined, facets: [] });
+    expect(plain(contributions.describe(route('acme', 'overview', { connection: KEY })))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme'], scope: { id: KEY, label: '' }, facets: [] });
+    expect(plain(contributions.describe(route('acme', 'overview')))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme'], scope: undefined, facets: [] });
   });
 
   it('is the face the page publishes: the same title, glyph and path before and after the frame, and the name its lane says is the connection\'s', () => {
@@ -309,7 +336,7 @@ describe('describe: an overview page', () => {
     const frame: FrameV1 = { tab: { title: 'Overview', icon: 'server' }, path: ['Acme', 'north'], scope: [{ label: 'Zone', icon: 'server', text: 'north', role: 'connection' }] };
     frames.publish(routeKey(at), frame);
 
-    expect(contributions.describe(at)).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme', 'north'], scope: { id: KEY, label: 'north' }, facets: ['north'] });
+    expect(plain(contributions.describe(at))).toEqual({ title: 'Overview', icon: 'server', pluginName: 'Acme', path: ['Acme', 'north'], scope: { id: KEY, label: 'north' }, facets: ['north'] });
   });
 
   it('describes the plugin\'s home as the overview, and the route a sidebar entry or a connection opens at it: the same face', () => {
@@ -556,17 +583,17 @@ describe('a plugin with a landing', () => {
   it('is named by its title and glyph and by the plugin, with no scope and no qualifier: the path is the plugin and the page, and the plugin alone when the page is called as the plugin is', () => {
     const { contributions } = world([withLanding(), ready('same', 'Acme', { pages: { ...acme().pages, landing: { ...landing, title: 'acme' } }, landing: 'landing' })]);
 
-    expect(contributions.describe(route('acme', 'landing'))).toEqual({ title: 'Acme home', icon: 'house', pluginName: 'Acme', path: ['Acme', 'Acme home'], scope: undefined, facets: [] });
+    expect(plain(contributions.describe(route('acme', 'landing')))).toEqual({ title: 'Acme home', icon: 'house', pluginName: 'Acme', path: ['Acme', 'Acme home'], scope: undefined, facets: [] });
     expect(contributions.describe(route('same', 'landing'))?.path).toEqual(['Acme']);
   });
 
   it('names a custom page of a connection as every page of a connection is named: by the connection\'s name in its path, its scope and its qualifier, and by no connection when none is known: never by the key', () => {
     const { contributions, names } = world([withLanding()]);
     const at = route('acme', 'settings', { connection: KEY });
-    expect(contributions.describe(at)).toEqual({ title: 'Settings', icon: 'settings-2', pluginName: 'Acme', path: ['Acme', 'Settings'], scope: { id: KEY, label: '' }, facets: [] });
+    expect(plain(contributions.describe(at))).toEqual({ title: 'Settings', icon: 'settings-2', pluginName: 'Acme', path: ['Acme', 'Settings'], scope: { id: KEY, label: '' }, facets: [] });
 
     names.learn('acme', KEY, 'north');
-    expect(contributions.describe(at)).toEqual({ title: 'Settings', icon: 'settings-2', pluginName: 'Acme', path: ['Acme', 'north', 'Settings'], scope: { id: KEY, label: 'north' }, facets: ['north'] });
+    expect(plain(contributions.describe(at))).toEqual({ title: 'Settings', icon: 'settings-2', pluginName: 'Acme', path: ['Acme', 'north', 'Settings'], scope: { id: KEY, label: 'north' }, facets: ['north'] });
   });
 
   describe.each([

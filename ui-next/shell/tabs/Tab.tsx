@@ -1,12 +1,13 @@
-import { Icon, Text, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
+import { Icon, Text, hoverCard, hoverCardAnchor, isIconName, menuTrigger, tip } from '@omniviewdev/kit';
 import { platformOf } from '../core/chords';
 import { splitTitle } from '../core/title';
 import type { TabId } from '../core/tabs';
+import { useTabLabels } from '../labels';
 import { SubjectGlyph } from '../SubjectGlyph';
 import { useTabs } from './context';
 import { useStripItem } from './hooks';
 import styles from './TabStrip.module.css';
-import { tabDomId, tabName, tabTip } from './words';
+import { tabCardKey, tabDomId, tabName } from './words';
 
 type TabProps = {
   readonly id: TabId;
@@ -29,17 +30,20 @@ const FALLBACK_GLYPH = 'box';
  * and a close control that is always there (ch16 S17, S17b). It subscribes to its own slice of the model and renders when that changes: a title changing in another tab does not
  * touch this one. The tab is one tab stop of the strip's roving tablist. The close control is the pointer's: a tablist owns tabs and nothing else (axe: aria-required-children, a button
  * among them is "not allowed"), so the control is hidden from the accessibility tree and out of the tab order, and the keyboard and assistive technology close a tab the ways the tab itself
- * offers: Delete or Backspace on the focused tab (S54), the close chord, and the tab's context menu (S55), which the whole face opens: right click, Control click on a Mac, Shift+F10 or the Menu key. Kit part it should become: Tab, in TabStrip.
+ * offers: Delete or Backspace on the focused tab (S54), the close chord, and the tab's context menu (S55), which the whole face opens: right click, Control click on a Mac, Shift+F10 or the Menu key.
+ * How much of the name the face draws is the window's setting (`useTabLabels`): the title, the name of the resource without its kind, or the glyph alone; the accessible name and the card (the kit's `TabTooltip`, opened by
+ * hover and by keyboard focus, placed below the whole face) are the full ones. Kit part it should become: Tab, in TabStrip.
  */
 export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
   const store = useTabs();
   const item = useStripItem(store, id);
+  const labels = useTabLabels();
   if (item === undefined) {
     return null;
   }
 
   const { identity } = item;
-  const [head, tail] = splitTitle(identity.title);
+  const [head, tail] = splitTitle(labels === 'short' ? identity.shortTitle : identity.title);
   const glyph = isIconName(item.icon) ? item.icon : FALLBACK_GLYPH;
   const closeLabel = `Close ${identity.title}`;
   return (
@@ -50,8 +54,10 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
       data-active={active ? '' : undefined}
       data-pinned={item.pinned ? '' : undefined}
       data-preview={item.preview ? '' : undefined}
+      data-labels={labels === 'full' ? undefined : labels}
       data-ov-menu-label={`Actions for ${identity.title}`}
       {...menuTrigger(menu, id, 'context')}
+      {...hoverCardAnchor()}
     >
       <button
         type="button"
@@ -65,7 +71,7 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
         tabIndex={stop ? 0 : -1}
         data-tab-id={id}
         data-shell-focus={stop ? '' : undefined}
-        {...tip(tabTip(item))}
+        {...hoverCard(tabCardKey(id))}
         onPointerDown={(event) => {
           // A mouse or a pen selects on the press, as a browser's tabs do; a touch selects on the click, so a swipe still scrolls the strip. Control click on a Mac is a right click: it opens the menu and selects nothing.
           if (event.button === 0 && event.pointerType !== 'touch' && !(event.ctrlKey && platformOf(navigator) === 'mac')) {
@@ -99,25 +105,27 @@ export function Tab({ id, stop, active, prefix, panelId, menu }: TabProps) {
             <Icon name={item.pinned ? 'pin' : 'eye'} />
           </span>
         ) : null}
-        <span className={styles.content}>
-          <span className={styles.title} dir="auto">
-            <span className={styles.head}>
-              <Text>{head}</Text>
-            </span>
-            {tail === '' ? null : (
-              <span className={styles.tail}>
-                <span>
-                  <Text>{tail}</Text>
+        {labels === 'icon' ? null : (
+          <span className={styles.content}>
+            <span className={styles.title} dir="auto">
+              <span className={styles.head}>
+                <Text>{head}</Text>
+              </span>
+              {tail === '' ? null : (
+                <span className={styles.tail}>
+                  <span>
+                    <Text>{tail}</Text>
+                  </span>
                 </span>
+              )}
+            </span>
+            {identity.qualifier === '' ? null : (
+              <span className={styles.qualifier} dir="auto">
+                <Text variant="caption" tone="muted">{identity.qualifier}</Text>
               </span>
             )}
           </span>
-          {identity.qualifier === '' ? null : (
-            <span className={styles.qualifier} dir="auto">
-              <Text variant="caption" tone="muted">{identity.qualifier}</Text>
-            </span>
-          )}
-        </span>
+        )}
       </button>
       <button
         type="button"

@@ -5,6 +5,7 @@ import {
 import { SettingsService, type AppearanceSnapshot } from '@omniviewdev/runtime/api';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { DEFAULT_TAB_LABELS, tabLabelsOf, type TabLabels } from './shell/labels';
 
 export type AppearanceSource = {
   readonly read: () => Promise<AppearanceSnapshot>;
@@ -21,14 +22,20 @@ const host: AppearanceSource = {
 };
 
 type Capabilities = { readonly glass: boolean; readonly translucent: boolean; readonly forcedOpaque: boolean };
-type View = { readonly themeId: string; readonly density: Density; readonly textSize: TextSize; readonly capabilities: Capabilities };
+type View = { readonly themeId: string; readonly density: Density; readonly textSize: TextSize; readonly tabLabels: TabLabels; readonly capabilities: Capabilities };
 const initial: View = {
-  themeId: DEFAULT_THEME_ID, density: DEFAULT_DENSITY, textSize: DEFAULT_TEXT_SIZE,
+  themeId: DEFAULT_THEME_ID, density: DEFAULT_DENSITY, textSize: DEFAULT_TEXT_SIZE, tabLabels: DEFAULT_TAB_LABELS,
   capabilities: { glass: false, translucent: true, forcedOpaque: false },
 };
 const CapabilitiesContext = createContext(initial.capabilities);
 export function useAppearanceCapabilities(): Capabilities {
   return useContext(CapabilitiesContext);
+}
+
+const TabLabelsSetting = createContext(initial.tabLabels);
+/** How much of a tab's name its tab draws: the person's setting (Appearance, Tab labels), read with the rest of the appearance by the one reader of the window. */
+export function useTabLabelsSetting(): TabLabels {
+  return useContext(TabLabelsSetting);
 }
 
 const solidMedia = '(prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active)';
@@ -43,7 +50,7 @@ const surfaces = [
 function viewOf({ preferences: p, material }: AppearanceSnapshot, forcedOpaque: boolean, previous: View): View {
   const capabilities = previous.capabilities;
   const sameCapabilities = capabilities.glass === material.glass && capabilities.translucent === material.translucent && capabilities.forcedOpaque === forcedOpaque;
-  if (sameCapabilities && previous.themeId === p.theme && previous.density === p.density && previous.textSize === p.textSize) {
+  if (sameCapabilities && previous.themeId === p.theme && previous.density === p.density && previous.textSize === p.textSize && previous.tabLabels === tabLabelsOf(p.tabLabels)) {
     return previous;
   }
 
@@ -51,6 +58,7 @@ function viewOf({ preferences: p, material }: AppearanceSnapshot, forcedOpaque: 
     themeId: p.theme,
     density: DENSITIES.find((density) => density === p.density) ?? DEFAULT_DENSITY,
     textSize: TEXT_SIZES.find((size) => size === p.textSize) ?? DEFAULT_TEXT_SIZE,
+    tabLabels: tabLabelsOf(p.tabLabels),
     capabilities: sameCapabilities ? capabilities : { glass: material.glass, translucent: material.translucent, forcedOpaque },
   };
 }
@@ -163,7 +171,9 @@ export function WindowAppearance({ children, source = host }: { readonly childre
 
   return (
     <ThemeProvider themeId={view.themeId} density={view.density} textSize={view.textSize}>
-      <CapabilitiesContext.Provider value={view.capabilities}>{children}</CapabilitiesContext.Provider>
+      <CapabilitiesContext.Provider value={view.capabilities}>
+        <TabLabelsSetting.Provider value={view.tabLabels}>{children}</TabLabelsSetting.Provider>
+      </CapabilitiesContext.Provider>
     </ThemeProvider>
   );
 }
