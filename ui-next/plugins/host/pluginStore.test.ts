@@ -519,3 +519,62 @@ describe('a plugin that goes and comes back', () => {
     expect(entry(store, 'acme')).toMatchObject({ phase: 'ready' });
   });
 });
+
+// The order of the host's rail is told to the store (`arrange`): each entry carries its place, from the moment it is made, and nothing is loaded or unloaded by it.
+describe('arrange', () => {
+  const placesOf = (store: PluginStore) => Object.fromEntries(store.getSnapshot().map((one) => [one.id, one.place]));
+
+  it('gives each entry its place in the order, and an entry the order does not name has none', async () => {
+    const store = new PluginStore(deps(async () => good()));
+    await Promise.all([store.load(descriptor('a')), store.load(descriptor('b')), store.load(descriptor('c'))]);
+    store.arrange(['c', 'a', 'gone']);
+    expect(placesOf(store)).toEqual({ a: 1, b: undefined, c: 0 });
+    expect(entry(store, 'b')).toMatchObject({ phase: 'ready' });
+    expect('place' in (entry(store, 'b') ?? {})).toBe(false);
+  });
+
+  it('keeps the place of an entry across what changes it: a plugin that loads, fails, is unloaded and loads again is where the host put it', async () => {
+    const loader = deps(async () => good());
+    const store = new PluginStore(loader);
+    store.arrange(['b', 'a']);
+    expect(store.getSnapshot()).toEqual([]);
+
+    await store.load(descriptor('a'));
+    expect(entry(store, 'a')?.place).toBe(1);
+    store.unload('a', 'crashed');
+    expect(entry(store, 'a')).toMatchObject({ phase: 'failed', place: 1 });
+    await store.revive('a');
+    expect(entry(store, 'a')).toMatchObject({ phase: 'ready', place: 1 });
+  });
+
+  it('tells the subscribers once, and only of the entries that moved: the entry of a plugin that did not move is the same object', async () => {
+    const store = new PluginStore(deps(async () => good()));
+    await Promise.all([store.load(descriptor('a')), store.load(descriptor('b'))]);
+    store.arrange(['a', 'b']);
+    const before = store.getSnapshot();
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    store.arrange(['a', 'b']);
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.getSnapshot()).toBe(before);
+
+    store.arrange(['a', 'c', 'b']);
+    expect(listener).toHaveBeenCalledOnce();
+    const after = store.getSnapshot();
+    expect(after.find((one) => one.id === 'a')).toBe(before.find((one) => one.id === 'a'));
+    expect(after.find((one) => one.id === 'b')?.place).toBe(2);
+  });
+
+  it('loads and unloads nothing: no bundle is imported or cleared by an order', async () => {
+    const loader = deps(async () => good());
+    const store = new PluginStore(loader);
+    await store.load(descriptor('a'));
+    const imported = vi.spyOn(loader, 'importBundle');
+    store.arrange(['a']);
+    store.arrange([]);
+    expect(imported).not.toHaveBeenCalled();
+    expect(loader.cleared).toEqual([]);
+    expect(entry(store, 'a')).toMatchObject({ phase: 'ready' });
+  });
+});

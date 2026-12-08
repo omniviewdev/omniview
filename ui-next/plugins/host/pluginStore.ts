@@ -43,6 +43,16 @@ export type PluginDescriptor = {
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
 type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev' | 'iconUrl'>;
 
+/** The entry with its place: the same entry when it has that place already, so that what did not move is not replaced. */
+function placed(entry: PluginEntry, place: number | undefined): PluginEntry {
+  if (entry.place === place) {
+    return entry;
+  }
+
+  const { place: _was, ...rest } = entry;
+  return place === undefined ? rest : { ...rest, place };
+}
+
 const named = ({ id, name, generation, dev, iconUrl }: PluginDescriptor): Named => ({
   id,
   name,
@@ -51,7 +61,13 @@ const named = ({ id, name, generation, dev, iconUrl }: PluginDescriptor): Named 
   ...(iconUrl === undefined ? {} : { iconUrl }),
 });
 
-export type PluginEntry = Named &
+export type PluginEntry = Named & {
+  /**
+   * Where the host's rail puts the plugin: its place in the order the host keeps (`railLayout.ts`, told by `PluginStore.arrange`), counted from 0. Absent for a plugin the host has not placed (the order has not
+   * been read, or the plugin is new to it). The rail, and every list that takes its order from the rail (`rail.ts`, `inRailOrder`), is in this order.
+   */
+  readonly place?: number | undefined;
+} &
   (
     | { readonly phase: 'loading' }
     | { readonly phase: 'ready'; readonly contribution: ContributionV1 }
@@ -137,6 +153,7 @@ function supersedes(told: GoneCause, held: GoneCause | undefined): boolean {
 
 export class PluginStore {
   private entries: ReadonlyMap<string, PluginEntry> = new Map();
+  private places: ReadonlyMap<string, number> = new Map();
   private snapshot: readonly PluginEntry[] = [];
   private readonly listeners = new Set<() => void>();
   private readonly lifetimes = new Map<string, AbortController>();
@@ -158,6 +175,27 @@ export class PluginStore {
       this.listeners.delete(listener);
     };
   };
+
+  /**
+   * Tells the store where the host's rail puts each plugin: `order` is the ids in the order the host keeps them. An entry carries its place (`PluginEntry.place`), also for a plugin that is not here yet when it arrives, and
+   * one the order does not name has none. Nothing is loaded or unloaded by it, and an order that puts every entry where it is already changes nothing, so the rail is told only of what moved.
+   */
+  arrange(order: readonly string[]): void {
+    const places = new Map(order.map((id, index) => [id, index]));
+    let next: Map<string, PluginEntry> | undefined;
+    for (const [id, entry] of this.entries) {
+      const place = places.get(id);
+      if (entry.place !== place) {
+        next ??= new Map(this.entries);
+        next.set(id, placed(entry, place));
+      }
+    }
+
+    this.places = places;
+    if (next !== undefined) {
+      this.publish(next);
+    }
+  }
 
   /**
    * Starts loading a plugin that is not known yet. A plugin that is loading, ready or failed is left alone: retry is explicit. A plugin the host holds as failed (`PluginDescriptor.failed`) is a failed entry of the kind `unloaded` from the
@@ -369,7 +407,7 @@ export class PluginStore {
   }
 
   private set(entry: PluginEntry): void {
-    this.publish(new Map(this.entries).set(entry.id, entry));
+    this.publish(new Map(this.entries).set(entry.id, placed(entry, this.places.get(entry.id))));
   }
 
   private forget(id: string): void {

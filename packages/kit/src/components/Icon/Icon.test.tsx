@@ -23,7 +23,7 @@ describe('Icon', () => {
     expect(container.textContent).toBe('');
   });
 
-  it('draws at 16 unless it is told 12 or 20, on the artboard of its glyph', () => {
+  it('draws at 16 unless it is told 12, 20 or 24, on the artboard of its glyph', () => {
     const { container, rerender } = render(<Icon name="refresh" />);
     expect(container.querySelector('svg')).toHaveProperty('dataset.ovSize', '16');
     expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 16 16');
@@ -33,6 +33,10 @@ describe('Icon', () => {
     rerender(<Icon name="plus" size={20} />);
     expect(container.querySelector('svg')).toHaveProperty('dataset.ovSize', '20');
     expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 16 16');
+    // The rail's glyph: 24 px, on the artboard of its glyph like the others.
+    rerender(<Icon name="box" size={24} />);
+    expect(container.querySelector('svg')).toHaveProperty('dataset.ovSize', '24');
+    expect(container.querySelector('svg')?.getAttribute('viewBox')).toBe('0 0 24 24');
   });
 
   it('draws every per-kind glyph (G1) at the three sizes of the scale, on the 24 artboard', () => {
@@ -185,11 +189,11 @@ describe('Icon', () => {
 
   it('has closed props: a glyph of the registry, a size of the scale, no className, no style', () => {
     // Types only: a glyph that is not in the registry has nothing to draw, so these are never rendered.
-    const accepted: IconProps[] = [{ name: 'refresh' }, { name: 'refresh', size: 12 }, { name: 'refresh', size: 20 }, { name: 'refresh', 'data-testid': 'probe' }];
+    const accepted: IconProps[] = [{ name: 'refresh' }, { name: 'refresh', size: 12 }, { name: 'refresh', size: 20 }, { name: 'refresh', size: 24 }, { name: 'refresh', 'data-testid': 'probe' }];
     // @ts-expect-error a name outside the registry
     const unknownName: IconProps = { name: 'sparkles' };
     // @ts-expect-error a size outside the scale
-    const unknownSize: IconProps = { name: 'refresh', size: 24 };
+    const unknownSize: IconProps = { name: 'refresh', size: 28 };
     // @ts-expect-error className is not a prop of a kit part
     const withClass: IconProps = { name: 'refresh', className: 'x' };
     // @ts-expect-error style is not a prop of a kit part

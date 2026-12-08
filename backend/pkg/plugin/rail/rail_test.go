@@ -16,9 +16,8 @@ import (
 	"github.com/omniviewdev/omniview/internal/appstate"
 )
 
-var epoch = time.Date(2026, time.March, 1, 12, 0, 0, 0, time.UTC)
-
-func at(days int) time.Time { return epoch.AddDate(0, 0, days) }
+// at is a day of March 2026, a number of days from its first.
+func at(days int) time.Time { return time.Date(2026, time.March, 1+days, 12, 0, 0, 0, time.UTC) }
 
 func ids(layout Layout) []string {
 	out := make([]string, 0, len(layout.Entries))

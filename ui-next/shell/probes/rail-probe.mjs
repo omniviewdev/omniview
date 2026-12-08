@@ -1,7 +1,14 @@
-// Probes the shell's rail against the design mock's, in WebKit and Chromium at 1440 x 900 and 1280 x 800 (decision A15; 1030 x 720 is retired).
+// Probes the shell's rail in WebKit and Chromium at 1440 x 900 and 1280 x 800 (decision A15; 1030 x 720 is retired).
 // The shell is read on the fixture (fixture.tsx `?case=injected`: the real `Shell` with the registration of the mock's reference screen, whose rail has three entries, the first of them
-// current); the mock's reference is mock-rail.json, made by mock-rail-measure.mjs from the mock's own two rails: the first plugin screen's (three tools, 16 px glyphs) and the second's
-// (the rail of ch12 section 4: 20 px glyphs, its first tool open).
+// current). The mock's rail (mock-rail.json, made by mock-rail-measure.mjs from the mock's own two rails) is the reference for what the owner did NOT change: the track (40 px, at the mock's
+// place), the tab stop, which entry is open, the tip that opens at once, the colours of an entry at rest and under the pointer, and the radius.
+//
+// What the owner changed (WS2, "Rail ordering and interaction"), and this probe holds to the new numbers and not the mock's:
+//   geometry   an entry is the whole cell: as wide as the track (40 px, the mock's 37 x 40 target with a 30 x 30 face inset 5 px before and 2 px after is gone) and 40 px high, so the cells touch and the
+//              target and the paint are one box; the glyph is 24 px (the mock's 20) and sits in the middle of the cell, with the same room on both sides.
+//   selection  the entry that is open keeps the accent fill and the active glyph whether or not the focus is in the rail (the mock: the neutral pressed fill, the accent only while the entry or the
+//              sidebar has the focus), and the pointer over it changes nothing; the pointer over another entry fills it with the neutral hover fill, which is not the accent.
+//   focus      the ring is drawn inside the cell (2 px, offset -2 px), in the accent on an entry and in the glyph's colour on the open one, so the rail's edge never cuts it.
 //
 //   node ui-next/shell/probes/rail-probe.mjs        builds the fixture (OMNIVIEW_UI=next) into a temp dir, serves it, probes it
 //
@@ -9,10 +16,10 @@
 //   REPORT=<file>   the full report as JSON      SHOTS=<dir>   a screenshot per engine and viewport
 //
 // What it checks, per engine and viewport:
-//   geometry   the track, every entry's target (37 x 40, from the track's left edge), its face (30 x 30, 5 px in) and its glyph, against the mock within 1 px: the glyph's rectangle against the
-//              second screen's (20 px), its centre against both screens' (the same centre at 16 px and at 20 px); the entry that holds the tab stop; the tip that opens at once
-//   paint      the face's fill, outline and radius, and the entry's colour, exactly, in the states rest (current entry, other entry), hover, hover over the current entry (it stays pressed), a keyboard
-//              focus, the current entry focused (the accent), and the current entry while the sidebar, the region it opens, has the focus
+//   geometry   the track against the mock's; every entry's cell (40 x 40, from the track's left edge, one under another), its glyph (24 px, centred, equal room before and after); the entry that holds
+//              the tab stop; the tip that opens at once
+//   paint      the entry's fill, outline and radius, and its colour, exactly, in the states rest (the open entry, another entry), hover, hover over the open entry, a keyboard focus, the open entry
+//              focused, and the open entry while the sidebar has the focus
 // What it does not compare: where the tip opens. The mock opens a rail tip to the right of the tool; the kit's tooltip host opens below its trigger and `tip` has no side option
 // (docs/ui-next/status/S2a.md, "Known differences"). Exit code 1 when anything else differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -32,10 +39,13 @@ const failures = [];
 const report = { geometry: {}, states: {}, notes: [] };
 const fail = (where, what) => failures.push(`${where}: ${what}`);
 const ENTRIES = 3;
+/** The cell of an entry, and the glyph in it, in pixels (the kit's `RailItem`). */
+const CELL = 40;
+const GLYPH = 24;
 const url = (origin) => `${origin}/shell/probes/fixture.html?case=injected`;
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The shell's side of the mock's reading: the same names, from the shell's own markup.
+// The shell's side of the reading, from the shell's own markup.
 const READ = () => {
   const r2 = (v) => Math.round(v * 100) / 100;
   const rect = (el) => {
@@ -49,16 +59,13 @@ const READ = () => {
     track: rect(rail),
     buttons: buttons.map(rect),
     glyphs: buttons.map((button) => rect(button.querySelector('svg'))),
-    faces: buttons.map((button) => rect(button.firstElementChild)),
     open: buttons.map((button) => button.getAttribute('aria-current') === 'true'),
     stops: buttons.map((button) => button.tabIndex),
     tip: buttons.map((button) => ({ delay: button.getAttribute('data-ov-tip-delay'), text: button.getAttribute('data-ov-tip') })),
   };
 };
 
-const centre = ([x, y, w, h]) => [x + w / 2, y + h / 2];
-
-/** Compares the shell's reading with the mock's two: the largest difference, and a line for each beyond the tolerance. */
+/** Compares the shell's reading with what the mock says of what is unchanged and with the owner's numbers for what changed: the largest difference, and a line for each beyond the tolerance. */
 function compareGeometry(mock, shell, where, tolerance = 1) {
   let worst = 0;
   const near = (name, a, b, keys = [0, 1, 2, 3]) => {
@@ -69,20 +76,27 @@ function compareGeometry(mock, shell, where, tolerance = 1) {
     for (const k of keys) {
       const delta = Math.round(Math.abs(a[k] - b[k]) * 100) / 100;
       worst = Math.max(worst, delta);
-      if (delta > tolerance) fail(`geometry ${where}`, `${name}[${'xywh'[k]}]: mock ${a[k]} shell ${b[k]} (off by ${delta})`);
+      if (delta > tolerance) fail(`geometry ${where}`, `${name}[${'xywh'[k]}]: wanted ${a[k]} shell ${b[k]} (off by ${delta})`);
     }
   };
   if (shell.buttons.length !== ENTRIES) fail(`geometry ${where}`, `${shell.buttons.length} entries, the reference screen has ${ENTRIES}`);
-  near('track', mock.tools.track, shell.track);
-  near('track (second screen)', mock.second.track, shell.track);
+  near('track', mock.second.track, shell.track);
+  const [x, y] = shell.track ?? [0, 0];
   for (let index = 0; index < ENTRIES; index += 1) {
     const name = `entry ${index + 1}`;
-    near(`${name} target`, mock.tools.buttons[index], shell.buttons[index]);
-    near(`${name} target (second screen)`, mock.second.buttons[index], shell.buttons[index]);
-    near(`${name} face`, mock.second.faces[index], shell.faces[index]);
-    // The glyph is the second screen's (20 px); both screens' glyphs share one centre.
-    near(`${name} glyph`, mock.second.glyphs[index], shell.glyphs[index]);
-    near(`${name} glyph centre`, [...centre(mock.tools.glyphs[index]), 0, 0], [...centre(shell.glyphs[index]), 0, 0], [0, 1]);
+    // The whole cell, one under another from the top of the track: as wide as the track, 40 px high.
+    near(`${name} cell`, [x, y + index * CELL, shell.track?.[2] ?? 0, CELL], shell.buttons[index]);
+    near(`${name} glyph size`, [0, 0, GLYPH, GLYPH], [0, 0, ...(shell.glyphs[index] ?? [0, 0, 0, 0]).slice(2)], [2, 3]);
+    // The glyph is in the middle of the cell, with the same room before it and after it.
+    const cell = shell.buttons[index];
+    const glyph = shell.glyphs[index];
+    if (cell && glyph) {
+      const before = glyph[0] - cell[0];
+      const after = cell[0] + cell[2] - (glyph[0] + glyph[2]);
+      worst = Math.max(worst, Math.abs(before - after));
+      if (Math.abs(before - after) > 0.5) fail(`geometry ${where}`, `${name}: ${before} px before the glyph and ${after} px after it, not the same`);
+      near(`${name} glyph centre`, [cell[0] + cell[2] / 2, cell[1] + cell[3] / 2, 0, 0], [glyph[0] + glyph[2] / 2, glyph[1] + glyph[3] / 2, 0, 0], [0, 1]);
+    }
   }
   const stops = mock.second.stops.slice(0, ENTRIES);
   if (shell.stops.join() !== stops.join()) fail(`geometry ${where}`, `tab stops ${shell.stops.join()}, the mock's rail has ${stops.join()}`);
@@ -100,21 +114,20 @@ async function geometry(browser, engine, viewportName, viewport, origin) {
   await sleep(250);
   const shell = await page.evaluate(READ);
   const worst = compareGeometry(reference.data[engine][viewportName], shell, where);
-  report.geometry[where] = { worst, entries: shell.buttons.length, track: shell.track, buttons: shell.buttons, glyphs: shell.glyphs, faces: shell.faces, errors };
+  report.geometry[where] = { worst, entries: shell.buttons.length, track: shell.track, buttons: shell.buttons, glyphs: shell.glyphs, errors };
   for (const error of errors) fail(`errors ${where}`, error);
   if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `rail-${engine}-${viewportName}.png`) });
   await context.close();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The paint of the current entry and of another one in each state, read as the mock's reading is (mock-rail-measure.mjs, PAINT): the face is the entry's first child here, the mock's `::before`.
+// The paint of the open entry and of another one in each state: the entry is the box that is painted, so its own computed style is read.
 const PAINT = (el) => {
   const cs = getComputedStyle(el);
-  const face = getComputedStyle(el.firstElementChild);
   return {
     matches: { hover: el.matches(':hover'), focus: el.matches(':focus'), focusVisible: el.matches(':focus-visible') },
     color: cs.color,
-    face: { backgroundColor: face.backgroundColor, outline: { style: face.outlineStyle, width: face.outlineWidth, color: face.outlineColor, offset: face.outlineOffset }, borderRadius: face.borderTopLeftRadius },
+    face: { backgroundColor: cs.backgroundColor, outline: { style: cs.outlineStyle, width: cs.outlineWidth, color: cs.outlineColor, offset: cs.outlineOffset }, borderRadius: cs.borderTopLeftRadius },
   };
 };
 
@@ -151,28 +164,37 @@ async function states(browser, engine, viewportName, viewport, origin) {
   report.states[`${engine} ${viewportName}`] = mine;
 
   const mock = reference.states[engine][viewportName];
+  // The open entry is painted as the mock paints it while it has the focus, whatever has the focus: the accent fill and the active glyph. Another entry is painted as the mock paints it.
+  const accent = mock.openFocus.open;
+  const ring = (state) => state === 'focus' || state === 'openFocus';
   for (const state of STATES) {
     for (const part of ['open', 'other']) {
       const got = mine[state][part];
-      const wanted = mock[state][part];
-      const where = `states ${engine} ${viewportName} ${part === 'open' ? 'the current entry' : 'another entry'} ${state}`;
+      const wanted = part === 'open' ? accent : mock[state][part];
+      const where = `states ${engine} ${viewportName} ${part === 'open' ? 'the open entry' : 'another entry'} ${state}`;
       // The state is really the state: the engines agree with the mock on what is hovered and what has the keyboard's focus.
       for (const key of ['hover', 'focus', 'focusVisible']) {
-        if (got.matches[key] !== wanted.matches[key]) fail(where, `matches :${key} ${got.matches[key]}, the mock's is ${wanted.matches[key]}`);
+        if (got.matches[key] !== mock[state][part].matches[key]) fail(where, `matches :${key} ${got.matches[key]}, the mock's is ${mock[state][part].matches[key]}`);
       }
-      if (got.color !== wanted.color) fail(where, `colour ${got.color}, the mock's is ${wanted.color}`);
-      if (got.face.backgroundColor !== wanted.face.backgroundColor) fail(where, `face fill ${got.face.backgroundColor}, the mock's is ${wanted.face.backgroundColor}`);
-      if (got.face.borderRadius !== wanted.face.borderRadius) fail(where, `face radius ${got.face.borderRadius}, the mock's is ${wanted.face.borderRadius}`);
-      // An outline that is not drawn has no width in some engines and 3 px in others: it is the style that says it is not there.
-      if (got.face.outline.style !== wanted.face.outline.style) {
-        fail(where, `face outline ${got.face.outline.style}, the mock's is ${wanted.face.outline.style}`);
-      } else if (wanted.face.outline.style !== 'none') {
-        for (const key of ['width', 'color', 'offset']) {
-          if (got.face.outline[key] !== wanted.face.outline[key]) fail(where, `face outline ${key} ${got.face.outline[key]}, the mock's is ${wanted.face.outline[key]}`);
+      if (got.color !== wanted.color) fail(where, `colour ${got.color}, wanted ${wanted.color}`);
+      if (got.face.backgroundColor !== wanted.face.backgroundColor) fail(where, `fill ${got.face.backgroundColor}, wanted ${wanted.face.backgroundColor}`);
+      if (got.face.borderRadius !== wanted.face.borderRadius) fail(where, `radius ${got.face.borderRadius}, the mock's is ${wanted.face.borderRadius}`);
+      // The ring is drawn inside the cell, 2 px, in the accent on an entry and in the glyph's colour on the open one; an outline that is not drawn has no width in some engines and 3 px in others, so the style says it is not there.
+      const drawn = ring(state) && (part === 'open' ? state === 'openFocus' : state === 'focus');
+      if (!drawn) {
+        if (got.face.outline.style !== 'none') fail(where, `outline ${got.face.outline.style}, none is drawn in this state`);
+      } else {
+        const colour = part === 'open' ? accent.color : mock.focus.other.face.outline.color;
+        if (got.face.outline.style !== 'solid' || got.face.outline.width !== '2px' || got.face.outline.offset !== '-2px' || got.face.outline.color !== colour) {
+          fail(where, `outline ${got.face.outline.style} ${got.face.outline.width} ${got.face.outline.color} at ${got.face.outline.offset}, wanted solid 2px ${colour} at -2px`);
         }
       }
     }
   }
+  // Hover and the open place are never the same thing: the fill under the pointer is not the accent.
+  if (mine.hover.other.face.backgroundColor === mine.rest.open.face.backgroundColor) fail(`states ${engine} ${viewportName}`, 'the fill under the pointer is the open entry\'s accent');
+  // The open place is the same whatever has the focus: at rest, with the focus elsewhere, is what it is with the focus on it.
+  if (mine.rest.open.face.backgroundColor !== mine.openFocus.open.face.backgroundColor) fail(`states ${engine} ${viewportName}`, 'the open entry changes its fill with the focus');
   await context.close();
 }
 
@@ -191,6 +213,7 @@ for (const engineName of engineNames) {
 
 production.server.close();
 report.notes.push('The mock opens a rail tip to the right of its tool; the kit tooltip host opens below its trigger (no side option on `tip`): not compared.');
+report.notes.push('Geometry and selection differ from the mock on purpose (WS2): the whole cell is the target and the paint, the glyph is 24 px, and the open entry keeps the accent whatever has the focus.');
 if (process.env.REPORT) writeFileSync(process.env.REPORT, `${JSON.stringify(report, null, 2)}\n`);
 console.log(JSON.stringify({ geometryWorst: Object.fromEntries(Object.entries(report.geometry).map(([key, value]) => [key, value.worst])), notes: report.notes }, null, 1));
 if (failures.length > 0) {

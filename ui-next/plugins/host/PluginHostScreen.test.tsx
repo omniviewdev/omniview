@@ -12,6 +12,7 @@ import { ExtensionAuthorityContext } from './extensionAuthorityContext';
 import { PluginHostScreen } from './PluginHostScreen';
 import type { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
+import type { RailControls } from './railLayout';
 import type { WindowScopes } from './windowScopes';
 
 // What the screen of contributed pages gives the Terminal tool for a reload (#693 step 4): the terminal channels of the page, with the capabilities its window kept, read beside its session and its notifications; and a way to
@@ -21,7 +22,7 @@ import type { WindowScopes } from './windowScopes';
 type Inventory = { readonly plugins: readonly unknown[]; readonly withoutPage?: readonly string[]; readonly state: 'ready' | 'loading' | 'failed'; readonly retry: () => void };
 
 /** What the host is given, as far as these tests read it. */
-type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined };
+type Given = { readonly terminals?: TerminalsOptions | undefined; readonly networker?: PortForwardNetwork | undefined; readonly plugins?: PluginStore; readonly openSettingsWindow?: ((target?: string) => Promise<unknown>) | undefined; readonly scopes?: WindowScopes | undefined; readonly rail?: RailControls | undefined };
 
 const world = vi.hoisted(() => {
   const inventory: Inventory = { plugins: [], state: 'ready', retry: () => undefined };
@@ -44,6 +45,10 @@ const world = vi.hoisted(() => {
     settings: vi.fn<() => Promise<unknown>>(),
     /** The host's `OpenSettings` of the runtime's window client, which the screen's way to show the Settings window calls through to. */
     openSettings: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+    /** The host's `GetRailLayout`, `MoveRailEntry` and `SetRailEntryHidden`, which the screen's order of the rail calls through to. */
+    railRead: vi.fn<() => Promise<unknown>>(),
+    railMove: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+    railHide: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     /** The authority the screen made, as the host was given it. */
     authority: undefined as ExtensionAuthority | undefined,
   };
@@ -64,6 +69,11 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => ({
   openExternalURL: async (...args: unknown[]) => world.openExternal(...args),
   NetworkerClient: { StartResourcePortForwardingSession: async (...args: unknown[]) => world.start(...args), ClosePortForwardSession: async (...args: unknown[]) => world.close(...args) },
   SettingsService: { GetSnapshot: async () => world.settings(), Commit: async () => Promise.reject(new Error('the screen writes no setting')) },
+  PluginManager: {
+    GetRailLayout: async () => world.railRead(),
+    MoveRailEntry: async (...args: unknown[]) => world.railMove(...args),
+    SetRailEntryHidden: async (...args: unknown[]) => world.railHide(...args),
+  },
 }));
 
 vi.mock('@omniviewdev/runtime/runtime', async (importOriginal) => ({
@@ -107,6 +117,10 @@ beforeEach(() => {
   world.settings.mockResolvedValue({ categories: {} });
   vi.mocked(Browser.OpenURL).mockResolvedValue(undefined);
   world.openExternal.mockResolvedValue(undefined);
+  world.railRead.mockReset();
+  world.railMove.mockReset();
+  world.railHide.mockReset();
+  world.railRead.mockResolvedValue({ entries: [] });
 });
 
 afterEach(() => {
@@ -558,5 +572,107 @@ describe('the scope choices the screen gives the host (SC1)', () => {
     expect(world.given.length).toBeGreaterThan(before);
     expect(new Set(world.given.map((props) => props.scopes)).size).toBe(1);
     expect(drawn()?.scopes).toBeDefined();
+  });
+});
+
+// The order of the rail is the host's (`railLayout.ts`): the screen reads it once the host has answered the inventory, tells the plugin store each plugin's place, and gives the host the plugins the person took off the rail
+// and the two things they can say, which reach the host's calls. Everything outside the screen is what the test says.
+describe('the order of the rail the screen gives the host', () => {
+  const layout = (...places: ReadonlyArray<readonly [string, boolean?]>) => ({ entries: places.map(([id, hidden]) => ({ id, hidden: hidden === true })) });
+  const failed = (id: string) => ({ id, name: id.toUpperCase(), failed: true });
+
+  async function drawnReady() {
+    render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(drawn()?.rail?.status).toBe('ready');
+    });
+  }
+
+  it('is asked of the host once the inventory has answered, and not before; the window waits for it, and does not wait for it on top of the inventory', async () => {
+    world.inventory = { ...world.inventory, state: 'loading' };
+    const view = render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(world.given.length).toBeGreaterThan(0);
+    });
+    await turns();
+    expect(world.railRead).not.toHaveBeenCalled();
+    expect(drawn()?.rail?.status).toBe('ready');
+
+    world.inventory = { ...world.inventory, state: 'ready' };
+    view.rerender(<PluginHostScreen />);
+    expect(drawn()?.rail?.status).toBe('loading');
+    await waitFor(() => {
+      expect(drawn()?.rail?.status).toBe('ready');
+    });
+    expect(world.railRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the plugin store where the host puts each plugin, so that every list that takes its order from the rail is in it', async () => {
+    world.inventory = { ...world.inventory, plugins: [failed('a'), failed('b'), failed('c')] };
+    world.railRead.mockResolvedValue(layout(['c'], ['a']));
+    await drawnReady();
+    const places = Object.fromEntries((drawn()?.plugins?.getSnapshot() ?? []).map((entry) => [entry.id, entry.place]));
+    expect(places).toEqual({ a: 1, b: undefined, c: 0 });
+  });
+
+  it('gives the host the plugins the person took off the rail', async () => {
+    world.railRead.mockResolvedValue(layout(['a'], ['b', true], ['c', true]));
+    await drawnReady();
+    expect([...(drawn()?.rail?.hidden ?? [])]).toEqual(['b', 'c']);
+  });
+
+  it('says what the person did to the host: an entry dropped before another, or last, and an entry taken off the rail or put back', async () => {
+    world.railRead.mockResolvedValue(layout(['a'], ['b'], ['c']));
+    world.railMove.mockResolvedValue(layout(['b'], ['a'], ['c']));
+    world.railHide.mockResolvedValue(layout(['b'], ['a', true], ['c']));
+    await drawnReady();
+
+    act(() => {
+      drawn()?.rail?.onMove('b', 'a');
+    });
+    await turns();
+    expect(world.railMove).toHaveBeenLastCalledWith('b', 'a');
+    act(() => {
+      drawn()?.rail?.onMove('a', undefined);
+    });
+    await turns();
+    expect(world.railMove).toHaveBeenLastCalledWith('a', '');
+    act(() => {
+      drawn()?.rail?.onHide('a', true);
+    });
+    await turns();
+    expect(world.railHide).toHaveBeenLastCalledWith('a', true);
+    expect([...(drawn()?.rail?.hidden ?? [])]).toEqual(['a']);
+  });
+
+  it('reads the order again when the host says it changed, a plugin was installed or the events connection came back, and tells the store what moved', async () => {
+    const heard = new Map<string, (event: { readonly data?: unknown }) => void>();
+    world.on.mockImplementation((name: string, callback: (event: { readonly data?: unknown }) => void) => {
+      heard.set(name, callback);
+      return () => undefined;
+    });
+    world.inventory = { ...world.inventory, plugins: [failed('a'), failed('b')] };
+    world.railRead.mockResolvedValue(layout(['a'], ['b']));
+    await drawnReady();
+    expect(drawn()?.plugins?.getSnapshot().map((entry) => [entry.id, entry.place])).toEqual([['a', 0], ['b', 1]]);
+
+    world.railRead.mockResolvedValue(layout(['b'], ['a']));
+    act(() => {
+      heard.get('plugin/rail_changed')?.({});
+    });
+    await waitFor(() => {
+      expect(drawn()?.plugins?.getSnapshot().map((entry) => [entry.id, entry.place])).toEqual([['a', 1], ['b', 0]]);
+    });
+    expect([...heard.keys()]).toEqual(expect.arrayContaining(['plugin/rail_changed', 'plugin/inventory_changed', 'plugin/install_finished', 'plugin/init_complete']));
+  });
+
+  it('does not hold the window when the host cannot answer: the rail is drawn in the order the plugins declare, and the failure is said on the console', async () => {
+    world.railRead.mockRejectedValue(new Error('no host'));
+    render(<PluginHostScreen />);
+    await waitFor(() => {
+      expect(drawn()?.rail?.status).toBe('failed');
+    });
+    expect([...(drawn()?.rail?.hidden ?? [])]).toEqual([]);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('[rail]'), expect.any(Error));
   });
 });

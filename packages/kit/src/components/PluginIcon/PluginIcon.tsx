@@ -1,6 +1,6 @@
 import { memo, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
-import { Icon, type IconName } from '../Icon';
+import { Icon, type IconName, type IconSize } from '../Icon';
 import { isLocalSource, type KindTileTone } from '../KindTile/KindTile';
 import { STATUS_GLYPHS, type StatusRole } from '../Status/roles';
 import styles from './PluginIcon.module.css';
@@ -23,6 +23,8 @@ export type PluginIconProps = {
   readonly fallback: IconName;
   readonly tone?: PluginIconTone | undefined;
   readonly size?: PluginIconSize | undefined;
+  /** The size of the fallback glyph, when it should not follow the box: the rail draws a 24 px glyph in its 24 px box. Absent: 16 px in a tile and in a 16 px box, 20 px in any other. */
+  readonly glyph?: IconSize | undefined;
   /** The fallback glyph stands on a tint of its tone, as the plugin's tile in a list does (a 16 px glyph in the box). The plugin's own image is drawn as it is, over nothing. */
   readonly tint?: boolean | undefined;
   /**
@@ -34,7 +36,7 @@ export type PluginIconProps = {
   readonly label?: string | undefined;
 } & DataAttributes;
 
-function Mark({ src, fallback, tone = 'neutral', size = 20, tint = false, status, label, ...rest }: PluginIconProps) {
+function Mark({ src, fallback, tone = 'neutral', size = 20, glyph, tint = false, status, label, ...rest }: PluginIconProps) {
   // The source that failed, and not whether one did: an image that is another one is tried, and the glyph stands only for the one that cannot be loaded.
   const [failed, setFailed] = useState<string | undefined>(undefined);
   const image = isLocalSource(src) && src !== failed ? src : undefined;
@@ -54,7 +56,7 @@ function Mark({ src, fallback, tone = 'neutral', size = 20, tint = false, status
       <span className={styles.face} data-ov-face={image === undefined ? 'glyph' : 'image'}>
         {image === undefined ? (
           // 16 px in a tile and in a 16 px icon, 20 px in any other box: the glyph fills the box up to the largest of the scale.
-          <Icon name={fallback} size={tint || size === 16 ? 16 : 20} />
+          <Icon name={fallback} size={glyph ?? (tint || size === 16 ? 16 : 20)} />
         ) : (
           <img
             className={styles.image}

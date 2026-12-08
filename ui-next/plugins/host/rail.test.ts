@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContributionV1, RailV1 } from '../contract/v1';
 import { unloadedFailure, type LoadFailure } from '../loader/failure';
 import type { PluginEntry } from './pluginStore';
-import { compareRail, DEFAULT_RAIL_ICON, failedOf, inRailOrder, railOf } from './rail';
+import { compareRail, currentRail, DEFAULT_RAIL_ICON, failedOf, inRailOrder, listedOf, railOf } from './rail';
 
 // The one order of what plugins contribute (R2): the rail's. The rail itself is read through the window (`PluginHost.test.tsx`, "the rail"); what is held here is the list every other kind of
 // contribution takes its order from, `inRailOrder`, and that it is a function of what the plugins say and of nothing about how they were listed or when they arrived.
@@ -107,5 +107,81 @@ describe('the mark of an entry: the plugin\'s own icon, and the state as a badge
 
   it('says no image for a plugin that did not load and declares none', () => {
     expect(failedOf([failed('alpha')])[0]).not.toHaveProperty('image');
+  });
+});
+
+// The order of the rail is the host's: each entry carries the place the host gave it (`PluginEntry.place`), and the places beat what the plugins declare.
+describe('the places the host gives the plugins', () => {
+  const at = (entry: PluginEntry, place: number | undefined): PluginEntry => ({ ...entry, place });
+
+  it('order the rail whatever the plugins declare: the person arranged it', () => {
+    // Declared: a, b, c. Placed: c, a, b.
+    const placed = [at(ready('a', 'Alpha', 10), 1), at(ready('b', 'Bravo', 20), 2), at(ready('c', 'Charlie', 30), 0)];
+    expect(ids(inRailOrder(placed))).toEqual(['c', 'a', 'b']);
+    expect(railOf(placed).map((one) => one.id)).toEqual(['c', 'a', 'b']);
+  });
+
+  it('are the same list in every order the plugins can be listed in', () => {
+    const placed = [at(ready('a', 'Alpha', 10), 1), at(ready('b', 'Bravo', undefined), 2), at(ready('c', 'Charlie', 30), 0), at(ready('d', 'Delta', undefined), 3)];
+    for (const listed of permutations(placed)) {
+      expect(ids(inRailOrder(listed)), ids(listed).join(' ')).toEqual(['c', 'a', 'b', 'd']);
+    }
+  });
+
+  it('put the plugins the host has not placed after the ones it has, in the order they declare', () => {
+    const mixed = [ready('late', 'Late', 5), at(ready('b', 'Bravo', 20), 1), ready('early', 'Early', 1), at(ready('a', 'Alpha', 10), 0), ready('none', 'None', undefined)];
+    expect(ids(inRailOrder(mixed))).toEqual(['a', 'b', 'early', 'late', 'none']);
+  });
+
+  it('have the order the plugins declare as the whole order while the host has placed none', () => {
+    const none = [ready('d-none', 'Delta', undefined), ready('c-late', 'Charlie', 30), ready('a-first', 'Alpha', 10)];
+    expect(ids(inRailOrder(none))).toEqual(['a-first', 'c-late', 'd-none']);
+  });
+
+  it('settle two places that are equal by the tie-break of the declared order, not by chance', () => {
+    const a = railOf([at(ready('x', 'Same', 10), 3)])[0];
+    const b = railOf([at(ready('y', 'Same', 10), 3)])[0];
+    expect(a !== undefined && b !== undefined && compareRail(a, b)).toBe(0);
+  });
+});
+
+describe('listedOf: every entry of the rail, in the place the host gave it', () => {
+  const stopped = (id: string, place: number | undefined): PluginEntry => ({ id, name: id, phase: 'failed', failure, ...(place === undefined ? {} : { place }) });
+
+  it('puts a plugin that did not load where the person put it, among the ones that contribute, and not at the end', () => {
+    const entries = [at2(ready('a', 'Alpha', 10), 0), stopped('b', 1), at2(ready('c', 'Charlie', 20), 2)];
+    expect(listedOf(railOf(entries), failedOf(entries)).map((one) => one.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('puts the plugins the host has not placed after the ones it has: the ones that contribute, then the ones that did not load, as they were listed', () => {
+    const entries = [stopped('z-failed', undefined), ready('m', 'Mid', undefined), at2(ready('a', 'Alpha', 10), 3), stopped('y-failed', 0)];
+    expect(listedOf(railOf(entries), failedOf(entries)).map((one) => one.id)).toEqual(['y-failed', 'a', 'm', 'z-failed']);
+  });
+
+  it('is the list as it was given, with the plugins that did not load after the others, while the host has placed none', () => {
+    const entries = [stopped('a-failed', undefined), ready('b', 'Bravo', 20), ready('c', 'Charlie', undefined)];
+    expect(listedOf(railOf(entries), failedOf(entries)).map((one) => one.id)).toEqual(['b', 'c', 'a-failed']);
+  });
+
+  const at2 = (entry: PluginEntry, place: number): PluginEntry => ({ ...entry, place });
+});
+
+describe('currentRail', () => {
+  const rail = railOf([ready('a', 'Alpha', 10), ready('b', 'Bravo', 20), ready('c', 'Charlie', 30)]);
+
+  it('is the plugin the person chose, else the one of the tab on screen, else the first of the rail', () => {
+    expect(currentRail(rail, 'b', 'c')).toBe('b');
+    expect(currentRail(rail, 'gone', 'c')).toBe('c');
+    expect(currentRail(rail, undefined, undefined)).toBe('a');
+  });
+
+  it('is the first plugin that the person has not taken off the rail when there is no choice, and the first of all when every one is off', () => {
+    expect(currentRail(rail, undefined, undefined, new Set(['a']))).toBe('b');
+    expect(currentRail(rail, undefined, undefined, new Set(['a', 'b', 'c']))).toBe('a');
+  });
+
+  it('is a plugin that was taken off the rail when it was chosen or its tab is on screen: it has a sidebar all the same', () => {
+    expect(currentRail(rail, 'a', undefined, new Set(['a']))).toBe('a');
+    expect(currentRail(rail, undefined, 'a', new Set(['a']))).toBe('a');
   });
 });

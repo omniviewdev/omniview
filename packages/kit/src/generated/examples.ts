@@ -56,6 +56,7 @@ import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples'
 import * as popoverModule from '../components/Popover/Popover.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
+import * as railItemModule from '../components/RailItem/RailItem.examples';
 import * as ratingModule from '../components/Rating/Rating.examples';
 import * as readoutModule from '../components/Readout/Readout.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
@@ -69,6 +70,7 @@ import * as segmentedControlModule from '../components/SegmentedControl/Segmente
 import * as selectModule from '../components/Select/Select.examples';
 import * as sheetModule from '../components/Sheet/Sheet.examples';
 import * as sliderModule from '../components/Slider/Slider.examples';
+import * as sortableModule from '../components/Sortable/Sortable.examples';
 import * as sourceChipsModule from '../components/SourceChips/SourceChips.examples';
 import * as sparklineModule from '../components/Sparkline/Sparkline.examples';
 import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicator.examples';
@@ -145,6 +147,7 @@ export const partExamples = {
   Popover: popoverModule,
   ProgressBar: progressBarModule,
   QuickFilters: quickFiltersModule,
+  RailItem: railItemModule,
   Rating: ratingModule,
   Readout: readoutModule,
   ResourceCard: resourceCardModule,
@@ -158,6 +161,7 @@ export const partExamples = {
   Select: selectModule,
   Sheet: sheetModule,
   Slider: sliderModule,
+  Sortable: sortableModule,
   SourceChips: sourceChipsModule,
   Sparkline: sparklineModule,
   StaleIndicator: staleIndicatorModule,

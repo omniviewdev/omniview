@@ -2,7 +2,7 @@ import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/ru
 import { GraphHistoryClient, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
-import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
 import { createRecordedStore } from '../../shell/settings/model/recordedConnections';
@@ -23,6 +23,7 @@ import { PluginHost } from './PluginHost';
 import type { HistorySource } from './historyHost';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
+import { createRailLayout, hostRailClient, type RailControls } from './railLayout';
 import { useHashLink } from './route';
 import { useInstalledPlugins } from './useInstalledPlugins';
 import type { WindowService } from './windows';
@@ -182,6 +183,28 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
     [scopeValues],
   );
   const inventory = useInstalledPlugins(extensionWindow);
+  // The order of the rail is the host's (`railLayout.ts`): read once the host answers the inventory (it can answer then), kept in the window, and told to the store so that every list of plugins that takes its order from the rail
+  // (the rail itself, the panel's tools, the palette's providers, Home) is in it. What the person does with the rail is said to the host through the same store. Until the host has answered, the window waits for it and draws no rail.
+  const [railLayout] = useState(() =>
+    createRailLayout(hostRailClient, (message, error) => {
+      console.warn(`[rail] ${message}`, error);
+    }),
+  );
+  const arranged = useSyncExternalStore(railLayout.subscribe, railLayout.getSnapshot);
+  useEffect(() => (inventory.state === 'ready' ? railLayout.start() : undefined), [inventory.state, railLayout]);
+  useLayoutEffect(() => {
+    store.arrange(arranged.places.map((place) => place.id));
+  }, [store, arranged.places]);
+  const rail = useMemo(
+    (): RailControls => ({
+      // A window that has not been told the inventory is waiting for that already: the rail's own wait starts with the inventory's answer.
+      status: inventory.state === 'ready' ? arranged.status : 'ready',
+      hidden: new Set(arranged.places.filter((place) => place.hidden).map((place) => place.id)),
+      onMove: railLayout.move,
+      onHide: railLayout.setHidden,
+    }),
+    [arranged, inventory.state, railLayout],
+  );
   const link = useHashLink();
   const [loaded, setLoaded] = useState<{ readonly session: LoadedSession; readonly notices: LoadedNotices; readonly scopes: WindowScopes; readonly terminals: TerminalsOptions } | undefined>(undefined);
   // What the two panel tools ask of the activity service besides reading it: stop a task the producer can stop, and keep that a record was read. The window's calls, through the runtime's client.
@@ -278,6 +301,7 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
               networker={networker}
               statusItems={statusItems}
               history={historySource}
+              rail={rail}
             />
           )}
         </ActivityProvider>
