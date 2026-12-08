@@ -31,6 +31,16 @@ export const entries = {
       'It is not a live region. Say the label once in the page\'s own status when it appears.',
     ],
   },
+  Sparkline: {
+    category: 'Primitives',
+    summary: 'A line of recent samples, as small as a line of text, for the trend of a value beside its number.',
+    guidance: [
+      'It is an image: give it a label that says what the line is and its newest value, such as “Host CPU, 12%”. It draws no text, so print the number beside it where a sighted reader needs it.',
+      'Pass the samples oldest first. The newest is on the right edge and carries a dot. A value that is not a finite number is a gap in the line, never a zero; one sample is a dot and none is the baseline, so a row keeps its shape while it waits for data.',
+      'The scale is zero by default, so lines of one kind of load compare; give max for a value with a natural top, such as 100 for a percent of one core. Use scale="fit" for a value that hardly moves, a size that creeps, where the slope is the news.',
+      'Tone colors the line with the state it is about: info, success, warning or error. It is never the only cue. The width is 48, 64 or 96 px and the height is a line of text; nothing moves.',
+    ],
+  },
   KeyHint: {
     category: 'Primitives',
     summary: 'Displays a keyboard shortcut in the surrounding typography and color.',

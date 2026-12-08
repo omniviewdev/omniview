@@ -1,0 +1,68 @@
+@layer ov.components {
+  /* The trigger: the face of a quiet row command (shared/command.module.css) that holds what the caller draws, glyphs and short values 4 px apart. Open, it keeps the inactive selection fill, as a toggle does. */
+  .trigger[aria-expanded='true'] {
+    --_bg: var(--ov-selection-inactive);
+    --_hover: var(--ov-selection-inactive);
+    --_active: var(--ov-selection-inactive);
+  }
+
+  /* Busy: the glyph that starts the face turns, as the loader of a busy command does, under the same two gates: the window's own motion setting and the system's. */
+  :where(:root:not([data-ov-motion='reduced'])) .trigger[data-ov-busy='true'] > svg:first-child {
+    animation: spin 1.2s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .trigger[data-ov-busy='true'] > svg:first-child {
+      animation: none;
+    }
+  }
+
+  /* The panel: a popover in the top layer, so no ancestor clips it and nothing needs a z-index. The part places it with `left` and `top`, so the UA rules for inset, margin and size are set aside; it is as wide as its
+     width says, and as high as its content to the most that the window leaves it, where the content scrolls. The popup roles and the popup shadow are the ones menus and dialogs share. It is drawn only once it is placed. */
+  .panel {
+    position: fixed;
+    inset: auto;
+    left: var(--_x, 0px);
+    top: var(--_y, 0px);
+    box-sizing: border-box;
+    width: var(--_width, auto);
+    max-height: var(--_max, none);
+    margin: 0;
+    padding: var(--ov-spacing-8) var(--ov-spacing-12);
+    overflow: auto;
+    border: 1px solid var(--ov-border-popup);
+    border-radius: var(--ov-radius-popup);
+    background-color: var(--ov-surface-sheet-raised);
+    box-shadow: var(--ov-shadow-popup);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    text-align: start;
+    cursor: default;
+  }
+
+  /* The popover API hides a popover that is not open, and `display` here would show it again. */
+  .panel[popover]:not(:popover-open) {
+    display: none;
+  }
+
+  .panel:not([data-ov-side]) {
+    visibility: hidden;
+  }
+
+  /* The panel takes the focus when it opens, as a menu does, so that Escape and the keys that scroll it are heard; what it holds shows its own ring. */
+  .panel:focus {
+    outline: 0;
+  }
+}

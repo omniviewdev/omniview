@@ -1,0 +1,58 @@
+@layer ov.components {
+  /* A line of recent samples: 16 px high, 48, 64 or 96 wide, in the colour of its tone. The baseline is the quiet edge colour, the line the tone, with a round cap so a lone sample is a dot. The stroke is 1.5 px wide and does not scale: the
+     box is drawn at its own size. Nothing moves, so reduced motion has nothing to change. */
+  .root {
+    --_color: var(--ov-icon);
+
+    display: inline-block;
+    flex-shrink: 0;
+    block-size: 16px;
+    overflow: visible;
+    vertical-align: middle;
+  }
+
+  .root[data-ov-width='48'] {
+    inline-size: 48px;
+  }
+
+  .root[data-ov-width='64'] {
+    inline-size: 64px;
+  }
+
+  .root[data-ov-width='96'] {
+    inline-size: 96px;
+  }
+
+  .root[data-ov-tone='info'] {
+    --_color: var(--ov-link);
+  }
+
+  .root[data-ov-tone='success'] {
+    --_color: var(--ov-success-fg);
+  }
+
+  .root[data-ov-tone='warning'] {
+    --_color: var(--ov-warning-fg);
+  }
+
+  .root[data-ov-tone='error'] {
+    --_color: var(--ov-error-fg);
+  }
+
+  .base {
+    stroke: var(--ov-border-subtle);
+    stroke-width: 1px;
+  }
+
+  .line {
+    fill: none;
+    stroke: var(--_color);
+    stroke-width: 1.5px;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .point {
+    fill: var(--_color);
+  }
+}

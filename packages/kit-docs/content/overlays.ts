@@ -11,6 +11,17 @@ export const entries = {
       'The native popover stays in the React tree but draws in the browser top layer. It opens below the anchor or flips above; it caps its width at 336 px and scrolls its body if height is constrained.',
     ],
   },
+  Popover: {
+    category: 'Overlays',
+    summary: 'Popover is a button whose press opens a non-modal panel of the caller’s content: the state of something at a glance in the face, and its detail in the panel.',
+    guidance: [
+      'Name it with label, a name and not a sentence: it names both the trigger and the panel. The face is what the eye reads, glyphs and short values such as an Icon and a count, so say the same in the label for a screen reader. The panel is for what a person looks up; anything they must read belongs in the page.',
+      'The panel draws only while open and holds anything a view composes from the kit: a KeyValue, a SectionCard, a list of rows with their own controls. It is a named dialog but not modal: nothing else is made inert and a press or the focus elsewhere closes it.',
+      'The focus moves into the panel when it opens. Escape, from the panel or from the trigger, closes it and returns the focus to the trigger. Use onOpenChange to learn when the detail is on screen: the owner can keep its content current only while the panel is open.',
+      'The panel is placed with the menus’ placement: below the trigger or above it, wherever there is room, lined up with its start edge or, with align="end", its end edge, and it scrolls when the window is too short. The widths are narrow (280 px), standard (360 px) and wide (480 px).',
+      'busy turns the glyph that starts the face for work under way, such as a capture, and sets aria-busy; reduced motion stills it. For a command that opens a menu use Menu, and for a read-only preview on hover use HoverCard.',
+    ],
+  },
   Menu: {
     category: 'Overlays',
     summary: 'MenuHost renders command dropdowns and context menus on demand from delegated triggers.',
