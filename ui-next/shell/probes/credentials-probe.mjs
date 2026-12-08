@@ -30,6 +30,10 @@
 //                               reset-twice      the dialog's Reset command asks the host to reset twice                                        -> reset.call
 //                               result-hidden    the panel that says the store was reset is not drawn                                           -> reset.result
 //                               reset-chatty     the panel that says the store was reset has a paragraph of explanation under its line        -> reset.short
+//                               kind-cut         the Kind column's words are 24 px wide                                                         -> layout.cut
+//                               line-cut         the state lines of the detail's lists are 60 px wide                                           -> layout.cut
+//                               id-wrap          the Id of a credential is a long text that wraps over several lines                            -> layout.id
+//                               chain-hidden     the section of the credentials an issued credential reads is not drawn                         -> scene.chain
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -38,11 +42,14 @@
 //   layout.panes      the list is left of the detail, with the 5 px between them, and the two are as tall as the page and not shorter than 300 px
 //   layout.rows       every row of the table is as tall as the others (a countdown beside a state does not make its row taller)
 //   layout.overflow   nothing is wider than its pane, and the window does not scroll sideways
+//   layout.cut        no word of the Kind and State columns, and no state line of the detail's lists, is cut with an ellipsis (a long name may be)
+//   layout.id         the Id of a credential is one line of the detail, cut in its middle where it is long, never wrapped
 //   layout.panel      a state with no list to draw has no table, no search field and no detail: the panel takes the place of the list
 //   layout.centre     that panel is in the middle of its island, across and in the middle third down
 //   text.short        the page's header is its name and nothing more, and a panel is a title and one short line (80 characters at most), whatever the state
 //   scene.<name>      what a person reads in the scene: in a state with no list, the panel's glyph, title, one line, its tone and its action (only where trying again can help); in the filled store every credential
 //                     (read by scrolling the table through) with its plugin, type, kind, state and the connections that use it, the count under the table, and the first one in the detail
+//   scene.chain       the chain, in the filled store: an issued credential shows the credential it reads (its name and state, the input it fills), a credential shows the issued credentials that read it, and a failure of an input names it and says what helps; no word says Unknown
 //   a11y.axe          axe-core finds no violation in the page, in every scene
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
@@ -98,7 +105,8 @@ const CONTROLS = {
     allowed: ['layout.overflow'],
     plant: async (page) => page.evaluate(() => document.querySelector('[data-cu-part="list"]').insertAdjacentHTML('beforeend', '<div style="inline-size: 3000px; block-size: 1px"></div>')),
   },
-  'tall-row': { section: 'scenes', scenes: ['filled'], named: 'layout.rows', allowed: ['layout.rows'], plant: style('[data-cu-part="countdown"] { font-size: 30px !important; line-height: 40px !important; }') },
+  // A countdown this large is also cut in its column: `layout.cut` follows from the same fault.
+  'tall-row': { section: 'scenes', scenes: ['filled'], named: 'layout.rows', allowed: ['layout.rows', 'layout.cut'], plant: style('[data-cu-part="countdown"] { font-size: 30px !important; line-height: 40px !important; }') },
   'state-hidden': { section: 'scenes', scenes: ['locked'], named: 'scene.locked', allowed: ['scene.locked', 'text.short'], plant: style('[data-cu-part="state"] { display: none !important; }') },
   'off-centre': { section: 'scenes', scenes: ['locked'], named: 'layout.centre', allowed: ['layout.centre'], plant: style('[data-cu-part="state"] { position: relative; inset-inline-start: 140px; }') },
   chatty: {
@@ -193,6 +201,18 @@ Object.assign(CONTROLS, {
     plant: async (page) => stray(page, '[data-cu-state="reset"]', '<p>Every stored credential and binding of every plugin on this installation was erased, and you can enter them again where this installation has a keychain.</p>'),
   },
 });
+Object.assign(CONTROLS, {
+  'kind-cut': { section: 'scenes', scenes: ['filled'], named: 'layout.cut', allowed: ['layout.cut'], plant: style('[data-cu-part="list"] td:nth-child(3) * { max-inline-size: 24px !important; overflow: hidden !important; display: inline-block !important; }') },
+  'line-cut': { section: 'scenes', scenes: ['filled'], named: 'layout.cut', allowed: ['layout.cut'], plant: style('[data-cu-part="detail"] [data-ov-part="list-rows"] [data-ov-part="detail"] { max-inline-size: 60px !important; }') },
+  'id-wrap': {
+    section: 'scenes',
+    scenes: ['filled'],
+    named: 'layout.id',
+    allowed: ['layout.id'],
+    plant: style('[data-cu-part="detail"] dd [data-ov-shape] { display: none !important; } [data-cu-part="detail"] dd::after { content: "issue-ABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJABCDEFGHIJ"; overflow-wrap: anywhere; font-family: monospace; }'),
+  },
+  'chain-hidden': { section: 'scenes', scenes: ['filled'], named: 'scene.chain', allowed: ['scene.chain'], plant: style('[data-cu-part="inputs"] { display: none !important; }') },
+});
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -213,6 +233,7 @@ const ROWS = [
   ['build token', ['Issued', 'Renewing', /in [67]m/]],
   ['nightly job', ['Issued', 'Idle']],
   ['preview token', ['Issued', 'Requesting']],
+  ['vault login', ['Delta Vault', 'Entered', 'Needs attention', '3 recipes']],
   ['audit token', ['Issued', 'Expired', /[34]m ago/]],
   ['release token', ['Issued', 'Needs attention']],
   ['archive token', ['Issued', 'Issuer unavailable']],
@@ -222,6 +243,19 @@ const ROWS = [
   ['Damaged binding record', ['Damaged', 'Sandbox']],
   ['registry key', ['Borealis Registry', 'Main registry']],
 ];
+
+/** The credentials of the filled store that the probe shows in the detail: an issued credential that reads a login, the login, one whose lease failed for want of the login, and one whose login is gone (it has a long Id). */
+const DETAIL_PICKS = ['deploy token', 'vault login', 'preview token', 'release token'];
+const CHAIN = {
+  'deploy token': { sections: ['Lease', 'Inputs', 'Used by'], words: ['vault login', 'Needs attention', 'Input login', 'Production'], list: { name: 'Credentials this credential reads', items: ['vault login Needs attention \u00b7 Input login'] } },
+  'vault login': {
+    sections: ['Used by'],
+    words: ['Its target rejected it. Replace it.'],
+    list: { name: 'What uses this credential', items: ['build token Renewing \u00b7 Input login', 'deploy token Active \u00b7 Input login', 'preview token Requesting \u00b7 Input login'] },
+  },
+  'preview token': { sections: ['Lease', 'Inputs'], words: ['\u201cvault login\u201d can\'t be used. Replace it or unlock the keychain.', 'Input can\'t be used'] },
+  'release token': { sections: ['Lease', 'Inputs'], words: ['Input \u201clogin\u201d was deleted. Make a new issued credential.', 'Input deleted', 'Missing credential'] },
+};
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Page side. Every function below is serialized into the page: it is self-contained and reads only its argument.
@@ -269,10 +303,12 @@ const ROWS_READ = async () => {
   const frame = async () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   const scroller = [region, ...region.querySelectorAll('*')].find((el) => el.scrollHeight > el.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowY)) ?? region;
   const seen = new Map();
+  // A word of the Kind and State columns that is cut with an ellipsis: the cell, or something in it, holds more than it shows.
+  const cutIn = (row) => [...row.querySelectorAll('td')].slice(2, 4).flatMap((cell) => [cell, ...cell.querySelectorAll('*')]).filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => (el.textContent ?? '').trim().slice(0, 30));
   const take = () => {
     for (const row of region.querySelectorAll('tr')) {
       const label = row.querySelector('button[aria-label^="Show details of "]')?.getAttribute('aria-label');
-      if (label !== null && label !== undefined) seen.set(label.slice('Show details of '.length), { text: row.innerText.replace(/\s+/g, ' ').trim(), h: row.getBoundingClientRect().height });
+      if (label !== null && label !== undefined) seen.set(label.slice('Show details of '.length), { text: row.innerText.replace(/\s+/g, ' ').trim(), h: row.getBoundingClientRect().height, cut: cutIn(row) });
     }
   };
   scroller.scrollTop = 0;
@@ -286,6 +322,46 @@ const ROWS_READ = async () => {
   scroller.scrollTop = 0;
   await frame();
   return [...seen];
+};
+
+/** Shows the credential in the detail, by scrolling the table (it draws the rows in view) until the control that shows it is there. */
+const SELECT = async (name) => {
+  const region = document.querySelector('[role="region"][aria-label="Credentials"]');
+  if (region === null) return false;
+  const frame = async () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const scroller = [region, ...region.querySelectorAll('*')].find((el) => el.scrollHeight > el.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowY)) ?? region;
+  scroller.scrollTop = 0;
+  for (let step = 0; step < 60; step += 1) {
+    await frame();
+    const button = region.querySelector(`button[aria-label="Show details of ${name}"]`);
+    if (button !== null) {
+      button.click();
+      await frame();
+      return true;
+    }
+
+    if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1) break;
+    scroller.scrollTop += Math.max(40, scroller.clientHeight - 60);
+  }
+
+  return false;
+};
+
+/** What the detail says now: its words, the lines of its lists that are cut (a name may be long, a state word and the Id may not be cut), and the box of the Id. The Id is cut in the middle by design: what it must not do is wrap. */
+const DETAIL_READ = () => {
+  const detail = document.querySelector('[data-cu-part="detail"]');
+  if (detail === null) return null;
+  const text = (el) => (el === null ? '' : (el.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const idCell = [...detail.querySelectorAll('dt')].find((dt) => dt.textContent === 'Id')?.nextElementSibling ?? null;
+  const lines = [...detail.querySelectorAll('[data-ov-part="list-rows"] [data-ov-part="detail"]')];
+  return {
+    heading: text(detail.querySelector('h2')),
+    text: text(detail),
+    sections: [...detail.querySelectorAll('h3')].map((heading) => text(heading)),
+    idHeight: idCell === null ? 0 : idCell.getBoundingClientRect().height,
+    cut: lines.filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => text(el)),
+    lists: [...detail.querySelectorAll('[data-ov-part="list-rows"]')].map((list) => ({ name: list.getAttribute('aria-label'), items: [...list.querySelectorAll('li')].map((item) => text(item)) })),
+  };
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -401,8 +477,33 @@ async function scenesSection(browser, engine, viewportName, viewport, origin, pl
         }
         if (rows.length !== ROWS.length) lacks.push(`${rows.length} rows, wanted ${ROWS.length}`);
         if (S !== null) lacks.push('a panel is drawn over a store that can be used');
-        if (view.heading !== 'archive token' || !view.detailText.includes('Lease') || !view.listText.includes('15 Credentials')) lacks.push(`the detail shows "${view.heading}" (wanted archive token, with its Lease) and the list says "${view.listText.slice(-60)}" (wanted 15 Credentials)`);
+        if (view.heading !== 'archive token' || !view.detailText.includes('Lease') || !view.listText.includes('16 Credentials')) lacks.push(`the detail shows "${view.heading}" (wanted archive token, with its Lease) and the list says "${view.listText.slice(-60)}" (wanted 16 Credentials)`);
         if (lacks.length > 0) fail(`scene.${scene}`, lacks.join('; '));
+        // Nothing a person reads is cut: the Kind and State words of every row, and the state lines of the detail's lists, say all of themselves (a long name may be cut, a word may not).
+        const cutRows = rows.filter(([, row]) => row.cut.length > 0).map(([label, row]) => `${label}: ${row.cut.join(', ')}`);
+        const details = {};
+        for (const name of DETAIL_PICKS) {
+          if (!(await page.evaluate(SELECT, name))) fail('scene.chain', `${scene}: no row "${name}" to show in the detail`);
+          await sleep(150);
+          details[name] = await page.evaluate(DETAIL_READ);
+        }
+        report[scene].details = details;
+        const cutLines = Object.entries(details).filter(([, detail]) => detail !== null && detail.cut.length > 0).map(([name, detail]) => `${name}: ${detail.cut.join(', ')}`);
+        if (cutRows.length > 0 || cutLines.length > 0) fail('layout.cut', `${scene}: words are cut with an ellipsis in the Kind and State columns (${cutRows.join('; ') || 'none'}) or in the detail's lists (${cutLines.join('; ') || 'none'}) (wanted none)`);
+        // The Id is one line, cut in its middle where it is long, and never wrapped over two.
+        const wrapped = Object.entries(details).filter(([, detail]) => detail !== null && detail.idHeight > 24).map(([name, detail]) => `${name}: ${detail.idHeight} px`);
+        if (wrapped.length > 0) fail('layout.id', `${scene}: the Id takes more than one line of the detail (${wrapped.join('; ')}) (wanted 24 px at most)`);
+        // The chain: a credential shows the credentials it reads, a credential shows the credentials that read it, and a failure of an input says which input and what helps, never Unknown.
+        const chain = [];
+        for (const [name, { sections, words, list }] of Object.entries(CHAIN)) {
+          const detail = details[name];
+          if (detail === undefined || detail === null) continue;
+          const lacking = [...words.filter((word) => !detail.text.includes(word)), ...sections.filter((section) => !detail.sections.includes(section)).map((section) => `section ${section}`)];
+          if (list !== undefined && JSON.stringify(detail.lists.find((entry) => entry.name === list.name)?.items) !== JSON.stringify(list.items)) lacking.push(`list ${list.name} (${JSON.stringify(detail.lists.find((entry) => entry.name === list.name)?.items)})`);
+          if (/unknown/i.test(detail.text)) lacking.push('no word says Unknown');
+          if (lacking.length > 0) chain.push(`${name}: lacks ${lacking.join(', ')}`);
+        }
+        if (chain.length > 0) fail('scene.chain', `${scene}: ${chain.join('; ')}`);
       }
     } finally {
       await context.close();

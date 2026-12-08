@@ -14,7 +14,7 @@ import { installPopover, teardown } from '../notices/testing';
 import type { WireCredential, WireStatus } from './core/types';
 import { createCredentialsPage } from './CredentialsPage';
 import { COALESCE_MS, WAIT_MS } from './store';
-import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, stored, unusable, USABLE, withLease, type ManualClock, type Twin, type World } from './testing';
+import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // The Credentials page over the in-memory service: what it draws for each state of the store and of a credential, what a person can do on it (choose a row, search, filter, sort, read again, stop waiting) and what it never does. It is the host's list page
 // with this page's columns and filters, a quick-view panel for the detail, and one centred panel in place of the list when there is no list to draw. jsdom lays nothing out, so the table's region gets the size a browser would give it.
@@ -58,8 +58,7 @@ const plugins = { getSnapshot: () => [], subscribe: () => () => undefined } as u
 
 type PluginSource = HostPageProps['plugins'];
 
-function props(listed: readonly HostConnection[]): HostPageProps {
-  const connections = fakeConnections(listed);
+function props(listed: readonly HostConnection[], connections: FakeConnections = fakeConnections(listed)): HostPageProps {
   return { tabs, tabId: 't1', plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source, recents: undefined, actions: undefined } as unknown as HostConnections };
 }
 
@@ -72,24 +71,25 @@ async function flush(): Promise<void> {
   });
 }
 
-type Drawn = { readonly twin: Twin; readonly clock: ManualClock; readonly view: RenderResult };
+type Drawn = { readonly twin: Twin; readonly clock: ManualClock; readonly view: RenderResult; readonly connections: FakeConnections };
 
 async function drawn(world: World = filled(NOW), listed = FILLED_CONNECTIONS, wrap: (page: ReactElement) => ReactElement = (page) => page, ready = true): Promise<Drawn> {
   const twin = createTwin(world);
   const timers = manualClock();
+  const connections = fakeConnections(listed);
   const page = createCredentialsPage({ client: twin.client, schedule: timers.schedule });
   const view = render(
     <MenuHost>
       <HoverCardHost />
       <TooltipHost />
-      {wrap(<page.Page {...props(listed)} />)}
+      {wrap(<page.Page {...props(listed, connections)} />)}
     </MenuHost>,
   );
   if (ready) {
     await flush();
   }
 
-  return { twin, clock: timers, view };
+  return { twin, clock: timers, view, connections };
 }
 
 const tableOf = () => screen.getByRole('region', { name: 'Credentials' });
@@ -110,7 +110,7 @@ const lookFor = (text: string) => {
 describe('a store with entered and issued credentials', () => {
   it('lists every credential of every plugin that offers credentials, with its type, plugin, kind, state and the connections that use it, by name', async () => {
     await drawn();
-    expect(labels()).toHaveLength(15);
+    expect(labels()).toHaveLength(16);
     const ciToken = rowOf('ci-token');
     expect(within(ciToken).getByText('Bearer token')).toBeInTheDocument();
     expect(within(ciToken).getByText('Atlas Deploy')).toBeInTheDocument();
@@ -121,7 +121,7 @@ describe('a store with entered and issued credentials', () => {
     expect(within(rowOf('dev-login')).getByText('Not used')).toBeInTheDocument();
     expect(within(rowOf('registry key')).getByText('Borealis Registry')).toBeInTheDocument();
     expect(within(rowOf('registry key')).getByText('Main registry')).toBeInTheDocument();
-    expect(screen.getByText('15 Credentials')).toBeInTheDocument();
+    expect(screen.getByText('16 Credentials')).toBeInTheDocument();
   });
 
   it('opens in the order of the names, the first row in the detail', async () => {
@@ -199,8 +199,8 @@ describe('the detail', () => {
     }
 
     expect(detail.getByText('Created', { selector: 'dt' }).nextElementSibling?.textContent).toBe('2026-11-20 08:00 UTC');
-    const used = within(detail.getByRole('list', { name: 'Connections that use this credential' }));
-    expect(used.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['ProductionSlot apiConnected', 'StagingSlot apiDisconnected']);
+    const used = within(detail.getByRole('list', { name: 'What uses this credential' }));
+    expect(used.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['ProductionConnected \u00b7 Slot api', 'StagingDisconnected \u00b7 Slot api']);
     expect(detail.queryByText('Lease')).toBeNull();
   });
 
@@ -216,12 +216,39 @@ describe('the detail', () => {
     expect(row('Longest lease')).toBe('1 hour (host default)');
   });
 
-  it('says in one line what stopped an issued credential, and how the last attempt failed in a word', async () => {
+  it('says in one line what stopped an issued credential, naming the input, and how the last attempt failed in a word', async () => {
     await drawn();
     press('Show details of release token');
     const detail = within(detailOf());
-    expect(detail.getByText('Omniview stopped asking the issuer.')).toBeInTheDocument();
-    expect(detail.getByText('Last failure', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Access required');
+    expect(detail.getByText('Input \u201clogin\u201d was deleted. Make a new issued credential.')).toBeInTheDocument();
+    expect(detail.getByText('Last failure', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Input deleted');
+  });
+
+  it('names the credential an input failure is about, and says what helps, though the lease is still being asked for', async () => {
+    await drawn();
+    press('Show details of preview token');
+    const detail = within(detailOf());
+    expect(detail.getByText('\u201cvault login\u201d can\'t be used. Replace it or unlock the keychain.')).toBeInTheDocument();
+    expect(detail.getByText('Last failure', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Input can\'t be used');
+    press('Show details of nightly job');
+    expect(within(detailOf()).getByText('The issuer needs access granted elsewhere. Omniview tries again.')).toBeInTheDocument();
+  });
+
+  it('says no state, failure or input as Unknown, for any credential of the store', async () => {
+    await drawn();
+    for (const name of labels()) {
+      press(`Show details of ${name}`);
+      expect({ name, unknown: /unknown/i.test(detailOf().textContent ?? '') }).toEqual({ name, unknown: false });
+    }
+  });
+
+  it('says the id of a credential in one line, cut in its middle, and whole to a reader and a copy', async () => {
+    await drawn();
+    press('Show details of deploy token');
+    const id = within(detailOf()).getByText('Id', { selector: 'dt' }).nextElementSibling!;
+    expect(id.textContent).toBe('cr-active');
+    expect(id.querySelector('[data-ov-clip]')).not.toBeNull();
+    expect(id.textContent).not.toMatch(/\s/);
   });
 
   it('says a record the host cannot read with its id and one line, and the connections bound to it', async () => {
@@ -230,7 +257,7 @@ describe('the detail', () => {
     const detail = within(detailOf());
     expect(detail.getByText('The record failed authentication.')).toBeInTheDocument();
     expect(detail.getByText('Id', { selector: 'dt' }).nextElementSibling?.textContent).toBe('cr-record-damaged');
-    expect(detail.getByRole('list', { name: 'Connections that use this credential' })).toHaveTextContent('Sandbox');
+    expect(detail.getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('Sandbox');
   });
 
   it('says a binding whose credential is gone', async () => {
@@ -238,6 +265,80 @@ describe('the detail', () => {
     press('Show details of Missing credential');
     expect(within(detailOf()).getByText('The credential was deleted.')).toBeInTheDocument();
     expect(within(detailOf()).getByText('Plugin', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Atlas Deploy');
+  });
+});
+
+describe('the chain: an issued credential and the credentials it reads', () => {
+  it('shows the credential an issued one reads in its detail, by name and state and the input it fills, and chooses it', async () => {
+    await drawn();
+    press('Show details of deploy token');
+    const inputs = within(detailOf()).getByRole('list', { name: 'Credentials this credential reads' });
+    expect(within(inputs).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['vault loginNeeds attention \u00b7 Input login']);
+    fireEvent.click(within(inputs).getByRole('button'));
+    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'vault login' })).toBeInTheDocument();
+    expect(within(detailOf()).getByText('Plugin', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Delta Vault');
+  });
+
+  it('shows the issued credentials that read a credential in its Used by, by name and state, and chooses one', async () => {
+    await drawn();
+    press('Show details of vault login');
+    const detail = within(detailOf());
+    const used = detail.getByRole('list', { name: 'What uses this credential' });
+    expect(within(used).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['build tokenRenewing \u00b7 Input login', 'deploy tokenActive \u00b7 Input login', 'preview tokenRequesting \u00b7 Input login']);
+    expect(detail.getByRole('heading', { level: 3, name: 'Used by' }).closest('[data-cu-part="used-by"]')).toHaveTextContent('3');
+    expect(detail.getByText('Its target rejected it. Replace it.')).toBeInTheDocument();
+    fireEvent.click(within(used).getByRole('button', { name: /^deploy token/ }));
+    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'deploy token' })).toBeInTheDocument();
+  });
+
+  it('says an input whose credential is gone as a missing credential, which is not a row to choose', async () => {
+    await drawn();
+    press('Show details of release token');
+    const inputs = within(detailOf()).getByRole('list', { name: 'Credentials this credential reads' });
+    expect(within(inputs).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Missing credentialMissing \u00b7 Input login']);
+    expect(within(inputs).queryByRole('button')).toBeNull();
+  });
+
+  it('has no Inputs section for a credential that was entered, nor for an issued one whose issuer declares no input', async () => {
+    await drawn();
+    press('Show details of ci-token');
+    expect(within(detailOf()).queryByRole('heading', { level: 3, name: 'Inputs' })).toBeNull();
+    press('Show details of audit token');
+    expect(within(detailOf()).queryByRole('heading', { level: 3, name: 'Inputs' })).toBeNull();
+  });
+
+  it('says in the table what reads a credential: a number of recipes, beside the connections that use it', async () => {
+    await drawn();
+    expect(within(rowOf('vault login')).getByText('3 recipes')).toBeInTheDocument();
+    expect(within(rowOf('deploy token')).getByText('Production')).toBeInTheDocument();
+    expect(within(rowOf('ci-token')).getByText('2 connections')).toBeInTheDocument();
+  });
+
+  it('counts a credential that issued credentials read as in use', async () => {
+    await drawn();
+    press('Add filter');
+    fireEvent.click(document.querySelector<HTMLButtonElement>('button[data-ov-filter-section="use"]')!);
+    act(() => {
+      vi.advanceTimersByTime(20);
+    });
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Not used' }));
+    expect(labels()).not.toContain('vault login');
+    expect(labels()).toContain('dev-login');
+  });
+
+  it('shows what a hidden page missed and what the window tells it: the connections are read when the page is shown and when Refresh is pressed, and their state follows the window as it changes', async () => {
+    const { connections } = await drawn();
+    expect(connections.reads()).toBe(1);
+    press('Show details of ci-token');
+    expect(within(detailOf()).getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('ProductionConnected');
+    act(() => {
+      connections.set(FILLED_CONNECTIONS.map((entry) => (entry.key === 'production' ? connection('atlas', 'production', 'Production', 'unauthorized') : entry)));
+    });
+    expect(within(detailOf()).getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('ProductionNeeds sign-in');
+    expect(connections.reads()).toBe(1);
+    press('Refresh Credentials');
+    await flush();
+    expect(connections.reads()).toBe(2);
   });
 });
 
@@ -259,11 +360,14 @@ describe('searching, filtering and sorting, as the plugins\' resource lists do',
     expect(labels()).toEqual(['Damaged binding record', 'Damaged credential']);
     lookFor('x.509');
     expect(labels()).toEqual(['mesh client certificate']);
+    // The issued credentials that read a credential, and the credential an issued one reads, are found by each other's names.
+    lookFor('vault login');
+    expect(labels()).toEqual(['build token', 'deploy token', 'preview token', 'vault login']);
     lookFor('zzz');
     expect(labels()).toEqual([]);
     expect(screen.getByText('No Credentials match')).toBeInTheDocument();
     lookFor('');
-    expect(labels()).toHaveLength(15);
+    expect(labels()).toHaveLength(16);
   });
 
   it('filters by a choice in the Add filter panel, and says the count of what is shown', async () => {
@@ -275,14 +379,14 @@ describe('searching, filtering and sorting, as the plugins\' resource lists do',
     });
     fireEvent.click(screen.getByRole('checkbox', { name: 'Issued' }));
     expect(labels()).toEqual(['archive token', 'audit token', 'build token', 'deploy token', 'nightly job', 'preview token', 'release token']);
-    expect(screen.getByText('7 of 15 Credentials')).toBeInTheDocument();
+    expect(screen.getByText('7 of 16 Credentials')).toBeInTheDocument();
   });
 
   it('sorts a column when its header is pressed, and turns it round when it is pressed again', async () => {
     await drawn();
     // The list opens by name, ascending: the first press on the column turns it round, and the next turns it back.
     press('Name');
-    expect(labels().slice(0, 2)).toEqual(['Unreadable credential', 'release token']);
+    expect(labels().slice(0, 2)).toEqual(['vault login', 'Unreadable credential']);
     press('Name');
     expect(labels().slice(0, 2)).toEqual(['archive token', 'audit token']);
     press('Used by');
@@ -335,7 +439,7 @@ describe('a store that cannot be used', () => {
     await flush();
     expect(twin.calls.filter((call) => call.name === 'credentials').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'cirrus', 'delta-vault']);
     expect(panelOf()).toBeNull();
-    expect(labels()).toHaveLength(15);
+    expect(labels()).toHaveLength(16);
   });
 
   it('reads the lists again when the host says the store became usable, and the list takes the place of the panel', async () => {
@@ -347,12 +451,12 @@ describe('a store that cannot be used', () => {
     });
     await flush();
     expect(panelOf()).toBeNull();
-    expect(labels()).toHaveLength(15);
+    expect(labels()).toHaveLength(16);
   });
 
   it('puts the panel in place of a list that was drawn when the host says the store became unusable', async () => {
     const { twin } = await drawn();
-    expect(labels()).toHaveLength(15);
+    expect(labels()).toHaveLength(16);
     const status: WireStatus = unusable('damaged', 'user');
     await act(async () => {
       twin.emit({ kind: 'status', status });
@@ -405,7 +509,7 @@ describe('the states with nothing to list', () => {
     render(<MenuHost><page.Page {...props(FILLED_CONNECTIONS)} /></MenuHost>);
     await flush();
     expect(panelOf()).toBeNull();
-    expect(labels()).toHaveLength(15);
+    expect(labels()).toHaveLength(16);
     expect(labels()).not.toContain('registry key');
     const problem = rowOf('Couldn\'t read credentials');
     expect(within(problem).getByText('Borealis Registry')).toBeInTheDocument();
@@ -477,7 +581,7 @@ describe('what the page holds while it is hidden', () => {
     );
     const view = render(element('visible'));
     await flush();
-    expect(labels()).toHaveLength(15);
+    expect(labels()).toHaveLength(16);
     expect(twin.listeners()).toEqual({ events: 1, inventory: 1, reconnect: 1 });
     view.rerender(element('hidden'));
     expect(twin.listeners()).toEqual({ events: 0, inventory: 0, reconnect: 0 });
@@ -493,6 +597,22 @@ describe('what the page holds while it is hidden', () => {
     const { twin, view } = await drawn();
     view.unmount();
     expect(twin.listeners()).toEqual({ events: 0, inventory: 0, reconnect: 0 });
+  });
+});
+
+describe('the Used by of a credential that recipes read', () => {
+  it('counts each recipe once, though one reads the credential through two inputs, and still shows both inputs in the detail', async () => {
+    const world: World = {
+      status: USABLE,
+      plugins: [{ id: 'atlas', name: 'Atlas Deploy', running: true }, { id: 'delta-vault', name: 'Delta Vault', running: true }],
+      credentials: { atlas: [issued({ id: 'cr-recipe', label: 'nightly job', inputs: { login: 'cr-login', backup: 'cr-login' } })], 'delta-vault': [stored({ id: 'cr-login', label: 'vault login' })] },
+      bindings: { atlas: [], 'delta-vault': [] },
+    };
+    await drawn(world);
+    expect(rowOf('vault login')).toHaveTextContent('1 recipe');
+    expect(rowOf('vault login')).not.toHaveTextContent('2 recipes');
+    press('Show details of vault login');
+    expect(within(detailOf()).getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('Input backup');
   });
 });
 

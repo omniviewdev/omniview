@@ -85,19 +85,22 @@ function UsedByCell({ row }: { readonly row: Row }) {
     );
   }
 
-  if (row.usedBy.length === 0) {
+  const connections = [...new Set(row.usedBy.map((use) => use.connection))].length;
+  // A recipe that reads the credential through two inputs is one recipe, as the connection that uses it through two slots is one connection.
+  const recipes = new Set(row.readBy.map((reader) => reader.key)).size;
+  if (connections === 0 && recipes === 0) {
     return row.form === 'credential' ? <span className={styles.muted}>Not used</span> : <MissingValue name="No connection" />;
   }
 
-  const connections = [...new Set(row.usedBy.map((use) => use.connection))];
   const first = row.usedBy[0];
-  if (connections.length === 1 && first !== undefined) {
+  if (recipes === 0 && connections === 1 && first !== undefined) {
     return <Clipped>{first.name}</Clipped>;
   }
 
+  const said = [connections === 0 ? '' : connections === 1 && first !== undefined ? first.name : `${String(connections)} connections`, recipes === 0 ? '' : `${String(recipes)} ${recipes === 1 ? 'recipe' : 'recipes'}`].filter((part) => part !== '');
   return (
-    <span className={styles.line} data-ov-clip="" {...tip(row.usedBy.map((use) => use.name).join(', '))}>
-      {`${String(connections.length)} connections`}
+    <span className={styles.line} data-ov-clip="" {...tip([...row.usedBy.map((use) => use.name), ...row.readBy.map((reader) => reader.label)].join(', '))}>
+      {said.join(', ')}
     </span>
   );
 }
@@ -135,9 +138,9 @@ function DetailsCell({ row }: { readonly row: Row }) {
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   { id: 'name', header: 'Name', fit: 'id', width: 220, lead: 24, text: (row) => row.label, sortKey: (row) => row.label.toLowerCase(), cell: (row) => <NameCell row={row} /> },
   { id: 'plugin', header: 'Plugin', fit: 'fixed', width: 124, sortKey: (row) => row.pluginName.toLowerCase(), cell: (row) => <Clipped>{row.pluginName}</Clipped> },
-  { id: 'kind', header: 'Kind', fit: 'fixed', width: 76, sortKey: (row) => row.kindWord, cell: (row) => <KindCell row={row} /> },
+  { id: 'kind', header: 'Kind', fit: 'fixed', width: 92, sortKey: (row) => row.kindWord, cell: (row) => <KindCell row={row} /> },
   { id: 'state', header: 'State', fit: 'fixed', width: 160, sortKey: (row) => row.face.word, cell: (row) => <StateCell row={row} /> },
-  { id: 'used', header: 'Used by', fit: 'flex', width: 130, sortKey: (row) => row.usedBy.length, sortKind: 'number', cell: (row) => <UsedByCell row={row} /> },
+  { id: 'used', header: 'Used by', fit: 'flex', width: 130, sortKey: (row) => row.usedBy.length + row.readBy.length, sortKind: 'number', cell: (row) => <UsedByCell row={row} /> },
   { id: 'updated', header: 'Updated', fit: 'fixed', width: 72, sortKey: (row) => row.updated, sortKind: 'number', cell: (row) => <UpdatedCell at={row.updated} /> },
   { id: 'details', header: 'Details', hideHeader: true, fit: 'fixed', width: 36, cell: (row) => <DetailsCell row={row} /> },
 ];

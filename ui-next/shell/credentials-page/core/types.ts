@@ -12,11 +12,19 @@ export type Face = { readonly role: Role; readonly word: string };
 // What the service answers (`credentialservice.ts`, `models.ts`), as far as the page reads it. Structural, so the generated classes satisfy them as they are and a test builds them as objects.
 
 export type WireStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: string };
-export type WireLease = { readonly state: string; readonly expires?: string | null | undefined; readonly failure: string };
+export type WireLease = {
+  readonly state: string;
+  readonly expires?: string | null | undefined;
+  readonly failure: string;
+  /** The name of the input that `failure` is about, when it is about one. */
+  readonly input?: string | undefined;
+};
 export type WireIssued = {
   readonly issuerPlugin: string;
   readonly issuer: string;
   readonly parameters: { readonly candidate: string; readonly maxLeaseSeconds: number };
+  /** The credentials the issuer reads, by the name of the input each fills: ids of credentials of the issuer's plugin. */
+  readonly inputs?: Readonly<Record<string, string | undefined>> | null | undefined;
   readonly lease: WireLease;
 };
 export type WireCredential = {
@@ -81,9 +89,20 @@ export type Recovery = 'none' | 'retry' | 'user' | 'unknown';
 export type StoreStatus = { readonly usable: boolean; readonly reason: string; readonly recovery: Recovery };
 
 export type LeaseState = 'idle' | 'issuing' | 'active' | 'renewing' | 'expired' | 'needs-attention' | 'issuer-unavailable';
-export type LeaseFailure = 'unavailable' | 'access-required' | 'not-configured';
-export type LeaseFacts = { readonly state: LeaseState | 'unknown'; readonly expires: number | undefined; readonly failure: LeaseFailure | 'none' | 'unknown' };
-export type IssuedFacts = { readonly issuerPlugin: string; readonly issuer: string; readonly candidate: string; readonly maxLeaseSeconds: number; readonly lease: LeaseFacts };
+/** How the last attempt failed, or why the host stopped asking: the first three it tries again after a wait, the rest it stopped for (`input-sign-in` it keeps trying, until a person acts). */
+export type LeaseFailure = 'unavailable' | 'access-required' | 'not-configured' | 'sign-in' | 'refused' | 'rejected' | 'input-gone' | 'input-sign-in';
+/** `input` is the name of the input a failure is about (`input-gone`, `input-sign-in`), and is empty for any other. */
+export type LeaseFacts = { readonly state: LeaseState | 'unknown'; readonly expires: number | undefined; readonly failure: LeaseFailure | 'none' | 'unknown'; readonly input: string };
+/** A credential an issued credential reads: the name its issuer declares the input by, and the id of the credential that fills it, which the issuer's plugin holds. */
+export type InputFacts = { readonly name: string; readonly credential: string };
+export type IssuedFacts = {
+  readonly issuerPlugin: string;
+  readonly issuer: string;
+  readonly candidate: string;
+  readonly maxLeaseSeconds: number;
+  readonly inputs: readonly InputFacts[];
+  readonly lease: LeaseFacts;
+};
 
 export type CredentialStatus = 'ready' | 'needs-attention' | 'unreadable' | 'damaged' | 'unknown';
 /** `none` is the empty kind of a record nothing is known of (unreadable, damaged). */
@@ -138,6 +157,24 @@ export type UsedBy = {
   readonly face: Face | undefined;
 };
 
+/** A credential that an issued credential reads, as the page can say it: `listed` (the issuer's plugin lists it: its label, state and row), `missing` (that plugin's list was read and the credential is not in it) or `unread` (that list was not read, so nothing is known of it). */
+export type InputUse = {
+  /** The name the issuer declares the input by. */
+  readonly name: string;
+  readonly known: 'listed' | 'missing' | 'unread';
+  /** The key of the credential's row, when it is listed; empty otherwise. */
+  readonly key: string;
+  /** What a person calls it: the credential's label when it is listed, else the input's name. */
+  readonly label: string;
+  readonly face: Face | undefined;
+};
+
+/** An issued credential that reads a credential through one of its inputs: a row of its own (`key`). */
+export type ReadBy = { readonly key: string; readonly label: string; readonly input: string; readonly face: Face };
+
+/** How the last attempt to make a lease failed, or why the host stopped asking: a word, and one line of what is at fault and what helps. */
+export type FailureWords = { readonly label: string; readonly line: string };
+
 /** What a row is: a credential that can be read, a record the host cannot read, one that fails authentication, a binding whose credential is gone, a connection's damaged record of bindings, or a plugin whose credentials could not be read. */
 export type RowForm = 'credential' | 'unreadable' | 'damaged' | 'missing' | 'record' | 'problem';
 
@@ -161,6 +198,12 @@ export type Row = {
   readonly note: string;
   readonly attention: boolean;
   readonly usedBy: readonly UsedBy[];
+  /** The credentials an issued credential reads, by input; none for any other row. */
+  readonly inputs: readonly InputUse[];
+  /** The issued credentials that read this credential. */
+  readonly readBy: readonly ReadBy[];
+  /** How the last attempt to make a lease failed, or why the host stopped asking, naming the input it is about; none when it did not fail. */
+  readonly failure: FailureWords | undefined;
   readonly created: number | undefined;
   readonly updated: number | undefined;
   readonly revision: number;

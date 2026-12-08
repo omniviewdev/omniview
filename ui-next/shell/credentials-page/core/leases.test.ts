@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { capWords, failureWords, leaseNeedsAttention, leaseWords } from './leases';
-import type { LeaseState } from './types';
+import { capWords, failureNeedsPerson, failureWords, leaseNeedsAttention, leaseWords } from './leases';
+import type { LeaseFailure, LeaseState } from './types';
 
 // Where the lease of an issued credential stands, in the host's words: one word and glyph for each state, and the state is the host's, never computed here.
 
@@ -35,12 +38,44 @@ describe('leaseNeedsAttention', () => {
 });
 
 describe('failureWords', () => {
-  it('words each way the last attempt failed, in a word, and says nothing of an attempt that did not fail', () => {
+  const FAILURES: readonly LeaseFailure[] = ['unavailable', 'access-required', 'not-configured', 'sign-in', 'refused', 'rejected', 'input-gone', 'input-sign-in'];
+
+  it('words each way the last attempt failed, in a word and one line, and says nothing of an attempt that did not fail', () => {
     expect(failureWords('none')).toBeUndefined();
-    expect(failureWords('unavailable')?.label).toBe('Unavailable');
-    expect(failureWords('access-required')?.label).toBe('Access required');
-    expect(failureWords('not-configured')?.label).toBe('Not configured');
-    expect(failureWords('unknown')?.label).toBe('Unknown');
+    expect(FAILURES.map((failure) => failureWords(failure, 'Input \u201clogin\u201d')?.label)).toEqual(['Unavailable', 'Access required', 'Not configured', 'Sign-in needed', 'Refused', 'Rejected', 'Input deleted', 'Input can\'t be used']);
+    for (const failure of FAILURES) {
+      const words = failureWords(failure, 'Input \u201clogin\u201d');
+      expect(words?.line.length).toBeGreaterThan(0);
+      expect(words?.line.length).toBeLessThanOrEqual(64);
+    }
+  });
+
+  it('names the input an input failure is about, and says the one thing that helps', () => {
+    expect(failureWords('input-gone', '\u201cvault login\u201d')?.line).toBe('\u201cvault login\u201d was deleted. Make a new issued credential.');
+    expect(failureWords('input-sign-in', '\u201cvault login\u201d')?.line).toBe('\u201cvault login\u201d can\'t be used. Replace it or unlock the keychain.');
+    expect(failureWords('input-sign-in')?.line).toBe('An input can\'t be used. Replace it or unlock the keychain.');
+    expect(failureWords('sign-in')?.line).toBe('The issuer needs you to sign in. Sign in there, then ask again.');
+  });
+
+  it('has words for every failure the host says, read from the host\'s source, and none of them says Unknown', () => {
+    const source = readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..'), 'backend/pkg/plugin/credential_issued.go'), 'utf8');
+    const hostWords = [...source.matchAll(/IssuedFailure\w+ IssuedFailure = "([a-z-]*)"/g)].map((match) => match[1] ?? '').filter((word) => word !== '');
+    expect(hostWords.length).toBeGreaterThanOrEqual(FAILURES.length);
+    for (const word of hostWords) {
+      const words = failureWords(word as LeaseFailure);
+      expect({ word, named: words !== undefined && words.label !== 'Other' }).toEqual({ word, named: true });
+      expect(`${words?.label} ${words?.line}`).not.toMatch(/unknown/i);
+    }
+  });
+
+  it('says a failure of a newer host as one it cannot name, and not as Unknown', () => {
+    expect(failureWords('unknown')).toEqual({ label: 'Other', line: 'The issuer reported a failure this version can\'t name.' });
+  });
+});
+
+describe('failureNeedsPerson', () => {
+  it('is the failures that need a person or a new credential, and not the ones the host tries again by itself, nor one this version cannot name', () => {
+    expect((['unavailable', 'access-required', 'not-configured', 'sign-in', 'refused', 'rejected', 'input-gone', 'input-sign-in', 'none', 'unknown'] as const).filter(failureNeedsPerson)).toEqual(['access-required', 'not-configured', 'sign-in', 'refused', 'rejected', 'input-gone', 'input-sign-in']);
   });
 });
 

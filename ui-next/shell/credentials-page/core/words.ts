@@ -70,7 +70,7 @@ export const STATUS_FACES: Readonly<Record<CredentialStatus, Face>> = {
 
 /** One short line for a status that has something to explain. */
 export const STATUS_NOTES: Readonly<Partial<Record<CredentialStatus, string>>> = {
-  'needs-attention': 'Its target rejected it.',
+  'needs-attention': 'Its target rejected it. Replace it.',
   unreadable: 'This version can\'t read the record.',
   damaged: 'The record failed authentication.',
 };

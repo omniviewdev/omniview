@@ -1,14 +1,15 @@
-import { EmptyState, InspectorPanel, KeyValue, ListRows, MissingValue, SectionCard, Status, compactAge, useAge, type InspectorPanelRow, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
-import { capWords, failureWords } from './core/leases';
+import { EmptyState, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Status, compactAge, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
+import { capWords } from './core/leases';
 import { stampOf } from './core/text';
 import type { Face, Row } from './core/types';
-import { PAGE } from './core/words';
+import { MISSING, PAGE } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { tileOf } from './look';
 import type { CredentialsStore } from './store';
 
-// The detail of the credential on screen, as the quick-view panel of the window's other pages: its glyph, name and state at the top, its facts, and under them the sections of what it is: where its lease stands and which connections use it. Metadata only,
-// whatever the credential is: the host's service answers none of what a credential holds, and nothing here asks for it. Nothing here changes a credential in this slice.
+// The detail of the credential on screen, as the quick-view panel of the window's other pages: its glyph, name and state at the top, its facts, and under them the sections of what it is: where its lease stands, which credentials it reads (the inputs of an
+// issued credential), and what uses it (the connections bound to it, and the issued credentials that read it). Metadata only, whatever the credential is: the host's service answers none of what a credential holds, and nothing here asks for it. Nothing here
+// changes a credential in this slice.
 
 const statusOf = (face: Face): PageHeaderState => (face.role === 'progress' ? { role: 'progress', label: face.word } : { role: face.role, label: face.word });
 
@@ -22,15 +23,15 @@ function Expiry({ at }: { readonly at: number }) {
   );
 }
 
-/** What the credential is, one value to a label: only what is known. */
-function factsOf(row: Row): readonly InspectorPanelRow[] {
-  const facts: InspectorPanelRow[] = [{ label: 'Plugin', value: row.pluginRunning ? row.pluginName : `${row.pluginName} (stopped)` }];
+/** What the credential is, one value to a label: only what is known. The id is cut in the middle (its end tells ids apart), and the window's one tooltip says it whole while it is cut. */
+function Facts({ row }: { readonly row: Row }) {
+  const facts: KeyValueRow[] = [{ label: 'Plugin', value: row.pluginRunning ? row.pluginName : `${row.pluginName} (stopped)` }];
   if (row.form === 'credential') {
     facts.push({ label: 'Kind', value: row.kindWord });
   }
 
   if (row.id !== '') {
-    facts.push({ label: 'Id', value: row.id, mono: true });
+    facts.push({ label: 'Id', value: <MiddleEllipsis>{row.id}</MiddleEllipsis>, mono: true });
   }
 
   if (row.created !== undefined) {
@@ -45,7 +46,7 @@ function factsOf(row: Row): readonly InspectorPanelRow[] {
     facts.push({ label: 'Revision', value: String(row.revision) });
   }
 
-  return facts;
+  return <KeyValue rows={facts} />;
 }
 
 /** Where the lease of an issued credential stands: the state, when it ends, how the last attempt failed, and what it is made of. Each is the host's fixed word or a plain text of the issuer's declarations. */
@@ -56,11 +57,10 @@ function Lease({ row }: { readonly row: Row }) {
   }
 
   const { lease } = issued;
-  const failure = failureWords(lease.failure);
   const rows: KeyValueRow[] = [
     { label: 'State', value: <Status role={row.face.role}>{row.face.word}</Status> },
     { label: 'Expires', value: lease.expires === undefined ? undefined : <Expiry at={lease.expires} /> },
-    { label: 'Last failure', value: failure?.label },
+    { label: 'Last failure', value: row.failure?.label },
     { label: 'Issuer', value: issued.issuer === '' ? row.issuerName : `${row.issuerName} \u00b7 ${issued.issuer}` },
     { label: 'Candidate', value: issued.candidate, mono: true },
     { label: 'Longest lease', value: capWords(issued.maxLeaseSeconds) },
@@ -72,26 +72,62 @@ function Lease({ row }: { readonly row: Row }) {
   );
 }
 
-/** The connections that use the credential, by the name the window knows each by and the slot of the plugin it is bound through. A connection the window does not list says so, and is never named by its key. */
-function UsedBy({ row }: { readonly row: Row }) {
-  if (row.form === 'problem') {
+/**
+ * A line of a list in the detail: a name, and under it where it stands (the host's word and glyph) and what it is to this credential. The state is on the second line and not at the end of the first: a long name and a long word are cut at their ends
+ * by the row's width, and the state is what a person came to read. A line that has a row of its own shows that credential when it is chosen.
+ */
+function lineOf(id: string, title: string, face: Face | undefined, text: string, key: string, select: (key: string) => void): ListRow {
+  const detail = (
+    <>
+      {face === undefined ? null : <Status role={face.role}>{face.word}</Status>}
+      {face !== undefined && text !== '' ? ' \u00b7 ' : null}
+      {text}
+    </>
+  );
+  return key === ''
+    ? { id, title, detail }
+    : {
+      id,
+      title,
+      detail,
+      onActivate: () => {
+        select(key);
+      },
+    };
+}
+
+/** The credentials an issued credential reads, each by what it is called and where it stands, and the input of the issuer it fills. A credential the page lists is shown by choosing it. */
+function Inputs({ row, select }: { readonly row: Row; readonly select: (key: string) => void }) {
+  if (row.inputs.length === 0) {
     return null;
   }
 
-  const rows: readonly ListRow[] = row.usedBy.map((use, index) => ({
-    id: `${String(index)}:${use.connection}:${use.slot}`,
-    title: use.name,
-    ...(use.slot === '' ? {} : { detail: `Slot ${use.slot}` }),
-    ...(use.face === undefined ? {} : { meta: <Status role={use.face.role}>{use.face.word}</Status> }),
-  }));
+  const rows: readonly ListRow[] = row.inputs.map((input, index) => lineOf(`${String(index)}:${input.name}`, input.known === 'missing' ? MISSING.label : input.label, input.face, `Input ${input.name}`, input.key, select));
   return (
-    <SectionCard title="Used by" level={3} pad meta={row.usedBy.length === 0 ? undefined : String(row.usedBy.length)} data-cu-part="used-by">
-      {rows.length === 0 ? <MissingValue name="No connection" /> : <ListRows label="Connections that use this credential" rows={rows} />}
+    <SectionCard title="Inputs" level={3} pad meta={String(row.inputs.length)} data-cu-part="inputs">
+      <ListRows label="Credentials this credential reads" rows={rows} />
     </SectionCard>
   );
 }
 
-type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'retry'> };
+/** What uses the credential: the connections bound to it, by the name the window knows each by and the slot of the plugin it is bound through, and the issued credentials that read it, by the input they read it through. A connection the window does not list says so, and is never named by its key. */
+function UsedBy({ row, select }: { readonly row: Row; readonly select: (key: string) => void }) {
+  if (row.form === 'problem') {
+    return null;
+  }
+
+  const rows: readonly ListRow[] = [
+    ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, use.slot === '' ? '' : `Slot ${use.slot}`, '', select)),
+    ...row.readBy.map((reader, index) => lineOf(`r${String(index)}:${reader.key}:${reader.input}`, reader.label, reader.face, `Input ${reader.input}`, reader.key, select)),
+  ];
+  return (
+    <SectionCard title="Used by" level={3} pad meta={rows.length === 0 ? undefined : String(rows.length)} data-cu-part="used-by">
+      {rows.length === 0 ? <MissingValue name="No connection" /> : <ListRows label="What uses this credential" rows={rows} />}
+    </SectionCard>
+  );
+}
+
+type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'retry' | 'select'> };
 
 export function Detail({ row, store }: DetailProps) {
   return (
@@ -104,8 +140,6 @@ export function Detail({ row, store }: DetailProps) {
           icon={tileOf(row).icon}
           meta={row.form === 'credential' ? (row.typeWord !== '' ? row.typeWord : row.type) : undefined}
           status={statusOf(row.face)}
-          rows={factsOf(row)}
-          notice={row.attention && row.note !== '' ? { tone: row.face.role === 'error' ? 'error' : 'warning', message: row.note } : undefined}
           primary={
             row.form === 'problem'
               ? {
@@ -118,8 +152,11 @@ export function Detail({ row, store }: DetailProps) {
           }
           onClose={store.dismiss}
         >
+          <Facts row={row} />
+          {row.attention && row.note !== '' ? <Notice tone={row.face.role === 'error' ? 'error' : 'warning'}>{row.note}</Notice> : null}
           <Lease row={row} />
-          <UsedBy row={row} />
+          <Inputs row={row} select={store.select} />
+          <UsedBy row={row} select={store.select} />
         </InspectorPanel>
       )}
     </aside>

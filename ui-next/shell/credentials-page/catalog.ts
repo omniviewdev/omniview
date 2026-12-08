@@ -61,10 +61,11 @@ const use: ListFilterField<Row> = {
     { value: 'used', label: FILTERS.use.used },
     { value: 'unused', label: FILTERS.use.unused },
   ],
-  read: (row) => (row.form === 'credential' ? (row.usedBy.length > 0 ? 'used' : 'unused') : undefined),
+  read: (row) => (row.form === 'credential' ? (row.usedBy.length + row.readBy.length > 0 ? 'used' : 'unused') : undefined),
 };
 
 export const filters: ListFilterCatalog<Row> = { primary: 'state', pinned: ['state', 'kind', 'plugin'], fields: [state, kind, plugin, type, use] };
 
 /** Everything a person can read in a row, in lower case: what the search looks in. Never a key of a connection, never anything a credential holds. */
-export const searchTextOf = (row: Row): string => [row.label, row.pluginName, row.typeWord, row.type, row.kindWord, row.face.word, row.id, ...row.usedBy.map((use_) => use_.name)].join(' ').toLowerCase();
+export const searchTextOf = (row: Row): string =>
+  [row.label, row.pluginName, row.typeWord, row.type, row.kindWord, row.face.word, row.id, ...row.usedBy.map((use_) => use_.name), ...row.readBy.map((reader) => reader.label), ...row.inputs.map((input) => input.label)].join(' ').toLowerCase();
