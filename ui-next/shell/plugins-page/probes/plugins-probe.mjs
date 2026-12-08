@@ -282,8 +282,9 @@ const ROLES = [
   { key: 'listFoot', selector: '[data-pl-part="list-foot"]', paint: [...TYPE, 'border', 'padding'] },
   { key: 'footCount', selector: '[data-pl-part="list-foot"] [role="status"] > span', ink: true, text: true, paint: TYPE },
   { key: 'rows', selector: '[data-pl-part="row"]', which: 'all', limit: 6, text: true, paint: ['background-color', 'border-radius', 'outline', 'cursor'] },
-  { key: 'rowTile', selector: '[data-pl-part="row-tile"]', within: 'rows', attrs: ['data-accent'], paint: BOX },
-  { key: 'rowGlyph', selector: 'svg', within: 'rowTile', paint: ['color'] },
+  { key: 'rowTile', selector: '[data-pl-part="row-tile"]', within: 'rows', attrs: ['data-ov-tone'] },
+  { key: 'rowFace', selector: '[data-ov-face]', within: 'rowTile', paint: BOX },
+  { key: 'rowGlyph', selector: '[data-ov-face="glyph"] svg', within: 'rowTile', paint: ['color'] },
   { key: 'rowLine1', selector: '[data-ov-clip]:has(> [data-pl-part="row-name"])', within: 'rows', paint: TYPE },
   { key: 'rowName', selector: '[data-pl-part="row-name"]', within: 'rows', text: true, paint: TYPE },
   { key: 'rowVersion', selector: '[data-pl-part="row-version"]', within: 'rows', text: true, paint: TYPE },
@@ -294,8 +295,9 @@ const ROLES = [
   { key: 'detail', selector: '[data-pl-part="detail"]', paint: [...BOX, 'padding'] },
   { key: 'head', selector: '[data-pl-part="head"]' },
   { key: 'headTile', selector: '[data-pl-part="head-tile"]' },
-  { key: 'headKind', selector: '[data-pl-part="head-tile"] > *', attrs: ['data-accent'], paint: BOX },
-  { key: 'headGlyph', selector: '[data-pl-part="head-tile"] svg', paint: ['color'] },
+  { key: 'headKind', selector: '[data-pl-part="head-tile"] > *', attrs: ['data-ov-tone'] },
+  { key: 'headFace', selector: '[data-pl-part="head-tile"] [data-ov-face]', paint: BOX },
+  { key: 'headGlyph', selector: '[data-pl-part="head-tile"] [data-ov-face="glyph"] svg', paint: ['color'] },
   { key: 'title', selector: '[data-pl-part="head-title"]', ink: true, text: true, paint: TYPE },
   { key: 'actions', selector: '[data-pl-part="head-actions"]' },
   { key: 'slotPrimary', selector: '[data-pl-part="slot-primary"]' },
@@ -683,8 +685,10 @@ const mockOf = (M, role, index) => paintAt(M, role, index);
 // THE TILE'S HUE, a documented difference. The mock's avatar takes its tone from a hash of the plugin's name over a chart palette, which a host cannot reproduce: its teal is rgb(106, 174, 166) (`--ov-chart-teal`), the fill 24% of it over
 // the island. The page's tile takes the accent a plugin's contribution names and maps it to the kit's brand hue (`--ov-brand-<accent>`, rgb(1, 168, 141) for teal), as the kit's `KindTile`, the shell's tree and the rail do, so the rail and the list
 // show one plugin in one colour. A tile with no accent is the mock's neutral tile (`--ov-fg-muted`) and is compared with the mock's own numbers; a tile with an accent is compared with the token's, through the same 24% rule.
+// The kit's `PluginIcon` says its hue as `data-ov-tone` on its root (`neutral` for a plugin that names none, the mock's neutral tile, which the tones table keys by '') and paints the tile on its `[data-ov-face]` child.
+const accentOf = (el) => { const tone = el?.attrs?.['data-ov-tone']; return tone === undefined || tone === null || tone === 'neutral' ? '' : tone; };
 const toned = (mock, tones, accent, key) => (mock === null || accent === null || accent === undefined || accent === '' ? mock : { ...mock, [key]: tones[accent][key === 'color' ? 'glyph' : 'fill'] });
-const tonesOf = (page, O) => page.evaluate(tileColours, [...new Set([...O.rowTile.map((tile) => tile?.attrs?.['data-accent']), O.headKind?.attrs?.['data-accent']].filter((accent) => accent !== null && accent !== undefined && accent !== ''))]);
+const tonesOf = (page, O) => page.evaluate(tileColours, [...new Set([...O.rowTile.map(accentOf), accentOf(O.headKind)].filter((accent) => accent !== ''))]);
 
 function paintList(where, M, O) {
   const A = 'paint.list';
@@ -702,8 +706,8 @@ function paintRows(where, M, O, tones) {
     if (row === null) continue;
     const label = (what) => `row ${i + 1} (${row.text.split(' ')[0]}) ${what}`;
     samePaint(A, where, label('row'), mockOf(M, 'rows', i), row.paint, ['background-color', 'border-radius']);
-    samePaint(A, where, label('tile'), toned(mockOf(M, 'rowTile', i), tones, O.rowTile?.[i]?.attrs?.['data-accent'], 'background-color'), O.rowTile?.[i]?.paint, BOX);
-    samePaint(A, where, label('glyph'), toned(mockOf(M, 'rowGlyph', i), tones, O.rowTile?.[i]?.attrs?.['data-accent'], 'color'), O.rowGlyph?.[i]?.paint, ['color']);
+    samePaint(A, where, label('tile'), toned(mockOf(M, 'rowTile', i), tones, accentOf(O.rowTile?.[i]), 'background-color'), O.rowFace?.[i]?.paint, BOX);
+    samePaint(A, where, label('glyph'), toned(mockOf(M, 'rowGlyph', i), tones, accentOf(O.rowTile?.[i]), 'color'), O.rowGlyph?.[i]?.paint, ['color']);
     samePaint(A, where, label('first line'), mockOf(M, 'rowLine1', i), O.rowLine1?.[i]?.paint, TYPE);
     samePaint(A, where, label('name'), mockOf(M, 'rowName', i), O.rowName?.[i]?.paint, TYPE);
     samePaint(A, where, label('version'), mockOf(M, 'rowVersion', i), O.rowVersion?.[i]?.paint, TYPE);
@@ -716,8 +720,8 @@ function paintRows(where, M, O, tones) {
 function paintHeader(where, M, O, tones) {
   if (M.rects.head === null || M.rects.head === undefined) return;
   const A = 'paint.header';
-  samePaint(A, where, 'tile', toned(mockOf(M, 'artTile'), tones, O.headKind?.attrs?.['data-accent'], 'background-color'), O.headKind?.paint, BOX);
-  samePaint(A, where, 'tile glyph', toned(mockOf(M, 'artGlyph'), tones, O.headKind?.attrs?.['data-accent'], 'color'), O.headGlyph?.paint, ['color']);
+  samePaint(A, where, 'tile', toned(mockOf(M, 'artTile'), tones, accentOf(O.headKind), 'background-color'), O.headFace?.paint, BOX);
+  samePaint(A, where, 'tile glyph', toned(mockOf(M, 'artGlyph'), tones, accentOf(O.headKind), 'color'), O.headGlyph?.paint, ['color']);
   samePaint(A, where, 'name', mockOf(M, 'title'), O.title?.paint, TYPE);
   samePaint(A, where, 'version chip', mockOf(M, 'chipVersion'), O.chipVersion?.paint, [...TYPE, ...BOX, 'padding']);
   if (M.rects.chipState !== null) {
@@ -820,7 +824,7 @@ async function rowStates(browser, engine, viewportName, viewport, origin) {
   const opened = await scenePage(browser, origin, viewport, 'rowStates');
   const { page } = opened;
   const where = `${engine} ${viewportName} rowStates`;
-  const READ = [...ROLES.filter((role) => ['rows', 'rowTile', 'rowName', 'rowVersion', 'rowClip'].includes(role.key))];
+  const READ = [...ROLES.filter((role) => ['rows', 'rowTile', 'rowFace', 'rowName', 'rowVersion', 'rowClip'].includes(role.key))];
   const read = () => page.evaluate(measure, READ);
   const matches = (index) => page.evaluate((i) => {
     const row = document.querySelectorAll('[data-pl-part="row"]')[i];
@@ -862,7 +866,7 @@ async function rowStates(browser, engine, viewportName, viewport, origin) {
     samePaint(A, where, `${state}: fill`, paint('row'), row?.paint, ['background-color', 'border-radius']);
     samePaint(A, where, `${state}: focus ring`, paint('main'), row?.paint, ['outline']);
     samePaint(A, where, `${state}: pointer`, { cursor: paint('main').cursor }, row?.paint, ['cursor']);
-    samePaint(A, where, `${state}: tile`, toned(paint('avatar'), tones, O.rowTile?.[index]?.attrs?.['data-accent'], 'background-color'), O.rowTile?.[index]?.paint, ['background-color', 'border-radius']);
+    samePaint(A, where, `${state}: tile`, toned(paint('avatar'), tones, accentOf(O.rowTile?.[index]), 'background-color'), O.rowFace?.[index]?.paint, ['background-color', 'border-radius']);
     samePaint(A, where, `${state}: name`, paint('name'), O.rowName?.[index]?.paint, TYPE);
     samePaint(A, where, `${state}: version`, paint('version'), O.rowVersion?.[index]?.paint, TYPE);
     samePaint(A, where, `${state}: second line`, paint('line2'), O.rowClip?.[index]?.paint, TYPE);
@@ -963,10 +967,10 @@ function colours() {
   for (const el of document.querySelectorAll('[data-pl-page], [data-pl-page] *, [data-pl-part="confirm"] *')) {
     if (el.getClientRects().length === 0) continue;
     const cs = getComputedStyle(el);
-    const tile = el.matches('[data-pl-part="row-tile"], [data-pl-part="head-tile"] > *');
+    const tile = el.matches('[data-pl-part="row-tile"] > [data-ov-face], [data-pl-part="head-tile"] > * > [data-ov-face]');
     // A transparent edge (the ghost buttons' 1 px) paints nothing and is no colour.
     const add = (prop, value) => {
-      if (value !== 'rgba(0, 0, 0, 0)') out.push({ part: name(el), prop, value, tile, accent: el.getAttribute('data-accent') ?? '' });
+      if (value !== 'rgba(0, 0, 0, 0)') out.push({ part: name(el), prop, value, tile, accent: tile ? (el.parentElement.getAttribute('data-ov-tone') === 'neutral' ? '' : el.parentElement.getAttribute('data-ov-tone')) : '' });
     };
     const text = el instanceof SVGElement || [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent.trim() !== '');
     if (text) add('color', cs.color);

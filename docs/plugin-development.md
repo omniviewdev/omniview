@@ -463,7 +463,8 @@ id: my-plugin                    # Unique identifier (required)
 name: My Plugin                  # Display name (required)
 version: 0.1.0                   # Semver version (required)
 description: A custom plugin
-icon: LuPlug                     # Icon name or URL
+icon: LuPlug                     # Glyph name, drawn when the plugin has no image
+icon_url: assets/icon.svg        # A path in the package: the plugin's own mark
 repository: https://github.com/me/my-plugin
 website: https://my-plugin.dev
 
@@ -487,6 +488,16 @@ tags:
 ```
 
 For `exec` sessions, the host owns terminal tab state. When a provider supplies retryable shell errors and alternate commands, “Try a different shell” replaces the session in the existing tab, preserving tab order and focus. The host closes the old backend session; a failed retry stays in that same tab.
+
+#### Plugin icon
+
+`icon_url` is the path of an image **inside the plugin package**, relative to its root (`assets/icon.svg`). The host reads it and shows it as the plugin's icon in the rail and on the Plugins page, so a plugin is recognised by its own mark whether it is installed, linked for development, running, failed or restarting. A plugin that failed or is starting again keeps its icon; the state is a badge on it.
+
+- The file is SVG, PNG, WebP or JPEG, at most 256 KiB. The host checks the type by the file's bytes, not its name. A file that is too large, of another type, a link, or outside the package names no icon, and the plugin shows its `icon` glyph.
+- A web address names no icon: the host loads nothing a manifest points at off the machine.
+- Ship the file in the package: copy it to the same path in the packaging step (the Makefile's `package` target of the reference plugins does `cp assets/icon.svg .package/assets/`). A linked plugin is read from its source tree, so the file only has to exist there.
+- Draw a mark that reads at 16 and 24 px on a dark and a light surface. An SVG must be self-contained: the host serves it in a sandbox, so scripts and external references do not run.
+- The window gets the address `/_/plugins/<id>/icon?v=<digest>` in `PluginInfo.iconUrl`; the digest changes with the file, so a new icon replaces the old one without a restart of the window.
 
 #### Shells inside resources
 
