@@ -55,6 +55,7 @@ export * from './components/PageHeader';
 export * from './components/PagedPicker';
 export * from './components/PluginIcon';
 export * from './components/Popover';
+export * from './components/ProblemList';
 export * from './components/ProgressBar';
 export * from './components/QuickFilters';
 export * from './components/Rating';

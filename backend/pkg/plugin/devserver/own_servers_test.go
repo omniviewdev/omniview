@@ -18,7 +18,7 @@ func TestTheVitePortsOfTheInstancesAreListenAddresses(t *testing.T) {
 	instance := func(id string, port int) *DevServerInstance {
 		return NewDevServerInstance(context.Background(), logging.NewNop(), id, t.TempDir(), port, options,
 			&mockPluginReloader{}, manager.pluginsRoot, func(string, DevServerState) {},
-			func(string, []LogEntry) {}, func(string, []BuildError) {})
+			func(string, []LogEntry) {}, func(string, []Problem) {})
 	}
 	manager.mu.Lock()
 	manager.instances["with-ui"] = instance("with-ui", 45173)
@@ -32,7 +32,7 @@ func TestTheViteAddressOfAnInstanceThatIsBeingStoppedIsStillListed(t *testing.T)
 	manager := newTestManager(t)
 	inst := NewDevServerInstance(context.Background(), logging.NewNop(), "stopping", t.TempDir(), 45174, BuildOpts{},
 		&mockPluginReloader{}, manager.pluginsRoot, func(string, DevServerState) {},
-		func(string, []LogEntry) {}, func(string, []BuildError) {})
+		func(string, []LogEntry) {}, func(string, []Problem) {})
 	manager.mu.Lock()
 	manager.stopping["stopping"] = inst
 	manager.mu.Unlock()
@@ -46,7 +46,7 @@ func TestTheViteAddressOfAnInstanceThatIsBeingStoppedIsStillListed(t *testing.T)
 func stoppingInstance(manager *DevServerManager, id string, port int) *DevServerInstance {
 	inst := NewDevServerInstance(context.Background(), logging.NewNop(), id, "", port, BuildOpts{},
 		&mockPluginReloader{}, manager.pluginsRoot, func(string, DevServerState) {},
-		func(string, []LogEntry) {}, func(string, []BuildError) {})
+		func(string, []LogEntry) {}, func(string, []Problem) {})
 	manager.mu.Lock()
 	manager.instances[id] = inst
 	manager.mu.Unlock()

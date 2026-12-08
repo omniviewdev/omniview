@@ -281,6 +281,11 @@ func TestDangerousMethodsStayDenied(t *testing.T) {
 		plugin + ".ServiceWrapper.SetPluginEnabled",
 		plugin + "/devserver.ServiceWrapper.StartDevServerForPath",
 		plugin + "/devserver.ServiceWrapper.StartDevServer",
+		// The development plugins: each of these builds from a host path or starts the plugin's processes.
+		plugin + "/devtools.ServiceWrapper.Start",
+		plugin + "/devtools.ServiceWrapper.Restart",
+		plugin + "/devtools.ServiceWrapper.Rebuild",
+		plugin + "/devtools.ServiceWrapper.Reload",
 		// Settings, ports and remote mutations.
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.Commit",
 		"github.com/omniviewdev/omniview/backend/pkg/settings.Binding.CommitConnectionSettings",
@@ -462,6 +467,8 @@ func TestLogViewerAccessIsAllowedByDecision(t *testing.T) {
 		plugin + "/logsv2.ServiceWrapper.CloseSession",
 		plugin + "/logsv2.ServiceWrapper.AckLines",
 		plugin + "/devserver.ServiceWrapper.GetDevServerLogs",
+		plugin + "/devtools.ServiceWrapper.Logs",
+		plugin + "/devtools.ServiceWrapper.Tail",
 	}
 	for _, fqn := range methods {
 		_, bound := reflected[fqn]

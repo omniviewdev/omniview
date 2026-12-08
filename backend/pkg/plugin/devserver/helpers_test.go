@@ -118,10 +118,10 @@ type errorRecorder struct {
 
 type errorCall struct {
 	pluginID string
-	errors   []BuildError
+	errors   []Problem
 }
 
-func (r *errorRecorder) record(pluginID string, errors []BuildError) {
+func (r *errorRecorder) record(pluginID string, errors []Problem) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.calls = append(r.calls, errorCall{pluginID: pluginID, errors: errors})

@@ -11,9 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -57,10 +55,12 @@ type goWatcherProcess struct {
 	reloader    PluginReloader
 	pluginsRoot *appstate.ScopedRoot
 
-	appendLog  func(LogEntry)
-	setStatus  func(DevProcessStatus)
-	setBuild   func(duration time.Duration, buildErr string)
-	emitErrors func(pluginID string, errors []BuildError)
+	appendLog func(LogEntry)
+	setStatus func(DevProcessStatus)
+	setBuild  func(duration time.Duration, buildErr string)
+	// reportProblems replaces the build's problems: once a build ends, with
+	// what it found (none when it succeeded).
+	reportProblems func(pluginID string, problems []Problem)
 
 	watcher        *fsnotify.Watcher
 	done           chan struct{} // closed when the watcher goroutine exits
@@ -94,24 +94,24 @@ func newGoWatcherProcess(
 	appendLog func(LogEntry),
 	setStatus func(DevProcessStatus),
 	setBuild func(duration time.Duration, buildErr string),
-	emitErrors func(pluginID string, errors []BuildError),
+	reportProblems func(pluginID string, problems []Problem),
 ) *goWatcherProcess {
 	ctx, cancel := context.WithCancel(parentCtx)
 	return &goWatcherProcess{
-		ctx:         ctx,
-		cancel:      cancel,
-		logger:      logger.Named("gowatch"),
-		pluginID:    pluginID,
-		devPath:     devPath,
-		buildOpts:   buildOpts,
-		reloader:    reloader,
-		pluginsRoot: pluginsRoot,
-		appendLog:   appendLog,
-		setStatus:   setStatus,
-		setBuild:    setBuild,
-		emitErrors:  emitErrors,
-		watcher:     nil,
-		done:        make(chan struct{}),
+		ctx:            ctx,
+		cancel:         cancel,
+		logger:         logger.Named("gowatch"),
+		pluginID:       pluginID,
+		devPath:        devPath,
+		buildOpts:      buildOpts,
+		reloader:       reloader,
+		pluginsRoot:    pluginsRoot,
+		appendLog:      appendLog,
+		setStatus:      setStatus,
+		setBuild:       setBuild,
+		reportProblems: reportProblems,
+		watcher:        nil,
+		done:           make(chan struct{}),
 	}
 }
 
@@ -485,6 +485,7 @@ func (gw *goWatcherProcess) buildPlugin(initial bool, changedFile string, starte
 			gw.setStatus(DevProcessStatusError)
 			gw.appendLog(newLogEntry(logSourceGoBuild, logLevelError, result.Error()))
 		}
+		gw.reportBuildProblems(result)
 	}()
 	if err := gw.runGoBuild(); err != nil {
 		return err
@@ -664,25 +665,24 @@ func (gw *goWatcherProcess) runGoBuild() error {
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		// Parse build errors from stderr.
 		errOutput := stderr.String()
 		if gw.sdk.Mode() == devsdk.ModePublished {
 			// A failed module download names its proxy URL.
 			errOutput = devdiag.Redact(errOutput)
 		}
-		buildErrors := parseBuildErrors(errOutput, gw.devPath)
-		if len(buildErrors) > 0 {
-			gw.emitErrors(gw.pluginID, buildErrors)
-		}
 
 		// Log each line of the error output.
-		for _, line := range strings.Split(errOutput, "\n") {
+		for line := range strings.SplitSeq(errOutput, "\n") {
 			if strings.TrimSpace(line) != "" {
 				gw.appendLog(newLogEntry(logSourceGoBuild, logLevelError, line))
 			}
 		}
 
-		return apperror.New(apperror.TypePluginBuildFailed, http.StatusInternalServerError, "Plugin build failed", errOutput)
+		problems := buildFailureProblems(gw.devPath, errOutput, err)
+		return &compileError{
+			err:      apperror.New(apperror.TypePluginBuildFailed, http.StatusInternalServerError, "Plugin build failed", errOutput),
+			problems: problems,
+		}
 	}
 	if managed {
 		if err := gw.verifyBuiltSDK(goPath, binaryPath); err != nil {
@@ -773,43 +773,61 @@ func (gw *goWatcherProcess) syncPluginYaml() error {
 	return nil
 }
 
-// ============================================================================
-// Build error parsing
-// ============================================================================
+// compileError is a failed compile and the problems the compiler reported.
+type compileError struct {
+	err      error
+	problems []Problem
+}
 
-// goErrorRegex matches Go compiler error lines of the form:
-//
-//	./path/to/file.go:42:10: error message here
-var goErrorRegex = regexp.MustCompile(`^(.+\.go):(\d+):(\d+):\s*(.+)$`)
+func (c *compileError) Error() string { return c.err.Error() }
+func (c *compileError) Unwrap() error { return c.err }
 
-// parseBuildErrors parses Go compiler error output into structured BuildError values.
-func parseBuildErrors(output string, basePath string) []BuildError {
-	var errors []BuildError
-	for _, line := range strings.Split(output, "\n") {
-		line = strings.TrimSpace(line)
-		matches := goErrorRegex.FindStringSubmatch(line)
-		if matches == nil {
-			continue
-		}
-
-		file := matches[1]
-		// Make the file path relative to the plugin's dev path for display.
-		if strings.HasPrefix(file, "./") {
-			file = filepath.Join(basePath, file[2:])
-		}
-
-		lineNum, _ := strconv.Atoi(matches[2])
-		colNum, _ := strconv.Atoi(matches[3])
-		msg := matches[4]
-
-		errors = append(errors, BuildError{
-			File:    file,
-			Line:    lineNum,
-			Column:  colNum,
-			Message: msg,
-		})
+// buildFailureProblems are the problems of a failed `go build`: the compiler's,
+// each with its place, else one that says what the failure was. A build that
+// failed before it printed anything (the go tool is not there, or it was
+// killed) says why with the error of the command.
+func buildFailureProblems(devPath, errOutput string, runErr error) []Problem {
+	if problems := parseGoProblems(errOutput, devPath); len(problems) > 0 {
+		return problems
 	}
-	return errors
+	message := strings.TrimSpace(errOutput)
+	if message == "" {
+		message = runErr.Error()
+	}
+	return []Problem{unlocatedProblem(logSourceGoBuild, message)}
+}
+
+// failureWords is what a failure of the build outside the compiler says: the host's title of it and its detail when it is an error of the host (their text is
+// JSON, which no problem should show), else the error's own text.
+func failureWords(err error) string {
+	var app *apperror.AppError
+	if !errors.As(err, &app) {
+		return err.Error()
+	}
+	if app.Detail == "" {
+		return app.Title
+	}
+	return app.Title + ": " + app.Detail
+}
+
+// reportBuildProblems replaces the build's problems with what the build that
+// just ended found: the compiler's problems, one problem for a failure after
+// the compile (installing or attesting the binary), none for a success. A
+// build that was cancelled because the watcher stops says nothing: killed with
+// it, the compiler fails with an exit error that is not a cancellation.
+func (gw *goWatcherProcess) reportBuildProblems(result error) {
+	if gw.reportProblems == nil || errors.Is(result, context.Canceled) || gw.ctx.Err() != nil {
+		return
+	}
+	var compile *compileError
+	switch {
+	case result == nil:
+		gw.reportProblems(gw.pluginID, nil)
+	case errors.As(result, &compile):
+		gw.reportProblems(gw.pluginID, compile.problems)
+	default:
+		gw.reportProblems(gw.pluginID, []Problem{unlocatedProblem(logSourceGoBuild, failureWords(result))})
+	}
 }
 
 func (gw *goWatcherProcess) WatchedDirectories() []string {

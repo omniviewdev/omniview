@@ -104,6 +104,8 @@ func TestSameToolComparesWhatAdvertisesAndBinds(t *testing.T) {
 		"BuiltIn":         func(t *ToolInfo) { t.BuiltIn = !t.BuiltIn },
 		"Status":          func(t *ToolInfo) { t.Status = StatusConflict },
 		"Generation":      func(t *ToolInfo) { t.Generation++ },
+		"Group":           func(t *ToolInfo) { t.Group += "x" },
+		"Host":            func(t *ToolInfo) { t.Host = !t.Host },
 		"Resource":        func(t *ToolInfo) { t.Resource = nil },
 	}
 	assertCoversEveryField(t, reflect.TypeOf(ToolInfo{}), mutations)

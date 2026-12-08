@@ -281,8 +281,11 @@ func TestALogsToolOfAPluginThatServesV2IsReadThroughV2OverHTTPAndOneThatServesV1
 			defer cancel()
 
 			result, err := session.CallTool(ctx, &mcp.CallToolParams{
-				Name:      tool.MCPName,
-				Arguments: map[string]any{"connection_id": "route-a", "reference": laneReference(tool, "opaque/items"), "tailLines": 5},
+				Name: "fixture_resource_telemetry",
+				Arguments: map[string]any{
+					"connection_id": "route-a", "operation": "logs", "resource_type": "opaque/items",
+					"arguments": map[string]any{"reference": laneReference(tool, "opaque/items"), "tailLines": 5},
+				},
 			})
 
 			require.NoError(t, err)

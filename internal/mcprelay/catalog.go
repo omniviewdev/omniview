@@ -45,7 +45,20 @@ type ToolInfo struct {
 	BuiltIn         bool
 	Status          string
 	Generation      uint64
-	Resource        *ResourceBinding `json:"-"`
+	// Group is the group of a grouped resource tool (resource_groups.go); empty for every other tool. Only the relay sets it.
+	Group string
+	// Host marks a tool of a host family (host_tools.go). Only the relay sets it.
+	Host     bool
+	Resource *ResourceBinding `json:"-"`
+}
+
+// hostAuthority reports whether the host built the tool and vouches for its
+// annotations: its own tools (list_connections, the grouped and the per-route
+// resource tools, the tools of a host family), never a plugin's custom tool,
+// whose hints are the plugin's word. The read-only preset and the defaults of
+// consent trust only these.
+func (t ToolInfo) hostAuthority() bool {
+	return t.BuiltIn || t.Resource != nil || t.Group != "" || t.Host
 }
 
 // BuildCatalog namespaces every plugin tool, injects connection_id into

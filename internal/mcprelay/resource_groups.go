@@ -14,48 +14,67 @@ import (
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
 )
 
-// genericKubernetesOperation identifies a catalog operation without trusting a
+// Every plugin with resources is offered through five grouped tools,
+// `<plugin>_resource_<group>`, one per kind of operation: discover, read,
+// write, action and telemetry. A grouped tool names its operation in its
+// arguments and is resolved against the live catalog of the connection it
+// targets, so a plugin's hundreds of resource types are five tools whatever
+// their number, and the tools are offered for a configured connection before
+// it is connected: the first call starts it. Policy is applied to each group
+// and connection; consent is bound to the operation the call resolves to.
+
+// resourceGroupOperation identifies a catalog operation without trusting a
 // caller to supply provider bindings, target authority, or capability metadata.
-type genericKubernetesOperation struct {
+type resourceGroupOperation struct {
 	name, group, operation, verb string
 	readOnly                     bool
 	selector                     string
 	routeLane                    bool
 }
 
-var genericKubernetesOperations = []genericKubernetesOperation{
-	{name: "catalog", group: "discover", operation: "resource.Catalog", readOnly: true, routeLane: true},
-	{name: "get", group: "read", operation: "resource.Get", readOnly: true},
-	{name: "enumerate", group: "read", operation: "resource.Enumerate", readOnly: true},
-	{name: "native_query", group: "read", operation: "resource.NativeQuery", readOnly: true, selector: "language"},
-	{name: "create", group: "write", operation: "resource.Mutate", verb: "create"},
-	{name: "update", group: "write", operation: "resource.Mutate", verb: "update"},
-	{name: "delete", group: "write", operation: "resource.Mutate", verb: "delete"},
-	{name: "action", group: "action", operation: "resource.Action", selector: "action"},
-	{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
-	{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
-	{name: "health", group: "telemetry", operation: opGetHealth, readOnly: true, routeLane: true},
-	{name: "related", group: "read", operation: opGraphRelated, readOnly: true, routeLane: true},
-	{name: "metrics", group: "telemetry", operation: opMetricQuery, readOnly: true},
-	{name: "logs", group: "telemetry", operation: "logs.CreateSession", readOnly: true},
+// schemaDescription is the key of what a JSON schema says of the value it describes.
+const schemaDescription = "description"
+
+// resourceGroupOperations are the operations of the grouped tools, by group.
+//
+//nolint:goconst,exhaustruct // A table: each row names its operation as the catalog does and leaves unset the fields it does not use.
+func resourceGroupOperations() []resourceGroupOperation {
+	return []resourceGroupOperation{
+		{name: "catalog", group: "discover", operation: "resource.Catalog", readOnly: true, routeLane: true},
+		{name: "get", group: "read", operation: "resource.Get", readOnly: true},
+		{name: "enumerate", group: "read", operation: "resource.Enumerate", readOnly: true},
+		{name: "native_query", group: "read", operation: "resource.NativeQuery", readOnly: true, selector: "language"},
+		{name: "create", group: "write", operation: "resource.Mutate", verb: "create"},
+		{name: "update", group: "write", operation: "resource.Mutate", verb: "update"},
+		{name: "delete", group: "write", operation: "resource.Mutate", verb: "delete"},
+		{name: "action", group: "action", operation: "resource.Action", selector: "action"},
+		{name: "scope_values", group: "discover", operation: "resource.ScopeValues", readOnly: true, routeLane: true},
+		{name: "events", group: "telemetry", operation: opGetResourceEvents, readOnly: true, routeLane: true},
+		{name: "health", group: "telemetry", operation: opGetHealth, readOnly: true, routeLane: true},
+		{name: "related", group: "read", operation: opGraphRelated, readOnly: true, routeLane: true},
+		{name: "metrics", group: "telemetry", operation: opMetricQuery, readOnly: true},
+		{name: "logs", group: "telemetry", operation: "logs.CreateSession", readOnly: true},
+	}
 }
 
-var genericKubernetesGroups = []string{"discover", "read", "write", "action", "telemetry"}
+// resourceGroups are the groups, in the order their tools are listed.
+func resourceGroups() []string {
+	return []string{"discover", "read", "write", "action", "telemetry"}
+}
 
-// Keep these private so published descriptors cannot mutate the identity check.
-var genericKubernetesExpected = genericKubernetesTools()
-
-func genericKubernetesTools() []ToolInfo {
-	out := make([]ToolInfo, 0, len(genericKubernetesGroups))
-	for _, group := range genericKubernetesGroups {
+// resourceGroupTools are the grouped resource tools of one plugin.
+func resourceGroupTools(pluginID, pluginName string) []ToolInfo {
+	operations := resourceGroupOperations()
+	out := make([]ToolInfo, 0, len(resourceGroups()))
+	for _, group := range resourceGroups() {
 		properties := map[string]any{
 			"connection_id": map[string]any{"type": "string", "minLength": 1},
 			"operation":     map[string]any{"type": "string"},
-			"resource_type": map[string]any{"type": "string", "minLength": 1, "description": "Exact resource type from the Kubernetes resource catalog."},
+			"resource_type": map[string]any{"type": "string", "minLength": 1, schemaDescription: "Exact resource type from the " + pluginName + " resource catalog."},
 			"arguments":     map[string]any{"type": "object", "description": "Arguments for the selected live resource tool, excluding connection_id."},
 		}
 		var alternatives []any
-		for _, op := range genericKubernetesOperations {
+		for _, op := range operations {
 			if op.group != group {
 				continue
 			}
@@ -73,52 +92,39 @@ func genericKubernetesTools() []ToolInfo {
 			})
 		}
 		readOnly := group != "write" && group != "action"
-		name := "kubernetes_resource_" + group
+		status := StatusOK
+		if !mcpToolNamePattern.MatchString(pluginID + "_resource_" + group) {
+			status = StatusInvalidName
+		}
 		out = append(out, ToolInfo{
-			MCPName: name, PluginID: "kubernetes", PluginName: "Kubernetes", Name: "resource_" + group,
-			Title:       "Kubernetes resource " + group,
-			Description: "Call kubernetes_resource_discover with operation catalog to discover live types, operations and argument schemas. Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority.",
-			Scope:       ScopeConnection, ReadOnly: readOnly, Destructive: !readOnly,
-			Idempotent: readOnly, OpenWorld: true, Status: StatusOK,
+			MCPName: pluginID + "_resource_" + group, PluginID: pluginID, PluginName: pluginName, Name: "resource_" + group,
+			Title: pluginName + " resource " + group,
+			Description: "Call " + pluginID + "_resource_discover with operation catalog to discover live types, operations and argument schemas. " +
+				"Start the selected connection if needed, then invoke the matching advertised operation. Resource references retain their catalog authority.",
+			Scope: ScopeConnection, ReadOnly: readOnly, Destructive: !readOnly,
+			Idempotent: readOnly, OpenWorld: true, Status: status, Group: group,
 			InputSchema: map[string]any{"type": "object", "properties": properties, "required": []string{"connection_id", "operation", "arguments"}, "oneOf": alternatives, "additionalProperties": false},
 		})
 	}
 	return out
 }
 
-func genericKubernetesOperationFor(t ToolInfo) (genericKubernetesOperation, bool) {
-	if t.PluginID != "kubernetes" || t.Resource != nil || t.BuiltIn {
-		return genericKubernetesOperation{}, false
-	}
-	for i, expected := range genericKubernetesExpected {
-		if sameTool(t, expected) {
-			return genericKubernetesOperation{group: genericKubernetesGroups[i]}, true
-		}
-	}
-	return genericKubernetesOperation{}, false
-}
-
-func isGenericKubernetesTool(t ToolInfo) bool {
-	_, ok := genericKubernetesOperationFor(t)
-	return ok
-}
-
-func genericKubernetesSelectedOperation(group string, raw []byte) (genericKubernetesOperation, error) {
+func resourceGroupSelectedOperation(group string, raw []byte) (resourceGroupOperation, error) {
 	var selection struct {
 		Operation string `json:"operation"`
 	}
 	if err := json.Unmarshal(raw, &selection); err != nil {
-		return genericKubernetesOperation{}, err
+		return resourceGroupOperation{}, err
 	}
-	for _, candidate := range genericKubernetesOperations {
+	for _, candidate := range resourceGroupOperations() {
 		if candidate.group == group && candidate.name == selection.Operation {
 			return candidate, nil
 		}
 	}
-	return genericKubernetesOperation{}, errors.New("invalid operation")
+	return resourceGroupOperation{}, errors.New("invalid operation")
 }
 
-type genericKubernetesArguments struct {
+type resourceGroupArguments struct {
 	Operation    string          `json:"operation"`
 	ResourceType string          `json:"resource_type"`
 	Arguments    json.RawMessage `json:"arguments"`
@@ -126,8 +132,8 @@ type genericKubernetesArguments struct {
 	Action       string          `json:"action"`
 }
 
-func parseGenericKubernetesArguments(op genericKubernetesOperation, raw []byte) (genericKubernetesArguments, error) {
-	var request genericKubernetesArguments
+func parseResourceGroupArguments(op resourceGroupOperation, raw []byte) (resourceGroupArguments, error) {
+	var request resourceGroupArguments
 	if err := rejectDuplicateFields(raw); err != nil {
 		return request, err
 	}
@@ -154,10 +160,13 @@ func parseGenericKubernetesArguments(op genericKubernetesOperation, raw []byte) 
 	return request, nil
 }
 
-// resolveGenericKubernetesTool chooses only a freshly observed catalog binding.
-// The returned arguments have been checked against that binding's complete MCP schema.
-func resolveGenericKubernetesTool(op genericKubernetesOperation, connectionID string, raw []byte, catalog []ToolInfo) (ToolInfo, []byte, error) {
-	request, err := parseGenericKubernetesArguments(op, raw)
+// resolveResourceGroupTool chooses only a freshly observed catalog binding of
+// the grouped tool's own plugin. The returned arguments have been checked
+// against that binding's complete MCP schema.
+//
+//nolint:cyclop,gocognit,gocyclo // One pass keeps the selection and its checks in one place.
+func resolveResourceGroupTool(op resourceGroupOperation, pluginID, connectionID string, raw []byte, catalog []ToolInfo) (ToolInfo, []byte, error) {
+	request, err := parseResourceGroupArguments(op, raw)
 	if err != nil {
 		return ToolInfo{}, nil, err
 	}
@@ -186,7 +195,7 @@ func resolveGenericKubernetesTool(op genericKubernetesOperation, connectionID st
 	for i := range catalog {
 		tool := &catalog[i]
 		b := tool.Resource
-		if tool.Status != StatusOK || tool.PluginID != "kubernetes" || b == nil || b.PluginID != "kubernetes" || b.Route.Connection != connectionID || b.Operation != op.operation || b.Verb != op.verb {
+		if tool.Status != StatusOK || tool.PluginID != pluginID || b == nil || b.PluginID != pluginID || b.Route.Connection != connectionID || b.Operation != op.operation || b.Verb != op.verb {
 			continue
 		}
 		if b.Types != nil {
@@ -230,7 +239,7 @@ func resolveGenericKubernetesTool(op genericKubernetesOperation, connectionID st
 	return *selected, encoded, nil
 }
 
-type genericKubernetesDescriptor struct {
+type resourceGroupDescriptor struct {
 	Name         string         `json:"name"`
 	Title        string         `json:"title"`
 	Description  string         `json:"description"`
@@ -243,19 +252,22 @@ type genericKubernetesDescriptor struct {
 	InputSchema  map[string]any `json:"input_schema"`
 }
 
-func genericKubernetesCatalogDescriptors(catalog []ToolInfo) []genericKubernetesDescriptor {
-	descriptors := make([]genericKubernetesDescriptor, 0, len(catalog))
+// resourceGroupCatalogDescriptors are what the catalog operation answers: each
+// live operation of one plugin's catalog, under the grouped tool that runs it.
+func resourceGroupCatalogDescriptors(pluginID string, catalog []ToolInfo) []resourceGroupDescriptor {
+	operations := resourceGroupOperations()
+	descriptors := make([]resourceGroupDescriptor, 0, len(catalog))
 	for _, item := range catalog {
 		b := item.Resource
-		if item.Status != StatusOK || item.PluginID != "kubernetes" || b == nil || b.PluginID != "kubernetes" {
+		if item.Status != StatusOK || item.PluginID != pluginID || b == nil || b.PluginID != pluginID {
 			continue
 		}
-		for _, op := range genericKubernetesOperations {
+		for _, op := range operations {
 			if b.Operation != op.operation || b.Verb != op.verb {
 				continue
 			}
-			descriptor := genericKubernetesDescriptor{
-				Name: "kubernetes_resource_" + op.group, Title: item.Title, Description: item.Description,
+			descriptor := resourceGroupDescriptor{
+				Name: pluginID + "_resource_" + op.group, Title: item.Title, Description: item.Description,
 				ReadOnly: item.ReadOnly, Destructive: item.Destructive, ResourceType: b.Type,
 				Operation: op.name, Language: b.Language, Action: b.Action, InputSchema: item.InputSchema,
 			}
@@ -278,37 +290,42 @@ func genericKubernetesCatalogDescriptors(catalog []ToolInfo) []genericKubernetes
 	return descriptors
 }
 
-func (r *Relay) dispatchGenericKubernetes(ctx context.Context, t ToolInfo, connection *sdktypes.Connection, argsJSON []byte) (*mcp.CallToolResult, error) {
-	group, ok := genericKubernetesOperationFor(t)
-	if !ok || connection == nil || connection.ID == "" || r.connections == nil {
-		return nil, errors.New("invalid generic Kubernetes invocation")
+// dispatchResourceGroup runs one call of a grouped tool: it starts the
+// connection (a provider without a connection lifecycle has nothing to
+// start), reads the connection's live catalog, and either answers it (the
+// catalog operation) or resolves the operation the call names in it.
+func (r *Relay) dispatchResourceGroup(ctx context.Context, t ToolInfo, connection *sdktypes.Connection, argsJSON []byte) (*mcp.CallToolResult, error) {
+	if t.Group == "" || connection == nil || connection.ID == "" || r.connections == nil {
+		return nil, errors.New("invalid grouped resource invocation")
 	}
-	op, err := genericKubernetesSelectedOperation(group.group, argsJSON)
+	op, err := resourceGroupSelectedOperation(t.Group, argsJSON)
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	if _, err := parseGenericKubernetesArguments(op, argsJSON); err != nil {
+	if _, err = parseResourceGroupArguments(op, argsJSON); err != nil {
 		return errorResult(err.Error()), nil
 	}
-	if _, err := r.connections.StartConnection(ctx, "kubernetes", connection.ID); err != nil {
+	if _, err = r.connections.StartConnection(ctx, t.PluginID, connection.ID); err != nil && resourcev2.ErrorCode(err) != "UNSUPPORTED" {
 		return nil, err
 	}
-	route := ResourceRoute{PluginID: "kubernetes", PluginName: "Kubernetes", Route: resourcev2.AccessRoute{Connection: connection.ID}}
-	catalog, err := BuildResourceCatalogWithReaders(ctx, r.connections, []ResourceRoute{route}, ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph})
+	route := ResourceRoute{PluginID: t.PluginID, PluginName: t.PluginName, Route: resourcev2.AccessRoute{Connection: connection.ID}}
+	catalog, err := BuildResourceCatalogWithReaders(ctx, r.connections, []ResourceRoute{route},
+		ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph, Facts: r.facts})
 	if err != nil {
 		return nil, err
 	}
 	finalizeCatalog(catalog)
 	if op.operation == "resource.Catalog" {
-		encoded, err := json.Marshal(map[string]any{"tools": genericKubernetesCatalogDescriptors(catalog)})
+		var encoded []byte
+		encoded, err = json.Marshal(map[string]any{"tools": resourceGroupCatalogDescriptors(t.PluginID, catalog)})
 		if err != nil {
 			return nil, err
 		}
 		return &mcp.CallToolResult{StructuredContent: json.RawMessage(encoded)}, nil
 	}
-	tool, args, err := resolveGenericKubernetesTool(op, connection.ID, argsJSON, catalog)
+	tool, args, err := resolveResourceGroupTool(op, t.PluginID, connection.ID, argsJSON, catalog)
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	return r.dispatchResolvedKubernetes(ctx, tool, args)
+	return r.dispatchResolvedResource(ctx, tool, args)
 }

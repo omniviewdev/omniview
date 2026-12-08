@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -54,8 +55,12 @@ type DevServerManager struct {
 	mu        sync.RWMutex
 	instances map[string]*DevServerInstance // pluginID -> instance
 	// stop stops an instance (inst.Stop): a field so that a test can look at the manager while a stop is in progress.
-	stop                      func(*DevServerInstance) error
-	stopping                  map[string]*DevServerInstance // pluginID -> an instance that StopDevServer is stopping: not in instances, its servers may still answer
+	stop     func(*DevServerInstance) error
+	stopping map[string]*DevServerInstance // pluginID -> an instance that StopDevServer is stopping: not in instances, its servers may still answer
+	// retired is the last instance of each plugin that stopped or failed to
+	// start: its output and the problems of a failed start stay readable, and
+	// the plugin's next instance numbers its lines after its last.
+	retired                   map[string]*DevServerInstance
 	ports                     *PortAllocator
 	pluginRef                 PluginRef
 	pluginReloader            PluginReloader
@@ -68,7 +73,21 @@ type DevServerManager struct {
 	operations                sync.Map
 	pnpmCommands              map[string]PNPMCommand
 	processSupervisor         *devsession.ProcessBridgeClient
+
+	// Log lines travel to the windows in batches (flushLogs): pendingLogs waits
+	// for logTimer, and logEmitMu keeps the batches in the order they were taken.
+	logMu       sync.Mutex
+	logEmitMu   sync.Mutex
+	pendingLogs []LogEntry
+	logTimer    *time.Timer
 }
+
+const (
+	// logBatchWindow is how long a log line waits for others to travel with.
+	logBatchWindow = 50 * time.Millisecond
+	// logBatchMax sends a batch at once when it holds this many lines.
+	logBatchMax = 500
+)
 
 // NewDevServerManager creates a new DevServerManager. Call Initialize() with the Wails
 // context before using any other methods.
@@ -87,6 +106,7 @@ func NewDevServerManager(
 		mu:               sync.RWMutex{},
 		instances:        make(map[string]*DevServerInstance),
 		stopping:         make(map[string]*DevServerInstance),
+		retired:          make(map[string]*DevServerInstance),
 		stop:             (*DevServerInstance).Stop,
 		ports:            NewPortAllocator(stateRoot),
 		pluginRef:        pluginRef,
@@ -290,12 +310,16 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 		m.pluginsRoot,
 		m.emitStatus,
 		m.emitLogs,
-		m.emitErrors,
+		m.emitProblems,
 	)
 	inst.hasUI, inst.hasBackend = metadata.HasUICapabilities(), metadata.HasBackendCapabilities()
 	inst.buildOpts.Generation = inst.generation
 	inst.buildOpts.DisableDependencyWatching = m.disableDependencyWatching
 
+	if previous := m.retired[pluginID]; previous != nil {
+		inst.seq = previous.lastSeq()
+		delete(m.retired, pluginID)
+	}
 	m.instances[pluginID] = inst
 	m.mu.Unlock()
 
@@ -310,6 +334,7 @@ func (m *DevServerManager) startDevServer(pluginID, devPath string) (DevServerSt
 		}
 		m.mu.Lock()
 		delete(m.instances, pluginID)
+		m.retired[pluginID] = inst
 		m.mu.Unlock()
 		m.ports.Release(port)
 		return DevServerState{}, apperror.Wrap(
@@ -370,8 +395,10 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 		m.emitStatus(pluginID, inst.State())
 		return err
 	}
+	inst.clearProblems()
 	m.mu.Lock()
 	delete(m.stopping, pluginID)
+	m.retired[pluginID] = inst
 	m.mu.Unlock()
 	m.ports.ReleaseByPlugin(pluginID)
 	m.ports.SavePIDs()
@@ -390,6 +417,8 @@ func (m *DevServerManager) StopDevServer(pluginID string) error {
 		GRPCConnected:     false,
 	}
 	m.emitStatus(pluginID, state)
+	// A stopped source has no tool to say what is wrong with it.
+	m.emitProblems(pluginID, nil)
 
 	l.Infow(context.Background(), "dev server stopped")
 	return nil
@@ -443,17 +472,45 @@ func (m *DevServerManager) ListDevServerStates() []DevServerState {
 	return states
 }
 
+// readable is the instance whose output and problems a reader sees: the live
+// one, else the last that stopped or failed to start.
+func (m *DevServerManager) readable(pluginID string) *DevServerInstance {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if inst, exists := m.instances[pluginID]; exists {
+		return inst
+	}
+	return m.retired[pluginID]
+}
+
 // GetDevServerLogs returns the most recent log entries for a plugin's dev server.
 func (m *DevServerManager) GetDevServerLogs(pluginID string, count int) []LogEntry {
-	m.mu.RLock()
-	inst, exists := m.instances[pluginID]
-	m.mu.RUnlock()
-
-	if !exists {
+	inst := m.readable(pluginID)
+	if inst == nil {
 		return nil
 	}
-
 	return inst.GetLogs(count)
+}
+
+// GetDevServerLogsAfter returns at most limit log entries written after the
+// line numbered after (0: from the oldest kept), and whether more remain.
+func (m *DevServerManager) GetDevServerLogsAfter(pluginID string, after uint64, limit int) ([]LogEntry, bool) {
+	inst := m.readable(pluginID)
+	if inst == nil {
+		return nil, false
+	}
+	return inst.LogsAfter(after, limit)
+}
+
+// GetDevServerProblems returns the current problems of a plugin's source, in
+// the order every reader shows them: those its running dev server reports, or
+// those that stopped its last start. None for a plugin that was stopped.
+func (m *DevServerManager) GetDevServerProblems(pluginID string) []Problem {
+	inst := m.readable(pluginID)
+	if inst == nil {
+		return nil
+	}
+	return inst.Problems()
 }
 
 // IsManaged returns true if the plugin's dev server is currently managed by this manager,
@@ -531,18 +588,51 @@ func (m *DevServerManager) emitStatus(pluginID string, state DevServerState) {
 	m.app.Event.Emit(EventDevServerStatus, state)
 }
 
+// emitLogs queues lines for the windows: they travel in one event with the
+// lines written in the same window of time (a build or a Vite start writes
+// hundreds in a burst), and at once when the batch is full.
 func (m *DevServerManager) emitLogs(_ string, entries []LogEntry) {
 	if m.app == nil || len(entries) == 0 {
 		return
 	}
-	m.app.Event.Emit(EventDevServerLog, entries)
+	m.logMu.Lock()
+	m.pendingLogs = append(m.pendingLogs, entries...)
+	full := len(m.pendingLogs) >= logBatchMax
+	if !full && m.logTimer == nil {
+		m.logTimer = time.AfterFunc(logBatchWindow, m.flushLogs)
+	}
+	m.logMu.Unlock()
+	if full {
+		m.flushLogs()
+	}
 }
 
-func (m *DevServerManager) emitErrors(pluginID string, errors []BuildError) {
-	if m.app == nil || len(errors) == 0 {
+// flushLogs sends the queued lines. Taking a batch and sending it happen under
+// logEmitMu, so batches reach the windows in the order the lines were written.
+func (m *DevServerManager) flushLogs() {
+	m.logEmitMu.Lock()
+	defer m.logEmitMu.Unlock()
+	m.logMu.Lock()
+	batch := m.pendingLogs
+	m.pendingLogs = nil
+	if m.logTimer != nil {
+		m.logTimer.Stop()
+		m.logTimer = nil
+	}
+	m.logMu.Unlock()
+	if len(batch) > 0 {
+		m.app.Event.Emit(EventDevServerLog, batch)
+	}
+}
+
+func (m *DevServerManager) emitProblems(pluginID string, problems []Problem) {
+	if m.app == nil {
 		return
 	}
-	m.app.Event.Emit(EventDevServerError, DevServerErrorPayload{PluginID: pluginID, Errors: errors})
+	if problems == nil {
+		problems = []Problem{}
+	}
+	m.app.Event.Emit(EventDevServerProblems, DevServerProblemsPayload{PluginID: pluginID, Problems: problems})
 }
 
 // ListenAddresses are the addresses of the Vite servers of the instances, as host:port: servers of this machine that the host started.

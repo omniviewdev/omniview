@@ -1,0 +1,40 @@
+/* The Dev plugins page (the mock's `dev-plugins` view): a column of cards, one for each plugin a developer linked. A card is the kit's section (a heading lane with the plugin's state and commands, and a body), so this file holds only what the parts do not:
+   the row of stages, and the box the output is drawn in. */
+@layer ov.shell {
+  .page {
+    min-width: 0;
+  }
+
+  /* The lifecycle of a plugin, one stage after the other, wrapping when the card is narrow: the stage's name, muted, and how it stands. */
+  .stages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-4) var(--ov-spacing-16);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .stage {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--ov-spacing-4);
+    min-width: 0;
+  }
+
+  .stageName {
+    color: var(--ov-fg-muted);
+  }
+
+  /* The output: a log view in a box with a height of its own (the view fills what it is given and scrolls inside it, as the Logs tool's panel body does), 320 px, which is about fourteen lines and the strip. */
+  .output {
+    box-sizing: border-box;
+    width: 100%;
+    height: 320px;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+}

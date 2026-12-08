@@ -83,9 +83,10 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 			defer cancel()
 			events := findGenerated(t, laneTools(t, failing, ResourceReaders{}), "route-a", opGetResourceEvents)
 			result, callErr := session.CallTool(ctx, &mcp.CallToolParams{
-				Name: events.MCPName,
+				Name: "fixture_resource_telemetry",
 				Arguments: map[string]any{
-					"connection_id": "route-a", "reference": laneReference(events, "opaque/items"), "limit": 20,
+					"connection_id": "route-a", "operation": "events", "resource_type": "opaque/items",
+					"arguments": map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 20},
 				},
 			})
 			require.NoError(t, callErr)
@@ -104,7 +105,7 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 // argument must be fixed text. The sites below are the only ones that pass an
 // error's own text, and each is host-originated:
 //
-//   - dispatchGenericKubernetes: the host's validation of the agent's own
+//   - dispatchResourceGroup: the host's validation of the agent's own
 //     arguments against descriptors the host built (three sites);
 //   - listConnections: ListConnections reads the host's cache and fails only in
 //     admission, whose texts are the host's.
@@ -114,8 +115,8 @@ func TestPluginErrorTextNeverReachesAnAgent(t *testing.T) {
 // mapped to fixed text, or reviewed and listed here with its reason.
 func TestErrorResultCarriesFixedTextOnly(t *testing.T) {
 	reviewed := map[string]int{
-		"generic_kubernetes.go:dispatchGenericKubernetes": 3,
-		"server.go:listConnections":                       1,
+		"resource_groups.go:dispatchResourceGroup": 3,
+		"server.go:listConnections":                1,
 	}
 	files, err := filepath.Glob("*.go")
 	require.NoError(t, err)

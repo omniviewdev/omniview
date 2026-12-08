@@ -420,7 +420,7 @@ func (p *sdkRPCProfile) start(t *testing.T) {
 				case <-p.fixture.ctx.Done():
 				}
 			}
-		}, func(string, []BuildError) {})
+		}, func(string, []Problem) {})
 	require.NoError(t, p.watcher.Start())
 	p.trace("watcher initial operation complete")
 	for name, before := range metadataBefore {

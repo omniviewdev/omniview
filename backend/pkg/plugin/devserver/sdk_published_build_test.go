@@ -109,7 +109,7 @@ func (b *publishedBuild) watcher(t *testing.T, goPath string, policy devsdk.Poli
 	var logs []LogEntry
 	watcher := newGoWatcherProcess(context.Background(), logging.NewNop(), publishedPluginID, b.plugin,
 		BuildOpts{GoPath: goPath, Environment: os.Environ(), Workspace: &workspace, SDKPolicy: policy},
-		nil, b.state.Plugins(), func(entry LogEntry) { logs = append(logs, entry) }, func(DevProcessStatus) {}, func(time.Duration, string) {}, func(string, []BuildError) {})
+		nil, b.state.Plugins(), func(entry LogEntry) { logs = append(logs, entry) }, func(DevProcessStatus) {}, func(time.Duration, string) {}, func(string, []Problem) {})
 	t.Cleanup(watcher.cancel)
 	return watcher
 }

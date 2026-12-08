@@ -194,7 +194,7 @@ func (c *Config) presetRule(name string, t ToolInfo) (bool, error) {
 		return false, nil
 	case PresetReadOnly:
 		// Custom tool annotations are provider hints, not host authority.
-		return (t.BuiltIn || t.Resource != nil || isGenericKubernetesTool(t)) && t.ReadOnly, nil
+		return t.hostAuthority() && t.ReadOnly, nil
 	}
 	preset, ok := c.UserPresets[name]
 	if !ok {
@@ -269,7 +269,7 @@ func (c *Config) Confirm(pluginID, connectionID string, t ToolInfo) bool {
 func (c *Config) confirmWithDefault(pluginID, connectionID string, t ToolInfo, destructive bool) bool {
 	// A custom handler may do arbitrary native work despite its hints. Always
 	// ask for consent, even when a preset or override explicitly enables it.
-	if !t.BuiltIn && t.Resource == nil && !isGenericKubernetesTool(t) {
+	if !t.hostAuthority() {
 		return true
 	}
 	if connectionID != "" {

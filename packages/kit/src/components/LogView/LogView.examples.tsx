@@ -1,4 +1,4 @@
-import { LogView, type LogFeedDimension, type LogFeedSource } from '@omniviewdev/kit';
+import { createPushLogFeed, LogView, type LogFeedDimension, type LogFeedLine, type LogFeedSource } from '@omniviewdev/kit';
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { ExampleStage } from './ExampleStage';
 import styles from './LogView.examples.module.css';
@@ -387,5 +387,45 @@ const makeMany = () => made(20_000);
 export const ManyLines = () => (
   <Stage>
     <Session make={makeMany}>{(feed) => <LogView label="worker-0 · app" feed={feed} />}</Session>
+  </Stage>
+);
+
+// The output of a build, as the process that ran it wrote it: each line has its own number and time, and what the producer lost on the way is said with `drop`.
+const BUILD_OUTPUT: readonly LogFeedLine[] = [
+  { seq: 1, source: '', timestamp: '2024-01-15T10:30:00.120Z', level: 'info', text: 'building orders-api' },
+  { seq: 2, source: '', timestamp: '2024-01-15T10:30:00.480Z', level: 'info', text: 'compiling 14 packages' },
+  { seq: 3, source: '', timestamp: '2024-01-15T10:30:01.310Z', level: 'warn', text: 'src/watch/loop.go:97:2: "retries" is declared and not used' },
+  { seq: 4, source: '', timestamp: '2024-01-15T10:30:01.620Z', level: 'error', text: 'src/main.go:42:9: undefined: renderPage' },
+  { seq: 5, source: '', timestamp: '2024-01-15T10:30:01.640Z', level: 'error', text: 'build failed: 1 error' },
+];
+
+function BuildSession() {
+  const [feed] = useState(() => createPushLogFeed({ state: 'starting' }));
+  useEffect(() => {
+    // The producer pushes what it has as it has it: a line every 600 ms, then says it ended. Everything stops when the example does.
+    let next = 0;
+    const timer = setInterval(() => {
+      const line = BUILD_OUTPUT[next];
+      if (line === undefined) {
+        clearInterval(timer);
+        feed.setState('ended');
+        return;
+      }
+
+      feed.setState('streaming');
+      feed.push([line]);
+      next += 1;
+    }, 600);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [feed]);
+  return <LogView label="orders-api build output" feed={feed} />;
+}
+
+/** The output of a process that already exists, handed to the view with `createPushLogFeed`: the producer pushes its lines as it has them, with their own numbers and times, and says when the stream ended. The lines stay readable after it. */
+export const PushedOutput = () => (
+  <Stage>
+    <BuildSession />
   </Stage>
 );
