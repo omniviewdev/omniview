@@ -50,9 +50,9 @@ type Store struct {
 
 // NewStore makes the store of the order kept in `root`; with no root it keeps the order in memory only. Nothing is read until it is first asked for. `report`,
 // when it is given, is told of what the store carried on without: a file that could not be read and was kept aside (the rail starts over), and a place made for a
-// new plugin that could not be written (it is made again on the next call).
+// new plugin that could not be written (it stands in the order and is written again on the next call).
 func NewStore(root Root, report func(error)) *Store {
-	return &Store{root: root, report: report, mu: sync.Mutex{}, loaded: false, order: nil}
+	return &Store{root: root, report: report, mu: sync.Mutex{}, loaded: false, unsaved: false, order: nil}
 }
 
 func (s *Store) tell(err error) {
