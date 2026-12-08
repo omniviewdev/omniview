@@ -189,6 +189,12 @@
     max-inline-size: 560px;
   }
 
+  .screenCompact {
+    display: flex;
+    justify-content: center;
+    padding-block: var(--ov-spacing-12);
+  }
+
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -268,6 +274,63 @@
     min-inline-size: 0;
   }
 
+  /* A row of marks: glyphs and counts with names, which wrap when the pane is narrow. */
+  .marks {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4) var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* A heading with a mark after it: "Relationships" and the glyph for the kinds that are not recorded. */
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  /* The labels recorded by name only: the lock first, then the names. */
+  .withheld {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .more {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* What the details popover draws beside a sentence: the hatch of a time nobody observed, and the rings of the canvas, as they are drawn there. */
+  .swatch {
+    display: inline-block;
+    box-sizing: border-box;
+    inline-size: 16px;
+    block-size: 12px;
+    border: 1px solid var(--ov-fg-muted);
+  }
+
+  .swatch[data-graph-swatch='hatch'] {
+    background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
+  }
+
+  .swatch[data-graph-swatch='ring'] {
+    border-radius: 50%;
+    background-image: repeating-linear-gradient(135deg, var(--ov-fg-muted) 0 1px, transparent 1px 4px);
+  }
+
+  .swatch[data-graph-swatch='dashed'] {
+    border-style: dashed;
+    border-radius: 50%;
+  }
+
+  .swatch[data-graph-swatch='dotted'] {
+    border-style: dotted;
+    border-radius: 50%;
+  }
+
   /* The Advanced view: the editor has the height of a few lines of a statement, the notes and the result take what is left, and the line under the result is the status line. The result is the answer's table, or the state that is not one. */
   .editor {
     flex: none;
@@ -290,5 +353,18 @@
   .results > * {
     flex: 1 1 auto;
     min-block-size: 0;
+  }
+
+  /* The answer of an earlier statement, while the text in the editor is another: dimmed, and marked out of date in the toolbar. */
+  .results[data-graph-stale='true'] {
+    opacity: 0.6;
+  }
+
+  .catalogueMarks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ov-spacing-8);
+    align-items: center;
+    padding-block-end: var(--ov-spacing-8);
   }
 }

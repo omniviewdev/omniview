@@ -72,7 +72,7 @@ describe('the examples', () => {
       'MATCH (a:`sprockets`)-[r:`owns`]-(b:`widgets`) RETURN r LIMIT 50',
       'MATCH (n:`sprockets`) WHERE n.labels.`app` IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.`app` AS value LIMIT 50',
     ]);
-    expect(examples.map((example) => example.title)).toEqual(['Some resources', 'List Widget', 'What Sprocket is joined to', 'Resources joined by “owns”', 'Sprocket with the label “app”']);
+    expect(examples.map((example) => example.title)).toEqual(['Some resources', 'List Widget', 'Joins of Sprocket', 'Resources joined by “owns”', 'Sprocket label “app”']);
   });
 
   it('never filter or order by the label of a relationship, which the history refuses, and never order at all: an order over an answer that was cut is refused too', () => {
@@ -123,7 +123,7 @@ describe('the example of a label', () => {
     const example = label(catalogOf(), CARRIERS);
 
     expect(example?.text).toBe(text('sprockets', 'app'));
-    expect(example).toMatchObject({ title: 'Sprocket with the label “app”', detail: 'Name, place and value' });
+    expect(example).toMatchObject({ title: 'Sprocket label “app”' });
   });
 
   it('starts from the kind whose resources most carry the key, since the history reads only the first of a numerous kind: not the kind that holds most of them', () => {
@@ -224,7 +224,7 @@ describe('the notes about an answer', () => {
     const made = await answered(answerRows(ROWS, [[{ string: 'w1' }], [{ string: 'w2' }], [{ string: 'w3' }]], { meta: { complete: false, truncated: ['rows', 'scan', 'rows'], budgets: { max_rows: 3 } } }));
     const [note] = statementNotesOf(made.model.getSnapshot(), say);
 
-    expect(note).toMatchObject({ id: 'cut', tone: 'warning', title: 'Some of the answer is left out' });
+    expect(note).toMatchObject({ id: 'cut', tone: 'warning', title: 'Cut' });
     expect(note?.message).toBe('The answer reached its limit of 3 rows, and more exist. The read stopped at its time limit before it had looked through everything.');
   });
 
@@ -266,7 +266,7 @@ describe('the notes about an answer', () => {
   it('say the time shown was not applied when the statement read the state now, and what the statement’s own time took the place of when it read another', async () => {
     const ignored = await answered(answerRows(ROWS, ONE, { meta: { live: true } }), { at: '1500000' });
     expect(statementNotesOf(ignored.model.getSnapshot(), say)).toEqual([
-      { id: 'instant', tone: 'info', title: 'The time shown was not applied', message: `This statement reads the state now, so it doesn’t take the time shown, ${say.moment('1500000')}.` },
+      { id: 'instant', tone: 'info', title: 'Time not applied', message: `This statement reads the state now, so it doesn’t take the time shown, ${say.moment('1500000')}.` },
     ]);
 
     const own = await answered(answerRows(ROWS, ONE, { meta: { live: false, as_of: '2026-11-16T00:00:00.000000Z' } }), { at: '1500000' });
@@ -310,7 +310,7 @@ describe('the note about a kind that the statement names as the page does', () =
       {
         id: 'kind:Widget',
         tone: 'info',
-        title: 'The history names kinds by their tokens',
+        title: 'Kind token',
         message: 'The statement says “Widget”, which is how this page names a kind. A statement names it by its token, `widgets`.',
         offers: [{ label: 'Use `widgets`', text: 'MATCH (n:`widgets`) RETURN n.name LIMIT 5' }],
       },
@@ -412,7 +412,7 @@ describe('the line under the result', () => {
     await settle();
 
     expect(statementFooterOf(made.model.getSnapshot(), say)).toEqual({
-      start: [{ value: '2', label: 'rows' }, { text: 'Complete: nothing left out', tone: 'muted' }],
+      start: [{ value: '2', label: 'rows' }, { badge: { icon: 'circle-check', label: 'Complete', detail: 'Nothing was left out.' } }],
       end: [{ text: `Now, ${say.moment(instantOfWire(WIRE_TIME) ?? '')}`, tone: 'muted' }, { text: 'Read in 120 ms', tone: 'muted' }],
     });
   });
@@ -421,16 +421,16 @@ describe('the line under the result', () => {
     expect((await footer()).start[0]).toEqual({ value: '1', label: 'row' });
   });
 
-  it('says what it is when it is not whole: cut, partial, held back by the statement’s own limit, or not known to be complete', async () => {
-    expect((await footer({ complete: false, truncated: ['rows'] })).start[1]).toEqual({ text: 'Some are left out', tone: 'warning' });
-    expect((await footer({ complete: false, partial: true })).start[1]).toEqual({ text: 'Part of it was not observed', tone: 'warning' });
-    expect((await footer({ limit_reached: true })).start[1]).toEqual({ text: 'Held back by the statement’s own limit', tone: 'muted' });
-    expect((await footer({ complete: false })).start[1]).toEqual({ text: 'Not known to be complete', tone: 'warning' });
+  it('says what it is when it is not whole by a mark with a name: cut (and the count says at least), partly observed, held back by the statement’s own limit, or not known to be complete', async () => {
+    expect((await footer({ complete: false, truncated: ['rows'] })).start).toMatchObject([{ value: '1+', label: 'row' }, { badge: { icon: 'status-warning', tone: 'warning', label: 'Cut' } }]);
+    expect((await footer({ complete: false, partial: true })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-half', tone: 'warning', label: 'Partly observed' } }]);
+    expect((await footer({ limit_reached: true })).start).toMatchObject([{ value: '1+', label: 'row' }, { badge: { icon: 'sliders-horizontal', label: 'Limit' } }]);
+    expect((await footer({ complete: false })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-dashed', tone: 'warning', label: 'Not known complete' } }]);
   });
 
   it('says the time it was read as of when that is a past one, and says when it does not know', async () => {
     expect((await footer({ live: false, as_of: '2026-11-16T00:00:00.000000Z' })).end[0]).toEqual({ text: `As of ${say.moment(instantOfWire('2026-11-16T00:00:00.000000Z') ?? '')}`, tone: 'muted' });
-    expect((await footer({ live: false, as_of: undefined })).end[0]).toEqual({ text: 'The time it read is not known', tone: 'muted' });
+    expect((await footer({ live: false, as_of: undefined })).end[0]).toMatchObject({ badge: { icon: 'circle-dashed', label: 'Time unknown' } });
     expect((await footer({ live: true, as_of: undefined })).end[0]).toEqual({ text: 'Now', tone: 'muted' });
   });
 

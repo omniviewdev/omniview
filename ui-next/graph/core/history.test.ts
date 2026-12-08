@@ -13,7 +13,7 @@ describe('the rows of the list of versions', () => {
     const list = [version(at(3), '', { labels: { app: 'checkout', tier: 'web' }, attributes: { phase: 'Running', restarts: 2 } }), version(at(2), at(3), { attributes: { phase: 'Running', restarts: 2 } }), version(at(1), at(2))];
     const { rows } = rowsOf({ versions: list, complete: true, gaps: [], historyStart: '' });
 
-    expect(titles(rows)).toEqual([HISTORY.changedLabels, HISTORY.changedDetails, HISTORY.firstRecorded]);
+    expect(titles(rows)).toEqual([HISTORY.changed, HISTORY.changed, HISTORY.firstRecorded]);
     expect(rows.map((row) => row.id)).toEqual([`v:${at(3)}`, `v:${at(2)}`, `v:${at(1)}`]);
   });
 
@@ -101,13 +101,13 @@ describe('what one version says', () => {
     expect(detailOf(list.entries.get(`v:${at(3)}`)!, 'sensitive').compare).toEqual({ kind: 'sensitive' });
   });
 
-  it('draws no time on the end of a comparison that is a version found after a gap, and says so in its label', () => {
+  it('draws the stretch a version found after a gap lies in, and no time, on the end of a comparison', () => {
     const before = version(at(1), at(3));
     const after = version(at(5), '', { fromGap: at(4), attributes: { phase: 'Running', restarts: 3 } });
     const list = rowsOf({ versions: [after, before], complete: true, gaps: [], historyStart: '' });
     const { compare } = detailOf(list.entries.get(`v:${at(5)}`)!, 'recorded');
 
-    expect(compare).toMatchObject({ kind: 'diff', before: { label: HISTORY.earlierVersion, at: at(1) }, after: { label: HISTORY.foundAfterGap(HISTORY.thisVersion) } });
+    expect(compare).toMatchObject({ kind: 'diff', before: { label: HISTORY.earlierVersion, at: at(1) }, after: { label: HISTORY.thisVersion, between: { from: at(4), to: at(5) } } });
     expect(compare.kind === 'diff' ? compare.after.at : 'not a comparison').toBeUndefined();
   });
 

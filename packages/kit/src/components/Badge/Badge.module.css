@@ -1,0 +1,131 @@
+@layer ov.components {
+  /* A mark with no text: one line of 12/16 type high, the glyph and the number side by side. Without a tone it is the glyph or the number alone in the muted colour; a tone gives it the edge and the fill of a chip, painted by the
+     same three private properties the chip's tones set. */
+  .root {
+    --_border: transparent;
+    --_bg: transparent;
+    --_fg: var(--ov-fg-muted);
+
+    display: inline-flex;
+    flex: none;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-4);
+    height: var(--ov-lh-16);
+    min-width: var(--ov-lh-16);
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--_border);
+    border-radius: var(--ov-radius-control);
+    background-color: var(--_bg);
+    color: var(--_fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-12);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+    vertical-align: middle;
+    cursor: default;
+  }
+
+  .root > svg {
+    flex: none;
+  }
+
+  .root > b {
+    font-weight: 400;
+  }
+
+  .root[data-ov-tone] {
+    padding: 0 var(--ov-spacing-4);
+  }
+
+  .root[data-ov-tone='success'] {
+    --_border: var(--ov-success-border);
+    --_bg: var(--ov-success-bg);
+    --_fg: var(--ov-success-fg);
+  }
+
+  .root[data-ov-tone='warning'] {
+    --_border: var(--ov-warning-border);
+    --_bg: var(--ov-warning-bg);
+    --_fg: var(--ov-warning-fg);
+  }
+
+  .root[data-ov-tone='error'] {
+    --_border: var(--ov-error-border);
+    --_bg: var(--ov-error-bg);
+    --_fg: var(--ov-error-fg);
+  }
+
+  .root[data-ov-tone='info'] {
+    --_border: var(--ov-info-border);
+    --_bg: var(--ov-info-bg);
+    --_fg: var(--ov-link);
+  }
+
+  .root[data-ov-tone='muted'] {
+    --_border: var(--ov-border-subtle);
+    --_bg: var(--ov-bg-inline);
+    --_fg: var(--ov-fg-muted);
+  }
+
+  /* No state: the control edge, which stays visible on the inline fill in every theme, and the text colour of whatever the badge is in. */
+  .root[data-ov-tone='neutral'] {
+    --_border: var(--ov-border-control);
+    --_bg: var(--ov-bg-inline);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the text colour of the context is the paint: inside a muted line the muted one */
+    --_fg: currentcolor;
+  }
+
+  /* The number is the plain text colour, so a tone paints the glyph and the edge and leaves the value readable. */
+  .root > b {
+    color: var(--ov-fg);
+  }
+
+  .root:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 2px;
+  }
+
+  /* Live: the glyph pulses, slowly, under the same two gates as every motion of the kit: the window's own motion setting and the system's. */
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-pulse='true'] > svg {
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.3;
+    }
+  }
+
+  /* Work under way: the glyph turns, as the loader of a busy command does, under the same two gates. */
+  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-spin='true'] > svg {
+    animation: spin 1.2s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-pulse='true'] > svg {
+      animation: none;
+    }
+
+    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-spin='true'] > svg {
+      animation: none;
+    }
+  }
+}

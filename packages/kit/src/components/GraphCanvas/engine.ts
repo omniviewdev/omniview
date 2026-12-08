@@ -64,8 +64,10 @@ export type GraphSceneEdge = {
   /** The three corners of the arrowhead at `(x2, y2)`, or none for a connection that is not shown yet. */
   readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
   readonly label: string | undefined;
-  /** The middle of the line, where the label is centred. */
+  /** Where the word is centred: the middle of the line, or the nearest place along it that is clear of every name, slot and other word. */
   readonly labelAt: GraphPoint;
+  /** Whether the word is drawn at rest. A connection with no clear place along its line has none, and is named only while it is hovered, selected or focused, as a node with no room for its name is. */
+  readonly labelled: boolean;
   readonly state: GraphEdgeState;
   readonly mark: GraphMark | undefined;
   readonly dimmed: boolean;

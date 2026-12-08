@@ -1,4 +1,4 @@
-import { diffRecords, justBefore, parseInstant, type DiffCell, type DiffCounts, type DiffEnd, type DiffGroup, type DiffRecord, type DiffRecordsResult, type DiffRow, type DiffUnchangedItem, type HistoryChangeKind, type HistoryChip, type HistoryRow, type TimeSpan } from '@omniviewdev/kit';
+import { diffRecords, justBefore, parseInstant, type DiffCell, type DiffEnd, type DiffGroup, type DiffRecord, type DiffRecordsResult, type DiffRow, type DiffUnchangedItem, type HistoryChangeKind, type HistoryChip, type HistoryRow, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryCoverageResult, GraphHistoryDetails, GraphHistoryVersion } from '@omniviewdev/runtime/models';
 import { COMPARE, HISTORY } from '../words';
 import { recordedOfVersion, versionAt, type Recorded } from './inspector';
@@ -70,7 +70,7 @@ function labelsOf(before: GraphHistoryVersion | undefined, after: GraphHistoryVe
     return base;
   }
 
-  const unknown: DiffCell = { kind: 'unknown', reason: HISTORY.byNameOnly };
+  const unknown: DiffCell = { kind: 'unknown', reason: HISTORY.byNameOnly, glyph: 'lock' };
   const value = (text: string): DiffCell => ({ kind: 'value', value: text });
   const extra: DiffRow[] = [];
   const same: DiffUnchangedItem[] = [];
@@ -120,8 +120,6 @@ function comparedWith(version: GraphHistoryVersion, previous: GraphHistoryVersio
 
 // ---- The rows ----
 
-const total = ({ added, removed, changed }: DiffCounts): number => added + removed + changed;
-
 const scalarText = (value: DiffRow['before']): string | undefined => {
   if (value?.kind !== 'value') {
     return undefined;
@@ -170,7 +168,8 @@ function chipsOf(version: GraphHistoryVersion, groups: Groups, cause: Cause): re
   return [...groups.details.rows.slice(0, CHIP_FACTS).map((row) => chipOf(row, false)), ...groups.labels.rows.slice(0, CHIP_FACTS).map((row) => chipOf(row, true))];
 }
 
-function titleOf(cause: Cause, groups: Groups): string {
+/** The headline of a row, from what began the version: the chips say what changed in it. */
+function titleOf(cause: Cause): string {
   switch (cause) {
     case 'first':
       return HISTORY.firstRecorded;
@@ -179,11 +178,8 @@ function titleOf(cause: Cause, groups: Groups): string {
     case 'recreated':
       return HISTORY.recreated;
     case 'changed':
-    case 'unread': {
-      const details = total(groups.details.counts) > 0;
-      const labels = total(groups.labels.counts) > 0;
-      return details && labels ? HISTORY.changedBoth : labels ? HISTORY.changedLabels : details ? HISTORY.changedDetails : HISTORY.changed;
-    }
+    case 'unread':
+      return HISTORY.changed;
   }
 }
 
@@ -196,7 +192,7 @@ function versionRow(entry: VersionEntry): HistoryRow {
   const { version, previous, cause } = entry;
   const groups = comparedWith(version, previous);
   const chips = chipsOf(version, groups, cause);
-  return { kind: 'change', id: entry.id, change: changeOf(cause), ...timeOf(version.from, version.fromGap), title: titleOf(cause, groups), ...(chips.length === 0 ? {} : { chips }) };
+  return { kind: 'change', id: entry.id, change: changeOf(cause), ...timeOf(version.from, version.fromGap), title: titleOf(cause), ...(chips.length === 0 ? {} : { chips }) };
 }
 
 const removalTitle = (last: GraphHistoryVersion): string => (last.endReason === 'absent' ? HISTORY.noLongerListed : HISTORY.removed);
@@ -273,8 +269,8 @@ function groupOf(id: string, title: string, result: DiffRecordsResult): DiffGrou
 
 const groupsFor = (groups: Groups): readonly DiffGroup[] => [groupOf('details', HISTORY.groupDetails, groups.details), groupOf('labels', HISTORY.groupLabels, groups.labels)];
 
-/** One end of a comparison. A version found after a gap has no time of its own: none is drawn for it, and its label says why. `gap`: the start of the gap it was found after, or empty. */
-const endOf = (label: string, at: string, gap: string, state: DiffEnd['state']): DiffEnd => (gap === '' ? { label, at, state } : { label: HISTORY.foundAfterGap(label), state });
+/** One end of a comparison. A version found after a gap has no time of its own: it is drawn as the stretch it lies in (`gap` is the start of the gap it was found after, or empty), and the end's tip says so. */
+const endOf = (label: string, at: string, gap: string, state: DiffEnd['state']): DiffEnd => (gap === '' ? { label, at, state } : { label, between: { from: gap, to: at }, state });
 
 /** What one row says in full. `details`: what the history records of the labels and facts of the kind, which decides whether there is anything to compare. */
 export function detailOf(entry: Entry, details: GraphHistoryDetails | undefined): VersionDetail {
@@ -287,7 +283,7 @@ export function detailOf(entry: Entry, details: GraphHistoryDetails | undefined)
   }
 
   const { version, previous, cause } = entry;
-  const title = titleOf(cause, comparedWith(version, previous));
+  const title = titleOf(cause);
   const recorded = recordedOfVersion(version);
   if (details === 'sensitive') {
     return { entry, title, recorded, compare: { kind: 'sensitive' } };

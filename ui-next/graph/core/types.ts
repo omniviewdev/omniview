@@ -262,8 +262,6 @@ export type UiState = {
   readonly finderType: string | undefined;
   /** The person's choice of whether the finder includes the resources that were removed; `undefined` leaves it to the page (on while a name is typed). */
   readonly finderRemoved: boolean | undefined;
-  /** The person closed the note that says what a comparison compares: it does not come back in this tab. */
-  readonly compareNoteDismissed: boolean;
   /** The time a statement reads as of: the time the page shows (`shown`; now when it shows now), or now (`live`). */
   readonly statementAt: 'shown' | 'live';
 };

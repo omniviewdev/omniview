@@ -3,6 +3,8 @@
  * handle, the sentence spoken after a commit, and the rows of the list a person can ask for. Pure functions of the data and the
  * zone; the words are in `words.ts`.
  */
+import type { ChipTone } from '../Chip';
+import type { IconName } from '../Icon';
 import { gapTotals, gapsBetween, type Band } from './coverage';
 import { agoText, civilAt, clockText, dayText, durationText, momentText, weekdayText, yearAt, zoneNameAt } from './format';
 import { MICROS } from './instant';
@@ -69,32 +71,69 @@ export function announcement(context: TextContext, instant: bigint, coverage: Ti
   }
 }
 
+/** A mark the readout draws after what it says: a glyph with a name and a tip, for a state that used to be a sentence. */
+export type ReadoutMark = {
+  readonly icon: IconName;
+  /** What it means, in a few words: its accessible name and the first line of its tip. */
+  readonly label: string;
+  /** One sentence more, for the tip and the description. */
+  readonly detail?: string | undefined;
+  readonly count?: number | undefined;
+  readonly tone?: ChipTone | undefined;
+};
+
 export type Readout = {
   /** The bold part: a time, or the name of the mode. */
   readonly title: string;
-  /** The quiet part: what is known about it. */
+  /** The quiet part: how long ago, or what is shown, in a few words. */
   readonly detail: string;
+  /** Following now: the readout leads with the live dot, which pulses. */
+  readonly live?: boolean | undefined;
+  /** One sentence more for the tip of the live dot: how old what is shown may be. */
+  readonly liveDetail?: string | undefined;
+  /** What else is known about the time, as marks: a time that was observed has none. */
+  readonly marks?: readonly ReadoutMark[] | undefined;
 };
 
 /** How long after a time the caller's now is: `4 d 21 h ago`. */
 const agoFrom = (context: TextContext, instant: bigint): string => agoText(context.now - instant);
 
-/** A time in the past: the time and its zone, how long ago, and what is known about it. */
+/** What is known about a time, as a mark: none for a time that was observed, which is the common one, else the glyph of the state; a gap says the last time that was watched in its tip. */
+export function coverageMark(context: TextContext, coverage: TimeCoverage): ReadoutMark | undefined {
+  switch (coverage.state) {
+    case 'observed':
+      return undefined;
+    case 'partial':
+      return { icon: 'circle-half', label: WORDS.partlyObserved, tone: 'muted' };
+    case 'not-observed':
+      return { icon: 'eye-off', label: WORDS.notObserved, detail: `Last known: ${instantText(context, BigInt(coverage.lastKnown), false)}`, tone: 'warning' };
+    case 'before-start':
+      return { icon: 'history', label: WORDS.beforeStart, tone: 'info' };
+    case 'unknown':
+      return { icon: 'circle-dashed', label: WORDS.coverageUnknown, tone: 'muted' };
+  }
+}
+
+/** A time in the past: the time and its zone, how long ago, and a mark for what is known about it when that is not the common case. */
 export function pastReadout(context: TextContext, instant: bigint, coverage: TimeCoverage): Readout {
-  return { title: namedInstantText(context, instant), detail: `${agoFrom(context, instant)} · ${coverageWords(context, coverage)}` };
+  const mark = coverageMark(context, coverage);
+  return { title: namedInstantText(context, instant), detail: agoFrom(context, instant), marks: mark === undefined ? [] : [mark] };
 }
 
-/** Following now, with the caller's own words after it (`updated 3 s ago`). */
-export function liveReadout(note: string | undefined): Readout {
-  return { title: WORDS.live, detail: note === undefined || note === '' ? WORDS.followingNow : `${WORDS.followingNow} · ${note}` };
+/** Following now: the live dot and the word, and the caller's sentence for the tip of the dot (`Updated 3 s ago. Checks about every 30 s.`). */
+export function liveReadout(detail: string | undefined): Readout {
+  return { title: WORDS.live, detail: '', live: true, liveDetail: detail };
 }
 
-/** Two times side by side: how far apart, how many gaps between, in which zone. */
+/** Two times side by side: how far apart in which zone, and a mark with the number of gaps between them when there are any. */
 export function compareReadout(context: TextContext, data: DataModel, a: bigint, b: bigint): Readout {
   const gaps = gapsBetween(data.bands, a, b);
-  const between = gaps === 0 ? 'no gaps between' : `${counted(gaps, 'gap')} between`;
   const apart = b >= a ? b - a : a - b;
-  return { title: WORDS.compare, detail: `${durationText(apart)} apart · ${between} · ${zoneNameAt(a, context.zone)}` };
+  return {
+    title: WORDS.compare,
+    detail: `${durationText(apart)} \u00b7 ${zoneNameAt(a, context.zone)}`,
+    marks: gaps === 0 ? [] : [{ icon: 'eye-off', label: WORDS.gapsBetween, count: gaps, tone: 'warning' }],
+  };
 }
 
 const DAY_MILLIS = 86_400_000;

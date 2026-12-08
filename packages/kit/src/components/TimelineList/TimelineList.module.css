@@ -326,12 +326,6 @@
     font-weight: 600;
   }
 
-  .gapDetail {
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-    line-height: var(--ov-lh-16);
-  }
-
   /* The footer: the one line under the list, as the collection footer is: 12/16 muted tabular text, the count first and the caller's words and commands at
      the end. A count that is a part of more is a warning. */
   .footer {

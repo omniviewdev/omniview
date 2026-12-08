@@ -14,6 +14,7 @@ import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, requestOf } from '../route';
 import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, PLUGIN, recording, refusal, settle, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import { expectNoProse } from '../../testing/prose';
 
 // The Advanced view of the page over a host whose every answer the test gives: what each state of a statement draws, what pressing a control does, and what the table makes of each kind of cell. The editor and the table are the kit's parts, tested in the
 // kit: here they are stand-ins that show what the page gave them (the text and what it is for, the markers, the key that runs; the columns, the rows and the sort).
@@ -208,7 +209,7 @@ describe('the statement and its toolbar', () => {
     expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Run' })).toHaveAccessibleDescription('Write a statement to run it.');
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAccessibleDescription('No statement is running.');
-    expect(result().getByText('Ask the history a question')).toBeDefined();
+    expect(result().getByText('Run a statement')).toBeDefined();
   });
 
   it('wraps long lines to the width of the editor, so that a long statement is read whole and does not scroll sideways', async () => {
@@ -238,13 +239,13 @@ describe('the statement and its toolbar', () => {
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Run' }));
     });
-    expect(result().getByText('Running the statement…')).toBeDefined();
+    expect(result().getByText('Running…')).toBeDefined();
 
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Cancel' }));
     });
     expect(made.history.calls.statement[0]?.cancelled()).toBe(true);
-    expect(result().getByText('The statement was cancelled')).toBeDefined();
+    expect(result().getByText('Cancelled')).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(result().getByRole('button', { name: 'Run again' }));
     });
@@ -274,17 +275,17 @@ describe('the statement and its toolbar', () => {
   it('says it reads as of now, without a choice, when the page shows now', async () => {
     await advanced();
 
-    expect(screen.getByText('Reads as of now')).toBeDefined();
+    expect(screen.getByText('Now')).toBeDefined();
     expect(screen.queryByRole('combobox', { name: 'Time to read' })).toBeNull();
   });
 });
 
 describe('what is recorded, beside the statement', () => {
-  it('lists the kinds, the relationships and the label keys with how many of each, and says the counts are for now', async () => {
+  it('lists the kinds, the relationships and the label keys with how many of each, and draws no sentence about the counts', async () => {
     await advanced();
     const pane = within(screen.getByRole('complementary', { name: 'What is recorded' }));
 
-    expect(pane.getByText('Counts are for now.')).toBeDefined();
+    expect(pane.queryByText('Counts are for now.')).toBeNull();
     expect(within(pane.getByRole('list', { name: 'Kinds' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringContaining('Sprocket'), expect.stringContaining('Widget')]);
     expect(within(pane.getByRole('list', { name: 'Kinds' })).getAllByRole('listitem')[1]?.textContent).toContain('12');
   });
@@ -303,13 +304,13 @@ describe('what is recorded, beside the statement', () => {
   it('offers what follows a relationship once the history has said how the kinds are joined, and not before: an example that may read nothing is not offered', async () => {
     const made = await advanced();
     const pane = () => within(screen.getByRole('complementary', { name: 'What is recorded' }));
-    expect(pane().queryByRole('button', { name: /is joined to|Resources joined by/u })).toBeNull();
+    expect(pane().queryByRole('button', { name: /^Joins of|Resources joined by/u })).toBeNull();
 
     await act(async () => {
       made.history.calls.joins[0]?.resolve(answerRows([['type', 'string'], ['src_kind', 'string'], ['dst_kind', 'string'], ['count', 'integer']], [[{ string: 'owns' }, { string: 'sprockets' }, { string: 'widgets' }, { int: 7 }]]));
       await settle();
     });
-    expect(pane().getByRole('button', { name: /What Sprocket is joined to/u })).toBeDefined();
+    expect(pane().getByRole('button', { name: /Joins of Sprocket/u })).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(pane().getByRole('button', { name: /Resources joined by/u }));
     });
@@ -320,15 +321,15 @@ describe('what is recorded, beside the statement', () => {
   it('offers the example of a label once the history has said which kinds carry the key, starts it from one of them, and does not offer it before: a label that is read from no kind may be read from none', async () => {
     const made = await advanced();
     const pane = () => within(screen.getByRole('complementary', { name: 'What is recorded' }));
-    expect(pane().queryByRole('button', { name: /with the label/u })).toBeNull();
+    expect(pane().queryByRole('button', { name: /label “/u })).toBeNull();
 
     await act(async () => {
       made.history.calls.carriers[0]?.resolve(answerRows([['kind', 'string'], ['label', 'string'], ['count', 'integer']], [[{ string: 'widgets' }, { string: 'app' }, { int: 6 }], [{ string: 'sprockets' }, { string: 'app' }, { int: 3 }]]));
       await settle();
     });
-    expect(pane().getByRole('button', { name: /Sprocket with the label “app”/u })).toBeDefined();
+    expect(pane().getByRole('button', { name: /Sprocket label “app”/u })).toBeDefined();
     await act(async () => {
-      await userEvent.setup().click(pane().getByRole('button', { name: /with the label/u }));
+      await userEvent.setup().click(pane().getByRole('button', { name: /label “/u }));
     });
 
     expect(editor().value).toBe('MATCH (n:`sprockets`) WHERE n.labels.`app` IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.`app` AS value LIMIT 50');
@@ -340,13 +341,13 @@ describe('what is recorded, beside the statement', () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
     });
-    expect(screen.getByText('Reading what is recorded…')).toBeDefined();
+    expect(screen.getByText('Reading…')).toBeDefined();
 
     await act(async () => {
       made.history.calls.catalog[0]?.reject(INTERNAL);
       await settle();
     });
-    expect(screen.getByText('What is recorded couldn’t be read')).toBeDefined();
+    expect(screen.getByText('Not read')).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     });
@@ -367,7 +368,7 @@ describe('what is recorded, beside the statement', () => {
     });
     const pane = within(screen.getByRole('complementary', { name: 'What is recorded' }));
 
-    expect(pane.getByText('What is recorded couldn’t be read again. This is the list that was read before.')).toBeDefined();
+    expect(pane.getByRole('img', { name: /^Out of date/u }).getAttribute('data-ov-tip')).toContain('couldn’t be read again');
     expect(pane.getByRole('list', { name: 'Kinds' })).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(pane.getByRole('button', { name: 'Try again' }));
@@ -375,13 +376,13 @@ describe('what is recorded, beside the statement', () => {
     expect(made.history.calls.catalog).toHaveLength(3);
   });
 
-  it('says a list that was cut, a kind that was not observed, and what is not recorded', async () => {
+  it('marks a list that was cut, a kind that was not observed, and what is not recorded, and says none of it in a sentence', async () => {
     await advanced(undefined, catalogOf({ truncation: { truncated: true, causes: ['rows'] }, coverage: { ...COMPLETE, partial: true } }));
     const pane = within(screen.getByRole('complementary', { name: 'What is recorded' }));
 
-    expect(pane.getByText('The list holds the first 2: more are recorded.')).toBeDefined();
-    expect(pane.getByText('Part of what is recorded was not observed, so a count may be low: that is unknown, not absent.')).toBeDefined();
-    expect(pane.getByText('Not recorded yet: selects.')).toBeDefined();
+    expect(pane.getByRole('img', { name: /^Cut/u }).getAttribute('data-ov-tip')).toContain('The list holds the first 2: more are recorded.');
+    expect(pane.getByRole('img', { name: /^Partly observed/u }).getAttribute('data-ov-tip')).toContain('Part of what is recorded was not observed');
+    expect(pane.getByRole('img', { name: /^Not recorded/u }).getAttribute('data-ov-tip')).toContain('Not recorded yet: selects.');
   });
 });
 
@@ -408,7 +409,7 @@ describe('what came of a statement', () => {
 
     expect(line.getByText('3')).toBeDefined();
     expect(line.getByText('rows')).toBeDefined();
-    expect(line.getByText('Complete: nothing left out')).toBeDefined();
+    expect(line.getByRole('img', { name: /^Complete/u }).getAttribute('data-ov-tip')).toContain('Nothing was left out.');
     expect(within(screen.getByRole('group', { name: 'Statement read' })).getByText('Read in 0 ms')).toBeDefined();
   });
 
@@ -416,43 +417,42 @@ describe('what came of a statement', () => {
     const made = await advanced();
     await ran(made, answerRows([['n.name', 'string']], []));
     expect(result().getByText('No rows')).toBeDefined();
-    expect(result().getByText('The statement ran, and nothing matched.')).toBeDefined();
+    expect(result().getByText('The statement ran, and nothing matched.').closest('[hidden]')).not.toBeNull();
 
     await ran(made, answerRows([['n.name', 'string']], [], { meta: { complete: false, truncated: ['scan'] } }));
-    expect(result().getByText('Nothing was found in what could be read. The answer is not complete, so something may match.')).toBeDefined();
+    expect(result().getByText('Nothing was found in what could be read. The answer is not complete, so something may match.').closest('[hidden]')).not.toBeNull();
   });
 
   it('says what an answer leaves out, over the table: what cut it, what was not observed, the statement’s own limit', async () => {
     const made = await advanced();
     await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
 
-    expect(screen.getByText('Some of the answer is left out')).toBeDefined();
-    expect(screen.getByText('A step of the statement stopped at its limit on rows, and more qualified, so rows that match may be missing. Narrow the statement to read them.')).toBeDefined();
-    expect(screen.getByText('Part of what was read was not observed')).toBeDefined();
-    expect(screen.getByText(/^Widget was not observed for part of the time/u)).toBeDefined();
-    expect(screen.getByText('The statement’s own limit applies')).toBeDefined();
-    expect(screen.getByText('Some are left out')).toBeDefined();
+    const line = within(screen.getByRole('group', { name: 'Statement result' }));
+    expect(line.getByText('1+')).toBeDefined();
+    expect(line.getByRole('img', { name: /^Cut/u }).getAttribute('data-ov-tip')).toContain('A step of the statement stopped at its limit on rows');
+    expect(line.getByRole('img', { name: /^Partly observed/u }).getAttribute('data-ov-tip')).toContain('Widget was not observed for part of the time');
+    expect(line.getByRole('img', { name: /^Limit/u }).getAttribute('data-ov-tip')).toContain('The statement says LIMIT');
   });
 
   it('says the time shown was not applied when the statement read the state now', async () => {
     const made = await advanced({ plugin: PLUGIN, connection: 'north', view: 'advanced', at: '1500000' });
     await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { live: true } }));
 
-    expect(screen.getByText('The time shown was not applied')).toBeDefined();
+    expect(screen.getByRole('img', { name: /^Time not applied/u })).toBeDefined();
   });
 
   it('is a refusal with where the statement is wrong: the place in words, the host’s message, and a marker in the editor that goes at the first edit', async () => {
     const made = await advanced();
     await ran(made, refusal('Expected RETURN.', 2, 1), 'MATCH (n)\nRETRUN n');
 
-    expect(result().getByText('The statement was refused')).toBeDefined();
-    expect(result().getByText('Line 2, character 1. Expected RETURN.')).toBeDefined();
+    expect(result().getByText('Refused')).toBeDefined();
+    expect(result().getByText('Line 2:1. Expected RETURN.')).toBeDefined();
     expect(JSON.parse(editor().dataset.markers ?? 'null')).toEqual([{ startLineNumber: 2, startColumn: 1, endColumn: 2, severity: 'error', message: 'Expected RETURN.' }]);
 
     write('MATCH (n)\nRETURN n');
     expect(JSON.parse(editor().dataset.markers ?? 'null')).toEqual([]);
-    expect(screen.getByText('The statement was changed after it ran. What follows is the answer to the statement as it was.')).toBeDefined();
-    expect(result().getByText('Line 2, character 1. Expected RETURN.')).toBeDefined();
+    expect(screen.getByRole('img', { name: /^Out of date/u }).getAttribute('data-ov-tip')).toContain('The statement was changed after it ran.');
+    expect(result().getByText('Line 2:1. Expected RETURN.')).toBeDefined();
   });
 
   it('is a refusal that names no place, in the host’s words alone', async () => {
@@ -467,16 +467,19 @@ describe('what came of a statement', () => {
     const made = await advanced();
     await ran(made, { failure: FORBIDDEN });
 
-    expect(result().getByText('This window can’t run statements')).toBeDefined();
-    expect(result().queryByText('The statement couldn’t be run')).toBeNull();
+    expect(result().getByText('Not allowed')).toBeDefined();
+    expect(result().queryByText('Run failed')).toBeNull();
   });
 
   it('is a failure in the host’s words with the details a person reports, and a way to run it again: also what the host says of an answer that breaks what its seam says, which it says as it says every internal fault', async () => {
     const made = await advanced();
     await ran(made, { failure: INTERNAL });
 
-    expect(result().getByText('The statement couldn’t be run')).toBeDefined();
-    expect(result().getByText('The operation could not be completed.', { selector: 'p, div, span' })).toBeDefined();
+    expect(result().getByText('Run failed')).toBeDefined();
+    await act(async () => {
+      await userEvent.setup().click(result().getByRole('button', { name: 'Details' }));
+    });
+    expect(result().getByText('The operation could not be completed.')).toBeDefined();
     expect(result().getByText('req_41')).toBeDefined();
     expect(result().queryByRole('table')).toBeNull();
     await act(async () => {
@@ -489,15 +492,15 @@ describe('what came of a statement', () => {
     const made = await advanced();
     await ran(made, { failure: new Error('Forbidden by the audit policy') });
 
-    expect(result().getByText('The statement couldn’t be run')).toBeDefined();
-    expect(result().queryByText('This window can’t run statements')).toBeNull();
+    expect(result().getByText('Run failed')).toBeDefined();
+    expect(result().queryByText('Not allowed')).toBeNull();
   });
 
   it('says the answer cannot be shown, and draws none of it, when it is not what the history says an answer is', async () => {
     const made = await advanced();
     await ran(made, { envelopeVersion: 1, envelope: { version: 1, columns: [], rows: [[{ node: 9 }]], graph: { nodes: [], edges: [] }, meta: {} }, diagnostic: null });
 
-    expect(result().getByText('The answer can’t be shown')).toBeDefined();
+    expect(result().getByText('Answer unreadable')).toBeDefined();
     expect(result().queryByRole('table')).toBeNull();
   });
 
@@ -505,7 +508,7 @@ describe('what came of a statement', () => {
     const made = await advanced();
     await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null });
 
-    expect(result().getByText('The answer is in a form this version doesn’t know')).toBeDefined();
+    expect(result().getByText('Unknown answer form')).toBeDefined();
     expect(result().getByText(/form 7/u)).toBeDefined();
   });
 
@@ -513,7 +516,7 @@ describe('what came of a statement', () => {
     const made = await advanced({ plugin: PLUGIN, connection: 'north', view: 'advanced', at: '500000' });
     await ran(made, { failure: NOT_FOUND });
 
-    expect(result().getByText('No history for this time')).toBeDefined();
+    expect(result().getByText(/^History starts /u)).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(result().getByRole('button', { name: 'Read now' }));
     });
@@ -534,16 +537,15 @@ describe('a name of a kind that the page says and the history does not', () => {
     const made = await advanced();
     await ran(made, EMPTY, 'MATCH (n:Widget) RETURN n.name LIMIT 5');
 
-    expect(screen.getByText('The history names kinds by their tokens')).toBeDefined();
-    expect(screen.getByText('The statement says “Widget”, which is how this page names a kind. A statement names it by its token, `widgets`.')).toBeDefined();
+    expect(screen.getByText(/The statement says “Widget”, which is how this page names a kind\. A statement names it by its token, `widgets`\./u).closest('[hidden]')).not.toBeNull();
     expect(editor().value).toBe('MATCH (n:Widget) RETURN n.name LIMIT 5');
 
     await press('Use `widgets`');
 
     expect(editor().value).toBe('MATCH (n:`widgets`) RETURN n.name LIMIT 5');
     expect(made.history.calls.statement).toHaveLength(1);
-    expect(screen.queryByText('The history names kinds by their tokens')).toBeNull();
-    expect(screen.getByText('The statement was changed after it ran. What follows is the answer to the statement as it was.')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Use `widgets`' })).toBeNull();
+    expect(screen.getByRole('img', { name: /^Out of date/u })).toBeDefined();
   });
 
   it('runs with the token the history knows, and the note is gone when it answers with rows', async () => {
@@ -553,7 +555,7 @@ describe('a name of a kind that the page says and the history does not', () => {
     await ran(made, NAME_ROWS, editor().value);
 
     expect(made.history.calls.statement.at(-1)?.request.text).toBe('MATCH (n:`widgets`) RETURN n.name LIMIT 5');
-    expect(screen.queryByText('The history names kinds by their tokens')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
     expect(result().getByRole('table')).toBeDefined();
   });
 
@@ -562,7 +564,7 @@ describe('a name of a kind that the page says and the history does not', () => {
     const made = await advanced(undefined, catalogOf({ types: [{ name: 'acme.example/reports', count: 4 }, { name: 'beta.example/reports', count: 2 }] }), names);
     await ran(made, EMPTY, 'MATCH (n:Report) RETURN n.name');
 
-    expect(screen.getByText('The statement says “Report”, which is how this page names more than one kind. A statement names one by its token: `acme.example/reports`, `beta.example/reports`.')).toBeDefined();
+    expect(screen.getByText(/The statement says “Report”, which is how this page names more than one kind\./u).closest('[hidden]')).not.toBeNull();
     expect(screen.getAllByRole('button', { name: /^Use / }).map((button) => button.textContent)).toEqual(['Use `acme.example/reports`', 'Use `beta.example/reports`']);
 
     await press('Use `beta.example/reports`');
@@ -572,10 +574,10 @@ describe('a name of a kind that the page says and the history does not', () => {
   it('is not said for a name the history knows, or for an answer that holds rows', async () => {
     const made = await advanced();
     await ran(made, EMPTY, 'MATCH (n:widgets) RETURN n.name');
-    expect(screen.queryByText('The history names kinds by their tokens')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
 
     await ran(made, NAME_ROWS, 'MATCH (n:Widget) RETURN n.name');
-    expect(screen.queryByText('The history names kinds by their tokens')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Use / })).toBeNull();
   });
 });
 
@@ -614,7 +616,7 @@ describe('the cells of an answer', () => {
     await ran(made, cells([['token', 'label'], ['missing', 'label'], ['plain', 'string'], ['list', 'list']], [{ withheld: true }, null, null, { list: [{ string: 'a' }, { withheld: true }] }]));
     const table = within(result().getByRole('table'));
 
-    expect(table.getByText('Recorded by name only')).toBeDefined();
+    expect(table.getByRole('img', { name: 'By name only' })).toBeDefined();
     expect(table.getByRole('img', { name: 'No such label' })).toBeDefined();
     expect(table.getByRole('img', { name: 'No value' })).toBeDefined();
     expect(table.getByText('[a, Recorded by name only]')).toBeDefined();
@@ -628,7 +630,7 @@ describe('the cells of an answer', () => {
 
     expect(table.getByText('Sprocket s1 runs on Widget w1', { exact: false })).toBeDefined();
     expect(table.getAllByRole('cell')[0]?.textContent).toBe('Sprocket s1 (checkout) runs on Widget w1 (checkout)');
-    expect(table.getByText('A value this version can’t show')).toBeDefined();
+    expect(table.getByRole('img', { name: 'Unknown value' })).toBeDefined();
   });
 
   it('say a relationship that has words in those words, once, from the resource that holds it, and one that has none by the word of its type', async () => {
@@ -671,5 +673,34 @@ describe('the cells of an answer', () => {
 
     expect(cell?.textContent).toBe('Sprocket s1 (north) owned by Widget w1 (south)');
     expect(cell?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Sprocket s1\nKind: sprockets\nRegion: north\n\nWidget w1\nKind: widgets\nRegion: south');
+  });
+});
+
+describe('the Advanced view: no sentence on a main surface', () => {
+  // The same limit as the rest of the page: at most four words in a text node and eight in a banner. The editor holds the person's own text, and is not read.
+  const noProse = (): void => {
+    expectNoProse(document.body, { ignore: 'textarea' });
+  };
+
+  it('says no sentence in any state of the result: nothing run, failed, denied, refused, an answer it cannot show, and no rows with the offer of a token', async () => {
+    const made = await advanced();
+    noProse();
+    await ran(made, { failure: INTERNAL });
+    noProse();
+    await ran(made, { failure: FORBIDDEN });
+    noProse();
+    await ran(made, refusal('Expected RETURN.', 2, 1), 'MATCH (n)\nRETRUN n');
+    noProse();
+    await ran(made, { envelopeVersion: 7, envelope: { version: 7 }, diagnostic: null });
+    noProse();
+    await ran(made, answerRows([['n.name', 'string']], []), 'MATCH (n:Widget) RETURN n.name LIMIT 5');
+    noProse();
+  });
+
+  it('says no sentence under an answer that leaves things out, or in the pane that lists what is recorded and was cut', async () => {
+    const made = await advanced(undefined, catalogOf({ truncation: { truncated: true, causes: ['rows'] }, coverage: { ...COMPLETE, partial: true } }));
+    noProse();
+    await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
+    noProse();
   });
 });

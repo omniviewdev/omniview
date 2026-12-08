@@ -20,6 +20,12 @@
     box-shadow: inset 0 0 0 1px var(--ov-info-border);
   }
 
+  /* A time nobody observed, or before the history starts: the frame takes the warning colour and the ground is hatched, as the strip of the axis hatches such a time, so that a last known state is never taken for an observed one. */
+  .root[data-ov-time='gap'] {
+    background-image: repeating-linear-gradient(135deg, var(--ov-warning-border) 0 1px, transparent 1px 10px);
+    box-shadow: inset 0 0 0 1px var(--ov-warning-border);
+  }
+
   .viewport {
     position: absolute;
     inset: 0;

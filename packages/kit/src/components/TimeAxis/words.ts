@@ -1,6 +1,7 @@
 /**
  * The words the time parts say themselves, in the product's voice: plain sentences, sentence case, never a storage term. A string a
- * caller should own (the name of the control, a reason a gap happened, the note of a band) is a prop, not a word here.
+ * caller should own (the name of the control, a reason a gap happened, the note of a band) is a prop, not a word here. What the strip
+ * draws is a label of a few words, a number or a time: the sentences here are the tips, the names and the description of the marks.
  */
 export const WORDS = {
   live: 'Live',
@@ -24,7 +25,7 @@ export const WORDS = {
   changes: 'Changes',
   undatedChanges: 'Found after a gap, time unknown',
   keyToStrip: 'Key to the time axis',
-  keyAndZone: 'Key and time zone',
+  timeOptions: 'Time options',
   listOfFacts: 'The time axis as a list',
   coverageTable: 'Coverage',
   busiestTable: 'Busiest times',
@@ -36,10 +37,12 @@ export const WORDS = {
   showAsList: 'Show as a list',
   hideList: 'Hide the list',
   reading: 'Reading…',
-  readingCoverage: 'Reading coverage…',
-  coverageNotRead: 'Which times were observed could not be read',
+  readingCoverage: 'Reading…',
+  coverageNotRead: 'Not read',
+  /** The sentence of the strip whose coverage could not be read: its accessible name and its tip, since the strip draws two words. */
+  coverageNotReadDetail: 'Which times were observed could not be read. What happened in them is unknown, not absent.',
   tryAgain: 'Try again',
-  goToStart: 'Go to start of history',
+  goToStart: 'Go to start',
   hideStrip: 'Hide the time axis',
   showStrip: 'Show the time axis',
   compare: 'Compare',
@@ -52,8 +55,10 @@ export const WORDS = {
   releaseToRead: 'release to read',
   enterToRead: 'Enter to read',
   outsideRange: 'Outside the range shown.',
-  followNowOffer: 'This is now. Follow live to stay on now.',
-  unavailable: 'The time range is not available.',
+  outsideShort: 'Outside range',
+  gapsBetween: 'Gaps between',
+  historyStarts: 'History starts',
+  unavailable: 'Unavailable',
 } as const;
 
 /** `1 gap`, `2 gaps`. */

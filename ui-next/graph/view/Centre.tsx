@@ -1,13 +1,14 @@
-import { adjacentChange, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphLegend, type GraphTime } from '@omniviewdev/kit';
+import { adjacentChange, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphNode, type GraphTime } from '@omniviewdev/kit';
 import { useId } from 'react';
 import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
-import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, TOOLBAR } from '../words';
+import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
 import { AdvancedPanel } from './AdvancedCentre';
 import { Banners } from './Banners';
-import { CompareNote, CompareToggle, RangeAxis } from './Compare';
+import { CompareToggle, RangeAxis } from './Compare';
 import { HistoryPanel } from './HistoryCentre';
 import styles from './Page.module.css';
+import { ExploreGuide } from './PageGuide';
 import { AccessScreen } from './States';
 import { ViewTabs } from './ViewTabs';
 
@@ -51,7 +52,15 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
   const centre = scene?.nodes.find((node) => node.id === scene.centreId);
   const kind = centre === undefined ? undefined : scene?.kinds[centre.kind]?.label;
   return (
-    <WorkspaceToolbar label={LANDMARK.toolbar} end={<GraphViewToggle view={state.ui.display} onViewChange={model.setDisplay} label={TOOLBAR.view} />}>
+    <WorkspaceToolbar
+      label={LANDMARK.toolbar}
+      end={
+        <>
+          <GraphViewToggle view={state.ui.display} onViewChange={model.setDisplay} label={TOOLBAR.view} />
+          <ExploreGuide />
+        </>
+      }
+    >
       {centre === undefined || kind === undefined ? null : <Chip tone="neutral">{TOOLBAR.centredOn(kind, centre.label)}</Chip>}
       <Select
         label={TOOLBAR.stepsLabel}
@@ -66,15 +75,43 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
   );
 }
 
-type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly plan: CanvasPlan; readonly time: GraphTime };
+/**
+ * A time nobody observed (and one before the history starts) draws the last state that was recorded, and says so on the canvas itself: what stands is drawn as last seen (hatched, with a clock), as the nodes of a kind that was not observed are, its connections dotted, and the frame
+ * is hatched in the warning colour (`time="gap"`). A view that is not an observed one is never drawn as one.
+ */
+const LAST_KNOWN = stateWords.label('live', true);
+const lastSeenNodes = (nodes: readonly GraphNode[]): readonly GraphNode[] => nodes.map((node) => (node.state === 'present' ? { ...node, state: 'last-seen' as const, stateLabel: LAST_KNOWN } : node));
+const lastSeenEdges = (edges: readonly GraphEdge[]): readonly GraphEdge[] => edges.map((edge) => (edge.state === 'present' ? { ...edge, state: 'last-seen' as const } : edge));
+type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly plan: CanvasPlan; readonly time: GraphTime; readonly run: (action: BannerAction) => void };
 
-function Canvas({ model, state, say, plan, time }: CanvasProps) {
+function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
   const { scene } = state;
   switch (plan.kind) {
     case 'loading':
       return <GraphCanvas state="loading" label={LANDMARK.canvas} time={time} />;
-    case 'empty':
-      return <GraphCanvas state="empty" label={LANDMARK.canvas} time={time} title={plan.title} hint={plan.hint} />;
+    case 'empty': {
+      const { action } = plan;
+      return (
+        <GraphCanvas
+          state="empty"
+          label={LANDMARK.canvas}
+          time={time}
+          icon={plan.icon}
+          title={plan.title}
+          action={
+            action === undefined
+              ? undefined
+              : {
+                label: action === 'live' ? AXIS.backToLive : AXIS.startOfHistory,
+                onSelect: () => {
+                  run(action);
+                },
+              }
+          }
+        />
+      );
+    }
+
     case 'failed':
       return (
         <GraphCanvas
@@ -82,7 +119,6 @@ function Canvas({ model, state, say, plan, time }: CanvasProps) {
           label={LANDMARK.canvas}
           time={time}
           title={plan.title}
-          message={plan.message}
           onRetry={() => {
             model.retry('graph');
           }}
@@ -94,8 +130,8 @@ function Canvas({ model, state, say, plan, time }: CanvasProps) {
           state="ready"
           label={canvasLabelOf(state, say)}
           time={time}
-          nodes={scene.nodes}
-          edges={scene.edges}
+          nodes={time === 'gap' ? lastSeenNodes(scene.nodes) : scene.nodes}
+          edges={time === 'gap' ? lastSeenEdges(scene.edges) : scene.edges}
           kinds={scene.kinds}
           nouns={{ node: CANVAS.nodes, edge: CANVAS.edges }}
           centreId={scene.centreId}
@@ -144,7 +180,7 @@ function Axis({ model, state, now, timeZone, say }: { readonly model: GraphModel
       loading={(axis.coverage === 'loading' && axis.bands === undefined) || (axis.changes === 'loading' && axis.density === undefined)}
       collapsed={ui.axisHidden}
       onCollapsedChange={model.setAxisHidden}
-      note={following && graph.kind === 'ready' ? AXIS.following(say.agoShort(graph.data.readAt), FOLLOW_MS / 1000) : undefined}
+      liveDetail={following && graph.kind === 'ready' ? AXIS.followingTip(say.agoShort(graph.data.readAt), FOLLOW_MS / 1000) : undefined}
       changeAt={axis.changes === 'ready' && !axis.changesCut ? (from, direction) => adjacentChange(axis.changeTimes, from, direction) : undefined}
       rangePreset={axis.preset}
       rangePresets={presetOptionsOf(state)}
@@ -171,7 +207,7 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
   const banners = comparing ? compareBannersOf(state, say) : bannersOf(state, say);
   const line = statusLineOf(state, say);
   const where = whereAt(state.axis.bands, state.request.at);
-  const time: GraphTime = state.request.at === undefined ? 'live' : where.state === 'not-observed' ? 'gap' : 'past';
+  const time: GraphTime = state.request.at === undefined ? 'live' : where.state === 'not-observed' || where.state === 'before-start' ? 'gap' : 'past';
   const run = (action: BannerAction): void => {
     switch (action) {
       case 'live':
@@ -186,12 +222,6 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
       case 'retry-coverage':
         model.retry('coverage');
         break;
-      case 'fewer-steps':
-        model.setDepth(state.depth - 1);
-        break;
-      case 'more-steps':
-        model.setDepth(state.depth + 1);
-        break;
       case 'start-of-history':
         model.setInstant(state.access.kind === 'ready' ? state.access.historyStart : 'live');
         break;
@@ -203,23 +233,21 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
       <div className={styles.toolbar}>
         <Toolbar model={model} state={state} />
       </div>
-      {comparing ? <CompareNote model={model} state={state} /> : null}
       <Banners banners={banners} run={run} />
       <div className={styles.canvas}>
-        <Canvas model={model} state={state} say={say} plan={plan} time={time} />
+        <Canvas model={model} state={state} say={say} plan={plan} time={time} run={run} />
       </div>
       {plan.kind === 'failed' ? (
         <div className={styles.failure}>
-          <Disclosure title={FAILURE.title} defaultOpen>
+          <Disclosure title={FAILURE.title}>
             <KeyValue rows={failureRows(state, 'graph', connectionName(state)).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
           </Disclosure>
         </div>
       ) : null}
       <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} now={now} timeZone={timeZone} /> : <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} />}</div>
-      {comparing || (line.start.length === 0 && line.end.length === 0) ? null : (
+      {comparing || line.length === 0 ? null : (
         <div className={styles.status}>
-          <StatusSummary label={LANDMARK.status} items={line.start} />
-          <StatusSummary label={LANDMARK.statusEnd} items={line.end} />
+          <StatusSummary label={LANDMARK.status} items={line} />
         </div>
       )}
     </>
@@ -246,7 +274,7 @@ export function Centre(props: CentreProps) {
   if (state.access.kind !== 'ready') {
     return (
       <section className={styles.centre} aria-label={LANDMARK.canvas}>
-        <AccessScreen model={model} state={state} openSettings={props.openSettings} />
+        <AccessScreen model={model} state={state} say={props.say} openSettings={props.openSettings} />
       </section>
     );
   }

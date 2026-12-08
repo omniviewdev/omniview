@@ -82,6 +82,25 @@ export type AxisCoverage = {
 };
 
 // @public
+export function Badge(input: BadgeProps): JSX.Element;
+
+// @public
+export function badgeName(label: string, count: number | undefined, atLeast: boolean): string;
+
+// @public (undocumented)
+export type BadgeProps = {
+    readonly label: string;
+    readonly detail?: string | undefined;
+    readonly icon?: IconName | undefined;
+    readonly count?: number | undefined;
+    readonly atLeast?: boolean | undefined;
+    readonly tone?: ChipTone | undefined;
+    readonly pulse?: boolean | undefined;
+    readonly spin?: boolean | undefined;
+    readonly focusable?: boolean | undefined;
+} & DataAttributes;
+
+// @public
 export function bucketMinutesFor(span: bigint): number;
 
 // @public
@@ -578,6 +597,7 @@ export type DiffCell = {
 } | {
     readonly kind: 'unknown';
     readonly reason: string;
+    readonly glyph?: 'eye-off' | 'lock' | 'shield' | 'circle-dashed' | undefined;
 };
 
 // @public
@@ -606,6 +626,7 @@ export type DiffEditorProps = {
 export type DiffEnd = {
     readonly label: string;
     readonly at?: TimeInstant | undefined;
+    readonly between?: TimeSpan | undefined;
     readonly state: 'present' | 'removed' | 'not-observed';
 };
 
@@ -693,7 +714,7 @@ export function DiffView(props: DiffViewProps): JSX.Element;
 // @public
 export type DiffViewFailed = {
     readonly state: 'failed';
-    readonly message: string;
+    readonly message?: string | undefined;
     readonly onRetry: () => void;
 };
 
@@ -779,7 +800,7 @@ export function EmptyState(input: EmptyStateProps): JSX.Element;
 export type EmptyStateProps = {
     readonly icon: IconName;
     readonly title: string;
-    readonly hint: string;
+    readonly hint?: string | undefined;
     readonly compact?: boolean | undefined;
     readonly action?: {
         readonly label: string;
@@ -904,6 +925,7 @@ export type FilterListItem = {
     readonly count?: number | undefined;
     readonly visual?: VisualRef | undefined;
     readonly note?: string | undefined;
+    readonly mark?: Pick<BadgeProps, 'icon' | 'label' | 'detail' | 'tone'> | undefined;
     readonly disabledReason?: string | undefined;
 };
 
@@ -964,11 +986,16 @@ export type GraphCanvasProps = (GraphCanvasShared & {
 }) | (GraphCanvasShared & {
     readonly state: 'empty';
     readonly title: string;
-    readonly hint: string;
+    readonly hint?: string | undefined;
+    readonly icon?: IconName | undefined;
+    readonly action?: {
+        readonly label: string;
+        readonly onSelect: () => void;
+    } | undefined;
 }) | (GraphCanvasShared & {
     readonly state: 'failed';
     readonly title?: string | undefined;
-    readonly message: string;
+    readonly message?: string | undefined;
     readonly onRetry: () => void;
 }) | (GraphCanvasShared & GraphCanvasReady);
 
@@ -1324,6 +1351,7 @@ export type GraphSceneEdge = {
     readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
     readonly label: string | undefined;
     readonly labelAt: GraphPoint;
+    readonly labelled: boolean;
     readonly state: GraphEdgeState;
     readonly mark: GraphMark | undefined;
     readonly dimmed: boolean;
@@ -1428,6 +1456,36 @@ export type GraphViewToggleProps = {
 } & DataAttributes;
 
 // @public
+export function Guide(input: GuideProps): JSX.Element;
+
+// @public
+export function GuideHeading(input: {
+    readonly children: string;
+}): JSX.Element;
+
+// @public
+export function GuideNote(input: {
+    readonly children: string;
+}): JSX.Element;
+
+// @public (undocumented)
+export type GuideProps = {
+    readonly label: string;
+    readonly width?: PopoverWidth | undefined;
+    readonly align?: 'start' | 'end' | undefined;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
+export function GuideRow(input: GuideRowProps): JSX.Element;
+
+// @public (undocumented)
+export type GuideRowProps = {
+    readonly mark: ReactNode;
+    readonly children: string;
+};
+
+// @public
 export function HandleLabel(input: HandleLabelProps): JSX.Element;
 
 // @public (undocumented)
@@ -1503,14 +1561,14 @@ export type HistoryListEmpty = {
     readonly state: 'empty';
     readonly why: HistoryEmptyReason;
     readonly title: string;
-    readonly text: string;
+    readonly text?: string | undefined;
     readonly action?: HistoryAction | undefined;
 };
 
 // @public
 export type HistoryListFailed = {
     readonly state: 'failed';
-    readonly message: string;
+    readonly message?: string | undefined;
     readonly onRetry: () => void;
 };
 
@@ -1627,7 +1685,7 @@ export type IconButtonProps = {
 export type IconButtonSize = 'standard' | 'row';
 
 // @public
-export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
+export type IconName = 'activity' | 'archive' | 'arrow-down' | 'arrow-down-to-line' | 'arrow-left' | 'arrow-right' | 'arrow-up' | 'arrow-up-wide-narrow' | 'beaker' | 'bell' | 'bell-off' | 'blocks' | 'bookmark' | 'box' | 'boxes' | 'brick-wall' | 'calendar-clock' | 'case-sensitive' | 'check' | 'check-check' | 'chevron-down' | 'chevron-right' | 'chevron-up' | 'circle' | 'circle-check' | 'circle-dashed' | 'circle-half' | 'circle-minus' | 'clipboard-check' | 'clock' | 'close' | 'code' | 'columns' | 'copy' | 'cpu' | 'database' | 'dot' | 'download' | 'ellipsis' | 'eraser' | 'external-link' | 'eye' | 'eye-off' | 'file-cog' | 'filter-x' | 'flask-conical' | 'folder' | 'folder-plus' | 'folder-tree' | 'gauge' | 'globe' | 'grip-vertical' | 'hard-drive' | 'hard-drive-download' | 'history' | 'hourglass' | 'house' | 'info' | 'key-round' | 'layers' | 'layout-grid' | 'layout-list' | 'layout-template' | 'list-filter' | 'list-ordered' | 'loader' | 'loader-circle' | 'lock' | 'log-in' | 'minus' | 'network' | 'package' | 'paintbrush' | 'panel-bottom' | 'panel-right-open' | 'paste' | 'pause' | 'pencil' | 'pin' | 'play' | 'plug' | 'plus' | 'power' | 'power-off' | 'puzzle' | 'refresh' | 'regex' | 'repeat' | 'rocket' | 'rotate-ccw' | 'rotate-cw' | 'ruler' | 'scaling' | 'scroll-text' | 'search' | 'search-x' | 'select-all' | 'server' | 'server-cog' | 'settings' | 'settings-2' | 'shield' | 'shield-check' | 'ship' | 'sliders-horizontal' | 'split' | 'square-terminal' | 'star' | 'star-filled' | 'status-error' | 'status-info' | 'status-success' | 'status-warning' | 'table' | 'target' | 'trash' | 'triangle-alert' | 'umbrella' | 'undo' | 'unplug' | 'waypoints' | 'whole-word' | 'wrap-text' | 'wrench';
 
 // @public (undocumented)
 export type IconProps = {
@@ -2224,8 +2282,10 @@ export type NoticeDismiss = {
 // @public (undocumented)
 export type NoticeProps = {
     readonly tone?: NoticeTone | undefined;
+    readonly icon?: IconName | undefined;
     readonly title?: string | undefined;
-    readonly children: string;
+    readonly children?: string | undefined;
+    readonly description?: string | undefined;
     readonly live?: 'alert' | 'status' | undefined;
     readonly actions?: ReactNode;
     readonly details?: NoticeDetails | undefined;
@@ -2953,6 +3013,10 @@ export type StatusSummaryItem =
 | {
     readonly text: string;
     readonly tone?: StatusSummaryTone | undefined;
+}
+/** A `Badge`: a glyph or a count with a name and a tip and no words of its own ("250+", a clock). The line draws no sentence for a state the badge can show. */
+| {
+    readonly badge: BadgeProps;
 };
 
 // @public (undocumented)
@@ -3197,7 +3261,7 @@ export type TimeAxisProps = {
     readonly collapsed?: boolean | undefined;
     readonly onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
     readonly restIn?: TimeRestRules | undefined;
-    readonly note?: string | undefined;
+    readonly liveDetail?: string | undefined;
     readonly changeAt?: ((from: TimeInstant, direction: 'previous' | 'next') => TimeInstant | undefined) | undefined;
     readonly followLive?: boolean | undefined;
     readonly rangePreset?: string | undefined;
@@ -3277,7 +3341,7 @@ export type TimeInstant = string;
 export function TimeRange(props: TimeRangeProps): JSX.Element;
 
 // @public (undocumented)
-export type TimeRangeProps = Omit<TimeAxisProps, 'value' | 'compareWith' | 'onCommit' | 'onPreview' | 'followLive'> & {
+export type TimeRangeProps = Omit<TimeAxisProps, 'value' | 'compareWith' | 'onCommit' | 'onPreview' | 'followLive' | 'liveDetail'> & {
     readonly window: TimeSpan;
     readonly onWindowCommit: (window: TimeSpan) => void;
     readonly onWindowPreview?: ((window: TimeSpan | undefined) => void) | undefined;

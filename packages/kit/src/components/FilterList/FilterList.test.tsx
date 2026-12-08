@@ -115,6 +115,18 @@ describe('FilterList', () => {
   });
 });
 
+describe('a FilterList choice with a mark', () => {
+  it('names the mark in the name of the choice, and draws no word of it', () => {
+    render(<FilterList label="Filters" groups={[{ id: 'relationships', label: 'Relationships', items: [{ id: 'selects', label: 'Selects', checked: false, mark: { icon: 'eye-off', label: 'Not recorded' }, disabledReason: 'No line of it can be drawn.' }] }]} onChange={() => undefined} />);
+
+    const box = screen.getByRole('checkbox', { name: /Selects/u });
+    expect(box.closest('label')?.querySelector('[data-ov-part="name"]')?.textContent).toBe('Selects');
+    expect(box.closest('label')?.querySelector('[data-ov-part="note"]')).toBeNull();
+    expect(within(box.closest('label') as HTMLElement).getByRole('img', { name: 'Not recorded' }).hasAttribute('tabindex')).toBe(false);
+    expect(box.getAttribute('aria-disabled')).toBe('true');
+  });
+});
+
 describe('the FilterList stylesheet', () => {
   it('sits in the components layer, and only there', () => {
     for (const entry of cssRules(css)) {

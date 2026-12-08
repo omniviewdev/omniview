@@ -1,11 +1,11 @@
-import { DataTable, Link, MissingValue, Text, tip, type DataTableColumn, type DataTableSort } from '@omniviewdev/kit';
+import { Badge, DataTable, Link, MissingValue, Text, tip, type DataTableColumn, type DataTableSort } from '@omniviewdev/kit';
 import { useState } from 'react';
 import type { Cell, Envelope, EnvelopeEnd } from '../core/envelope';
 import { cellText, isNumeric, linkOf, placeOf, rowsOf, sentenceOf, sortKeyOf, tipOf, type LinkContext, type Reading, type ResultRow } from '../core/results';
 import { CELL, STATEMENT } from '../words';
 
-// The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a link to it (the Explore view, at the instant the answer is as of), a label recorded by name only says so,
-// a value that is not there is the dash that is named for what is missing, and a value this version cannot show says that. Nothing is drawn as empty that is not.
+// The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a link to it (the Explore view, at the instant the answer is as of), a label recorded by name only is a lock, a value that is not
+// there is the dash that is named for what is missing, and a value this version cannot show is a dotted circle. Each glyph is named, and its sentence is its tip. Nothing is drawn as empty that is not.
 
 /** A resource at an end of a relationship, as the sentence names it: its kind and its name, and where it is, muted. */
 function End({ end, read }: { readonly end: EnvelopeEnd; readonly read: Reading }) {
@@ -37,11 +37,11 @@ function CellView({ cell, type, read, link }: CellProps) {
   }
 
   if (cell.tag === 'withheld') {
-    return (
-      <Text as="span" tone="muted">
-        {CELL.withheld}
-      </Text>
-    );
+    return <Badge icon="lock" focusable={false} {...CELL.withheldMark} />;
+  }
+
+  if (cell.tag === 'unknown') {
+    return <Badge icon="circle-dashed" focusable={false} {...CELL.unknownMark} />;
   }
 
   if (cell.tag === 'node') {

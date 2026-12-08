@@ -820,7 +820,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
       {props.state === 'loading' ? <LoadingBody label={label} /> : null}
       {props.state === 'empty' ? (
         <div className={styles.centred}>
-          <EmptyState icon="waypoints" title={props.title} hint={props.hint} compact />
+          <EmptyState icon={props.icon ?? 'waypoints'} title={props.title} hint={props.hint} action={props.action} compact />
         </div>
       ) : null}
       {props.state === 'failed' ? (

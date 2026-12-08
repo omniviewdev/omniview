@@ -46,6 +46,7 @@ function edgeSample(entry: Extract<GraphLegendEntry, { readonly kind: 'edge' }>)
     arrow: entry.state === 'unavailable' ? undefined : [{ x: 13, y: 0 }, { x: 6.5, y: -3.2 }, { x: 6.5, y: 3.2 }],
     label: undefined,
     labelAt: { x: 0, y: 0 },
+    labelled: false,
     state: entry.state,
     mark: entry.mark,
     dimmed: false,

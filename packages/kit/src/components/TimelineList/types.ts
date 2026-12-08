@@ -164,15 +164,16 @@ export type HistoryListEmpty = {
   readonly state: 'empty';
   readonly why: HistoryEmptyReason;
   readonly title: string;
-  readonly text: string;
+  /** One sentence more, for a caller that can carry one. A surface that carries no prose leaves it out: the glyph and the title say which empty it is. */
+  readonly text?: string | undefined;
   readonly action?: HistoryAction | undefined;
 };
 
 /** A read failed. The rows it replaces are gone, because they no longer match the window; an empty list is never drawn for a failure. */
 export type HistoryListFailed = {
   readonly state: 'failed';
-  /** What went wrong, in a sentence or two. The part adds the heading. */
-  readonly message: string;
+  /** What went wrong, in a sentence or two, behind a Details button on the notice. The part adds the heading; without it the heading and the way to try again are all there is. */
+  readonly message?: string | undefined;
   readonly onRetry: () => void;
 };
 

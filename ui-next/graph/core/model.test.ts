@@ -615,7 +615,7 @@ describe('the selection and the inspector', () => {
   it('starts from the defaults when the memory is not what the model wrote', () => {
     const made = world({ memory: { display: 3, hiddenKinds: 'x', preset: 'forever', selection: { kind: 'planet' } } });
 
-    expect(made.model.getSnapshot().ui).toEqual({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, compareNoteDismissed: false, statementAt: 'shown' });
+    expect(made.model.getSnapshot().ui).toEqual({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, statementAt: 'shown' });
   });
 
   it('draws the graph without a kind that is turned off, without reading again', async () => {
@@ -1291,17 +1291,5 @@ describe('the comparison of two times', () => {
 
     expect(made.model.getSnapshot().selection).toEqual({ kind: 'node', id: resourceKeyOf(CENTRE) });
     expect(made.model.getSnapshot().compare.selectedRowId).toBe(row?.id);
-  });
-
-  it('keeps the closing of the note that says what is compared in the tab’s memory, so that it does not come back', async () => {
-    const made = await compared();
-    expect(made.model.getSnapshot().ui.compareNoteDismissed).toBe(false);
-
-    made.model.dismissCompareNote();
-    expect(made.model.getSnapshot().ui.compareNoteDismissed).toBe(true);
-    expect(made.memory.writes.at(-1)).toMatchObject({ compareNoteDismissed: true });
-    // A page drawn again over the same memory (a tab that was reloaded) finds it closed, and anything else the memory held is as it was.
-    expect(world({ params: ROUTE, memory: made.memory.read() }).model.getSnapshot().ui).toMatchObject({ compareNoteDismissed: true, display: 'graph' });
-    expect(world({ params: ROUTE, memory: { compareNoteDismissed: 'yes' } }).model.getSnapshot().ui.compareNoteDismissed).toBe(false);
   });
 });

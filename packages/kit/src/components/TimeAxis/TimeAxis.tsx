@@ -1,6 +1,7 @@
 import { useMemo, useState, type KeyboardEvent } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Button } from '../Button';
+import { tip } from '../TooltipHost';
 import { AxisHandles, type AxisEnd } from './AxisHandles';
 import { ChangeDensity } from './ChangeDensity';
 import { ChangeStepper } from './ChangeStepper';
@@ -67,8 +68,8 @@ export type TimeAxisProps = {
   readonly onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
   /** Where a handle may rest. Both places are allowed by default; the part reports where the handle is in `onCommit`. */
   readonly restIn?: TimeRestRules | undefined;
-  /** The caller's words after the readout while following now: `updated 3 s ago`. */
-  readonly note?: string | undefined;
+  /** One sentence for the tip of the live dot while following now: how old what is shown may be (`Updated 3 s ago. Checks about every 30 s.`). The readout draws the dot and the word and no sentence. */
+  readonly liveDetail?: string | undefined;
   /** The exact instant of the change before or after an instant, from what the caller already holds. Without it there are no step-by-change buttons and no Alt+arrow jumps. */
   readonly changeAt?: ((from: TimeInstant, direction: 'previous' | 'next') => TimeInstant | undefined) | undefined;
   /** Offer Follow live. On by default; turn it off where there is no live, such as the record of something that is gone. */
@@ -127,7 +128,6 @@ export function TimeAxis(props: TimeAxisProps) {
         end={null}
         details={undefined}
         strip={null}
-        legend={null}
         list={null}
         description=""
         announcement=""
@@ -150,7 +150,7 @@ type ReadyProps = {
 };
 
 function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyProps) {
-  const { label, range, bands, density, bucketMinutes, value, compareWith, now, zone, timeZone, busy, loading, onCollapsedChange, restIn, note, changeAt, followLive = true, ...rest } = props;
+  const { label, range, bands, density, bucketMinutes, value, compareWith, now, zone, timeZone, busy, loading, onCollapsedChange, restIn, liveDetail, changeAt, followLive = true, ...rest } = props;
   const compare = compareWith !== undefined;
   const ends = compare ? ENDS_PAIR : ENDS_SINGLE;
   const shared = useShared({ props, data, ids, width, size, zoneFor: value, summaryPrefix: '' });
@@ -312,24 +312,22 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
   if (compare) {
     readout = compareReadout(text, data, shown.value, shown.compareWith);
   } else if (previewing) {
-    const target = instantText(text, shown.value);
     readout = {
       title: liveNow ? WORDS.live : namedInstantText(text, first.at),
-      detail: scrub.via === 'pointer' ? `Shown. Release to read ${target}` : `Shown. Press Enter to read ${target}`,
+      detail: `${instantText(text, shown.value)} \u00b7 ${scrub.via === 'pointer' ? WORDS.releaseToRead : WORDS.enterToRead}`,
     };
   } else if (liveNow) {
-    readout = liveReadout(note);
+    readout = liveReadout(liveDetail);
   } else {
     readout = pastReadout(text, first.at, coverageOf(first.at));
-    if (followLive && first.at === highest) {
-      readout = { ...readout, detail: WORDS.followNowOffer };
-    } else if (first.outside) {
-      readout = { ...readout, detail: `${readout.detail} · ${WORDS.outsideRange.replace(/\.$/, '')}` };
+    if (first.outside) {
+      readout = { ...readout, detail: `${readout.detail} \u00b7 ${WORDS.outsideShort}` };
     }
   }
 
-  const detail = props.disabled !== undefined ? props.disabled.reason : loading === true ? WORDS.readingCoverage : readout.detail;
-  const readoutView = { title: readout.title, detail, busy: busy === true && !off && !previewing };
+  // Off, the strip says why in its tip and its name and the readout says nothing; while the coverage is read the readout says so in a word. The live dot pulses only while the axis follows now.
+  const detail = props.disabled !== undefined ? '' : loading === true ? WORDS.readingCoverage : readout.detail;
+  const readoutView = { title: readout.title, detail, busy: busy === true && !off && !previewing, live: readout.live === true && !off && loading !== true, liveDetail: readout.liveDetail, marks: off ? [] : readout.marks };
 
   const lastIndex = Number((highest - data.from) / data.step);
   const labelOf = (instant: bigint, live: boolean) => (live ? `${WORDS.live} · ${WORDS.now.toLowerCase()}` : instant === highest ? WORDS.now : instantText(text, instant));
@@ -396,7 +394,7 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
     );
 
   const stripNode = off ? (
-    <div className={styles.off} data-ov-part="off" />
+    <div className={styles.off} data-ov-part="off" role="img" aria-label={props.disabled?.reason} {...dataAttributes(tip(props.disabled?.reason))} />
   ) : (
     <div
       className={styles.scrub}
@@ -432,7 +430,6 @@ function ReadyAxis({ props, data, ids, rootRef, width, size, collapsed }: ReadyP
       end={shared.end(followNode)}
       details={shared.details}
       strip={stripNode}
-      legend={shared.legend}
       list={shared.list}
       description={shared.description}
       announcement={said}

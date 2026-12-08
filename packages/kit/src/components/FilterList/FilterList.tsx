@@ -1,5 +1,6 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
+import { Badge, type BadgeProps } from '../Badge';
 import { Checkbox } from '../Checkbox';
 import { ResourceGlyph } from '../ResourceGlyph';
 import styles from './FilterList.module.css';
@@ -18,6 +19,8 @@ export type FilterListItem = {
   readonly visual?: VisualRef | undefined;
   /** A few words that qualify the choice, muted, after the label ("Not recorded yet"). */
   readonly note?: string | undefined;
+  /** A mark after the label in place of words: a glyph with a name and a tip (`eye-off`, "Not recorded"). The row is one label, so the mark is not a Tab stop of its own: the name, the `disabledReason` and the tip carry the same. */
+  readonly mark?: Pick<BadgeProps, 'icon' | 'label' | 'detail' | 'tone'> | undefined;
   /** Why the choice cannot be changed. The box stays focusable, does nothing, and says why (a description and a tip); the label is muted. Print the same reason where the user reads the page when it matters. */
   readonly disabledReason?: string | undefined;
 };
@@ -61,6 +64,12 @@ function Row({ group, item, onChange }: RowProps) {
         <span className={styles.name} data-ov-part="name">
           {item.label}
         </span>
+        {item.mark === undefined ? null : (
+          <>
+            {' '}
+            <Badge icon={item.mark.icon} tone={item.mark.tone} label={item.mark.label} detail={item.mark.detail} focusable={false} />
+          </>
+        )}
         {item.note === undefined ? null : (
           <>
             {' '}

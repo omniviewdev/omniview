@@ -47,11 +47,11 @@ afterEach(() => {
 
 describe('TimeRange', () => {
   it('has two grips, each its own Tab stop, and says the window in words with its zone', () => {
-    render(<TimeRange {...base({ note: '11 changes on the graph' })} />);
+    render(<TimeRange {...base()} />);
     expect(screen.getAllByRole('slider').map((grip) => grip.getAttribute('aria-label'))).toEqual(['Window start', 'Window end']);
     expect(screen.getAllByRole('slider').every((grip) => grip.tabIndex === 0)).toBe(true);
     expect(screen.getByText('Window')).toBeTruthy();
-    expect(screen.getByText('Nov 3 to Nov 4 · 2 days · UTC · 11 changes on the graph')).toBeTruthy();
+    expect(screen.getByText('Nov 3 to Nov 4 · 2 days · UTC')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'History range' })).toBeTruthy();
   });
 

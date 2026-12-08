@@ -2,13 +2,15 @@ import { Button, Notice } from '@omniviewdev/kit';
 import type { Banner } from '../core/present';
 import styles from './Page.module.css';
 
-// What the page says about what it draws, over the view: each banner is a notice with its own tone, and the way out beside it. What a button does is the view's (`run`).
+// What the page says about what it draws, over the view: at most one banner (`present.ts` hands over one), a time or a few words and the way out. Its sentence is the notice's description, off the page. What a button does is the view's (`run`).
 
 function BannerView<Action extends string>({ banner, run }: { readonly banner: Banner<Action>; readonly run: (action: Action) => void }) {
   return (
     <Notice
       tone={banner.tone}
+      icon={banner.icon}
       title={banner.title}
+      description={banner.description}
       actions={
         banner.actions.length === 0 ? undefined : (
           <>
@@ -26,18 +28,15 @@ function BannerView<Action extends string>({ banner, run }: { readonly banner: B
           </>
         )
       }
-    >
-      {banner.message}
-    </Notice>
+    />
   );
 }
 
 export function Banners<Action extends string>({ banners, run }: { readonly banners: ReadonlyArray<Banner<Action>>; readonly run: (action: Action) => void }) {
-  return banners.length === 0 ? null : (
+  const [banner] = banners;
+  return banner === undefined ? null : (
     <div className={styles.banners}>
-      {banners.map((banner) => (
-        <BannerView key={banner.id} banner={banner} run={run} />
-      ))}
+      <BannerView banner={banner} run={run} />
     </div>
   );
 }
