@@ -2418,6 +2418,7 @@ export function Popover(input: PopoverProps): JSX.Element;
 // @public (undocumented)
 export type PopoverProps = {
     readonly label: string;
+    readonly description?: string | undefined;
     readonly face: ReactNode;
     readonly width?: PopoverWidth | undefined;
     readonly align?: 'start' | 'end' | undefined;
@@ -2495,6 +2496,18 @@ export type RatingProps = {
     readonly variant: 'stars';
     readonly count?: never;
 }) & DataAttributes;
+
+// @public
+export function Readout(input: ReadoutProps): JSX.Element;
+
+// @public (undocumented)
+export type ReadoutProps = {
+    readonly children: string;
+    readonly width?: ReadoutWidth | undefined;
+} & DataAttributes;
+
+// @public
+export type ReadoutWidth = 'short' | 'medium' | 'long';
 
 // @public
 export function ResourceCard(input: ResourceCardProps): JSX.Element;
@@ -2750,6 +2763,7 @@ export type SparklineProps = {
     readonly values: readonly number[];
     readonly scale?: SparklineScale | undefined;
     readonly max?: number | undefined;
+    readonly capacity?: number | undefined;
     readonly tone?: SparklineTone | undefined;
     readonly width?: SparklineWidth | undefined;
 } & DataAttributes;
