@@ -1,6 +1,8 @@
 package resource
 
 import (
+	"time"
+
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	sdkresource "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
 	"github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -31,6 +33,9 @@ type ConnectionState struct {
 	// answers without failing, the connection is stopped, or it leaves the plugin's list. Otherwise
 	// it is why the provider could not report the registered state.
 	ReadinessError *apperror.AppError `json:"readinessError,omitempty"`
+
+	// When the host found the connection not answering (connection_health.go). Set only with a ReadinessError that is a loss of health, never for a failed start.
+	ReadinessSince *time.Time `json:"readinessSince,omitempty"`
 
 	// Per-resource source states (resource key → source state).
 	Resources map[string]string `json:"resources"`

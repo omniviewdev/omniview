@@ -1127,3 +1127,29 @@ describe('reload', () => {
     expect(world.store.getSnapshot()).toMatchObject({ failed: false, connections: [{ key: 'main' }] });
   });
 });
+
+describe('a loss of health the host found', () => {
+  it('lists a started connection the host says is not answering as not responding, with the host\'s line and when it was found, and as connected again when the host says so', async () => {
+    const world = build();
+    const found = '2026-12-07T14:32:10Z';
+    await loadedWith(world, { acme: [{ ...record('main', 'Main', 'FAILED', NOT_RESPONDING), readinessSince: found }] });
+
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'unreachable', reason: 'The server refused the connection.', since: Date.parse(found) });
+
+    const again = world.store.refresh();
+    world.reads[1].resolve({ acme: [record('main', 'Main')] });
+    await again;
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'connected' });
+    expect(connection(world, 'acme', 'main')).not.toHaveProperty('since');
+  });
+
+  it('asks nothing of the host on its own: the only reads are the ones events and verbs ask for', async () => {
+    const world = build();
+    world.store.attach();
+    world.reads[0].resolve({ acme: [record('main', 'Main')] });
+    await flush();
+
+    expect(world.reads).toHaveLength(1);
+    expect(world.timers).toHaveLength(0);
+  });
+});
