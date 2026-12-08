@@ -103,6 +103,13 @@ export class PluginInfo {
     "declarationsKnown": boolean;
 
     /**
+     * IconURL is where the host serves the plugin's own icon, an address on the window's origin: the image the manifest names in `icon_url` (a path in
+     * the package), read from the installed package or from the source of a development link, whether or not the plugin runs. Empty: it declares none,
+     * or its file cannot serve as one. It is made by the inventory reads (ListPlugins, GetPlugin) and by no other call that returns a PluginInfo.
+     */
+    "iconUrl"?: string;
+
+    /**
      * HasPage is known only for a package that ships an extension manifest and for a development link whose dev server has answered
      * (true or false as the project says; false while it has not, so that nothing is loaded before its first generation; true for a
      * dev server that is not served by the preset, so that the window loads the page and says why there is none). A route-less
@@ -167,8 +174,8 @@ export class PluginInfo {
     static createFrom($$source: any = {}): PluginInfo {
         const $$createField1_0 = $$createType1;
         const $$createField6_0 = $$createType2;
-        const $$createField15_0 = $$createType4;
-        const $$createField16_0 = $$createType6;
+        const $$createField16_0 = $$createType4;
+        const $$createField17_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("metadata" in $$parsedSource) {
             $$parsedSource["metadata"] = $$createField1_0($$parsedSource["metadata"]);
@@ -177,10 +184,10 @@ export class PluginInfo {
             $$parsedSource["capabilities"] = $$createField6_0($$parsedSource["capabilities"]);
         }
         if ("extension" in $$parsedSource) {
-            $$parsedSource["extension"] = $$createField15_0($$parsedSource["extension"]);
+            $$parsedSource["extension"] = $$createField16_0($$parsedSource["extension"]);
         }
         if ("incompatible" in $$parsedSource) {
-            $$parsedSource["incompatible"] = $$createField16_0($$parsedSource["incompatible"]);
+            $$parsedSource["incompatible"] = $$createField17_0($$parsedSource["incompatible"]);
         }
         return new PluginInfo($$parsedSource as Partial<PluginInfo>);
     }

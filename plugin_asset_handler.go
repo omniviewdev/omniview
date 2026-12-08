@@ -9,23 +9,32 @@ import (
 	"strings"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/internal/appstate"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 )
 
+// pluginIcons answers the image a plugin declares for itself: the plugin manager, which knows whether a plugin is installed or linked to its source tree.
+type pluginIcons interface {
+	PluginIcon(id string) (plugin.IconImage, error)
+}
+
 // PluginAssetHandler serves plugin assets from the local filesystem.
 // It is used as middleware in the Wails v3 AssetOptions to handle
-// requests for plugin-specific static files (JS, CSS, images, fonts).
+// requests for plugin-specific static files (JS, CSS, images, fonts),
+// and for the icon each plugin declares (`/_/plugins/<id>/icon`).
 type PluginAssetHandler struct {
 	logger    logging.Logger
 	stateRoot *appstate.ScopedRoot
+	icons     pluginIcons
 }
 
 // NewPluginAssetHandler creates a new PluginAssetHandler.
-func NewPluginAssetHandler(logger logging.Logger, stateRoot *appstate.ScopedRoot) *PluginAssetHandler {
+func NewPluginAssetHandler(logger logging.Logger, stateRoot *appstate.ScopedRoot, icons pluginIcons) *PluginAssetHandler {
 	return &PluginAssetHandler{
 		logger:    logger,
 		stateRoot: stateRoot,
+		icons:     icons,
 	}
 }
 
@@ -95,6 +104,10 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 
 	h.logger.Debugw(ctx, "requested file", "path", requestedFilename)
 
+	if id, ok := plugin.IconRoute(requestedFilename); ok {
+		h.serveIcon(res, req, id)
+		return
+	}
 	if !isAllowed("/" + requestedFilename) {
 		respondUnauthorized()
 		return
@@ -111,6 +124,39 @@ func (h *PluginAssetHandler) ServeHTTP(res http.ResponseWriter, req *http.Reques
 	}
 
 	h.writeAsset(res, req, requestedFilename, fileData)
+}
+
+// serveIcon answers the icon of a plugin. The plugin manager reads the one file the plugin's manifest names, so no other file of a package is
+// reachable by this route. An address that carries the version of the bytes it answers with may be kept for good: another file is another address.
+func (h *PluginAssetHandler) serveIcon(res http.ResponseWriter, req *http.Request, id string) {
+	if req.Method != http.MethodGet && req.Method != http.MethodHead {
+		res.Header().Set("Allow", "GET, HEAD")
+		res.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+
+	var icon plugin.IconImage
+	var err error
+	if h.icons != nil {
+		icon, err = h.icons.PluginIcon(id)
+	}
+	if h.icons == nil || err != nil {
+		http.NotFound(res, req)
+		return
+	}
+
+	header := res.Header()
+	header.Set("Content-Type", icon.ContentType)
+	header.Set("X-Content-Type-Options", "nosniff")
+	// A picture opened by itself is a document of this origin: no script runs in it and it loads nothing.
+	header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+	if req.URL.Query().Get("v") == icon.Version {
+		header.Set("Cache-Control", "private, max-age=31536000, immutable")
+	} else {
+		header.Set("Cache-Control", "no-store")
+	}
+
+	http.ServeContent(res, req, "icon", time.Time{}, bytes.NewReader(icon.Data))
 }
 
 func (h *PluginAssetHandler) writeAsset(res http.ResponseWriter, req *http.Request, requestedFilename string, fileData []byte) {

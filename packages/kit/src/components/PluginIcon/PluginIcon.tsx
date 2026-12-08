@@ -1,0 +1,87 @@
+import { memo, useState } from 'react';
+import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Icon, type IconName } from '../Icon';
+import { isLocalSource, type KindTileTone } from '../KindTile/KindTile';
+import { STATUS_GLYPHS, type StatusRole } from '../Status/roles';
+import styles from './PluginIcon.module.css';
+
+/** The box in pixels: 16 in a dense tree or a tab, 20 in the rail, 24 beside a name in a list, 28 in the header of a page. */
+export type PluginIconSize = 16 | 20 | 24 | 28;
+
+/**
+ * The colour of the fallback glyph: the icon role (`neutral`), one of the brand hues of the design, or the colour of the surface the icon stands on (`inherit`), for a control that
+ * recolours its glyph by state, as the rail does for the entry that is open. The plugin's own image carries its own colours and takes none of these.
+ */
+export type PluginIconTone = KindTileTone | 'inherit';
+
+export type PluginIconProps = {
+  /**
+   * The plugin's own image: a path on the window's own origin (the address the host serves the plugin's icon at), never a remote or data URL. Absent, or an image that fails to load: the `fallback` glyph, in the same box.
+   */
+  readonly src?: string | undefined;
+  /** The glyph drawn while the plugin has no image, and when its image cannot be loaded. */
+  readonly fallback: IconName;
+  readonly tone?: PluginIconTone | undefined;
+  readonly size?: PluginIconSize | undefined;
+  /** The fallback glyph stands on a tint of its tone, as the plugin's tile in a list does (a 16 px glyph in the box). The plugin's own image is drawn as it is, over nothing. */
+  readonly tint?: boolean | undefined;
+  /**
+   * What is going on with the plugin, as a badge on the icon's corner (a role of `Status`): it failed, it is starting or stopping, it needs a look. The icon is never replaced by it: the plugin stays what it is and the badge says what happened to it.
+   * The badge is drawn and never announced: `label`, or the words beside the icon, say the state.
+   */
+  readonly status?: StatusRole | undefined;
+  /** Gives it a name for assistive technology: it is then an image. Without it the icon is decoration, hidden, because the name of the plugin is beside it. */
+  readonly label?: string | undefined;
+} & DataAttributes;
+
+function Mark({ src, fallback, tone = 'neutral', size = 20, tint = false, status, label, ...rest }: PluginIconProps) {
+  // The source that failed, and not whether one did: an image that is another one is tried, and the glyph stands only for the one that cannot be loaded.
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  const image = isLocalSource(src) && src !== failed ? src : undefined;
+  const named = label !== undefined && label.trim() !== '';
+  return (
+    <span
+      {...dataAttributes(rest)}
+      className={styles.root}
+      role={named ? 'img' : undefined}
+      aria-label={named ? label : undefined}
+      aria-hidden={named ? undefined : true}
+      data-ov-size={size}
+      data-ov-tone={tone}
+      data-ov-tint={tint ? 'true' : undefined}
+      data-ov-status={status}
+    >
+      <span className={styles.face} data-ov-face={image === undefined ? 'glyph' : 'image'}>
+        {image === undefined ? (
+          // 16 px in a tile and in a 16 px icon, 20 px in any other box: the glyph fills the box up to the largest of the scale.
+          <Icon name={fallback} size={tint || size === 16 ? 16 : 20} />
+        ) : (
+          <img
+            className={styles.image}
+            src={image}
+            alt=""
+            width={size}
+            height={size}
+            decoding="async"
+            draggable={false}
+            onError={() => {
+              setFailed(image);
+            }}
+          />
+        )}
+      </span>
+      {status === undefined ? null : (
+        <span className={styles.badge} data-ov-role={status}>
+          <Icon name={STATUS_GLYPHS[status]} size={12} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The icon of a plugin: the image the plugin declares for itself, else a glyph, in a fixed square, with the state the plugin is in as a badge on its corner. Whatever happens to the plugin (it fails, it starts again, it needs a look) the
+ * icon stays and the badge says it, so a plugin is found by its own mark in a state as in any other. The box is the same whether the image has loaded, failed or not arrived yet, and the badge is outside the layout: nothing moves.
+ * The icon is decoration unless it has a `label`. Props are closed: no `className`, no `style`; `data-*` passes through.
+ */
+export const PluginIcon = memo(Mark);

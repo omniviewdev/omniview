@@ -1,4 +1,4 @@
-import type { IconName } from '@omniviewdev/kit';
+import type { IconName, StatusRole } from '@omniviewdev/kit';
 import type { PageMemory } from '../../../page';
 import type { ShellAccent } from '../../../plugins/contract/v1';
 import type { PluginSource } from '../../../plugins/host/contributions';
@@ -62,8 +62,14 @@ export type PluginsModelDeps = {
   readonly memory?: PageMemory | undefined;
 };
 
-/** The glyph and colour that stand for a plugin: the rail's own (the plugin's contribution says them), so a plugin looks the same in the rail and in the list, and the host's own glyph for one that has none. */
-export type Tile = { readonly icon: IconName; readonly accent: ShellAccent | undefined };
+/** The glyph and colour that stand for a plugin when it has no image: the rail's own (the plugin's contribution says them), so a plugin looks the same in the rail and in the list, and the host's own glyph for one that has none. */
+type Placed = { readonly icon: IconName; readonly accent: ShellAccent | undefined };
+
+/**
+ * What stands for a plugin in a row and in the header: its own icon (`image`, where the host serves it) and, while it has none or it cannot be loaded, the glyph and the colour of the rail's entry; and what has happened to the plugin as a badge on it
+ * (`status`: a fault, work under way, running with errors; none for a plugin that runs or that the person turned off). The icon stays whatever the state: the state is a badge on it, and the plugin is found by its mark in a state as in any other.
+ */
+export type Tile = Placed & { readonly image: string | undefined; readonly status: StatusRole | undefined };
 
 /** One plugin as the list draws it. The same object until something it says changes. */
 export type RowView = {
@@ -126,6 +132,7 @@ function sameInstalled(a: Installed, b: Installed): boolean {
     a.versionIdentity === b.versionIdentity &&
     a.revision === b.revision &&
     a.declarationsKnown === b.declarationsKnown &&
+    a.iconUrl === b.iconUrl &&
     a.description === b.description &&
     a.publisher === b.publisher &&
     a.license === b.license &&
@@ -152,12 +159,25 @@ const reasonOf = (availability: Availability): string => (availability.available
 const sameActions = (a: Actions, b: Actions): boolean => (['retry', 'reload', 'enable', 'disable', 'uninstall'] as const).every((name) => a[name].available === b[name].available && reasonOf(a[name]) === reasonOf(b[name]));
 
 const sameRow = (a: RowView, b: RowView): boolean =>
-  a.op === b.op && a.tile.icon === b.tile.icon && a.tile.accent === b.tile.accent && sameInstalled(a.plugin, b.plugin) && sameState(a.state, b.state) && sameActions(a.actions, b.actions);
+  a.op === b.op && a.tile.icon === b.tile.icon && a.tile.accent === b.tile.accent && a.tile.image === b.tile.image && a.tile.status === b.tile.status && sameInstalled(a.plugin, b.plugin) && sameState(a.state, b.state) && sameActions(a.actions, b.actions);
 
-const NEUTRAL_TILE: Tile = { icon: DEFAULT_RAIL_ICON, accent: undefined };
+const NEUTRAL_TILE: Placed = { icon: DEFAULT_RAIL_ICON, accent: undefined };
 
-/** The tile the rail gives a plugin whose interface has loaded; nothing for one that has not (it is loading, or did not load). */
-function placedOf(entry: PluginEntry | undefined): Tile | undefined {
+/** The badge a plugin's state puts on its icon: the fault, work under way, a plugin that runs with errors. None for the rest: a plugin that runs, or that the person turned off, is its own icon and nothing more. */
+function badgeOf(state: State): StatusRole | undefined {
+  if (state.faulted) {
+    return 'error';
+  }
+
+  if (state.busy) {
+    return 'progress';
+  }
+
+  return state.kind === 'degraded' ? 'attention' : undefined;
+}
+
+/** The glyph and colour the rail gives a plugin whose interface has loaded; nothing for one that has not (it is loading, or did not load). */
+function placedOf(entry: PluginEntry | undefined): Placed | undefined {
   const placed = entry?.phase === 'ready' ? railOf([entry])[0] : undefined;
   return placed === undefined ? undefined : { icon: placed.icon, accent: placed.accent };
 }
@@ -184,8 +204,8 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
   const patches = new Map<string, Patch>();
   const ops = new Map<string, Operation>();
   let held = new Map<string, PluginEntry>();
-  /** The tile each plugin was last placed with by the window's interface for it. */
-  const tiles = new Map<string, Tile>();
+  /** The glyph and colour each plugin was last placed with by the window's interface for it. */
+  const tiles = new Map<string, Placed>();
   let rows = new Map<string, RowView>();
   let status: ListState['status'] = 'loading';
   let selected: string | null = null;
@@ -223,13 +243,21 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
     const entry = held.get(id);
     const state = stateOf({ installed, entry, removing: false });
     const op = ops.get(id) ?? null;
-    // A plugin's accent does not change when its interface loads again: while the window's entry for it is loading or failed, the tile it was last placed with stands.
+    // A plugin's accent does not change when its interface loads again: while the window's entry for it is loading or failed, the glyph and colour it was last placed with stand.
     const placed = placedOf(entry);
     if (placed !== undefined) {
       tiles.set(id, placed);
     }
 
-    return { id, plugin: installed, tile: placed ?? tiles.get(id) ?? NEUTRAL_TILE, state, op, actions: actionsOf(installed, state, op) };
+    const { icon, accent } = placed ?? tiles.get(id) ?? NEUTRAL_TILE;
+    return {
+      id,
+      plugin: installed,
+      tile: { icon, accent, image: installed.iconUrl === '' ? undefined : installed.iconUrl, status: badgeOf(state) },
+      state,
+      op,
+      actions: actionsOf(installed, state, op),
+    };
   };
 
   const notifyRow = (id: string): void => {
@@ -613,5 +641,5 @@ export function createPluginsModel(deps: PluginsModelDeps): PluginsModel {
 
 /** A plugin of which only the id is known. */
 function emptyInstalled(id: string): Installed {
-  return { id, name: id, version: '', versionIdentity: '', revision: '', installedAt: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], dependencies: [], capabilities: [], declarationsKnown: false, hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
+  return { id, name: id, version: '', versionIdentity: '', revision: '', installedAt: '', description: '', publisher: '', license: '', category: '', repository: '', website: '', tags: [], dependencies: [], capabilities: [], declarationsKnown: false, iconUrl: '', hasSettings: false, builtin: false, enabled: true, devMode: false, releaseChannel: '', phase: 'Failed' };
 }

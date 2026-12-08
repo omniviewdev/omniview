@@ -2597,6 +2597,28 @@ export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' |
 // @public
 export function parseInstant(text: string): bigint | undefined;
 
+// Warning: (ae-forgotten-export) The symbol "Mark" needs to be exported by the entry point index.d.ts
+//
+// @public
+export const PluginIcon: MemoExoticComponent<typeof Mark>;
+
+// @public (undocumented)
+export type PluginIconProps = {
+    readonly src?: string | undefined;
+    readonly fallback: IconName;
+    readonly tone?: PluginIconTone | undefined;
+    readonly size?: PluginIconSize | undefined;
+    readonly tint?: boolean | undefined;
+    readonly status?: StatusRole | undefined;
+    readonly label?: string | undefined;
+} & DataAttributes;
+
+// @public
+export type PluginIconSize = 16 | 20 | 24 | 28;
+
+// @public
+export type PluginIconTone = KindTileTone | 'inherit';
+
 // @public
 export function Popover(input: PopoverProps): JSX.Element;
 

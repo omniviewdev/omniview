@@ -1,0 +1,174 @@
+@layer ov.components {
+  /* The icon of a plugin: a fixed square that holds the plugin's own image, or the fallback glyph, with the state the plugin is in as a badge on its corner. The box is the same whether the image has loaded,
+     failed or not arrived yet, and the badge is outside the layout, so nothing about the icon moves. --_badge is the badge's diameter, which follows the box. */
+  .root {
+    --_tone: var(--ov-icon);
+    --_badge: 10px;
+    /* The clear space around the badge, cut out of the face so that the badge reads on any surface, in any state of the control around it (the rail's fills change by hover, by open and by focus). */
+    --_gap: 2px;
+
+    position: relative;
+    display: inline-flex;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    /* Inline callers align the icon, not the changing baseline of its face. */
+    vertical-align: middle;
+    color: var(--_tone);
+  }
+
+  .root[data-ov-size='16'] {
+    --_badge: 8px;
+
+    width: 16px;
+    height: 16px;
+  }
+
+  .root[data-ov-size='20'] {
+    --_badge: 10px;
+
+    width: 20px;
+    height: 20px;
+  }
+
+  .root[data-ov-size='24'] {
+    --_badge: 12px;
+
+    width: 24px;
+    height: 24px;
+  }
+
+  .root[data-ov-size='28'] {
+    --_badge: 12px;
+
+    width: 28px;
+    height: 28px;
+  }
+
+  /* What the box holds, and the one thing the badge cuts into: the tint, the image or the glyph. */
+  .face {
+    display: flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    border-radius: var(--ov-radius-control);
+  }
+
+  /* The plugin's image in the glyph's box: contained, whole, never the pointer's target. */
+  .image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+  }
+
+  /* A tint, for the glyph of a plugin that has no image: the glyph in the hue of its tone over a tint of that hue (the mock's 24% of the hue over the island); a plugin with no hue is the mock's neutral avatar, in the muted text colour.
+     The plugin's own image is drawn over nothing. */
+  .root[data-ov-tint='true'] > .face[data-ov-face='glyph'] {
+    /* stylelint-disable-next-line function-disallowed-list -- the tint is the mock's own, 24% of the hue over the island, which the token scale does not carry */
+    --_fill: color-mix(in srgb, var(--_tone) 24%, var(--ov-bg-island));
+
+    background-color: var(--_fill);
+  }
+
+  .root[data-ov-tint='true'][data-ov-tone='neutral'] {
+    --_tone: var(--ov-fg-muted);
+  }
+
+  /* The glyph takes the colour of the surface it stands on, which the control around it sets by state. */
+  .root[data-ov-tone='inherit'] {
+    color: inherit;
+  }
+
+  .root[data-ov-tone='orange'] {
+    --_tone: var(--ov-brand-orange);
+  }
+
+  .root[data-ov-tone='green'] {
+    --_tone: var(--ov-brand-green);
+  }
+
+  .root[data-ov-tone='blue'] {
+    --_tone: var(--ov-brand-blue);
+  }
+
+  .root[data-ov-tone='purple'] {
+    --_tone: var(--ov-brand-purple);
+  }
+
+  .root[data-ov-tone='pink'] {
+    --_tone: var(--ov-brand-pink);
+  }
+
+  .root[data-ov-tone='red'] {
+    --_tone: var(--ov-brand-red);
+  }
+
+  .root[data-ov-tone='teal'] {
+    --_tone: var(--ov-brand-teal);
+  }
+
+  /* The badge: the glyph of the state's role (the four status glyphs and the play glyph pin their own paints), over the corner, 2 px beyond it. */
+  .badge {
+    position: absolute;
+    inset-block-end: -2px;
+    inset-inline-end: -2px;
+    display: flex;
+    width: var(--_badge);
+    height: var(--_badge);
+    color: var(--ov-icon);
+    pointer-events: none;
+  }
+
+  .badge > svg[data-ov-size] {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* The loader is an arc of ink: in the accent, and thick enough to read at the size of a badge. */
+  .badge[data-ov-role='progress'] {
+    color: var(--ov-accent);
+  }
+
+  .badge[data-ov-role='progress'] path {
+    stroke-width: 3;
+  }
+
+  /* The corner the badge covers is cut out of the face, with the clear space around it, whatever the face holds. */
+  .root[data-ov-status] > .face {
+    mask-image: radial-gradient(
+      circle at calc(100% + 2px - var(--_badge) / 2) calc(100% + 2px - var(--_badge) / 2),
+      transparent calc(var(--_badge) / 2 + var(--_gap)),
+      currentcolor calc(var(--_badge) / 2 + var(--_gap) + 0.5px)
+    );
+  }
+
+  .root[data-ov-status]:dir(rtl) > .face {
+    mask-image: radial-gradient(
+      circle at calc(var(--_badge) / 2 - 2px) calc(100% + 2px - var(--_badge) / 2),
+      transparent calc(var(--_badge) / 2 + var(--_gap)),
+      currentcolor calc(var(--_badge) / 2 + var(--_gap) + 0.5px)
+    );
+  }
+
+  /* Work under way: the loader turns, under the same two gates as every motion of the kit: the window's own motion setting and the system's. */
+  :where(:root:not([data-ov-motion='reduced'])) .badge[data-ov-role='progress'] > svg {
+    animation: spin 1.2s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(:root:not([data-ov-motion='normal'])) .badge[data-ov-role='progress'] > svg {
+      animation: none;
+    }
+  }
+}

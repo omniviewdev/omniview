@@ -258,7 +258,8 @@ function pagesOf({ tabs, plugins, contributions, nodes, frames, names, remembere
   const only = scope.plugin;
   const entries = plugins.getSnapshot();
   const rail = railOf(entries);
-  const glyphs = new Map([...rail, ...failedOf(entries)].map((entry) => [entry.id, entry.icon]));
+  // The palette draws a plugin's home by one glyph, with no room for the badge of a state: a plugin that did not load has the fault glyph, as it always had; the rail and the page of plugins draw its own icon with the badge on it.
+  const glyphs = new Map([...rail, ...failedOf(entries)].map((entry) => [entry.id, entry.status === 'error' ? 'status-error' : entry.icon]));
   const wanted = inRailOrder(entries).filter((entry) => only === null || entry.id === only);
   const active = activeRoute(tabs);
   const onScreen = active?.plugin;

@@ -20,6 +20,8 @@ export type InventoryEntry = {
   readonly revision: string;
   readonly installedAt?: string | undefined;
   readonly declarationsKnown: boolean;
+  /** Where the host serves the plugin's own icon: an address on the window's origin that the host made from the image the manifest names. Absent: the plugin declares none, or its file cannot serve as one. The member that holds the manifest's own text of it (`metadata.icon_url`) is not read. */
+  readonly iconUrl?: string | undefined;
   readonly capabilities?: readonly string[] | null | undefined;
   readonly metadata: {
     readonly name: string;
@@ -56,6 +58,8 @@ export type Installed = {
   readonly dependencies: readonly string[];
   readonly capabilities: readonly string[];
   readonly declarationsKnown: boolean;
+  /** Where the host serves the plugin's own icon (`InventoryEntry.iconUrl`); empty for a plugin that has none. */
+  readonly iconUrl: string;
   readonly hasSettings: boolean;
   readonly builtin: boolean;
   readonly enabled: boolean;
