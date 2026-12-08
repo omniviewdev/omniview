@@ -643,10 +643,10 @@ describe('the keyboard', () => {
 });
 
 describe('what the page never does', () => {
-  it('draws no control that changes a credential: only the list page\'s own, the control of each row and the detail\'s Close', async () => {
+  it('draws no control that changes a credential but the detail\'s Delete (which asks first): the list page\'s own, the control of each row, the detail\'s Close and Delete', async () => {
     await drawn();
     const names = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
-    const allowed = /^(Refresh Credentials|Add filter|State|Kind|Plugin|Name|Used by|Updated|Show details of .+|Close)$/;
+    const allowed = /^(Refresh Credentials|Add filter|State|Kind|Plugin|Name|Used by|Updated|Show details of .+|Close|Delete)$/;
     expect(names.filter((name) => !allowed.test(name))).toEqual([]);
     expect(screen.queryAllByRole('menuitem')).toEqual([]);
   });
@@ -1071,5 +1071,72 @@ describe('the header after Refresh', () => {
     expect(screen.queryAllByText('Refreshing…')).toHaveLength(0);
     expect(screen.queryByRole('article', { name: 'Success: Refresh Credentials' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Refresh Credentials' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+});
+
+describe('deleting a credential', () => {
+  const deleteDialog = (): HTMLElement => screen.getByRole('dialog', { name: 'Delete credential' });
+  const removals = (twin: Twin) => twin.calls.filter((call) => call.name === 'remove');
+  const ask = (name: string): void => {
+    press(`Show details of ${name}`);
+    fireEvent.click(within(detailOf()).getByRole('button', { name: 'Delete' }));
+  };
+
+  it('asks first: the dialog names the credential, Cancel leaves everything as it was, and the host is asked nothing', async () => {
+    const { twin } = await drawn();
+    ask('dev-login');
+    expect(within(deleteDialog()).getByText('dev-login')).toBeInTheDocument();
+    fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Delete credential' })).toBeNull();
+    expect(removals(twin)).toEqual([]);
+    expect(labels()).toContain('dev-login');
+  });
+
+  it('deletes at the host once confirmed, reads the list again without it, and puts the detail away', async () => {
+    const { twin } = await drawn();
+    ask('dev-login');
+    fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Delete' }));
+    await flush();
+    expect(removals(twin)).toMatchObject([{ plugin: 'atlas', id: 'cr-dev-login' }]);
+    expect(screen.queryByRole('dialog', { name: 'Delete credential' })).toBeNull();
+    expect(labels()).not.toContain('dev-login');
+    expect(labels()).toHaveLength(15);
+    expect(within(detailOf()).queryByRole('heading', { level: 2 })).toBeNull();
+  });
+
+  it('asks for the name to be typed before it deletes a credential that connections use, and says what that does to them', async () => {
+    const { twin } = await drawn();
+    ask('ci-token');
+    expect(deleteDialog()).toHaveTextContent('2 connections use it and are refused its next start');
+    fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Delete' }));
+    await flush();
+    expect(removals(twin)).toEqual([]);
+    fireEvent.change(within(deleteDialog()).getByRole('textbox', { name: 'Type ci-token to confirm' }), { target: { value: 'ci-token' } });
+    fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Delete' }));
+    await flush();
+    expect(removals(twin)).toHaveLength(1);
+    expect(labels()).not.toContain('ci-token');
+  });
+
+  it('says why when the host refuses, keeps the dialog and the credential, and deletes when the person asks again', async () => {
+    const { twin } = await drawn();
+    twin.fail('remove', 'atlas', refusal('omniview:credential/store-unavailable', 'CREDENTIAL_STORE_IO', 424, 'Omniview could not read or write the credential store. Try again.'));
+    ask('dev-login');
+    const before = deleteDialog().textContent ?? '';
+    fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Delete' }));
+    await flush();
+    expect((deleteDialog().textContent ?? '').length).toBeGreaterThan(before.length);
+    expect(labels()).toContain('dev-login');
+    twin.fail('remove', 'atlas', undefined);
+    fireEvent.click(within(deleteDialog()).getByRole('button', { name: 'Delete' }));
+    await flush();
+    expect(screen.queryByRole('dialog', { name: 'Delete credential' })).toBeNull();
+    expect(labels()).not.toContain('dev-login');
+  });
+
+  it('offers no Delete for a binding whose credential is gone', async () => {
+    await drawn();
+    press('Show details of Missing credential');
+    expect(within(detailOf()).queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 });

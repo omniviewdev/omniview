@@ -94,7 +94,7 @@ export type World = {
   readonly damaged?: Readonly<Record<string, readonly string[]>> | undefined;
 };
 
-export type Call = { readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset'; readonly plugin?: string | undefined; readonly connection?: string | undefined };
+export type Call = { readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove'; readonly plugin?: string | undefined; readonly connection?: string | undefined; readonly id?: string | undefined };
 
 export type Twin = {
   readonly client: CredentialsClient;
@@ -214,6 +214,12 @@ export function createTwin(initial: World): Twin {
         }
 
         return world.status;
+      }),
+    // The host removes the credential, one it cannot read included, and tells the windows. A failed delete (`fail('remove', plugin, error)`) rejects with the error alone and removes nothing.
+    remove: async (plugin, id) =>
+      serve({ name: 'remove', plugin, id }, new AbortController().signal, () => {
+        world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).filter((credential) => credential.id !== id) } };
+        notify({ kind: 'changed', plugin, credential: id, change: 'deleted' });
       }),
     onEvent: (listener) => {
       events.add(listener);

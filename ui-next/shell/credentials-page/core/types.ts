@@ -77,6 +77,8 @@ export type CredentialsClient = {
   readonly onInventoryChanged: (listener: () => void) => () => void;
   /** `ResetCredentialStore`: erases every stored credential and binding of every plugin on this installation, and answers the status afterwards. It sends the one value the host accepts. A failed reset rejects with the error alone: the status is read afterwards. */
   readonly reset: () => Promise<WireStatus>;
+  /** `DeleteCredential`: removes one credential of a plugin, one the host cannot read and an issued one included. A connection bound to it is refused its next start until its slot is bound to another credential or cleared. Rejects with the host's error. */
+  readonly remove: (plugin: string, id: string) => Promise<void>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };

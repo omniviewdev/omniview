@@ -1,15 +1,17 @@
+import { useState } from 'react';
 import { EmptyState, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Status, compactAge, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
 import { capWords } from './core/leases';
 import { stampOf } from './core/text';
 import type { Face, Row } from './core/types';
-import { MISSING, PAGE } from './core/words';
+import { DELETE, MISSING, PAGE } from './core/words';
 import styles from './CredentialsPage.module.css';
+import { DeleteDialog } from './DeleteDialog';
 import { tileOf } from './look';
 import type { CredentialsStore } from './store';
 
 // The detail of the credential on screen, as the quick-view panel of the window's other pages: its glyph, name and state at the top, its facts, and under them the sections of what it is: where its lease stands, which credentials it reads (the inputs of an
 // issued credential), and what uses it (the connections bound to it, and the issued credentials that read it). Metadata only, whatever the credential is: the host's service answers none of what a credential holds, and nothing here asks for it. Nothing here
-// changes a credential in this slice.
+// changes a credential but the Delete of its header, which asks first (`DeleteDialog`).
 
 const statusOf = (face: Face): PageHeaderState => (face.role === 'progress' ? { role: 'progress', label: face.word } : { role: face.role, label: face.word });
 
@@ -136,9 +138,34 @@ function UsedBy({ row, select }: { readonly row: Row; readonly select: (key: str
   );
 }
 
-type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'retry' | 'select'> };
+type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'remove' | 'retry' | 'select'> };
+
+/** A record the host can delete: a credential it can read, and one it cannot (it has an id and nothing more). A binding whose credential is gone, a damaged record of bindings and a plugin's problem are not credentials. */
+const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credential' || row.form === 'unreadable' || row.form === 'damaged');
 
 export function Detail({ row, store }: DetailProps) {
+  // The deletion a person is asked to confirm: the key of the row it is on (choosing another puts the dialog away), whether the host is deleting, and why it could not, in words.
+  const [asked, setAsked] = useState<string | undefined>(undefined);
+  const [pending, setPending] = useState(false);
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+  const leave = (): void => {
+    setAsked(undefined);
+    setFailure(undefined);
+  };
+
+  const confirm = (target: Row): void => {
+    setPending(true);
+    void store.remove(target.plugin, target.id).then((why) => {
+      setPending(false);
+      if (why === undefined) {
+        leave();
+        store.dismiss();
+      } else {
+        setFailure(why);
+      }
+    });
+  };
+
   return (
     <aside className={styles.detail} aria-label="Credential details" data-cu-part="detail">
       {row === undefined ? (
@@ -157,7 +184,14 @@ export function Detail({ row, store }: DetailProps) {
                   store.retry(row.plugin);
                 },
               }
-              : undefined
+              : deletable(row)
+                ? {
+                  label: DELETE.confirm,
+                  onSelect: () => {
+                    setAsked(row.key);
+                  },
+                }
+                : undefined
           }
           onClose={store.dismiss}
         >
@@ -168,6 +202,17 @@ export function Detail({ row, store }: DetailProps) {
           <UsedBy row={row} select={store.select} />
         </InspectorPanel>
       )}
+      {row !== undefined && asked === row.key ? (
+        <DeleteDialog
+          row={row}
+          pending={pending}
+          failure={failure}
+          onConfirm={() => {
+            confirm(row);
+          }}
+          onCancel={leave}
+        />
+      ) : null}
     </aside>
   );
 }

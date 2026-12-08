@@ -88,6 +88,8 @@ export type CredentialsStore = {
   readonly cancel: () => void;
   /** A person confirmed the reset of the credential store (the page asks only through its dialog, and never for a store whose state a reset does not end, unless the reset a person confirmed failed). Erases every stored credential and binding, and reads everything again once it ended. Resolves when the reset ended, and never rejects: how it ended is `reset` of the snapshot. */
   readonly reset: () => Promise<void>;
+  /** A person confirmed the deletion of a credential (the page asks only through its dialog). Resolves with `undefined` once the host removed it, and with one line of why not otherwise; never rejects. The plugin's credentials and bindings are read again at once. */
+  readonly remove: (plugin: string, id: string) => Promise<string | undefined>;
   /** The person chose a credential to see. */
   readonly select: (key: string) => void;
   /** The person closed the detail: nothing is shown until another credential is chosen. */
@@ -570,6 +572,19 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     };
   };
 
+  /** Asks for one plugin's credentials and bindings to be read again, as a person's own request (Retry, and what follows a deletion). */
+  const readAgain = (plugin: string): void => {
+    if (!listening) {
+      return;
+    }
+
+    cancelled = false;
+    reset = undefined;
+    person = true;
+    wants = { ...wants, credentials: new Set([...wants.credentials, plugin]), bindings: new Set([...wants.bindings, plugin]) };
+    void drain();
+  };
+
   return {
     subscribe: (listener) => {
       listeners.add(listener);
@@ -607,16 +622,17 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       void drain();
       await Promise.all([over, states]);
     },
-    retry: (plugin) => {
-      if (!listening) {
-        return;
+    retry: readAgain,
+    remove: async (plugin, id) => {
+      try {
+        await client.remove(plugin, id);
+      } catch (error) {
+        const failure = failureOf(parseAppError(error));
+        return failure.kind === 'cancelled' ? undefined : failure.text;
       }
 
-      cancelled = false;
-      reset = undefined;
-      person = true;
-      wants = { ...wants, credentials: new Set([...wants.credentials, plugin]), bindings: new Set([...wants.bindings, plugin]) };
-      void drain();
+      readAgain(plugin);
+      return undefined;
     },
     cancel: () => {
       if (!listening || !reading) {

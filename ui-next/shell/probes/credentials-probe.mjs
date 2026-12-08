@@ -35,6 +35,7 @@
 //                               id-wrap          the Id of a credential is a long text that wraps over several lines                            -> layout.id
 //                               chain-hidden     the section of the credentials an issued credential reads is not drawn                         -> scene.chain
 //                               refusal-hidden   the notice of a refused connection under the credential's Used by is not drawn                -> scene.refusal
+//                               delete-hidden    the delete dialog is not drawn when Delete is pressed                                          -> scene.delete
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -52,6 +53,7 @@
 //                     (read by scrolling the table through) with its plugin, type, kind, state and the connections that use it, the count under the table, and the first one in the detail
 //   scene.chain       the chain, in the filled store: an issued credential shows the credential it reads (its name and state, the input it fills), a credential shows the issued credentials that read it, and a failure of an input names it and says what helps; no word says Unknown
 //   scene.refusal     a connection the host refused to start on a credential: the credential's detail says why, in one notice inside the detail that names the connection and holds the page's words for the host's code
+//   scene.delete      Delete in the detail of a credential asks first, in a dialog that names it and is inside the window; one nothing uses is confirmed in one press, one that connections use asks for its name before Delete works; Cancel asks the host nothing, and the confirmed deletion reaches the host once and takes the credential off the list
 //   a11y.axe          axe-core finds no violation in the page, in every scene
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
@@ -82,7 +84,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -215,6 +217,7 @@ Object.assign(CONTROLS, {
   },
   'chain-hidden': { section: 'scenes', scenes: ['filled'], named: 'scene.chain', allowed: ['scene.chain'], plant: style('[data-cu-part="inputs"] { display: none !important; }') },
   'refusal-hidden': { section: 'refusal', scenes: ['filled'], named: 'scene.refusal', allowed: ['scene.refusal'], plant: style('[data-cu-part="refusal"] { display: none !important; }') },
+  'delete-hidden': { section: 'delete', scenes: ['filled'], named: 'scene.delete', allowed: ['scene.delete'], plant: style('dialog[data-cu-part="delete-dialog"] { display: none !important; }') },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -950,6 +953,95 @@ async function refusalSection(browser, engine, viewportName, viewport, origin, p
   return out;
 }
 
+const DELETE_DIALOG = 'dialog[data-cu-part="delete-dialog"]';
+
+/** What the delete dialog says and holds now, or null when it is not open: its frame in the window, its title, its words, its field for the name (when it has one, by its accessible name: its own label, what labels it by reference, or the label element that is for it) and whether Delete is off. */
+const DELETE_READ = (selector) => {
+  const nameOf = (element) => {
+    const direct = (element.getAttribute('aria-label') ?? '').trim();
+    if (direct !== '') return direct;
+    const by = (element.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean).map((id) => document.getElementById(id)?.textContent ?? '').join(' ').trim();
+    return by !== '' ? by : [...(element.labels ?? [])].map((label) => label.textContent ?? '').join(' ').trim();
+  };
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const frame = (dialog.querySelector('[data-ov-part="frame"]') ?? dialog).getBoundingClientRect();
+  const field = dialog.querySelector('input');
+  const confirm = [...dialog.querySelectorAll('button')].find((button) => (button.textContent ?? '').trim().startsWith('Delete'));
+  return {
+    iw: window.innerWidth,
+    ih: window.innerHeight,
+    frame: { x: Math.round(frame.left), y: Math.round(frame.top), r: Math.round(frame.right), b: Math.round(frame.bottom), w: Math.round(frame.width) },
+    title: (dialog.querySelector('h2')?.textContent ?? '').trim(),
+    text: (dialog.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    field: field === null ? null : { name: nameOf(field), value: field.value },
+    confirm: confirm === undefined ? null : { off: confirm.getAttribute('aria-disabled') === 'true' },
+  };
+};
+
+/** Delete in the detail: it asks in a dialog that names the credential and is inside the window; a credential that connections use asks for its name first; Cancel asks the host nothing; the confirmed deletion reaches the host once and the credential leaves the list. */
+async function deleteSection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled');
+  const removals = async () => page.evaluate(() => window.__twin.calls.filter((call) => call.name === 'remove').length);
+  const open = async () => page.waitForSelector(`${DELETE_DIALOG}[open]`, { timeout: 4000 }).then(() => true, () => false);
+  const ask = async (name) => {
+    if (!(await page.evaluate(SELECT, name))) return false;
+    await sleep(150);
+    await page.locator('[data-cu-part="detail"] button', { hasText: /^Delete/ }).click();
+    return open();
+  };
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const inWindow = (read) => read.frame.w > 200 && read.frame.x >= -1 && read.frame.y >= -1 && read.frame.r <= read.iw + 1 && read.frame.b <= read.ih + 1;
+  try {
+    for (const error of errors) fail('page.error', `delete: ${error}`);
+    if (plant !== undefined) await plant(page);
+    // A credential nothing uses: one press confirms it, so there is no field, and Cancel leaves it as it was.
+    if (!(await ask('dev-login'))) fail('scene.delete', 'the dialog is not open after Delete was pressed in the detail of dev-login');
+    else {
+      const read = await page.evaluate(DELETE_READ, DELETE_DIALOG);
+      if (read === null || read.title !== 'Delete credential' || !read.text.includes('dev-login') || read.field !== null || read.confirm === null || read.confirm.off || !inWindow(read)) {
+        fail('scene.delete', `the dialog of dev-login is ${JSON.stringify(read)} (wanted open, titled Delete credential, naming dev-login, inside the window, with no field and Delete on)`);
+      }
+
+      await shot('delete-dialog');
+      await page.locator(`${DELETE_DIALOG} button`, { hasText: 'Cancel' }).click();
+      await sleep(250);
+      if ((await page.evaluate(DELETE_READ, DELETE_DIALOG)) !== null || (await removals()) !== 0) fail('scene.delete', `after Cancel the dialog is ${(await page.evaluate(DELETE_READ, DELETE_DIALOG)) === null ? 'gone' : 'still open'} and the host was asked ${await removals()} times to delete (wanted gone, never)`);
+    }
+
+    // A credential that connections use: Delete does nothing before its name is typed, and then it reaches the host once.
+    if (!(await ask('ci-token'))) fail('scene.delete', 'the dialog is not open after Delete was pressed in the detail of ci-token');
+    else {
+      const read = await page.evaluate(DELETE_READ, DELETE_DIALOG);
+      if (read === null || read.field === null || read.field.name !== 'Type ci-token to confirm' || read.field.value !== '' || read.confirm === null || !read.confirm.off || !read.text.includes('2 connections use it and are refused its next start') || !inWindow(read)) {
+        fail('scene.delete', `the dialog of ci-token is ${JSON.stringify(read)} (wanted open, inside the window, with the field "Type ci-token to confirm" empty, Delete off, and what it does to the 2 connections that use it)`);
+      }
+
+      await shot('delete-dialog-used');
+      // Delete is off until the name is typed: it stays focusable and says why (`aria-disabled`), so the press is the page's own, not the driver's (which waits for an enabled control).
+      await page.evaluate((selector) => [...document.querySelector(selector).querySelectorAll('button')].find((button) => (button.textContent ?? '').trim().startsWith('Delete'))?.click(), DELETE_DIALOG);
+      await sleep(250);
+      if ((await removals()) !== 0) fail('scene.delete', `the host was asked to delete ci-token before its name was typed (${await removals()} times, wanted 0)`);
+      await page.locator(`${DELETE_DIALOG} input`).fill('ci-token');
+      await sleep(150);
+      await page.locator(`${DELETE_DIALOG} button`, { hasText: /^Delete/ }).click();
+      await sleep(500);
+      const gone = !(await page.evaluate(SELECT, 'ci-token'));
+      if ((await removals()) !== 1 || (await page.evaluate(DELETE_READ, DELETE_DIALOG)) !== null || !gone) fail('scene.delete', `after the name was typed and Delete pressed the host was asked ${await removals()} times (wanted once), the dialog is ${(await page.evaluate(DELETE_READ, DELETE_DIALOG)) === null ? 'gone' : 'open'} (wanted gone), ci-token is ${gone ? 'off' : 'still on'} the list (wanted off)`);
+    }
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 
 const dist = buildFixture();
@@ -968,6 +1060,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'idle') return idleSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'reset') return resetSection(browser, engine, viewportName, viewport, origin, plant, scenes ?? RESET_FLOWS);
   if (section === 'refusal') return refusalSection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'delete') return deleteSection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }
 
