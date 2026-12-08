@@ -215,31 +215,34 @@ describe('the detail it opens', () => {
 
     const list = within(screen.getByRole('dialog')).getByRole('list', { name: 'Clients' });
     const glyphs = [...list.querySelectorAll('svg')].map((glyph) => glyph.getAttribute('data-ov-glyph'));
-    expect(glyphs).toEqual(['square-terminal', 'search', 'globe', 'plug']);
+    expect(glyphs).toEqual(['square-terminal', 'gauge', 'eye', 'plug']);
   });
 
-  it('asks the host to keep the detail coming while it is open, by its own lease, and ends the lease when it is closed', () => {
+  it('asks the host to keep the detail coming while it is open, by a lease of its own, and ends the lease when it is closed', async () => {
     const { host, mark } = setup();
     expect(host.status).toHaveBeenCalledTimes(1);
     expect(host.watch).not.toHaveBeenCalled();
 
     fireEvent.click(trigger());
     expect(host.watch).toHaveBeenCalledTimes(1);
-    const [window] = host.watch.mock.calls[0] ?? [];
-    expect(window).toMatch(/^w[a-z0-9]{2,}$/);
+    const [lease] = host.watch.mock.calls[0] ?? [];
+    expect(lease).toMatch(/^w[a-z0-9]+\.1$/);
     expect(mark).toHaveBeenLastCalledWith(PANEL_OPEN);
 
     act(() => {
       vi.advanceTimersByTime(WATCH_INTERVAL_MS);
     });
     expect(host.watch).toHaveBeenCalledTimes(2);
-    expect(host.watch).toHaveBeenLastCalledWith(window);
+    expect(host.watch).toHaveBeenLastCalledWith(lease);
     expect(host.unwatch).not.toHaveBeenCalled();
 
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
-    // The host is told at once, and not left to let the lease run out; the trace has a mark at each end of the stretch the detail was on screen.
-    expect(host.unwatch).toHaveBeenCalledExactlyOnceWith(window);
+    // The host is told when the last ask has answered, and not left to let the lease run out; the trace has a mark at each end of the stretch the detail was on screen.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(host.unwatch).toHaveBeenCalledExactlyOnceWith(lease);
     expect(mark.mock.calls.map(([stage]) => stage)).toEqual([PANEL_OPEN, PANEL_CLOSE]);
     act(() => {
       vi.advanceTimersByTime(10 * WATCH_INTERVAL_MS);

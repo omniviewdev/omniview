@@ -6,16 +6,16 @@ import { faceOf, parseStatus, sameFace, type WkPerfFace, type WkPerfLive, type W
 /** How often a window that shows the detail asks the host to keep it coming. The host's lease is eight seconds, so a missed ask is not the end of it, and the ask is rarer than the events it keeps. */
 export const WATCH_INTERVAL_MS = 5000;
 
-/** What the store needs of the host: its status events, its status, a lease on the detail for this window, and the two things the detail asks of it. The window's own runtime is the one implementation (`host.ts`); a test gives another. */
+/** What the store needs of the host: its status events, its status, a lease on the detail for each open of it, and the two things the detail asks of it. The window's own runtime is the one implementation (`host.ts`); a test gives another. */
 export type WkPerfHost = {
   /** Calls `listener` with the payload of each status event. Answers the function that stops it. */
   readonly onStatus: (listener: (data: unknown) => void) => () => void;
   /** The host's status now. */
   readonly status: () => Promise<unknown>;
-  /** The host's status now, and a lease on the detail for the window named: the host keeps it coming for the next few seconds. */
-  readonly watch: (window: string) => Promise<unknown>;
-  /** The window stopped showing the detail: its lease ends at once. */
-  readonly unwatch: (window: string) => Promise<void>;
+  /** The host's status now, and a lease on the detail by the name given: the host keeps it coming for the next few seconds. */
+  readonly watch: (lease: string) => Promise<unknown>;
+  /** The detail stopped being shown: the lease of that name ends at once. */
+  readonly unwatch: (lease: string) => Promise<void>;
   /** Shows the trace file in the system's file manager. */
   readonly revealTrace: () => Promise<void>;
   /** Puts text on the clipboard; whether it did. */
@@ -54,7 +54,7 @@ export type WkPerfStore = {
  * (`boot` undefined) it has nothing to ask and nothing to listen to. `mark` writes a stage to the trace through the probe.
  */
 export function createWkPerfStore(boot: WkPerfStatus | undefined, host: WkPerfHost, mark: (stage: string) => void = () => undefined): WkPerfStore {
-  // The window's name to the host, which keeps a lease on the detail for each window that shows it.
+  // The window's name, which its leases on the detail are named from.
   const windowId = `w${Math.random().toString(36).slice(2, 10)}`;
   let live: WkPerfLive | undefined;
   let face = faceOf(boot, undefined);
@@ -111,8 +111,37 @@ export function createWkPerfStore(boot: WkPerfStatus | undefined, host: WkPerfHo
     };
   };
 
+  let opens = 0;
+  /**
+   * One open of the detail. The host is asked for it now and every few seconds, under a lease that is this open's own: the window's name and the count of its opens, so that the end of one open can never end the next one's. The
+   * host runs every call on its own, so the end is sent after the last ask of the open has answered: an end that ran first would leave standing the lease of an ask that came after it. Answers the function that ends the open.
+   */
+  const hold = () => {
+    opens += 1;
+    const lease = `${windowId}.${String(opens)}`;
+    const asks = new Set<Promise<void>>();
+    const renew = () => {
+      const answered = host.watch(lease).then(apply, () => undefined);
+      asks.add(answered);
+      void answered.then(() => {
+        asks.delete(answered);
+      });
+    };
+
+    mark(PANEL_OPEN);
+    renew();
+    const timer = setInterval(renew, WATCH_INTERVAL_MS);
+    return () => {
+      clearInterval(timer);
+      mark(PANEL_CLOSE);
+      void Promise.all(asks)
+        .then(async () => host.unwatch(lease))
+        .catch(() => undefined);
+    };
+  };
+
   let watchers = 0;
-  let stopAsking: (() => void) | undefined;
+  let release: (() => void) | undefined;
   const watch = () => {
     if (boot === undefined) {
       return () => undefined;
@@ -120,14 +149,7 @@ export function createWkPerfStore(boot: WkPerfStatus | undefined, host: WkPerfHo
 
     watchers += 1;
     if (watchers === 1) {
-      mark(PANEL_OPEN);
-      ask(host.watch(windowId));
-      const timer = setInterval(() => {
-        ask(host.watch(windowId));
-      }, WATCH_INTERVAL_MS);
-      stopAsking = () => {
-        clearInterval(timer);
-      };
+      release = hold();
     }
 
     let stopped = false;
@@ -139,10 +161,8 @@ export function createWkPerfStore(boot: WkPerfStatus | undefined, host: WkPerfHo
       stopped = true;
       watchers -= 1;
       if (watchers === 0) {
-        stopAsking?.();
-        stopAsking = undefined;
-        host.unwatch(windowId).catch(() => undefined);
-        mark(PANEL_CLOSE);
+        release?.();
+        release = undefined;
       }
     };
   };

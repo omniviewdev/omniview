@@ -13,9 +13,9 @@ export const wailsHost: WkPerfHost = {
       listener(event.data);
     }),
   status: async () => (await Call.ByName(`${SERVICE}Status`)) as unknown,
-  watch: async (window) => (await Call.ByName(`${SERVICE}Watch`, window)) as unknown,
-  unwatch: async (window) => {
-    await Call.ByName(`${SERVICE}Unwatch`, window);
+  watch: async (lease) => (await Call.ByName(`${SERVICE}Watch`, lease)) as unknown,
+  unwatch: async (lease) => {
+    await Call.ByName(`${SERVICE}Unwatch`, lease);
   },
   revealTrace: async () => {
     await Call.ByName(`${SERVICE}RevealTrace`);

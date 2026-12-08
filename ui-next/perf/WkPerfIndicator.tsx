@@ -44,7 +44,7 @@ export function WkPerfIndicator({ store }: { readonly store: WkPerfStore }) {
   }
 
   return (
-    <Popover label="Profiling" description={stateOf(face)} align="end" width="wide" face={<Face face={face} />} {...tip(label)} data-wkperf-part="indicator">
+    <Popover label="Profiling" description={stateOf(face)} align="end" width="wide" face={<Face face={face} />} data-wkperf-part="indicator">
       <WkPerfPanel store={store} />
     </Popover>
   );

@@ -1,4 +1,4 @@
-import { Icon, IconButton, KeyValue, ListRows, MiddleEllipsis, ProgressBar, Readout, SectionCard, Sparkline, Stack, Status, Text, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
+import { Icon, IconButton, KeyValue, ListRows, MiddleEllipsis, ProgressBar, Readout, SectionCard, Sparkline, Stack, Status, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { WkPerfStore } from './store';
 import { CAPTURE_GLYPHS, CAPTURE_NAMES, CLIENT_GLYPHS, clientName, cpuCeiling, formatBytes, formatClock, formatCount, formatFigure, latest, processName, type WkPerfCapture, type WkPerfClient, type WkPerfLive, type WkPerfProcess } from './status';
@@ -34,7 +34,7 @@ function traceRows(trace: string, listener: string, live: WkPerfLive | undefined
       label: 'Rate',
       value: (
         <Stack direction="row" gap={8} align="center">
-          <Text>{rate === undefined ? '' : `${formatFigure(rate)} /s`}</Text>
+          <Readout>{rate === undefined ? '' : `${formatFigure(rate)} /s`}</Readout>
           <Sparkline label="Events per second, last minute" values={live.trace.rate} capacity={SAMPLES} />
         </Stack>
       ),

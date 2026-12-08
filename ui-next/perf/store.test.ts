@@ -22,6 +22,9 @@ function fakeHost() {
   return { host, stop, emit: (data: unknown) => listener?.(data), listening: () => listener !== undefined };
 }
 
+/** A promise the test settles when it says so: a call of the host that answers late. */
+const deferred = () => Promise.withResolvers<unknown>();
+
 const withCapture = (seq: number) => statusPayload({ seq, captures: [{ kind: 'cpu', startMs: 1000, durationMs: 30_000 }] });
 
 beforeEach(() => {
@@ -122,21 +125,21 @@ describe('the store of the host\'s status', () => {
     expect(store.detail.getSnapshot()?.uptimeMs).toBe(9000);
   });
 
-  it('asks again while a window watches, every five seconds, by one name of its own, and ends the lease when the last watcher goes', () => {
+  it('asks again while a window watches, every five seconds, under one lease, and ends the lease when the last watcher goes', async () => {
     const feed = fakeHost();
     const store = createWkPerfStore(bootStatus, feed.host);
 
     const first = store.watch();
     const second = store.watch();
     expect(feed.host.watch).toHaveBeenCalledTimes(1);
-    const [window] = feed.host.watch.mock.calls[0] ?? [];
-    expect(window).toMatch(/^w[a-z0-9]{2,}$/);
+    const [lease] = feed.host.watch.mock.calls[0] ?? [];
+    expect(lease).toMatch(/^w[a-z0-9]+\.1$/);
 
     vi.advanceTimersByTime(WATCH_INTERVAL_MS);
     expect(feed.host.watch).toHaveBeenCalledTimes(2);
     vi.advanceTimersByTime(2 * WATCH_INTERVAL_MS);
     expect(feed.host.watch).toHaveBeenCalledTimes(4);
-    expect(new Set(feed.host.watch.mock.calls.map(([name]) => name))).toEqual(new Set([window]));
+    expect(new Set(feed.host.watch.mock.calls.map(([name]) => name))).toEqual(new Set([lease]));
 
     // One of two watchers going changes nothing, however often it says so.
     first();
@@ -146,10 +149,78 @@ describe('the store of the host\'s status', () => {
     expect(feed.host.unwatch).not.toHaveBeenCalled();
 
     second();
-    expect(feed.host.unwatch).toHaveBeenCalledExactlyOnceWith(window);
-    vi.advanceTimersByTime(10 * WATCH_INTERVAL_MS);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(feed.host.unwatch).toHaveBeenCalledExactlyOnceWith(lease);
+    await vi.advanceTimersByTimeAsync(10 * WATCH_INTERVAL_MS);
     expect(feed.host.watch).toHaveBeenCalledTimes(5);
     expect(feed.host.unwatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a lease after the last ask of it has answered and not before: an ask that answers after the detail closed does not leave the lease standing', async () => {
+    const feed = fakeHost();
+    const order: string[] = [];
+    const late = deferred();
+    feed.host.watch.mockImplementationOnce(async (lease) => {
+      order.push(`watch ${lease}`);
+      await late.promise;
+      order.push(`answered ${lease}`);
+      return undefined;
+    });
+    feed.host.unwatch.mockImplementation(async (lease) => {
+      order.push(`unwatch ${lease}`);
+    });
+    const store = createWkPerfStore(bootStatus, feed.host);
+
+    const stop = store.watch();
+    const [lease] = feed.host.watch.mock.calls[0] ?? [];
+    stop();
+    await vi.advanceTimersByTimeAsync(0);
+    // The host runs each call on its own: an end sent now could run before the ask it has not answered, and the ask would leave the lease standing.
+    expect(feed.host.unwatch).not.toHaveBeenCalled();
+
+    late.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(order).toEqual([`watch ${String(lease)}`, `answered ${String(lease)}`, `unwatch ${String(lease)}`]);
+  });
+
+  it('waits for every ask of the open, the one made when it opened and the one of the timer, whichever answers first', async () => {
+    const feed = fakeHost();
+    const opening = deferred();
+    const renewing = deferred();
+    feed.host.watch.mockReturnValueOnce(opening.promise).mockReturnValueOnce(renewing.promise);
+    const store = createWkPerfStore(bootStatus, feed.host);
+
+    const stop = store.watch();
+    vi.advanceTimersByTime(WATCH_INTERVAL_MS);
+    expect(feed.host.watch).toHaveBeenCalledTimes(2);
+    stop();
+
+    renewing.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(feed.host.unwatch).not.toHaveBeenCalled();
+
+    opening.resolve(undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(feed.host.unwatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('names each open of the detail by a lease of its own, so that the end of one open cannot end the next', async () => {
+    const feed = fakeHost();
+    const store = createWkPerfStore(bootStatus, feed.host);
+
+    store.watch()();
+    const reopened = store.watch();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const leases = feed.host.watch.mock.calls.map(([lease]) => lease);
+    expect(leases).toHaveLength(2);
+    expect(leases[0]).not.toBe(leases[1]);
+    // The end of the first open names the first lease and never the second, which is held while the second open is on screen.
+    expect(feed.host.unwatch).toHaveBeenCalledExactlyOnceWith(leases[0]);
+
+    reopened();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(feed.host.unwatch.mock.calls.map(([lease]) => lease)).toEqual(leases);
   });
 
   it('gives each window a name of its own, so that one closing the detail does not end the lease of another', () => {

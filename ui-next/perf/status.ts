@@ -188,8 +188,8 @@ export const CAPTURE_NAMES: Readonly<Record<WkPerfCaptureKind, string>> = { cpu:
 /** The glyph of each capture, in the bar and in the panel. */
 export const CAPTURE_GLYPHS: Readonly<Record<WkPerfCaptureKind, IconName>> = { cpu: 'cpu', trace: 'waypoints', webkit: 'globe' };
 
-/** The glyph of each kind of client: a command-line tool, a reader of profiles, the native Inspector, anything else. */
-export const CLIENT_GLYPHS: Readonly<Record<WkPerfClientKind, IconName>> = { wkperf: 'square-terminal', pprof: 'search', inspector: 'globe', other: 'plug' };
+/** The glyph of each kind of client: a command-line tool, a reader of profiles, the native Inspector, anything else. None is the glyph of a capture: the Inspector client is an eye, and the capture of the WebKit timeline is the globe. */
+export const CLIENT_GLYPHS: Readonly<Record<WkPerfClientKind, IconName>> = { wkperf: 'square-terminal', pprof: 'gauge', inspector: 'eye', other: 'plug' };
 
 /** What a process is called: a plugin by its id, the others by their role. */
 export function processName(process: Pick<WkPerfProcess, 'role' | 'name'>): string {
