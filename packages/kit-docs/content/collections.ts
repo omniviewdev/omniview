@@ -64,6 +64,16 @@ export const entries = {
       'Keep the kind name in text because the tile is hidden from assistive technology. Use Status for a condition, not KindTile.',
     ],
   },
+  PluginIcon: {
+    category: 'Collections',
+    summary: 'Draw a plugin by its own image, with a fallback glyph and the state it is in as a badge on the icon.',
+    guidance: [
+      'Pass the address the host serves the plugin’s icon at as src, and the glyph that stands for the plugin until it has an image as fallback. A missing or unloadable image draws the fallback in the same box.',
+      'Use tint for the tile in a list or a header, and tone to give the fallback glyph a hue. The plugin’s own image keeps its colors and takes neither.',
+      'Say a fault, work under way or a warning with status, which draws a badge on the corner of the icon and never replaces it. The badge is not announced: say the state in words beside the icon, or give the icon a label.',
+      'Without a label the icon is decoration and hidden from assistive technology, so keep the plugin name in text beside it. Use KindTile for a resource kind, not a plugin.',
+    ],
+  },
   ResourceGlyph: {
     category: 'Collections',
     summary: 'Draw the glyph the host resolved for a resource, its type, a connection, or a folder, with a fixed icon as the fallback.',
