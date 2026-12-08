@@ -141,6 +141,17 @@ export const REFUSALS: Readonly<Record<string, { readonly label: string; readonl
   CREDENTIAL_RECORD_DAMAGED: { label: 'A credential record is damaged', line: 'Delete the damaged credential, or clear the connection\'s credential.' },
 };
 
+/** The deletion of a credential: the dialog's title and verb. */
+export const DELETE = Object.freeze({ title: 'Delete credential', confirm: 'Delete' });
+
+/** What the deletion of a credential does, in the dialog's words: what is removed, what becomes of what uses it (connections are refused their next start until bound to another credential or cleared, issued credentials that read it need attention), and what is not undone. */
+export function deleteMessage(issued: boolean, uses: number, readers: number): string {
+  const used = uses === 0 ? '' : `${String(uses)} ${uses === 1 ? 'connection uses it and is' : 'connections use it and are'} refused its next start until ${uses === 1 ? 'it is' : 'they are'} bound to another credential or cleared.`;
+  const read = readers === 0 ? '' : `${String(readers)} issued ${readers === 1 ? 'credential reads it and needs' : 'credentials read it and need'} attention.`;
+  const done = issued ? 'The host drops the lease it holds of it. A lease already given is not revoked at the service.' : 'It is removed from this installation and cannot be recovered. A copy at the service it came from is not touched.';
+  return [used, read, done].filter((part) => part !== '').join(' ');
+}
+
 /** The reset of the credential store: its action, the phrase a person types, the dialog and what the main area says of how it ended. The message is the host's own wording of what the reset erases (`resetErases`, `credential_service_errors.go`). */
 export const RESET = Object.freeze({
   action: 'Reset store',

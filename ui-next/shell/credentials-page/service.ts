@@ -41,6 +41,8 @@ export const credentialsClient: CredentialsClient = {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentials(plugin), signal);
   },
+  // The deletion a person confirmed in the dialog: it asks the host to remove the credential, and a failed one rejects with the host's error alone.
+  remove: async (plugin, id) => CredentialService.DeleteCredential(plugin, id),
   bindings: async (plugin, connection, signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialBindings(plugin, connection), signal);

@@ -92,7 +92,7 @@
   },
   "ui-next/shell/probes/credentials-probe.mjs": {
     "probe": true,
-    "controls": ["detail-wide", "list-overflow", "tall-row", "state-hidden", "off-centre", "chatty", "kind-cut", "line-cut", "id-wrap", "chain-hidden", "refusal-hidden", "no-name", "extra-stop", "poll", "focus-read", "hidden-listener", "reset-everywhere", "dialog-wide", "tab-escape", "gate-open", "reset-twice", "result-hidden", "reset-chatty"]
+    "controls": ["detail-wide", "list-overflow", "tall-row", "state-hidden", "off-centre", "chatty", "kind-cut", "line-cut", "id-wrap", "chain-hidden", "refusal-hidden", "delete-hidden", "no-name", "extra-stop", "poll", "focus-read", "hidden-listener", "reset-everywhere", "dialog-wide", "tab-escape", "gate-open", "reset-twice", "result-hidden", "reset-chatty"]
   },
   "ui-next/shell/probes/home-perf-probe.mjs": {
     "probe": true,
