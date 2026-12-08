@@ -782,7 +782,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
       </div>
       {legend === undefined ? null : (
         <div className={styles.key}>
-          {keyOpen ? <GraphKey title={legend.title} entries={legend.entries} /> : null}
+          {keyOpen ? <GraphKey title={legend.title} entries={legend.entries} time={time} /> : null}
           <Button
             size="compact"
             aria-expanded={keyOpen}

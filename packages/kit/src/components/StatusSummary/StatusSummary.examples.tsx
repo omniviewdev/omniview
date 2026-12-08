@@ -62,3 +62,8 @@ export const SingleStatus = () => <StatusSummary label="orders-api status" items
 export const QueuedStatus = () => (
   <StatusSummary label="orders-api status" items={[{ status: { role: 'progress', label: 'Pending', queued: true } }, { text: 'starts in 4 min' }]} />
 );
+
+/** A value that says it was cut by a plus and the warning tone, and keeps what cut it for its tip (one sentence, `detail`): the line carries no glyph beside the count for it. The value is a Tab stop, so a keyboard shows the tip. */
+export const ValueWithDetail = () => (
+  <StatusSummary label="Answer" items={[{ value: '250+', label: 'rows', tone: 'warning', detail: 'More rows exist than are shown.' }, { text: 'read in 1 ms' }]} />
+);

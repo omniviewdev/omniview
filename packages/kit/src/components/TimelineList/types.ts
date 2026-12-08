@@ -39,9 +39,13 @@ export type HistoryChange = (KnownTime | UnknownTime) & {
   readonly visual?: VisualRef | undefined;
 };
 
-/** One version of one thing, in a `HistoryList`: a short headline (`Rollout finished`) and what changed. */
+/**
+ * One version of one thing, in a `HistoryList`: a short headline (`Rollout finished`) and what changed. When the rail's sign and the chips already say what the headline says (a `≠` and `Restarts 1 → 2` under the headline "Changed"), pass `showTitle: false`: the row
+ * draws its chips as its content and no headline, and the headline stays the row's accessible name and its copy. A row with no chips draws its headline whatever `showTitle` says.
+ */
 export type HistoryVersion = HistoryChange & {
   readonly title: string;
+  readonly showTitle?: boolean | undefined;
 };
 
 /** One change to one of many things, in a `ChangeList`: what it happened to (`Deployment checkout-api`) and what changed. */
@@ -87,7 +91,7 @@ export type ChangeListRow = ChangeEntry | HistoryGap | HistoryStart;
 export type TimelineRow = TimelineChange | HistoryGap | HistoryStart;
 
 /** A change row as the engine reads it: a headline from the title of a version, or from the subject of a change. */
-export type TimelineChange = HistoryChange & { readonly title?: string | undefined; readonly subject?: ChangeEntry['subject'] | undefined };
+export type TimelineChange = HistoryChange & { readonly title?: string | undefined; readonly showTitle?: boolean | undefined; readonly subject?: ChangeEntry['subject'] | undefined };
 
 /** Why a list is empty. Each says a different thing, and the part never merges them: not seeing a change does not mean nothing happened. */
 export type HistoryEmptyReason = 'observed' | 'not-observed' | 'before-start';

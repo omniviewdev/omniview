@@ -1149,7 +1149,9 @@ export type GraphEngineReport = {
 export function GraphKey(input: GraphKeyProps): JSX.Element;
 
 // @public (undocumented)
-export type GraphKeyProps = GraphLegend & DataAttributes;
+export type GraphKeyProps = GraphLegend & {
+    readonly time?: GraphTime | undefined;
+} & DataAttributes;
 
 // @public
 export type GraphKind = {
@@ -1181,6 +1183,9 @@ export type GraphLegendEntry = {
     readonly kind: 'edge';
     readonly state: GraphEdgeState;
     readonly mark?: GraphMark | undefined;
+    readonly label: string;
+} | {
+    readonly kind: 'frame';
     readonly label: string;
 } | {
     readonly kind: 'more';
@@ -1239,6 +1244,7 @@ export type GraphNodeShapeProps = {
     readonly showSublabel?: boolean | undefined;
     readonly bare?: boolean | undefined;
     readonly showGlyph?: boolean | undefined;
+    readonly inGap?: boolean | undefined;
     readonly hatchId: string;
     readonly maskId?: string | undefined;
     readonly onImageError?: ((src: string) => void) | undefined;
@@ -1629,6 +1635,7 @@ export type HistoryTruncation = {
 // @public
 export type HistoryVersion = HistoryChange & {
     readonly title: string;
+    readonly showTitle?: boolean | undefined;
 };
 
 // @public
@@ -3008,11 +3015,12 @@ export type StatusSummaryItem =
         readonly queued?: boolean | undefined;
     };
 }
-/** A bold value and what it counts: "3/3 ready". */
+/** A bold value and what it counts: "3/3 ready". A `detail` (one sentence) is the tip of the value and its description, for what the value does not say alone (a count of "5+" says a limit cut it). */
 | {
     readonly value: string;
     readonly label?: string | undefined;
     readonly tone?: StatusSummaryTone | undefined;
+    readonly detail?: string | undefined;
 }
 /** A plain fact: "up to date". */
 | {

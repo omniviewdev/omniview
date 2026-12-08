@@ -117,6 +117,22 @@ export const FoundAfterGap = () => (
   </Stage>
 );
 
+const CHANGED_ONLY: readonly HistoryRow[] = [
+  { kind: 'change', id: 'k3', at: at('2026-12-04T14:19:41Z'), change: 'updated', title: 'Changed', showTitle: false, chips: [{ text: 'Status Pending \u2192 Running', tone: 'changed' }, { text: 'Label tier added', tone: 'added' }] },
+  { kind: 'change', id: 'k2', at: at('2026-12-04T14:19:03Z'), change: 'updated', title: 'Changed', showTitle: false, chips: [{ text: 'Restarts 0 \u2192 1', tone: 'changed' }] },
+  { kind: 'change', id: 'k1', at: at('2026-12-04T14:19:02Z'), change: 'first-seen', title: 'First recorded', chips: [{ text: 'Labels 2', tone: 'info' }] },
+];
+
+/**
+ * A version whose rail sign (`≠`) and chips already say what its headline says (`Changed`) sets `showTitle: false`: the chips are the row's content and the headline is left out of the sight, while it stays the accessible name of the row and in its copy. A row that is an
+ * event (first recorded, removed) keeps its words.
+ */
+export const ChipsAsContent = () => (
+  <Stage>
+    <HistoryList state="ready" aria-label="Versions of checkout-api-bz8lp" timeZone="UTC" rows={CHANGED_ONLY} onSelect={noop} />
+  </Stage>
+);
+
 const REMOVED: readonly HistoryRow[] = [
   { kind: 'change', id: 'r3', at: at('2026-12-04T14:24:33Z'), change: 'removed', title: 'Removed', chips: [{ text: 'Lived 3 d 3 h', tone: 'info' }] },
   { kind: 'change', id: 'r2', at: at('2026-12-04T14:24:03Z'), change: 'updated', title: 'Terminating', chips: [{ text: 'Status Running \u2192 Terminating', tone: 'changed' }] },

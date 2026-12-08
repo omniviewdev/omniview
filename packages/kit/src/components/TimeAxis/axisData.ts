@@ -14,14 +14,12 @@ export const isRangePresetValue = (value: unknown): value is RangePresetValue =>
 /** The least span a strip is drawn for: a record that began a moment ago is still drawn over a few minutes, so that its first bars have room. */
 const LEAST_SPAN = 5n * MICROS.minute;
 
-/** The lead-in before a record starts: a twentieth of its age, at least a minute and at most a day, so that the strip shows the time before it as a small stretch of its own and not as most of the strip. */
-const leadOf = (age: bigint): bigint => {
-  const twentieth = age / 20n;
-  return twentieth < MICROS.minute ? MICROS.minute : twentieth > MICROS.day ? MICROS.day : twentieth;
-};
+/** The lead-in before a record starts is its age divided by this: a sliver, the same share of the strip for a record of any age. */
+const LEAD_IN = 50n;
 
 /**
- * The range a preset shows, ending at `now`: the last day, the last week, or all the record; and never more than the record holds, with a small lead-in before its start. A record ten minutes old is shown over eleven minutes whichever
+ * The range a preset shows, ending at `now`: the last day, the last week, or all the record; and never more than the record holds, with a small fixed lead-in before its start (a fiftieth of its age, so about 2% of the strip whatever the age: the start tick is clear
+ * of the edge and the time before it never reads as part of the record). A record ten minutes old is shown over its age and the lead-in whichever
  * preset is chosen (the smaller of the preset and the age of the record), not as a week of "before the record starts" with everything squeezed at the right edge. Never less than a few minutes. `now` and `recordStart` are counts of
  * microseconds; without a start the record's age is unknown and a day is shown.
  */
@@ -31,7 +29,7 @@ export function presetRange(preset: RangePresetValue, now: bigint, recordStart: 
   if (recordStart === undefined) {
     from = wanted ?? now - MICROS.day;
   } else {
-    const first = recordStart - leadOf(now - recordStart);
+    const first = recordStart - (now - recordStart) / LEAD_IN;
     from = wanted === undefined ? first : max(wanted, first);
   }
 

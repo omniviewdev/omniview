@@ -272,3 +272,6 @@ export function bandTip(context: TextContext, band: Band): string {
   const word = band.kind === 'not-observed' ? WORDS.notObserved : band.kind === 'partial' ? WORDS.partlyObserved : WORDS.observed;
   return `${word}: ${instantText(context, band.start, exact(band))} to ${instantText(context, band.end, exact(band))} (${durationText(band.end - band.start)}).${note}`;
 }
+
+/** What the tick where the record begins says when the pointer rests on it: `History starts Dec 4, 16:22`, and that nothing earlier was recorded. */
+export const startTip = (context: TextContext, start: bigint): string => `${WORDS.historyStarts} ${instantText(context, start, false)}\n${WORDS.historyStartsDetail}`;

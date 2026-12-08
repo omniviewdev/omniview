@@ -260,6 +260,11 @@
     margin-block-start: var(--ov-spacing-2);
   }
 
+  /* A version with no headline (`showTitle: false`): the chips are the row's content, and lead it. */
+  .body[data-ov-titled='false'] .chips {
+    margin-block-start: 0;
+  }
+
   /* Dense: the headline and the chips share a line and wrap together. A line of its own is still a line of its own (a change found after a gap says so). */
   .root[data-ov-density='dense'] .body {
     flex-flow: row wrap;

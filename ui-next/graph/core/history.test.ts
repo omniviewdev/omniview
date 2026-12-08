@@ -17,6 +17,18 @@ describe('the rows of the list of versions', () => {
     expect(rows.map((row) => row.id)).toEqual([`v:${at(3)}`, `v:${at(2)}`, `v:${at(1)}`]);
   });
 
+  it('leaves the word “Changed” off a changed version whose chips say what changed, and keeps the words of an event or of a version with no chips', () => {
+    const list = [version(at(3), '', { labels: { app: 'checkout' }, attributes: { restarts: 2 } }), version(at(2), at(3), { labels: { app: 'checkout' }, attributes: { restarts: 1 } }), version(at(1), at(2), { labels: { app: 'checkout' }, attributes: { restarts: 1 } })];
+    const rows = rowsOf({ versions: list, complete: true, gaps: [], historyStart: '' }).rows.filter((row) => row.kind === 'change');
+
+    expect(rows.map((row) => row.title)).toEqual([HISTORY.changed, HISTORY.changed, HISTORY.firstRecorded]);
+    expect(rows[0]?.chips?.length).toBeGreaterThan(0);
+    expect(rows[0]?.showTitle).toBe(false);
+    expect(rows[1]?.chips).toBeUndefined();
+    expect(rows[1]?.showTitle).toBeUndefined();
+    expect(rows[2]?.showTitle).toBeUndefined();
+  });
+
   it('draws a removal as a row of its own, and the version after it as back after it was removed', () => {
     const list = [version(at(5), ''), version(at(1), at(3), { endReason: 'removed' })];
     const { rows } = rowsOf({ versions: list, complete: true, gaps: [], historyStart: '' });

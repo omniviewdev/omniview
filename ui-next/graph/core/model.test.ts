@@ -998,7 +998,7 @@ describe('the range of the axis', () => {
     const made = await opened({}, info({ historyStart: String(start) }));
     const snapshot = made.model.getSnapshot();
 
-    expect(snapshot.axis.range).toEqual({ from: String(start - 60_000_000n), to: String(nowMicros) });
+    expect(snapshot.axis.range).toEqual({ from: String(start - (10n * 60_000_000n) / 50n), to: String(nowMicros) });
     expect(snapshot.axis.bucketMinutes).toBe(1);
     expect(snapshot.axis.presets).toEqual(['all']);
     expect(snapshot.axis.preset).toBe('all');

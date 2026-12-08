@@ -423,15 +423,19 @@ describe('what came of a statement', () => {
     expect(result().getByText('Nothing was found in what could be read. The answer is not complete, so something may match.').closest('[hidden]')).not.toBeNull();
   });
 
-  it('says what an answer leaves out, over the table: what cut it, what was not observed, the statement’s own limit', async () => {
+  it('says what an answer leaves out, over the table: the count says it was cut (`1+`, with what cut it for a tip, and no glyph beside it), what was not observed, the statement’s own limit as the number it held the answer to', async () => {
     const made = await advanced();
     await ran(made, answerRows([['n.name', 'string']], [[{ string: 'w1' }]], { meta: { complete: false, truncated: ['rows'], partial: true, unobserved: [{ env: 'e1', kind: 'widgets', scope: '' }], unobserved_total: 1, limit_reached: true } }));
 
     const line = within(screen.getByRole('group', { name: 'Statement result' }));
-    expect(line.getByText('1+')).toBeDefined();
-    expect(line.getByRole('img', { name: /^Cut/u }).getAttribute('data-ov-tip')).toContain('A step of the statement stopped at its limit on rows');
+    const count = line.getByText('1+').closest('[data-ov-part="item"]');
+    expect(count?.getAttribute('data-ov-tone')).toBe('warning');
+    expect(count?.getAttribute('data-ov-tip')).toContain('A step of the statement stopped at its limit on rows');
+    expect(line.queryByRole('img', { name: /^Cut/u })).toBeNull();
     expect(line.getByRole('img', { name: /^Partly observed/u }).getAttribute('data-ov-tip')).toContain('Widget was not observed for part of the time');
-    expect(line.getByRole('img', { name: /^Limit/u }).getAttribute('data-ov-tip')).toContain('The statement says LIMIT');
+    const limit = line.getByRole('img', { name: 'Limit: 1' });
+    expect(limit.getAttribute('data-ov-tip')).toContain('The statement says LIMIT');
+    expect(limit.textContent).toBe('1');
   });
 
   it('says the time shown was not applied when the statement read the state now', async () => {

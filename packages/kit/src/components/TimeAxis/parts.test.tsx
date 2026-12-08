@@ -118,7 +118,12 @@ describe('the layers of a strip', () => {
     expect([...container.querySelectorAll('[data-ov-band]')].map((rect) => rect.getAttribute('data-ov-band'))).toEqual(['before-start', 'not-observed', 'partial']);
     expect(container.querySelector('[data-ov-band="not-observed"]')?.getAttribute('data-ov-tip')).toBe('Not observed: Nov 5, 00:00 to Nov 7, 00:00 (2 d). The application was closed.');
     expect(container.querySelector('[data-ov-band="before-start"]')?.getAttribute('fill')).toMatch(/^url\(#.+-before\)$/);
-    expect(screen.getByText('Not observed')).toBeTruthy();
+    // No band carries a word of its own: the hatch and the tip say it. Where the record begins a tick says when, in its tip.
+    expect(screen.queryByText('Not observed')).toBeNull();
+    expect(screen.queryByText('Before history starts')).toBeNull();
+    expect(container.querySelectorAll('text')).toHaveLength(0);
+    expect(container.querySelector('[data-ov-part="start-tick"]')?.getAttribute('data-ov-tip')).toBe('History starts Nov 2, 00:00\nNothing earlier was recorded.');
+    expect(container.querySelector('line[stroke-dasharray]')).toBeNull();
   });
 
   it('CoverageTrack is a placeholder that says so when the coverage is not known', () => {
