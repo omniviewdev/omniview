@@ -29,6 +29,8 @@ type ListMenus<TRow> = {
   readonly extendMenu?: PageHeaderProps['extendMenu'];
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
+  /** Host-only: the row a person activated (a click on it), for a page that shows it elsewhere, such as a detail beside the list. Rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
+  readonly onRowActivate?: ((row: TRow) => void) | undefined;
 };
 
 type ListShellProps<TRow> = ListMenus<TRow> & {
@@ -569,7 +571,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData,
+  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, onRowActivate,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -750,6 +752,9 @@ function ListCollection<TRow>({
         sort,
         onSortChange,
         rowsAreImmutable: true,
+        onRowActivate: onRowActivate === undefined ? undefined : (row) => {
+          onRowActivate(row);
+        },
         selection,
         rowMenu: (heldReason === undefined
           ? actionRows !== undefined && (definition.rowMenu !== undefined || extendRowMenu !== undefined || (ready && rowItems !== undefined))
