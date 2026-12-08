@@ -1,17 +1,14 @@
 @layer ov.components {
-  .root {
-    min-width: 0;
-  }
-
   /* The placeholder of a first load: static bars that hold the layout of what loads (no shimmer, no pulse). It appears 250 ms after it mounts, so a fast read
      never flashes one, and at once when the person asked for less motion. */
-  .root[data-ov-state='loading'] {
+  .root {
     display: flex;
     flex-direction: column;
     gap: var(--ov-spacing-12);
+    min-width: 0;
   }
 
-  :where(:root:not([data-ov-motion='reduced'])) .root[data-ov-state='loading'] {
+  :where(:root:not([data-ov-motion='reduced'])) .root {
     visibility: hidden;
     animation: reveal 0s linear 250ms forwards;
   }
@@ -23,7 +20,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(:root:not([data-ov-motion='normal'])) .root[data-ov-state='loading'] {
+    :where(:root:not([data-ov-motion='normal'])) .root {
       visibility: visible;
       animation: none;
     }

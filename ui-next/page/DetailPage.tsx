@@ -168,7 +168,7 @@ function Overview({ content, name, afterMainSections }: OverviewProps) {
 function Body({ body, name, afterMainSections, notFoundAction }: { readonly body: DetailBody; readonly name: string; readonly afterMainSections?: ReactNode; readonly notFoundAction?: FormAction | undefined }) {
   switch (body.kind) {
     case 'loading':
-      return <LoadingRegion label={body.label} state="loading" lines={SKELETON_LINES} />;
+      return <LoadingRegion label={body.label} lines={SKELETON_LINES} />;
     case 'not-found':
       return <EmptyBody title={body.title} hint={body.hint} action={notFoundAction} />;
     case 'denied':

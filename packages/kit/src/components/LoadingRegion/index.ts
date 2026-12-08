@@ -1,2 +1,2 @@
 export { LoadingRegion } from './LoadingRegion';
-export type { LoadingRegionProps, LoadingRegionState } from './LoadingRegion';
+export type { LoadingRegionProps } from './LoadingRegion';

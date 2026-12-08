@@ -135,7 +135,7 @@ export function PortsBody({ store }: PortsBodyProps) {
   if (view.status === 'loading') {
     content = (
       <div className={styles.scroll} data-loading="">
-        <LoadingRegion label="forwarded ports" state="loading" lines={6} />
+        <LoadingRegion label="forwarded ports" lines={6} />
       </div>
     );
   } else if (view.status === 'failed') {
