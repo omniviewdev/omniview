@@ -60,4 +60,10 @@
   [data-shell-part='frame']:has([data-shell-region='sidebar']:focus-within) .entry[aria-current='true'] .face {
     background-color: var(--ov-accent);
   }
+
+  /* The plugin's own image carries its own colours, and on the accent fill they can be the accent (a brand blue on the blue of the focus). The glyph goes to the active colour there; the image goes to its silhouette in it, white, as a glyph is. */
+  .entry[aria-current='true']:focus [data-shell-icon] img,
+  [data-shell-part='frame']:has([data-shell-region='sidebar']:focus-within) .entry[aria-current='true'] [data-shell-icon] img {
+    filter: brightness(0) invert(1);
+  }
 }

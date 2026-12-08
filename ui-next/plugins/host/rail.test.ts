@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ContributionV1, RailV1 } from '../contract/v1';
-import type { LoadFailure } from '../loader/failure';
+import { unloadedFailure, type LoadFailure } from '../loader/failure';
 import type { PluginEntry } from './pluginStore';
-import { compareRail, inRailOrder, railOf } from './rail';
+import { compareRail, DEFAULT_RAIL_ICON, failedOf, inRailOrder, railOf } from './rail';
 
 // The one order of what plugins contribute (R2): the rail's. The rail itself is read through the window (`PluginHost.test.tsx`, "the rail"); what is held here is the list every other kind of
 // contribution takes its order from, `inRailOrder`, and that it is a function of what the plugins say and of nothing about how they were listed or when they arrived.
@@ -76,5 +76,36 @@ describe('the order of what plugins contribute (R2)', () => {
     for (const listed of permutations(tied)) {
       expect(ids(inRailOrder(listed))).toEqual(sorted);
     }
+  });
+});
+
+describe('the mark of an entry: the plugin\'s own icon, and the state as a badge on it', () => {
+  const ICON = '/_/plugins/alpha/icon?v=0123';
+
+  it('carries the icon the host serves for a plugin that contributes, and none for one that declares none', () => {
+    const [withIcon, without] = railOf([{ ...ready('alpha', 'Alpha', 1), iconUrl: ICON }, ready('beta', 'Beta', 2)]);
+
+    expect(withIcon).toMatchObject({ id: 'alpha', icon: 'layers', image: ICON });
+    expect(withIcon).not.toHaveProperty('status');
+    expect(without).not.toHaveProperty('image');
+  });
+
+  it('keeps the icon of a plugin that did not load and puts the fault on it, as a badge, in the place of no glyph of its own', () => {
+    const [entry] = failedOf([{ ...failed('alpha'), iconUrl: ICON }]);
+
+    expect(entry).toMatchObject({ id: 'alpha', icon: DEFAULT_RAIL_ICON, image: ICON, status: 'error', problem: failure.message });
+  });
+
+  it('puts the loader on the icon of a plugin that is starting again, which is work and no fault, and the error on every other way of being gone', () => {
+    const gone = (cause: 'crashed' | 'reloaded' | 'failed' | 'timeout'): PluginEntry => ({ id: cause, name: cause, phase: 'failed', failure: unloadedFailure(cause), iconUrl: ICON });
+
+    expect(failedOf([gone('reloaded')])[0]).toMatchObject({ status: 'progress', image: ICON });
+    for (const cause of ['crashed', 'failed', 'timeout'] as const) {
+      expect(failedOf([gone(cause)])[0], cause).toMatchObject({ status: 'error', image: ICON });
+    }
+  });
+
+  it('says no image for a plugin that did not load and declares none', () => {
+    expect(failedOf([failed('alpha')])[0]).not.toHaveProperty('image');
   });
 });

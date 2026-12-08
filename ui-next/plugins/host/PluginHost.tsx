@@ -629,7 +629,18 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
   const railData: ShellRail | undefined =
     held || listed.length === 0
       ? undefined
-      : { label: 'Plugins', entries: listed.map(({ id, label, icon, problem }) => ({ id, label, icon, ...(problem === undefined ? {} : { problem }) })), current: railPlugin };
+      : {
+        label: 'Plugins',
+        entries: listed.map(({ id, label, icon, image, status, problem }) => ({
+          id,
+          label,
+          icon,
+          ...(image === undefined ? {} : { image }),
+          ...(status === undefined ? {} : { status }),
+          ...(problem === undefined ? {} : { problem }),
+        })),
+        current: railPlugin,
+      };
 
   // The rail and the sidebar wait for the plugins: their regions are reserved, and no lane is (it is the frame's, and a frame that is known says whether it has one).
   const holding = held ? { held: true as const } : {};

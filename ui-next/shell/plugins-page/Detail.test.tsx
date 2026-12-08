@@ -173,15 +173,15 @@ describe('the header', () => {
 
     const cell = part('head-tile');
     expect(cell?.children).toHaveLength(1);
-    expect(cell?.firstElementChild).toHaveAttribute('data-size', '28');
-    expect(cell?.firstElementChild).not.toHaveAttribute('data-accent');
+    expect(cell?.firstElementChild).toHaveAttribute('data-ov-size', '28');
+    expect(cell?.firstElementChild).toHaveAttribute('data-ov-tone', 'neutral');
     expect(cell?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'package');
 
     act(() => {
       h.entries.set([{ id: 'alpha', name: 'Alpha', phase: 'ready', contribution: acme({ rail: { label: 'Alpha', icon: 'server', order: 1 } }) }]);
     });
 
-    expect(part('head-tile')?.firstElementChild).toHaveAttribute('data-accent', 'blue');
+    expect(part('head-tile')?.firstElementChild).toHaveAttribute('data-ov-tone', 'blue');
     expect(part('head-tile')?.querySelector('svg')).toHaveAttribute('data-ov-glyph', 'server');
     // The tile is decoration: the name beside it says what the plugin is.
     expect(part('head-tile')?.firstElementChild).toHaveAttribute('aria-hidden', 'true');

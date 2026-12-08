@@ -52,6 +52,7 @@ import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
+import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples';
 import * as popoverModule from '../components/Popover/Popover.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
@@ -139,6 +140,7 @@ export const partExamples = {
   NumberInput: numberInputModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
+  PluginIcon: pluginIconModule,
   Popover: popoverModule,
   ProgressBar: progressBarModule,
   QuickFilters: quickFiltersModule,

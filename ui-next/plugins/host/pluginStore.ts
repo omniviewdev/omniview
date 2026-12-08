@@ -11,6 +11,11 @@ export type PluginDescriptor = {
   readonly id: string;
   /** The name the plugin's manifest gives it: how a frame is named before (or without) its contribution. */
   readonly name: string;
+  /**
+   * Where the host serves the plugin's own icon, an address on the window's origin (`PluginInfo.iconUrl`, `inventory.ts`): the image the plugin's manifest names, whether or not the plugin runs. It stays on the plugin's entry in every phase, so a plugin
+   * that did not load, or is starting again, is still found by its own mark. Absent: the plugin declares none, and the places that draw it draw a glyph.
+   */
+  readonly iconUrl?: string | undefined;
   /** The generation the host issued when it loaded the plugin, present only for a page that is also a source of extensions. A new generation is a new load: the page is loaded again with it. */
   readonly generation?: string;
   /**
@@ -36,9 +41,15 @@ export type PluginDescriptor = {
 };
 
 /** What an entry says of the plugin it is for: the identity of its descriptor and no more. */
-type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev'>;
+type Named = Pick<PluginDescriptor, 'id' | 'name' | 'generation' | 'dev' | 'iconUrl'>;
 
-const named = ({ id, name, generation, dev }: PluginDescriptor): Named => ({ id, name, ...(generation === undefined ? {} : { generation }), ...(dev === true ? { dev } : {}) });
+const named = ({ id, name, generation, dev, iconUrl }: PluginDescriptor): Named => ({
+  id,
+  name,
+  ...(generation === undefined ? {} : { generation }),
+  ...(dev === true ? { dev } : {}),
+  ...(iconUrl === undefined ? {} : { iconUrl }),
+});
 
 export type PluginEntry = Named &
   (
@@ -158,6 +169,11 @@ export class PluginStore {
     if (held) {
       // A plugin that waits for its dev server keeps waiting: asking again changes nothing.
       if (held.generation === descriptor.generation && (descriptor.pending !== true || held.phase === 'loading')) {
+        // A plugin's icon can change with nothing else changing (a release that ships another mark, an edit of a linked plugin's file): the entry says what the host says now.
+        if (held.iconUrl !== descriptor.iconUrl) {
+          this.set({ ...held, iconUrl: descriptor.iconUrl });
+        }
+
         return;
       }
 
