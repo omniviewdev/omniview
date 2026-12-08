@@ -74,11 +74,13 @@ describe('DiffView ready', () => {
     expect(screen.getByRole('group', { name: 'Compare versions of checkout-api' })).toBeDefined();
   });
 
-  it('writes each row as one sentence, and reads the word and never the sign', () => {
+  it('writes each row as one sentence that reads the word and never the sign, and shows the sign and not the word: the word is the tip of the sign', () => {
     const { container } = render(ready());
-    expect(row('Changed: Restarts, from 1 to 2.').textContent).toContain('Changed');
-    expect(row('Added: debug, on.')).toBeDefined();
-    expect(row('Removed: tier, was backend.')).toBeDefined();
+    const changed = row('Changed: Restarts, from 1 to 2.');
+    expect(changed.textContent).not.toContain('Changed');
+    expect(changed.querySelector('[data-ov-status="changed"]')?.getAttribute('data-ov-tip')).toBe('Changed');
+    expect(row('Added: debug, on.').textContent).not.toContain('Added');
+    expect(row('Removed: tier, was backend.').textContent).not.toContain('Removed');
     expect([...container.querySelectorAll('[data-ov-part="row"] > [aria-hidden="true"]')].map((sign) => sign.textContent)).toEqual(['\u2260', '+', '\u2212']);
   });
 

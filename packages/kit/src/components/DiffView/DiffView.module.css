@@ -151,13 +151,6 @@
     font-variant-ligatures: none;
   }
 
-  .word {
-    margin-inline-start: auto;
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-    white-space: nowrap;
-  }
-
   /* Before and after: stacked, the old above the new, each tinted and each with its word read; inline, on one line with an arrow between. */
   .values {
     display: flex;
