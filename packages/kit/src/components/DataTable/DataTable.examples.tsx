@@ -104,6 +104,26 @@ export const Selection = () => {
   );
 };
 
+/**
+ * The same column while the rows may be out of date: it stays, with every checkbox where it was and what was selected still marked, unavailable for the reason (its tip and its description), so that nothing moves when selecting goes and comes back. Pressing one changes nothing.
+ */
+export const SelectionUnavailable = () => (
+  <DataTable
+    label="Jobs"
+    rows={SMALL}
+    getRowKey={getRowKey}
+    columns={columns}
+    maxHeight={320}
+    selection={{
+      selected: new Set(['job-1', 'job-2']),
+      label: (row) => `Select ${row.name}`,
+      onToggle: () => undefined,
+      all: { state: 'mixed', label: `Select all ${SMALL.length} rows`, onToggle: () => undefined },
+      disabledReason: 'Jobs may be out of date. Refresh before acting on rows.',
+    }}
+  />
+);
+
 /** A click on a row is the pointer's convenience: the row paints under the pointer only because a click does something. */
 export const Activatable = () => {
   const [opened, setOpened] = useState('nothing');

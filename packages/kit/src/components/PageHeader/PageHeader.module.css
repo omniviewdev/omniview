@@ -255,6 +255,11 @@
     min-width: 0;
   }
 
+  /* A lane with nothing in it, as a stale page with no command has until its mark appears, is not drawn and names nothing: an empty group would still be read out. */
+  .commands:empty {
+    display: none;
+  }
+
   /* The operation slot is the last cell of the last line of the header (the identity line, else the title row) and takes no room at rest: no width and
      no line of its own, so a header with no operation shows no gap. While an operation shows it is 360 px wide, 480 px from 1000 px of page width, at the
      trailing edge of the line, and the line stays one 28 px line: starting, finishing, failing, retrying or clearing an operation moves nothing below. */
