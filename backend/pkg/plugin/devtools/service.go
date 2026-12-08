@@ -80,7 +80,12 @@ type Service struct {
 	busy map[string]Action
 	// failures is why the last action failed, for a plugin it left without a
 	// running dev server, whose state then has nothing to say of it.
-	failures  map[string]string
+	failures map[string]string
+	// known is the last record of each development plugin the manager listed.
+	// Loading a plugin again (a reload, and the reload that ends a rebuild)
+	// takes its record out of the manager's list for a moment; the plugin is
+	// described from this record meanwhile (linked).
+	known     map[string]plugintypes.PluginInfo
 	listeners map[int]func()
 	nextID    int
 }
@@ -100,6 +105,7 @@ func New(plugins Plugins, dev DevServers, emit func(name string, data any)) *Ser
 		timer:     nil,
 		busy:      map[string]Action{},
 		failures:  map[string]string{},
+		known:     map[string]plugintypes.PluginInfo{},
 		listeners: map[int]func(){},
 		nextID:    0,
 	}
@@ -112,18 +118,30 @@ func (s *Service) List() Snapshot {
 
 // Get returns one development plugin as it is now.
 func (s *Service) Get(id string) (Plugin, error) {
+	s.mu.Lock()
+	busy, failure := s.busy[id], s.failures[id]
+	last, wasKnown := s.known[id]
+	s.mu.Unlock()
 	info, err := s.plugins.GetPlugin(id)
 	if err != nil {
-		return Plugin{}, apperror.PluginNotFound(id)
+		if !wasKnown || !s.loadingAgain(id, busy) {
+			return Plugin{}, apperror.PluginNotFound(id)
+		}
+		info = last
 	}
 	if !info.DevMode {
 		return Plugin{}, apperror.New(apperror.TypeValidation, http.StatusUnprocessableEntity,
 			"Not linked for development", fmt.Sprintf("Plugin '%s' is not linked for development.", id))
 	}
-	s.mu.Lock()
-	busy, failure := s.busy[id], s.failures[id]
-	s.mu.Unlock()
 	return describe(info, s.dev.GetDevServerState(id), s.dev.GetDevServerProblems(id), busy, failure), nil
+}
+
+// loadingAgain reports whether a plugin the manager no longer lists is being
+// loaded again rather than gone: an action of the service runs for it, or its
+// dev server still runs. Unlinking or uninstalling a plugin stops its dev
+// server before its record goes; a reload keeps it running.
+func (s *Service) loadingAgain(id string, busy Action) bool {
+	return busy != "" || s.dev.GetDevServerState(id).Mode == devserver.DevServerModeManaged
 }
 
 // Changed tells the service that the host changed something it reads. The
@@ -187,19 +205,20 @@ func (s *Service) refresh() Snapshot {
 func (s *Service) remake() (Snapshot, bool, []func()) {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
+	listed := s.plugins.ListPlugins()
 	s.mu.Lock()
-	busy, failures := maps.Clone(s.busy), maps.Clone(s.failures)
+	busy, failures, known := maps.Clone(s.busy), maps.Clone(s.failures), s.known
 	s.mu.Unlock()
-	plugins := []Plugin{}
-	for _, info := range s.plugins.ListPlugins() {
-		if info.DevMode {
-			plugins = append(plugins, describe(info, s.dev.GetDevServerState(info.ID), s.dev.GetDevServerProblems(info.ID), busy[info.ID], failures[info.ID]))
-		}
+	records := linked(listed, known, func(id string) bool { return s.loadingAgain(id, busy[id]) })
+	plugins := make([]Plugin, 0, len(records))
+	for id, info := range records {
+		plugins = append(plugins, describe(info, s.dev.GetDevServerState(id), s.dev.GetDevServerProblems(id), busy[id], failures[id]))
 	}
 	worst := order(plugins)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.known = records
 	previous := s.last
 	changed := previous.Revision == 0 || !reflect.DeepEqual(plugins, previous.Plugins)
 	if changed {
@@ -210,6 +229,28 @@ func (s *Service) remake() (Snapshot, bool, []func()) {
 		listeners = slices.Collect(maps.Values(s.listeners))
 	}
 	return s.last, changed, listeners
+}
+
+// linked is every development plugin's record, by ID: those the manager
+// lists, and those it knew that the manager lists no more while it loads them
+// again. The plugin is linked all along: dropping it for that moment would
+// withdraw its agent tools, and the relay would retire the very call that
+// reloads it.
+func linked(listed []plugintypes.PluginInfo, known map[string]plugintypes.PluginInfo, loadingAgain func(id string) bool) map[string]plugintypes.PluginInfo {
+	records := make(map[string]plugintypes.PluginInfo, len(known))
+	present := make(map[string]bool, len(listed))
+	for _, info := range listed {
+		present[info.ID] = true
+		if info.DevMode {
+			records[info.ID] = info
+		}
+	}
+	for id, info := range known {
+		if !present[id] && loadingAgain(id) {
+			records[id] = info
+		}
+	}
+	return records
 }
 
 // identities are what a list of plugins says of which plugins there are.

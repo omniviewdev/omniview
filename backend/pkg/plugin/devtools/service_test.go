@@ -32,6 +32,9 @@ type fakeHost struct {
 	// returns once release is closed.
 	waiting chan struct{}
 	release chan struct{}
+	// gap, when set, runs while ReloadPlugin holds the plugin out of the list,
+	// as the manager does between unloading a plugin and loading it again.
+	gap func()
 }
 
 func newFakeHost(plugins ...plugintypes.PluginInfo) *fakeHost {
@@ -93,8 +96,16 @@ func (h *fakeHost) ReloadPlugin(id string) (plugintypes.PluginInfo, error) {
 		return plugintypes.PluginInfo{}, err
 	}
 	h.mu.Lock()
+	plugin, gap := h.plugins[id], h.gap
+	if gap != nil {
+		delete(h.plugins, id)
+	}
+	h.mu.Unlock()
+	if gap != nil {
+		gap()
+	}
+	h.mu.Lock()
 	defer h.mu.Unlock()
-	plugin := h.plugins[id]
 	plugin.Phase = "Running"
 	h.plugins[id] = plugin
 	return plugin, nil
@@ -462,4 +473,45 @@ func seqs(page LogPage) []uint64 {
 		out = append(out, entry.Seq)
 	}
 	return out
+}
+
+// Loading a plugin again (a reload, the reload that ends a rebuild) takes its
+// record out of the manager's list for a moment. The plugin stays listed, by
+// its last record, while its dev server runs; a plugin whose record goes after
+// its dev server stopped (unlinked, uninstalled) goes.
+func TestAPluginTheManagerLoadsAgainStaysListed(t *testing.T) {
+	host := newFakeHost(devPlugin("p", "Plugin", "resource"))
+	host.states["p"] = ready("p", "g1")
+	service, _ := newService(t, host)
+	heard := 0
+	stop := service.Subscribe(func() { heard++ })
+	defer stop()
+	require.Equal(t, []string{"p"}, ids(service.List()))
+	require.Equal(t, 1, heard)
+
+	host.set(func(h *fakeHost) { delete(h.plugins, "p") })
+	assert.Equal(t, []string{"p"}, ids(service.List()), "its dev server runs: the manager is loading it again")
+	plugin, err := service.Get("p")
+	require.NoError(t, err)
+	assert.Equal(t, PhaseReady, plugin.Phase)
+	assert.Equal(t, 1, heard, "the set of plugins did not change")
+
+	host.set(func(h *fakeHost) {
+		installed := devPlugin("p", "Plugin", "resource")
+		installed.DevMode = false
+		h.plugins["p"] = installed
+	})
+	assert.Empty(t, service.List().Plugins, "a record no longer linked is the manager's word, whatever its dev server does")
+	assert.Equal(t, 2, heard)
+
+	host.set(func(h *fakeHost) { h.plugins["p"] = devPlugin("p", "Plugin", "resource") })
+	require.Equal(t, []string{"p"}, ids(service.List()))
+	host.set(func(h *fakeHost) {
+		delete(h.plugins, "p")
+		delete(h.states, "p")
+	})
+	assert.Empty(t, service.List().Plugins, "unlinked: its dev server stopped before its record went")
+	_, err = service.Get("p")
+	require.Error(t, err)
+	assert.Equal(t, 4, heard)
 }

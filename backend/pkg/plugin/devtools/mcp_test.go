@@ -242,3 +242,23 @@ func TestAPluginTheToolsDoNotKnowIsSaidInWords(t *testing.T) {
 	assert.True(t, result.IsError)
 	assert.Equal(t, "Not linked for development: Plugin 'installed' is not linked for development.", text(result))
 }
+
+// The relay asks for the tools again whenever the plugins' tools change, and
+// retires a running call whose tool is gone. A reload takes the plugin's record
+// out of the manager's list for a moment: the tools must stay offered then, or
+// the call that reloads the plugin retires itself.
+func TestTheToolsStayOfferedWhileTheirCallReloadsThePlugin(t *testing.T) {
+	host := newFakeHost(devPlugin("p", "Plugin", "resource"))
+	host.states["p"] = ready("p", "g1")
+	service, _ := newService(t, host)
+	tools := service.MCPTools()
+	var offered []int
+	host.gap = func() { offered = append(offered, len(tools.Tools())) }
+
+	result := call(t, tools, "dev_reload", `{"plugin_id":"p"}`)
+
+	var answer actionResult
+	require.NoError(t, json.Unmarshal(result.StructuredContent, &answer))
+	assert.True(t, answer.OK, answer.Error)
+	assert.Equal(t, []int{7}, offered)
+}
