@@ -29,6 +29,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/plugin"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/data"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/devtools"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/exec"
 	pluginlogs "github.com/omniviewdev/omniview/backend/pkg/plugin/logs"
 	pluginlogsv2 "github.com/omniviewdev/omniview/backend/pkg/plugin/logsv2"
@@ -157,6 +158,7 @@ func boundServiceTypes() []any {
 		(*ui.ServiceWrapper)(nil),
 		(*utils.Client)(nil),
 		(*devserver.ServiceWrapper)(nil),
+		(*devtools.ServiceWrapper)(nil),
 		(*bootstrap.Service)(nil),
 		(*AppService)(nil),
 		(*UpdateService)(nil),
@@ -861,6 +863,9 @@ func main() {
 	// skips plugins managed by DevServerManager.
 	pluginManager.SetDevServerChecker(devServerManager)
 	pluginManager.SetDevServerManager(devServerManager)
+	// The plugins linked for development: one service that the window's developer page and the agent tools of the MCP relay
+	// both read and drive.
+	devTools := devtools.New(pluginManager, devServerManager, func(name string, data any) { app.Event.Emit(name, data) })
 
 	if pluginLogManager != nil {
 		pluginManager.SetPluginLogManager(pluginLogManager)
@@ -926,6 +931,14 @@ func main() {
 			}
 			return windowService.Focus(window.MainWindowName)
 		},
+		HostTools: []mcprelay.HostTools{devTools.MCPTools()},
+		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
+		Names: func(pluginID string) string {
+			if meta, metaErr := pluginManager.GetPluginMeta(pluginID); metaErr == nil {
+				return meta.Name
+			}
+			return ""
+		},
 	})
 
 	// The opener refuses an address of the host's own servers: the application server (server build), the diagnostics endpoint, the Vite servers and the listeners that register themselves (the MCP relay, the trace receivers, the control server).
@@ -963,6 +976,8 @@ func main() {
 		application.NewService(ui.NewServiceWrapper(uiManager)),
 		application.NewService(utilsClient),
 		application.NewService(&devserver.ServiceWrapper{Mgr: devServerManager}),
+		// Follows the plugin and dev server events from before the bootstrap loads the plugins.
+		application.NewService(&devtools.ServiceWrapper{Service: devTools}),
 		// 2. Bootstrap — attaches live settings effects and loads plugins.
 		application.NewService(bootstrapSvc),
 		// 3. Frontend-facing services (no startup order dependency)

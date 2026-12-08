@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { ActivityRecordLike, ActivitySeverity, SourceResolver } from '../../shell/panel/activity';
 import type { ContributionV1 } from '../contract/v1';
 import { incompatibleFailure, unloadedFailure, type LoadFailure } from '../loader/failure';
-import { activityConditions, alertConditions, connectionConditions, extensionConditions, pluginConditions } from './conditions';
+import { devPlugin as devPluginWire } from '../../shell/dev-plugins-page/testing';
+import { pluginOf } from '../../shell/dev-plugins-page/core/read';
+import type { DevPlugin } from '../../shell/dev-plugins-page';
+import { activityConditions, alertConditions, connectionConditions, devPluginConditions, extensionConditions, pluginConditions } from './conditions';
 import { createConnectionsStore, type ConnectionsApi, type ConnectionsState, type ConnectionState, type HostConnection } from './connections';
 import type { CatalogueEntry, ExtensionRefusals } from './extensionAuthority';
 import type { ExtensionDiagnosticsSnapshot, ExtensionRecord } from './extensionDiagnostics';
@@ -460,5 +463,82 @@ describe('extensionConditions: extensions that cannot do what they declare', () 
     const first = extensionConditions(refusals(), diagnostics(record({ failure })), name);
     const again = extensionConditions(refusals(), diagnostics(record({ failure: { ...failure, sentence: 'Other words.', at: 2 } })), name);
     expect(first.map(c => c.key)).toEqual(again.map(c => c.key));
+  });
+});
+
+describe('devPluginConditions: the plugins a developer linked from a checkout', () => {
+  const linked = (overrides: Record<string, unknown> = {}): DevPlugin => {
+    const read = pluginOf(devPluginWire({ id: 'orders', name: 'Orders', ...overrides }));
+    if (read === undefined) {
+      throw new Error('The plugin did not read.');
+    }
+
+    return read;
+  };
+
+  const GO = { source: 'go-build', severity: 'error', file: '/work/orders/src/main.go', location: 'src/main.go:42:9', line: 42, column: 9, message: 'undefined: renderPage' };
+  const VITE = { source: 'vite', severity: 'warning', file: '', location: '', line: 0, column: 0, message: 'A dependency is out of date.' };
+  const orders = { id: 'orders', name: 'Orders' };
+  const toPage = { kind: 'host', page: 'dev-plugins' };
+
+  it('says nothing for a plugin that is well, stopped, or building: nothing failed', () => {
+    expect(devPluginConditions([linked(), linked({ phase: 'stopped' }), linked({ phase: 'building' }), linked({ phase: 'starting' })])).toEqual([]);
+  });
+
+  it('is a condition for each problem the host holds, worded by the tool and how bad it is, with the problem and its place as the sentence', () => {
+    expect(devPluginConditions([linked({ phase: 'failed', error: 'Build failed.', errors: 1, warnings: 1, problems: [GO, VITE] })])).toEqual([
+      {
+        key: expect.stringContaining('devtools:'),
+        severity: 'error',
+        label: 'Go build error',
+        title: 'Orders: undefined: renderPage (src/main.go:42:9)',
+        source: orders,
+        target: 'Orders',
+        subject: toPage,
+      },
+      {
+        key: expect.stringContaining('devtools:'),
+        severity: 'warning',
+        label: 'Vite warning',
+        title: 'Orders: A dependency is out of date.',
+        source: orders,
+        target: 'Orders',
+        subject: toPage,
+      },
+    ]);
+  });
+
+  it('goes to the Dev plugins page, which has the output, and not to a page of the plugin, which a plugin that did not build may not have', () => {
+    const [condition] = devPluginConditions([linked({ phase: 'failed', problems: [GO], errors: 1 })]);
+    expect(condition?.subject).toEqual({ kind: 'host', page: 'dev-plugins' });
+  });
+
+  it('keeps a key for the problem and not for its place in the list, so a problem that is still there after a build is the same row, and two that are alike are two', () => {
+    const first = devPluginConditions([linked({ phase: 'failed', problems: [GO, VITE, GO], errors: 2, warnings: 1 })]).map((condition) => condition.key);
+    expect(new Set(first).size).toBe(3);
+    const again = devPluginConditions([linked({ phase: 'failed', problems: [VITE, GO, GO], errors: 2, warnings: 1 })]).map((condition) => condition.key);
+    expect([...again].sort()).toEqual([...first].sort());
+  });
+
+  it('keeps the rows of two plugins that have the same problem apart', () => {
+    const rows = devPluginConditions([linked({ id: 'a', name: 'Alpha', problems: [GO], errors: 1 }), linked({ id: 'b', name: 'Beta', problems: [GO], errors: 1 })]);
+    expect(rows).toHaveLength(2);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(2);
+  });
+
+  it('is one condition worded by the host\'s sentence for a plugin that failed with no problem the tools could place, and none for one whose problems say it', () => {
+    expect(devPluginConditions([linked({ phase: 'failed', error: 'The dev server did not start.' })])).toEqual([
+      { key: expect.stringContaining('devtools:'), severity: 'error', label: 'Failed', title: 'Orders: The dev server did not start.', source: orders, target: 'Orders', subject: toPage },
+    ]);
+    expect(devPluginConditions([linked({ phase: 'failed', error: 'Build failed.', problems: [GO], errors: 1 })])).toHaveLength(1);
+  });
+
+  it('says a warning is a warning even when the plugin is ready: the problems the tools hold are facts whatever the phase says', () => {
+    expect(devPluginConditions([linked({ problems: [VITE], warnings: 1 })]).map((condition) => condition.severity)).toEqual(['warning']);
+  });
+
+  it('words a problem no tool said by its severity alone', () => {
+    const [condition] = devPluginConditions([linked({ problems: [{ ...GO, source: '' }], errors: 1 })]);
+    expect(condition?.label).toBe('Error');
   });
 });

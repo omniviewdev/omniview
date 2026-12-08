@@ -533,7 +533,7 @@ func TestDetailsRecordSetsAsideAFileItCannotReadAndStartsWithoutOne(t *testing.T
 	for name, text := range map[string]string{
 		"not json":                               `{"version":1,`,
 		"trailing text":                          valid + ` {}`,
-		"another version":                        strings.Replace(valid, `"version":1`, `"version":2`, 1),
+		"another version":                        strings.Replace(valid, `"version":1`, `"version":3`, 1),
 		"an unknown field":                       strings.Replace(valid, `"mode":"sensitive"`, `"mode":"sensitive","extra":1`, 1),
 		"a mode that is none":                    strings.Replace(valid, `"mode":"sensitive"`, `"mode":"loud"`, 1),
 		"a state that is none":                   strings.Replace(valid, `"awaiting"`, `"waiting"`, 1),
@@ -554,12 +554,12 @@ func TestDetailsRecordSetsAsideAFileItCannotReadAndStartsWithoutOne(t *testing.T
 		record := NewGraphHistoryDetailsRecord(fresh, logging.NewNop())
 
 		assert.Empty(t, record.listing(), name+": the host starts without a record")
-		names := detailsFileNames(t, fresh)
-		assert.NotContains(t, names, graphHistoryDetailsFile, name+": the file is moved aside, never copied")
-		assert.Len(t, names, 1, name)
-		assert.True(t, appstate.IsQuarantineName(names[0]), name+": under the name the host's other state files are moved aside to")
+		moved := detailsMovedAside(t, fresh)
+		require.Len(t, moved, 1, name+": the file is moved aside, never copied, under the name the host's other state files are moved aside to")
+		assert.NotEmpty(t, record.unreadableSince(), name+": and the new record says that the one before it was lost")
+		assert.Contains(t, detailsFileNames(t, fresh), graphHistoryDetailsFile, name+": which is written at once, so that a restart does not forget it")
 		record.observe("acme", "east", detailsSeenAs(GraphHistoryDetailsRecorded), detailsAt(0))
-		assert.Contains(t, detailsFileNames(t, fresh), graphHistoryDetailsFile, name+": and a new record is written")
+		assert.Equal(t, 1, detailsEntryCount(record), name+": and the record goes on")
 	}
 }
 
@@ -574,6 +574,18 @@ func detailsFileNames(t *testing.T, root *appstate.ScopedRoot) []string {
 		}
 	}
 	return names
+}
+
+// detailsMovedAside is the files of the record that were moved aside because they could not be read.
+func detailsMovedAside(t *testing.T, root *appstate.ScopedRoot) []string {
+	t.Helper()
+	var moved []string
+	for _, name := range detailsFileNames(t, root) {
+		if appstate.IsQuarantineName(name) {
+			moved = append(moved, name)
+		}
+	}
+	return moved
 }
 
 func TestDetailsRecordChangesNothingWhenAChoiceCannotBeWritten(t *testing.T) {

@@ -33,9 +33,9 @@ func authorityFixture(t *testing.T) (*Authority, Config, ToolInfo, context.Conte
 	return a, cfg, tool, context.WithValue(a.Authenticate(ctx), authoritySessionKey{}, session)
 }
 
-func TestGenericKubernetesStartupAdmissionIsScopedAndRevocable(t *testing.T) {
+func TestResourceGroupStartupAdmissionIsScopedAndRevocable(t *testing.T) {
 	a, cfg, _, ctx := authorityFixture(t)
-	tool := genericKubernetesTools()[0]
+	tool := resourceGroupTools("alpha", "Alpha")[0]
 	a.UpdateCatalog([]ToolInfo{tool})
 	bound, err := a.Bind(ctx, tool, "cluster-a", []byte(`{}`))
 	require.NoError(t, err)
@@ -67,9 +67,9 @@ func TestGenericKubernetesStartupAdmissionIsScopedAndRevocable(t *testing.T) {
 	}))
 }
 
-func TestGenericKubernetesStartupCancellationFencesResult(t *testing.T) {
+func TestResourceGroupStartupCancellationFencesResult(t *testing.T) {
 	a, _, _, ctx := authorityFixture(t)
-	tool := genericKubernetesTools()[0]
+	tool := resourceGroupTools("alpha", "Alpha")[0]
 	a.UpdateCatalog([]ToolInfo{tool})
 	ctx, cancel := context.WithCancel(ctx)
 	bound, err := a.Bind(ctx, tool, "cluster-a", []byte(`{}`))
@@ -86,14 +86,14 @@ func TestGenericKubernetesStartupCancellationFencesResult(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestGenericKubernetesResolvedToolPolicyAndTarget(t *testing.T) {
+func TestResourceGroupResolvedToolPolicyAndTarget(t *testing.T) {
 	a, cfg, _, ctx := authorityFixture(t)
-	generic := genericKubernetesTools()[0]
+	generic := resourceGroupTools("alpha", "Alpha")[0]
 	a.UpdateCatalog([]ToolInfo{generic})
 	real := ToolInfo{
-		MCPName: "kubernetes_scope_values", PluginID: "kubernetes", Scope: ScopeConnection,
+		MCPName: "alpha_scope_values", PluginID: "alpha", Scope: ScopeConnection,
 		ReadOnly: true, Status: StatusOK,
-		Resource: &ResourceBinding{PluginID: "kubernetes", Route: resourcev2.AccessRoute{Connection: "cluster-a"},
+		Resource: &ResourceBinding{PluginID: "alpha", Route: resourcev2.AccessRoute{Connection: "cluster-a"},
 			Operation: "resource.ScopeValues", Dimensions: []string{"namespace"}},
 	}
 	require.NoError(t, cfg.SetToolOverride(Scope{}, real.MCPName, ToolOverride{Enabled: new(false)}))
@@ -102,22 +102,21 @@ func TestGenericKubernetesResolvedToolPolicyAndTarget(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, a.Approve(bound))
 	require.Error(t, a.Dispatch(bound, func(callCtx context.Context) error {
-		confirm, err := a.resolveKubernetes(callCtx, real, []byte(`{"dimension":"namespace"}`))
-		require.NoError(t, err, "group policy must not consult the resolved tool override")
+		confirm, resolveErr := a.resolveResourceGroup(callCtx, real, []byte(`{"dimension":"namespace"}`))
+		require.NoError(t, resolveErr, "group policy must not consult the resolved tool override")
 		require.False(t, confirm)
-		target := invocation.Target{Provider: "kubernetes", Connection: "cluster-a", Scope: map[string]string{"dimension": "namespace"}}
-		_, err = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues", target)
-		require.NoError(t, err, "resolved tool override must not revoke the selected group")
+		target := invocation.Target{Provider: "alpha", Connection: "cluster-a", Scope: map[string]string{"dimension": "namespace"}}
+		_, admitErr := invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues", target)
+		require.NoError(t, admitErr, "resolved tool override must not revoke the selected group")
 		target.Scope["dimension"] = "other"
-		_, err = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues", target)
-		require.Error(t, err, "resolved scope must remain exact")
-		_, err = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues",
-			invocation.Target{Provider: "kubernetes", Connection: "cluster-b"})
-		require.Error(t, err, "resolved target must remain exact")
+		_, admitErr = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues", target)
+		require.Error(t, admitErr, "resolved scope must remain exact")
+		_, admitErr = invocation.NewBoundary(a).Admit(callCtx, "resource.ScopeValues",
+			invocation.Target{Provider: "alpha", Connection: "cluster-b"})
+		require.Error(t, admitErr, "resolved target must remain exact")
 		cfg.Global.Preset = PresetNone
 		a.UpdatePolicy(cfg)
-		err = a.approveResolvedKubernetes(callCtx)
-		require.Error(t, err, "group policy changes revoke the call")
+		require.Error(t, a.approveResolvedResource(callCtx), "group policy changes revoke the call")
 		return nil
 	}))
 }

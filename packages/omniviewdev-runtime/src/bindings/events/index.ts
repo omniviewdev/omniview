@@ -154,19 +154,24 @@ export const PluginDevReloadError = "plugin/dev_reload_error";
 export const PluginDevReloadStart = "plugin/dev_reload_start";
 
 /**
- * Name of the custom event "plugin/devserver/error".
- */
-export const PluginDevserverError = "plugin/devserver/error";
-
-/**
  * Name of the custom event "plugin/devserver/log".
  */
 export const PluginDevserverLog = "plugin/devserver/log";
 
 /**
+ * Name of the custom event "plugin/devserver/problems".
+ */
+export const PluginDevserverProblems = "plugin/devserver/problems";
+
+/**
  * Name of the custom event "plugin/devserver/status".
  */
 export const PluginDevserverStatus = "plugin/devserver/status";
+
+/**
+ * Name of the custom event "plugin/devtools/changed".
+ */
+export const PluginDevtoolsChanged = "plugin/devtools/changed";
 
 /**
  * Name of the custom event "plugin/init_complete".

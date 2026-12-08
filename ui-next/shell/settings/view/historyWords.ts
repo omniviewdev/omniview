@@ -39,6 +39,17 @@ export const GUIDE = {
     unknown: 'Not known: Omniview cannot tell whether older details exist, because the history was written before it kept a record of how it recorded each type.',
     shared: 'Same history: a choice here is a choice for the connections shown beside it.',
   },
+  clear: 'Clear history',
+  clearRows: {
+    clearing: 'Clearing: everything recorded of the history is being deleted, a little at a time. Nothing is read from it, and nothing is recorded into it, until it is done.',
+    paused: 'Clearing paused: the clearing could not go on. It tries again, and Retry asks at once. Once it has failed several times, Stop leaves the history partly deleted.',
+    stopped: 'Partly cleared: the clearing was stopped. What it had deleted stays deleted, and what was left stays in the history.',
+    cleared: 'Cleared: the history holds only what was recorded since. Recording goes on if it is on.',
+    onDisk: 'Cleared, not compacted: the history’s files may still hold what was deleted until you compact.',
+    shared: 'Also clears for: a choice to clear is a choice for the connections the question names, because they have the same history.',
+    more: 'More: the small button of a row opens what can be done to its history. Clear history is there.',
+    lost: 'Record lost: the host could not read what it had recorded of your choices and moved it aside. Choices about older details and clearings that were under way may have been lost.',
+  },
   disk: 'Free disk space',
   diskRows: {
     deletes: 'The host deletes history past the days it is kept and past the size limit, a little at a time. The room that leaves is reused by what is recorded next.',
@@ -155,6 +166,81 @@ export const CHOICE = {
     message: 'The older details that are not removed yet stay readable in the history.',
     stays: 'What was removed stays removed.',
   },
+} as const;
+
+const CLEAR_FAILURES: Readonly<Record<GraphHistoryRemovalFailure, string>> = {
+  unavailable: 'The history is not available right now. The clearing goes on when it is.',
+  limit: 'The history has no room to go on, so the clearing paused. It goes on when there is room.',
+  timedOut: 'A step took too long. The clearing tries again.',
+  failed: 'A step failed. The clearing tries again.',
+};
+
+/** Everything the clearing of a history says in a tip or a description, and the confirm dialogs of its choices: what is deleted and that it cannot be undone, in two short lines, and what a stop leaves, in two. */
+export const CLEAR = {
+  /** The item of a row's menu that opens the dialog. */
+  item: 'Clear history',
+  /** The one small control of a row that opens its menu: its accessible name, which tells the same control of one row from another's, and its tip. */
+  more: (connection: string): string => `More about ${connection}`,
+  moreTip: 'More',
+  /** The name of the menu a row's control opens. */
+  menu: (connection: string): string => `Recorded history of ${connection}`,
+  retry: 'Retry',
+  stop: 'Stop',
+  deleted: 'deleted',
+  progress: 'Clearing history',
+  also: 'Also clears for',
+  alsoStops: 'Also stops for',
+  /** Why a button of a row cannot be pressed: a description, not drawn. */
+  busy: 'Another choice is being saved.',
+  state: {
+    clearing: 'Clearing',
+    paused: 'Paused',
+    stopping: 'Stopping',
+    stopped: 'Partly cleared',
+    cleared: 'Cleared',
+    onDisk: 'Cleared, not compacted',
+  },
+  time: 'When the clearing ended.',
+  timeStopped: 'When the clearing was stopped.',
+  /** What a button does and to what, for assistive technology: the same word on every row is told apart by it. */
+  describe: (verb: string, connection: string): string => `${verb} the recorded history of ${connection}`,
+  describeStop: (connection: string): string => `Stop clearing the recorded history of ${connection}`,
+  /** The detail of a state's mark: what it means, as a tip and as a description. A line is a sentence. */
+  clearing: 'Everything recorded of this history is being deleted, a little at a time while Omniview runs and after a restart.\nNothing is read from it, and nothing is recorded into it, until that is done. Then recording goes on if it is on.',
+  paused: (failure: GraphHistoryRemovalFailure): string => `${CLEAR_FAILURES[failure]}\nNothing is read from the history, or recorded into it, until it is cleared.`,
+  stopping: 'The clearing is being stopped, and the history stays closed until it has been told.\nThen it is read as far as it was cleared, and recording goes on if it is on.',
+  stopped: (on: string, records: string, compacted: boolean): string =>
+    `${on === '' ? '' : `On ${on}, `}the clearing was stopped with ${records} deleted from the history. What was left stays in the history.\n${compacted ? 'What was deleted is gone from the history’s files too.' : 'What was deleted may stay in the history’s files until it is compacted.'}`,
+  done: (on: string, records: string, compacted: boolean): string =>
+    `${on === '' ? '' : `On ${on}, `}${records} deleted from the history.\n${compacted ? 'They are gone from the history’s files too.' : 'They may stay in the history’s files until it is compacted.'}`,
+  records: (n: number): string => `${n.toLocaleString('en-US')} ${n === 1 ? 'record' : 'records'}`,
+  dialog: {
+    title: 'Clear history',
+    confirm: 'Clear',
+    message: 'Deletes everything recorded in this history: resources, relationships and coverage.',
+    /** The connection has more than one history: the dialog says how many. */
+    many: (histories: number): string => `Deletes everything recorded in these ${String(histories)} histories: resources, relationships and coverage.`,
+    cannotUndo: 'This cannot be undone.',
+  },
+  stopDialog: {
+    title: 'Stop clearing',
+    confirm: 'Stop',
+    message: 'The history is left partly deleted.',
+    untouched: 'Nothing was deleted yet, so the history is left as it was.',
+    stays: 'What was deleted stays deleted, and what is left is read again.',
+  },
+  /** The mark of the Recorded connections section when the host could not read its record: the tip says when, and what may be gone. */
+  lost: {
+    label: 'Record lost',
+    detail: (on: string): string => `${on === '' ? 'The' : `On ${on}, the`} host could not read what it had recorded of your choices, and moved it aside.\nChoices about older details and clearings that were under way may have been lost.`,
+  },
+} as const;
+
+/** The one banner of a choice to clear, and the words of its dismissal. */
+export const CLEAR_PROBLEM = {
+  changed: { title: 'History changed', text: 'Nothing was cleared.' },
+  retry: { title: 'Not retried' },
+  dismiss: 'Dismiss',
 } as const;
 
 /** The connections list: a state of the list is a glyph and a few words, and the rest is a tip. */

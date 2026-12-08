@@ -288,6 +288,42 @@ describe('the examples of a log of several sources (LOGS-MS)', () => {
   });
 });
 
+describe('the PushedOutput example', () => {
+  const messages = (view: RenderResult) => [...view.container.querySelectorAll('[role="row"][data-n] > [role="gridcell"]:last-child')].map((cell) => cell.textContent ?? '');
+
+  it('starts nothing until it comes near the screen, then pushes a line every 600 ms and says the stream ended after the fifth, with its lines still there', () => {
+    const view = render(<examples.PushedOutput />);
+    wait(5000);
+    expect(view.container.querySelector('[role="grid"]')).toBeNull();
+
+    scrollToIt();
+    wait(100);
+    expect(messages(view)).toEqual([]);
+    wait(600);
+    expect(messages(view)).toEqual(['building orders-api']);
+    wait(1200);
+    expect(messages(view)).toHaveLength(3);
+    expect(strip(view)).not.toContain('Stream ended');
+    wait(3000);
+    expect(messages(view)).toEqual([
+      'building orders-api',
+      'compiling 14 packages',
+      'src/watch/loop.go:97:2: "retries" is declared and not used',
+      'src/main.go:42:9: undefined: renderPage',
+      'build failed: 1 error',
+    ]);
+    expect(strip(view)).toContain('Stream ended');
+  });
+
+  it('stops pushing when it unmounts', () => {
+    const view = render(<examples.PushedOutput />);
+    scrollToIt();
+    wait(700);
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 describe('the fixtures of the log parity probe', () => {
   // packages/kit/probes/log-probe.mjs stages these three at the size of the mock's Logs tool and compares them with the mock's own measurement of the same lines.
   it('mount nothing until they come near the screen, as every example does, and then hold the 90, 110 and 100 lines of the mock\'s three scenarios', () => {

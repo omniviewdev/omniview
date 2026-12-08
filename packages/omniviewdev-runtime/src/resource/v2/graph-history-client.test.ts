@@ -8,7 +8,9 @@ vi.mock('@wailsio/runtime', () => ({
 import * as client from './graph-history-client';
 import * as generated from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graphhistoryservice';
 import type {
+  GraphHistoryClearRequest as GeneratedClearRequest,
   GraphHistoryCompactionCost as GeneratedCompactionCost,
+  GraphHistoryConnectionClear as GeneratedConnectionClear,
   GraphHistoryConnectionOlderDetails as GeneratedConnectionOlderDetails,
   GraphHistoryCoveredConnection as GeneratedCoveredConnection,
   GraphHistoryEdgeChange as GeneratedEdgeChange,
@@ -20,13 +22,16 @@ import type {
   GraphHistoryOlderDetailsDecision as GeneratedOlderDetailsDecision,
   GraphHistoryOlderDetailsQuestion as GeneratedOlderDetailsQuestion,
   GraphHistoryRecordedType as GeneratedRecordedType,
+  GraphHistoryRecordLoss as GeneratedRecordLoss,
   GraphHistoryResource as GeneratedResource,
 } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
 import type { Version as GeneratedVersion } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/graphhistory/models';
 import type { ResourceReference } from './domain';
 import type {
   GraphHistoryChangesRequest,
+  GraphHistoryClearRequest,
   GraphHistoryCompactionCost,
+  GraphHistoryConnectionClear,
   GraphHistoryConnectionOlderDetails,
   GraphHistoryCoverageRequest,
   GraphHistoryCoveredConnection,
@@ -39,6 +44,7 @@ import type {
   GraphHistoryOlderDetailsDecision,
   GraphHistoryOlderDetailsQuestion,
   GraphHistoryRecordedType,
+  GraphHistoryRecordLoss,
   GraphHistoryResource,
   GraphHistoryStatementResult,
   GraphHistoryTarget,
@@ -156,6 +162,38 @@ describe('graph history client', () => {
 
     expect(client.CompactionCost()).toBe(pending);
     expect(transport.call).toHaveBeenCalledExactlyOnceWith(`${service}.CompactionCost`);
+  });
+
+  it('lists the histories that may be cleared with no request, and clears one with the connections the person was told share it, each under its own name', () => {
+    const pending = Object.assign(Promise.resolve([]), { cancel: vi.fn() });
+    transport.call.mockReturnValue(pending);
+    const request: GraphHistoryClearRequest = { target: { pluginID: 'acme', route: { connection: 'east' } }, also: [{ pluginID: 'acme', connection: 'west' }] };
+
+    expect(client.ListClearable()).toBe(pending);
+    expect(transport.call).toHaveBeenLastCalledWith(`${service}.ListClearable`);
+    expect(client.ClearHistory(request)).toBe(pending);
+    expect(transport.call).toHaveBeenLastCalledWith(`${service}.ClearHistory`, request);
+    expect(transport.call).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries and stops a clearing of a connection by its own names, naming the connection and no history, and asks whether the host lost its record', () => {
+    const pending = Object.assign(Promise.resolve({}), { cancel: vi.fn() });
+    transport.call.mockReturnValue(pending);
+    const connection: GraphHistoryTarget = { pluginID: 'acme', route: { connection: 'east' } };
+
+    expect(client.RetryClearing(connection)).toBe(pending);
+    expect(transport.call).toHaveBeenLastCalledWith(`${service}.RetryClearing`, connection);
+    expect(client.StopClearing(connection)).toBe(pending);
+    expect(transport.call).toHaveBeenLastCalledWith(`${service}.StopClearing`, connection);
+    expect(client.RecordLoss()).toBe(pending);
+    expect(transport.call).toHaveBeenLastCalledWith(`${service}.RecordLoss`);
+    expect(transport.call).toHaveBeenCalledTimes(3);
+  });
+
+  it('names every field of the clearing that the host generates, so that a field added to it cannot be missed here', () => {
+    expectTypeOf<keyof GraphHistoryConnectionClear>().toEqualTypeOf<keyof GeneratedConnectionClear>();
+    expectTypeOf<keyof GraphHistoryClearRequest>().toEqualTypeOf<keyof GeneratedClearRequest>();
+    expectTypeOf<keyof GraphHistoryRecordLoss>().toEqualTypeOf<keyof GeneratedRecordLoss>();
   });
 
   it('gives a statement result that is the envelope or the diagnostic of its refusal, told apart by the diagnostic', () => {

@@ -54,7 +54,7 @@ func TestGoBuildPublishesProfileArtifactWithoutSourceWrites(t *testing.T) {
 			for range 2 {
 				state := appstate.NewTestService(t)
 				watcher := newGoWatcherProcess(context.Background(), logging.NewNop(), "private-artifact", source,
-					BuildOpts{GoPath: goPath}, nil, state.Plugins(), func(LogEntry) {}, func(DevProcessStatus) {}, nil, func(string, []BuildError) {})
+					BuildOpts{GoPath: goPath}, nil, state.Plugins(), func(LogEntry) {}, func(DevProcessStatus) {}, nil, func(string, []Problem) {})
 				defer watcher.cancel()
 				if err := watcher.runGoBuild(); err != nil {
 					t.Fatal(err)

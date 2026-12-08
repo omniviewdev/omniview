@@ -33,6 +33,7 @@ export const entries = {
       'Set maxLines to the history users need. The view evicts older lines at the cap and reports drops instead of implying the buffer is complete.',
       'Use arrows, Page Up, Page Down, Home, and End to move through the focused list. In find, Enter and Shift+Enter move between matches.',
       'Use createLogViewControls for external follow, pause, clear, and copy commands. Use DataTable for structured records that need sorting instead of tailing.',
+      'Use createPushLogFeed when the stream already exists elsewhere: the producer pushes lines with their own numbers and times, calls drop for the lines it lost and setState when the stream ended or failed, and the view reads at its own pace.',
     ],
   },
   CollectionFooter: {
@@ -53,6 +54,16 @@ export const entries = {
       'Keep title and detail brief: both clip to one line. Put an explicit Link in the title for navigation; the row itself is not a control.',
       'A row of a thing that is gone takes removed: its title is struck and muted, and a Badge in meta or the row’s tip says when and how. A state is drawn this way, not written in a sentence.',
       'Use DataTable for comparable records that need column headers or sorting, or KeyValue for labeled facts about one record.',
+    ],
+  },
+  ProblemList: {
+    category: 'Collections',
+    summary: 'List the problems a tool found in one thing: the severity, what is wrong in the tool’s words, and where it is.',
+    guidance: [
+      'Give the list a label such as “Problems of orders-api” and each problem a stable id: a row is kept by it, so a problem that is still there keeps its row and its text selection when the list is read again.',
+      'Pass message as plain text in the tool’s own words: it wraps and is never cut. Pass location as a path with its line and column: it gives way at its start when it does not fit, so the file and the place stay.',
+      'A row is text: the list has no tab stop and no command. Keep what to do about a problem (open it, copy it) in the caller, and say what no problems means there: with none the list draws nothing.',
+      'The severity is said in words to assistive technology, and the glyph never carries it alone. Use DataView for conditions that need columns, filters and a page of their own.',
     ],
   },
   KindTile: {

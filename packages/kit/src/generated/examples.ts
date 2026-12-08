@@ -54,6 +54,7 @@ import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples'
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples';
 import * as popoverModule from '../components/Popover/Popover.examples';
+import * as problemListModule from '../components/ProblemList/ProblemList.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
 import * as railItemModule from '../components/RailItem/RailItem.examples';
@@ -145,6 +146,7 @@ export const partExamples = {
   PagedPicker: pagedPickerModule,
   PluginIcon: pluginIconModule,
   Popover: popoverModule,
+  ProblemList: problemListModule,
   ProgressBar: progressBarModule,
   QuickFilters: quickFiltersModule,
   RailItem: railItemModule,

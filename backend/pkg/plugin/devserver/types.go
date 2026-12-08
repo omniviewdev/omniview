@@ -1,6 +1,7 @@
 package devserver
 
 import (
+	"sort"
 	"time"
 
 	"github.com/omniviewdev/omniview/internal/devcontract"
@@ -13,7 +14,7 @@ import (
 func init() {
 	application.RegisterEvent[DevServerState](EventDevServerStatus)
 	application.RegisterEvent[[]LogEntry](EventDevServerLog)
-	application.RegisterEvent[DevServerErrorPayload](EventDevServerError)
+	application.RegisterEvent[DevServerProblemsPayload](EventDevServerProblems)
 }
 
 // ============================================================================
@@ -26,12 +27,13 @@ const (
 	EventDevServerStatus = "plugin/devserver/status"
 
 	// EventDevServerLog is emitted for batched log lines from Vite or Go build.
-	// Payload: []LogEntry (each entry contains pluginID).
+	// Payload: []LogEntry (each entry contains pluginID and its sequence number).
 	EventDevServerLog = "plugin/devserver/log"
 
-	// EventDevServerError is emitted for structured build errors.
-	// Payload: (pluginID string, errors []BuildError).
-	EventDevServerError = "plugin/devserver/error"
+	// EventDevServerProblems is emitted when the problems of a plugin's source
+	// change: a build or a transform failed, or the file it named was fixed.
+	// Payload: DevServerProblemsPayload, the plugin's whole current list.
+	EventDevServerProblems = "plugin/devserver/problems"
 )
 
 // ============================================================================
@@ -103,6 +105,11 @@ const (
 
 // LogEntry is a single log line from either the Vite process or the Go build.
 type LogEntry struct {
+	// Seq numbers the instance's lines from 1 in the order they were written. It
+	// is a stable cursor while the instance lives: a reader asks for the lines
+	// after the last one it has, and the lines it missed while the ring rolled
+	// over are the gap between two numbers.
+	Seq       uint64 `json:"seq"`
 	Timestamp string `json:"timestamp"`
 	Source    string `json:"source"` // "vite" | "go-build" | "go-watch" | "manager"
 	Level     string `json:"level"`  // "info" | "warn" | "error" | "debug"
@@ -119,10 +126,11 @@ const (
 	logLevelError    = "error"
 )
 
-// newLogEntry builds a LogEntry. Timestamp and PluginID are left empty; the
-// instance fills them in when the entry is appended.
+// newLogEntry builds a LogEntry. Seq, Timestamp and PluginID are left empty;
+// the instance fills them in when the entry is appended.
 func newLogEntry(source, level, message string) LogEntry {
 	return LogEntry{
+		Seq:       0,
 		Timestamp: "",
 		Source:    source,
 		Level:     level,
@@ -131,19 +139,37 @@ func newLogEntry(source, level, message string) LogEntry {
 	}
 }
 
-// DevServerErrorPayload wraps a plugin ID and its build errors into a single
-// event payload so it can be registered with RegisterEvent[T].
-type DevServerErrorPayload struct {
-	PluginID string       `json:"pluginID"`
-	Errors   []BuildError `json:"errors"`
+// DevServerProblemsPayload is a plugin's whole current list of problems.
+//
+//nolint:revive // Named like the package's other DevServer types, under which the bindings publish them to the windows.
+type DevServerProblemsPayload struct {
+	PluginID string    `json:"pluginID"`
+	Problems []Problem `json:"problems"`
 }
 
-// BuildError is a structured build error parsed from Go compiler output.
-type BuildError struct {
-	File    string `json:"file"`
-	Line    int    `json:"line"`
-	Column  int    `json:"column"`
-	Message string `json:"message"`
+// Problem severities.
+const (
+	SeverityError   = "error"
+	SeverityWarning = "warning"
+)
+
+// Problem is one fact wrong with a plugin's source, parsed from the output of
+// the tool that found it: the Go compiler, or Vite's transform of the UI. A
+// problem lasts until the tool says it no longer holds: the next build for
+// Go, a hot update of the file it names for Vite.
+type Problem struct {
+	// Source is the tool that reported it: "go-build" or "vite".
+	Source   string `json:"source"`
+	Severity string `json:"severity"`
+	// File is the absolute path of the file it is about; empty when it names
+	// none (a module that cannot be resolved, a failed transfer).
+	File string `json:"file"`
+	// Location is File relative to the plugin's source, with its line and
+	// column (pkg/plugin/main.go:12:3): what a person reads. Empty with File.
+	Location string `json:"location"`
+	Line     int    `json:"line"`
+	Column   int    `json:"column"`
+	Message  string `json:"message"`
 }
 
 // BuildOpts holds resolved paths to build tools.
@@ -233,6 +259,25 @@ func (rb *LogRingBuffer) Last(n int) []LogEntry {
 		result[i] = rb.entries[(rb.head+start+i)%rb.cap]
 	}
 	return result
+}
+
+// After returns at most limit entries whose Seq is greater than seq, oldest
+// first, and whether more such entries remain. Sequence numbers rise through
+// the ring, so the first entry after seq is found by bisection.
+func (rb *LogRingBuffer) After(seq uint64, limit int) ([]LogEntry, bool) {
+	if rb.count == 0 || limit <= 0 {
+		return nil, false
+	}
+	skip := sort.Search(rb.count, func(i int) bool { return rb.entries[(rb.head+i)%rb.cap].Seq > seq })
+	if skip == rb.count {
+		return nil, false
+	}
+	n := min(rb.count-skip, limit)
+	result := make([]LogEntry, n)
+	for i := range n {
+		result[i] = rb.entries[(rb.head+skip+i)%rb.cap]
+	}
+	return result, skip+n < rb.count
 }
 
 // Clear resets the buffer.

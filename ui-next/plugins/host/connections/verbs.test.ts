@@ -1,7 +1,7 @@
 import type { AppError } from '@omniviewdev/runtime/ui/v1';
 import { describe, expect, it, vi } from 'vitest';
 import { unusedVerbs } from '../homeTesting';
-import type { ConnectionsApi, StartStatus, StateRecord } from './api';
+import type { ConnectionHistoryApi, ConnectionsApi, StartStatus, StateRecord } from './api';
 import { createConnectionsStore } from './store';
 import { createConnectionVerbs } from './verbs';
 
@@ -12,7 +12,7 @@ const record = (id: string, readiness: string): StateRecord => ({ connection: { 
 const envelope = (detail: string): AppError => ({ type: 'omniview:internal', title: 'Operation failed', status: 500, detail });
 const wails = (body: AppError): Error => Object.assign(new Error(JSON.stringify(body)), { cause: body });
 
-async function build(reach = { tabs: 0, sessions: 0 }) {
+async function build(reach = { tabs: 0, sessions: 0 }, history?: ConnectionHistoryApi) {
   let listed: StateRecord[] = [record('north', 'CONNECTED'), record('south', 'DISCONNECTED')];
   const api = {
     ...unusedVerbs,
@@ -24,6 +24,7 @@ async function build(reach = { tabs: 0, sessions: 0 }) {
     rename: vi.fn<ConnectionsApi['rename']>(),
     onStatus: () => () => undefined,
     onSync: () => () => undefined,
+    history,
   } satisfies ConnectionsApi;
   const store = createConnectionsStore(api);
   await store.refresh();
@@ -205,6 +206,160 @@ describe('remove', () => {
     await expect(asked).resolves.toEqual({ ok: true });
     expect(api.remove).toHaveBeenCalledExactlyOnceWith('acme', 'north');
     expect(store.getSnapshot().connections.map((entry) => entry.key)).toEqual(['south']);
+  });
+});
+
+/** A host that knows a history of the connection to offer to clear, or says it does not, or cannot say. */
+const offering = (offered: boolean | Error = true) => ({
+  offer: vi.fn<ConnectionHistoryApi['offer']>(async () => (offered instanceof Error ? Promise.reject(offered) : offered)),
+  clear: vi.fn<ConnectionHistoryApi['clear']>(async () => undefined),
+});
+const OPTION = { label: 'Also clear its recorded history', detail: 'Deletes everything recorded in its history. This cannot be undone.' };
+
+describe('remove with a history to clear', () => {
+  it('offers to clear the history in the dialog, unchecked, sends nothing before the person checks it and says yes, clears first and then removes, and ignores a change of the option while it runs', async () => {
+    const history = offering();
+    const order: string[] = [];
+    const clearing = Promise.withResolvers<unknown>();
+    history.clear.mockImplementationOnce(async () => {
+      order.push('clear');
+      return clearing.promise;
+    });
+    const { api, verbs } = await build(undefined, history);
+    api.remove.mockImplementationOnce(async () => {
+      order.push('remove');
+    });
+
+    const asked = verbs.remove('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()).not.toBeNull();
+    });
+
+    expect(history.offer).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+    expect(verbs.questions.getSnapshot()).toMatchObject({ title: 'Remove connection', confirmLabel: 'Remove', option: OPTION, checked: false });
+    expect(history.clear).not.toHaveBeenCalled();
+    expect(api.remove).not.toHaveBeenCalled();
+    verbs.questions.setChecked(true);
+    verbs.questions.confirm();
+    expect(verbs.questions.getSnapshot()?.busy).toBe(true);
+    verbs.questions.setChecked(false);
+    expect(verbs.questions.getSnapshot()?.checked, 'the option is not changed while the operation the person confirmed runs').toBe(true);
+    await vi.waitFor(() => {
+      expect(history.clear).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+    });
+    expect(api.remove, 'the connection stays in the list until the history was taken').not.toHaveBeenCalled();
+    clearing.resolve(undefined);
+
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(order).toEqual(['clear', 'remove']);
+  });
+
+  it('removes the connection and leaves its history when the person leaves the option as it comes, unchecked', async () => {
+    const history = offering();
+    const { api, verbs } = await build(undefined, history);
+
+    const asked = verbs.remove('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()?.option).toEqual(OPTION);
+    });
+    expect(verbs.questions.getSnapshot()?.checked, 'a deletion that cannot be undone is a choice, so it is not made by pressing Remove alone').toBe(false);
+    verbs.questions.confirm();
+
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(history.clear).not.toHaveBeenCalled();
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  });
+
+  it('offers nothing, and clears nothing, when the host knows no history of the connection or another connection has it', async () => {
+    const history = offering(false);
+    const { api, verbs } = await build(undefined, history);
+
+    const asked = verbs.remove('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()).not.toBeNull();
+    });
+
+    expect(verbs.questions.getSnapshot()?.option, 'the question is the one it always was').toBeUndefined();
+    verbs.questions.confirm();
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(history.clear).not.toHaveBeenCalled();
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+  });
+
+  it('asks the question without the offer when the host cannot say what it knows, and never holds the removal back', async () => {
+    const history = offering(new Error('UNAVAILABLE'));
+    const { api, verbs } = await build(undefined, history);
+
+    const asked = verbs.remove('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()).not.toBeNull();
+    });
+
+    expect(verbs.questions.getSnapshot()?.option).toBeUndefined();
+    verbs.questions.confirm();
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(history.clear).not.toHaveBeenCalled();
+    expect(api.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the connection and its history as they were when the host refuses the clearing: the dialog stays open with the host\'s line, nothing is removed, and the person tries again or leaves', async () => {
+    const history = offering();
+    history.clear.mockRejectedValueOnce(wails(envelope('The choice could not be saved.')));
+    const { api, verbs, busyOf } = await build(undefined, history);
+
+    const asked = verbs.remove('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()).not.toBeNull();
+    });
+    verbs.questions.setChecked(true);
+    verbs.questions.confirm();
+
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()).toMatchObject({ busy: false, error: 'The choice could not be saved.', checked: true });
+    });
+    expect(api.remove).not.toHaveBeenCalled();
+    expect(busyOf('north'), 'the connection is free again').toBeUndefined();
+
+    verbs.questions.confirm();
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(history.clear).toHaveBeenCalledTimes(2);
+    expect(api.remove).toHaveBeenCalledExactlyOnceWith('acme', 'north');
+
+    history.clear.mockRejectedValueOnce(wails(envelope('The choice could not be saved.')));
+    const left = verbs.remove('acme', 'south');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()).not.toBeNull();
+    });
+    verbs.questions.setChecked(true);
+    verbs.questions.confirm();
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()?.error).toBe('The choice could not be saved.');
+    });
+    verbs.questions.cancel();
+    await expect(left).resolves.toEqual({ ok: false, reason: 'The choice could not be saved.' });
+    expect(api.remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks the host to clear the history once, however many times the removal is tried: a yes after a removal that failed goes to the removal alone', async () => {
+    const history = offering();
+    const { api, verbs } = await build(undefined, history);
+    api.remove.mockRejectedValueOnce(wails(envelope('The connection was not removed.')));
+
+    const asked = verbs.remove('acme', 'north');
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()).not.toBeNull();
+    });
+    verbs.questions.setChecked(true);
+    verbs.questions.confirm();
+    await vi.waitFor(() => {
+      expect(verbs.questions.getSnapshot()).toMatchObject({ busy: false, error: 'The connection was not removed.' });
+    });
+    expect(history.clear).toHaveBeenCalledTimes(1);
+
+    verbs.questions.confirm();
+    await expect(asked).resolves.toEqual({ ok: true });
+    expect(history.clear, 'the history was taken at the first yes: a second choice about it has nothing to choose').toHaveBeenCalledTimes(1);
+    expect(api.remove).toHaveBeenCalledTimes(2);
   });
 });
 

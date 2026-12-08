@@ -1,0 +1,63 @@
+@layer ov.shell {
+  /* The line of a clearing, in the box of its connection's row: below the name and the switch, a rule above it. The mark and its word, the facts (count, bar, time) pushed to the end, then the buttons. */
+  .line {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-6) var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding-block-start: var(--ov-spacing-6);
+    border-block-start: 1px solid var(--ov-border-subtle);
+  }
+
+  .state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .word {
+    color: var(--ov-fg-secondary);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  /* What is counted, the bar of a clearing under way and a time: muted figures at the end of the line, before the buttons. */
+  .facts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin-inline-start: auto;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .count b {
+    color: var(--ov-fg);
+    font-weight: 400;
+  }
+
+  /* The host does not know how many records are left, so the bar has no length: it only says that the clearing is under way, or paused. */
+  .bar {
+    inline-size: 72px;
+  }
+
+  .time {
+    white-space: nowrap;
+  }
+
+  .actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .actions:empty {
+    display: none;
+  }
+}

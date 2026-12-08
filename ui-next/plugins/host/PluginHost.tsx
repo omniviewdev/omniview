@@ -124,6 +124,7 @@ import { useScope, useScopeControls, useScopeFollow } from './scopeHooks';
 import type { HostScopes, ScopeSelectionStore } from './scopes';
 import { forgetDropped, type WindowScopes } from './windowScopes';
 import { extensionsPage } from './extensions-page';
+import { devPluginsPage, type DevPluginsStore } from '../../shell/dev-plugins-page';
 import { graphPage } from '../../graph';
 import { SlotOverlay } from './SlotOverlay';
 import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
@@ -135,6 +136,7 @@ registerHostPage(homePage);
 registerHostPage(extensionsPage);
 registerHostPage(graphPage);
 registerHostPage(credentialsPage);
+registerHostPage(devPluginsPage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
 // the host what a route is called (`contributions.ts`) and the host draws each mounted tab's page, the list page for the plugin's contribution, or the kit's collection state where there
@@ -219,6 +221,11 @@ export type PluginHostProps = {
    * answer before it draws the rail (`status`), so no entry is drawn and then moved. Absent: no order but the plugins' own, and a rail that cannot be arranged (a test of another part).
    */
   readonly rail?: RailControls | undefined;
+  /**
+   * The window's one store of the plugins a developer linked from a checkout (`shell/dev-plugins-page`): what the Dev plugins page draws and the Problems tool reads, so that the window has one listener for the host's development service. Absent: the window
+   * has none, and no linked plugin is ever a problem (a test of another part).
+   */
+  readonly devtools?: Pick<DevPluginsStore, 'getSnapshot' | 'subscribe'> | undefined;
 };
 
 type Host = {
@@ -1780,7 +1787,7 @@ function useSidebarMenuNavigation(
   }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation]);
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems, history, rail: arrangement }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems, history, rail: arrangement, devtools }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const authority = useContext(ExtensionAuthorityContext);
@@ -2186,7 +2193,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     [windows, host],
   );
   // What the two tools list is read from the producers the window already holds, and kept true by their events for as long as the window is on screen (`panelTools.ts`).
-  useEffect(() => attachPanelTools({ plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations, resolve: host.resolve, extensions: authority ?? undefined }), [plugins, host, authority]);
+  useEffect(() => attachPanelTools({ plugins, connections: host.connections?.store, feed: host.feed, problems: host.problems, operations: host.operations, resolve: host.resolve, extensions: authority ?? undefined, devtools }), [plugins, host, authority, devtools]);
   // The overlay's chord, from anywhere in the window but over a modal: what it comes to is said to the window's live region.
   const slotGuards = useMemo(() => ({ blocked: () => host.palette.store.getSnapshot().open || host.terminals.modal.open() || host.settings.getSnapshot().open, say: host.notices.announcer.polite.announce }), [host]);
   useSlotsChord(host.slots, slotGuards);

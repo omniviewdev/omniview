@@ -291,6 +291,24 @@ func callText(t *testing.T, session *mcp.ClientSession, name string, args map[st
 	return text.Text, result.IsError
 }
 
+// approveEach approves the next n confirmations, each once, in the order they are asked.
+func approveEach(t *testing.T, service *ServiceWrapper, n int) {
+	t.Helper()
+	go func() {
+		approved := map[string]bool{}
+		deadline := time.Now().Add(5 * time.Second)
+		for len(approved) < n && time.Now().Before(deadline) {
+			for _, pending := range service.ListPendingConfirmations() {
+				if !approved[pending.ID] {
+					approved[pending.ID] = true
+					_ = service.ResolveConfirmation(pending.ID, true)
+				}
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+}
+
 func approveNext(t *testing.T, service *ServiceWrapper) {
 	t.Helper()
 	go func() {
@@ -364,7 +382,7 @@ func TestRelayListsToolsPerPolicy(t *testing.T) {
 	require.Equal(t, PresetAll, persisted.Global.Preset)
 }
 
-func TestRelayListsGenericKubernetesForDisconnectedProfile(t *testing.T) {
+func TestRelayListsResourceGroupsForDisconnectedProfile(t *testing.T) {
 	h := newHarness(t)
 	connections := h.relay.connections.(*fakeConnections)
 	connections.states = map[string][]resource.ConnectionState{
@@ -374,7 +392,7 @@ func TestRelayListsGenericKubernetesForDisconnectedProfile(t *testing.T) {
 	h.relay.resync()
 	session := h.connect(t, nil)
 	names := toolNames(t, session)
-	for _, tool := range genericKubernetesTools() {
+	for _, tool := range resourceGroupTools("kubernetes", "kubernetes") {
 		if tool.ReadOnly {
 			require.Contains(t, names, tool.MCPName)
 		} else {
@@ -383,7 +401,7 @@ func TestRelayListsGenericKubernetesForDisconnectedProfile(t *testing.T) {
 	}
 	require.Contains(t, names, "kubernetes_list_connections")
 	require.NoError(t, h.service.SetPluginEnabled("kubernetes", false))
-	for _, tool := range genericKubernetesTools() {
+	for _, tool := range resourceGroupTools("kubernetes", "kubernetes") {
 		require.NotContains(t, toolNames(t, session), tool.MCPName)
 	}
 }
@@ -441,7 +459,7 @@ func (p *lazyCatalogProvider) GetConnectionStatus(context.Context, string) (sdkt
 	return sdktypes.ConnectionStatus{Status: status, Connection: &sdktypes.Connection{ID: "route-a", Name: "Disconnected cluster"}}, nil
 }
 
-func TestRelayGenericOperationsStartNativeConnectionAndConfirm(t *testing.T) {
+func TestRelayResourceGroupsStartNativeConnectionAndConfirm(t *testing.T) {
 	state := appstate.NewTestService(t)
 	epoch, err := resourcev2.NewCatalogBindingEpoch()
 	require.NoError(t, err)
@@ -449,9 +467,9 @@ func TestRelayGenericOperationsStartNativeConnectionAndConfirm(t *testing.T) {
 	authority := NewAuthority()
 	ctrl := resource.NewController(logging.NewNop(), nil, state.PluginStore, invocation.NewBoundary(authority))
 	ctrl.Run(context.Background())
-	require.NoError(t, ctrl.OnPluginStart("kubernetes", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})))
+	require.NoError(t, ctrl.OnPluginStart("alpha", config.PluginMeta{}, plugintypes.NewInProcessBackend(plugintypes.InProcessBackendConfig{Providers: map[string]interface{}{"resource": provider}})))
 	t.Cleanup(func() {
-		require.NoError(t, ctrl.OnPluginStop("kubernetes", config.PluginMeta{}))
+		require.NoError(t, ctrl.OnPluginStop("alpha", config.PluginMeta{}))
 		require.NoError(t, ctrl.(interface{ ServiceShutdown() error }).ServiceShutdown())
 	})
 	toolController := &fakeTools{plugins: map[string]tools.PluginTools{}}
@@ -460,13 +478,13 @@ func TestRelayGenericOperationsStartNativeConnectionAndConfirm(t *testing.T) {
 	service := &ServiceWrapper{Relay: relay}
 	require.NoError(t, relay.loadConfig())
 	require.NoError(t, service.SetEnabled(true))
-	require.NoError(t, service.SetToolOverride(Scope{}, "kubernetes_resource_read", ToolOverride{Confirm: new(true)}))
-	require.NoError(t, service.SetToolOverride(Scope{}, "kubernetes_resource_discover", ToolOverride{Confirm: new(true)}))
+	require.NoError(t, service.SetToolOverride(Scope{}, "alpha_resource_read", ToolOverride{Confirm: new(true)}))
+	require.NoError(t, service.SetToolOverride(Scope{}, "alpha_resource_discover", ToolOverride{Confirm: new(true)}))
 	t.Cleanup(relay.stopListener)
 	h := &harness{relay: relay, service: service, url: service.GetStatus().Endpoint, token: relayToken(relay)}
 	session := h.connect(t, nil)
-	require.Contains(t, toolNames(t, session), "kubernetes_resource_discover")
-	require.Contains(t, toolNames(t, session), "kubernetes_resource_read")
+	require.Contains(t, toolNames(t, session), "alpha_resource_discover")
+	require.Contains(t, toolNames(t, session), "alpha_resource_read")
 	require.False(t, provider.started.Load())
 	type outcome struct {
 		result *mcp.CallToolResult
@@ -474,8 +492,8 @@ func TestRelayGenericOperationsStartNativeConnectionAndConfirm(t *testing.T) {
 	}
 	done := make(chan outcome, 1)
 	go func() {
-		result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "kubernetes_resource_read", Arguments: map[string]any{"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": map[string]any{"limit": 1}}})
-		done <- outcome{result, err}
+		result, callErr := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_resource_read", Arguments: map[string]any{"connection_id": "route-a", "operation": "enumerate", "resource_type": "opaque/items", "arguments": map[string]any{"limit": 1}}})
+		done <- outcome{result, callErr}
 	}()
 	var pending []PendingConfirmation
 	require.Eventually(t, func() bool {
@@ -502,13 +520,13 @@ func TestRelayGenericOperationsStartNativeConnectionAndConfirm(t *testing.T) {
 		require.Contains(t, string(payload), "opaque/items")
 		require.Contains(t, string(payload), "18446744073709551615")
 	case <-time.After(10 * time.Second):
-		t.Fatal("generic enumerate call did not finish")
+		t.Fatal("grouped enumerate call did not finish")
 	}
 	require.True(t, provider.started.Load())
 	require.EqualValues(t, 1, provider.starts.Load())
 	go func() {
-		result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "kubernetes_resource_discover", Arguments: map[string]any{"connection_id": "route-a", "operation": "catalog", "arguments": map[string]any{}}})
-		done <- outcome{result, err}
+		result, callErr := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "alpha_resource_discover", Arguments: map[string]any{"connection_id": "route-a", "operation": "catalog", "arguments": map[string]any{}}})
+		done <- outcome{result, callErr}
 	}()
 	require.Eventually(t, func() bool {
 		pending = service.ListPendingConfirmations()
@@ -524,7 +542,7 @@ func TestRelayGenericOperationsStartNativeConnectionAndConfirm(t *testing.T) {
 		require.Contains(t, string(payload), "opaque/items")
 		require.Contains(t, string(payload), `"operation":"enumerate"`)
 	case <-time.After(10 * time.Second):
-		t.Fatal("generic catalog call did not finish")
+		t.Fatal("grouped catalog call did not finish")
 	}
 }
 
@@ -1185,31 +1203,25 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	defer cancel()
 	tools := laneTools(t, service, ResourceReaders{Metrics: metrics})
 	events := findGenerated(t, tools, "route-a", opGetResourceEvents)
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: events.MCPName,
-		Arguments: map[string]any{
-			"connection_id": "route-a", "reference": laneReference(events, "opaque/items"), "limit": 257,
-		},
-	})
+	telemetry := func(operation string, arguments map[string]any) (*mcp.CallToolResult, error) {
+		return session.CallTool(ctx, &mcp.CallToolParams{
+			Name: "fixture_resource_telemetry",
+			Arguments: map[string]any{
+				"connection_id": "route-a", "operation": operation, "resource_type": "opaque/items", "arguments": arguments,
+			},
+		})
+	}
+	result, err := telemetry("events", map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 257})
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	require.Zero(t, service.eventCalls)
-	result, err = session.CallTool(ctx, &mcp.CallToolParams{
-		Name: events.MCPName,
-		Arguments: map[string]any{
-			"connection_id": "route-a", "reference": laneReference(events, "opaque/items"), "limit": 20,
-		},
-	})
+	result, err = telemetry("events", map[string]any{"reference": laneReference(events, "opaque/items"), "limit": 20})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Equal(t, uint32(20), service.eventLimit)
 	metric := findGenerated(t, tools, "route-a", opMetricQuery)
-	result, err = session.CallTool(ctx, &mcp.CallToolParams{
-		Name: metric.MCPName,
-		Arguments: map[string]any{
-			"connection_id": "route-a", "reference": laneReference(metric, "opaque/items"),
-			"metricIDs": []string{"foreign"}, "shape": "current",
-		},
+	result, err = telemetry("metrics", map[string]any{
+		"reference": laneReference(metric, "opaque/items"), "metricIDs": []string{"foreign"}, "shape": "current",
 	})
 	require.NoError(t, err)
 	require.True(t, result.IsError)
@@ -1218,12 +1230,8 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 		Success: true,
 		Results: []sdkmetric.MetricResult{{CurrentValue: &sdkmetric.CurrentValue{MetricID: "cpu", Value: 0.25}}},
 	}
-	result, err = session.CallTool(ctx, &mcp.CallToolParams{
-		Name: metric.MCPName,
-		Arguments: map[string]any{
-			"connection_id": "route-a", "reference": laneReference(metric, "opaque/items"),
-			"metricIDs": []string{"cpu"}, "shape": "current",
-		},
+	result, err = telemetry("metrics", map[string]any{
+		"reference": laneReference(metric, "opaque/items"), "metricIDs": []string{"cpu"}, "shape": "current",
 	})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
@@ -1234,14 +1242,18 @@ func TestResourceReadLanesAndConsentThroughHTTP(t *testing.T) {
 	require.Equal(t, "cpu", metricResult.Results[0].CurrentValue.MetricID)
 	require.InDelta(t, 0.25, metricResult.Results[0].CurrentValue.Value, 1e-10)
 	action := findGenerated(t, tools, "route-a", "resource.Action")
-	require.NoError(t, h.service.SetToolOverride(Scope{}, action.MCPName, ToolOverride{Enabled: new(true)}))
+	require.NoError(t, h.service.SetToolOverride(Scope{}, "fixture_resource_action", ToolOverride{Enabled: new(true)}))
 	input := map[string]any{
 		"kind": "map", "value": map[string]any{"amount": map[string]any{"kind": "int64", "value": "7"}},
 	}
-	approveNext(t, h.service)
+	// The group asks first, and the action it resolves to asks again: consent is bound to the exact operation.
+	approveEach(t, h.service, 2)
 	result, err = session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      action.MCPName,
-		Arguments: map[string]any{"connection_id": "route-a", "input": input},
+		Name: "fixture_resource_action",
+		Arguments: map[string]any{
+			"connection_id": "route-a", "operation": "action", "resource_type": action.Resource.Type, "action": action.Resource.Action,
+			"arguments": map[string]any{"input": input},
+		},
 	})
 	require.NoError(t, err)
 	require.False(t, result.IsError)

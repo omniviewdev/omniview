@@ -16,6 +16,9 @@ import type * as plugin$0 from "../../../../omniviewdev/omniview/backend/pkg/plu
 import type * as devserver$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/devserver/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as devtools$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/devtools/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as pluginlog$0 from "../../../../omniviewdev/omniview/backend/pkg/plugin/pluginlog/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -68,9 +71,10 @@ declare module "@wailsio/runtime" {
             "plugin/dev_reload_complete": config$0.PluginMeta | null;
             "plugin/dev_reload_error": any[];
             "plugin/dev_reload_start": config$0.PluginMeta | null;
-            "plugin/devserver/error": devserver$0.DevServerErrorPayload;
             "plugin/devserver/log": devserver$0.LogEntry[];
+            "plugin/devserver/problems": devserver$0.DevServerProblemsPayload;
             "plugin/devserver/status": devserver$0.DevServerState;
+            "plugin/devtools/changed": devtools$0.Snapshot;
             "plugin/init_complete": void;
             "plugin/install_error": config$0.PluginMeta | null;
             "plugin/install_finished": config$0.PluginMeta | null;

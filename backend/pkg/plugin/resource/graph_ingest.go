@@ -58,6 +58,9 @@ type GraphIngest struct {
 	mu          sync.Mutex
 	stopped     bool
 	connections map[ingestConnectionKey]*ingestConnection
+	// ending holds the connections that were stopped and whose work has not ended: their sources may still be writing, or resetting what they wrote.
+	// They are not in connections, so that a connection that comes back has a place of its own, and the clearing of a history waits for them too.
+	ending map[*ingestConnection]struct{}
 }
 
 // NewGraphIngest returns the ingest of the controller's connections, recording into sink what settings turns on, and
@@ -77,7 +80,7 @@ func newGraphIngest(ctrl *controller, sink graphhistory.Sink, settings GraphHist
 	ctx, cancel := context.WithCancel(context.Background())
 	ingest := &GraphIngest{
 		ctrl: ctrl, sink: sink, settings: settings, log: log, clock: clock, ctx: ctx, cancel: cancel,
-		work: sync.WaitGroup{}, details: nil, noRoom: atomic.Bool{}, mu: sync.Mutex{}, stopped: false, connections: make(map[ingestConnectionKey]*ingestConnection),
+		work: sync.WaitGroup{}, details: nil, noRoom: atomic.Bool{}, mu: sync.Mutex{}, stopped: false, connections: make(map[ingestConnectionKey]*ingestConnection), ending: make(map[*ingestConnection]struct{}),
 	}
 	sink.SetEventHandler(ingest.onSinkEvent)
 	return ingest
@@ -115,6 +118,7 @@ func (g *GraphIngest) connectionStopped(pluginID, connection string) {
 	g.mu.Lock()
 	held := g.connections[key]
 	delete(g.connections, key)
+	g.retireLocked(held)
 	g.mu.Unlock()
 	if held != nil {
 		held.cancel()
@@ -132,6 +136,7 @@ func (g *GraphIngest) pluginStopped(pluginID string) {
 		if key.pluginID == pluginID {
 			gone = append(gone, held)
 			delete(g.connections, key)
+			g.retireLocked(held)
 		}
 	}
 	g.mu.Unlock()
@@ -156,12 +161,59 @@ func (g *GraphIngest) catalogObserved(pluginID string, route resourcev2.AccessRo
 
 // SettingsChanged says that the person's settings changed: every connection decides again what it records.
 func (g *GraphIngest) SettingsChanged() {
+	g.decideAgain()
+}
+
+// decideAgain makes every connection decide again what it records.
+func (g *GraphIngest) decideAgain() {
 	if g == nil {
 		return
 	}
 	for _, held := range g.held() {
 		held.wake()
 	}
+}
+
+// clearing reports whether the history is being cleared: a person chose to clear it and the host has not finished. A connection reads
+// nothing from such a history, and no source writes into it, until the host has. The record is the one place that says so, so that a
+// clearing that a restart cut holds the sources of the history off from the first decision of the connections that record it.
+func (g *GraphIngest) clearing(environment graphhistory.Environment) bool {
+	return g != nil && g.details.clearingIn(environment)
+}
+
+// stopRecordingIn ends every source of every connection that records into the history, and returns when each has reset what it wrote.
+// A connection that decides again meanwhile starts none while the history is being cleared.
+func (g *GraphIngest) stopRecordingIn(environment graphhistory.Environment) {
+	if g == nil {
+		return
+	}
+	g.mu.Lock()
+	all := make([]*ingestConnection, 0, len(g.connections)+len(g.ending))
+	for _, held := range g.connections {
+		all = append(all, held)
+	}
+	// A connection that is stopping is waited for too: it resets what its sources wrote as the clearing begins, and that must not come after.
+	for held := range g.ending {
+		all = append(all, held)
+	}
+	g.mu.Unlock()
+	for _, held := range all {
+		held.stopRecordingIn(environment)
+	}
+}
+
+// retireLocked moves a connection that was stopped from the connections to the ones that are ending. The caller holds mu.
+func (g *GraphIngest) retireLocked(held *ingestConnection) {
+	if held != nil {
+		g.ending[held] = struct{}{}
+	}
+}
+
+// ended says that the work of a connection that was stopped has ended: its sources have reset what they wrote.
+func (g *GraphIngest) ended(held *ingestConnection) {
+	g.mu.Lock()
+	delete(g.ending, held)
+	g.mu.Unlock()
 }
 
 // held returns the connections the ingest tracks.

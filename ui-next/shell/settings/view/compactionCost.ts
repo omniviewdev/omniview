@@ -13,6 +13,9 @@ export type CompactionCostState = { readonly phase: 'loading' } | { readonly pha
 /** The host's own reading. */
 export const hostCompactionCost: CompactionCostSource = async () => GraphHistoryClient.CompactionCost();
 
+/** The host's own compaction of the history. */
+export const hostCompact = async (): Promise<void> => GraphHistoryClient.Compact();
+
 /** Reads the cost on mount and again whenever `serial` changes, which a window bumps when the history was compacted and its file is another size. */
 export function useCompactionCost(read: CompactionCostSource, serial: number): CompactionCostState {
   const [state, setState] = useState<CompactionCostState>({ phase: 'loading' });

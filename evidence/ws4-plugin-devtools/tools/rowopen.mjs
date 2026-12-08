@@ -1,0 +1,22 @@
+import { chromium } from 'playwright';
+const BASE = process.env.BASE ?? 'http://127.0.0.1:34399';
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+const page = await ctx.newPage();
+await page.goto(BASE + '/#/host/plugins');
+await page.waitForTimeout(3000);
+const open = await page.getByRole('button', { name: 'Hide panel' }).isVisible();
+if (!open) { await page.keyboard.press('Meta+j'); await page.waitForTimeout(500); }
+await page.getByRole('tab', { name: /^Problems/ }).click();
+await page.waitForTimeout(800);
+const buttons = await page.getByRole('button', { name: /^Open / }).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
+console.log('open buttons', JSON.stringify(buttons));
+console.log('tabs before', JSON.stringify(await page.getByRole('tablist').first().innerText()));
+const row = page.getByRole('row').filter({ hasText: 'Go build error' }).first();
+console.log('row title', await row.getAttribute('title').catch(() => null));
+await row.getByRole('button', { name: /^Open / }).click();
+await page.waitForTimeout(1500);
+console.log('url', page.url());
+console.log('dev plugins cards', await page.locator('[data-dp-card]').count());
+await page.screenshot({ path: '/tmp/ws4/shots/row-open.png' });
+await browser.close();

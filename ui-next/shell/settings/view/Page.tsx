@@ -3,6 +3,7 @@ import type { FormStore } from '../../core/fields';
 import type { SettingsPage } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
 import { AppearanceGroups } from './AppearanceGroups';
+import { hostClearClient } from './clearClient';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';
 import { GraphHistoryConnections } from './GraphHistoryConnections';
 import { GraphHistoryGuide } from './GraphHistoryGuide';
@@ -64,7 +65,7 @@ export function Page({ headingLevel, page }: { readonly headingLevel: HeadingLev
       ) : history ? (
         <Stack gap={12}>
           {rows}
-          <GraphHistoryConnections level={level} />
+          <GraphHistoryConnections level={level} clear={hostClearClient} />
           <GraphHistoryOlderDetails level={level} />
           <GraphHistoryCompaction level={level} />
         </Stack>

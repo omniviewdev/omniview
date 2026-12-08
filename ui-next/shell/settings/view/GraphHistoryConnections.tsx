@@ -4,6 +4,9 @@ import { SettingsWindowShown } from '../context';
 import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
 import { createRecordedStore, isRecorded, type RecordedClient } from '../model/recordedConnections';
 import { runtimeClient } from '../runtime';
+import { useClearing } from './clearing';
+import type { GraphHistoryClearClient } from './clearClient';
+import { hostCompact, hostCompactionCost, type CompactionCostSource } from './compactionCost';
 import { CONNECTIONS, SECTION } from './historyWords';
 import { hostAccess, nothingRecorded, type AccessSource, type Nothing } from './recordedAccess';
 import styles from './GraphHistoryConnections.module.css';
@@ -12,7 +15,7 @@ import styles from './GraphHistoryConnections.module.css';
 // The host applies a change as it is made: a connection turned on is recorded from its next connect, or at once when it is connected. The list says no sentence: a state of it is a mark or a state screen of a few words, and what
 // recording is and how far a connection's access reaches is in the page's guide. A recorded connection that records nothing is marked as the Graph page marks it ("No access", "Can't record"), since its switch would say the opposite
 // of what the host does. That is read once the list is drawn, one `Info` call for each recorded connection, and never holds the list: the rows and their switches are there whatever the host answers, and the calls are cancelled when the
-// window hides, the list changes or the page goes.
+// window hides, the list changes or the page goes. A row whose history the host knows, recording on or off, has a small control that opens its menu, where Clear history is: the control, the line under the row, the confirm dialogs and the mark of a lost record are `useClearing`'s.
 
 type Level = 'h3' | 'h4';
 
@@ -26,6 +29,12 @@ export type GraphHistoryConnectionsProps = {
   readonly connections?: ConnectionsClient | undefined;
   /** What the host says of the recording of a connection, to mark one that records nothing. Absent: the host's. */
   readonly access?: AccessSource | undefined;
+  /** The host's service that clears a history. Absent: no row offers to clear one, and nothing is asked. */
+  readonly clear?: GraphHistoryClearClient | undefined;
+  /** Compacts the history, for a row whose history was cleared. Absent: the host's. */
+  readonly compact?: (() => Promise<void>) | undefined;
+  /** Reads what compacting asks of the disk. Absent: the host's. */
+  readonly cost?: CompactionCostSource | undefined;
 };
 
 /** How often the recorded connections are read again: a connection that was refused after it began to record says so only here. */
@@ -33,9 +42,9 @@ const POLL_ACCESS_MS = 15_000;
 
 const NONE: ReadonlyMap<string, Nothing> = new Map();
 
-export function GraphHistoryConnections({ level, settings, connections = runtimeConnections, access = hostAccess }: GraphHistoryConnectionsProps) {
+export function GraphHistoryConnections({ level, settings, connections = runtimeConnections, access = hostAccess, clear, compact = hostCompact, cost = hostCompactionCost }: GraphHistoryConnectionsProps) {
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Editor level={level} settings={settings} connections={connections} access={access} /> : null;
+  return shown ? <Editor level={level} settings={settings} connections={connections} access={access} clear={clear} compact={compact} cost={cost} /> : null;
 }
 
 const keyOf = (plugin: string, connection: string): string => `${plugin}\u0000${connection}`;
@@ -57,7 +66,23 @@ function RecordsNothing({ why }: { readonly why: Nothing }) {
   );
 }
 
-function Editor({ level, settings, connections, access }: { readonly level: Level; readonly settings: RecordedClient | undefined; readonly connections: ConnectionsClient; readonly access: AccessSource }) {
+function Editor({
+  level,
+  settings,
+  connections,
+  access,
+  clear,
+  compact,
+  cost,
+}: {
+  readonly level: Level;
+  readonly settings: RecordedClient | undefined;
+  readonly connections: ConnectionsClient;
+  readonly access: AccessSource;
+  readonly clear: GraphHistoryClearClient | undefined;
+  readonly compact: () => Promise<void>;
+  readonly cost: CompactionCostSource;
+}) {
   const [store] = useState(() => createRecordedStore(settings ?? runtimeClient()));
   const { phase, recorded } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [listed, setListed] = useState<ListedState>({ phase: 'loading' });
@@ -149,6 +174,10 @@ function Editor({ level, settings, connections, access }: { readonly level: Leve
     return { plugins, unlisted };
   }, [listed, recorded]);
 
+  /** The name a plugin gave a connection, for the dialog that clears its history: a connection that no plugin lists is named by its id. */
+  const nameOf = (plugin: string, connection: string): string => rows.plugins.find((one) => one.plugin === plugin)?.connections.find((held) => held.id === connection)?.name ?? connection;
+  const clearing = useClearing(clear, nameOf, compact, cost);
+
   const blocked = pending !== undefined || phase !== 'ready' ? CONNECTIONS.unavailable : undefined;
   const record = async (plugin: string, connection: string, on: boolean): Promise<void> => {
     const key = keyOf(plugin, connection);
@@ -207,7 +236,11 @@ function Editor({ level, settings, connections, access }: { readonly level: Leve
 
   return (
     <Stack gap={8}>
-      {title}
+      <div className={styles.heading}>
+        {title}
+        {clearing.lost}
+      </div>
+      {clearing.notice}
       {rows.plugins.length === 0 && rows.unlisted.length === 0 ? <EmptyState compact icon="unplug" title={CONNECTIONS.empty} /> : null}
       {rows.plugins.map(({ plugin, connections: held }) => (
         <Stack key={plugin} gap={4}>
@@ -222,10 +255,12 @@ function Editor({ level, settings, connections, access }: { readonly level: Leve
                   <span className={styles.end}>
                     {why === undefined ? null : <RecordsNothing why={why} />}
                     {failed(keyOf(plugin, id))}
+                    {clearing.menu(plugin, id, name)}
                     <Toggle label={CONNECTIONS.toggle(name)} checked={isRecorded(recorded, { plugin, connection: id })} disabledReason={blocked} onCheckedChange={(on) => {
                       void record(plugin, id, on);
                     }} />
                   </span>
+                  {clearing.line(plugin, id, name)}
                 </li>
               );
             })}
@@ -245,15 +280,18 @@ function Editor({ level, settings, connections, access }: { readonly level: Leve
                 </span>
                 <span className={styles.end}>
                   {failed(keyOf(plugin, connection))}
+                  {clearing.menu(plugin, connection, connection)}
                   <Toggle label={CONNECTIONS.toggleUnlisted(connection, plugin)} checked disabledReason={blocked} onCheckedChange={(on) => {
                     void record(plugin, connection, on);
                   }} />
                 </span>
+                {clearing.line(plugin, connection, connection)}
               </li>
             ))}
           </ul>
         </Stack>
       )}
+      {clearing.dialog}
     </Stack>
   );
 }

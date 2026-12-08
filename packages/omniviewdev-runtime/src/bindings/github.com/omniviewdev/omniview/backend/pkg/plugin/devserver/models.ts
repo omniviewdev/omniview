@@ -10,42 +10,6 @@ import { Create as $Create } from "@wailsio/runtime";
 import * as time$0 from "../../../../../../../time/models.js";
 
 /**
- * BuildError is a structured build error parsed from Go compiler output.
- */
-export class BuildError {
-    "file": string;
-    "line": number;
-    "column": number;
-    "message": string;
-
-    /** Creates a new BuildError instance. */
-    constructor($$source: Partial<BuildError> = {}) {
-        if (!("file" in $$source)) {
-            this["file"] = "";
-        }
-        if (!("line" in $$source)) {
-            this["line"] = 0;
-        }
-        if (!("column" in $$source)) {
-            this["column"] = 0;
-        }
-        if (!("message" in $$source)) {
-            this["message"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new BuildError instance from a string or object.
-     */
-    static createFrom($$source: any = {}): BuildError {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new BuildError($$parsedSource as Partial<BuildError>);
-    }
-}
-
-/**
  * DevProcessStatus describes the current status of either the Vite process or the Go watcher.
  */
 export enum DevProcessStatus {
@@ -63,39 +27,6 @@ export enum DevProcessStatus {
     DevProcessStatusStopped = "stopped",
     DevProcessStatusNotApplicable = "n/a",
 };
-
-/**
- * DevServerErrorPayload wraps a plugin ID and its build errors into a single
- * event payload so it can be registered with RegisterEvent[T].
- */
-export class DevServerErrorPayload {
-    "pluginID": string;
-    "errors": BuildError[];
-
-    /** Creates a new DevServerErrorPayload instance. */
-    constructor($$source: Partial<DevServerErrorPayload> = {}) {
-        if (!("pluginID" in $$source)) {
-            this["pluginID"] = "";
-        }
-        if (!("errors" in $$source)) {
-            this["errors"] = [];
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new DevServerErrorPayload instance from a string or object.
-     */
-    static createFrom($$source: any = {}): DevServerErrorPayload {
-        const $$createField1_0 = $$createType1;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("errors" in $$parsedSource) {
-            $$parsedSource["errors"] = $$createField1_0($$parsedSource["errors"]);
-        }
-        return new DevServerErrorPayload($$parsedSource as Partial<DevServerErrorPayload>);
-    }
-}
 
 /**
  * DevServerMode describes how the dev server for a plugin is managed.
@@ -116,6 +47,38 @@ export enum DevServerMode {
      */
     DevServerModeManaged = "managed",
 };
+
+/**
+ * DevServerProblemsPayload is a plugin's whole current list of problems.
+ */
+export class DevServerProblemsPayload {
+    "pluginID": string;
+    "problems": Problem[];
+
+    /** Creates a new DevServerProblemsPayload instance. */
+    constructor($$source: Partial<DevServerProblemsPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("problems" in $$source)) {
+            this["problems"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new DevServerProblemsPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): DevServerProblemsPayload {
+        const $$createField1_0 = $$createType1;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("problems" in $$parsedSource) {
+            $$parsedSource["problems"] = $$createField1_0($$parsedSource["problems"]);
+        }
+        return new DevServerProblemsPayload($$parsedSource as Partial<DevServerProblemsPayload>);
+    }
+}
 
 /**
  * DevServerState is the JSON-serializable state of a single plugin's dev server.
@@ -227,6 +190,13 @@ export enum LifecycleStage {
  * LogEntry is a single log line from either the Vite process or the Go build.
  */
 export class LogEntry {
+    /**
+     * Seq numbers the instance's lines from 1 in the order they were written. It
+     * is a stable cursor while the instance lives: a reader asks for the lines
+     * after the last one it has, and the lines it missed while the ring rolled
+     * over are the gap between two numbers.
+     */
+    "seq": number;
     "timestamp": string;
 
     /**
@@ -243,6 +213,9 @@ export class LogEntry {
 
     /** Creates a new LogEntry instance. */
     constructor($$source: Partial<LogEntry> = {}) {
+        if (!("seq" in $$source)) {
+            this["seq"] = 0;
+        }
         if (!("timestamp" in $$source)) {
             this["timestamp"] = "";
         }
@@ -271,6 +244,70 @@ export class LogEntry {
     }
 }
 
+/**
+ * Problem is one fact wrong with a plugin's source, parsed from the output of
+ * the tool that found it: the Go compiler, or Vite's transform of the UI. A
+ * problem lasts until the tool says it no longer holds: the next build for
+ * Go, a hot update of the file it names for Vite.
+ */
+export class Problem {
+    /**
+     * Source is the tool that reported it: "go-build" or "vite".
+     */
+    "source": string;
+    "severity": string;
+
+    /**
+     * File is the absolute path of the file it is about; empty when it names
+     * none (a module that cannot be resolved, a failed transfer).
+     */
+    "file": string;
+
+    /**
+     * Location is File relative to the plugin's source, with its line and
+     * column (pkg/plugin/main.go:12:3): what a person reads. Empty with File.
+     */
+    "location": string;
+    "line": number;
+    "column": number;
+    "message": string;
+
+    /** Creates a new Problem instance. */
+    constructor($$source: Partial<Problem> = {}) {
+        if (!("source" in $$source)) {
+            this["source"] = "";
+        }
+        if (!("severity" in $$source)) {
+            this["severity"] = "";
+        }
+        if (!("file" in $$source)) {
+            this["file"] = "";
+        }
+        if (!("location" in $$source)) {
+            this["location"] = "";
+        }
+        if (!("line" in $$source)) {
+            this["line"] = 0;
+        }
+        if (!("column" in $$source)) {
+            this["column"] = 0;
+        }
+        if (!("message" in $$source)) {
+            this["message"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new Problem instance from a string or object.
+     */
+    static createFrom($$source: any = {}): Problem {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new Problem($$parsedSource as Partial<Problem>);
+    }
+}
+
 // Private type creation functions
-const $$createType0 = BuildError.createFrom;
+const $$createType0 = Problem.createFrom;
 const $$createType1 = $Create.Array($$createType0);
