@@ -1,5 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { Button } from '../Button';
 import { Chip } from '../Chip';
 import type { FormAction } from '../FormActions';
@@ -10,6 +11,7 @@ import { KindTile } from '../KindTile';
 import { menuTrigger } from '../Menu';
 import { Notice, type NoticeTone } from '../Notice';
 import type { PageHeaderState } from '../PageHeader';
+import { ResourceGlyph } from '../ResourceGlyph';
 import { Status } from '../Status';
 import styles from './InspectorPanel.module.css';
 
@@ -48,6 +50,10 @@ export type InspectorPanelProps = {
   readonly onClose: () => void;
   /** A glyph in a 20 px tile before the title. Decoration: the title names the panel. */
   readonly icon?: IconName | undefined;
+  /**
+   * The thing's own glyph as the window's visual store has it, in the same 20 px place: drawn in place of `icon`'s plain tile and following the store when it changes. Until the store has one it draws the reference's `fallback`, else `icon`, else the generic box.
+   */
+  readonly visual?: VisualRef | undefined;
   /** A muted line under the title, after the status: what the thing is, in a few words (an identifier). */
   readonly meta?: string | undefined;
   /** The state of the thing, first in the line under the title: the platform's own word, and the role that chooses its glyph. */
@@ -62,6 +68,11 @@ export type InspectorPanelProps = {
   readonly menu?: InspectorPanelMenu | undefined;
   /** The caller copies, as for a `PageHeader` fact: the kit reaches no clipboard. Called with the value of a row that has a `copyLabel`; without it there is no Copy button. */
   readonly onCopy?: ((value: string) => void) | undefined;
+  /**
+   * What the panel has no row for, in the owner's own parts: the labels of the thing, the things it is related to. It is laid out in the body under the facts and the notice, 12 px from them, and scrolls with them; the body is a Tab stop
+   * when the whole of it overflows, as it is for the facts alone.
+   */
+  readonly children?: ReactNode;
 } & DataAttributes;
 
 /** The rows of the key-value list: a list of texts becomes chips, an empty one is a missing value, and a text with a `copyLabel` gets its Copy button. */
@@ -109,8 +120,8 @@ function factRows(rows: readonly InspectorPanelRow[], onCopy: InspectorPanelProp
 
 /**
  * The quick view of one thing, a panel for the right-hand side of a window (the mock's inspector drawer, its `.sheet`): a header (an icon, the title, a meta line that holds the status and a few words, and Close), a
- * body (a key-value list of facts and a notice under it) that is the one thing that scrolls, and a footer for the primary action and a menu trigger. It is data only: the owner hands it text and lists of text, and the
- * part lays them out (no render props). A new record replaces the old by changing the props, and the elements stay where they are.
+ * body (a key-value list of facts and a notice under it, and the owner's own parts after them) that is the one thing that scrolls, and a footer for the primary action and a menu trigger. The facts are data: the owner hands the part text and
+ * lists of text, and the part lays them out. What it has no row for goes in as `children`. A new record replaces the old by changing the props, and the elements stay where they are.
  *
  * It fills the box it is given and draws nothing around it, so the region that presents it does what the part leaves out: it names itself (the landmark: the part has none, its body is a plain group), takes the focus
  * on an element of its own (`tabIndex={-1}`) when the panel opens, closes on Escape pressed from inside it (the part takes no key, and a key it does not handle goes on up to the region), and gives the focus back to
@@ -120,7 +131,7 @@ function factRows(rows: readonly InspectorPanelRow[], onCopy: InspectorPanelProp
  *
  * `Sheet` is the modal dialog and this is the drawer of the mock's `.sheet`: the two stay apart. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  */
-export function InspectorPanel({ title, onClose, icon, meta, status, rows, notice, primary, menu, onCopy, ...rest }: InspectorPanelProps) {
+export function InspectorPanel({ title, onClose, icon, visual, meta, status, rows, notice, primary, menu, onCopy, children, ...rest }: InspectorPanelProps) {
   const titleId = useId();
   const hasMeta = meta !== undefined && meta !== '';
   const body = useRef<HTMLDivElement>(null);
@@ -152,12 +163,18 @@ export function InspectorPanel({ title, onClose, icon, meta, status, rows, notic
     return () => {
       observer.disconnect();
     };
-  }, [rows, notice]);
+  }, [rows, notice, children]);
 
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="inspector-panel">
-      <div className={styles.header} data-ov-part="header" data-ov-icon={icon === undefined ? undefined : 'true'}>
-        {icon === undefined ? null : <KindTile icon={icon} data-ov-part="icon" />}
+      <div className={styles.header} data-ov-part="header" data-ov-icon={icon === undefined && visual === undefined ? undefined : 'true'}>
+        {visual === undefined ? (
+          icon === undefined ? null : (
+            <KindTile icon={icon} data-ov-part="icon" />
+          )
+        ) : (
+          <ResourceGlyph visual={visual.visual} type={visual.type} fallback={visual.fallback === undefined ? (icon ?? fallbackOf(visual)) : fallbackOf(visual)} size={20} data-ov-part="icon" />
+        )}
         <h2 id={titleId} className={styles.title} data-ov-part="title">
           {title}
         </h2>
@@ -191,6 +208,7 @@ export function InspectorPanel({ title, onClose, icon, meta, status, rows, notic
             {notice.message}
           </Notice>
         )}
+        {children}
       </div>
       {primary === undefined && menu === undefined ? null : (
         <div className={styles.footer} data-ov-part="footer">

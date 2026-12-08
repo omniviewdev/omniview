@@ -320,6 +320,13 @@ describe('TimeAxis: the text of the strip', () => {
     expect(group.getAttribute('aria-describedby')).toBe(slider().getAttribute('aria-describedby'));
   });
 
+  it('tells a gap of less than a second in milliseconds, with its two ends to the second', () => {
+    const start = FROM + 3n * DAY + 7n * 1_000_000n;
+    render(<TimeAxis {...base({ bands: [observed(FROM, start), gap(start, start + 321_000n, 'closed'), observed(start + 321_000n, TO)] })} />);
+    const description = document.getElementById(slider().getAttribute('aria-describedby') ?? '')?.textContent ?? '';
+    expect(description).toContain('Not observed: Nov 4, 00:00:07 to Nov 4, 00:00:07 (321 ms, closed).');
+  });
+
   it('shows the same facts as a list when asked, and takes the list away again', () => {
     render(<TimeAxis {...base({ density: [{ from: text(FROM + DAY), count: 12 }] })} />);
     expect(screen.queryByRole('table')).toBeNull();

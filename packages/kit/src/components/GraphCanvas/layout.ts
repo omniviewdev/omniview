@@ -54,7 +54,8 @@ export type PlacedEdge = {
   readonly label: string | undefined;
 };
 
-export type PlacedRing = { readonly step: number; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number; readonly labelAt: GraphPoint };
+/** `populated`: a node is on the ring. The label of a ring with none is put at a default place on its ellipse, which is not part of the picture of the nodes. */
+export type PlacedRing = { readonly step: number; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number; readonly labelAt: GraphPoint; readonly populated: boolean };
 
 export type GraphLayout = {
   /** In reading order: the centre, then each ring in turn, each as it comes around the ring (top to bottom in a layered layout). The list view and the keyboard follow this order. */
@@ -65,6 +66,8 @@ export type GraphLayout = {
   readonly rings: readonly PlacedRing[];
   /** What the graph draws: nodes with their labels, and the rings. */
   readonly bounds: GraphRect;
+  /** The nodes with their labels, without the rings. */
+  readonly content: GraphRect;
 };
 
 /** How many connections of a node are left out, as a whole number (0 for none, and for anything that is not a positive number). */
@@ -76,10 +79,10 @@ export function hiddenOf(node: GraphNode): number {
 const round = (value: number): number => Math.round(value * 100) / 100;
 const roundPoint = (point: GraphPoint): GraphPoint => ({ x: round(point.x), y: round(point.y) });
 
-const BASE_RX = 215;
-const BASE_RY = 120;
-const STEP_RX = 205;
-const STEP_RY = 80;
+const BASE_RX = 150;
+const BASE_RY = 85;
+const STEP_RX = 135;
+const STEP_RY = 60;
 const SCALE_STEP = 1.07;
 const SCALE_LIMIT = 15;
 const TAU = Math.PI * 2;
@@ -789,6 +792,7 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
   let bounds: GraphRect | undefined;
+  let content: GraphRect | undefined;
   for (const id of arranged.order) {
     const at = arranged.positions.get(id);
     if (at === undefined) {
@@ -806,6 +810,7 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
     nodes.push(placed);
     byId.set(id, placed);
     bounds = unite(bounds, placed.box);
+    content = unite(content, placed.box);
   }
 
   const bends = bendsOf(model.edges);
@@ -848,9 +853,10 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
       }
     }
 
-    rings.push({ step, cx: 0, cy: 0, rx: round(ellipse.rx), ry: round(ellipse.ry), labelAt: roundPoint(ringLabelAt(ellipse, onRing)) });
+    rings.push({ step, cx: 0, cy: 0, rx: round(ellipse.rx), ry: round(ellipse.ry), labelAt: roundPoint(ringLabelAt(ellipse, onRing)), populated: onRing.length > 0 });
     bounds = unite(bounds, { x0: -ellipse.rx, y0: -ellipse.ry, x1: ellipse.rx, y1: ellipse.ry });
   }
 
-  return { nodes, byId, edges, rings, bounds: bounds ?? { x0: 0, y0: 0, x1: 0, y1: 0 } };
+  const nothing: GraphRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  return { nodes, byId, edges, rings, bounds: bounds ?? nothing, content: content ?? nothing };
 }

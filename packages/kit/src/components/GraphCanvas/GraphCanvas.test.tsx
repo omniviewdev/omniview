@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GraphEngine, GraphEngineFrame, GraphEngineReport } from './engine';
-import { SAMPLE_KINDS, SAMPLE_NOUNS, neighbourhoodGraph } from './exampleGraphs';
+import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, generatedGraph, neighbourhoodGraph, reachGraph, type SampleGraph } from './exampleGraphs';
+import { CHAR_WIDTH } from './geometry';
 import { GraphCanvas } from './GraphCanvas';
 import { layoutGraph } from './layout';
 import { buildModel } from './model';
 import { graphRows } from './rows';
+import { buildScene } from './scene';
+import { fitContent, fitViewport } from './viewport';
 import type { GraphEdge, GraphNode } from './types';
 
 beforeAll(() => {
@@ -342,5 +345,115 @@ describe('GraphCanvas with a drawing engine', () => {
     fireEvent.keyDown(canvasOf(container), { key: 'Home' });
     fireEvent.keyDown(canvasOf(container), { key: 'Enter' });
     expect(props.onSelect).toHaveBeenLastCalledWith('app');
+  });
+});
+
+/** The scale the graph is drawn at: the pan and zoom of the group the nodes are in. */
+const scaleOf = (container: HTMLElement): number => {
+  const shape = container.querySelector('svg g[data-ov-hue]')!;
+  return Number(/scale\(([^)]+)\)/.exec(shape.parentElement!.parentElement!.getAttribute('transform') ?? '')![1]);
+};
+
+const withGraph = (graph: SampleGraph) => ({ ...ready(), nodes: graph.nodes, edges: graph.edges });
+
+/** The box of these tests is 800 by 500 (see `beforeAll`); a test that needs another sets the width for its own run. */
+const BOX = { width: 800, height: 500 };
+
+describe('GraphCanvas: fitting the graph to its box', () => {
+  it('fits what is drawn, not the empty rings round it, and draws the words of the connections at three steps', () => {
+    const graph = reachGraph();
+    const { container } = render(<GraphCanvas {...withGraph(graph)} steps={4} />);
+    const layout = layoutGraph(buildModel(graph.nodes, graph.edges, 'app'), 'rings', 4);
+    expect(scaleOf(container)).toBeGreaterThan(fitViewport(layout.bounds, BOX).k);
+    expect(scaleOf(container)).toBeGreaterThanOrEqual(0.6);
+    expect(screen.getAllByText('runs on').length).toBeGreaterThan(0);
+  });
+
+  it('does not shrink a graph that is drawn with its words below the smallest readable scale, and fits a crowded one whole', () => {
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')!;
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 400 });
+    try {
+      const labelled = render(<GraphCanvas {...withGraph(reachGraph())} steps={3} />);
+      expect(scaleOf(labelled.container)).toBeCloseTo(0.5, 5);
+      fireEvent.click(screen.getByRole('button', { name: 'Fit to window' }));
+      expect(scaleOf(labelled.container)).toBeLessThan(0.5);
+      labelled.unmount();
+      const crowded = generatedGraph(160);
+      const whole = render(<GraphCanvas {...withGraph(crowded)} centreId="n0" steps={2} />);
+      expect(scaleOf(whole.container)).toBeLessThan(0.5);
+    } finally {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', width);
+    }
+  });
+
+  it('fits again when its key changes, and when its nodes change until the person has moved it', () => {
+    const small = basicGraph();
+    const large = reachGraph();
+    const { container, rerender } = render(<GraphCanvas {...withGraph(small)} steps={1} fit="now" />);
+    const first = scaleOf(container);
+    rerender(<GraphCanvas {...withGraph(large)} steps={3} fit="now" />);
+    const second = scaleOf(container);
+    expect(second).toBeCloseTo(fitContent(layoutGraph(buildModel(large.nodes, large.edges, 'app'), 'rings', 3).content, BOX, true).k, 5);
+    expect(second).not.toBeCloseTo(first, 3);
+    fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
+    const moved = scaleOf(container);
+    expect(moved).toBeGreaterThan(second);
+    rerender(<GraphCanvas {...withGraph(small)} steps={1} fit="now" />);
+    expect(scaleOf(container)).toBeCloseTo(moved, 5);
+    rerender(<GraphCanvas {...withGraph(small)} steps={1} fit="later" />);
+    expect(scaleOf(container)).toBeCloseTo(first, 5);
+  });
+
+  it('counts a fit made with the tool as not moved: the graph then follows its nodes again', () => {
+    const { container, rerender } = render(<GraphCanvas {...withGraph(basicGraph())} steps={1} />);
+    fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to window' }));
+    rerender(<GraphCanvas {...withGraph(reachGraph())} steps={3} />);
+    const layout = layoutGraph(buildModel(reachGraph().nodes, reachGraph().edges, 'app'), 'rings', 3);
+    expect(scaleOf(container)).toBeCloseTo(fitContent(layout.content, BOX, true).k, 5);
+  });
+});
+
+describe('GraphCanvas: what a fit shows', () => {
+  it('holds the label of each ring, which is drawn on its ellipse, so that a label at the edge is not cut', () => {
+    const nodes: GraphNode[] = [
+      { id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'checkout', step: 0, state: 'present' },
+      { id: 'rel', kind: 'release', label: 'checkout-api-bf88945f4', sublabel: 'checkout', step: 1, state: 'present' },
+      { id: 'i1', kind: 'instance', label: 'checkout-api-bf88…f4-b5xfn', sublabel: 'checkout', step: 2, state: 'present' },
+      { id: 'i2', kind: 'instance', label: 'checkout-api-bf88…f4-rxd97', sublabel: 'checkout', step: 2, state: 'present' },
+    ];
+    const edges: GraphEdge[] = [
+      { id: 'e1', from: 'app', to: 'rel', label: 'owns', state: 'present' },
+      { id: 'e2', from: 'rel', to: 'i1', label: 'owns', state: 'present' },
+      { id: 'e3', from: 'rel', to: 'i2', label: 'owns', state: 'present' },
+    ];
+    const model = buildModel(nodes, edges, 'app');
+    const layout = layoutGraph(model, 'rings', 2);
+    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), (step) => `${String(step)} steps`);
+    expect(scene.rings).toHaveLength(2);
+    for (const ring of scene.rings) {
+      const half = (ring.label.length * CHAR_WIDTH) / 2;
+      expect(scene.content.x0).toBeLessThanOrEqual(ring.labelAt.x - half);
+      expect(scene.content.x1).toBeGreaterThanOrEqual(ring.labelAt.x + half);
+      expect(scene.content.y0).toBeLessThanOrEqual(ring.labelAt.y - 8);
+      expect(scene.content.y1).toBeGreaterThanOrEqual(ring.labelAt.y + 8);
+    }
+  });
+
+  it('does not hold the label of a ring with no node on it, which would pull the nodes off the middle of the box', () => {
+    const nodes: GraphNode[] = [{ id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'checkout', step: 0, state: 'present' }];
+    const model = buildModel(nodes, [], 'app');
+    const layout = layoutGraph(model, 'rings', 3);
+    const scene = buildScene(model, layout, SAMPLE_KINDS, new Map(), (step) => `${String(step)} steps`);
+    expect(scene.rings).toHaveLength(3);
+    expect(layout.rings.every((ring) => !ring.populated)).toBe(true);
+    expect(scene.content).toEqual(layout.content);
+  });
+});
+
+describe('GraphCanvas: the largest a fit makes a graph', () => {
+  it('draws a single node at its own size, not as a poster', () => {
+    const { container } = render(<GraphCanvas {...ready()} nodes={[{ id: 'app', kind: 'application', label: 'checkout-api', step: 0, state: 'present' }]} edges={[]} />);
+    expect(scaleOf(container)).toBe(1);
   });
 });

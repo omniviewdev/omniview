@@ -14,6 +14,7 @@ const UNKNOWN_KIND: GraphKind = { label: '', hue: 'gray', glyph: 'box' };
 const SLOT_DISTANCE = 108;
 const SLOT_GAP = 44;
 const SLOT_HEIGHT = 24;
+const RING_LABEL_HEIGHT = 16;
 
 export function kindOf(kinds: Readonly<Record<string, GraphKind>>, key: string): GraphKind {
   return kinds[key] ?? UNKNOWN_KIND;
@@ -82,6 +83,16 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
   const rings: GraphSceneRing[] = layout.rings.map((ring) => ({ step: ring.step, label: ringLabel(ring.step), cx: ring.cx, cy: ring.cy, rx: ring.rx, ry: ring.ry, labelAt: ring.labelAt }));
   const placedSlots: GraphSceneSlot[] = [];
   let bounds = layout.bounds;
+  let content = layout.content;
+  for (const placed of layout.rings) {
+    const label = ringLabel(placed.step);
+    if (label !== '' && placed.populated) {
+      // The label of a ring that has nodes on it is drawn on its ellipse, centred on `labelAt`: it is part of what a fit shows, though the ellipse is not. The label of an empty ring is not: it would pull the picture of the nodes off the middle.
+      const half = Math.ceil(label.length * CHAR_WIDTH) / 2;
+      content = unite(content, { x0: placed.labelAt.x - half, y0: placed.labelAt.y - RING_LABEL_HEIGHT / 2, x1: placed.labelAt.x + half, y1: placed.labelAt.y + RING_LABEL_HEIGHT / 2 });
+    }
+  }
+
   for (const slot of slots) {
     const at = layout.byId.get(slot.nodeId);
     if (at === undefined) {
@@ -92,8 +103,10 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
     const x = slot.side === 'left' ? at.x - at.radius - SLOT_GAP - width / 2 : slot.side === 'right' ? at.x + at.radius + SLOT_GAP + width / 2 : at.x;
     const y = slot.side === 'above' ? at.y - SLOT_DISTANCE : slot.side === 'below' ? at.y + SLOT_DISTANCE : at.y;
     placedSlots.push({ id: slot.id, nodeId: slot.nodeId, x, y, width, label: slot.label });
-    bounds = unite(bounds, { x0: x - width / 2, y0: y - SLOT_HEIGHT / 2, x1: x + width / 2, y1: y + SLOT_HEIGHT / 2 });
+    const slotBox = { x0: x - width / 2, y0: y - SLOT_HEIGHT / 2, x1: x + width / 2, y1: y + SLOT_HEIGHT / 2 };
+    bounds = unite(bounds, slotBox);
+    content = unite(content, slotBox);
   }
 
-  return { nodes, edges, rings, slots: placedSlots, centreId: model.centre?.id, bounds };
+  return { nodes, edges, rings, slots: placedSlots, centreId: model.centre?.id, bounds, content };
 }

@@ -198,6 +198,25 @@ describe('GraphCanvas icons', () => {
     expect(glyphOf(container, 'plain')?.getAttribute('data-ov-glyph')).toBe(SAMPLE_KINDS.credential?.glyph);
   });
 
+  it('draws a visual the source gained after the first draw and before anything listened, which no listener was told of', () => {
+    let gained: { readonly icon: 'history'; readonly tone: 'purple' } | undefined;
+    const late: VisualSource = {
+      get: (key) => (key === 'type:history' ? gained : undefined),
+      // The window's defaults arrive after the first draw: here, as the canvas begins to listen, and no listener is told.
+      subscribe: () => {
+        gained = { icon: 'history', tone: 'purple' };
+        return () => undefined;
+      },
+    };
+    const { container } = render(
+      <VisualSourceProvider source={late}>
+        <GraphCanvas {...ready()} nodes={[{ id: 'typed', kind: 'settings', label: 'typed', step: 0, state: 'present', visual: { type: 'type:history' } }]} edges={[]} />
+      </VisualSourceProvider>,
+    );
+    expect(glyphOf(container, 'typed')?.getAttribute('data-ov-glyph')).toBe('history');
+    expect(glyphOf(container, 'typed')?.getAttribute('data-ov-tone')).toBe('purple');
+  });
+
   it('draws the glyph of its kind where the window has no visual source at all', () => {
     const { container } = render(<GraphCanvas {...ready()} nodes={nodes} edges={edges} />);
     expect(glyphOf(container, 'app')?.getAttribute('data-ov-glyph')).toBe(SAMPLE_KINDS.application?.glyph);

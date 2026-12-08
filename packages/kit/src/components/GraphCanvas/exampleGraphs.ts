@@ -91,6 +91,40 @@ export function neighbourhoodGraph(): SampleGraph {
   };
 }
 
+/**
+ * An application three steps out, as a real one is: its two releases, the three instances of the live one, and what the instances use and run on (the settings, the credential, the account they run as, the host). Ten resources and
+ * seventeen connections, names as long as real names are: more than a ring layout draws at a readable size in a box of a page's width, which is what the fit's smallest scale is for.
+ */
+export function reachGraph(): SampleGraph {
+  const instances = ['checkout-api-59c6776b8b-crhsq', 'checkout-api-59c6776b8b-spkpr', 'checkout-api-59c6776b8b-tb7kf'];
+  return {
+    nodes: [
+      { id: 'app', kind: 'application', label: 'checkout-api', sublabel: 'Application', step: 0, state: 'present', live: true },
+      { id: 'rel-b', kind: 'release', label: 'checkout-api-59c6776b8b', sublabel: '3 instances', step: 1, state: 'present', live: true },
+      { id: 'rel-a', kind: 'release', label: 'checkout-api-bf88945f4', sublabel: '0 instances', step: 1, state: 'present', live: true },
+      ...instances.map((label, index): GraphNode => ({ id: `i${String(index)}`, kind: 'instance', label, sublabel: 'Running', step: 2, state: 'present', live: true })),
+      { id: 'cfg', kind: 'settings', label: 'checkout-config', step: 3, state: 'present', live: true },
+      { id: 'db', kind: 'credential', label: 'checkout-db', step: 3, state: 'present', live: true },
+      { id: 'acct', kind: 'credential', label: 'default', step: 3, state: 'present', live: true },
+      { id: 'host', kind: 'host', label: 'node-1', step: 3, state: 'present', live: true },
+    ],
+    edges: [
+      edge('a1', 'app', 'rel-b', 'owns'),
+      edge('a2', 'app', 'rel-a', 'owns'),
+      ...instances.flatMap((_, index) => {
+        const id = `i${String(index)}`;
+        return [
+          edge(`o${String(index)}`, 'rel-b', id, 'owns'),
+          edge(`c${String(index)}`, id, 'cfg', 'uses'),
+          edge(`d${String(index)}`, id, 'db', 'uses'),
+          edge(`s${String(index)}`, id, 'acct', 'uses'),
+          edge(`h${String(index)}`, id, 'host', 'runs on'),
+        ];
+      }),
+    ],
+  };
+}
+
 /** The same neighbourhood compared with another time: what was added, removed and changed, on nodes and connections. */
 export function compareGraph(): SampleGraph {
   const base = neighbourhoodGraph();

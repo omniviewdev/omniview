@@ -81,6 +81,16 @@ export const entries = {
       'Use SearchField for free text or Select for a long list of options. QuickFilters does not apply the filter or change selection itself.',
     ],
   },
+  FilterList: {
+    category: 'Collections',
+    summary: 'Offer groups of independent checkbox choices to narrow a view, each with the glyph of what it stands for, a note and a count.',
+    guidance: [
+      'Pass groups, each with an id, a heading and its choices, and name the whole list with label. The caller owns every checked state: onChange reports the group, the choice and the state asked for, and nothing changes until the caller says so.',
+      'Name a choice in the user’s words and pass visual (a VisualRef) to draw the glyph the window resolved for what it stands for, the same one a row or a node draws. Counts are the caller’s: omit one that is not known, because zero is a count and prints as 0.',
+      'A choice that cannot be changed takes a disabledReason: it stays a Tab stop, is muted, and says why to a screen reader and in its tip. Add a short note such as “Not recorded yet” so the reason is in the row too.',
+      'Each row is one native checkbox and one Tab stop, named by its whole row. Use QuickFilters for one choice among a few counted states, and ListFilterBar for the filters of a table.',
+    ],
+  },
   KeyValue: {
     category: 'Collections',
     summary: 'Show labeled facts about one item in a native description list that reflows with its own width.',

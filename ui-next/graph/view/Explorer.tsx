@@ -1,0 +1,297 @@
+import { Button, Disclosure, Field, FilterList, ListRows, Notice, ResourceGlyph, SearchField, Select, Status, Text, Toggle, type FilterListGroup } from '@omniviewdev/kit';
+import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import type { ResourceAddress } from '@omniviewdev/runtime/models';
+import type { Choice } from '../core/types';
+import type { GraphModel, GraphSnapshot } from '../core/model';
+import { finderNotesOf, problemLine, recordedOf, type Say } from '../core/present';
+import { addressKeyOf } from '../route';
+import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, stateWords, typeStateWord } from '../words';
+import styles from './Page.module.css';
+
+// The pane to find and filter: the connection, a resource by name within a kind, what the graph shows, and what is recorded. It draws what the model says; a choice is a call on the model.
+
+type PaneProps = { readonly model: GraphModel; readonly state: GraphSnapshot };
+
+const choiceValue = (choice: Pick<Choice, 'plugin' | 'key'>): string => JSON.stringify([choice.plugin, choice.key]);
+
+/** The connections to choose from: those that record history and are connected, and the one the page is about whatever its state, so that a select is never blank for the connection it shows. */
+function optionsOf(state: GraphSnapshot): { readonly value: string; readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }> } {
+  if (state.connections.kind !== 'ready') {
+    return { value: '', options: [] };
+  }
+
+  const { choices, current } = state.connections;
+  const open = choices.filter((choice) => choice.recorded && choice.connected);
+  const listed = current === undefined || open.some((choice) => choice.plugin === current.plugin && choice.key === current.key) ? open : [current, ...open];
+  return { value: current === undefined ? '' : choiceValue(current), options: listed.map((choice) => ({ value: choiceValue(choice), label: choice.name })) };
+}
+
+/** What the host does with the connection, in a word: it follows from the access, and says nothing while the access is still being read or has failed. */
+function RecordingStatus({ state }: { readonly state: GraphSnapshot }) {
+  switch (state.access.kind) {
+    case 'ready':
+      return <Status role="running">{CONNECTION.recording}</Status>;
+    case 'starting':
+      return <Status role="progress">{CONNECTION.starting}</Status>;
+    case 'unrecordable':
+      return <Status role="stopped">{CONNECTION.unrecordable}</Status>;
+    case 'not-connected':
+      return <Status role="stopped">{CONNECTION.waiting}</Status>;
+    case 'off':
+      return <Status role="stopped">{CONNECTION.notRecording}</Status>;
+    case 'loading':
+    case 'choose':
+    case 'none':
+    case 'failed':
+    case 'unavailable':
+      return null;
+  }
+}
+
+function Connection({ model, state }: PaneProps) {
+  const { value, options } = optionsOf(state);
+  return (
+    <>
+      <Select
+        label={CONNECTION.label}
+        value={value}
+        options={options}
+        placeholder={CONNECTION.placeholder}
+        width="fill"
+        disabledReason={options.length === 0 ? CONNECTION.none : undefined}
+        onValueChange={(chosen) => {
+          const parsed: unknown = JSON.parse(chosen);
+          if (Array.isArray(parsed) && typeof parsed[0] === 'string' && typeof parsed[1] === 'string') {
+            model.chooseConnection(parsed[0], parsed[1]);
+          }
+        }}
+      />
+      <RecordingStatus state={state} />
+    </>
+  );
+}
+
+const placeOf = (address: ResourceAddress): string => address.scope.map((entry) => entry.value).join(' / ');
+
+type FinderProps = PaneProps & { readonly say: Say };
+
+/** What is left of the list: the button for the next page, or what became of asking for it. */
+function More({ model, state }: PaneProps) {
+  const { results } = state.finder;
+  if (results.kind !== 'ready') {
+    return null;
+  }
+
+  const { more } = results;
+  switch (more.kind) {
+    case 'end':
+      return null;
+    case 'limit':
+      return <p className={styles.note}>{FINDER.limit}</p>;
+    case 'reading':
+      return <Status role="progress">{FINDER.reading}</Status>;
+    case 'failed':
+      return (
+        <Notice
+          tone="error"
+          title={FINDER.moreFailed}
+          actions={
+            <Button
+              size="row"
+              onClick={() => {
+                model.retry('finder');
+              }}
+            >
+              {FINDER.retry}
+            </Button>
+          }
+        >
+          {problemLine(more.problem)}
+        </Notice>
+      );
+    case 'available':
+      return (
+        <Button
+          size="row"
+          onClick={() => {
+            model.findMore();
+          }}
+        >
+          {results.scanCut ? FINDER.keepLooking : FINDER.showMore}
+        </Button>
+      );
+  }
+}
+
+function Results({ model, state, say }: FinderProps) {
+  const { results } = state.finder;
+  const centre = state.request.resource === undefined ? '' : addressKeyOf(state.request.resource);
+  switch (results.kind) {
+    case 'idle':
+      return null;
+    case 'loading':
+      return <Status role="progress">{FINDER.reading}</Status>;
+    case 'failed':
+      return (
+        <Notice
+          tone="error"
+          title={FINDER.failed}
+          actions={
+            <Button
+              size="row"
+              onClick={() => {
+                model.retry('finder');
+              }}
+            >
+              {FINDER.retry}
+            </Button>
+          }
+        >
+          {problemLine(results.problem)}
+        </Notice>
+      );
+    case 'ready':
+      return (
+        <>
+          {finderNotesOf(results, say).map((note) => (
+            <Notice key={note.id} tone={note.tone}>
+              {note.message}
+            </Notice>
+          ))}
+          {results.found.length === 0 ? (
+            results.more.kind === 'end' ? (
+              <p className={styles.note}>{FINDER.none}</p>
+            ) : null
+          ) : (
+            <ListRows
+              label={FINDER.results}
+              rows={results.found.map((found) => ({
+                id: found.addressKey,
+                title: found.address.id,
+                detail: placeOf(found.address) === '' ? undefined : placeOf(found.address),
+                meta: found.state === 'live' ? undefined : stateWords.sublabel(found.state, false),
+                tip: found.state === 'live' ? undefined : stateWords.label(found.state, false),
+                icon: <ResourceGlyph visual={resourceVisualKey(found.addressKey)} type={typeVisualKey(found.address.provider, found.address.type)} fallback="box" size={16} />,
+                selected: found.addressKey === centre,
+                onActivate: () => {
+                  model.centreOn(found.address);
+                },
+              }))}
+            />
+          )}
+          <More model={model} state={state} />
+        </>
+      );
+  }
+}
+
+function Finder({ model, state, say }: FinderProps) {
+  const { finder } = state;
+  return (
+    <section className={styles.section} aria-label={FINDER.name}>
+      {finder.types.length === 0 ? (
+        <p className={styles.note}>{FINDER.noKinds}</p>
+      ) : (
+        <>
+          <Select label={FINDER.kind} value={finder.type ?? ''} options={finder.types.map((type) => ({ value: type.id, label: type.label }))} placeholder={FINDER.kindPlaceholder} width="fill" onValueChange={model.setFinderType} />
+          {finder.type === undefined ? (
+            <p className={styles.note}>{FINDER.chooseKind}</p>
+          ) : (
+            <>
+              <div className={styles.field}>
+                <SearchField label={FINDER.name} value={finder.text} onValueChange={model.setFinderText} />
+              </div>
+              <Results model={model} state={state} say={say} />
+            </>
+          )}
+        </>
+      )}
+      <p className={styles.note}>{state.request.at === undefined ? FINDER.helpNow : FINDER.helpThen}</p>
+    </section>
+  );
+}
+
+function Filters({ model, state }: PaneProps) {
+  const { scene, access } = state;
+  if (scene === undefined || access.kind !== 'ready') {
+    return null;
+  }
+
+  const groups: readonly FilterListGroup[] = [
+    { id: 'kinds', label: FILTERS.kinds, items: scene.kindFacets.map((facet) => ({ id: facet.id, label: facet.label, checked: facet.checked, count: facet.count, visual: facet.visual })) },
+    {
+      id: 'relationships',
+      label: FILTERS.relationships,
+      items: [
+        ...scene.relationshipFacets.map((facet) => ({ id: facet.id, label: facet.label, checked: facet.checked, count: facet.count })),
+        ...access.recording.unrecordedRelationships.map((type) => ({ id: `unrecorded:${type}`, label: relationshipTitle(type), checked: false, note: FILTERS.notRecordedYet, disabledReason: FILTERS.notRecordedReason })),
+      ],
+    },
+  ];
+  return (
+    <Disclosure title={FILTERS.show} defaultOpen>
+      <div className={styles.section}>
+        <FilterList
+          label={FILTERS.label}
+          groups={groups}
+          onChange={(group, item) => {
+            if (group === 'kinds') {
+              model.toggleKind(item);
+            } else {
+              model.toggleRelationship(item);
+            }
+          }}
+        />
+        <Field label={FILTERS.showRemoved} layout="row">
+          <Toggle checked={state.ui.showRemoved} onCheckedChange={model.setShowRemoved} />
+        </Field>
+      </div>
+    </Disclosure>
+  );
+}
+
+function Recorded({ state }: { readonly state: GraphSnapshot }) {
+  const recorded = recordedOf(state);
+  if (recorded === undefined) {
+    return null;
+  }
+
+  return (
+    <Disclosure title={RECORDED.title}>
+      <div className={styles.section}>
+        {recorded.kinds.length === 0 ? (
+          <p className={styles.note}>{RECORDED.nothing}</p>
+        ) : (
+          <ListRows label={RECORDED.kinds} rows={recorded.kinds.map((kind) => ({ id: kind.id, title: kind.label, detail: kind.detail, meta: typeStateWord(kind.state) }))} />
+        )}
+        {recorded.kinds.some((kind) => kind.partial) ? <p className={styles.note}>{RECORDED.partial}</p> : null}
+        {recorded.unrecorded.length === 0 ? null : (
+          <>
+            <Text as="h4" variant="title">
+              {RECORDED.unrecorded}
+            </Text>
+            <ListRows label={RECORDED.unrecorded} rows={recorded.unrecorded.map((type) => ({ id: type, title: relationshipTitle(type) }))} />
+          </>
+        )}
+      </div>
+    </Disclosure>
+  );
+}
+
+export function Explorer({ model, state, say }: FinderProps) {
+  const ready = state.access.kind === 'ready';
+  return (
+    <aside className={styles.explorer} aria-label={LANDMARK.explorer}>
+      <div className={styles.head}>
+        <Connection model={model} state={state} />
+      </div>
+      {ready ? (
+        <div className={styles.scroll}>
+          <Finder model={model} state={state} say={say} />
+          <Filters model={model} state={state} />
+          <Recorded state={state} />
+        </div>
+      ) : null}
+    </aside>
+  );
+}

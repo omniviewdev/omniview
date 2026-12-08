@@ -23,6 +23,7 @@ import * as emptyStateModule from '../components/EmptyState/EmptyState.examples'
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
+import * as filterListModule from '../components/FilterList/FilterList.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
 import * as historyListModule from '../components/HistoryList/HistoryList.examples';
@@ -101,6 +102,7 @@ export const partExamples = {
   FacetLabel: facetLabelModule,
   Field: fieldModule,
   FileButton: fileButtonModule,
+  FilterList: filterListModule,
   FormActions: formActionsModule,
   GraphCanvas: graphCanvasModule,
   HistoryList: historyListModule,

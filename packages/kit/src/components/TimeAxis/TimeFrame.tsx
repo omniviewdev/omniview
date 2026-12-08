@@ -116,7 +116,7 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
         {collapsed ? null : start}
         <span className={styles.readout} data-ov-part="readout">
           <span className={styles.title}>{readout.title}</span>
-          <span className={styles.detail} data-ov-clip="">
+          <span className={styles.detail}>
             {readout.busy ? (
               <span className={styles.reading}>
                 <Icon name="loader" size={12} />

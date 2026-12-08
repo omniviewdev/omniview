@@ -91,8 +91,11 @@ export type GraphHistoryTarget = {
   readonly reference?: ResourceReference;
 };
 
-/** A request that names no plugin and no connection asks about the history as a whole. */
-export type GraphHistoryInfoRequest = { readonly pluginID: string; readonly route: AccessRoute };
+/**
+ * A request that names no plugin and no connection asks about the history as a whole: leave `route` out. A route is decoded as a route of the host, which has a connection, so `{ connection: '' }` is refused as an invalid request before the
+ * call is made; a request that names a plugin names its connection too.
+ */
+export type GraphHistoryInfoRequest = { readonly pluginID: string; readonly route?: AccessRoute };
 
 /** The versions of one resource, newest first. */
 export type GraphHistoryRequest = {
