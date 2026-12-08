@@ -179,8 +179,8 @@ func bindingReasonWords() map[BindingReason]credentialText {
 func issuedReasonWords() map[IssuedReason]credentialText {
 	return map[IssuedReason]credentialText{
 		IssuedReasonIssuer: invalidWords("CREDENTIAL_ISSUER_INVALID", "Issuer not accepted",
-			"That plugin does not offer that issuer, or Omniview does not serve it: an issuer that needs other credentials, asks the "+
-				"user or revokes what it made is not served. Choose one of the issuers that the list shows as served.", ""),
+			"That plugin does not offer that issuer, or Omniview does not serve it: an issuer that asks the user or revokes what it "+
+				"made is not served. Choose one of the issuers that the list shows as served.", ""),
 		IssuedReasonCandidate: invalidWords("CREDENTIAL_CANDIDATE_INVALID", "Candidate not offered",
 			"The issuer does not offer that candidate. Reload its candidates and choose one of them.", ""),
 		IssuedReasonKey: invalidWords("CREDENTIAL_ISSUED_ARGUMENT_INVALID", "Not a valid issuer or candidate",
@@ -198,6 +198,21 @@ func issuedReasonWords() map[IssuedReason]credentialText {
 		IssuedReasonParameterInvalid: invalidWords("CREDENTIAL_ISSUER_PARAMETER_INVALID", "Parameter not valid",
 			fmt.Sprintf("A parameter's value must be 1 to %d bytes of printable text on one line. Enter another value.", maxIssuerParameterBytes),
 			fmt.Sprintf(`The value of %%q must be 1 to %d bytes of printable text on one line. Enter another value.`, maxIssuerParameterBytes)),
+		IssuedReasonInputUnknown: invalidWords("CREDENTIAL_ISSUER_INPUT_UNKNOWN", "Input not defined",
+			"A credential was given for an input that the issuer does not have. Give credentials only for the inputs that the issuer lists.",
+			""),
+		IssuedReasonInputMissing: invalidWords("CREDENTIAL_ISSUER_INPUT_MISSING", "Input required",
+			"The issuer needs a credential for an input that was not given. Choose a credential for each input that the issuer lists.",
+			`The input %q needs a credential. Choose one of the issuer plugin's credentials for it.`),
+		IssuedReasonInputCredential: invalidWords("CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID", "Credential not accepted",
+			"The credential for an input is not one that the issuer's plugin has entered. Reload its credentials and choose one of them.",
+			`The credential for the input %q is not one that the issuer's plugin has entered. Reload its credentials and choose one of them.`),
+		IssuedReasonInputType: invalidWords("CREDENTIAL_ISSUER_INPUT_TYPE_INVALID", "Credential of another type",
+			"The credential for an input is of a type that the input does not take. Choose a credential of a type that the input takes.",
+			`The credential for the input %q is of a type that the input does not take. Choose a credential of a type that it takes.`),
+		IssuedReasonInputDepth: invalidWords("CREDENTIAL_ISSUER_INPUT_DEPTH", "Chain of credentials too long",
+			fmt.Sprintf("A credential that is issued from credentials that are issued is at most %d steps from one that was entered. "+
+				"Choose a credential that is nearer.", maxChainDepth), ""),
 	}
 }
 

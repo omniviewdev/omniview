@@ -96,7 +96,8 @@ import (
 // Parking. A parked entry answers ErrSignInRequired to every caller, whatever parked it, but the one that is parked for a credential
 // that is gone, which answers as a credential that is not configured; what a person is told is why (ParkReason): the issuer needs a
 // person, the issuer refused what it was asked or what it made for good, the target rejected a lease and then its replacement, or the
-// credential of an input is gone. What parked the entry stays its reason until Reset.
+// credential of an input is gone. What parked the entry stays its reason until Reset, but for the last: a credential that is deleted takes
+// the place of whatever parked the entry, as no person can put right for the recipe what the issuer wanted or refused once its input is gone.
 //
 // Rejection. Reject acts only when the lease it names (by its revision and its handle) is the current one: a lease that has run
 // out is not, whether or not the function of its expiry has run. The first rejection of an entry withdraws that lease (ISSUING
@@ -987,8 +988,10 @@ func (c *LeaseCache) Forget(match func(plugin string, id CredentialID, issuer cr
 // InputGone is told that the credential of the plugin was deleted: the recipes that name it as one of their inputs cannot be issued
 // without it, and nothing makes it again, because an id is not made twice. The entries of those recipes lose their lease, which is
 // withdrawn as Forget withdraws it, and an attempt that is under way is ended; their subscribers are told that the credential is unbound;
-// and the entries are parked for it (ParkInputGone), so that the recipe is kept, and says what it waits for. A recipe that has no entry
-// is not touched: its first attempt finds the input gone, and parks it then.
+// and the entries are parked for it (ParkInputGone), so that the recipe is kept, and says what it waits for. An entry that was parked
+// already is parked for this instead, whatever it was parked for: a sign-in that the issuer wanted or a refusal that it made cannot be
+// put right once the credential that the recipe reads is gone, and what a person is told is which input is gone. A recipe that has no
+// entry is not touched: its first attempt finds the input gone, and parks it then.
 func (c *LeaseCache) InputGone(owner string, id CredentialID) {
 	c.mu.Lock()
 	var drop []*grant
@@ -1005,9 +1008,7 @@ func (c *LeaseCache) InputGone(owner string, id CredentialID) {
 		drop = append(drop, c.endLocked(cur)...)
 		c.publishLocked(e, credential.StatusUnbound)
 		clear(e.subs)
-		if e.blocked == nil {
-			e.input = slot
-		}
+		e.parked, e.blocked, e.input = ParkNone, nil, slot
 		c.blockLocked(e, ParkInputGone, &InputError{Slot: slot, Failure: InputGone})
 		c.wakeLocked(e)
 	}
@@ -1316,7 +1317,7 @@ func (c *LeaseCache) retire(g *grant) {
 // blockLocked parks the entry for the reason: it needs a person, nothing is attempted until Reset, and its subscribers are told when it
 // has no lease to serve (one that is served is withdrawn when it expires, and they are told then). Lease answers what the entry was parked
 // with, which is that the issuer needs a person for every reason but the credential of an input being gone. An entry that is parked
-// already keeps the reason that it was parked for, and the answer.
+// already keeps the reason that it was parked for, and the answer, unless the caller clears them first (InputGone does).
 func (c *LeaseCache) blockLocked(e *entry, why ParkReason, answer error) {
 	if e.blocked == nil {
 		e.parked, e.blocked = why, answer

@@ -156,8 +156,8 @@ func TestARecipeThatHasNoParametersIsWrittenInTheLayoutItHadBeforeParametersExis
 		"issuer_plugin": "issuer-one", "issuer": "k8s", "key": "a key", "max_ttl": "5400000000000",
 	}
 	require.Equal(t, before, encodeIssuedMeta(meta))
-	require.Equal(t, []byte{1}, encodeIssuedSecret(nil))
-	require.Equal(t, []byte{1}, encodeIssuedSecret(map[string]string{}), "an empty set of values is none")
+	require.Equal(t, []byte{1}, encodeIssuedSecret(nil, nil))
+	require.Equal(t, []byte{1}, encodeIssuedSecret(map[string]string{}, nil), "an empty set of values is none")
 	empty := meta
 	empty.parameters = map[string]string{}
 	require.Equal(t, before, encodeIssuedMeta(empty))
@@ -176,7 +176,7 @@ func TestARecipeThatHasNoParametersIsWrittenInTheLayoutItHadBeforeParametersExis
 		9, 'n', 'a', 'm', 'e', 's', 'p', 'a', 'c', 'e', 0, 7, 'd', 'e', 'f', 'a', 'u', 'l', 't', // in the order of the names
 		4, 'r', 'o', 'l', 'e', 0, 4, 'v', 'i', 'e', 'w',
 		0, // and no input credentials
-	}, encodeIssuedSecret(typed.parameters))
+	}, encodeIssuedSecret(typed.parameters, nil))
 }
 
 // What encodeIssuedMeta and encodeIssuedSecret make is read back, and nothing that this host did not make is read as the meta or the
@@ -192,7 +192,7 @@ func TestTheMetaAndTheSecretOfARecipeThatHasParametersAreReadBackAsTheyWereWritt
 	require.True(t, ok)
 	require.Equal(t, 2, got.parameterCount, "the meta says how many, and the values are in the secret")
 	require.Nil(t, got.parameters)
-	read, ok := decodeIssuedSecret(encodeIssuedSecret(values), got.parameterCount)
+	read, _, ok := decodeIssuedSecret(encodeIssuedSecret(values, nil), got.parameterCount, got.inputCount)
 	require.True(t, ok)
 	require.Equal(t, values, read)
 
@@ -223,7 +223,7 @@ func TestTheMetaAndTheSecretOfARecipeThatHasParametersAreReadBackAsTheyWereWritt
 		})
 	}
 
-	good := encodeIssuedSecret(values)
+	good := encodeIssuedSecret(values, nil)
 	bytesOf := func(parts ...[]byte) []byte { return bytes.Join(parts, nil) }
 	parameter := func(name, value string) []byte {
 		return bytesOf([]byte{byte(len(name))}, []byte(name), []byte{byte(len(value) >> 8), byte(len(value))}, []byte(value))
@@ -251,7 +251,7 @@ func TestTheMetaAndTheSecretOfARecipeThatHasParametersAreReadBackAsTheyWereWritt
 		"a name above the most that is allowed": {bytesOf([]byte{2, 1}, parameter(strings.Repeat("n", maxIssuedTextBytes+1), "view"), []byte{0}), 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, readable := decodeIssuedSecret(tc.secret, tc.count)
+			_, _, readable := decodeIssuedSecret(tc.secret, tc.count, 0)
 			require.False(t, readable)
 		})
 	}

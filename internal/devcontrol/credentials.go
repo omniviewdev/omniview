@@ -197,11 +197,13 @@ type CredentialIssuance struct {
 }
 
 // CredentialLease is where the lease of an issued credential stands: its state as a fixed word, when the lease that is served ends (absent
-// while none is served), and how the last attempt to make or renew one failed (empty when it did not).
+// while none is served), how the last attempt to make or renew one failed (empty when it did not), and the input that the wait is for
+// (empty when it is for none).
 type CredentialLease struct {
 	State   string     `json:"state"`
 	Expires *time.Time `json:"expires,omitempty"`
 	Failure string     `json:"failure"`
+	Input   string     `json:"input"`
 }
 
 // CredentialIssuerParameter is a typed parameter that an issuer declares, which a credential of the issuer is made with a value for when
@@ -326,7 +328,9 @@ func credentialExit(code string) int {
 		"CREDENTIAL_BINDING_CONNECTION_INVALID", "CREDENTIAL_BINDING_SLOT_UNKNOWN", "CREDENTIAL_BINDING_TYPE_MISMATCH",
 		"CREDENTIAL_BINDING_TOO_MANY_SLOTS", "CREDENTIAL_BINDING_APPLY_INVALID", "CREDENTIAL_RESET_NOT_CONFIRMED",
 		"CREDENTIAL_ISSUER_INVALID", "CREDENTIAL_CANDIDATE_INVALID", "CREDENTIAL_ISSUED_ARGUMENT_INVALID", "CREDENTIAL_LEASE_CAP_INVALID",
-		"CREDENTIAL_ISSUER_PARAMETER_UNKNOWN", "CREDENTIAL_ISSUER_PARAMETER_MISSING", "CREDENTIAL_ISSUER_PARAMETER_INVALID":
+		"CREDENTIAL_ISSUER_PARAMETER_UNKNOWN", "CREDENTIAL_ISSUER_PARAMETER_MISSING", "CREDENTIAL_ISSUER_PARAMETER_INVALID",
+		"CREDENTIAL_ISSUER_INPUT_UNKNOWN", "CREDENTIAL_ISSUER_INPUT_MISSING", "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID",
+		"CREDENTIAL_ISSUER_INPUT_TYPE_INVALID", "CREDENTIAL_ISSUER_INPUT_DEPTH":
 		return credentialInvalidExit
 	case "CREDENTIAL_NOT_FOUND", "CREDENTIAL_PLUGIN_NOT_BOUND", "CREDENTIAL_ISSUER_NOT_RUNNING", "credentials_unavailable":
 		return credentialMissingExit

@@ -292,7 +292,8 @@ func credentialTypesOf(ctx context.Context, view *OwnerRecords) (
 }
 
 // bindingsAdmitted says whether every credential that a set binds is one that the plugin has, of a type that its slot takes, by
-// what the store says now, and, for a recipe, whose issuer still declares what it was made for. A credential that is gone and one
+// what the store says now, and, for a recipe, whose issuer still declares what it was made for, the names of its inputs included (the
+// record of a recipe that has inputs is read whole for them). A credential that is gone and one
 // that was never the plugin's (the door does not tell them apart) are a no: the start that asked is refused, and is not started on
 // the set that was attached before. A credential that is the plugin's and fails authentication is not a no, and is told apart: the
 // error is credentialstore.ErrRecordDamaged, for the start to be refused as one whose credential is damaged. A recipe whose issuer
@@ -326,7 +327,21 @@ func (pm *pluginManager) bindingsAdmitted(
 			case !bound:
 				issuerDown = true
 			default:
-				if declared, declares := issuerDeclared(process.declarations, recipe.issuer); !declares || !issuerServes(declared, recipe.typeID) {
+				declared, declares := issuerDeclared(process.declarations, recipe.issuer)
+				if !declares || !recipeServed(declared, recipe) {
+					admitted = false
+					continue
+				}
+				if recipe.inputCount == 0 {
+					continue
+				}
+				// Only the number of the inputs is in the listing: an issuer that renamed an input and kept their number serves no
+				// recipe that names the old one, which every lease would be refused for, so that the start is refused as well.
+				declaring, readErr := pm.IssuedCredentials().declaresRecipe(ctx, view, id, declared)
+				if readErr != nil {
+					return false, readErr
+				}
+				if !declaring {
 					admitted = false
 				}
 			}

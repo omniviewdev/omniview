@@ -311,6 +311,10 @@ type StoredCredentials struct {
 	// observer is told of each change that is made to a credential, by tell, once the writer has let go of the gate of the writes.
 	// It is guarded by mu, and is called with no lock held.
 	observer func(CredentialChangedPayload)
+	// replaced is told of each stored credential whose material was replaced, with the plugin that has it and its ID, in the same way as the
+	// observer is told: the recipes of its issuers that read it as an input may be served now (IssuedCredentials.parentReplaced). It is set
+	// before plugin operations begin (SetCredentialRecords), and is nil for credentials that no recipe is made over.
+	replaced func(owner string, id credentialhost.CredentialID)
 
 	mu sync.Mutex
 	// seq counts what was published. A subscription reads the store with no lock and registers only if nothing was published
@@ -331,7 +335,7 @@ var _ credentialhost.LeaseSource = (*StoredCredentials)(nil)
 
 func newStoredCredentials(records *CredentialRecords, pinned func(string) (credential.Inventory, bool)) *StoredCredentials {
 	return &StoredCredentials{
-		records: records, pinned: pinned, now: time.Now, observer: nil, mu: sync.Mutex{}, seq: 0,
+		records: records, pinned: pinned, now: time.Now, observer: nil, replaced: nil, mu: sync.Mutex{}, seq: 0,
 		watching: make(map[credentialhost.CredentialID]map[*storedWatch]struct{}),
 	}
 }
@@ -362,6 +366,9 @@ func (s *StoredCredentials) tell(change *CredentialChangedPayload) {
 	s.mu.Unlock()
 	if observer != nil {
 		observer(*change)
+	}
+	if s.replaced != nil && change.Change == CredentialChangeReplaced {
+		s.replaced(change.PluginID, change.CredentialID)
 	}
 }
 

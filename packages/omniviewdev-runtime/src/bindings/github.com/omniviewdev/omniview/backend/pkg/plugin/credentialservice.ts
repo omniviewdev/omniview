@@ -152,9 +152,8 @@ export function ListCredentialCandidates(issuerPlugin: string, issuer: string): 
 
 /**
  * ListCredentialIssuers lists the issuers that the plugins that run declare, by plugin and issuer: the type of credential that each
- * makes, the typed parameters that it declares, and whether the host serves it (an issuer that takes input credentials, asks a person or
- * revokes what it made is declared and not served). A plugin that is not running has no declarations known, and none of its issuers is
- * listed.
+ * makes, the typed parameters that it declares, and whether the host serves it (an issuer that asks a person or revokes what it made is
+ * declared and not served). A plugin that is not running has no declarations known, and none of its issuers is listed.
  */
 export function ListCredentialIssuers(): $CancellablePromise<$models.CredentialIssuer[]> {
     return $Call.ByID(4043091513).then(($result: any) => {
