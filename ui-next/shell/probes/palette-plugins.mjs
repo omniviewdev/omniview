@@ -654,16 +654,23 @@ export async function plugins({ browser, engine, viewportName, viewport, product
     const KEY = 'north-57a082bd74';
     if (control === 'connection-key-face') await page.evaluate(() => window.__connectionFault('face'));
     await sleep(150);
+    // The tab's tooltip is the rich card the hover host draws (`[data-ov-part="tab-tooltip"]`): hover the tab, read the card's text.
+    await page.locator('[role="tablist"] [role="tab"][aria-selected="true"]').hover();
+    await page.locator('[data-ov-part="tab-tooltip"]').waitFor({ state: 'visible', timeout: 10_000 });
+    const tip = await page.locator('[data-ov-part="tab-tooltip"]').textContent();
     const shell = await page.evaluate(() => {
-      const named = ['aria-label', 'title', 'alt', 'placeholder', 'data-ov-tip'];
+      const named = ['aria-label', 'title', 'alt', 'placeholder'];
       const attributes = [...document.querySelectorAll('*')].flatMap((node) => named.flatMap((name) => (node.hasAttribute(name) ? [`${name}: ${node.getAttribute(name)}`] : [])));
       const tab = document.querySelector('[role="tablist"] [role="tab"][aria-selected="true"]');
       return {
         drawn: [document.body.innerText, ...attributes],
-        tab: { text: tab?.textContent ?? null, name: tab?.getAttribute('aria-label') ?? null, tip: tab?.getAttribute('data-ov-tip') ?? null },
+        tab: { text: tab?.textContent ?? null, name: tab?.getAttribute('aria-label') ?? null },
         crumbs: [...document.querySelectorAll('nav[aria-label="Current resource"] li')].map((item) => item.textContent ?? ''),
       };
     });
+    shell.tab.tip = tip;
+    shell.drawn.push(tip ?? '');
+    await page.mouse.move(0, 0);
     result.names = { tab: shell.tab, crumbs: shell.crumbs };
     const says = (text) => typeof text === 'string' && /\bnorth\b/.test(text);
     if (!says(shell.tab.name)) fail(where, `plugins names: the tab on screen does not say the connection by its name in its accessible name: ${JSON.stringify(shell.tab)}`);

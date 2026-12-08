@@ -1932,18 +1932,25 @@ async function checkConnection(page, base, engine) {
   await dialog.waitFor({ state: 'detached' });
 
   // The shell's own surfaces (C1g), read as a person and a screen reader read them: the text of the window and every attribute that names or describes an element (a tab's accessible name, its tooltip, a title).
-  const shellOf = () =>
-    page.evaluate(() => {
-      const named = ['aria-label', 'title', 'alt', 'placeholder', 'data-ov-tip'];
+  // The tab's tooltip is the rich card the hover host draws (`[data-ov-part="tab-tooltip"]`), so the tab is hovered and the card's text is read.
+  const shellOf = async () => {
+    await page.locator('[role="tablist"] [role="tab"][aria-selected="true"]').hover();
+    await page.locator('[data-ov-part="tab-tooltip"]').waitFor({ state: 'visible', timeout: 10_000 });
+    const tip = await page.locator('[data-ov-part="tab-tooltip"]').textContent();
+    const shell = await page.evaluate(() => {
+      const named = ['aria-label', 'title', 'alt', 'placeholder'];
       const attributes = [...document.querySelectorAll('*')].flatMap((node) => named.flatMap((name) => (node.hasAttribute(name) ? [`${name}: ${node.getAttribute(name)}`] : [])));
       const tab = document.querySelector('[role="tablist"] [role="tab"][aria-selected="true"]');
       return {
         drawn: [document.body.innerText, ...attributes],
-        tab: { name: tab?.getAttribute('aria-label') ?? null, tip: tab?.getAttribute('data-ov-tip') ?? null },
+        tab: { name: tab?.getAttribute('aria-label') ?? null },
         status: [...document.querySelectorAll('nav[aria-label="Current resource"] li')].map((item) => item.textContent ?? ''),
         headerHasPath: document.querySelector('[data-detail-part="header"] nav') !== null,
       };
     });
+    await page.mouse.move(0, 0);
+    return { ...shell, drawn: [...shell.drawn, tip ?? ''], tab: { ...shell.tab, tip } };
+  };
   const says = (text) => typeof text === 'string' && /\bnorth\b/.test(text);
   // A list page's path is the plugin's own words (the fixture's says `Seam Fixture › Items`), and a detail page's is the host's, made from the route: it says the connection by its name, so only a detail page is held to say it.
   const sound = (shell, what, pathSaysIt) => {
