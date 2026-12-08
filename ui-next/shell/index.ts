@@ -13,6 +13,7 @@ export type {
   ShellPickerState,
   ShellRail,
   ShellRailEntry,
+  ShellRailFooter,
   ShellRegistration,
   ShellRowStatus,
   ShellScopeFace,

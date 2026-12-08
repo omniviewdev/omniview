@@ -7,7 +7,7 @@
 //   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture (OMNIVIEW_UI=next) into a temp dir (or BUILD_CACHE), serves it, probes it
 //
 //   FIXTURE_DIST=<dir>        probe an existing build                FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      REPORT=<file>   the report as JSON
-//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
+//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
 //   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed)
 //   DUMP=1                    prints what the probe read of each scene
 //   NEGATIVE_CONTROL=<name>   perturbs the loaded page right before the probe reads it and runs ONE section in Chromium, twice: without the perturbation (the assertion the control is named for must hold) and with it (it must fail,
@@ -37,6 +37,12 @@
 //                               refusal-hidden   the notice of a refused connection under the credential's Used by is not drawn                -> scene.refusal
 //                               delete-hidden    the delete dialog is not drawn when Delete is pressed                                          -> scene.delete
 //                               secret-shown     a secret field of the entry form is drawn as plain text                                         -> scene.entry
+//                               rail-floating    the rail's bottom group follows the last plugin entry instead of standing at the track's end -> rail.pinned
+//                               rail-narrow      the bottom group's cell is 32 px wide, not the track's 40                                      -> rail.cell
+//                               rail-no-tip      the bottom group's cell has no tip                                                             -> rail.tip
+//                               rail-no-current  the bottom group's cell is not marked current while the page is on screen                       -> rail.current
+//                               rail-no-stop     the bottom group's cell is not a Tab stop                                                      -> rail.keys
+//                               rail-dead        the bottom group's cell does nothing when it is pressed                                        -> rail.open
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -56,6 +62,13 @@
 //   scene.refusal     a connection the host refused to start on a credential: the credential's detail says why, in one notice inside the detail that names the connection and holds the page's words for the host's code
 //   scene.delete      Delete in the detail of a credential asks first, in a dialog that names it and is inside the window; one nothing uses is confirmed in one press, one that connections use asks for its name before Delete works; Cancel asks the host nothing, and the confirmed deletion reaches the host once and takes the credential off the list
 //   scene.entry       the forms that enter a credential, replace what one holds and rename it: each opens in a sheet inside the window; the new credential's lists the declared types (one that needs several lines is off, as not yet), draws a secret field masked and the others as text, never has the secret anywhere in the page, and sends the host the material once; replacing says every required field is entered again; renaming starts from the credential's own name
+//   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
+//   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
+//   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
+//   rail.current      with the page on screen the entry is aria-current and has the accent fill, and no plugin entry is current
+//   rail.tip          the entry is named by a tip that opens at once
+//   rail.keys         Tab from the plugins' tab stop reaches the entry (it is a Tab stop of its own, one), and Shift+Tab goes back to the plugins
+//   rail.open         from another page the entry opens the Credentials page in the tab, and pressed again it opens no second tab; the pointer over the entry fills it with the hover fill, and the keyboard focus draws the ring
 //   a11y.axe          axe-core finds no violation in the page, in every scene
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
@@ -86,7 +99,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -221,6 +234,15 @@ Object.assign(CONTROLS, {
   'refusal-hidden': { section: 'refusal', scenes: ['filled'], named: 'scene.refusal', allowed: ['scene.refusal'], plant: style('[data-cu-part="refusal"] { display: none !important; }') },
   'delete-hidden': { section: 'delete', scenes: ['filled'], named: 'scene.delete', allowed: ['scene.delete'], plant: style('dialog[data-cu-part="delete-dialog"] { display: none !important; }') },
   'secret-shown': { section: 'entry', scenes: ['filled'], named: 'scene.entry', allowed: ['scene.entry'], plant: async (page) => page.evaluate(() => { for (const input of document.querySelectorAll('dialog[data-cu-part="entry"] input[type="password"]')) input.type = 'text'; }) },
+});
+const FOOTER_CELL = '[data-shell-part="railFooter"]';
+Object.assign(CONTROLS, {
+  'rail-floating': { section: 'rail', scenes: ['filled'], named: 'rail.pinned', allowed: ['rail.pinned'], plant: style('[data-shell-part="rail"] > :first-child { flex: 0 0 auto !important; }') },
+  'rail-narrow': { section: 'rail', scenes: ['filled'], named: 'rail.cell', allowed: ['rail.cell'], plant: style(`${FOOTER_CELL} { inline-size: 32px !important; }`) },
+  'rail-no-tip': { section: 'rail', scenes: ['filled'], named: 'rail.tip', allowed: ['rail.tip'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).removeAttribute('data-ov-tip'), FOOTER_CELL) },
+  'rail-no-current': { section: 'rail', scenes: ['filled'], named: 'rail.current', allowed: ['rail.current'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).removeAttribute('aria-current'), FOOTER_CELL) },
+  'rail-no-stop': { section: 'rail', scenes: ['filled'], named: 'rail.keys', allowed: ['rail.keys'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).setAttribute('tabindex', '-1'), FOOTER_CELL) },
+  'rail-dead': { section: 'rail', scenes: ['filled'], named: 'rail.open', allowed: ['rail.open'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).addEventListener('click', (event) => event.stopImmediatePropagation(), true), FOOTER_CELL) },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -1159,6 +1181,148 @@ const uptime = execFileSync('uptime', { encoding: 'utf8' }).trim();
 console.log(`uptime: ${uptime}`);
 const report = { uptime, runs: {} };
 
+/** The rail's bottom group, as the page reads it: its boxes and its marks, and the colours the paint comes from (a token, read where the page reads it). */
+const RAIL_READ = () => {
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const box = (el) => {
+    if (el === null) return null;
+    const b = el.getBoundingClientRect();
+    return { x: r2(b.x), y: r2(b.y), w: r2(b.width), h: r2(b.height), bottom: r2(b.bottom) };
+  };
+  const colour = (token) => {
+    const probe = document.createElement('i');
+    probe.style.backgroundColor = `var(${token})`;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    return value;
+  };
+  const track = document.querySelector('[data-shell-part="rail"]');
+  const group = (name) => [...(track?.querySelectorAll('[role="group"]') ?? [])].find((one) => one.getAttribute('aria-label') === name) ?? null;
+  const read = (button) => {
+    const style = getComputedStyle(button);
+    return {
+      name: button.getAttribute('aria-label'),
+      box: box(button),
+      glyph: box(button.querySelector('svg')),
+      current: button.getAttribute('aria-current'),
+      stop: button.tabIndex,
+      tip: button.getAttribute('data-ov-tip'),
+      delay: button.getAttribute('data-ov-tip-delay'),
+      fill: style.backgroundColor,
+      ring: `${style.outlineStyle} ${style.outlineWidth} ${style.outlineColor}`,
+    };
+  };
+  const plugins = group('Plugins');
+  const pages = group('Pages');
+  return {
+    track: box(track),
+    plugins: [...(plugins?.querySelectorAll('button') ?? [])].map(read),
+    pages: [...(pages?.querySelectorAll('button') ?? [])].map(read),
+    after: plugins !== null && pages !== null ? (plugins.compareDocumentPosition(pages) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 : false,
+    tabs: [...document.querySelectorAll('[role="tab"]')].map((tab) => (tab.textContent ?? '').trim()),
+    onScreen: document.querySelector('[data-cu-page]') !== null,
+    accent: colour('--ov-accent'),
+    hover: colour('--ov-hover-toolbar'),
+  };
+};
+
+/** The rail's entry for the Credentials page (CU7): where it stands, what it is, how it is reached, and what choosing it does. */
+async function railSection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled');
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const cell = page.locator(FOOTER_CELL);
+  const stop = page.locator('[data-shell-part="rail"] [role="group"][aria-label="Plugins"] button[tabindex="0"]');
+  try {
+    for (const error of errors) fail('page.error', `rail: ${error}`);
+    if (plant !== undefined) await plant(page);
+    await page.mouse.move(700, 450);
+    await sleep(150);
+    const at = await page.evaluate(RAIL_READ);
+    const [one] = at.pages;
+    if (!at.after || at.pages.length !== 1 || one.name !== 'Credentials' || at.plugins.length === 0) {
+      fail('rail.entry', `${at.plugins.length} plugin entries, then ${at.after ? 'a' : 'no'} group Pages of ${JSON.stringify(at.pages.map((entry) => entry.name))} (wanted the plugins' group, then a group Pages with one entry, Credentials)`);
+    } else {
+      const track = at.track;
+      const { box, glyph } = one;
+      const before = glyph === null ? NaN : glyph.x - box.x;
+      const behind = glyph === null ? NaN : box.x + box.w - (glyph.x + glyph.w);
+      if (!near(box.w, 40) || !near(box.h, 40) || !near(box.x, track.x) || glyph === null || !near(glyph.w, 24) || !near(glyph.h, 24) || !near(before, behind, 0.5)) {
+        fail('rail.cell', `the cell is ${box.w} x ${box.h} at x ${box.x} (the track's x is ${track.x}), its glyph ${glyph === null ? 'is not drawn' : `${glyph.w} x ${glyph.h} with ${before} px before it and ${behind} px after`} (wanted 40 x 40 from the track's left edge, a 24 px glyph with the same room on both sides)`);
+      }
+
+      const last = at.plugins[at.plugins.length - 1].box;
+      if (!near(box.bottom, track.bottom) || box.y < last.bottom + 40) {
+        fail('rail.pinned', `the cell ends at ${box.bottom}, the track at ${track.bottom}; the last plugin entry ends at ${last.bottom} and the cell starts at ${box.y} (wanted the cell at the end of the track, with room for at least an entry between)`);
+      }
+
+      if (one.current !== 'true' || one.fill !== at.accent || at.plugins.some((entry) => entry.current !== null)) {
+        fail('rail.current', `with the page on screen the entry is aria-current "${one.current}" with the fill ${one.fill} (the accent is ${at.accent}), and ${at.plugins.filter((entry) => entry.current !== null).length} plugin entries are current (wanted: it is current with the accent fill, no plugin entry is)`);
+      }
+
+      if (one.tip !== 'Credentials' || one.delay !== '0') fail('rail.tip', `the tip is "${one.tip}" after "${one.delay}" (wanted "Credentials", at once)`);
+    }
+
+    await shot('rail-current');
+
+    // The keys: from the plugins' tab stop, Tab reaches the entry, and Shift+Tab goes back.
+    const shiftTab = engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Shift+Tab' : 'Shift+Tab';
+    await stop.focus();
+    await page.keyboard.press(TAB(engine));
+    const reached = await focusedName(page);
+    const inFooter = await page.evaluate((selector) => document.activeElement?.matches(selector) ?? false, FOOTER_CELL);
+    await page.keyboard.press(shiftTab);
+    const back = await page.evaluate(() => document.activeElement?.closest('[role="group"]')?.getAttribute('aria-label') ?? '');
+    if (!inFooter || reached !== 'Credentials' || back !== 'Plugins') fail('rail.keys', `Tab from the plugins' tab stop reached "${reached}" (in the bottom group: ${String(inFooter)}), Shift+Tab went back to the group "${back}" (wanted Credentials, then the group Plugins)`);
+
+    // Choosing: from another page the entry opens the page in the tab, and again opens no second tab.
+    await page.evaluate(() => { window.location.hash = '#/host/blank'; });
+    await page.waitForSelector('[data-fixture="blank"]', { timeout: 4000 }).catch(() => undefined);
+    await sleep(200);
+    const away = await page.evaluate(RAIL_READ);
+    if (away.pages[0]?.current !== null || away.onScreen) fail('rail.open', `on another page the entry is aria-current "${away.pages[0]?.current}" and the Credentials page is ${away.onScreen ? '' : 'not '}on screen (wanted: not current, not on screen)`);
+    const centre = away.pages[0]?.box;
+    if (centre !== undefined) {
+      await page.evaluate(() => { document.activeElement?.blur(); });
+      await page.mouse.move(centre.x + centre.w / 2, centre.y + centre.h / 2);
+      await sleep(250);
+      const hovered = (await page.evaluate(RAIL_READ)).pages[0];
+      if (hovered.fill !== at.hover) fail('rail.open', `the pointer over the entry fills it ${hovered.fill} (wanted the hover fill ${at.hover})`);
+      await shot('rail-hover');
+      await page.mouse.move(700, 450);
+    }
+
+    await page.keyboard.press(TAB(engine));
+    await cell.evaluate((element) => { element.focus(); });
+    await sleep(100);
+    const focused = (await page.evaluate(RAIL_READ)).pages[0];
+    if (!/^solid 2px /.test(focused.ring)) fail('rail.open', `the focused entry has the ring "${focused.ring}" (wanted a solid 2 px line)`);
+    await shot('rail-focus');
+
+    await cell.click();
+    await sleep(500);
+    const opened = await page.evaluate(RAIL_READ);
+    const count = (tabs) => tabs.filter((tab) => tab === 'Credentials').length;
+    if (!opened.onScreen || opened.pages[0]?.current !== 'true') fail('rail.open', `choosing the entry left the Credentials page ${opened.onScreen ? '' : 'off the screen'} and the entry aria-current "${opened.pages[0]?.current}" (wanted the page on screen and the entry current)`);
+    await cell.click();
+    await sleep(300);
+    const again = await page.evaluate(RAIL_READ);
+    if (count(again.tabs) !== 1 || !again.onScreen) fail('rail.open', `choosing it again left ${count(again.tabs)} Credentials tabs in ${JSON.stringify(again.tabs)} (wanted one)`);
+    await page.mouse.move(700, 450);
+    await sleep(200);
+    await shot('rail-active');
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 /** One run of a section in an engine: the failures it has. */
 async function runSection(browser, engine, section, viewportName, plant, scenes, sink) {
   const viewport = NATIVE_VIEWPORTS[viewportName];
@@ -1170,6 +1334,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'refusal') return refusalSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'delete') return deleteSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'entry') return entrySection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'rail') return railSection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }
 

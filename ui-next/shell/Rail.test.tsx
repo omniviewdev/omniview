@@ -87,11 +87,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type Handlers = { readonly onSelect?: (id: string) => void; readonly onMove?: (id: string, before: string | undefined) => void; readonly onHide?: (id: string, hidden: boolean) => void };
+type Handlers = { readonly onSelect?: (id: string) => void; readonly onSelectFooter?: (id: string) => void; readonly onMove?: (id: string, before: string | undefined) => void; readonly onHide?: (id: string, hidden: boolean) => void };
 
 const view = (rail: ShellRail, handlers: Handlers = {}) => (
   <MenuHost>
-    <Rail rail={rail} onSelect={handlers.onSelect} onMove={handlers.onMove} onHide={handlers.onHide} />
+    <Rail rail={rail} onSelect={handlers.onSelect} onSelectFooter={handlers.onSelectFooter} onMove={handlers.onMove} onHide={handlers.onHide} />
   </MenuHost>
 );
 const mount = (rail: ShellRail, handlers: Handlers = {}) => render(view(rail, handlers));
@@ -140,6 +140,88 @@ describe('the entries of the rail', () => {
     mount(railOf(FIVE, { current: undefined }));
     const landing = document.querySelectorAll('[data-shell-part="rail"] [data-shell-focus]');
     expect([...landing].map((one) => one.getAttribute('aria-label'))).toEqual(['Entry a']);
+  });
+});
+
+const FOOT = [entry('x', { label: 'Page x', icon: 'key-round' }), entry('y', { label: 'Page y' })];
+const footerOf = (entries: readonly ShellRailEntry[] = FOOT, current?: string): ShellRail => railOf(FIVE, { footer: { label: 'Pages', entries, current } });
+const foot = () => screen.getByRole('group', { name: 'Pages' });
+const footButton = (name: string) => within(foot()).getByRole('button', { name });
+
+describe('the bottom group', () => {
+  it('is a group of its own after the entries, named for what the host says, with its entries in the order given and one tab stop', () => {
+    mount(footerOf());
+    expect(within(foot()).getAllByRole('button').map((one) => one.getAttribute('aria-label'))).toEqual(['Page x', 'Page y']);
+    expect(names()).toEqual(['Entry a', 'Entry b', 'Entry c', 'Entry d', 'Entry e']);
+    expect(group().compareDocumentPosition(foot()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(foot()).getAllByRole('button').filter((one) => one.getAttribute('tabindex') === '0')).toHaveLength(1);
+    expect(within(group()).getAllByRole('button').filter((one) => one.getAttribute('tabindex') === '0').map((one) => one.getAttribute('aria-label'))).toEqual(['Entry b']);
+  });
+
+  it('chooses with its own callback, naming the entry among its own: a plugin of the same id is not chosen', () => {
+    const onSelect = vi.fn();
+    const onSelectFooter = vi.fn();
+    mount(railOf([entry('x')], { footer: { label: 'Pages', entries: FOOT, current: undefined } }), { onSelect, onSelectFooter });
+    fireEvent.click(footButton('Page x'));
+    expect(onSelectFooter).toHaveBeenCalledExactlyOnceWith('x');
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('marks the page on screen with aria-current, and F6 lands on it and on no entry above', () => {
+    mount(footerOf(FOOT, 'y'));
+    expect(footButton('Page y').getAttribute('aria-current')).toBe('true');
+    expect(footButton('Page x').hasAttribute('aria-current')).toBe(false);
+    const landing = document.querySelectorAll('[data-shell-part="rail"] [data-shell-focus]');
+    expect([...landing].map((one) => one.getAttribute('aria-label'))).toEqual(['Page y']);
+  });
+
+  it('leaves the landing on the entries when no page of the group is on screen', () => {
+    mount(footerOf(FOOT, undefined));
+    const landing = document.querySelectorAll('[data-shell-part="rail"] [data-shell-focus]');
+    expect([...landing].map((one) => one.getAttribute('aria-label'))).toEqual(['Entry b']);
+  });
+
+  it('moves the focus by the arrows inside the group and does not leave it for the entries', () => {
+    mount(footerOf());
+    act(() => {
+      footButton('Page x').focus();
+    });
+    fireEvent.keyDown(footButton('Page x'), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(footButton('Page x'));
+    fireEvent.keyDown(footButton('Page x'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(footButton('Page y'));
+    fireEvent.keyDown(footButton('Page y'), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(footButton('Page y'));
+  });
+
+  it('is named by a tip that opens at once, with its problem and its badge, as an entry is', () => {
+    mount(footerOf([entry('x', { label: 'Page x', status: 'attention', problem: 'It needs a person.' })]));
+    expect(footButton('Page x').getAttribute('data-ov-tip')).toBe('Page x\nIt needs a person.');
+    expect(footButton('Page x').getAttribute('data-ov-tip-delay')).toBe('0');
+  });
+
+  it('takes its room before the entries do: they give way to the overflow button, and the group is whole', () => {
+    columnHeight = 4 * ENTRY;
+    mount(footerOf([FOOT[0]]));
+    expect(names()).toEqual(['Entry a', 'Entry b', 'More plugins']);
+    expect(within(foot()).getAllByRole('button')).toHaveLength(1);
+  });
+
+  it('is not arranged: no menu of its own opens on a cell, and the cells are not draggable', () => {
+    mount(footerOf(), { onMove: vi.fn(), onHide: vi.fn() });
+    fireEvent.contextMenu(footButton('Page x'), { button: 2, clientX: 20, clientY: 700 });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(within(foot()).getAllByRole('button').some((one) => one.hasAttribute('data-ov-sortable-item'))).toBe(false);
+    // The entries above keep their menu.
+    fireEvent.contextMenu(button('Entry b'), { button: 2, clientX: 20, clientY: 80 });
+    expect(menuNames()).toContain('Move up');
+  });
+
+  it('is not there for a rail that has none, or has none of its entries', () => {
+    const { rerender } = mount(railOf(FIVE));
+    expect(screen.queryByRole('group', { name: 'Pages' })).toBeNull();
+    rerender(view(footerOf([])));
+    expect(screen.queryByRole('group', { name: 'Pages' })).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 /* The rail's track (ch16 R5, ch12 section 4, the mock's `.frame__rail`): a 40 px column. Its entries are the kit's `RailItem`s, each as wide as the track and 40 px high, with a 24 px glyph in the middle of
-   it; they carry the paint. Nothing scrolls: the entries that do not fit the column are in the overflow menu (Rail.tsx). The track's width is the frame's (Shell.module.css). */
+   it; they carry the paint. Nothing scrolls: the entries that do not fit the column are in the overflow menu (Rail.tsx); the bottom group (CU7) is pinned to the column's end. The track's width is the frame's (Shell.module.css). */
 @layer ov.shell {
   .rail {
     position: relative;
@@ -11,6 +11,24 @@
     min-inline-size: 0;
     min-block-size: 0;
     overflow: hidden;
+  }
+
+  /* The entries: they take the column that the bottom group leaves, and the room under the last one is theirs (the overflow menu opens from it, as from the column before the bottom group). The group is its own box: the entries never run under it. */
+  .cells {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    min-block-size: 0;
+    overflow: hidden;
+  }
+
+  /* The bottom group: pinned to the bottom of the column, as wide as it, its cells the entries' size. */
+  .foot {
+    display: flex;
+    flex-direction: column;
+    flex: 0 0 auto;
+    min-inline-size: 0;
   }
 
   /* What a screen reader is told of a move: out of the flow, one pixel, clipped, and against the track, which is not a box of its own. */
