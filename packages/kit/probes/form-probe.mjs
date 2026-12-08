@@ -1,6 +1,6 @@
-// The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput) on the real ui-next parts page, in WebKit and
+// The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput, TextArea) on the real ui-next parts page, in WebKit and
 // Chromium, at 1440 x 900 and 1280 x 800, compared with the design mock's settings form (mock-form.json, measured by mock-form-measure.mjs from the
-// case table of form-cases.mjs) and judged by their own rules. Nine sections:
+// case table of form-cases.mjs) and judged by their own rules. Ten sections:
 //
 //   parity     every case of form-cases.mjs against the mock, in Void and in Light: rectangles to half a pixel in y and in height and a pixel in x
 //              and in width, every colour, border, padding, font and outline exactly; the states each case names are measured with real focus and
@@ -9,6 +9,8 @@
 //              aria-disabled, described by the reason), read-only, the words of a secret, the stepper buttons out of the tab order.
 //   secret     a secret typed with real key presses is in the live input's value and nowhere else in the page (no attribute, no text, no markup, no
 //              storage), with Show on and off, cancelled with Escape, and by Replace; a stored secret is never in the page at all.
+//   multiline  the text area with real key presses and a real paste of 64 KiB (copied and pasted with the keys: WebKit's own paste changes the end of the text): Enter breaks a line, Ctrl or Cmd with Enter does not, Tab leaves, the text is kept
+//              whole, the size line says the lines and bytes against the limit and the one byte past it, and the box never moves.
 //   keyboard   real key presses: Escape and Enter on a draft, the arrows and Page Up of the number field, Tab leaving the number field without
 //              stopping on its steps, Space and Enter on a switch, a read-only switch focusable and inert, a locked select, Retry.
 //   themes     the paints of the parts in the nine themes are the tokens they name (nothing is a colour of its own).
@@ -37,7 +39,7 @@ import { CASES, ROW_ROOM, THEMES, differences, readCase } from './form-cases.mjs
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-form.json'), 'utf8'));
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
-const PARTS = ['Field', 'TextInput', 'NumberInput', 'Toggle', 'Select', 'SecretInput'];
+const PARTS = ['Field', 'TextInput', 'TextArea', 'NumberInput', 'Toggle', 'Select', 'SecretInput'];
 const NINE = ['void', 'dark', 'light', 'obsidian', 'carbon', 'solarized-dark', 'solarized-light', 'high-contrast-dark', 'high-contrast-light'];
 const SIZES = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
 const engines = (process.env.ENGINES ?? 'webkit,chromium').split(',');
@@ -146,7 +148,7 @@ function readFacts(parts) {
   for (const figure of document.querySelectorAll('[data-example]')) {
     const name = figure.getAttribute('data-example') ?? '';
     if (!parts.some((part) => name.startsWith(`${part}/`))) continue;
-    const controls = [...figure.querySelectorAll('input, select, [role="switch"]')].map((el) => ({
+    const controls = [...figure.querySelectorAll('input, textarea, select, [role="switch"]')].map((el) => ({
       tag: el.tagName.toLowerCase(),
       role: el.getAttribute('role'),
       labelled: el.id !== '' && figure.querySelector(`label[for="${el.id}"]`) !== null,
@@ -201,7 +203,7 @@ async function states(page, where) {
   }
 
   // invalid, warning, required
-  for (const name of ['Field/LaneError', 'TextInput/Invalid', 'NumberInput/Invalid', 'Select/Invalid', 'SecretInput/Invalid']) expectControl(name, { invalid: 'true' });
+  for (const name of ['Field/LaneError', 'TextInput/Invalid', 'TextArea/Invalid', 'TextArea/OverLimit', 'NumberInput/Invalid', 'Select/Invalid', 'SecretInput/Invalid']) expectControl(name, { invalid: 'true' });
   expectControl('Field/LaneWarning', { invalid: null, validation: 'warning' });
   expectControl('Field/Required', { required: true });
   described('Field/LaneError', 'Name is taken. Choose another.');
@@ -210,6 +212,7 @@ async function states(page, where) {
   // unavailable for a reason: focusable, aria-disabled, described by the reason (design P2, DR1)
   for (const [name, reason] of [
     ['TextInput/DisabledWithReason', null],
+    ['TextArea/DisabledWithReason', 'Start the plugin to change this.'],
     ['NumberInput/DisabledWithReason', null],
     ['Toggle/DisabledWithReason', 'Turn on Send telemetry to change this.'],
     ['Select/DisabledWithReason', null],
@@ -222,7 +225,7 @@ async function states(page, where) {
   }
 
   // read-only, "not supported in this version"
-  for (const name of ['TextInput/ReadOnlyNotSupported', 'NumberInput/ReadOnlyNotSupported', 'SecretInput/ReadOnlyNotSupported']) {
+  for (const name of ['TextInput/ReadOnlyNotSupported', 'TextArea/ReadOnlyNotSupported', 'NumberInput/ReadOnlyNotSupported', 'SecretInput/ReadOnlyNotSupported']) {
     expectControl(name, { readOnly: true, readonlyAria: null });
     described(name, 'Not supported in this version.');
   }
@@ -335,6 +338,129 @@ async function secret(page, where) {
   await page.keyboard.press('Escape');
   check((await stored.inputValue()) === '' && (await stored.evaluate((el) => el.readOnly)), where, 'secret/replace-cancelled', 'Escape does not put the stored secret back in charge');
   await none('secret/replace-cancelled', 'replace cancelled');
+}
+
+
+// ---- paste -----------------------------------------------------------------------------------------------------------------
+/** A real paste, so that the engine's own clipboard and paste run as they do for a person: the text is copied with the keys from a text area made for the purpose, and pasted with the keys into `locator` (whose selection it replaces). */
+async function paste(page, locator, text) {
+  await page.evaluate((text) => {
+    const source = document.createElement('textarea');
+    source.id = 'probe-clipboard-source';
+    source.value = text;
+    document.body.append(source);
+    source.focus();
+    source.select();
+  }, text);
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.evaluate(() => document.getElementById('probe-clipboard-source')?.remove());
+  await locator.focus();
+  await page.keyboard.press('ControlOrMeta+v');
+}
+
+/** Whether the part took the paste into its own hands (the event is prevented), read after every handler has run: a capture listener at the document sees the event before anything can stop it. */
+async function watchPaste(page) {
+  await page.evaluate(() => {
+    if (window.__pastes !== undefined) return;
+    window.__pastes = [];
+    document.addEventListener('paste', (event) => window.__pastes.push({ example: event.target.closest?.('[data-example]')?.getAttribute('data-example') ?? null, event }), true);
+  });
+}
+
+const pasteTaken = (page, name) => page.evaluate((name) => { const entry = window.__pastes.filter((item) => item.example === name).at(-1); return entry === undefined ? null : entry.event.defaultPrevented; }, name);
+
+/** Texts whose ends the engines' own paste changes (WebKit drops a line break from the end of one in a plain field and adds one in a masked field). */
+const TAIL = '\n  -----BEGIN KEY-----\n\n\n';
+
+// ---- multiline ---------------------------------------------------------------------------------------------------------------
+const LINE = `${'A'.repeat(63)}\n`;
+/** Exactly 64 KiB: 1,024 lines of 63 characters and a line break, the size of a certificate chain or a key at the host's limit. */
+const FILL = LINE.repeat(1024);
+
+/** Page side: the boxes of a text area example and its words. */
+function readArea(name) {
+  const figure = document.querySelector(`[data-example="${name}"]`);
+  const root = figure?.querySelector('[data-ov-part="textarea"]');
+  const area = root?.querySelector('textarea');
+  const size = root?.querySelector('[data-ov-part="size"]');
+  const box = (el) => (el ? (({ left, top, width, height }) => ({ x: left, y: top, w: width, h: height }))(el.getBoundingClientRect()) : null);
+  return { root: box(root), area: box(area), size: box(size), words: size?.textContent ?? null, invalid: area?.getAttribute('aria-invalid') ?? null, focused: area === document.activeElement, value: area?.value.length ?? null };
+}
+
+async function multiline(page, where) {
+  const at = (name) => page.locator(example(name, 'textarea')).first();
+  const read = (name) => page.evaluate(readArea, name);
+  const name = 'TextArea/Idle';
+  const area = at(name);
+
+  // Enter is a line break; Ctrl+Enter and Cmd+Enter are not (they are the field's commit); Tab leaves the field.
+  await area.click();
+  const toEnd = () => area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+  await toEnd();
+  const before = await area.inputValue();
+  await page.keyboard.press('Enter');
+  check((await area.inputValue()) === `${before}\n`, where, 'multiline/enter', `Enter leaves ${JSON.stringify((await area.inputValue()).slice(before.length))} after the text, wanted one line break`);
+  if ((await area.inputValue()) !== before) await page.keyboard.press('Backspace');
+  await page.keyboard.press('ControlOrMeta+Enter');
+  check((await area.inputValue()) === before, where, 'multiline/commit', 'Ctrl or Cmd with Enter changed the text');
+  await page.keyboard.press('Tab');
+  check(!(await read(name)).focused, where, 'multiline/tab', 'Tab does not leave the text area');
+
+  // A paste of 64 KiB (the limit of a credential's field) is kept whole and does not move the box; one byte more is said to be past the limit.
+  const empty = await read(name);
+  await watchPaste(page);
+  await area.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, FILL);
+  check((await pasteTaken(page, name)) === true, where, 'multiline/paste-taken', 'the paste is left to the engine, which changes the end of what is pasted');
+  check((await area.inputValue()) === FILL, where, 'multiline/paste', `a paste of ${FILL.length} bytes leaves ${(await area.inputValue()).length}`);
+  const full = await read(name);
+  check(full.words === '1,024 lines, 65,536 of 65,536 bytes', where, 'multiline/size', `the size line says "${full.words}", wanted "1,024 lines, 65,536 of 65,536 bytes"`);
+  check(full.invalid === null, where, 'multiline/limit', 'a text at the limit is invalid');
+  check(full.size !== null && full.size.h > 0 && full.size.y >= full.area.y + full.area.h - 0.5 && Math.abs(full.size.x - full.area.x) < 1, where, 'multiline/size-place', `the size line is not under the field: ${JSON.stringify(full.size)} against ${JSON.stringify(full.area)}`);
+  check(same([empty.root.w, empty.root.h], [full.root.w, full.root.h]) && same([empty.area.h], [full.area.h]), where, 'multiline/stay', `a paste moved the box: ${JSON.stringify(empty.root)} then ${JSON.stringify(full.root)}`);
+  await toEnd();
+  await page.keyboard.insertText('€');
+  const over = await read(name);
+  check(over.words === '1,025 lines, 65,539 of 65,536 bytes, 3 over', where, 'multiline/over', `one character of 3 bytes past the limit says "${over.words}"`);
+  check(over.invalid === 'true', where, 'multiline/over-invalid', 'a text past the limit is not invalid');
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, TAIL);
+  check((await area.inputValue()) === TAIL, where, 'multiline/paste-tail', `a paste ending in line breaks leaves ${JSON.stringify((await area.inputValue()).slice(-4))}, wanted ${JSON.stringify(TAIL.slice(-4))}`);
+  // No undo and no redo: the engine's own undo, after a paste, brings back text that was deleted before it, beside the paste (`XYZ` pasted over a deleted
+  // text and undone left `XYZ` and the old text in Chromium). For this field no undo is the safe answer, and it must never produce a mix of two texts.
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await paste(page, area, 'XYZ');
+  await page.keyboard.press('ControlOrMeta+z');
+  check((await area.inputValue()) === 'XYZ', where, 'multiline/undo', `undo after a paste leaves ${JSON.stringify((await area.inputValue()).slice(0, 40))}, wanted the paste to stay and nothing else`);
+  // A click, not `focus()`: after the secret's section WebKit takes no typed character into a field the page focused itself.
+  await area.click();
+  await toEnd();
+  await page.keyboard.type('Q');
+  await page.keyboard.press('ControlOrMeta+z');
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  check((await area.inputValue()) === 'XYZQ', where, 'multiline/undo', `undo and redo after typing leave ${JSON.stringify((await area.inputValue()).slice(0, 40))}, wanted XYZQ`);
+  await area.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  const none = await read(name);
+  check(none.words === '0 lines, 0 of 65,536 bytes' && none.invalid === null, where, 'multiline/cleared', `an emptied field says "${none.words}"`);
+
+  // A paste that would take the text past the limit is refused whole: nothing goes in and the field says so; a text at the limit is never cut. The paste that fits goes in first.
+  await paste(page, area, FILL);
+  await area.evaluate((el) => el.setSelectionRange(el.value.length, el.value.length));
+  await paste(page, area, 'Q');
+  const refused = await page.evaluate((figure) => document.querySelector(`[data-example="${figure}"] [data-ov-part="refusal"]`)?.textContent ?? null, name);
+  check((await area.inputValue()) === FILL && refused === 'Paste refused: 1 byte would make 65,537 of 65,536 bytes, 1 over. Nothing was pasted.', where, 'multiline/refuse', `a paste of one byte past the limit leaves ${(await area.inputValue()).length} characters and says ${JSON.stringify(refused)}`);
+  const kept = await area.inputValue();
+  await page.keyboard.press('ControlOrMeta+a');
+  await paste(page, area, 'A'.repeat(70000));
+  check((await area.inputValue()) === kept, where, 'multiline/refuse-whole', 'a paste of 70,000 bytes over the whole text cut the text or went in, instead of being refused whole');
+  await area.focus();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.press('Backspace');
+  check((await page.locator(example(name, '[data-ov-part="refusal"]')).count()) === 0, where, 'multiline/refuse-gone', 'the words of a refused paste stay after the text changed');
 }
 
 // ---- keyboard ----------------------------------------------------------------------------------------------------------------
@@ -680,6 +806,44 @@ const CONTROLS = {
       }),
     fault: 'the typed secret copied into an attribute of its input',
   },
+  'area-enter': {
+    section: 'multiline',
+    says: /multiline\/enter: Enter leaves/,
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="TextArea/Idle"] textarea')?.addEventListener('keydown', (event) => event.key === 'Enter' && !event.ctrlKey && !event.metaKey && event.preventDefault())),
+    fault: 'a text area whose Enter is taken for a commit and breaks no line',
+  },
+  'area-size': {
+    section: 'multiline',
+    says: /multiline\/size-place: the size line is not under the field/,
+    plant: style('[data-example="TextArea/Idle"] [data-ov-part="size"] { display: none; }'),
+    fault: 'a size line that is not drawn: the person cannot see that a paste landed',
+  },
+  'area-paste': {
+    section: 'multiline',
+    // A paste left to the engine is not refused for its size either, so the checks of that refusal say it too: they follow from the same fault.
+    says: /multiline\/(?:paste-taken|refuse|refuse-whole)\b/,
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="TextArea/Idle"] textarea')?.addEventListener('paste', (event) => event.stopPropagation())),
+    fault: 'a text area that leaves a paste to the engine, which changes the end of what is pasted',
+  },
+  'area-undo': {
+    section: 'multiline',
+    says: /multiline\/undo/,
+    plant: (page) => page.evaluate(() => { const area = document.querySelector('[data-example="TextArea/Idle"] textarea'); area?.addEventListener('beforeinput', (event) => event.stopImmediatePropagation(), true); }),
+    fault: 'a text area whose beforeinput never reaches the part, so the engine\'s undo runs after a paste and splices deleted text back in',
+  },
+  'area-refuse': {
+    section: 'multiline',
+    says: /multiline\/refuse:/,
+    // The paste that is meant to be refused goes to the engine, which puts it in: the part never sees it.
+    plant: (page) => page.evaluate(() => document.querySelector('[data-example="TextArea/Idle"] textarea')?.addEventListener('paste', (event) => { if (event.clipboardData?.getData('text/plain') === 'Q') event.stopPropagation(); })),
+    fault: 'a text area that lets the engine paste a byte past its limit',
+  },
+  'area-grows': {
+    section: 'multiline',
+    says: /multiline\/stay: a paste moved the box/,
+    plant: style('[data-example="TextArea/Idle"] textarea { field-sizing: content; }'),
+    fault: 'a text area that grows with its text: a paste of 64 KiB pushes the rest of the form away',
+  },
   // The row (design 16 S126, S127): each plants one fault that one assertion of the row's own sections, or one line of its parity, says.
   'row-glyph-gutter': {
     section: 'row',
@@ -741,7 +905,7 @@ const CONTROLS = {
 };
 
 // ---- the run ---------------------------------------------------------------------------------------------------------------
-const SECTIONS = { parity, states, secret, keyboard, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
+const SECTIONS = { parity, states, secret, multiline, keyboard, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
 const wants = (section) => only === null || only.test(section);
 const seconds = {};
 const timed = async (section, run) => {
@@ -765,7 +929,7 @@ async function runAll(partsUrl) {
 
       await setTheme(page, 'void');
       const where = `${engine}@${viewport}/void`;
-      for (const name of ['states', 'themes', 'secret', 'keyboard', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
+      for (const name of ['states', 'themes', 'secret', 'multiline', 'keyboard', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
       for (const message of errors) fail(`${engine}@${viewport}`, 'page', `error: ${message}`);
       await context.close();
     }

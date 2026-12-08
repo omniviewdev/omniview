@@ -5,7 +5,7 @@ import { examples } from '../../examples';
 // An example may not move the focus of the page it is on. The kit probe walks the parts page by Tab from the top of the document, and an example
 // that focused something when it mounted, and blurred it again, left the engine's sequential focus starting point in the middle of the page: Tab then
 // began at the examples after it (an example that opened the field of Replace did exactly that, and the walk reached the last buttons first).
-const PARTS = ['Field', 'TextInput', 'NumberInput', 'Toggle', 'Select', 'SecretInput'] as const;
+const PARTS = ['Field', 'TextInput', 'TextArea', 'NumberInput', 'Toggle', 'Select', 'SecretInput'] as const;
 
 describe('the form examples', () => {
   afterEach(() => {

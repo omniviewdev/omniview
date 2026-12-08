@@ -1,0 +1,51 @@
+/* A text area: the shared face of a field (../FormControl/control.module.css) over several lines, with a size line under it when it has a limit. The width is
+   the mock's three widths of a text field (112, 280 and 320 px), or the width of its place, never wider than that place. */
+@layer ov.components {
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-4);
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .root[data-ov-width='short'] {
+    width: 112px;
+  }
+
+  .root[data-ov-width='normal'] {
+    width: 280px;
+  }
+
+  .root[data-ov-width='wide'] {
+    width: 320px;
+  }
+
+  .root[data-ov-width='fill'] {
+    width: 100%;
+  }
+
+  /* A text area of a set width does not stretch across a grid cell of the place it is in. */
+  .root:not([data-ov-width='fill']) {
+    justify-self: start;
+  }
+
+  /* The face's height is a single line's; the rows set the rest. The person may pull the lower edge, never the width. */
+  .area {
+    display: block;
+    width: 100%;
+    resize: vertical;
+  }
+
+  .size {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .size[data-ov-over='true'] {
+    color: var(--ov-error-fg);
+  }
+}

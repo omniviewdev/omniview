@@ -84,6 +84,7 @@ export * from './components/TabTooltip';
 export * from './components/Tabs';
 export * from './components/TagList';
 export * from './components/Text';
+export * from './components/TextArea';
 export * from './components/TextInput';
 export * from './components/TimeAxis';
 export * from './components/Toggle';
