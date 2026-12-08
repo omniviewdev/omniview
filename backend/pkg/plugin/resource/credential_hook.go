@@ -76,6 +76,32 @@ type CredentialBinder interface {
 	LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error
 }
 
+// TargetRefusal is why the host refused a use of a connection's credential for the target that its plugin reported, as the controller
+// tells it to the person.
+type TargetRefusal uint8
+
+const (
+	// TargetNotRefused: the host refused no use of the connection's credential for its target.
+	TargetNotRefused TargetRefusal = iota
+	// TargetRefusedByPin: the credential was approved for another server than the one that the connection points at now, which a person
+	// approves again by binding the credential to the connection again.
+	TargetRefusedByPin
+	// TargetRefusedByAudience: the issuer made the credential for other servers than the one that the connection points at, or the plugin
+	// reported none. Binding it again does not change what the issuer attested.
+	TargetRefusedByAudience
+)
+
+// CredentialRefusals is what a CredentialSources may also be, as the plugin manager's is: what the controller asks of a start that its
+// plugin failed as forbidden, to tell the person what the host knows of why, and does not ask of a CredentialSources that is not one.
+type CredentialRefusals interface {
+	// TakeTargetRefusal says whether the host refused, since the attach of the start that is ending, a use of a credential of the
+	// connection because the target that its plugin reported is not one that the credential was approved for (the connection now
+	// points at another server), and why, and forgets the refusal, so that it is told of once. The plugin was told that access is
+	// required, which is all that the SDK lets a host say to it, and fails its start as forbidden; the host is what knows better. It
+	// reads the host's own table, and makes no call to the plugin or to the controller.
+	TakeTargetRefusal(pluginID, connectionID string) TargetRefusal
+}
+
 // CredentialAttachment is what attaching the credential sources of a connection for a start would do to what its plugin
 // holds. The controller reads it to decide whether to stop the connection first, and which connections to attach.
 type CredentialAttachment uint8
@@ -98,6 +124,30 @@ const (
 // unauthorizedCode is the class of a start that fails for want of a credential the plugin could use: the plugin answers it when
 // it has no source for the client it makes, and the host answers it for a connection whose sources could not be attached.
 const unauthorizedCode = "UNAUTHORIZED"
+
+// forbiddenCode is the class of a start that fails for want of an access that the plugin was refused: the plugin answers it when the
+// host tells it that access is required.
+const forbiddenCode = "FORBIDDEN"
+
+// refusedTarget says whether a start that failed with the class code was failed by a refusal of the host's own: the host refused the use
+// of the connection's credential for the target that the connection's plugin reported, and the plugin failed the start as forbidden
+// (CredentialRefusals). It answers the class that the start is then told as, with the words of the host, and not as the plugin's access
+// denied: apperror.CodeCredentialTargetMismatch, or apperror.CodeCredentialAudienceMismatch when the issuer's audience is what refused;
+// and the empty string when it was not. Asking takes the refusal, so it is asked once, of a start that failed.
+func refusedTarget(sources CredentialSources, pluginID, connectionID, code string) string {
+	refusals, ok := sources.(CredentialRefusals)
+	if !ok || code != forbiddenCode {
+		return ""
+	}
+	switch refusals.TakeTargetRefusal(pluginID, connectionID) {
+	case TargetRefusedByPin:
+		return apperror.CodeCredentialTargetMismatch
+	case TargetRefusedByAudience:
+		return apperror.CodeCredentialAudienceMismatch
+	case TargetNotRefused:
+	}
+	return ""
+}
 
 // CredentialRefusalError is why the credential sources of a connection could not be made current: a class, and nothing a
 // plugin said. The controller fails the start with the error of that class (UNAUTHORIZED, FORBIDDEN, CREDENTIAL_STORE_UNREADABLE,

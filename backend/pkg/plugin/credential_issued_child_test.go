@@ -45,6 +45,9 @@ const (
 	// existence lets a slow issue finish.
 	credentialIssuerLogEnv  = "OMNIVIEW_CREDENTIAL_TEST_ISSUER_LOG"
 	credentialIssuerGateEnv = "OMNIVIEW_CREDENTIAL_TEST_ISSUER_GATE"
+	// credentialIssuerAudienceEnv names a file of origins, one to a line, that each lease of the fake issuer attests as its audience. It is
+	// read for each lease, so that a test can change it between two, and an issuer that has none named attests none.
+	credentialIssuerAudienceEnv = "OMNIVIEW_CREDENTIAL_TEST_ISSUER_AUDIENCE_FILE"
 	// credentialIssuerPluginID is the plugin of the fake issuer, and credentialIssuerName its issuer.
 	credentialIssuerPluginID = "credissuer"
 	credentialIssuerName     = "k8s"
@@ -170,7 +173,30 @@ func (f *fakeIssuer) make(ctx context.Context, key, operation string, generation
 		lease.Renewable = true
 		lease.IssuerPrivateState = []byte(fmt.Sprintf("key=%s;gen=%d", key, generation))
 	}
+	if audience := fakeIssuerAudience(); len(audience) != 0 {
+		lease.Target = audience
+	}
 	return lease, nil
+}
+
+// fakeIssuerAudience is the audience that the fake issuer attests with a lease: the origins of the file that credentialIssuerAudienceEnv
+// names, or none.
+func fakeIssuerAudience() []credential.Claim {
+	file := os.Getenv(credentialIssuerAudienceEnv)
+	if file == "" {
+		return nil
+	}
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return nil
+	}
+	var claims []credential.Claim
+	for _, line := range strings.Fields(string(text)) {
+		if claim, originErr := credential.Origin(line); originErr == nil {
+			claims = append(claims, claim)
+		}
+	}
+	return claims
 }
 
 // fakeSeconds is a lease of the seconds that the text says: "3s".

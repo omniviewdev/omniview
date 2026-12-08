@@ -23,15 +23,16 @@ func errDenied() error   { return status.Error(codes.PermissionDenied, "") }
 func errInternal() error { return status.Error(codes.Internal, "") }
 
 // failure is what the plugin is told when the lease source could not serve a binding: the reason, with the slot, for the
-// three it can act on, the class of an interrupted context, the unavailable class for a credential that cannot be issued now
-// and that nothing a person does ends (ErrUnavailable), and an internal failure for everything else.
+// three it can act on (a target that the binding was not approved for is told as the access that is required), the class of an
+// interrupted context, the unavailable class for a credential that cannot be issued now and that nothing a person does ends
+// (ErrUnavailable), and an internal failure for everything else.
 func failure(b *binding, err error) error {
 	switch {
 	case errors.Is(err, ErrNotConfigured):
 		return &credential.FailureError{Kind: credential.ErrCredentialRequired, Slot: b.slot, SuggestedIssuer: nil}
 	case errors.Is(err, ErrSignInRequired):
 		return &credential.FailureError{Kind: credential.ErrInteractionRequired, Slot: b.slot, SuggestedIssuer: nil}
-	case errors.Is(err, ErrAccessRequired):
+	case errors.Is(err, ErrAccessRequired), errors.Is(err, ErrTargetMismatch):
 		return &credential.FailureError{Kind: credential.ErrAccessRequired, Slot: b.slot, SuggestedIssuer: nil}
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
@@ -64,10 +65,10 @@ func (g *Generation) stillBound(b *binding) bool {
 	return g.refs[b.digest] == b
 }
 
-// requester is who a call of the lease source is made for: the plugin of this bind, and the connection and the slot of the
-// binding whose reference was presented.
-func (g *Generation) requester(b *binding) Requester {
-	return Requester{Plugin: g.plugin, Connection: b.connection, Slot: b.slot}
+// requester is who a call of the lease source is made for: the plugin of this bind, and the connection, the slot and the set revision
+// of the binding whose reference was presented, with the target that the plugin reported with the call, when it made one.
+func (g *Generation) requester(b *binding, target []credential.Claim) Requester {
+	return Requester{Plugin: g.plugin, Connection: b.connection, Slot: b.slot, Revision: b.revision, Bind: g.id, Target: target}
 }
 
 // Get returns the current lease of the credential the reference is bound to. The reference is authorized when the call
@@ -79,14 +80,15 @@ func (g *Generation) requester(b *binding) Requester {
 // and given back by the SDK (ReleaseLease); the one it refuses never reaches the SDK, so it gives that one back itself.
 // Each lease the source returns is given back once, by one of the two, and the source is the only owner of its bytes.
 //
-// The target is the origin a consumer reports it will send the credential to. The host negotiates no target feature, so
-// the SDK never passes one: the argument is accepted and ignored until the host pins a credential to its destination.
-func (g *Generation) Get(ctx context.Context, ref []byte, _ []credential.Claim) (credential.Lease, error) {
+// The target is the origin that a consumer reports it will send the credential to, which the SDK passes when the host negotiated the
+// target feature and the consumer reports one, and nil otherwise. The lease source is given it with the call (Requester.Target) and
+// decides what a target that the binding was not approved for comes to; the Generation passes it on and does not read it.
+func (g *Generation) Get(ctx context.Context, ref []byte, target []credential.Claim) (credential.Lease, error) {
 	b := g.authorize(ref)
 	if b == nil {
 		return credential.Lease{}, errDenied()
 	}
-	lease, err := g.source.Lease(ctx, g.requester(b), b.credentialID)
+	lease, err := g.source.Lease(ctx, g.requester(b, target), b.credentialID)
 	if verdict := g.recheck(b, &lease); verdict != nil {
 		g.refuse(lease, err)
 		return credential.Lease{}, verdict
@@ -175,7 +177,7 @@ func (g *Generation) Invalidate(ctx context.Context, ref, handle []byte, revisio
 	}
 	lease := LeaseIdentity{Revision: revision, HandleDigest: sha256.Sum256(handle)}
 	var err error
-	if current, ok := g.source.Current(ctx, g.requester(b), b.credentialID); ok && current == lease {
+	if current, ok := g.source.Current(ctx, g.requester(b, nil), b.credentialID); ok && current == lease {
 		err = g.report(ctx, b, handle, lease)
 	}
 	if !g.stillBound(b) {
@@ -229,7 +231,7 @@ func (g *Generation) report(ctx context.Context, b *binding, handle []byte, leas
 		r.err = err
 		close(r.done)
 	}()
-	err = g.source.Reject(ctx, g.requester(b), b.credentialID, handle, lease.Revision)
+	err = g.source.Reject(ctx, g.requester(b, nil), b.credentialID, handle, lease.Revision)
 	return err
 }
 
@@ -239,14 +241,14 @@ func (g *Generation) report(ctx context.Context, b *binding, handle []byte, leas
 // revoked or the Generation is closed, and when the reader's context ends or the stream is closed. A stream that ends
 // before it has been returned is answered with the class that ended it, as one that is open is: PermissionDenied for a
 // revocation, ResourceExhausted for an overflow. The reader's context goes to the lease source, and a subscription that
-// the source registered when the context ended is ended before the call returns. The target is accepted and ignored, as
-// Get does.
-func (g *Generation) Watch(ctx context.Context, ref []byte, _ []credential.Claim) (credential.Replacement, credential.ReplacementStream, error) {
+// the source registered when the context ended is ended before the call returns. The target goes to the lease source with the call, as
+// Get passes it.
+func (g *Generation) Watch(ctx context.Context, ref []byte, target []credential.Claim) (credential.Replacement, credential.ReplacementStream, error) {
 	b, w := g.open(ctx, ref)
 	if b == nil {
 		return credential.Replacement{}, nil, errDenied()
 	}
-	snapshot, cancel, err := g.source.Subscribe(ctx, g.requester(b), b.credentialID, w.notify)
+	snapshot, cancel, err := g.source.Subscribe(ctx, g.requester(b, target), b.credentialID, w.notify)
 	if err != nil {
 		w.finish(errCanceled())
 		g.forget(w)

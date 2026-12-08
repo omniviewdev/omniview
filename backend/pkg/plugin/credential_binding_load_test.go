@@ -146,8 +146,8 @@ func unsortedBindingSecret(
 	connection, first string, firstID credentialhost.CredentialID, second string, secondID credentialhost.CredentialID,
 ) []byte {
 	head := 1 + 2 + len(connection) + 1
-	a := encodeBindingSecret(connection, map[string]credentialhost.CredentialID{first: firstID})
-	b := encodeBindingSecret(connection, map[string]credentialhost.CredentialID{second: secondID})
+	a := encodeBindingSecret(connection, map[string]credentialhost.CredentialID{first: firstID}, nil)
+	b := encodeBindingSecret(connection, map[string]credentialhost.CredentialID{second: secondID}, nil)
 	out := slices.Clone(a[:head])
 	out[head-1] = 2
 	out = append(out, a[head:]...)
@@ -314,8 +314,8 @@ func TestARecordOfBindingsThatCannotBeReadRefusesTheStartsOfItsConnectionAndOfNo
 		require.NoError(t, view.Put(ctx, credentialstore.Record{ID: id, Kind: credentialstore.KindBinding, Meta: meta}.WithSecret(secret)))
 	}
 	layout := map[string]string{"format": "1"}
-	put(bindingRecordID(bindingPluginA, foreign), map[string]string{"format": "2"}, encodeBindingSecret(foreign, map[string]credentialhost.CredentialID{api: token}))
-	put(bindingRecordID(bindingPluginA, mismatched), layout, encodeBindingSecret(elsewhere, map[string]credentialhost.CredentialID{api: token}))
+	put(bindingRecordID(bindingPluginA, foreign), map[string]string{"format": "3"}, encodeBindingSecret(foreign, map[string]credentialhost.CredentialID{api: token}, nil))
+	put(bindingRecordID(bindingPluginA, mismatched), layout, encodeBindingSecret(elsewhere, map[string]credentialhost.CredentialID{api: token}, nil))
 	put(bindingRecordID(bindingPluginA, unsorted), layout, unsortedBindingSecret(unsorted, bindingSlotNarrow, login, api, token))
 	f.restart()
 

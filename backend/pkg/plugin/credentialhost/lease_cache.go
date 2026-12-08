@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -286,6 +287,10 @@ type Issued struct {
 	Renewable bool
 	// State is the issuer's private state of the lease, which goes back to it with a renewal and when the lease is retired.
 	State []byte
+	// Audience is where the issuer says the lease is for: origin claims in canonical form, which the SDK has already admitted, or none
+	// when the issuer attests no audience (or its plugin did not negotiate the feature that carries it). It is the issuer's statement
+	// for the host to compare with the target a consumer reports, never a grant. The cache owns the slice from then on.
+	Audience []credential.Claim
 }
 
 // IssuerBackend is where the leases of the cache are made: the host's side of an issuer plugin, for one recipe at a time. The
@@ -353,7 +358,7 @@ type subscription struct {
 }
 
 // grant is the lease of an entry as the cache keeps it, whose identity is its handle: a renewal in place changes its revision,
-// material and expiry and keeps the rest. Its fields are guarded by the cache's mutex.
+// material, expiry and audience and keeps the rest. Its fields are guarded by the cache's mutex.
 type grant struct {
 	protected
 	entry    *entry
@@ -363,6 +368,8 @@ type grant struct {
 	material credential.Material
 	state    []byte
 	expiry   time.Time
+	// audience is where the issuer said the lease is for (Issued.Audience).
+	audience []credential.Claim
 	// renewable is whether the issuer said that the lease can be renewed in place.
 	renewable bool
 	// expiring is the timer of the grant's expiry.
@@ -607,6 +614,21 @@ func (c *LeaseCache) Current(_ context.Context, who Requester, id CredentialID) 
 		return LeaseIdentity{Revision: 0, HandleDigest: [sha256.Size]byte{}}, false
 	}
 	return LeaseIdentity{Revision: e.cur.revision, HandleDigest: e.cur.digest}, true
+}
+
+// AudienceOf is the audience that the issuer attested for the lease that is served now, a copy that the caller may keep, and whether it
+// is known: with no lease served (the recipe was never asked for, or its lease expired, was rejected or was withdrawn) the audience is
+// not known, which is not the same as the issuer attesting none. A revision other than zero names the lease that the caller was handed,
+// and the audience is known only while that very lease is the one that is served, so that an audience is never read for a lease that
+// replaced it. It asks nobody and starts nothing, and it is no use of the entry.
+func (c *LeaseCache) AudienceOf(plugin string, id CredentialID, revision uint64) ([]credential.Claim, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.entries[entryKey{plugin: plugin, id: id}]
+	if e == nil || e.cur == nil || !c.clock.Now().Before(e.cur.expiry) || (revision != 0 && e.cur.revision != revision) {
+		return nil, false
+	}
+	return slices.Clone(e.cur.audience), true
 }
 
 // LeaseState is what the cache holds of the lease of one recipe of one plugin when State read it: what a person is told of a
@@ -1223,7 +1245,7 @@ func discarded(e *entry, issued Issued) *grant {
 	at, _ := issued.Expiry.ExpiresAt()
 	return &grant{
 		protected: protected{}, entry: e, handle: nil, digest: [sha256.Size]byte{}, revision: 0, material: issued.Material,
-		state: issued.State, expiry: at, renewable: false, expiring: nil, clones: 0, ended: true,
+		state: issued.State, expiry: at, audience: nil, renewable: false, expiring: nil, clones: 0, ended: true,
 	}
 }
 
@@ -1304,7 +1326,7 @@ func (c *LeaseCache) installLocked(e *entry, fl *flight, issued Issued, now time
 	if fl.kind == renewAttempt && g != nil {
 		g.material.Wipe()
 		clear(g.state)
-		g.material, g.state, g.expiry, g.renewable = issued.Material, issued.State, at, issued.Renewable
+		g.material, g.state, g.expiry, g.renewable, g.audience = issued.Material, issued.State, at, issued.Renewable, issued.Audience
 	} else {
 		old := e.cur
 		e.cur = nil
@@ -1312,7 +1334,7 @@ func (c *LeaseCache) installLocked(e *entry, fl *flight, issued Issued, now time
 		handle := newLeaseHandle()
 		g = &grant{
 			protected: protected{}, entry: e, handle: handle, digest: sha256.Sum256(handle), revision: 0, material: issued.Material,
-			state: issued.State, expiry: at, renewable: issued.Renewable, expiring: nil, clones: 0, ended: false,
+			state: issued.State, expiry: at, audience: issued.Audience, renewable: issued.Renewable, expiring: nil, clones: 0, ended: false,
 		}
 		c.grants[g.digest] = g
 		e.cur = g

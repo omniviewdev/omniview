@@ -863,9 +863,9 @@ var _ credentialhost.IssuerBackend = issuedBackend{processOf: nil, logger: nil}
 // not ask a person, and a silent attempt that is not finished is not one that it can wait for.
 var errIssuedPending = errors.New("plugin: the issuer did not finish")
 
-// issuedOf is what the cache is told of the answer of an issuer: the lease, as the issuer's declaration says what it is of, or the
-// failure as one of the answers that the cache knows (credentialhost.ErrSignInRequired, ErrAccessRequired, ErrNotConfigured), and
-// credentialhost.ErrUnavailable for any other, so that no text of the issuer's goes any further.
+// issuedOf is what the cache is told of the answer of an issuer: the lease, with the audience that the issuer attested for it, as the
+// issuer's declaration says what it is of, or the failure as one of the answers that the cache knows (credentialhost.ErrSignInRequired,
+// ErrAccessRequired, ErrNotConfigured), and credentialhost.ErrUnavailable for any other, so that no text of the issuer's goes any further.
 func issuedOf(declared credential.IssuerDeclaration, result credential.IssueResult, err error) (credentialhost.Issued, error) {
 	switch {
 	case err != nil:
@@ -877,7 +877,7 @@ func issuedOf(declared credential.IssuerDeclaration, result credential.IssueResu
 	case credential.IssuedLease:
 		return credentialhost.Issued{
 			Type: declared.Produces, Material: lease.Material, Expiry: lease.Expiry, RenewAfter: lease.RenewAfter,
-			Renewable: lease.Renewable, State: lease.IssuerPrivateState,
+			Renewable: lease.Renewable, State: lease.IssuerPrivateState, Audience: slices.Clone(lease.Target),
 		}, nil
 	case credential.Pending:
 		clear(lease.Handle)
@@ -921,10 +921,14 @@ func issuerFailure(err error) error {
 // credentialRouter is the lease source of every registry of a bind: the credentials that a user entered are the stored
 // source's, and the recipes are the one lease cache's. It tells them apart by the ID alone, so that there is no read of the store on
 // the way to a lease, and it gives a lease back to the source that made it, which it tells by the issuer that the lease names: the
-// reserved name (storedLeaseIssuer) is the stored source's, and no plugin can declare it (declaresReservedIssuer).
+// reserved name (storedLeaseIssuer) is the stored source's, and no plugin can declare it (declaresReservedIssuer). It is also where a
+// use of a binding is held to the target that the binding was approved for, whichever source the credential comes from (credential_pin.go).
 type credentialRouter struct {
 	stored *StoredCredentials
 	issued *credentialhost.LeaseCache
+	// pins decides what a Get or a Watch that reports a target comes to. It is nil for a router that a test makes of two sources, which
+	// serves as it always did.
+	pins *credentialBinds
 }
 
 var _ credentialhost.LeaseSource = (*credentialRouter)(nil)
@@ -942,8 +946,36 @@ func (r *credentialRouter) sourceOf(id credentialhost.CredentialID) credentialho
 	return r.stored
 }
 
+// audienceOf is the audience that the issuer attested for the lease of the credential and whether anything is known of it: a credential
+// that a user entered has no issuer to attest one, which is known to be none, and one that a plugin issues has an audience once a lease of
+// it is served. A revision other than zero names the lease that was handed out, which the audience is known for only while it is the one
+// that is served (credentialhost.LeaseCache.AudienceOf).
+func (r *credentialRouter) audienceOf(who credentialhost.Requester, id credentialhost.CredentialID, revision uint64) ([]credential.Claim, bool) {
+	if !isIssuedID(id) {
+		return nil, true
+	}
+	return r.issued.AudienceOf(who.Plugin, id, revision)
+}
+
+// Lease returns the credential's lease if the use is approved for the target that it reported, which is decided once the source has
+// answered, because the audience that the issuer attests is the lease's: a lease that the use is not approved for is given back, and
+// nothing of it is served. A lease that is no longer the one that is served when the audience is read (it was replaced or rejected while
+// the call finished) has no audience that can be told, and is given back as well: the plugin's next call finds the lease that is served.
 func (r *credentialRouter) Lease(ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID) (credential.Lease, error) {
-	return r.sourceOf(id).Lease(ctx, who, id)
+	lease, err := r.sourceOf(id).Lease(ctx, who, id)
+	if err != nil || r.pins == nil {
+		return lease, err
+	}
+	audience, known := r.audienceOf(who, id, lease.Revision)
+	if !known && isIssuedID(id) {
+		r.Release(lease)
+		return credential.Lease{}, credentialhost.ErrUnavailable
+	}
+	if err = r.pins.admitTarget(ctx, who, id, audience, known); err != nil {
+		r.Release(lease)
+		return credential.Lease{}, err
+	}
+	return lease, nil
 }
 
 // Release gives the lease back to the source that made it. A lease that names no issuer, which a call that failed returns, has no
@@ -968,8 +1000,16 @@ func (r *credentialRouter) Reject(
 	return r.sourceOf(id).Reject(ctx, who, id, handle, revision)
 }
 
+// Subscribe registers the watch if the use is approved for the target that it reported, which is decided before the source is asked, so
+// that a watch that is refused is never registered.
 func (r *credentialRouter) Subscribe(
 	ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID, notify func(credential.Replacement),
 ) (credential.Replacement, func(), error) {
+	if r.pins != nil {
+		audience, known := r.audienceOf(who, id, 0)
+		if err := r.pins.admitTarget(ctx, who, id, audience, known); err != nil {
+			return credential.Replacement{}, nil, err
+		}
+	}
 	return r.sourceOf(id).Subscribe(ctx, who, id, notify)
 }

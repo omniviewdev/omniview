@@ -109,7 +109,7 @@ type leaseBook struct {
 	releases int
 	intact   int
 	// requesters is who the source was asked for, by whom, and how often.
-	requesters map[credentialhost.Requester]int
+	requesters map[leaseAsker]int
 	// leaseGate, when set, parks the first Lease after it has made its lease.
 	leaseGate *registryGate
 }
@@ -119,7 +119,7 @@ func newLeaseBook() *leaseBook {
 		credentials: make(map[credentialhost.CredentialID]*bookedLease),
 		faults:      make(map[credentialhost.CredentialID]error),
 		released:    make(map[*byte]int),
-		requesters:  make(map[credentialhost.Requester]int),
+		requesters:  make(map[leaseAsker]int),
 	}
 }
 
@@ -160,7 +160,7 @@ func (b *leaseBook) advance(id credentialhost.CredentialID, change func(*bookedL
 func (b *leaseBook) Lease(_ context.Context, who credentialhost.Requester, id credentialhost.CredentialID) (credential.Lease, error) {
 	b.mu.Lock()
 	b.leases++
-	b.requesters[who]++
+	b.requesters[leaseAsker{plugin: who.Plugin, connection: who.Connection, slot: who.Slot}]++
 	c, fault, gate := b.credentials[id], b.faults[id], b.leaseGate
 	var lease credential.Lease
 	if c != nil {
@@ -288,10 +288,14 @@ func (b *leaseBook) askers() []credentialhost.Requester {
 	defer b.mu.Unlock()
 	var asked []credentialhost.Requester
 	for who := range b.requesters {
-		asked = append(asked, who)
+		asked = append(asked, credentialhost.Requester{Plugin: who.plugin, Connection: who.connection, Slot: who.slot})
 	}
 	return asked
 }
+
+// leaseAsker is who a call of the lease book is made for: a Requester without the target that a call reports, which is a slice and so no
+// key of a map.
+type leaseAsker struct{ plugin, connection, slot string }
 
 // material is the bytes of the material of the lease made nth.
 func (b *leaseBook) material(n int) []byte {
