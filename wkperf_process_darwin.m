@@ -118,3 +118,8 @@ struct wkperf_process_snapshot wkperfReadProcesses(void *window) {
     }
     return snapshot;
 }
+
+struct wkperf_process_sample wkperfReadPID(int pid) {
+    // The PID is read at once, so its process cannot have started after this moment: the identity check passes for a live process.
+    return readProcess(pid, process_source_none, clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+}

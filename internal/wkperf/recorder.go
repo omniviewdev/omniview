@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/omniviewdev/omniview/backend/pkg/reveal"
 	"github.com/omniviewdev/omniview/internal/devsession"
 )
 
@@ -71,12 +72,18 @@ type Recorder struct {
 	encoder     *json.Encoder
 	mu          sync.Mutex
 	writeErr    error
+	stats       traceStats
 	server      *http.Server
 	tracePath   string
 	listenerURL string
 	readyPath   string
 	readyFile   os.FileInfo
 	captures    captures
+	live        liveState
+	// closed ends when the recorder closes, to stop what is published.
+	closed chan struct{}
+	// revealer shows the trace in the file manager; absent, the platform's own.
+	revealer *reveal.Revealer
 }
 
 // Start starts nothing if neither opt-in path is set.
@@ -92,7 +99,8 @@ func Start(tracePath, readyPath string) (*Recorder, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Recorder{zero: zero, pid: os.Getpid(), file: file, encoder: json.NewEncoder(file), tracePath: tracePath}
+	r := &Recorder{zero: zero, pid: os.Getpid(), file: file, tracePath: tracePath, closed: make(chan struct{})}
+	r.encoder = json.NewEncoder(countingWriter{w: file, n: &r.stats.bytes})
 	r.emit(hostEvent{ClockReading: r.clockAt(zero), Stage: "host.main.entry", Phase: "mark"})
 	r.emit(hostEvent{ClockReading: r.clockAt(time.Now()), Stage: "process.host", Phase: "mark", Detail: r.process()})
 	if readyPath != "" {
@@ -129,7 +137,9 @@ func (r *Recorder) write(records ...any) error {
 		if r.writeErr != nil {
 			break
 		}
-		r.writeErr = r.encoder.Encode(record)
+		if r.writeErr = r.encoder.Encode(record); r.writeErr == nil {
+			r.stats.account(record)
+		}
 	}
 	return r.writeErr
 }
@@ -198,6 +208,9 @@ func (r *Recorder) Close() {
 	if r.file == nil {
 		return
 	}
+	if r.closed != nil {
+		close(r.closed)
+	}
 	if r.server != nil {
 		_ = r.server.Close()
 	}
@@ -229,9 +242,9 @@ func (r *Recorder) listen(readyPath string) error {
 	mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
 	r.addCaptureHandlers(mux)
 	mux.HandleFunc("GET /debug/wkperf/processes", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, r.process())
+		writeJSON(w, processesEvidence{processEvidence: r.process(), Processes: r.processRows()})
 	})
-	r.server = &http.Server{ReadHeaderTimeout: 5 * time.Second, WriteTimeout: profileDeliveryBudget, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	r.server = &http.Server{ReadHeaderTimeout: 5 * time.Second, WriteTimeout: profileDeliveryBudget, ConnState: r.connState, Handler: http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		if req.Host != addr || req.Header.Get("Origin") != "" || req.Header.Get("Sec-Fetch-Site") != "" {
 			http.Error(w, "local profiler clients only", http.StatusForbidden)
 			return
@@ -240,6 +253,7 @@ func (r *Recorder) listen(readyPath string) error {
 			http.Error(w, "invalid profiler capability", http.StatusUnauthorized)
 			return
 		}
+		r.seen(req, time.Now())
 		mux.ServeHTTP(w, req)
 	})}
 	info, err := publishReady(readyPath, readiness{URL: "http://" + addr, PID: r.pid, Token: token})
@@ -312,18 +326,21 @@ type clientRecord struct {
 // Record persists a batch of already timestamped webview observations.
 func (s *Service) Record(events []ClientEvent) error {
 	if len(events) > 256 {
+		s.Recorder.reject()
 		return errors.New("too many wkperf events in batch")
 	}
 	records := make([]any, 0, len(events))
 	for _, event := range events {
 		if !label.MatchString(event.Stage) || !label.MatchString(event.Document) || (event.Tx != "" && !label.MatchString(event.Tx)) ||
 			(event.Phase != "mark" && event.Phase != "begin" && event.Phase != "end") || event.TS < 0 || event.TimeOrigin <= 0 || len(event.Detail) > 8 {
+			s.Recorder.reject()
 			return errors.New("invalid wkperf event")
 		}
 		for key, value := range event.Detail {
 			_, numeric := value.(float64)
 			anchorClock := event.Stage == "clock.anchor" && ((key == "goClock" && value == "go.process_monotonic") || (key == "goUnit" && value == "ns"))
 			if !label.MatchString(key) || (!numeric && !anchorClock) {
+				s.Recorder.reject()
 				return errors.New("invalid wkperf detail")
 			}
 		}

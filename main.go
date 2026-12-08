@@ -1040,8 +1040,9 @@ func main() {
 	mainWindow := window.NewWebviewWindow(app, mainWindowOptions)
 	perf.Mark("host.window.new.return")
 	if perf != nil {
+		startWKPerfStatus(app, perf)
 		if profile.Descriptor.Kind == developmentKind {
-			stopSampling := startWKPerfProcessSampling(mainWindow, perf)
+			stopSampling := startWKPerfProcessSampling(mainWindow, perf, pluginManager)
 			defer stopSampling()
 			app.OnShutdown(stopSampling)
 			if perfControls.Presentation {
@@ -1068,7 +1069,7 @@ func main() {
 		defer stopWKPerfInspector()
 		app.OnShutdown(shutdownWKPerfInspector)
 		mainWindow.OnWindowEvent(events.Common.WindowRuntimeReady, func(_ *application.WindowEvent) {
-			startWKPerfInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript)
+			startWKPerfInspector(mainWindow, perfControls.InspectorEndpointPath, perfControls.InspectorAllowScript, perf)
 		})
 	}
 	if perf != nil {

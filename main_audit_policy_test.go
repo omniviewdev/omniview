@@ -78,7 +78,7 @@ func TestEveryBoundMethodIsClassified(t *testing.T) {
 			"classify each as allow or deny (docs/development-audit-gateway.md)")
 
 	// A build with the profiling tag classifies its methods by these rows, and only that build can tell they are missing: a build without it keeps them, and does not call them stale.
-	for _, method := range []string{"Echo", "Record"} {
+	for _, method := range []string{"Echo", "Record", "RevealTrace", "Status"} {
 		_, ok := policy.Method(profilingServicePrefix + method)
 		require.True(t, ok, "policy.json has no row for the profiling binding's %s: the build with the wkperf tag cannot start", method)
 	}

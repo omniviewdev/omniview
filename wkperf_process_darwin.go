@@ -115,7 +115,47 @@ func (sample *wkPerfTimedProcesses) record(recorder *wkperf.Recorder, webContent
 	})
 }
 
-func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkperf.Recorder) func() {
+// workers are the window's WebKit workers of this reading, for the recorder's list of processes: the ones whose counters were read.
+func (sample *wkPerfTimedProcesses) workers() []wkperf.ProcessSample {
+	var workers []wkperf.ProcessSample
+	for _, worker := range []struct {
+		role    string
+		process C.struct_wkperf_process_sample
+	}{{"webcontent", sample.native.webcontent}, {"gpu", sample.native.gpu}} {
+		if worker.process.state == C.process_sampled {
+			workers = append(workers, wkperf.ProcessSample{
+				Key: worker.role, Role: worker.role, PID: int(worker.process.pid),
+				CPUNS: uint64(worker.process.user_cpu_ns) + uint64(worker.process.system_cpu_ns),
+				RSS:   uint64(worker.process.rss_bytes), At: sample.start,
+			})
+		}
+	}
+	return workers
+}
+
+// readWKPerfPID is the CPU time a process has used and the memory it holds: for the host and its plugins, whose PIDs the host knows.
+func readWKPerfPID(pid int) (cpuNS, rss uint64, ok bool) {
+	native := C.wkperfReadPID(C.int(pid))
+	if native.state != C.process_sampled {
+		return 0, 0, false
+	}
+	return uint64(native.user_cpu_ns) + uint64(native.system_cpu_ns), uint64(native.rss_bytes), true
+}
+
+// wkperfPluginsOf lists the running plugins' processes that the host verified as its own.
+func wkperfPluginsOf(manager wkperfPluginProcesses) func() []wkperf.PluginProcess {
+	return func() []wkperf.PluginProcess {
+		var plugins []wkperf.PluginProcess
+		for _, entry := range manager.GetPluginProcesses() {
+			if entry.Ownership == "verified" && entry.Identity != nil {
+				plugins = append(plugins, wkperf.PluginProcess{ID: entry.PluginID, PID: entry.Identity.PID})
+			}
+		}
+		return plugins
+	}
+}
+
+func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkperf.Recorder, plugins wkperfPluginProcesses) func() {
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	go func() {
@@ -124,6 +164,7 @@ func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkp
 		defer ticker.Stop()
 		result := make(chan wkPerfTimedProcesses, 1)
 		var webContent, gpu wkPerfProcessIdentity
+		source := &wkperf.ProcessSource{Read: readWKPerfPID, Plugins: wkperfPluginsOf(plugins)}
 		for {
 			// Queue at most one AppKit read. The app may stop its event loop
 			// before servicing a read, so shutdown cannot wait on the callback.
@@ -140,6 +181,7 @@ func startWKPerfProcessSampling(window *application.WebviewWindow, recorder *wkp
 				return
 			case sample := <-result:
 				sample.record(recorder, &webContent, &gpu)
+				recorder.ObserveProcesses(source.Samples(time.Now(), sample.workers()))
 			}
 			select {
 			case <-stop:

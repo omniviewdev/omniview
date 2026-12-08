@@ -337,6 +337,8 @@
     {"fqn": "github.com/omniviewdev/omniview/internal/uiinspection.Service.GetStatus", "decision": "allow", "reason": "read-only UI inspection status (Q12)"},
     {"fqn": "github.com/omniviewdev/omniview/internal/wkperf.Service.Echo", "decision": "deny", "reason": "opt-in profiling probe writes timing samples to a local trace"},
     {"fqn": "github.com/omniviewdev/omniview/internal/wkperf.Service.Record", "decision": "deny", "reason": "opt-in profiling probe writes webview timings to a local trace"},
+    {"fqn": "github.com/omniviewdev/omniview/internal/wkperf.Service.RevealTrace", "decision": "deny", "reason": "opt-in profiling probe opens the folder of its local trace in the host's file manager"},
+    {"fqn": "github.com/omniviewdev/omniview/internal/wkperf.Service.Status", "decision": "deny", "reason": "opt-in profiling probe reports its trace, its clients and the host's processes, and keeps its status coming to the window"},
     {"fqn": "main.AppService.GetInstanceInfo", "decision": "allow", "reason": "boot read of the instance descriptor: host paths and loopback endpoints, no credentials"},
     {"fqn": "main.AppService.GetOperatingSystem", "decision": "allow", "reason": "pure read of the OS name"},
     {"fqn": "main.AppService.OpenExternalURL", "decision": "deny", "reason": "opens an address in the host's browser: starts another program on the machine; the host checks the scheme, userinfo, its own servers and the length"},

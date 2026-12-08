@@ -35,6 +35,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
 //go:embed wkperf_inspector_frontend.js
@@ -49,14 +51,14 @@ var wkperfInspectorService struct {
 	stopped bool
 }
 
-func startWKPerfInspector(window *application.WebviewWindow, path string, allowScript bool) {
+func startWKPerfInspector(window *application.WebviewWindow, path string, allowScript bool, perf *wkperf.Recorder) {
 	wkperfInspectorService.Lock()
 	defer wkperfInspectorService.Unlock()
 	if wkperfInspectorService.started || wkperfInspectorService.stopped {
 		return
 	}
 	wkperfInspectorService.started = true
-	stop, err := serveWKPerfInspector(window, path, allowScript)
+	stop, err := serveWKPerfInspector(window, path, allowScript, perf)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "wkperf inspector:", err)
 		return
@@ -80,7 +82,7 @@ func shutdownWKPerfInspector() {
 	C.wkperfInspectorCloseActive()
 }
 
-func serveWKPerfInspector(window *application.WebviewWindow, path string, allowScript bool) (func(), error) {
+func serveWKPerfInspector(window *application.WebviewWindow, path string, allowScript bool, perf *wkperf.Recorder) (func(), error) {
 	if !filepath.IsAbs(path) {
 		return nil, errors.New("OMNIVIEW_WKPERF_INSPECTOR_ENDPOINT_FILE must be an absolute path")
 	}
@@ -117,6 +119,8 @@ func serveWKPerfInspector(window *application.WebviewWindow, path string, allowS
 			}
 			defer conn.CloseNow()
 			conn.SetReadLimit(1 << 20)
+			// The socket is a client of the recorder, and the WebKit capture it carries, while it is connected: the status bar says so.
+			defer perf.AttachInspector()()
 			bridgeWKPerfInspector(ctx, window, conn, source)
 		}),
 	}

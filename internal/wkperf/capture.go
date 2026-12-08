@@ -19,6 +19,9 @@ const (
 	captureIDHeader       = "X-WKPerf-Capture-ID"
 	maxCaptureSeconds     = 300
 	profileDeliveryBudget = 5 * time.Second
+	// The kinds of a capture the listener starts; the Inspector's is captureWebKit (live.go).
+	captureCPU   = "cpu"
+	captureTrace = "trace"
 )
 
 type captureState struct {
@@ -27,6 +30,8 @@ type captureState struct {
 	Active bool          `json:"active"`
 	Start  *ClockReading `json:"start,omitempty"`
 	Stop   *ClockReading `json:"stop,omitempty"`
+	// duration is the length that was asked for: the status shows how far a capture is, and the wire format is unchanged.
+	duration time.Duration
 }
 
 type captures struct {
@@ -37,8 +42,8 @@ type captures struct {
 }
 
 func (r *Recorder) addCaptureHandlers(mux *http.ServeMux) {
-	mux.HandleFunc("GET /debug/pprof/profile", r.timedCapture("cpu", "profile", 30, pprof.StartCPUProfile, pprof.StopCPUProfile))
-	mux.HandleFunc("GET /debug/pprof/trace", r.timedCapture("trace", "trace", 1, trace.Start, trace.Stop))
+	mux.HandleFunc("GET /debug/pprof/profile", r.timedCapture(captureCPU, "profile", 30, pprof.StartCPUProfile, pprof.StopCPUProfile))
+	mux.HandleFunc("GET /debug/pprof/trace", r.timedCapture(captureTrace, "trace", 1, trace.Start, trace.Stop))
 	mux.HandleFunc("GET /debug/wkperf/clock", r.serveClock)
 	mux.HandleFunc("GET /debug/wkperf/captures", func(w http.ResponseWriter, _ *http.Request) {
 		cpu, execTrace := r.captureStates()
@@ -79,7 +84,7 @@ func (r *Recorder) captureStates() (captureState, captureState) {
 func (r *Recorder) setCapture(state captureState) {
 	r.captures.mu.Lock()
 	defer r.captures.mu.Unlock()
-	if state.Kind == "cpu" {
+	if state.Kind == captureCPU {
 		r.captures.cpu = state
 	} else {
 		r.captures.trace = state
@@ -120,7 +125,7 @@ func (r *Recorder) timedCapture(kind, name string, defaultSeconds float64, start
 			return
 		}
 		started := r.clockAt(time.Now())
-		state := captureState{ID: id, Kind: kind, Active: true, Start: &started}
+		state := captureState{ID: id, Kind: kind, Active: true, Start: &started, duration: duration}
 		r.setCapture(state)
 		timer := time.NewTimer(duration)
 		defer timer.Stop()

@@ -37,3 +37,6 @@ struct wkperf_process_snapshot {
 };
 
 struct wkperf_process_snapshot wkperfReadProcesses(void *window);
+
+// The counters of one process that the host already knows by its PID (the host itself, a plugin): the same kernel query as the WebKit workers', so the same fields and the same identity check.
+struct wkperf_process_sample wkperfReadPID(int pid);

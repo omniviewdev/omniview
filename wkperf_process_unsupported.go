@@ -8,6 +8,6 @@ import (
 	"github.com/omniviewdev/omniview/internal/wkperf"
 )
 
-func startWKPerfProcessSampling(_ *application.WebviewWindow, _ *wkperf.Recorder) func() {
+func startWKPerfProcessSampling(_ *application.WebviewWindow, _ *wkperf.Recorder, _ wkperfPluginProcesses) func() {
 	return func() {}
 }
