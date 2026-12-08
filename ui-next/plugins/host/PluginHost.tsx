@@ -119,6 +119,7 @@ import { useScope, useScopeControls, useScopeFollow } from './scopeHooks';
 import type { HostScopes, ScopeSelectionStore } from './scopes';
 import { forgetDropped, type WindowScopes } from './windowScopes';
 import { extensionsPage } from './extensions-page';
+import { graphPage } from '../../graph';
 import { SlotOverlay } from './SlotOverlay';
 import { createSlotSwitch, type SlotSwitch } from './slotSwitch';
 import { useSlotsChord } from './useSlotsChord';
@@ -127,6 +128,7 @@ import { useSlotsChord } from './useSlotsChord';
 registerHostPage(pluginsPage);
 registerHostPage(homePage);
 registerHostPage(extensionsPage);
+registerHostPage(graphPage);
 
 // The host of contributed pages: given what each installed plugin's interface came to (`PluginStore`), it drives the shell's tab model with them. A tab is a route in a plugin; the model asks
 // the host what a route is called (`contributions.ts`) and the host draws each mounted tab's page, the list page for the plugin's contribution, or the kit's collection state where there
@@ -546,6 +548,12 @@ function pageKeyOf(entries: readonly PluginEntry[], { location }: PageTab): stri
   const { route, key } = location;
   if (route.kind === 'extension-view') {
     return key;
+  }
+
+  // A host page that follows its route is the same page whatever the parameters are: the page reads them, and keeps what it holds.
+  const hosted = hostPageOf(route);
+  if (hosted?.followsRoute === true) {
+    return routeKey({ plugin: route.plugin, contribution: route.contribution, params: {} });
   }
 
   const entry = entries.find((candidate) => candidate.id === route.plugin);

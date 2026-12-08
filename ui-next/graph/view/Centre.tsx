@@ -1,0 +1,255 @@
+import { Button, Chip, Disclosure, GraphCanvas, GraphViewToggle, KeyValue, Notice, Select, StatusSummary, TimeAxis, WorkspaceToolbar, type GraphLegend, type GraphTime } from '@omniviewdev/kit';
+import { changeAt, isPreset } from '../core/axis';
+import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
+import { bannersOf, canvasLabelOf, canvasOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type Banner, type BannerAction, type CanvasPlan, type Say } from '../core/present';
+import { AXIS, CANVAS, FAILURE, LANDMARK, TOOLBAR } from '../words';
+import styles from './Page.module.css';
+import { AccessScreen } from './States';
+
+// The pane with the graph: a toolbar, what the page has to say about what is drawn, the canvas, the time axis and the status line. Every sentence and every state comes from `present.ts`; a choice is a call on the model.
+
+type CentreProps = {
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+  readonly say: Say;
+  /** The page's clock, as an instant. */
+  readonly now: string;
+  readonly timeZone: string | undefined;
+  readonly openSettings: ((target: string) => void) | undefined;
+};
+
+/** What the key says of what is drawn. */
+const LEGEND: GraphLegend = {
+  title: CANVAS.key,
+  entries: [
+    { kind: 'node', state: 'present', label: CANVAS.keyExists },
+    { kind: 'node', state: 'removed', label: CANVAS.keyRemoved },
+    { kind: 'node', state: 'last-seen', label: CANVAS.keyLastSeen },
+  ],
+};
+
+const STEPS = [1, 2, 3, 4, 5].map((count) => ({ value: String(count), label: TOOLBAR.stepOption(count) }));
+
+function Toolbar({ model, state }: { readonly model: GraphModel; readonly state: GraphSnapshot }) {
+  const { scene } = state;
+  const centre = scene?.nodes.find((node) => node.id === scene.centreId);
+  const kind = centre === undefined ? undefined : scene?.kinds[centre.kind]?.label;
+  return (
+    <WorkspaceToolbar label={LANDMARK.toolbar} end={<GraphViewToggle view={state.ui.view} onViewChange={model.setView} label={TOOLBAR.view} />}>
+      {centre === undefined || kind === undefined ? null : <Chip tone="neutral">{TOOLBAR.centredOn(kind, centre.label)}</Chip>}
+      <Select
+        label={TOOLBAR.stepsLabel}
+        value={String(state.depth)}
+        options={STEPS}
+        onValueChange={(value) => {
+          model.setDepth(Number(value));
+        }}
+      />
+    </WorkspaceToolbar>
+  );
+}
+
+function BannerView({ banner, run }: { readonly banner: Banner; readonly run: (action: BannerAction) => void }) {
+  return (
+    <Notice
+      tone={banner.tone}
+      title={banner.title}
+      actions={
+        banner.actions.length === 0 ? undefined : (
+          <>
+            {banner.actions.map((action) => (
+              <Button
+                key={action.id}
+                size="row"
+                onClick={() => {
+                  run(action.id);
+                }}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </>
+        )
+      }
+    >
+      {banner.message}
+    </Notice>
+  );
+}
+
+type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly plan: CanvasPlan; readonly time: GraphTime };
+
+function Canvas({ model, state, say, plan, time }: CanvasProps) {
+  const { scene } = state;
+  switch (plan.kind) {
+    case 'loading':
+      return <GraphCanvas state="loading" label={LANDMARK.canvas} time={time} />;
+    case 'empty':
+      return <GraphCanvas state="empty" label={LANDMARK.canvas} time={time} title={plan.title} hint={plan.hint} />;
+    case 'failed':
+      return (
+        <GraphCanvas
+          state="failed"
+          label={LANDMARK.canvas}
+          time={time}
+          title={plan.title}
+          message={plan.message}
+          onRetry={() => {
+            model.retry('graph');
+          }}
+        />
+      );
+    case 'ready':
+      return scene === undefined ? null : (
+        <GraphCanvas
+          state="ready"
+          label={canvasLabelOf(state, say)}
+          time={time}
+          nodes={scene.nodes}
+          edges={scene.edges}
+          kinds={scene.kinds}
+          nouns={{ node: CANVAS.nodes, edge: CANVAS.edges }}
+          centreId={scene.centreId}
+          selectedId={state.selection?.kind === 'node' ? state.selection.id : undefined}
+          selectedEdgeId={state.selection?.kind === 'edge' ? state.selection.id : undefined}
+          steps={state.depth}
+          fit={String(state.depth)}
+          legend={LEGEND}
+          view={state.ui.view}
+          onSelect={(id) => {
+            if (id === undefined) {
+              model.deselect('node');
+            } else {
+              model.select({ kind: 'node', id });
+            }
+          }}
+          onSelectEdge={(id) => {
+            if (id === undefined) {
+              model.deselect('edge');
+            } else {
+              model.select({ kind: 'edge', id });
+            }
+          }}
+          onViewChange={model.setView}
+        />
+      );
+  }
+}
+
+function Axis({ model, state, now, timeZone, say }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly now: string; readonly timeZone: string | undefined; readonly say: Say }) {
+  const { axis, request, graph, ui } = state;
+  const following = state.following && graph.kind === 'ready';
+  return (
+    <TimeAxis
+      label={AXIS.label}
+      range={axis.range}
+      bands={axis.bands}
+      density={axis.density}
+      bucketMinutes={axis.bucketMinutes}
+      value={request.at ?? 'live'}
+      now={now}
+      zone={ui.zone}
+      timeZone={timeZone}
+      busy={graph.kind === 'loading'}
+      disabled={request.resource === undefined ? { reason: AXIS.chooseResource } : undefined}
+      loading={(axis.coverage === 'loading' && axis.bands === undefined) || (axis.changes === 'loading' && axis.density === undefined)}
+      collapsed={ui.axisHidden}
+      onCollapsedChange={model.setAxisHidden}
+      note={following && graph.kind === 'ready' ? AXIS.following(say.agoShort(graph.data.readAt), FOLLOW_MS / 1000) : undefined}
+      changeAt={axis.changes === 'ready' && !axis.changesCut ? (from, direction) => changeAt(axis.changeTimes, from, direction) : undefined}
+      rangePreset={axis.preset}
+      rangePresets={presetOptionsOf(state)}
+      onRangeChange={(preset) => {
+        if (isPreset(preset)) {
+          model.setPreset(preset);
+        }
+      }}
+      onZoneChange={model.setZone}
+      onRetry={() => {
+        model.retry('coverage');
+      }}
+      onCommit={(_end, at) => {
+        model.setInstant(at);
+      }}
+    />
+  );
+}
+
+function ReadyCentre({ model, state, say, now, timeZone }: CentreProps) {
+  const plan = canvasOf(state, say);
+  const banners = bannersOf(state, say);
+  const line = statusLineOf(state, say);
+  const where = whereAt(state.axis.bands, state.request.at);
+  const time: GraphTime = state.request.at === undefined ? 'live' : where.state === 'not-observed' ? 'gap' : 'past';
+  const run = (action: BannerAction): void => {
+    switch (action) {
+      case 'live':
+        model.setInstant('live');
+        break;
+      case 'retry-graph':
+        model.retry('graph');
+        break;
+      case 'retry-changes':
+        model.retry('changes');
+        break;
+      case 'retry-coverage':
+        model.retry('coverage');
+        break;
+      case 'fewer-steps':
+        model.setDepth(state.depth - 1);
+        break;
+      case 'more-steps':
+        model.setDepth(state.depth + 1);
+        break;
+      case 'start-of-history':
+        model.setInstant(state.access.kind === 'ready' ? state.access.historyStart : 'live');
+        break;
+    }
+  };
+
+  return (
+    <section className={styles.centre} aria-label={LANDMARK.canvas}>
+      <div className={styles.toolbar}>
+        <Toolbar model={model} state={state} />
+      </div>
+      {banners.length === 0 ? null : (
+        <div className={styles.banners}>
+          {banners.map((banner) => (
+            <BannerView key={banner.id} banner={banner} run={run} />
+          ))}
+        </div>
+      )}
+      <div className={styles.canvas}>
+        <Canvas model={model} state={state} say={say} plan={plan} time={time} />
+      </div>
+      {plan.kind === 'failed' ? (
+        <div className={styles.failure}>
+          <Disclosure title={FAILURE.title} defaultOpen>
+            <KeyValue rows={failureRows(state, 'graph', connectionName(state)).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
+          </Disclosure>
+        </div>
+      ) : null}
+      <div className={styles.axis}>
+        <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} />
+      </div>
+      {line.start.length === 0 && line.end.length === 0 ? null : (
+        <div className={styles.status}>
+          <StatusSummary label={LANDMARK.status} items={line.start} />
+          <StatusSummary label={LANDMARK.statusEnd} items={line.end} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+export function Centre(props: CentreProps) {
+  if (props.state.access.kind !== 'ready') {
+    return (
+      <section className={styles.centre} aria-label={LANDMARK.canvas}>
+        <AccessScreen model={props.model} state={props.state} openSettings={props.openSettings} />
+      </section>
+    );
+  }
+
+  return <ReadyCentre {...props} />;
+}

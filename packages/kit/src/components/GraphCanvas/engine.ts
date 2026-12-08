@@ -101,6 +101,8 @@ export type GraphScene = {
   readonly centreId: string | undefined;
   /** Everything the scene draws, in the graph's units. */
   readonly bounds: GraphRect;
+  /** What the graph draws without its rings: the nodes with their labels, and the slots. A fit shows this, so that the rings (decoration, larger than the nodes they hold) do not make a graph small. */
+  readonly content: GraphRect;
 };
 
 /** The colours of the theme the graph is drawn in, as the strings the theme holds (an engine that draws on a canvas or a GPU cannot read a stylesheet). They are read again when the theme changes. */

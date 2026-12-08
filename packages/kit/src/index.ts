@@ -25,6 +25,7 @@ export * from './components/EmptyState';
 export * from './components/FacetLabel';
 export * from './components/Field';
 export * from './components/FileButton';
+export * from './components/FilterList';
 export * from './components/FormActions';
 export * from './components/GraphCanvas';
 export * from './components/HistoryList';

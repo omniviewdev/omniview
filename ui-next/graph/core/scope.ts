@@ -1,0 +1,60 @@
+import type { GraphHistoryPopulation, ResourceAddress, ScopeEntry } from '@omniviewdev/runtime/models';
+
+// The names a resource has in the history: its address in the host's terms, and its population, which is what the history observes (one type in one scope). The host writes a scope as a canonical key
+// (`graphhistory.ScopeKey`: the entries in order of dimension, `dimension=value` with both parts escaped as in a URL query, joined by `&`), and a read says which populations it could not observe by that key, so the
+// page writes the same text for a resource it holds to tell which of them are in such a population. Go's `url.QueryEscape` leaves letters, digits and `-_.~` and turns a space into `+`; `URLSearchParams` differs for `~` and `*`, so
+// the escape is written out here. Pure.
+
+const encoder = new TextEncoder();
+
+const UNESCAPED = /[A-Za-z0-9\-_.~]/;
+
+/** One part of a scope entry as Go's `url.QueryEscape` writes it. */
+function escapePart(text: string): string {
+  let out = '';
+  for (const char of text) {
+    if (UNESCAPED.test(char)) {
+      out += char;
+    } else if (char === ' ') {
+      out += '+';
+    } else {
+      for (const byte of encoder.encode(char)) {
+        out += `%${byte.toString(16).toUpperCase().padStart(2, '0')}`;
+      }
+    }
+  }
+
+  return out;
+}
+
+/** The entries in order of dimension (by bytes, as Go sorts). */
+export function sortedScope(scope: readonly ScopeEntry[]): readonly ScopeEntry[] {
+  return [...scope].sort((a, b) => (a.dimension < b.dimension ? -1 : a.dimension > b.dimension ? 1 : 0));
+}
+
+/** The scope key of a resource's identity dimensions: empty for none. */
+export function scopeKeyOf(scope: readonly ScopeEntry[]): string {
+  return sortedScope(scope).map(({ dimension, value }) => `${escapePart(dimension)}=${escapePart(value)}`).join('&');
+}
+
+/** The key of a resource in a page's maps: stable across reads, and the same for the same address. */
+export const resourceKeyOf = ({ provider, authority, type, scope, id }: ResourceAddress): string => JSON.stringify([provider, authority, type, sortedScope(scope).map(({ dimension, value }) => [dimension, value]), id]);
+
+/** The population a resource belongs to, as a key: its type and its scope key. The environment is the same for every resource of one read. */
+export const populationOf = (address: ResourceAddress): string => JSON.stringify([address.type, scopeKeyOf(address.scope)]);
+
+/**
+ * The populations a read could not observe, as keys that `holds` tests a resource against: an empty scope in a population is every scope of its type, as the history's own `Population.Covers` says.
+ */
+export function unobservedSet(populations: readonly GraphHistoryPopulation[]): { readonly holds: (address: ResourceAddress) => boolean; readonly size: number } {
+  const whole = new Set<string>();
+  const exact = new Set<string>();
+  for (const { type, scope } of populations) {
+    (scope === '' ? whole : exact).add(scope === '' ? type : JSON.stringify([type, scope]));
+  }
+
+  return {
+    size: whole.size + exact.size,
+    holds: (address) => whole.has(address.type) || exact.has(populationOf(address)),
+  };
+}

@@ -1,0 +1,408 @@
+import type { TimeBand } from '@omniviewdev/kit';
+import type { GraphHistoryCoverage } from '@omniviewdev/runtime/models';
+import { describe, expect, it } from 'vitest';
+import { paramsOf } from '../route';
+import { changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, opened, PLUGIN, recording, REQUEST, scanned, settle } from '../testing';
+import { MAX_NODES } from './model';
+import { bannersOf, canvasLabelOf, canvasOf, failureRows, finderNotesOf, inspectorNotice, presetOptionsOf, problemLine, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
+import type { FinderResults } from './types';
+
+// What the page says in each of its states, over a model that is driven into the state.
+
+const say: Say = { moment: (instant) => `@${instant}`, ago: (instant) => `ago(${instant})`, agoShort: (instant) => `short(${instant})` };
+
+const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
+const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
+const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'The host has no history of this resource.' };
+// An hour before the fake clock of the model's tests, so inside the week the axis shows.
+const AT = '1699996400000000';
+const PAST = { ...paramsOf(REQUEST), at: AT };
+
+describe('what the bands say of a time', () => {
+  const bands: readonly TimeBand[] = [
+    { kind: 'before-start', span: { from: '0', to: '100' } },
+    { kind: 'observed', span: { from: '100', to: '200' } },
+    { kind: 'partial', span: { from: '200', to: '300' }, note: 'Sprockets' },
+    { kind: 'not-observed', span: { from: '300', to: '400' } },
+  ];
+
+  it('is live with no time, unknown without bands or for a time no band holds, and the stretch that holds the time otherwise', () => {
+    expect(whereAt(bands, undefined)).toEqual({ state: 'live' });
+    expect(whereAt(undefined, '150')).toEqual({ state: 'unknown' });
+    expect(whereAt(bands, 'nonsense')).toEqual({ state: 'unknown' });
+    expect(whereAt(bands, '999')).toEqual({ state: 'unknown' });
+    expect(whereAt(bands, '50')).toEqual({ state: 'before-start', span: { from: '0', to: '100' } });
+    expect(whereAt(bands, '150')).toEqual({ state: 'observed' });
+    expect(whereAt(bands, '250')).toEqual({ state: 'partial', note: 'Sprockets' });
+    expect(whereAt(bands, '350')).toEqual({ state: 'not-observed', span: { from: '300', to: '400' }, lastKnown: '300' });
+  });
+
+  it('holds a stretch from its start up to, and not including, its end', () => {
+    expect(whereAt(bands, '100').state).toBe('observed');
+    expect(whereAt(bands, '200').state).toBe('partial');
+    expect(whereAt(bands, '300').state).toBe('not-observed');
+    expect(whereAt(bands, '400').state).toBe('unknown');
+  });
+});
+
+describe('the banners', () => {
+  it('are none for a complete graph read now', async () => {
+    const made = await drawn(READ);
+
+    expect(bannersOf(made.model.getSnapshot(), say)).toEqual([]);
+  });
+
+  it('say a link was not read, in words, and name the time of a past graph with the way back to live', async () => {
+    const made = await drawn(READ, { params: { ...PAST, depth: '12' } });
+    const banners = bannersOf(made.model.getSnapshot(), say);
+
+    expect(banners.map((banner) => banner.id)).toEqual(['ignored', 'past']);
+    expect(banners[0]?.message).toBe('The link named a number of steps that Omniview couldn’t read, so it was left out.');
+    expect(banners[1]).toMatchObject({ tone: 'info', title: `As it was at @${AT}`, actions: [{ id: 'live', label: 'Back to live' }] });
+  });
+
+  it('say the last known state is shown for a time inside a gap, from when, and that nothing is known of what changed', async () => {
+    const at = BigInt(AT);
+    const made = await drawn(READ, { params: PAST });
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [{ from: String(at - 1000n), to: String(at + 1000n) }] }]));
+    await settle();
+    const banner = bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'gap');
+
+    expect(banner).toMatchObject({ tone: 'warning', title: 'Nothing was watching at this time' });
+    expect(banner?.message).toBe(`The last known state is shown, from @${String(at - 1000n)}. Nothing was observed from @${String(at - 1000n)} to @${String(at + 1000n)}, so what changed in between is not known.`);
+  });
+
+  it('say history starts later, with the way to its start, for a time before it', async () => {
+    const made = await drawn(neighbourhood([], [], { beforeHistoryStart: true, historyStart: '5000' }), { params: PAST });
+    const banner = bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'before-start');
+
+    expect(banner).toMatchObject({ tone: 'info', title: 'History starts on @1000000', actions: [{ id: 'start-of-history', label: 'Go to start of history' }] });
+  });
+
+  it('say the last read failed, how old the graph is, and the host’s words, and offer to ask again', async () => {
+    const made = await drawn(READ);
+    made.timers.tick(6);
+    made.host.calls.neighbourhood[1]?.reject({ type: 'omniview:internal', title: 'Busy', status: 503, detail: 'Too many reads are running.' });
+    await settle();
+    const banner = bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'stale');
+
+    expect(banner?.title).toBe('The latest read failed');
+    expect(banner?.message).toContain('Too many reads are running.');
+    expect(banner?.actions).toEqual([{ id: 'retry-graph', label: 'Try again' }]);
+  });
+
+  it('name the kinds that were not observed, as unknown and not absent, and say when there are others', async () => {
+    const partial = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], {
+      partial: true,
+      unobservedTotal: 3,
+      unobserved: [{ environment: 'env', type: 'sprockets', scope: '' }],
+    });
+    const made = await drawn(partial);
+    const banner = bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'partial');
+
+    expect(banner).toMatchObject({ tone: 'warning', title: 'Part of this view was not observed.' });
+    expect(banner?.message).toBe('sprockets and others were not observed at this time. They are drawn as last seen and may have changed: unknown, not absent.');
+  });
+
+  it('say what was left out and why, with fewer steps offered while there are steps to take away', async () => {
+    const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {}, ['nodes']));
+    const banner = bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'truncated');
+
+    expect(banner?.title).toBe('Showing 1 resource.');
+    expect(banner?.message).toContain('The graph has more resources than one read holds.');
+    expect(banner?.actions).toEqual([{ id: 'fewer-steps', label: 'Show 1 step' }]);
+
+    made.model.setDepth(1);
+    made.host.calls.neighbourhood.at(-1)?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {}, ['nodes']));
+    await settle();
+    expect(bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'truncated')?.actions).toEqual([]);
+  });
+
+  it('says a graph that stops at the steps that were asked for is complete up to them, as information, and offers one more step', async () => {
+    const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {}, ['depth']));
+    const banners = bannersOf(made.model.getSnapshot(), say);
+
+    expect(banners.find((candidate) => candidate.id === 'truncated')).toBeUndefined();
+    expect(banners.find((candidate) => candidate.id === 'more-steps')).toEqual({
+      id: 'more-steps',
+      tone: 'info',
+      title: 'More beyond 2 steps',
+      message: 'Everything within these steps is shown. Some resources are connected further out.',
+      actions: [{ id: 'more-steps', label: 'Show 3 steps' }],
+    });
+
+    made.model.setDepth(5);
+    made.host.calls.neighbourhood.at(-1)?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {}, ['depth']));
+    await settle();
+    expect(bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'more-steps')?.actions).toEqual([]);
+  });
+
+  it('keeps the warning when a limit cut the read as well as the steps', async () => {
+    const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {}, ['depth', 'nodes']));
+    const banners = bannersOf(made.model.getSnapshot(), say);
+
+    expect(banners.find((candidate) => candidate.id === 'truncated')).toMatchObject({ tone: 'warning', title: 'Showing 1 resource.' });
+    expect(banners.find((candidate) => candidate.id === 'more-steps')).toBeUndefined();
+  });
+
+  it('say the changes of the range could not be read, rather than draw no bars', async () => {
+    const made = await drawn(READ);
+    made.host.calls.changes[0]?.reject(new Error('boom'));
+    await settle();
+
+    expect(bannersOf(made.model.getSnapshot(), say).find((candidate) => candidate.id === 'changes-failed')).toMatchObject({ tone: 'warning', actions: [{ id: 'retry-changes', label: 'Try again' }] });
+  });
+});
+
+describe('the canvas', () => {
+  it('asks for a resource when none is chosen, and reads while the graph is read', async () => {
+    const none = await opened({ params: { plugin: PLUGIN, connection: 'north' } });
+    expect(canvasOf(none.model.getSnapshot(), say)).toMatchObject({ kind: 'empty', title: 'Find a resource' });
+
+    const reading = await opened();
+    expect(canvasOf(reading.model.getSnapshot(), say)).toEqual({ kind: 'loading' });
+  });
+
+  it('is failed, with the host’s sentence, for a read that failed: never an empty graph', async () => {
+    const made = await opened();
+    made.host.calls.neighbourhood[0]?.reject({ type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s and was stopped.' });
+    await settle();
+
+    expect(canvasOf(made.model.getSnapshot(), say)).toEqual({ kind: 'failed', title: 'Graph history couldn’t be read', message: 'The read took longer than 5 s and was stopped.' });
+  });
+
+  it('says the history has no record of the resource, now or at the time, and which empty it is', async () => {
+    const now = await opened();
+    now.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
+    await settle();
+    expect(canvasOf(now.model.getSnapshot(), say)).toMatchObject({ kind: 'empty', title: 'No history of this resource', hint: expect.stringContaining('recorded nothing') as string });
+
+    const past = await opened({ params: PAST });
+    past.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
+    await settle();
+    expect(canvasOf(past.model.getSnapshot(), say)).toMatchObject({ kind: 'empty', hint: expect.stringContaining('no record of it at this time') as string });
+  });
+
+  it('says history starts later for a time before it, and is ready for a read that holds resources', async () => {
+    const before = await drawn(neighbourhood([], [], { beforeHistoryStart: true }), { params: PAST });
+    expect(canvasOf(before.model.getSnapshot(), say)).toEqual({ kind: 'empty', title: 'No history for this time', hint: 'History starts on @1000000. Move the time forward to then or later.' });
+
+    const ready = await drawn(READ);
+    expect(canvasOf(ready.model.getSnapshot(), say)).toEqual({ kind: 'ready' });
+  });
+
+  it('is named by what is drawn, around what, and when', async () => {
+    const live = await drawn(READ);
+    expect(canvasLabelOf(live.model.getSnapshot(), say)).toBe('Graph, 3 resources and 2 relationships, centred on w1. 2 steps. Showing now.');
+
+    const past = await drawn(READ, { params: PAST });
+    expect(canvasLabelOf(past.model.getSnapshot(), say)).toContain(`As it was at @${AT}.`);
+  });
+});
+
+describe('the status line', () => {
+  it('is empty until a graph is read, and then counts what was read, what is drawn and how far it reaches', async () => {
+    const reading = await opened();
+    expect(statusLineOf(reading.model.getSnapshot(), say)).toEqual({ start: [], end: [] });
+
+    const made = await drawn(READ);
+    const line = statusLineOf(made.model.getSnapshot(), say);
+    expect(line.start.slice(0, 3)).toEqual([{ value: '3', label: 'resources' }, { value: '2', label: 'relationships' }, { text: '2 steps from w1' }]);
+    expect(line.end.map((item) => ('text' in item ? item.text : ''))).toEqual([`Nothing left out (limit ${String(MAX_NODES)})`, expect.stringMatching(/^Updated short\(/) as string, expect.stringMatching(/^Read in \d+ ms$/) as string]);
+  });
+
+  it('does not end its line of steps with a name that is not there when the read holds no resource', async () => {
+    const made = await drawn(neighbourhood([]));
+    const line = statusLineOf(made.model.getSnapshot(), say);
+
+    expect(line.start.slice(0, 2)).toEqual([{ value: '0', label: 'resources' }, { value: '0', label: 'relationships' }]);
+    expect(line.start.some((item) => 'text' in item && item.text.includes('step'))).toBe(false);
+  });
+
+  it('says what a filter leaves out, and that the read itself was cut by its limit', async () => {
+    const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], {}, ['nodes']));
+    made.model.toggleKind('sprockets');
+    const line = statusLineOf(made.model.getSnapshot(), say);
+
+    expect(line.start).toContainEqual({ text: '1 of 2 shown', tone: 'warning' });
+    expect(line.end[0]).toEqual({ text: `Some are left out (limit ${String(MAX_NODES)} reached)`, tone: 'warning' });
+  });
+
+  it('names what cut the read, and does not call the steps that were asked for a limit', async () => {
+    const only = [node('widgets', 'w1', 0, 'live', CHECKOUT)];
+    const steps = await drawn(neighbourhood(only, [], {}, ['depth']));
+    expect(statusLineOf(steps.model.getSnapshot(), say).end[0]).toEqual({ text: 'Complete to 2 steps, more beyond', tone: 'muted' });
+    const rows = await drawn(neighbourhood(only, [], {}, ['rows']));
+    expect(statusLineOf(rows.model.getSnapshot(), say).end[0]).toEqual({ text: 'The read reached its limit', tone: 'warning' });
+    const both = await drawn(neighbourhood(only, [], {}, ['depth', 'scan']));
+    expect(statusLineOf(both.model.getSnapshot(), say).end[0]).toEqual({ text: 'The read stopped at its time limit', tone: 'warning' });
+  });
+
+  it('says it is updating while a read again is in flight, and as of the time for a past graph', async () => {
+    const live = await drawn(READ);
+    live.timers.tick(6);
+    expect(statusLineOf(live.model.getSnapshot(), say).end.map((item) => ('text' in item ? item.text : ''))).toContain('Updating…');
+
+    const past = await drawn(READ, { params: PAST });
+    expect(statusLineOf(past.model.getSnapshot(), say).end.map((item) => ('text' in item ? item.text : ''))).toContain(`As of @${AT}`);
+  });
+
+  it('tells observed with no changes from nothing observed, and never says no changes for a range that was cut', async () => {
+    const made = await drawn(READ);
+    made.host.calls.changes[0]?.resolve({ nodes: [], edges: [], next: '', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false }, truncation: { truncated: false, causes: [] } });
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, observedSince: '', gaps: [] }]));
+    await settle();
+    expect(statusLineOf(made.model.getSnapshot(), say).start).toContainEqual({ text: 'Observed, and no changes in this range', tone: 'muted' });
+
+    const cut = await drawn(READ);
+    for (let page = 0; page < 4; page += 1) {
+      cut.host.calls.changes[page]?.resolve({ nodes: [], edges: [], next: 'more', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false }, truncation: { truncated: true, causes: ['rows'] } });
+      await settle();
+    }
+
+    expect(statusLineOf(cut.model.getSnapshot(), say).start.map((item) => ('text' in item ? item.text : ''))).not.toContain('Observed, and no changes in this range');
+  });
+});
+
+describe('the facts of a failure', () => {
+  it('say what failed, why in the host’s words, which connection and which request', async () => {
+    const made = await opened();
+    made.host.calls.neighbourhood[0]?.reject({ type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s.', requestId: 'req_8f3a91c2' });
+    await settle();
+
+    expect(failureRows(made.model.getSnapshot(), 'graph', 'North')).toEqual([
+      { label: 'What failed', value: 'Reading the neighbourhood of w1, 2 steps' },
+      { label: 'Why', value: 'The read took longer than 5 s.' },
+      { label: 'Connection', value: 'North' },
+      { label: 'Request', value: 'req_8f3a91c2', mono: true },
+    ]);
+  });
+
+  it('are none when nothing failed, and the title stands in for a sentence the host did not give', async () => {
+    const made = await drawn(READ);
+    expect(failureRows(made.model.getSnapshot(), 'graph', 'North')).toEqual([]);
+    expect(problemLine({ kind: 'other', title: 'Timed out', detail: '', requestId: undefined })).toBe('Timed out');
+  });
+});
+
+describe('what is recorded', () => {
+  it('lists the kinds the host decided about, by name and in order, with what is kept of the resources of each, and the relationships it leaves out', async () => {
+    const made = await opened({}, info({ recording: recording() }));
+
+    expect(recordedOf(made.model.getSnapshot())).toEqual({
+      kinds: [
+        { id: 'gadgets', label: 'gadgets', state: 'unsupportedScope', partial: false, details: undefined, detail: undefined },
+        { id: 'sprockets', label: 'sprockets', state: 'recording', partial: true, details: 'undeclared', detail: 'Recorded as its resources are met · Labels, and details as of the last recorded change' },
+        { id: 'widgets', label: 'widgets', state: 'recording', partial: false, details: 'recorded', detail: 'Labels and details' },
+      ],
+      unrecorded: ['selects'],
+    });
+  });
+
+  it('says a sensitive kind keeps its identity and relationships only', async () => {
+    const made = await opened({}, info({ recording: recording({ types: [{ type: 'secrets', state: 'recording', partial: false, details: 'sensitive' }] }) }));
+    expect(recordedOf(made.model.getSnapshot())?.kinds[0]?.detail).toBe('Identity and relationships only');
+    expect(typeDetailsOf(made.model.getSnapshot(), 'secrets')).toBe('sensitive');
+    expect(typeDetailsOf(made.model.getSnapshot(), 'widgets')).toBeUndefined();
+  });
+
+  it('is nothing while the history is not ready for the connection', () => {
+    expect(recordedOf({ access: { kind: 'off' } } as never)).toBeUndefined();
+    expect(typeDetailsOf({ access: { kind: 'off' } } as never, 'widgets')).toBeUndefined();
+  });
+});
+
+describe('the inspector’s notice', () => {
+  it('says the last known state is shown for a resource that was not observed, and when a removed resource went', () => {
+    expect(inspectorNotice({ unobserved: true, removed: undefined }, say)).toMatchObject({ tone: 'warning', title: 'Last known state' });
+    expect(inspectorNotice({ unobserved: false, removed: { at: '77', after: '' } }, say)).toEqual({ tone: 'info', title: 'Removed', message: 'This resource no longer exists. It was removed @77.' });
+    expect(inspectorNotice({ unobserved: false, removed: undefined }, say)).toBeUndefined();
+  });
+
+  it('says a resource that was removed during a gap in what was observed went some time between the start of the gap and the moment the history noticed', () => {
+    expect(inspectorNotice({ unobserved: false, removed: { at: '77', after: '55' } }, say)).toEqual({ tone: 'info', title: 'Removed', message: 'This resource no longer exists. It was removed some time between @55 and @77.' });
+  });
+});
+
+describe('a time of the history', () => {
+  it('is the moment the host saw it, and the stretch between the start of a gap and the moment it noticed for what it noticed after one', () => {
+    expect(whenText({ at: '77', after: '' }, say, 'row')).toBe('@77');
+    expect(whenText({ at: '77', after: '55' }, say, 'row')).toBe('Some time between @55 and @77');
+    expect(whenText({ at: '77', after: '55' }, say, 'sentence')).toBe('some time between @55 and @77');
+  });
+});
+
+describe('the page’s way of saying a time', () => {
+  const now = '1700000000000000';
+
+  it('says a time in the zone chosen, and how long ago an instant was from the page’s clock', () => {
+    const saying = sayOf('utc', undefined, now);
+
+    expect(saying.moment('1699999000000000')).toBe('Nov 14, 21:56:40');
+    expect(saying.agoShort('1699999990000000')).toBe('10 s ago');
+    expect(saying.ago('1699996400000000')).toBe('1 hour ago');
+  });
+
+  it('measures a read that finished after the last tick of the clock from itself: no time ago, never nothing', () => {
+    const saying = sayOf('utc', undefined, now);
+
+    expect(saying.agoShort('1700000003000000')).toBe('0 s ago');
+    expect(saying.ago('1700000003000000')).toBe('just now');
+  });
+});
+
+describe('the steps and the presets the page says', () => {
+  it('says the steps that were chosen, and that nothing was joined to a resource that has nothing joined to it, now and at a time', async () => {
+    const alone = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]);
+    const now = await drawn(alone);
+    expect(statusLineOf(now.model.getSnapshot(), say).start).toContainEqual({ text: '2 steps from w1' });
+    expect(statusLineOf(now.model.getSnapshot(), say).start).toContainEqual({ text: 'Nothing is joined to it', tone: 'muted' });
+
+    const past = await drawn(alone, { params: PAST });
+    expect(statusLineOf(past.model.getSnapshot(), say).start).toContainEqual({ text: 'Nothing was joined to it at this time', tone: 'muted' });
+  });
+
+  it('does not say nothing was joined to a resource that has something joined to it', async () => {
+    const made = await drawn(READ);
+    expect(statusLineOf(made.model.getSnapshot(), say).start.some((item) => 'text' in item && item.text.includes('joined'))).toBe(false);
+  });
+
+  it('puts the age of the history in the button of all of it while that is less than a week, and offers no button that would show the same', async () => {
+    const nowMicros = 1_700_000_000_000n * 1000n;
+    const young = await opened({}, info({ historyStart: String(nowMicros - 10n * 60_000_000n) }));
+    expect(presetOptionsOf(young.model.getSnapshot())).toEqual([{ value: 'all', label: 'All · 10 min' }]);
+    const days = await opened({}, info({ historyStart: String(nowMicros - 3n * 86_400_000_000n - 4n * 3_600_000_000n) }));
+    expect(presetOptionsOf(days.model.getSnapshot())).toEqual([{ value: '24h', label: '24 h' }, { value: 'all', label: 'All · 3 d 4 h' }]);
+    const old = await opened({}, info());
+    expect(presetOptionsOf(old.model.getSnapshot())).toEqual([{ value: '24h', label: '24 h' }, { value: '7d', label: '7 d' }, { value: 'all', label: 'All' }]);
+  });
+});
+
+describe('what the finder says of how far to trust its list', () => {
+  const ready = (coverage: Partial<GraphHistoryCoverage>, scanCut = false): FinderResults => ({ kind: 'ready', found: [], more: { kind: 'available' }, coverage: { ...COMPLETE, ...coverage }, scanCut });
+
+  it('says nothing of a list that was read completely, or while there is none', () => {
+    expect(finderNotesOf(ready({}), say)).toEqual([]);
+    expect(finderNotesOf({ kind: 'loading' }, say)).toEqual([]);
+  });
+
+  it('says that part of the kind was not observed, that the history starts after the time read, and that the history stopped before it had looked through everything', () => {
+    expect(finderNotesOf(ready({ partial: true }), say).map((note) => [note.id, note.tone])).toEqual([['partial', 'warning']]);
+    expect(finderNotesOf(ready({ beforeHistoryStart: true, historyStart: '1700000000000000' }), say)).toEqual([{ id: 'before-start', tone: 'info', message: 'History starts on @1700000000000000. Nothing is known of earlier times, so no resource is found.' }]);
+    expect(finderNotesOf(ready({}, true), say).map((note) => [note.id, note.tone])).toEqual([['scan', 'warning']]);
+  });
+});
+
+describe('what is said when the history did not read every gap of a range', () => {
+  it('warns that the bars of the axis may place a change later than it happened, and says nothing of a read that was complete', async () => {
+    const complete = await drawn(READ);
+    complete.host.calls.changes[0]?.resolve(changes(['1699999000000000']));
+    await settle();
+    expect(bannersOf(complete.model.getSnapshot(), say).map((banner) => banner.id)).not.toContain('changes-scan');
+
+    const cut = await drawn(READ);
+    cut.host.calls.changes[0]?.resolve(scanned(changes(['1699999000000000'])));
+    await settle();
+    expect(bannersOf(cut.model.getSnapshot(), say).map((banner) => banner.id)).toContain('changes-scan');
+  });
+});

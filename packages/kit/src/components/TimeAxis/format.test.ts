@@ -69,8 +69,15 @@ describe('durations', () => {
     expect(durationText(DAY)).toBe('1 d');
     expect(durationText(3n * HOUR)).toBe('3 h');
     expect(durationText(42n * SECOND)).toBe('42 s');
-    expect(durationText(0n)).toBe('0 s');
+    expect(durationText(0n)).toBe('0 ms');
     expect(durationText(-HOUR)).toBe('1 h');
+  });
+
+  it('writes less than a second in milliseconds, so that a short stretch is not called 0 s', () => {
+    expect(durationText(321_000n)).toBe('321 ms');
+    expect(durationText(SECOND - 1_000n)).toBe('999 ms');
+    expect(durationText(-321_000n)).toBe('321 ms');
+    expect(durationText(SECOND)).toBe('1 s');
   });
 
   it('says how long ago, how long ahead, and just now', () => {

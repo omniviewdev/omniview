@@ -130,7 +130,10 @@ function betweenText(context: TextContext, from: bigint, to: bigint): string {
     : `${instantText(context, from, false)} and ${instantText(context, to, false)}`;
 }
 
-const stretch = (context: TextContext, band: Band): string => `${instantText(context, band.start, false)} to ${instantText(context, band.end, false)} (${durationText(band.end - band.start)}${band.text === '' ? '' : `, ${band.text}`})`;
+/** A stretch shorter than a minute is told to the second: to the minute its two ends would read the same. */
+const exact = (band: Band): boolean => band.end - band.start < MICROS.minute;
+
+const stretch = (context: TextContext, band: Band): string => `${instantText(context, band.start, exact(band))} to ${instantText(context, band.end, exact(band))} (${durationText(band.end - band.start)}${band.text === '' ? '' : `, ${band.text}`})`;
 
 /**
  * The description of the whole strip, for a screen reader: the range, where history starts, the gaps, and where the changes are. It
@@ -200,7 +203,7 @@ const STATE_WORDS: Readonly<Record<Band['kind'], string>> = {
 /** The coverage as rows of a table: each stretch with its state, how long it lasted and its reason or note. */
 export function coverageRows(context: TextContext, data: DataModel): readonly ListRow[] {
   return (data.bands ?? []).map((band) => ({
-    range: `${instantText(context, band.start, false)} to ${instantText(context, band.end, false)}`,
+    range: `${instantText(context, band.start, exact(band))} to ${instantText(context, band.end, exact(band))}`,
     state: STATE_WORDS[band.kind],
     duration: durationText(band.end - band.start),
     note: band.text,
@@ -228,5 +231,5 @@ export function bandTip(context: TextContext, band: Band): string {
   }
 
   const word = band.kind === 'not-observed' ? WORDS.notObserved : band.kind === 'partial' ? WORDS.partlyObserved : WORDS.observed;
-  return `${word}: ${instantText(context, band.start, false)} to ${instantText(context, band.end, false)} (${durationText(band.end - band.start)}).${note}`;
+  return `${word}: ${instantText(context, band.start, exact(band))} to ${instantText(context, band.end, exact(band))} (${durationText(band.end - band.start)}).${note}`;
 }

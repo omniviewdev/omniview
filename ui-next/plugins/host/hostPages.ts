@@ -51,6 +51,20 @@ export type HostPageDefinition = {
   readonly singleton?: boolean | undefined;
   /** How the shell presents the page: bounded `pane` by default, `document` to scroll it as a whole, or `split` when the page paints its own islands. */
   readonly layout?: ShellRegistration['layout'];
+  /**
+   * What the tab says for a route of the page when it says more than the page's name: the Graph page names the resource it is about. Absent: `title`. Asked each time the tab is described, so it is pure and cheap.
+   */
+  readonly titleOf?: ((route: Route) => string) | undefined;
+  /**
+   * The page follows its tab's route: a change of the route's parameters (by the page itself, Back, Forward or a link) is the same page given new ones, which it reads with `useLocation`, and not another page drawn from scratch (`pageKeyOf`). Absent: another route is another page.
+   */
+  readonly followsRoute?: boolean | undefined;
+  /**
+   * Why the window does not offer the page, in a sentence, or `undefined` when it does. A page that is not offered is left out of the palette, is refused when a route opens it, and is not brought back with a saved session or a closed tab (`restore`). Asked
+   * each time the palette opens and each time a route is opened or restored, so it is cheap.
+   * graph-history: remove at publication. The hook, with its uses (`availability` and `restore` in `contributions.ts`, the filter in `palette.ts`, the wait for the offer in `PluginHostScreen.tsx`), exists only because the Graph page is offered only in a build that has graph history; once every build has it the page is always offered and the hook has no user.
+   */
+  readonly unavailable?: (() => string | undefined) | undefined;
 };
 
 const pages = new Map<string, HostPageDefinition>();

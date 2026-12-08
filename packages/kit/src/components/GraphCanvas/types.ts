@@ -164,12 +164,14 @@ export type GraphCanvasReady = {
   readonly layout?: GraphLayoutKind | undefined;
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
   readonly steps?: number | undefined;
+  /** What makes the graph fit again. The part fits the graph to its box when it first has a size, when the centre or this key changes, and when the nodes change while the person has not moved the graph (a fit by the tool counts as not moved). A caller that changes what the graph shows without changing its centre (the time, the steps) changes the key. */
+  readonly fit?: string | undefined;
   /** The label of each ring, by step, in the caller's words. Without one the ring says "1 step", "2 steps". */
   readonly ringLabels?: Readonly<Record<number, string>> | undefined;
   readonly legend?: GraphLegend | undefined;
   /** `graph` (default) draws the picture; `list` draws the same nodes and connections as a table. The caller owns it; the part asks to change it with `L`. */
   readonly view?: GraphView | undefined;
-  /** Pan and zoom, when the caller keeps them. Without it the part fits the graph to its box when it first has a size and when the centre changes, and keeps what the person did. */
+  /** Pan and zoom, when the caller keeps them. Without it the part keeps them (see `fit` for when it fits the graph again) and reports them when a gesture is done. */
   readonly viewport?: GraphViewport | undefined;
   /** Lets a change of the graph and a fit move what is drawn instead of replacing it. Ignored when the person asks for reduced motion. Default off. */
   readonly animate?: boolean | undefined;

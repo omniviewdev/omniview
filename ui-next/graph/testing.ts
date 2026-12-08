@@ -1,0 +1,388 @@
+import type {
+  GraphHistoryChanges,
+  GraphHistoryChangesRequest,
+  GraphHistoryCoverage,
+  GraphHistoryCoverageRequest,
+  GraphHistoryCoverageResult,
+  GraphHistoryEdge,
+  GraphHistoryFindRequest,
+  GraphHistoryInfo,
+  GraphHistoryInfoRequest,
+  GraphHistoryMatch,
+  GraphHistoryMatches,
+  GraphHistoryNeighbourhood,
+  GraphHistoryNeighbourhoodRequest,
+  GraphHistoryNode,
+  GraphHistoryNodeState,
+  GraphHistoryRecording,
+  GraphHistoryRequest,
+  GraphHistoryResource,
+  GraphHistoryTruncation,
+  GraphHistoryVersion,
+  GraphHistoryVersions,
+  ResourceAddress,
+} from '@omniviewdev/runtime/models';
+import type { PageMemory } from '../page';
+import type { ConnectionsState } from '../plugins/host/connections';
+import type { HostConnection } from '../plugins/host/connections';
+import type { RecordedState } from '../shell/settings/model/recordedConnections';
+import type { Json } from '../shell/core/tabs/types';
+import { createGraphModel, type GraphModel, type GraphModelDeps } from './core/model';
+import { instantFromMillis } from './core/instant';
+import type { Cancellable } from './core/lane';
+import type { HistoryPort, KindsPort } from './core/types';
+import { addressKeyOf, paramsOf, type GraphRequest } from './route';
+
+// Test support for the Graph page: invented resources, the reads of the history as the host answers them, and a fake host whose every call waits for the test to answer it. Nothing here is a plugin's: the types are widgets and sprockets.
+
+export const PLUGIN = 'acme';
+export const CONNECTION = 'north';
+
+export const address = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): ResourceAddress => ({
+  provider: PLUGIN,
+  authority: 'north-authority',
+  type,
+  scope: scope.map(([dimension, value]) => ({ dimension, value })),
+  id,
+});
+
+export const resource = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): GraphHistoryResource => {
+  const where = address(type, id, scope);
+  return { pluginID: PLUGIN, route: { connection: CONNECTION }, reference: { address: where }, addressKey: addressKeyOf(where) };
+};
+
+/** A neighbourhood node: the resource, how far it is from the centre, and how it stands. */
+export const node = (type: string, id: string, depth: number, state: GraphHistoryNodeState = 'live', scope: ReadonlyArray<readonly [string, string]> = []): GraphHistoryNode => ({ resource: resource(type, id, scope), depth, state });
+
+export const edge = (source: number, target: number, type = 'owns', from = '1000', to = ''): GraphHistoryEdge => ({ source, target, type, label: '', from, to });
+
+export const COMPLETE: GraphHistoryCoverage = { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1000000', beforeHistoryStart: false };
+
+export const neighbourhood = (nodes: readonly GraphHistoryNode[], edges: readonly GraphHistoryEdge[] = [], coverage: Partial<GraphHistoryCoverage> = {}, truncated: ReadonlyArray<'depth' | 'nodes' | 'edges' | 'fanOut' | 'rows' | 'scan'> = []): GraphHistoryNeighbourhood => ({
+  nodes,
+  edges,
+  coverage: { ...COMPLETE, ...coverage },
+  truncation: { truncated: truncated.length > 0, causes: truncated },
+});
+
+/** A resource of a find: how it stands now compared with the time that was read. */
+export const match = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = [], state: GraphHistoryNodeState = 'live'): GraphHistoryMatch => ({ resource: resource(type, id, scope), state, removed: false, removedAt: '', removedGap: '' });
+
+/** A page of a find: its matches, the cursor of the next page (none on the last), what was observed and which bounds ended it. */
+export const matches = (found: readonly GraphHistoryMatch[], next = '', coverage: Partial<GraphHistoryCoverage> = {}, truncated: GraphHistoryTruncation['causes'] = []): GraphHistoryMatches => ({
+  matches: found,
+  next,
+  coverage: { ...COMPLETE, ...coverage },
+  truncation: { truncated: truncated.length > 0, causes: truncated },
+});
+
+export const recording = (overrides: Partial<GraphHistoryRecording> = {}): GraphHistoryRecording => ({
+  connected: true,
+  environment: true,
+  types: [
+    { type: 'widgets', state: 'recording', partial: false, details: 'recorded' },
+    { type: 'sprockets', state: 'recording', partial: true, details: 'undeclared' },
+    { type: 'gadgets', state: 'unsupportedScope', partial: false },
+  ],
+  unrecordedRelationships: ['selects'],
+  ...overrides,
+});
+
+export const info = (overrides: Partial<GraphHistoryInfo> = {}): GraphHistoryInfo => ({
+  available: true,
+  usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' },
+  historyStart: '1000000',
+  settings: [],
+  neighbourhoodDepth: 2,
+  recording: recording(),
+  ...overrides,
+});
+
+export const off = (): GraphHistoryInfo => ({ available: false, reason: 'off', usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' }, historyStart: '', settings: [], neighbourhoodDepth: 0 });
+
+export const version = (from: string, to = '', overrides: Partial<GraphHistoryVersion> = {}): GraphHistoryVersion => ({
+  from,
+  to,
+  incarnation: '',
+  labels: { app: 'checkout' },
+  withheldLabels: [],
+  attributes: { phase: 'Running', restarts: 1 },
+  endReason: to === '' ? '' : 'changed',
+  sourceRevision: '',
+  eventTime: '',
+  endEventTime: '',
+  fromGap: '',
+  toGap: '',
+  ...overrides,
+});
+
+export const versions = (list: readonly GraphHistoryVersion[]): GraphHistoryVersions => ({ versions: list, next: '', coverage: COMPLETE, truncation: { truncated: false, causes: [] } });
+
+/** A read that the history's bound on its work ended: it names `scan`, besides what cut it already. */
+export const scanned = <Read extends { readonly truncation: GraphHistoryTruncation }>(read: Read): Read => ({ ...read, truncation: { truncated: true, causes: [...read.truncation.causes, 'scan'] } });
+
+/** `gap`: the start of the gap each change was found after, as the host marks a change whose time is not known. */
+export const changes = (at: readonly string[], next = '', gap = ''): GraphHistoryChanges => ({
+  nodes: at.map((instant) => ({ kind: 'modified', at: instant, atGap: gap, resource: resource('widgets', 'w1') })),
+  edges: [],
+  next,
+  coverage: COMPLETE,
+  truncation: { truncated: next !== '', causes: next === '' ? [] : ['rows'] },
+});
+
+export const coverageResult = (populations: GraphHistoryCoverageResult['populations'], truncated = false): GraphHistoryCoverageResult => ({
+  populations,
+  coverage: COMPLETE,
+  truncation: { truncated, causes: truncated ? ['rows'] : [] },
+});
+
+/** A read that waits for the test to answer it, and says whether it was cancelled. */
+export type Deferred<T> = Cancellable<T> & {
+  readonly resolve: (value: T) => void;
+  readonly reject: (error: unknown) => void;
+  readonly cancelled: () => boolean;
+};
+
+export function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  let cancelled = false;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return Object.assign(promise, {
+    cancel: () => {
+      cancelled = true;
+    },
+    resolve,
+    reject,
+    cancelled: () => cancelled,
+  });
+}
+
+export type Call<Request, Answer> = Deferred<Answer> & { readonly request: Request };
+
+/** The host's graph history, answering nothing until the test says: each call is kept, in order, with what it asked. */
+export function fakeHistory() {
+  const calls = {
+    info: [] as Array<Call<GraphHistoryInfoRequest, GraphHistoryInfo>>,
+    neighbourhood: [] as Array<Call<GraphHistoryNeighbourhoodRequest, GraphHistoryNeighbourhood>>,
+    changes: [] as Array<Call<GraphHistoryChangesRequest, GraphHistoryChanges>>,
+    coverage: [] as Array<Call<GraphHistoryCoverageRequest, GraphHistoryCoverageResult>>,
+    history: [] as Array<Call<GraphHistoryRequest, GraphHistoryVersions>>,
+    find: [] as Array<Call<GraphHistoryFindRequest, GraphHistoryMatches>>,
+  };
+  const make = <Request, Answer>(list: Array<Call<Request, Answer>>) => (request: Request): Cancellable<Answer> => {
+    const call = Object.assign(deferred<Answer>(), { request });
+    list.push(call);
+    return call;
+  };
+
+  const port: HistoryPort = {
+    info: make(calls.info),
+    neighbourhood: make(calls.neighbourhood),
+    changes: make(calls.changes),
+    coverage: make(calls.coverage),
+    history: make(calls.history),
+    find: make(calls.find),
+  };
+  return { port, calls };
+}
+
+/** The plugin's catalog, answering nothing until the test says: each call is kept, in order. */
+export function fakeKinds() {
+  const calls: Array<Deferred<ReadonlyMap<string, string>> & { readonly plugin: string; readonly connection: string }> = [];
+  const port: KindsPort = (plugin, connection) => {
+    const call = Object.assign(deferred<ReadonlyMap<string, string>>(), { plugin, connection });
+    calls.push(call);
+    return call;
+  };
+
+  return { port, calls };
+}
+
+/** Timers a test runs by hand. */
+export function fakeTimers() {
+  const every: Array<{ readonly ms: number; readonly run: () => void; live: boolean }> = [];
+  const after: Array<{ readonly ms: number; readonly run: () => void; live: boolean }> = [];
+  return {
+    timers: {
+      every: (ms: number, run: () => void) => {
+        const timer = { ms, run, live: true };
+        every.push(timer);
+        return () => {
+          timer.live = false;
+        };
+      },
+      after: (ms: number, run: () => void) => {
+        const timer = { ms, run, live: true };
+        after.push(timer);
+        return () => {
+          timer.live = false;
+        };
+      },
+    },
+    /** Runs every interval timer that is still live, once. */
+    tick: (times = 1) => {
+      for (let index = 0; index < times; index += 1) {
+        for (const timer of every) {
+          if (timer.live) {
+            timer.run();
+          }
+        }
+      }
+    },
+    /** Runs the pending one-shot timers that are still live, once each. */
+    rest: () => {
+      for (const timer of after.splice(0)) {
+        if (timer.live) {
+          timer.run();
+        }
+      }
+    },
+    live: () => every.filter((timer) => timer.live).length,
+  };
+}
+
+export const connection = (key: string, state: HostConnection['state'] = 'connected', plugin = PLUGIN): HostConnection => ({ plugin, key, name: key === CONNECTION ? 'North' : key, state, reason: undefined });
+
+export function fakeConnections(initial: readonly HostConnection[] = [connection(CONNECTION)]) {
+  let state: ConnectionsState = { loaded: true, failed: false, connections: initial };
+  const listeners = new Set<() => void>();
+  return {
+    source: {
+      getSnapshot: () => state,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+    },
+    set: (next: Partial<ConnectionsState>) => {
+      state = { ...state, ...next };
+      for (const listener of [...listeners]) {
+        listener();
+      }
+    },
+  };
+}
+
+export function fakeRecorded(initial: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> = [{ plugin: PLUGIN, connection: CONNECTION }]) {
+  let state: RecordedState = { phase: 'ready', recorded: initial };
+  const listeners = new Set<() => void>();
+  const written: Array<{ readonly plugin: string; readonly connection: string; readonly on: boolean }> = [];
+  const set = (next: RecordedState): void => {
+    state = next;
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  return {
+    source: {
+      getSnapshot: () => state,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => {
+          listeners.delete(listener);
+        };
+      },
+      record: async (entry: { readonly plugin: string; readonly connection: string }, on: boolean) => {
+        written.push({ ...entry, on });
+        set({ phase: 'ready', recorded: on ? [...state.recorded, entry] : state.recorded.filter((held) => held.connection !== entry.connection) });
+      },
+    },
+    set,
+    written,
+  };
+}
+
+export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: unknown[] } {
+  let held = initial;
+  const writes: unknown[] = [];
+  return {
+    read: () => held,
+    write: (value) => {
+      held = value;
+      writes.push(value);
+    },
+    writes,
+  };
+}
+
+export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined };
+
+/** A model over a fake host, with the route written to a list instead of a tab. */
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly memory?: unknown; readonly nowMs?: number } = {}) {
+  const host = fakeHistory();
+  const kinds = fakeKinds();
+  const connections = fakeConnections(options.connections);
+  const recorded = fakeRecorded(options.recorded);
+  const memory = fakeMemory(options.memory);
+  const timers = fakeTimers();
+  const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
+  let now = options.nowMs ?? 1_700_000_000_000;
+  let monotonic = 0;
+  const deps: GraphModelDeps = {
+    history: host.port,
+    kinds: kinds.port,
+    connections: connections.source,
+    recorded: recorded.source,
+    writeRoute: (params, how) => {
+      routes.push({ params, how });
+    },
+    memory,
+    clock: { now: () => now, tick: () => monotonic },
+    timers: timers.timers,
+  };
+  const params = options.params ?? paramsOf(REQUEST);
+  const model: GraphModel = createGraphModel(deps, params);
+  return {
+    model,
+    host,
+    kinds,
+    connections,
+    recorded,
+    memory,
+    timers,
+    routes,
+    advance: (ms: number) => {
+      now += ms;
+      monotonic += ms;
+    },
+    /** The instant now is, for the answers that carry one. */
+    instant: () => instantFromMillis(now),
+    attach: () => model.attach(),
+  };
+}
+
+/** The address key a route carries for a resource. */
+export const keyOf = addressKeyOf;
+
+/** The answers reach the model through promise chains: a few turns of the microtask queue deliver them, with no clock involved. */
+export const settle = async (): Promise<void> => {
+  for (let turn = 0; turn < 24; turn += 1) {
+    await Promise.resolve();
+  }
+};
+
+export type World = ReturnType<typeof world>;
+
+/** A page that is attached and has been answered what the connection records, so that its first neighbourhood read is in flight. */
+export async function opened(options: Parameters<typeof world>[0] = {}, answer: GraphHistoryInfo = info()): Promise<World & { readonly detach: () => void }> {
+  const made = world(options);
+  const detach = made.attach();
+  made.host.calls.info[0]?.resolve(answer);
+  await settle();
+  return { ...made, detach };
+}
+
+/** The same, and the neighbourhood answered with `read`. */
+export async function drawn(read: GraphHistoryNeighbourhood, options: Parameters<typeof world>[0] = {}): Promise<World & { readonly detach: () => void }> {
+  const made = await opened(options);
+  made.host.calls.neighbourhood[0]?.resolve(read);
+  await settle();
+  return made;
+}

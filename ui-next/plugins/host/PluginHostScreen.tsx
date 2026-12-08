@@ -4,6 +4,7 @@ import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
+import { graphHistoryOffer } from '../../graph';
 import { productionApi } from './connections';
 import { openExternal } from './openExternal';
 import { ExtensionAuthority } from './extensionAuthority';
@@ -188,7 +189,9 @@ export function PluginHostScreen() {
   useEffect(() => {
     let current = true;
     const channels = loadAppTerminalChannels();
-    void Promise.all([loadWindowSession(), loadWindowNotices(), loadWindowScopes()]).then(([session, notices, savedScopes]) => {
+    // The offer of the Graph page is waited for beside them (bounded, and it never rejects): a saved tab of a page the build does not have is dropped as the tabs come back, which is when the answer is needed.
+    // graph-history: remove at publication: the wait for the offer goes with `graphHistoryOffer`.
+    void Promise.all([loadWindowSession(), loadWindowNotices(), loadWindowScopes(), graphHistoryOffer.settle()]).then(([session, notices, savedScopes]) => {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).

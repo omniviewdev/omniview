@@ -836,6 +836,34 @@ export type FileButtonProps = {
 } & DataAttributes;
 
 // @public
+export function FilterList(input: FilterListProps): JSX.Element | null;
+
+// @public
+export type FilterListGroup = {
+    readonly id: string;
+    readonly label: string;
+    readonly items: readonly FilterListItem[];
+};
+
+// @public
+export type FilterListItem = {
+    readonly id: string;
+    readonly label: string;
+    readonly checked: boolean;
+    readonly count?: number | undefined;
+    readonly visual?: VisualRef | undefined;
+    readonly note?: string | undefined;
+    readonly disabledReason?: string | undefined;
+};
+
+// @public (undocumented)
+export type FilterListProps = {
+    readonly label: string;
+    readonly groups: readonly FilterListGroup[];
+    readonly onChange: (group: string, item: string, checked: boolean) => void;
+} & DataAttributes;
+
+// @public
 export function FollowLive(input: FollowLiveProps): JSX.Element;
 
 // @public (undocumented)
@@ -906,6 +934,7 @@ export type GraphCanvasReady = {
     readonly slots?: readonly GraphSlot[] | undefined;
     readonly layout?: GraphLayoutKind | undefined;
     readonly steps?: number | undefined;
+    readonly fit?: string | undefined;
     readonly ringLabels?: Readonly<Record<number, string>> | undefined;
     readonly legend?: GraphLegend | undefined;
     readonly view?: GraphView | undefined;
@@ -1227,6 +1256,7 @@ export type GraphScene = {
     readonly slots: readonly GraphSceneSlot[];
     readonly centreId: string | undefined;
     readonly bounds: GraphRect;
+    readonly content: GraphRect;
 };
 
 // @public (undocumented)
@@ -1596,6 +1626,7 @@ export type InspectorPanelProps = {
     readonly title: string;
     readonly onClose: () => void;
     readonly icon?: IconName | undefined;
+    readonly visual?: VisualRef | undefined;
     readonly meta?: string | undefined;
     readonly status?: PageHeaderState | undefined;
     readonly rows?: readonly InspectorPanelRow[] | undefined;
@@ -1603,6 +1634,7 @@ export type InspectorPanelProps = {
     readonly primary?: FormAction | undefined;
     readonly menu?: InspectorPanelMenu | undefined;
     readonly onCopy?: ((value: string) => void) | undefined;
+    readonly children?: ReactNode;
 } & DataAttributes;
 
 // @public
