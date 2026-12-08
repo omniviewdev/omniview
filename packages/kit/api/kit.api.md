@@ -436,6 +436,9 @@ export type CoverageTrackProps = {
 export function createLogViewControls(): LogViewControls;
 
 // @public
+export function createPushLogFeed(input?: PushLogFeedOptions): PushLogFeed;
+
+// @public
 export const DATA_COLORS: readonly ['blue', 'green', 'amber', 'red', 'purple', 'cyan', 'gray'];
 
 // @public
@@ -2646,6 +2649,27 @@ export function presetRange(preset: RangePresetValue, now: bigint, recordStart: 
 export function presetsForRecord(now: bigint, recordStart: bigint | undefined): readonly RangePresetValue[];
 
 // @public
+export function ProblemList(input: ProblemListProps): JSX.Element | null;
+
+// @public
+export type ProblemListItem = {
+    readonly id: string;
+    readonly severity: ProblemSeverity;
+    readonly message: string;
+    readonly location?: string | undefined;
+    readonly source?: string | undefined;
+};
+
+// @public (undocumented)
+export type ProblemListProps = {
+    readonly label: string;
+    readonly problems: readonly ProblemListItem[];
+} & DataAttributes;
+
+// @public
+export type ProblemSeverity = 'error' | 'warning' | 'info';
+
+// @public
 export function ProgressBar(input: ProgressBarProps): JSX.Element;
 
 // @public (undocumented)
@@ -2656,6 +2680,19 @@ export type ProgressBarProps = {
     readonly paused?: boolean | undefined;
     readonly indeterminateMotion?: 'stripe' | 'sweep' | undefined;
 } & DataAttributes;
+
+// @public
+export type PushLogFeed = LogFeed & {
+    readonly push: (lines: readonly LogFeedLine[]) => void;
+    readonly drop: (count: number) => void;
+    readonly setState: (state: LogFeedState, cause?: LogFeedCause) => void;
+};
+
+// @public (undocumented)
+export type PushLogFeedOptions = {
+    readonly maxHeld?: number | undefined;
+    readonly state?: LogFeedState | undefined;
+};
 
 // @public
 export type QuickFilter = {
