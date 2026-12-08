@@ -1,12 +1,11 @@
 import { Icon, IconButton, KeyValue, ListRows, MiddleEllipsis, ProgressBar, SectionCard, Sparkline, Stack, Status, Text, type IconName, type KeyValueRow, type ListRow } from '@omniviewdev/kit';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { WkPerfStore } from './store';
-import { CAPTURE_NAMES, clientName, formatBytes, formatClock, formatCount, latest, processName, type WkPerfCapture, type WkPerfCaptureKind, type WkPerfClient, type WkPerfLive, type WkPerfProcess, type WkPerfProcessRole } from './status';
+import { CAPTURE_NAMES, clientName, formatBytes, formatClock, formatCount, latest, processName, type WkPerfCapture, type WkPerfCaptureKind, type WkPerfClient, type WkPerfLive, type WkPerfProcess } from './status';
 
 // The detail of the profiling indicator: what the host's recorder holds, who is attached, what is being captured and what the host's processes cost. Facts and numbers under short names, composed from the kit's parts and nothing else.
 
 const CAPTURE_GLYPHS: Readonly<Record<WkPerfCaptureKind, IconName>> = { cpu: 'cpu', trace: 'waypoints', webkit: 'globe' };
-const PROCESS_GLYPHS: Readonly<Record<WkPerfProcessRole, IconName>> = { host: 'server', plugin: 'puzzle', webcontent: 'globe', gpu: 'gauge' };
 
 /** The loopback address of the listener, without its scheme: what a profiler is pointed at. */
 const addressOf = (listener: string) => listener.replace(/^https?:\/\//, '');
@@ -128,15 +127,14 @@ function captureRow(live: WkPerfLive, capture: WkPerfCapture): ListRow {
   };
 }
 
-function processRow(process: WkPerfProcess): ListRow {
+function processRow(process: WkPerfProcess): KeyValueRow {
   const name = processName(process);
   const cpu = latest(process.cpu);
   const rss = latest(process.rss);
   return {
     id: process.key,
-    icon: <Icon name={PROCESS_GLYPHS[process.role]} />,
-    title: name,
-    meta: (
+    label: name,
+    value: (
       <Stack direction="row" gap={8} align="center">
         <Sparkline label={`${name} CPU, ${cpu === undefined ? 'none yet' : `${formatCount(cpu)}%`}`} values={process.cpu} max={100} />
         <Text tone="muted">{cpu === undefined ? '' : `${formatCount(cpu)}%`}</Text>
@@ -168,7 +166,11 @@ export function WkPerfPanel({ store }: { readonly store: WkPerfStore }) {
         <>
           <Section title="Clients" rows={live.clients.map((client) => clientRow(live, client))} />
           <Section title="Captures" rows={live.captures.map((capture) => captureRow(live, capture))} />
-          {live.processes.length === 0 ? null : <Section title="Processes" rows={live.processes.map(processRow)} />}
+          {live.processes.length === 0 ? null : (
+            <SectionCard title="Processes" level={3} meta={String(live.processes.length)}>
+              <KeyValue rows={live.processes.map(processRow)} />
+            </SectionCard>
+          )}
         </>
       )}
     </Stack>
