@@ -1,8 +1,7 @@
 import type { DataColor, GraphEdge, GraphEdgeState, GraphKind, GraphNode, GraphNodeState, VisualRef } from '@omniviewdev/kit';
 import type { GraphHistoryEdge, GraphHistoryNeighbourhood, GraphHistoryNode, GraphHistoryResource } from '@omniviewdev/runtime/models';
-import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
+import { resourceKeyOf, resourceVisualKey, typeVisualKey, unobservedSet } from '@omniviewdev/runtime/ui/v1';
 import { relationshipWord, stateWords } from '../words';
-import { resourceKeyOf, unobservedSet } from './scope';
 
 // A neighbourhood the host read, as the canvas draws it. The host answers with resources and relationships in its own terms (`GraphHistoryNeighbourhood`: nodes with a signed depth and a state, edges that read from a source to a target in the sense of
 // their relationship); the canvas wants a node for each, on the ring of its distance, with the state in a ring and in words. The filters of the page (kinds, relationships, removed resources) are applied here, on what was read: counts are of

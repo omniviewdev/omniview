@@ -1,5 +1,4 @@
-import { Button, Chip, Disclosure, GraphCanvas, GraphViewToggle, KeyValue, Notice, Select, StatusSummary, TimeAxis, WorkspaceToolbar, type GraphLegend, type GraphTime } from '@omniviewdev/kit';
-import { changeAt, isPreset } from '../core/axis';
+import { adjacentChange, Button, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Notice, Select, StatusSummary, TimeAxis, WorkspaceToolbar, type GraphLegend, type GraphTime } from '@omniviewdev/kit';
 import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type Banner, type BannerAction, type CanvasPlan, type Say } from '../core/present';
 import { AXIS, CANVAS, FAILURE, LANDMARK, TOOLBAR } from '../words';
@@ -156,11 +155,11 @@ function Axis({ model, state, now, timeZone, say }: { readonly model: GraphModel
       collapsed={ui.axisHidden}
       onCollapsedChange={model.setAxisHidden}
       note={following && graph.kind === 'ready' ? AXIS.following(say.agoShort(graph.data.readAt), FOLLOW_MS / 1000) : undefined}
-      changeAt={axis.changes === 'ready' && !axis.changesCut ? (from, direction) => changeAt(axis.changeTimes, from, direction) : undefined}
+      changeAt={axis.changes === 'ready' && !axis.changesCut ? (from, direction) => adjacentChange(axis.changeTimes, from, direction) : undefined}
       rangePreset={axis.preset}
       rangePresets={presetOptionsOf(state)}
       onRangeChange={(preset) => {
-        if (isPreset(preset)) {
+        if (isRangePresetValue(preset)) {
           model.setPreset(preset);
         }
       }}

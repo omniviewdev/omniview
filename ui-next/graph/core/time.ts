@@ -1,4 +1,4 @@
-import { MICROS, parseInstant } from './instant';
+import { MICROS, parseInstant } from '@omniviewdev/kit';
 
 // An instant in words, in the zone the person chose on the axis (Local or UTC). The kit's own formatting is private to its parts, so the page says a moment the same way here: `Dec 2, 14:20:07`, with the year when it is not this year's.
 // Pure: nothing reads a clock, and the zone is an argument.

@@ -22,6 +22,9 @@ export type AccessChipProps = {
 export type AccessMode = 'read-only' | 'write-only' | 'read-write';
 
 // @public
+export function adjacentChange(times: readonly bigint[], from: TimeInstant, direction: 'previous' | 'next'): TimeInstant | undefined;
+
+// @public
 export type AgeFormatter = (date: Date, now: number) => AgeLabel;
 
 // @public
@@ -52,6 +55,34 @@ export type AvatarShape = 'circle' | 'square';
 
 // @public
 export type AvatarSize = 16 | 20 | 24 | 28;
+
+// @public
+export type AxisChange = {
+    readonly at: TimeInstant;
+    readonly atGap: TimeInstant;
+};
+
+// @public
+export type AxisChangePage = {
+    readonly nodes: readonly AxisChange[];
+    readonly edges: readonly AxisChange[];
+};
+
+// @public
+export type AxisCoverage = {
+    readonly populations: ReadonlyArray<{
+        readonly population: {
+            readonly type: string;
+        };
+        readonly gaps: readonly TimeSpan[];
+    }>;
+    readonly truncation: {
+        readonly truncated: boolean;
+    };
+};
+
+// @public
+export function bucketMinutesFor(span: bigint): number;
 
 // @public
 export function Button(input: ButtonProps): JSX.Element;
@@ -115,6 +146,9 @@ export type CardGridProps<T> = {
 // @public
 export function ChangeDensity(input: ChangeDensityProps): JSX.Element;
 
+// @public
+export function changeDensityOf(times: readonly bigint[], range: TimeSpan, minutes: number, undated?: readonly bigint[]): readonly TimeBucket[];
+
 // @public (undocumented)
 export type ChangeDensityProps = {
     readonly buckets: readonly TimeBucket[];
@@ -151,6 +185,9 @@ export type ChangeStepperProps = {
     readonly previousDisabledReason?: string | undefined;
     readonly nextDisabledReason?: string | undefined;
 } & DataAttributes;
+
+// @public
+export function changeTimes(pages: readonly AxisChangePage[]): readonly bigint[];
 
 // @public
 export function Checkbox(input: CheckboxProps): JSX.Element;
@@ -1650,7 +1687,16 @@ export type InspectorPanelRow = {
 export function instantFromDate(date: Date): TimeInstant;
 
 // @public
+export function instantFromMillis(millis: number): TimeInstant;
+
+// @public
+export function instantOf(count: bigint): TimeInstant;
+
+// @public
 export const isIconName: (name: string) => name is IconName;
+
+// @public (undocumented)
+export const isRangePresetValue: (value: unknown) => value is RangePresetValue;
 
 // @public
 export function KeyHint(input: KeyHintProps): JSX.Element;
@@ -2117,6 +2163,15 @@ export type MenuTriggerAttributes = {
 export type MenuTriggerMode = 'dropdown' | 'context';
 
 // @public
+export const MICROS: {
+    readonly millisecond: 1000n;
+    readonly second: 1000000n;
+    readonly minute: 60000000n;
+    readonly hour: 3600000000n;
+    readonly day: 86400000000n;
+};
+
+// @public
 export function MiddleEllipsis(input: MiddleEllipsisProps): JSX.Element;
 
 // @public (undocumented)
@@ -2170,6 +2225,14 @@ export type NumberInputProps = {
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
+
+// @public
+export function observedBandsOf(input: {
+    readonly coverage: AxisCoverage;
+    readonly range: TimeSpan;
+    readonly recordStart: bigint | undefined;
+    readonly kindName: (type: string) => string;
+}): readonly TimeBand[] | undefined;
 
 // @public
 export function PagedPicker(props: PagedPickerProps): JSX.Element;
@@ -2413,6 +2476,9 @@ export type PageOperationAction = {
 export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' | 'failed' | 'cancelled' | 'unknown';
 
 // @public
+export function parseInstant(text: string): bigint | undefined;
+
+// @public
 export function Popover(input: PopoverProps): JSX.Element;
 
 // @public (undocumented)
@@ -2428,6 +2494,15 @@ export type PopoverProps = {
 
 // @public
 export type PopoverWidth = 'narrow' | 'standard' | 'wide';
+
+// @public
+export const presetInForce: (chosen: RangePresetValue, offered: readonly RangePresetValue[]) => RangePresetValue;
+
+// @public
+export function presetRange(preset: RangePresetValue, now: bigint, recordStart: bigint | undefined): TimeSpan;
+
+// @public
+export function presetsForRecord(now: bigint, recordStart: bigint | undefined): readonly RangePresetValue[];
 
 // @public
 export function ProgressBar(input: ProgressBarProps): JSX.Element;
@@ -2482,6 +2557,9 @@ export type RangePresetsProps = {
     readonly label?: string | undefined;
     readonly select?: boolean | undefined;
 } & DataAttributes;
+
+// @public
+export type RangePresetValue = '24h' | '7d' | 'all';
 
 // @public
 export function Rating(input: RatingProps): JSX.Element | null;
@@ -3279,6 +3357,9 @@ export type ToolHeaderProps = {
 
 // @public
 export function TooltipHost(): JSX.Element;
+
+// @public
+export function undatedChangeTimes(pages: readonly AxisChangePage[]): readonly bigint[];
 
 // @public
 export function useAge(value: string | number | Date | null | undefined, formatter: AgeFormatter): string;

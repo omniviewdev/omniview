@@ -1,12 +1,12 @@
+import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes } from '@omniviewdev/kit';
 import type { GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryVersions, ResourceAddress } from '@omniviewdev/runtime/models';
+import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v1';
 import type { PageMemory } from '../../page';
 import type { ConnectionsStore, HostConnection } from '../../plugins/host/connections';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { Json, Params } from '../../shell/core/tabs/types';
 import { addressKeyOf, MAX_DEPTH, paramsOf, requestOf, sameRequest, type GraphRequest, type IgnoredParam } from '../route';
-import { bandsOf, bucketMinutesFor, changeTimes, densityOf, isPreset, presetInForce, presetsFor, rangeOf, undatedChangeTimes, unitsOf } from './axis';
 import { detailsOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
-import { instantFromMillis, instantOf, parseInstant } from './instant';
 import { cancellable, createLane, type Cancellable } from './lane';
 import { problemOf, type Problem } from './problem';
 import { sceneOf, type Scene } from './scene';
@@ -149,7 +149,7 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       showRemoved: memory.showRemoved !== false,
       axisHidden: memory.axisHidden === true,
       zone: memory.zone === 'utc' ? 'utc' : 'local',
-      preset: isPreset(memory.preset) ? memory.preset : DEFAULT_UI.preset,
+      preset: isRangePresetValue(memory.preset) ? memory.preset : DEFAULT_UI.preset,
       finderType: typeof memory.finderType === 'string' ? memory.finderType : undefined,
     },
     selection: (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string' ? { kind: kept.kind, id: kept.id } : undefined,
@@ -337,7 +337,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const rangeNow = (access: Access) => {
     const start = access.kind === 'ready' ? parseInstant(access.historyStart) : undefined;
     const now = parseInstant(instantNow()) ?? 0n;
-    return rangeOf(ui.preset, now, start);
+    return presetRange(ui.preset, now, start);
   };
 
   // ---- Snapshots ----
@@ -376,7 +376,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const span = (parseInstant(range.to) ?? 0n) - (parseInstant(range.from) ?? 0n);
     const minutes = bucketMinutesFor(span);
     const historyStart = access.kind === 'ready' ? parseInstant(access.historyStart) : undefined;
-    const presets = presetsFor(parseInstant(nowInstant) ?? 0n, historyStart);
+    const presets = presetsForRecord(parseInstant(nowInstant) ?? 0n, historyStart);
     const chosen = selection;
     const node = chosen?.kind === 'node' && now !== undefined ? inspectNode(now, chosen.id) : undefined;
     const edge = chosen?.kind === 'edge' && now !== undefined ? inspectEdge(now, chosen.id) : undefined;
@@ -396,7 +396,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         bands: coverage.bands,
         coverage: coverage.state,
         unitsCut: coverage.unitsCut,
-        density: changes.state === 'ready' ? densityOf(changes.times, range, minutes, changes.undated) : undefined,
+        density: changes.state === 'ready' ? changeDensityOf(changes.times, range, minutes, changes.undated) : undefined,
         changes: changes.state,
         changesCut: changes.cut,
         changesScanCut: changes.scanCut,
@@ -540,7 +540,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     // The populations in view come from the neighbourhood once it is read: the kinds and scopes of what is drawn. Until then, and when it could not be read, the resource's own population stands for them, so the axis can be used to move to a time
     // when the resource was there.
-    const { units, cut } = unitsOf(graph.kind === 'ready' ? graph.data.read.nodes.map((node) => node.resource.reference.address) : [request.resource]);
+    const { units, cut } = coverageUnitsOf(graph.kind === 'ready' ? graph.data.read.nodes.map((node) => node.resource.reference.address) : [request.resource]);
     const coverageKey = JSON.stringify([request.plugin, request.connection, rangeKey, units, retries.coverage, refreshes]);
     if (coverageLane.key() !== coverageKey) {
       coverage = { state: 'loading', bands: coverage.bands, unitsCut: cut };
@@ -548,7 +548,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         if (!outcome.ok) {
           coverage = { state: 'failed', bands: undefined, unitsCut: cut };
         } else {
-          const bands = bandsOf({ coverage: outcome.answer, range, historyStart: parseInstant(access.historyStart), kindName: namesOf(kindNames) });
+          const bands = observedBandsOf({ coverage: outcome.answer, range, recordStart: parseInstant(access.historyStart), kindName: namesOf(kindNames) });
           coverage = bands === undefined && outcome.answer.truncation.truncated ? { state: 'too-many-gaps', bands: undefined, unitsCut: cut } : { state: 'ready', bands, unitsCut: cut };
         }
 

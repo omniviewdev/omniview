@@ -13,7 +13,7 @@ It is a host page (`plugins/host/hostPages.ts`): `PluginHost` registers `graphPa
 | `kinds.ts` | The names of a connection's kinds, from its plugin's catalog. |
 | `authority.ts` | Reading with the authority that is current: a saved tab or a link carries the authority of the session it was made in (see below). |
 | `words.ts` | Every string of the page. |
-| `core/` | Framework-free: the model (`model.ts`), what it reads and in what order (`lane.ts`), and the pure mapping from what the host answered to what is drawn (`scene.ts`, `axis.ts`, `inspector.ts`, `present.ts`, `scope.ts`, `time.ts`, `instant.ts`, `problem.ts`). |
+| `core/` | Framework-free: the model (`model.ts`), what it reads and in what order (`lane.ts`), and the pure mapping from what the host answered to what is drawn (`scene.ts`, `inspector.ts`, `present.ts`, `time.ts`, `problem.ts`). The instants, the data a time axis is given (range, bars, observed stretches) and the keys a resource has in the history are not the page's: they are the kit's (`parseInstant`, `presetRange`, `observedBandsOf`, … in `@omniviewdev/kit`) and the runtime's (`scopeKeyOf`, `unobservedSet`, … in `@omniviewdev/runtime/ui/v1`), which a plugin's own history views use as well. |
 | `view/` | React that only draws: the page, the three panes, the states of the history. |
 | `testing.ts` | Fakes of the host for the tests: every call waits for the test to answer it. |
 

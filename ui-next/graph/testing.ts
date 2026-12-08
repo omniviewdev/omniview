@@ -28,7 +28,7 @@ import type { HostConnection } from '../plugins/host/connections';
 import type { RecordedState } from '../shell/settings/model/recordedConnections';
 import type { Json } from '../shell/core/tabs/types';
 import { createGraphModel, type GraphModel, type GraphModelDeps } from './core/model';
-import { instantFromMillis } from './core/instant';
+import { instantFromMillis } from '@omniviewdev/kit';
 import type { Cancellable } from './core/lane';
 import type { HistoryPort, KindsPort } from './core/types';
 import { addressKeyOf, paramsOf, type GraphRequest } from './route';

@@ -54,6 +54,17 @@ export function instantFromDate(date: Date): TimeInstant {
   return (BigInt(Math.trunc(millis)) * MICROS.millisecond).toString();
 }
 
+/**
+ * The instant of a clock reading in milliseconds (`Date.now()`), whole milliseconds; a reading before the epoch is the epoch. Throws a `RangeError` for a reading that is not a finite number, as `instantFromDate` does for an invalid date.
+ */
+export function instantFromMillis(millis: number): TimeInstant {
+  if (!Number.isFinite(millis)) {
+    throw new RangeError('The reading is not an instant: it is not a finite number of milliseconds.');
+  }
+
+  return (BigInt(Math.max(0, Math.trunc(millis))) * MICROS.millisecond).toString();
+}
+
 /** The `Date` of an instant, rounded down to the millisecond. An invalid instant gives an invalid `Date`, as `new Date(NaN)` does. */
 export function dateFromInstant(instant: TimeInstant): Date {
   const count = parseInstant(instant);

@@ -23,12 +23,12 @@ export type RuntimeScope = {
 };
 
 /** Pure helpers, and the window's visuals (the host resolves them for the window, not for a plugin): they take no plugin ID, so the contributor gets the entry's own. */
-type Passed = 'connectionVisualKey' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'resourceVisualKey' | 'typeVisualKey' | 'useVisual'
-  | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
+type Passed = 'connectionVisualKey' | 'coverageUnitsOf' | 'folderVisualKey' | 'isCancelledError' | 'jsonToValue' | 'parseAppError' | 'populationOf' | 'resourceKeyOf' | 'resourceVisualKey' | 'scopeKeyOf' | 'sortedScope' | 'typeVisualKey'
+  | 'unobservedSet' | 'useVisual' | 'useWatchedVisual' | 'valueToJSON' | 'visualSource';
 /** Given as a frozen copy: the entry's own object is shared by every plugin and by the host. */
 type Copied = 'ErrorTypes';
-/** Native roots, owner data and editor schemas are capabilities of a plugin's own pages, not its contributions. */
-type Withheld = 'extensionRootOf' | 'pluginData' | 'resolveResourceSchema';
+/** Native roots, owner data and editor schemas are capabilities of a plugin's own pages, not its contributions. The stand-in for the history handle is a test of the owner's own pages (a contribution is given no history handle, and so has nothing to stand in for). */
+type Withheld = 'createHistoryDouble' | 'extensionRootOf' | 'pluginData' | 'resolveResourceSchema';
 /** Every other export reads or opens something of a plugin, so each is bound. A name added to the entry does not build here until it is classified. */
 type Bound = Exclude<keyof typeof Runtime, Passed | Copied | Withheld>;
 
@@ -142,9 +142,9 @@ export function contributorRuntime(contributor: string, runtime: typeof Runtime,
     },
   } satisfies { readonly [K in Bound]: (typeof Runtime)[K] };
 
-  const { connectionVisualKey, folderVisualKey, isCancelledError, jsonToValue, parseAppError, resourceVisualKey, typeVisualKey, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
+  const { connectionVisualKey, coverageUnitsOf, folderVisualKey, isCancelledError, jsonToValue, parseAppError, populationOf, resourceKeyOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource } = runtime;
   return Object.freeze(Object.assign(Object.create(null) as Record<string, unknown>, bound, {
-    connectionVisualKey, folderVisualKey, isCancelledError, jsonToValue, parseAppError, resourceVisualKey, typeVisualKey, useVisual, useWatchedVisual, valueToJSON, visualSource,
+    connectionVisualKey, coverageUnitsOf, folderVisualKey, isCancelledError, jsonToValue, parseAppError, populationOf, resourceKeyOf, resourceVisualKey, scopeKeyOf, sortedScope, typeVisualKey, unobservedSet, useVisual, useWatchedVisual, valueToJSON, visualSource,
     ErrorTypes: Object.freeze({ ...runtime.ErrorTypes }),
   }));
 }

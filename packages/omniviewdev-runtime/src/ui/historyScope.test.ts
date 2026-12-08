@@ -1,7 +1,15 @@
-import type { GraphHistoryPopulation } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
-import { address } from '../testing';
-import { populationOf, resourceKeyOf, scopeKeyOf, sortedScope, unobservedSet } from './scope';
+import type { ResourceAddress } from '../resource/v2/domain';
+import type { GraphHistoryPopulation } from '../resource/v2/graph-history';
+import { coverageUnitsOf, populationOf, resourceKeyOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
+
+const address = (type: string, id: string, scope: ReadonlyArray<readonly [string, string]> = []): ResourceAddress => ({
+  provider: 'plugin',
+  authority: 'north-authority',
+  type,
+  scope: scope.map(([dimension, value]) => ({ dimension, value })),
+  id,
+});
 
 describe('the scope key', () => {
   it('is the entries in order of dimension, each as `dimension=value`, joined by &', () => {
@@ -19,7 +27,7 @@ describe('the scope key', () => {
 
   it('does not reorder what it is given', () => {
     const scope = [{ dimension: 'b', value: '1' }, { dimension: 'a', value: '2' }];
-    sortedScope(scope);
+    expect(sortedScope(scope).map((entry) => entry.dimension)).toEqual(['a', 'b']);
     expect(scope[0]?.dimension).toBe('b');
   });
 });
@@ -50,5 +58,28 @@ describe('the populations a read did not observe', () => {
 
   it('hold nothing when the read observed everything', () => {
     expect(unobservedSet([]).holds(address('widgets', 'w'))).toBe(false);
+  });
+});
+
+describe('the populations in view', () => {
+  it('are each type and scope once, with the scope in order of dimension', () => {
+    const { units, cut } = coverageUnitsOf([
+      address('widgets', 'a', [['region', 'x']]),
+      address('widgets', 'b', [['region', 'x']]),
+      address('widgets', 'c', [['region', 'y']]),
+      address('sprockets', 'd'),
+    ]);
+    expect(cut).toBe(false);
+    expect(units).toEqual([
+      { type: 'widgets', scope: [{ dimension: 'region', value: 'x' }] },
+      { type: 'widgets', scope: [{ dimension: 'region', value: 'y' }] },
+      { type: 'sprockets', scope: [] },
+    ]);
+  });
+
+  it('say when more than a read can name were left out', () => {
+    const many = Array.from({ length: 5 }, (_, index) => address('widgets', 'w', [['region', String(index)]]));
+    expect(coverageUnitsOf(many, 3).cut).toBe(true);
+    expect(coverageUnitsOf(many, 3).units).toHaveLength(3);
   });
 });

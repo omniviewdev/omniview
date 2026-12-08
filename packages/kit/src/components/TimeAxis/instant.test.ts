@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clamp, dateFromInstant, instantFromDate, instantOf, parseInstant, roundTo } from './instant';
+import { clamp, dateFromInstant, instantFromDate, instantFromMillis, instantOf, MICROS, parseInstant, roundTo } from './instant';
 import { instantAt, pointerQuantum, xOf, type TimeScale } from './scale';
 
 const TWO_53 = 2n ** 53n;
@@ -95,5 +95,29 @@ describe('the scale', () => {
     expect(pointerQuantum(scaleOf(0n, 17n * day, 1316))).toBe(1_000_000n);
     expect(pointerQuantum(scaleOf(0n, 60_000_000n, 600))).toBe(1_000n);
     expect(pointerQuantum(scaleOf(0n, 60_000n, 600))).toBe(1n);
+  });
+});
+
+describe('instantFromMillis', () => {
+  it('writes a clock reading as whole milliseconds, in microseconds, without a number holding the count', () => {
+    expect(instantFromMillis(1_764_931_338_123)).toBe('1764931338123000');
+    expect(instantFromMillis(1_764_931_338_123.9)).toBe('1764931338123000');
+    expect(instantFromMillis(0)).toBe('0');
+    expect(parseInstant(instantFromMillis(Date.UTC(2026, 11, 7, 17, 42, 18)))).toBe(1_796_665_338_000_000n);
+  });
+
+  it('reads a reading before the epoch as the epoch, and refuses one that is not a number, as instantFromDate refuses an invalid date', () => {
+    expect(instantFromMillis(-5)).toBe('0');
+    expect(() => instantFromMillis(Number.NaN)).toThrow(RangeError);
+    expect(() => instantFromMillis(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+  });
+
+  it('agrees with instantFromDate for a date, and the unit table is the clock’s', () => {
+    const date = new Date(Date.UTC(2026, 0, 2, 3, 4, 5, 678));
+    expect(instantFromMillis(date.getTime())).toBe(instantFromDate(date));
+    expect(MICROS.day).toBe(24n * MICROS.hour);
+    expect(MICROS.hour).toBe(60n * MICROS.minute);
+    expect(MICROS.minute).toBe(60n * MICROS.second);
+    expect(MICROS.second).toBe(1000n * MICROS.millisecond);
   });
 });

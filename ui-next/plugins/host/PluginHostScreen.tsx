@@ -1,10 +1,12 @@
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
-import { NetworkerClient, WindowClient } from '@omniviewdev/runtime/api';
+import { GraphHistoryClient, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
 import { graphHistoryOffer } from '../../graph';
+import { createRecordedStore } from '../../shell/settings/model/recordedConnections';
+import { runtimeClient } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
 import { openExternal } from './openExternal';
 import { ExtensionAuthority } from './extensionAuthority';
@@ -18,6 +20,7 @@ import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type Te
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import type { HistorySource } from './historyHost';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
 import { useHashLink } from './route';
@@ -63,6 +66,30 @@ async function showSettingsWindow(target?: string): Promise<void> {
 function closedId(data: unknown): string | undefined {
   return typeof data === 'object' && data !== null && 'id' in data && typeof data.id === 'string' && data.id !== '' ? data.id : undefined;
 }
+
+/**
+ * What the window's history handles are made over (`ContextV1.history`, `historyHost.ts`): the runtime's own reads of the history and its resolution of the authority that is current, as they are, and the setting that says which connections the person records, read as the Settings page reads it.
+ * The reads are called when a page asks, not when this file is loaded, and answer the client's own promise that can be cancelled: an async wrapper would drop its `cancel`.
+ */
+const historySource: HistorySource = {
+  reads: {
+    /* eslint-disable @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
+    info: (request) => GraphHistoryClient.Info(request),
+    neighbourhood: (request) => GraphHistoryClient.Neighbourhood(request),
+    changes: (request) => GraphHistoryClient.Changes(request),
+    coverage: (request) => GraphHistoryClient.Coverage(request),
+    history: (request) => GraphHistoryClient.History(request),
+    find: (request) => GraphHistoryClient.Find(request),
+    /* eslint-enable @typescript-eslint/promise-function-async */
+  },
+  authority: {
+    // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
+    resolve: (plugin, request) => ResourceClient.ResolveTarget(plugin, request),
+  },
+  recorded: createRecordedStore(runtimeClient()),
+  // graph-history: remove at publication
+  offered: () => graphHistoryOffer.unavailable() === undefined,
+};
 
 /**
  * The host's networker as a page's forward reaches it (`ctx.panel.ports.forward`, and the `stop` of the forward it answers): the runtime's own calls, as they are, and nothing decided here. `start` is the typed start: the plugin and the
@@ -250,6 +277,7 @@ export function PluginHostScreen({ statusItems }: { readonly statusItems?: React
               activity={activity.feed}
               networker={networker}
               statusItems={statusItems}
+              history={historySource}
             />
           )}
         </ActivityProvider>
