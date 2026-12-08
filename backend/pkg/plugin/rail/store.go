@@ -45,7 +45,7 @@ type Store struct {
 	loaded bool
 	// unsaved: the order in memory is not the one in the file, for a write that failed; the next call writes it again.
 	unsaved bool
-	order  []Entry
+	order   []Entry
 }
 
 // NewStore makes the store of the order kept in `root`; with no root it keeps the order in memory only. Nothing is read until it is first asked for. `report`,
