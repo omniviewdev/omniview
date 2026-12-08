@@ -1,21 +1,52 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { installDialog } from '../../palette/testing';
+import { expectNoProse } from '../../../testing/prose';
 import { GraphHistoryCompaction } from './GraphHistoryCompaction';
 
-// Compacting is the one thing about the history a person starts: one press, one call, a plain answer about how it went, and the words about what it asks of the disk before it.
+// Compacting is the one thing about the history a person starts: one press, one call, two numbers beside the button (what it needs and what the disk has free, red when the disk has less), and no sentence on the page. The words are a tip
+// and a description; when the disk has less free than compacting may need, a confirm dialog says so when the button is pressed.
 
+beforeAll(installDialog);
 afterEach(cleanup);
 
 const roomy = async () => ({ fileBytes: 1_000_000_000, neededBytes: 2_000_000_000, freeBytes: 50_000_000_000, freeKnown: true });
+const tight = async () => ({ fileBytes: 1_000_000_000, neededBytes: 2_000_000_000, freeBytes: 1_500_000_000, freeKnown: true });
+const cost = (container: HTMLElement) => container.querySelector<HTMLElement>('[data-ov-part="cost"]');
 
 describe('GraphHistoryCompaction', () => {
-  it('compacts once when the button is pressed, shows that it is running, and says when it is done', async () => {
+  it('draws what compacting needs and what the disk has free as two numbers beside the button, and no sentence', async () => {
+    const { container } = render(<GraphHistoryCompaction level="h3" cost={roomy} />);
+
+    await waitFor(() => {
+      expect(cost(container)).not.toBeNull();
+    });
+    expect(cost(container)?.textContent).toBe('needs 2.0 GB·50 GB free');
+    expect(cost(container)?.getAttribute('data-ov-state')).toBe('enough');
+    expect(screen.getByRole('button', { name: 'Compact' })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Not enough room' })).toBeNull();
+    expectNoProse(container);
+  });
+
+  it('keeps what the numbers are, and that recording pauses, in the tip and the description of the button', async () => {
+    const { container } = render(<GraphHistoryCompaction level="h3" cost={roomy} />);
+
+    await waitFor(() => {
+      expect(cost(container)).not.toBeNull();
+    });
+    const button = screen.getByRole('button', { name: 'Compact' });
+    expect(button.getAttribute('data-ov-tip')).toContain('The history’s file is 1.0 GB.');
+    expect(button.getAttribute('data-ov-tip')).toContain('recording pauses while it runs');
+    expect(button).toHaveAccessibleDescription(/The history’s file is 1\.0 GB\./);
+  });
+
+  it('compacts once when the button is pressed, shows that it is running, and marks that it is done', async () => {
     const gate = Promise.withResolvers<void>();
     const compact = vi.fn(async () => gate.promise);
     render(<GraphHistoryCompaction level="h3" compact={compact} cost={roomy} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Compact history' }));
-    const running = await screen.findByRole('button', { name: 'Compact history' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Compact' }));
+    const running = screen.getByRole('button', { name: 'Compact' });
     await waitFor(() => {
       expect(running).toHaveAttribute('aria-busy', 'true');
     });
@@ -24,64 +55,96 @@ describe('GraphHistoryCompaction', () => {
 
     expect(compact).toHaveBeenCalledTimes(1);
     gate.resolve();
-    expect(await screen.findByText('The history was compacted.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Compact history' })).not.toHaveAttribute('aria-disabled');
+    expect(await screen.findByRole('img', { name: 'Compacted' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Compact' })).not.toHaveAttribute('aria-disabled');
   });
 
-  it('says it could not, and that the history is as it was, when the host refuses', async () => {
-    render(<GraphHistoryCompaction level="h3" compact={async () => Promise.reject(new Error('UNAVAILABLE'))} cost={roomy} />);
+  it('marks a compaction the host refused, says the history is as it was, and offers it again', async () => {
+    const compact = vi.fn(async () => Promise.reject(new Error('UNAVAILABLE')));
+    const { container } = render(<GraphHistoryCompaction level="h3" compact={compact} cost={roomy} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Compact history' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Compact' }));
+
+    const mark = await screen.findByRole('img', { name: 'Not compacted' });
+    expect(mark.getAttribute('data-ov-tip')).toContain('It is as it was.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expectNoProse(container);
+  });
+
+  it('draws the free number red, with its mark, and asks before compacting when the disk has less free than compacting may need', async () => {
+    const compact = vi.fn(async () => undefined);
+    const { container } = render(<GraphHistoryCompaction level="h3" compact={compact} cost={tight} />);
 
     await waitFor(() => {
-      expect(screen.getByText('The history could not be compacted. It is as it was.')).toBeInTheDocument();
+      expect(cost(container)?.getAttribute('data-ov-state')).toBe('short');
+    });
+    expect(screen.getByRole('img', { name: 'Not enough room' })).toBeInTheDocument();
+    expectNoProse(container);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Only 1.5 GB is free on the disk that holds the history, and compacting may need up to 2.0 GB.')).toBeInTheDocument();
+    expect(within(dialog).getByText('If it runs out of room it stops, and the history is as it was.')).toBeInTheDocument();
+    expect(compact).not.toHaveBeenCalled();
+
+    // A person who leaves the dialog has compacted nothing; one who goes on has.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(compact).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Compact' }));
+    await waitFor(() => {
+      expect(compact).toHaveBeenCalledTimes(1);
     });
   });
 
-  it('says what compacting needs of the disk and what the disk has, from the host’s own figures, and that it can take minutes', async () => {
-    render(<GraphHistoryCompaction level="h3" cost={roomy} />);
-
-    expect(await screen.findByText('The history’s file is 1.0 GB. Compacting needs free disk space of up to twice that, 2.0 GB, and can take minutes on a history that large. 50 GB is free on the disk that holds the history.')).toBeInTheDocument();
-    expect(screen.queryByText(/Only .* is free/)).not.toBeInTheDocument();
-  });
-
-  it('warns when the disk has less free than compacting may need, and still lets a person go on', async () => {
-    const compact = vi.fn(async () => undefined);
-    const tight = async () => ({ fileBytes: 1_000_000_000, neededBytes: 2_000_000_000, freeBytes: 1_500_000_000, freeKnown: true });
-    render(<GraphHistoryCompaction level="h3" compact={compact} cost={tight} />);
-
-    expect(await screen.findByText('Only 1.5 GB is free on the disk that holds the history, and compacting may need up to 2.0 GB. If it runs out of room it stops, and the history is as it was.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Compact history' }));
-
-    expect(compact).toHaveBeenCalledTimes(1);
-  });
-
-  it('does not guess the free space of a disk the host could not read', async () => {
+  it('does not guess the free space or the size of a history the host could not read', async () => {
     const unread = async () => ({ fileBytes: 1_000_000_000, neededBytes: 2_000_000_000, freeBytes: 0, freeKnown: false });
-    render(<GraphHistoryCompaction level="h3" cost={unread} />);
+    const compact = vi.fn(async () => undefined);
+    const { container, unmount } = render(<GraphHistoryCompaction level="h3" compact={compact} cost={unread} />);
 
-    expect(await screen.findByText(/How much is free on the disk that holds the history is not known\./)).toBeInTheDocument();
-    expect(screen.queryByText(/Only .* is free/)).not.toBeInTheDocument();
-  });
-
-  it('says what compacting needs in terms of the file when the host cannot read its size, and when there is no file', async () => {
-    const { unmount } = render(<GraphHistoryCompaction level="h3" cost={async () => Promise.reject(new Error('UNAVAILABLE'))} />);
-    expect(await screen.findByText('Compacting needs free disk space of up to twice the size of the history’s file; the size could not be read.')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(cost(container)?.getAttribute('data-ov-state')).toBe('unknown');
+    });
+    expect(cost(container)?.textContent).toBe('needs 2.0 GB·? free');
+    expect(cost(container)?.getAttribute('data-ov-tip')).toContain('How much is free on the disk that holds the history is not known.');
+    expect(container.textContent).not.toMatch(/\b0 B\b/);
+    // Not knowing is no reason to refuse: nothing asks first.
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(compact).toHaveBeenCalledTimes(1);
     unmount();
 
-    render(<GraphHistoryCompaction level="h3" cost={async () => ({ fileBytes: 0, neededBytes: 0, freeBytes: 7_000_000_000, freeKnown: true })} />);
-    expect(await screen.findByText('The history has no file yet, so there is nothing to compact.')).toBeInTheDocument();
+    const { container: other } = render(<GraphHistoryCompaction level="h3" cost={async () => Promise.reject(new Error('UNAVAILABLE'))} />);
+    await waitFor(() => {
+      expect(cost(other)).not.toBeNull();
+    });
+    expect(cost(other)?.textContent).toBe('needs ?·? free');
+    expect(cost(other)?.getAttribute('data-ov-tip')).toContain('The size of the history’s file could not be read.');
+  });
+
+  it('has nothing to compact when the history has no file: the button says so and does nothing', async () => {
+    const compact = vi.fn(async () => undefined);
+    const { container } = render(<GraphHistoryCompaction level="h3" compact={compact} cost={async () => ({ fileBytes: 0, neededBytes: 0, freeBytes: 7_000_000_000, freeKnown: true })} />);
+
+    await waitFor(() => {
+      expect(cost(container)?.getAttribute('data-ov-state')).toBe('empty');
+    });
+    const button = screen.getByRole('button', { name: 'Compact' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(button);
+    expect(compact).not.toHaveBeenCalled();
+    expectNoProse(container);
   });
 
   it('reads the cost again once the history was compacted, as its file is another size then', async () => {
-    const cost = vi.fn(roomy);
-    render(<GraphHistoryCompaction level="h3" compact={async () => undefined} cost={cost} />);
-    await screen.findByText(/50 GB is free/);
+    const read = vi.fn(roomy);
+    render(<GraphHistoryCompaction level="h3" compact={async () => undefined} cost={read} />);
+    await screen.findByRole('button', { name: 'Compact' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Compact history' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }));
 
     await waitFor(() => {
-      expect(cost).toHaveBeenCalledTimes(2);
+      expect(read).toHaveBeenCalledTimes(2);
     });
   });
 });

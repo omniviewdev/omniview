@@ -1,0 +1,77 @@
+@layer ov.shell {
+  /* A row: its mark and word, the types and what goes with them on one line, then the facts and the buttons at the end; in a narrow page the line wraps and the buttons stay together. Only a row that waits for a choice is tinted. */
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-6) var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding: var(--ov-spacing-6) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .row[data-ov-tone='warning'] {
+    border-color: var(--ov-warning-border);
+    background-color: var(--ov-warning-bg);
+  }
+
+  /* The state: its mark and the one word that says what the mark says. */
+  .state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  .word {
+    color: var(--ov-fg-secondary);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+  }
+
+  .types,
+  .shared {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  /* What is counted, the bar of a removal and a time: muted figures at the end of the line, before the buttons. */
+  .facts {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin-inline-start: auto;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+  }
+
+  .count b {
+    color: var(--ov-fg);
+    font-weight: 400;
+  }
+
+  /* The host does not know how many versions are left, so the bar has no length: it only says that the removal is under way, or that it waits. */
+  .bar {
+    inline-size: 72px;
+  }
+
+  .time {
+    white-space: nowrap;
+  }
+
+  .actions {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+  }
+
+  .actions:empty {
+    display: none;
+  }
+}

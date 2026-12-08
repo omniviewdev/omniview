@@ -1,13 +1,18 @@
-import { Button, Notice, Stack, Text, Toggle } from '@omniviewdev/kit';
-import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Badge, Chip, EmptyState, Stack, Status, Text, Toggle, tip } from '@omniviewdev/kit';
+import { useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { SettingsWindowShown } from '../context';
 import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
 import { createRecordedStore, isRecorded, type RecordedClient } from '../model/recordedConnections';
 import { runtimeClient } from '../runtime';
+import { CONNECTIONS, SECTION } from './historyWords';
+import { hostAccess, nothingRecorded, type AccessSource, type Nothing } from './recordedAccess';
 import styles from './GraphHistoryConnections.module.css';
 
 // Resource history in Settings: which connections the host records. A switch for each connection of each plugin, and for each one the list holds that no plugin lists now (it can be turned off here and nowhere else).
-// The host applies a change as it is made: a connection turned on is recorded from its next connect, or at once when it is connected.
+// The host applies a change as it is made: a connection turned on is recorded from its next connect, or at once when it is connected. The list says no sentence: a state of it is a mark or a state screen of a few words, and what
+// recording is and how far a connection's access reaches is in the page's guide. A recorded connection that records nothing is marked as the Graph page marks it ("No access", "Can't record"), since its switch would say the opposite
+// of what the host does. That is read once the list is drawn, one `Info` call for each recorded connection, and never holds the list: the rows and their switches are there whatever the host answers, and the calls are cancelled when the
+// window hides, the list changes or the page goes.
 
 type Level = 'h3' | 'h4';
 
@@ -19,20 +24,47 @@ export type GraphHistoryConnectionsProps = {
   readonly settings?: RecordedClient | undefined;
   /** The host's list of connections. Absent: the runtime's. */
   readonly connections?: ConnectionsClient | undefined;
+  /** What the host says of the recording of a connection, to mark one that records nothing. Absent: the host's. */
+  readonly access?: AccessSource | undefined;
 };
 
-export function GraphHistoryConnections({ level, settings, connections = runtimeConnections }: GraphHistoryConnectionsProps) {
+/** How often the recorded connections are read again: a connection that was refused after it began to record says so only here. */
+const POLL_ACCESS_MS = 15_000;
+
+const NONE: ReadonlyMap<string, Nothing> = new Map();
+
+export function GraphHistoryConnections({ level, settings, connections = runtimeConnections, access = hostAccess }: GraphHistoryConnectionsProps) {
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Editor level={level} settings={settings} connections={connections} /> : null;
+  return shown ? <Editor level={level} settings={settings} connections={connections} access={access} /> : null;
 }
 
-function Editor({ level, settings, connections }: { readonly level: Level; readonly settings: RecordedClient | undefined; readonly connections: ConnectionsClient }) {
+const keyOf = (plugin: string, connection: string): string => `${plugin}\u0000${connection}`;
+
+/** Whether two readings say the same, so that a reading that changes nothing draws nothing. */
+const same = (a: ReadonlyMap<string, Nothing>, b: ReadonlyMap<string, Nothing>): boolean => a.size === b.size && [...b].every(([key, why]) => a.get(key) === why);
+
+/** The mark of a recorded connection that records nothing, as the Graph page draws a connection that does: the stopped glyph and the word. What it means is its tip and its description. */
+function RecordsNothing({ why }: { readonly why: Nothing }) {
+  const described = useId();
+  const words = CONNECTIONS[why];
+  return (
+    <span {...tip(`${words.word}\n${words.detail}`)} role="img" aria-label={words.word} aria-describedby={described} tabIndex={0} data-ov-part="records-nothing" data-ov-why={why}>
+      <Status role="stopped">{words.word}</Status>
+      <span id={described} hidden>
+        {words.detail}
+      </span>
+    </span>
+  );
+}
+
+function Editor({ level, settings, connections, access }: { readonly level: Level; readonly settings: RecordedClient | undefined; readonly connections: ConnectionsClient; readonly access: AccessSource }) {
   const [store] = useState(() => createRecordedStore(settings ?? runtimeClient()));
   const { phase, recorded } = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [listed, setListed] = useState<ListedState>({ phase: 'loading' });
   const [serial, setSerial] = useState(0);
   const [pending, setPending] = useState<string>();
-  const [problem, setProblem] = useState<string>();
+  const [problem, setProblem] = useState<{ readonly key: string; readonly text: string }>();
+  const [nothing, setNothing] = useState<ReadonlyMap<string, Nothing>>(NONE);
 
   // What the host lists, asked again whenever the status of a connection changes (one added or removed shows as a status) and when the person asks.
   useEffect(() => {
@@ -57,75 +89,171 @@ function Editor({ level, settings, connections }: { readonly level: Level; reado
     };
   }, [connections, serial]);
 
+  // The recorded connections that record nothing, as the host says now: asked once the list is drawn, again when the list, the recorded set or a status changes, and from time to time. A batch still waiting is not asked
+  // again, and what is waiting is cancelled when the effect goes. A connection the host could not answer for is not marked.
+  useEffect(() => {
+    if (phase !== 'ready' || listed.phase !== 'ready') {
+      return undefined;
+    }
+
+    const asked = listed.plugins.flatMap(({ plugin, connections: held }) => held.filter(({ id }) => isRecorded(recorded, { plugin, connection: id })).map(({ id }) => ({ plugin, connection: id })));
+    if (asked.length === 0) {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    let reading = false;
+    const read = (): void => {
+      if (reading) {
+        return;
+      }
+
+      reading = true;
+      void Promise.all(
+        asked.map(async ({ plugin, connection }) =>
+          access(plugin, connection, controller.signal).then(
+            (info) => [keyOf(plugin, connection), nothingRecorded(info)] as const,
+            () => undefined,
+          ),
+        ),
+      ).then((found) => {
+        reading = false;
+        if (controller.signal.aborted) {
+          return;
+        }
+
+        const next = new Map<string, Nothing>();
+        for (const entry of found) {
+          if (entry?.[1] !== undefined) {
+            next.set(entry[0], entry[1]);
+          }
+        }
+
+        setNothing((now) => (same(now, next) ? now : next));
+      });
+    };
+
+    read();
+    const timer = setInterval(read, POLL_ACCESS_MS);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [access, phase, listed, recorded]);
+
   // The connections a plugin lists, and then the ones only the list holds: a connection that was removed after it was turned on stays in the list until it is turned off.
   const rows = useMemo(() => {
     const plugins = listed.phase === 'ready' ? listed.plugins : [];
-    const known = new Set(plugins.flatMap(({ plugin, connections: held }) => held.map(({ id }) => `${plugin}\u0000${id}`)));
-    const unlisted = recorded.filter(({ plugin, connection }) => !known.has(`${plugin}\u0000${connection}`));
+    const known = new Set(plugins.flatMap(({ plugin, connections: held }) => held.map(({ id }) => keyOf(plugin, id))));
+    const unlisted = recorded.filter(({ plugin, connection }) => !known.has(keyOf(plugin, connection)));
     return { plugins, unlisted };
   }, [listed, recorded]);
 
-  const blocked = pending !== undefined || phase !== 'ready' ? 'Unavailable' : undefined;
+  const blocked = pending !== undefined || phase !== 'ready' ? CONNECTIONS.unavailable : undefined;
   const record = async (plugin: string, connection: string, on: boolean): Promise<void> => {
-    setPending(`${plugin}\u0000${connection}`);
+    const key = keyOf(plugin, connection);
+    setPending(key);
     setProblem(undefined);
     try {
       await store.record({ plugin, connection }, on);
     } catch (error) {
-      setProblem(error instanceof Error && error.message !== '' ? error.message : 'The recorded connections could not be saved.');
-    } finally {
-      setPending(undefined);
+      setProblem({ key, text: error instanceof Error && error.message !== '' ? error.message : CONNECTIONS.saveFailedFallback });
     }
+
+    // Whether the change was saved or not, nothing is pending any more (no `finally`: the React Compiler does not take one).
+    setPending(undefined);
   };
 
-  return (
-    <Stack gap={12}>
-      {phase === 'loading' || listed.phase === 'loading' ? <Text as="p" tone="muted">Loading connections…</Text> : null}
-      {phase === 'failed' ? <Notice tone="error" live="alert" actions={<Button onClick={() => {
-        void store.refresh();
-      }}>Retry</Button>}>The recorded connections are unavailable.</Notice> : null}
-      {listed.phase === 'failed' ? <Notice tone="error" actions={<Button onClick={() => {
-        setSerial(serial + 1);
-      }}>Retry</Button>}>The list of connections is unavailable.</Notice> : null}
-      {problem === undefined ? null : <Notice tone="error" live="alert">{problem}</Notice>}
+  /** The mark of a row whose last change could not be saved: its words are the host's. */
+  const failed = (key: string) => (problem?.key === key ? <Badge icon="status-error" tone="error" label={CONNECTIONS.saveFailed} detail={problem.text} /> : null);
+
+  const title = <Text as={level} variant="title">{SECTION.connections}</Text>;
+  if (phase === 'loading' || (phase === 'ready' && listed.phase === 'loading')) {
+    return (
       <Stack gap={8}>
-        <Text as={level} variant="title">Recorded connections</Text>
-        <Text as="p" variant="caption" tone="muted">The host records how the resources of a connection and their relationships change while it is connected, so that you can look back at them. Nothing is recorded until you turn a connection on. A connection is recorded, and read, only as far as its own access reaches: a kind of resource it can’t read is left out. Of the kinds it can read it shows everything recorded of them, including what other connections to the same system recorded and what was recorded before its own access began.</Text>
-        {rows.plugins.length === 0 && rows.unlisted.length === 0 && listed.phase === 'ready' ? <Text tone="muted">No plugin lists a connection yet.</Text> : null}
-        {rows.plugins.map(({ plugin, connections: held }) => (
-          <Stack key={plugin} gap={4}>
-            <Text variant="caption" tone="muted">{plugin}</Text>
-            <ul aria-label={`Connections of ${plugin}`} className={styles.list}>
-              {held.map(({ id, name }) => (
+        {title}
+        <div role="status">
+          <Badge icon="loader-circle" spin label={CONNECTIONS.loading} />
+        </div>
+      </Stack>
+    );
+  }
+
+  // A list whose state is not known is not drawn as a list of switches that are off: the state of the list says so, and has the one way out.
+  if (phase === 'failed' || listed.phase === 'failed') {
+    const recordedFailed = phase === 'failed';
+    return (
+      <Stack gap={8}>
+        {title}
+        <EmptyState
+          compact
+          icon="triangle-alert"
+          title={recordedFailed ? CONNECTIONS.recordedFailed : CONNECTIONS.listFailed}
+          action={{
+            label: CONNECTIONS.retry,
+            onSelect: () => {
+              if (recordedFailed) {
+                void store.refresh();
+              } else {
+                setSerial(serial + 1);
+              }
+            },
+          }}
+          {...tip(recordedFailed ? CONNECTIONS.recordedFailedDetail : CONNECTIONS.listFailedDetail)}
+        />
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack gap={8}>
+      {title}
+      {rows.plugins.length === 0 && rows.unlisted.length === 0 ? <EmptyState compact icon="unplug" title={CONNECTIONS.empty} /> : null}
+      {rows.plugins.map(({ plugin, connections: held }) => (
+        <Stack key={plugin} gap={4}>
+          <Text variant="caption" tone="muted" data-ov-prose="data">{plugin}</Text>
+          <ul aria-label={CONNECTIONS.groupOf(plugin)} className={styles.list}>
+            {held.map(({ id, name }) => {
+              // What was read last stays until the next read; a connection that is not recorded any more shows none of it.
+              const why = isRecorded(recorded, { plugin, connection: id }) ? nothing.get(keyOf(plugin, id)) : undefined;
+              return (
                 <li key={id} className={styles.row}>
-                  <Text>{name}</Text>
-                  <Toggle label={`Record history of ${name}`} checked={isRecorded(recorded, { plugin, connection: id })} disabledReason={blocked} onCheckedChange={(on) => {
-                    void record(plugin, id, on);
-                  }} />
+                  <Text data-ov-prose="data">{name}</Text>
+                  <span className={styles.end}>
+                    {why === undefined ? null : <RecordsNothing why={why} />}
+                    {failed(keyOf(plugin, id))}
+                    <Toggle label={CONNECTIONS.toggle(name)} checked={isRecorded(recorded, { plugin, connection: id })} disabledReason={blocked} onCheckedChange={(on) => {
+                      void record(plugin, id, on);
+                    }} />
+                  </span>
                 </li>
-              ))}
-            </ul>
-          </Stack>
-        ))}
-        {rows.unlisted.length === 0 ? null : (
-          <Stack gap={4}>
-            <Text variant="caption" tone="muted">Not listed by their plugin now</Text>
-            <ul aria-label="Recorded connections no plugin lists" className={styles.list}>
-              {rows.unlisted.map(({ plugin, connection }) => (
-                <li key={`${plugin}\u0000${connection}`} className={styles.row}>
-                  <Stack gap={4}>
-                    <Text>{connection}</Text>
-                    <Text variant="caption" tone="muted">{plugin}</Text>
-                  </Stack>
-                  <Toggle label={`Record history of ${connection} of ${plugin}`} checked disabledReason={blocked} onCheckedChange={(on) => {
+              );
+            })}
+          </ul>
+        </Stack>
+      ))}
+      {rows.unlisted.length === 0 ? null : (
+        <Stack gap={4}>
+          <Text variant="caption" tone="muted">{CONNECTIONS.notListed}</Text>
+          <ul aria-label={CONNECTIONS.unlistedGroup} className={styles.list}>
+            {rows.unlisted.map(({ plugin, connection }) => (
+              <li key={keyOf(plugin, connection)} className={styles.row}>
+                <span className={styles.name}>
+                  <Badge icon="circle-dashed" label={CONNECTIONS.notListed} detail={CONNECTIONS.notListedDetail} />
+                  <Text data-ov-prose="data">{connection}</Text>
+                  <Chip size="small" tone="muted" data-ov-prose="data">{plugin}</Chip>
+                </span>
+                <span className={styles.end}>
+                  {failed(keyOf(plugin, connection))}
+                  <Toggle label={CONNECTIONS.toggleUnlisted(connection, plugin)} checked disabledReason={blocked} onCheckedChange={(on) => {
                     void record(plugin, connection, on);
                   }} />
-                </li>
-              ))}
-            </ul>
-          </Stack>
-        )}
-      </Stack>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Stack>
+      )}
     </Stack>
   );
 }

@@ -1,0 +1,25 @@
+@layer ov.shell {
+  /* One row: the disk, its two numbers and the button. The button and what it did stay at the end; the row wraps in a narrow page. */
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+    padding: var(--ov-spacing-6) var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .glyph {
+    display: inline-flex;
+    color: var(--ov-fg-muted);
+  }
+
+  .end {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin-inline-start: auto;
+  }
+}
