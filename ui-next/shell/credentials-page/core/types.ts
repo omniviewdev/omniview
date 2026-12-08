@@ -58,6 +58,13 @@ export type CredentialEvent =
   | { readonly kind: 'status'; readonly status: WireStatus }
   | { readonly kind: 'reset' };
 
+/** What `GetCredentialDeclarations` answers of a plugin: the types a person may enter, each with its fields (the SDK declares no label for a field and no display name for a type), and the longest label the host keeps, in bytes. `reason` says why there are no types while the plugin is not loaded. */
+export type WireDeclarations = {
+  readonly reason: string;
+  readonly maxLabelBytes: number;
+  readonly types: ReadonlyArray<{ readonly id: string; readonly fields: ReadonlyArray<{ readonly name: string; readonly secret: boolean; readonly required: boolean; readonly format: string; readonly multiline: boolean; readonly maxBytes: number }> }>;
+};
+
 /**
  * The credential service as the page needs it: a seam, so that a test and the probe's fixture answer from memory (`testing.ts`). The production one is `service.ts`.
  * Every read takes the signal that ends it: a read may wait on the keychain's prompt for as long as the person takes (the host holds the store's lock meanwhile), so a person must be able to give up on one.
@@ -79,6 +86,14 @@ export type CredentialsClient = {
   readonly reset: () => Promise<WireStatus>;
   /** `DeleteCredential`: removes one credential of a plugin, one the host cannot read and an issued one included. A connection bound to it is refused its next start until its slot is bound to another credential or cleared. Rejects with the host's error. */
   readonly remove: (plugin: string, id: string) => Promise<void>;
+  /** `GetCredentialDeclarations`: what the plugin lets a person enter, by type, with the fields of each; none, and the reason, while the plugin is not loaded or declares nothing. */
+  readonly declarations: (plugin: string, signal: AbortSignal) => Promise<WireDeclarations | null>;
+  /** `CreateCredential`: keeps a credential a person entered for the plugin; the material is the text of the fields of the type, and goes nowhere else. Rejects with the host's error. */
+  readonly create: (plugin: string, request: { readonly type: string; readonly label: string; readonly material: Readonly<Record<string, string>> }) => Promise<void>;
+  /** `ReplaceCredentialMaterial`: replaces everything a stored credential holds, checked against its type as a new credential's is. Rejects with the host's error. */
+  readonly replace: (plugin: string, id: string, material: Readonly<Record<string, string>>) => Promise<void>;
+  /** `RenameCredential`: gives a credential another label. Rejects with the host's error. */
+  readonly rename: (plugin: string, id: string, label: string) => Promise<void>;
   /** Calls `listener` when the page's events connection came back after it dropped (server mode: nothing told while it was down is replayed). Absent where there is no such connection. */
   readonly onReconnect?: ((listener: () => void) => () => void) | undefined;
 };

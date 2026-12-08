@@ -36,6 +36,7 @@
 //                               chain-hidden     the section of the credentials an issued credential reads is not drawn                         -> scene.chain
 //                               refusal-hidden   the notice of a refused connection under the credential's Used by is not drawn                -> scene.refusal
 //                               delete-hidden    the delete dialog is not drawn when Delete is pressed                                          -> scene.delete
+//                               secret-shown     a secret field of the entry form is drawn as plain text                                         -> scene.entry
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -54,6 +55,7 @@
 //   scene.chain       the chain, in the filled store: an issued credential shows the credential it reads (its name and state, the input it fills), a credential shows the issued credentials that read it, and a failure of an input names it and says what helps; no word says Unknown
 //   scene.refusal     a connection the host refused to start on a credential: the credential's detail says why, in one notice inside the detail that names the connection and holds the page's words for the host's code
 //   scene.delete      Delete in the detail of a credential asks first, in a dialog that names it and is inside the window; one nothing uses is confirmed in one press, one that connections use asks for its name before Delete works; Cancel asks the host nothing, and the confirmed deletion reaches the host once and takes the credential off the list
+//   scene.entry       the forms that enter a credential, replace what one holds and rename it: each opens in a sheet inside the window; the new credential's lists the declared types (one that needs several lines is off, as not yet), draws a secret field masked and the others as text, never has the secret anywhere in the page, and sends the host the material once; replacing says every required field is entered again; renaming starts from the credential's own name
 //   a11y.axe          axe-core finds no violation in the page, in every scene
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
@@ -84,7 +86,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -218,6 +220,7 @@ Object.assign(CONTROLS, {
   'chain-hidden': { section: 'scenes', scenes: ['filled'], named: 'scene.chain', allowed: ['scene.chain'], plant: style('[data-cu-part="inputs"] { display: none !important; }') },
   'refusal-hidden': { section: 'refusal', scenes: ['filled'], named: 'scene.refusal', allowed: ['scene.refusal'], plant: style('[data-cu-part="refusal"] { display: none !important; }') },
   'delete-hidden': { section: 'delete', scenes: ['filled'], named: 'scene.delete', allowed: ['scene.delete'], plant: style('dialog[data-cu-part="delete-dialog"] { display: none !important; }') },
+  'secret-shown': { section: 'entry', scenes: ['filled'], named: 'scene.entry', allowed: ['scene.entry'], plant: async (page) => page.evaluate(() => { for (const input of document.querySelectorAll('dialog[data-cu-part="entry"] input[type="password"]')) input.type = 'text'; }) },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -953,6 +956,111 @@ async function refusalSection(browser, engine, viewportName, viewport, origin, p
   return out;
 }
 
+const ENTRY_DIALOG = 'dialog[data-cu-part="entry"]';
+const ENTRY_SECRET = 'probe-secret-7f3a91c2';
+
+/** What the entry sheet says and holds now, or null when it is not open: its frame in the window, its title and words, the options of its type select (and whether each is off), each input with its type, label and (but a secret's) value, and whether the secret is anywhere in the page's markup. */
+const ENTRY_READ = ([selector, secret]) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const frame = (dialog.querySelector('[data-ov-part="frame"]') ?? dialog).getBoundingClientRect();
+  const type = [...dialog.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.value === 'core.basic/v1'));
+  return {
+    iw: window.innerWidth,
+    ih: window.innerHeight,
+    frame: { x: Math.round(frame.left), y: Math.round(frame.top), r: Math.round(frame.right), b: Math.round(frame.bottom), w: Math.round(frame.width) },
+    title: (dialog.querySelector('h2')?.textContent ?? '').trim(),
+    text: (dialog.textContent ?? '').replace(/\s+/g, ' ').trim(),
+    options: type === undefined ? [] : [...type.options].map((option) => ({ label: (option.textContent ?? '').trim(), off: option.disabled })),
+    inputs: [...dialog.querySelectorAll('input')].map((input) => ({ type: input.type, label: (input.labels?.[0]?.textContent ?? '').replace(/\s+/g, ' ').trim(), value: input.type === 'password' ? '' : input.value })),
+    leaked: document.documentElement.outerHTML.includes(secret),
+  };
+};
+
+/** The forms that enter a credential, replace what one holds and rename it. */
+async function entrySection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled');
+  const sheet = page.locator(ENTRY_DIALOG);
+  const read = async () => page.evaluate(ENTRY_READ, [ENTRY_DIALOG, ENTRY_SECRET]);
+  const arrives = async () => page.waitForSelector(`${ENTRY_DIALOG}[open]`, { timeout: 4000 }).then(() => true, () => false);
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const inWindow = (view) => view.frame.w > 200 && view.frame.x >= -1 && view.frame.y >= -1 && view.frame.r <= view.iw + 1 && view.frame.b <= view.ih + 1;
+  const detailButton = async (credential, name) => {
+    if (!(await page.evaluate(SELECT, credential))) return false;
+    await sleep(150);
+    await page.locator('[data-cu-part="detail"]').getByRole('button', { name }).click();
+    return arrives();
+  };
+  try {
+    for (const error of errors) fail('page.error', `entry: ${error}`);
+    // A new credential: the types the plugin declares, the fields of one, a secret masked and never in the page, and one call to the host.
+    await page.getByRole('button', { name: 'New credential' }).click();
+    if (!(await arrives())) fail('scene.entry', 'the sheet is not open after New credential was pressed');
+    else {
+      await sheet.locator('select:has(option[value="core.basic/v1"])').selectOption('core.basic/v1');
+      await sheet.getByLabel(/^Name/).fill('staging login');
+      await sheet.getByLabel(/^username/).fill('deploy');
+      await sheet.getByLabel(/^password/).fill(ENTRY_SECRET);
+      if (plant !== undefined) await plant(page);
+      const view = await read();
+      const password = view?.inputs.find((input) => input.label.startsWith('password'));
+      const username = view?.inputs.find((input) => input.label.startsWith('username'));
+      const lacks = [];
+      if (view === null || view.title !== 'New credential' || !inWindow(view)) lacks.push(`the sheet is ${JSON.stringify(view?.frame)} in a window of ${view?.iw} x ${view?.ih}, titled "${view?.title}" (wanted New credential, inside the window)`);
+      if (view !== null) {
+        const bearer = view.options.find((option) => option.label === 'Bearer token');
+        const certificate = view.options.find((option) => option.label === 'X.509 certificate (several lines: not yet)');
+        if (bearer === undefined || bearer.off || certificate === undefined || !certificate.off) lacks.push(`the types are ${JSON.stringify(view.options)} (wanted Bearer token on, and X.509 certificate (several lines: not yet) off)`);
+        if (password === undefined || password.type !== 'password' || username === undefined || username.type === 'password') lacks.push(`the secret field is ${JSON.stringify(password)} and the username ${JSON.stringify(username)} (wanted the secret masked and the username plain)`);
+        if (view.leaked) lacks.push('the secret is in the markup of the page (wanted nowhere)');
+      }
+
+      if (lacks.length > 0) fail('scene.entry', lacks.join('; '));
+      await shot('entry-form');
+      await sheet.getByRole('button', { name: 'Create' }).click();
+      await sleep(500);
+      const sent = await page.evaluate(() => window.__twin.calls.filter((call) => call.name === 'create').map((call) => ({ type: call.type, label: call.label, fields: Object.keys(call.material ?? {}).sort(), password: call.material?.password })));
+      const listed = await page.evaluate(SELECT, 'staging login');
+      if (sent.length !== 1 || sent[0].type !== 'core.basic/v1' || sent[0].label !== 'staging login' || sent[0].fields.join() !== 'password,username' || sent[0].password !== ENTRY_SECRET || !listed || (await read()) !== null) {
+        fail('scene.entry', `after Create the host was sent ${JSON.stringify(sent.map(({ password, ...rest }) => ({ ...rest, passwordIsWhatWasTyped: password === ENTRY_SECRET })))} (wanted one basic credential staging login with a password and a username), the credential is ${listed ? 'on' : 'not on'} the list (wanted on), the sheet is ${(await read()) === null ? 'gone' : 'open'} (wanted gone)`);
+      }
+    }
+
+    // Replacing says every required field is entered again.
+    if (!(await detailButton('ci-token', 'Replace values'))) fail('scene.entry', 'the sheet is not open after Replace values was pressed in the detail of ci-token');
+    else {
+      const view = await read();
+      if (view === null || view.title !== 'Replace values' || !inWindow(view) || !view.text.includes('Replaces everything it holds. Enter every required field again') || view.inputs.some((input) => input.type === 'password' && input.value !== '')) {
+        fail('scene.entry', `the replace sheet is ${JSON.stringify(view)} (wanted titled Replace values, inside the window, saying that every required field is entered again, with empty secrets)`);
+      }
+
+      await shot('entry-replace');
+      await sheet.getByRole('button', { name: 'Cancel' }).click();
+      await sleep(250);
+    }
+
+    // Renaming starts from the credential's own name.
+    if (!(await detailButton('ci-token', 'Rename credential'))) fail('scene.entry', 'the sheet is not open after Rename credential was pressed in the detail of ci-token');
+    else {
+      const view = await read();
+      if (view === null || view.title !== 'Rename credential' || !inWindow(view) || !view.inputs.some((input) => input.value === 'ci-token')) fail('scene.entry', `the rename sheet is ${JSON.stringify(view)} (wanted titled Rename credential, inside the window, with the name ci-token in its field)`);
+      await shot('entry-rename');
+      await sheet.getByRole('button', { name: 'Cancel' }).click();
+      await sleep(250);
+    }
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 const DELETE_DIALOG = 'dialog[data-cu-part="delete-dialog"]';
 
 /** What the delete dialog says and holds now, or null when it is not open: its frame in the window, its title, its words, its field for the name (when it has one, by its accessible name: its own label, what labels it by reference, or the label element that is for it) and whether Delete is off. */
@@ -1061,6 +1169,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'reset') return resetSection(browser, engine, viewportName, viewport, origin, plant, scenes ?? RESET_FLOWS);
   if (section === 'refusal') return refusalSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'delete') return deleteSection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'entry') return entrySection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }
 

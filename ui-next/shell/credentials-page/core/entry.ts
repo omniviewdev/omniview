@@ -1,0 +1,91 @@
+import { BOUNDS, plain } from './text';
+import type { WireDeclarations } from './types';
+import { entryOf, TYPE_WORDS } from './words';
+
+// What a person may enter, read from what the plugin declares (`GetCredentialDeclarations`): the types, each with its fields, and which of them the form can draw. A declaration has no label for a field and no display name for a type, so the form
+// names a field by its name and a type by the host's word for a canonical one, else by its id. What a person types lives in the form's state while it is open, and nowhere else: nothing here keeps, logs or echoes a value.
+
+export type EntryField = { readonly name: string; readonly secret: boolean; readonly required: boolean; readonly multiline: boolean; readonly maxBytes: number };
+
+export type EntryType = {
+  readonly id: string;
+  /** What a person calls it: the host's word for a canonical type, else the id. */
+  readonly word: string;
+  readonly fields: readonly EntryField[];
+  /** The form draws one line for each field, so a type with a field that takes several lines (a key, a certificate) is listed and cannot be entered here yet. */
+  readonly enterable: boolean;
+};
+
+export type Declared = { readonly types: readonly EntryType[]; readonly maxLabel: number };
+
+const MAX_TYPES = 64;
+const MAX_FIELDS = 32;
+/** The host's longest label, in bytes, for a host that does not say. */
+const DEFAULT_LABEL = 256;
+
+const positive = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0);
+
+/** The types of a plugin's declarations, bounded and cleaned: no type or field without a name, a bounded count of each. A plugin that is not loaded or declares nothing has none. */
+export function declaredOf(wire: WireDeclarations | null | undefined): Declared {
+  const types = (wire?.types ?? []).slice(0, MAX_TYPES).flatMap((type): EntryType[] => {
+    const id = plain(type.id, BOUNDS.type);
+    if (id === '') {
+      return [];
+    }
+
+    const fields = (type.fields ?? []).slice(0, MAX_FIELDS).flatMap((field): EntryField[] => {
+      const name = plain(field.name, BOUNDS.slot);
+      return name === '' ? [] : [{ name, secret: field.secret, required: field.required, multiline: field.multiline, maxBytes: positive(field.maxBytes) }];
+    });
+    return [{ id, word: entryOf(TYPE_WORDS, id) ?? id, fields, enterable: !fields.some((field) => field.multiline) }];
+  });
+  return { types, maxLabel: positive(wire?.maxLabelBytes) || DEFAULT_LABEL };
+}
+
+/** What a person typed: the label, and the text of each field by its name. A `Map`, because a field's name is the plugin's text and `constructor`, `toString` and `__proto__` are names an object already has. */
+export type Draft = { readonly label: string; readonly values: ReadonlyMap<string, string> };
+
+/** What is wrong with a draft, in short "Problem. Fix." lines: for the label, and for each field by its name. A value is never in a message. */
+export type Problems = { readonly label: string | undefined; readonly fields: ReadonlyMap<string, string> };
+
+const encoder = new TextEncoder();
+const bytesOf = (text: string): number => encoder.encode(text).length;
+
+export const hasProblems = (problems: Problems): boolean => problems.label !== undefined || problems.fields.size > 0;
+
+/**
+ * The host's rules, asked before anything is sent: a label of 1 byte to the host's longest (when the form has one), each required field present, no field longer than the type allows. The host checks the same again and has the last word.
+ * `type` is absent for a rename, which has no fields.
+ */
+export function problemsOf(type: EntryType | undefined, draft: Draft, maxLabel: number, labelled: boolean): Problems {
+  const fields = new Map<string, string>();
+  for (const field of type?.fields ?? []) {
+    const value = draft.values.get(field.name) ?? '';
+    if (field.required && value === '') {
+      fields.set(field.name, 'Required. Enter a value.');
+    } else if (field.maxBytes > 0 && bytesOf(value) > field.maxBytes) {
+      fields.set(field.name, `Too long. Use ${String(field.maxBytes)} bytes or fewer.`);
+    }
+  }
+
+  const label = draft.label.trim();
+  if (!labelled) {
+    return { label: undefined, fields };
+  }
+
+  return { label: label === '' ? 'Required. Name it.' : bytesOf(label) > maxLabel ? `Too long. Use ${String(maxLabel)} bytes or fewer.` : undefined, fields };
+}
+
+/** The material of a draft: the text of each declared field that has a value, as it was typed, as members of the object the host is sent (a field named `__proto__` is an own member of it, not its prototype). */
+export function materialOf(type: EntryType, draft: Draft): Record<string, string> {
+  return Object.fromEntries(type.fields.flatMap((field) => {
+    const value = draft.values.get(field.name) ?? '';
+    return value === '' ? [] : [[field.name, value]];
+  }));
+}
+
+/** What a person typed, without the secret fields of the type: what the form keeps once the host refused it. A refusal is no reason to keep a secret in the page, and the person types it again. */
+export function withoutSecrets(values: ReadonlyMap<string, string>, type: EntryType | undefined): ReadonlyMap<string, string> {
+  const secret = new Set((type?.fields ?? []).filter((field) => field.secret).map((field) => field.name));
+  return new Map([...values].filter(([name]) => !secret.has(name)));
+}
