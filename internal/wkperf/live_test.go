@@ -131,7 +131,8 @@ func TestStatusSaysWhenTheTraceStoppedBeingWritten(t *testing.T) {
 	status := r.status(time.Now())
 	require.True(t, status.Trace.Failed)
 	require.Equal(t, int64(2), status.Trace.Events, "nothing after the failure counts as recorded")
-	require.NotEqual(t, barKey(Status{}), barKey(status), "the bar draws a failed trace")
+	require.NotEqual(t, statusKey(Status{}), statusKey(status), "the bar draws a failed trace")
+	require.Equal(t, statusKey(status), r.key(), "the key read without a status is the key of the status")
 }
 
 func TestTheRateIsTheEventsOfEachSecond(t *testing.T) {
@@ -344,7 +345,7 @@ func TestTheStatusIsTheShapeThePageReads(t *testing.T) {
 	r.ObserveProcesses([]ProcessSample{{Key: "plugin:kube", Role: "plugin", Name: "kube", PID: 7, CPUNS: 0, RSS: 1 << 20, At: r.zero}})
 	detach := r.AttachInspector()
 	defer detach()
-	data, err := json.Marshal(r.Service().Status(false))
+	data, err := json.Marshal(r.Service().Status())
 	require.NoError(t, err)
 
 	var shape map[string]any
@@ -356,7 +357,7 @@ func TestTheStatusIsTheShapeThePageReads(t *testing.T) {
 	require.ElementsMatch(t, []string{"key", "role", "name", "pid", "cpu", "rss"}, keys(shape["processes"].([]any)[0].(map[string]any)))
 
 	// A list with nothing in it is an empty list, never null: the page reads its length.
-	empty, err := json.Marshal(startRecorder(t).Service().Status(false))
+	empty, err := json.Marshal(startRecorder(t).Service().Status())
 	require.NoError(t, err)
 	for _, list := range []string{`"clients":[]`, `"captures":[]`, `"processes":[]`, `"rate":[]`} {
 		require.Contains(t, string(empty), list)
@@ -383,7 +384,7 @@ func newTicks(t *testing.T) *ticks {
 	t.Helper()
 	r := startRecorder(t)
 	h := &ticks{r: r}
-	h.p = &publisher{recorder: r, lastKey: barKey(r.status(r.zero)), emit: func(name string, data any) {
+	h.p = &publisher{recorder: r, lastKey: r.key(), emit: func(name string, data any) {
 		h.names = append(h.names, name)
 		status, ok := data.(Status)
 		require.True(t, ok, "the payload is a Status value, as the registered event type asks")
@@ -426,9 +427,22 @@ func TestWhatTheBarDrawsIsToldOnceWhenItChanges(t *testing.T) {
 	require.Empty(t, h.told[1].Clients)
 }
 
+func TestARejectedBatchIsToldWhenNoWindowWatchesAndOnlyTheFirstTime(t *testing.T) {
+	h := newTicks(t)
+	require.False(t, h.p.tick(h.at(1)))
+
+	// Nothing else moves and no window looks: a batch the recorder refused is the one fact that changed, and the bar draws it as a warning.
+	require.Error(t, h.r.Service().Record([]ClientEvent{{Stage: "not a stage"}}))
+	require.True(t, h.p.tick(h.at(2)))
+	require.EqualValues(t, 1, h.told[0].Trace.Rejected)
+
+	require.Error(t, h.r.Service().Record([]ClientEvent{{Stage: "not a stage"}}))
+	require.False(t, h.p.tick(h.at(3)), "a second refusal is a number of the detail and not a change of the bar")
+}
+
 func TestTheNumberOfConnectionsOfAProgramIsNotWhatTheBarDraws(t *testing.T) {
 	r, ready := startListening(t)
-	p := &publisher{recorder: r, lastKey: barKey(r.status(r.zero)), emit: func(string, any) {}}
+	p := &publisher{recorder: r, lastKey: r.key(), emit: func(string, any) {}}
 	tool := newClient(t, ready, "wkperf-wails/0.3")
 	require.Equal(t, http.StatusOK, tool.get("/debug/wkperf/clock", nil))
 	require.True(t, p.tick(r.zero.Add(time.Second)))
@@ -441,7 +455,7 @@ func TestTheNumberOfConnectionsOfAProgramIsNotWhatTheBarDraws(t *testing.T) {
 
 func TestWatchingKeepsTheDetailComingEachTickForTheLeaseAndNoLonger(t *testing.T) {
 	h := newTicks(t)
-	h.r.watch(h.at(10))
+	h.r.watch("window-1", h.at(10))
 
 	var told []int
 	for second := 10; second <= 40; second++ {
@@ -454,40 +468,85 @@ func TestWatchingKeepsTheDetailComingEachTickForTheLeaseAndNoLonger(t *testing.T
 
 func TestAWatchThatIsAskedAgainOutlivesItsLease(t *testing.T) {
 	h := newTicks(t)
-	h.r.watch(h.at(0))
+	h.r.watch("window-1", h.at(0))
 	require.True(t, h.p.tick(h.at(1)))
-	h.r.watch(h.at(5))
+	h.r.watch("window-1", h.at(5))
 	require.True(t, h.p.tick(h.at(9)), "the lease of the second ask runs to 13")
 	require.True(t, h.p.tick(h.at(12)))
 	require.False(t, h.p.tick(h.at(14)), "and then no window asked")
 }
 
+func TestAWindowThatStopsShowingTheDetailEndsItAtOnceAndNotWhenItsLeaseRunsOut(t *testing.T) {
+	h := newTicks(t)
+	h.r.watch("window-1", h.at(0))
+	require.True(t, h.p.tick(h.at(1)))
+
+	h.r.unwatch("window-1")
+
+	require.False(t, h.p.tick(h.at(2)), "one second into a lease of eight, the window said it stopped looking")
+	require.False(t, h.p.tick(h.at(3)))
+}
+
+func TestEachWindowHoldsALeaseOfItsOwnSoOneStoppingDoesNotEndTheOthers(t *testing.T) {
+	h := newTicks(t)
+	h.r.watch("window-1", h.at(0))
+	h.r.watch("window-2", h.at(0))
+
+	h.r.unwatch("window-1")
+	require.True(t, h.p.tick(h.at(1)), "the second window still looks")
+	h.r.unwatch("window-2")
+	require.False(t, h.p.tick(h.at(2)), "and now none does")
+
+	// A window that stops without having looked, or stops twice, changes nothing.
+	h.r.unwatch("window-3")
+	h.r.unwatch("window-2")
+	require.False(t, h.p.tick(h.at(3)))
+}
+
+func TestTheLeasesAreBoundedWhateverThePagesCallThemselves(t *testing.T) {
+	r := startRecorder(t)
+	for window := range 5 * maxWindows {
+		r.watch(string(rune('A'+window)), r.zero.Add(time.Duration(window)*time.Millisecond))
+	}
+	require.LessOrEqual(t, len(r.live.leases), maxWindows)
+	require.Contains(t, r.live.leases, string(rune('A'+5*maxWindows-1)), "the newest window holds a lease: the one that was to end first made room")
+
+	// A window with no name, or one too long to be a name, is given none.
+	r.watch("", r.zero)
+	r.watch(strings.Repeat("w", maxWindowID+1), r.zero)
+	require.LessOrEqual(t, len(r.live.leases), maxWindows)
+	require.NotContains(t, r.live.leases, "")
+}
+
 func TestStatusesAreNumberedInTheOrderTheyWereHandedOut(t *testing.T) {
 	h := newTicks(t)
-	h.r.watch(h.at(0))
+	h.r.watch("window-1", h.at(0))
 	require.True(t, h.p.tick(h.at(1)))
-	handed := h.r.Service().Status(false)
+	handed := h.r.Service().Status()
 	require.True(t, h.p.tick(h.at(3)))
 
 	require.Less(t, h.told[0].Seq, handed.Seq)
 	require.Less(t, handed.Seq, h.told[1].Seq)
 }
 
-func TestAskingForTheStatusWithWatchStartsTheLeaseAndWithoutDoesNot(t *testing.T) {
+func TestWatchingStartsTheLeaseOfTheWindowAndReadingOnceDoesNot(t *testing.T) {
 	r := startRecorder(t)
 	svc := r.Service()
 
-	svc.Status(false)
+	svc.Status()
 	require.False(t, r.watching(time.Now()))
-	svc.Status(true)
+	svc.Watch("window-1")
 	require.True(t, r.watching(time.Now()))
+	svc.Unwatch("window-1")
+	require.False(t, r.watching(time.Now()))
+	svc.Watch("window-1")
 	require.False(t, r.watching(time.Now().Add(watchLease+time.Second)))
 }
 
 func TestThePublisherStopsWhenTheRecorderCloses(t *testing.T) {
 	r, err := Start(filepath.Join(t.TempDir(), "trace.ndjson"), "")
 	require.NoError(t, err)
-	r.watch(time.Now())
+	r.watch("window-1", time.Now())
 	tickSource := make(chan time.Time)
 	var mu sync.Mutex
 	var count int
@@ -517,7 +576,7 @@ func TestAStatusNeverCarriesTheCapability(t *testing.T) {
 	r, ready := startListening(t)
 	tool := newClient(t, ready, "wkperf-wails/0.3")
 	require.Equal(t, http.StatusOK, tool.get("/debug/wkperf/clock", nil))
-	data, err := json.Marshal(r.Service().Status(true))
+	data, err := json.Marshal(r.Service().Watch("window-1"))
 	require.NoError(t, err)
 	require.NotContains(t, string(data), ready.Token)
 	require.NotContains(t, string(data), "Authorization")
@@ -542,14 +601,13 @@ func TestTheTraceIsRevealedByTheHostAndNeverByAPath(t *testing.T) {
 	require.ErrorContains(t, r.Service().RevealTrace(), "server-mode")
 }
 
-// BenchmarkPublisherTick is the host's whole cost of one second of a watched status: the tick (the trace's series, the status, the key) and the JSON of the event as Wails sends it, with six processes holding a minute of
-// history each, two clients and a capture.
-func BenchmarkPublisherTick(b *testing.B) {
+// benchPublisher is a publisher over a recorder with six processes that hold a minute of history each, an attached Inspector (a client and a capture), and `emit` for what it tells.
+func benchPublisher(b *testing.B, emit func(data any)) (*Recorder, *publisher) {
+	b.Helper()
 	r, err := Start(filepath.Join(b.TempDir(), "trace.ndjson"), "")
 	require.NoError(b, err)
 	b.Cleanup(r.Close)
-	detach := r.AttachInspector()
-	defer detach()
+	b.Cleanup(r.AttachInspector())
 	for second := range historyLen {
 		samples := make([]ProcessSample, 0, 6)
 		for _, key := range []string{"host", "plugin:kube", "plugin:aws", "plugin:containers", "webcontent", "gpu"} {
@@ -557,15 +615,21 @@ func BenchmarkPublisherTick(b *testing.B) {
 		}
 		r.ObserveProcesses(samples)
 	}
-	r.watch(r.zero.Add(time.Hour))
+	return r, &publisher{recorder: r, lastKey: r.key(), emit: func(_ string, data any) { emit(data) }}
+}
+
+// BenchmarkPublisherTick is the host's whole cost of one second of a watched status: the tick (the trace's series, the status, the key) and the JSON of the event as Wails sends it.
+func BenchmarkPublisherTick(b *testing.B) {
 	var bytes int
-	p := &publisher{recorder: r, lastKey: barKey(r.status(r.zero)), emit: func(_ string, data any) {
-		encoded, marshalErr := json.Marshal(data)
-		if marshalErr != nil {
-			b.Fatal(marshalErr)
+	r, p := benchPublisher(b, func(data any) {
+		encoded, err := json.Marshal(data)
+		if err != nil {
+			b.Fatal(err)
 		}
 		bytes = len(encoded)
-	}}
+	})
+	// The lease outlasts every iteration: the clock of the benchmark runs a second for each of them, and a lease of an hour would end after the first few thousand, after which the tick would tell nobody.
+	r.watch("bench", r.zero.Add(50*365*24*time.Hour))
 
 	b.ReportAllocs()
 	second := 0
@@ -574,4 +638,16 @@ func BenchmarkPublisherTick(b *testing.B) {
 		p.tick(r.zero.Add(time.Duration(second) * time.Second))
 	}
 	b.ReportMetric(float64(bytes), "payload-bytes")
+}
+
+// BenchmarkPublisherTickWhenNobodyLooks is the host's whole cost of one second in which no window watches and nothing the bar draws changes, which is nearly every second of a capture: the trace's series and the key, and no status.
+func BenchmarkPublisherTickWhenNobodyLooks(b *testing.B) {
+	r, p := benchPublisher(b, func(any) { b.Fatal("a tick that tells nobody told") })
+
+	b.ReportAllocs()
+	second := 0
+	for b.Loop() {
+		second++
+		p.tick(r.zero.Add(time.Duration(second) * time.Second))
+	}
 }

@@ -20,15 +20,19 @@ import (
 
 // This file holds what the window's profiling indicator shows live (ui-next/perf): the trace the recorder writes, the clients of its listener and of the native Inspector, the captures in progress and the
 // host's processes. The page reads nothing on a timer. The recorder samples and keeps the last minute of each series itself, and tells the page by an event (StatusEvent) when what the status bar draws
-// changes, and once a second while a window says it is looking at the detail (Service.Status with watch).
+// changes, and once a second while a window says it is looking at the detail (Service.Watch).
 
 const (
 	// StatusEvent is the Wails event the status is published on.
 	StatusEvent = "wkperf/status"
 	// publishInterval is the one tick of the publisher, and an event is never sent but on a tick: the slowest the page learns of a change, and the fastest it is told anything. At most one event a second.
 	publishInterval = time.Second
-	// watchLease is how long one watching call keeps the detail coming. A page that shows the detail asks again before it ends; a page that is closed or gone does not, and the detail stops.
+	// watchLease is how long one watching call keeps the detail coming for the window that made it. A page that shows the detail asks again before it ends and ends it when it stops showing the detail; a page that is gone does not, and its lease runs out.
 	watchLease = 8 * time.Second
+	// maxWindows is the most leases the recorder holds, so that no page can grow them: a lease for one more window takes the place of the one that ends first.
+	maxWindows = 16
+	// maxWindowID is the longest name of a window the recorder takes.
+	maxWindowID = 64
 	// historyLen is the samples one series keeps, one a second: the last minute.
 	historyLen = 60
 )
@@ -179,9 +183,9 @@ type liveState struct {
 	conns      map[string]*connection
 	inspectors map[uint64]time.Time
 	nextID     uint64
-	// watchedUntil is the end of the lease, in nanoseconds on the recorder's clock; zero until somebody watches.
-	watchedUntil atomic.Int64
-	seq          atomic.Uint64
+	// leases holds the end of the lease of each window that shows the detail, in nanoseconds on the recorder's clock.
+	leases map[string]int64
+	seq    atomic.Uint64
 }
 
 // traceStats counts what was written. It is guarded by the recorder's lock, which every write holds.
@@ -364,21 +368,33 @@ func (r *Recorder) sample(now time.Time) {
 
 // status makes the status as of now. Its Seq is the caller's to number.
 func (r *Recorder) status(now time.Time) Status {
-	status := Status{UptimeMS: now.Sub(r.zero).Milliseconds(), Clients: []Client{}, Captures: []Capture{}, Processes: []ProcessRow{}}
+	status := Status{UptimeMS: now.Sub(r.zero).Milliseconds(), Processes: []ProcessRow{}}
 	r.mu.Lock()
 	status.Trace = TraceStatus{Bytes: r.stats.bytes, Events: r.stats.events, Marks: r.stats.marks, Dropped: r.stats.dropped, Rejected: r.stats.rejected, Failed: r.writeErr != nil}
 	r.mu.Unlock()
+	status.Clients, status.Captures = r.attached()
+
+	l := &r.live
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	status.Trace.Rate = l.rate.read()
+	status.Processes = r.processRowsLocked()
+	return status
+}
+
+// attached is who is attached and what is being captured, each in the order a status lists them: all that the bar draws of either.
+func (r *Recorder) attached() ([]Client, []Capture) {
+	clients, captures := []Client{}, []Capture{}
 	cpu, execTrace := r.captureStates()
 	for _, state := range []captureState{cpu, execTrace} {
 		if state.Active && state.Start != nil {
-			status.Captures = append(status.Captures, Capture{Kind: state.Kind, StartMS: state.Start.TS / int64(time.Millisecond), DurationMS: state.duration.Milliseconds()})
+			captures = append(captures, Capture{Kind: state.Kind, StartMS: state.Start.TS / int64(time.Millisecond), DurationMS: state.duration.Milliseconds()})
 		}
 	}
 
 	l := &r.live
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	status.Trace.Rate = l.rate.read()
 	groups := make(map[string]*Client)
 	var inspector *Client
 	for _, conn := range l.conns {
@@ -399,24 +415,23 @@ func (r *Recorder) status(now time.Time) Status {
 		}
 		inspector.Conns++
 		inspector.SinceMS = min(inspector.SinceMS, since.Sub(r.zero).Milliseconds())
-		status.Captures = append(status.Captures, Capture{Kind: captureWebKit, StartMS: since.Sub(r.zero).Milliseconds(), DurationMS: 0})
+		captures = append(captures, Capture{Kind: captureWebKit, StartMS: since.Sub(r.zero).Milliseconds(), DurationMS: 0})
 	}
 	for _, client := range groups {
-		status.Clients = append(status.Clients, *client)
+		clients = append(clients, *client)
 	}
 	if inspector != nil {
-		status.Clients = append(status.Clients, *inspector)
+		clients = append(clients, *inspector)
 	}
-	sort.Slice(status.Clients, func(i, j int) bool {
-		a, b := status.Clients[i], status.Clients[j]
+	sort.Slice(clients, func(i, j int) bool {
+		a, b := clients[i], clients[j]
 		if a.SinceMS != b.SinceMS {
 			return a.SinceMS < b.SinceMS
 		}
 		return a.Kind+a.Agent < b.Kind+b.Agent
 	})
-	sort.SliceStable(status.Captures, func(i, j int) bool { return status.Captures[i].StartMS < status.Captures[j].StartMS })
-	status.Processes = r.processRowsLocked()
-	return status
+	sort.SliceStable(captures, func(i, j int) bool { return captures[i].StartMS < captures[j].StartMS })
+	return clients, captures
 }
 
 // processRowsLocked is the sampled processes, in the order they were read. The caller holds the live lock.
@@ -442,28 +457,89 @@ func (r *Recorder) number(status Status) Status {
 	return status
 }
 
-// watch extends the lease of the detail from now.
-func (r *Recorder) watch(now time.Time) {
-	r.live.watchedUntil.Store(int64(now.Sub(r.zero) + watchLease))
+// watch gives a window a lease on the detail from now, or renews the one it holds. A window with no usable name is given none.
+func (r *Recorder) watch(window string, now time.Time) {
+	if window == "" || len(window) > maxWindowID {
+		return
+	}
+	at := int64(now.Sub(r.zero))
+	l := &r.live
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.leases == nil {
+		l.leases = make(map[string]int64)
+	}
+	if _, held := l.leases[window]; !held && len(l.leases) >= maxWindows {
+		l.makeRoom(at)
+	}
+	l.leases[window] = at + int64(watchLease)
 }
 
-// watching says whether a window asked for the detail lately.
+// makeRoom frees one lease: the leases that ended go, and when every one still runs, the one that ends first. The caller holds the live lock.
+func (l *liveState) makeRoom(at int64) {
+	oldest := ""
+	for window, until := range l.leases {
+		if until <= at {
+			delete(l.leases, window)
+		} else if oldest == "" || until < l.leases[oldest] {
+			oldest = window
+		}
+	}
+	if len(l.leases) >= maxWindows {
+		delete(l.leases, oldest)
+	}
+}
+
+// unwatch ends the lease of a window that stopped showing the detail: the detail stops with the next tick, unless another window still holds a lease.
+func (r *Recorder) unwatch(window string) {
+	l := &r.live
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.leases, window)
+}
+
+// watching says whether a window holds a lease on the detail now. The leases that ended are dropped as they are found.
 func (r *Recorder) watching(now time.Time) bool {
-	return int64(now.Sub(r.zero)) < r.live.watchedUntil.Load()
+	at := int64(now.Sub(r.zero))
+	l := &r.live
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for window, until := range l.leases {
+		if at < until {
+			return true
+		}
+		delete(l.leases, window)
+	}
+	return false
 }
 
-// barKey is what the status bar draws: which clients and captures there are, and whether the trace lost events or failed. The rest of a status is detail, which the bar does not draw.
-func barKey(status Status) string {
+// barKey is what the status bar draws: which clients and captures there are, and whether the trace lost events (the page's queue overflowed, or batches were refused as invalid) or failed. The rest of a status is detail, which
+// the bar does not draw.
+func barKey(clients []Client, captures []Capture, dropped, rejected, failed bool) string {
 	var key strings.Builder
-	for _, client := range status.Clients {
+	for _, client := range clients {
 		key.WriteString(client.Kind + ":" + client.Agent + ",")
 	}
 	key.WriteByte('|')
-	for _, capture := range status.Captures {
+	for _, capture := range captures {
 		key.WriteString(capture.Kind + ",")
 	}
-	key.WriteString("|" + strconv.FormatBool(status.Trace.Dropped > 0) + strconv.FormatBool(status.Trace.Failed))
+	key.WriteString("|" + strconv.FormatBool(dropped) + strconv.FormatBool(rejected) + strconv.FormatBool(failed))
 	return key.String()
+}
+
+// statusKey is the bar's key of a status that was made.
+func statusKey(status Status) string {
+	return barKey(status.Clients, status.Captures, status.Trace.Dropped > 0, status.Trace.Rejected > 0, status.Trace.Failed)
+}
+
+// key is the bar's key of the recorder now, read without making a status: the series and the processes of one are not needed to know whether the bar changed, which is all that a tick that tells nobody asks.
+func (r *Recorder) key() string {
+	clients, captures := r.attached()
+	r.mu.Lock()
+	dropped, rejected, failed := r.stats.dropped > 0, r.stats.rejected > 0, r.writeErr != nil
+	r.mu.Unlock()
+	return barKey(clients, captures, dropped, rejected, failed)
 }
 
 // publisher decides what the page is told, once a tick.
@@ -473,21 +549,20 @@ type publisher struct {
 	lastKey  string
 }
 
-// tick is one tick of the publisher: it takes the trace's series, and tells the page when what the bar draws changed or a window watches the detail. It says whether it told.
+// tick is one tick of the publisher: it takes the trace's series, and tells the page when what the bar draws changed or a window watches the detail. It says whether it told. A tick that tells nobody makes no status.
 func (p *publisher) tick(now time.Time) bool {
 	r := p.recorder
 	r.sample(now)
-	status := r.status(now)
-	key := barKey(status)
-	if key == p.lastKey && !r.watching(now) {
+	if r.key() == p.lastKey && !r.watching(now) {
 		return false
 	}
+	status := r.status(now)
 	p.emit(StatusEvent, r.number(status))
-	p.lastKey = key
+	p.lastKey = statusKey(status)
 	return true
 }
 
-// Publish tells emit the recorder's status on StatusEvent: when what the status bar draws changes, and once a second while a window watches the detail (Service.Status). Nothing is sent otherwise, so a window that
+// Publish tells emit the recorder's status on StatusEvent: when what the status bar draws changes, and once a second while a window watches the detail (Service.Watch). Nothing is sent otherwise, so a window that
 // shows only the bar is told nothing while a capture runs. It stops when the recorder closes. A nil recorder is disabled.
 func (r *Recorder) Publish(emit func(name string, data any)) {
 	if r == nil {
@@ -502,7 +577,7 @@ func (r *Recorder) Publish(emit func(name string, data any)) {
 
 // publish runs the publisher over a source of ticks, until the recorder closes.
 func (r *Recorder) publish(emit func(name string, data any), ticks <-chan time.Time) {
-	p := &publisher{recorder: r, emit: emit, lastKey: barKey(r.status(time.Now()))}
+	p := &publisher{recorder: r, emit: emit, lastKey: r.key()}
 	for {
 		select {
 		case <-r.closed:
@@ -513,14 +588,22 @@ func (r *Recorder) publish(emit func(name string, data any), ticks <-chan time.T
 	}
 }
 
-// Status is the recorder's status now, for a page that has just loaded or that opens the detail. With watch it also keeps the detail coming for the next few seconds, by StatusEvent once a second: a window asks again
-// before that ends for as long as it shows the detail.
-func (s *Service) Status(watch bool) Status {
+// Status is the recorder's status now, for a page that has just loaded: an event that came before it was there is not told again. It keeps nothing coming.
+func (s *Service) Status() Status {
+	return s.Recorder.number(s.Recorder.status(time.Now()))
+}
+
+// Watch is the recorder's status now, and a lease on the detail for the window named: StatusEvent comes once a second for the next few seconds, however little changes. A window that shows the detail asks again before the lease ends
+// and calls Unwatch when it stops showing it. The name is the window's own, so that one window that stops showing the detail does not end the lease of another.
+func (s *Service) Watch(window string) Status {
 	now := time.Now()
-	if watch {
-		s.Recorder.watch(now)
-	}
+	s.Recorder.watch(window, now)
 	return s.Recorder.number(s.Recorder.status(now))
+}
+
+// Unwatch ends the lease of the window named, for a window that stopped showing the detail.
+func (s *Service) Unwatch(window string) {
+	s.Recorder.unwatch(window)
 }
 
 // RevealTrace shows the trace file in the file manager. It takes no path: the file is the recorder's own, so no page can use it to show another.
