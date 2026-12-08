@@ -275,6 +275,28 @@ type ingestProvider struct {
 	// "phase" and no tracking for it, as a plugin built on an SDK that predates the declarations does.
 	facts   map[string][]resourcev2.FactField
 	history map[string]*resourcev2.HistoryPolicy
+	// refuse, when set, is asked before a session is opened: an error it returns is what the plugin answers the host, as it
+	// does for a credential that cannot read what a session lists.
+	refuse func(resourcev2.SourceOpenRequest) error
+}
+
+func (p *ingestProvider) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
+	p.mu.Lock()
+	refuse := p.refuse
+	p.mu.Unlock()
+	if refuse != nil {
+		if err := refuse(request); err != nil {
+			return nil, err
+		}
+	}
+	return p.scriptedSourceProvider.OpenSourceStream(ctx, request)
+}
+
+// refusing makes the plugin refuse every session the function says it refuses.
+func (p *ingestProvider) refusing(refuse func(resourcev2.SourceOpenRequest) error) {
+	p.mu.Lock()
+	p.refuse = refuse
+	p.mu.Unlock()
 }
 
 func (p *ingestProvider) Features(context.Context) (resourcev2.FeatureSet, error) {

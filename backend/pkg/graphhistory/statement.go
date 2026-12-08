@@ -73,6 +73,9 @@ type statementEnvelope struct {
 		Nodes []statementNode `json:"nodes"`
 		Edges []statementEdge `json:"edges"`
 	} `json:"graph"`
+	Meta struct {
+		Unobserved []statementRef `json:"unobserved"`
+	} `json:"meta"`
 }
 
 type statementColumn struct {
@@ -80,13 +83,24 @@ type statementColumn struct {
 	Type string `json:"type"`
 }
 
+// statementRef names a resource, or with no name a population, as the envelope does: the environment, the type, the scope key and the name.
+type statementRef struct {
+	Env   string `json:"env"`
+	Kind  string `json:"kind"`
+	Scope string `json:"scope"`
+	Name  string `json:"name"`
+}
+
 type statementNode struct {
+	Ref            statementRef      `json:"ref"`
 	Labels         map[string]string `json:"labels"`
 	WithheldLabels []string          `json:"withheld_labels"`
 }
 
 type statementEdge struct {
-	Label string `json:"label"`
+	Label  string       `json:"label"`
+	SrcRef statementRef `json:"src_ref"`
+	DstRef statementRef `json:"dst_ref"`
 }
 
 // Validate refuses an answer to a statement that breaks the rules of this package, so that the host and a test of an
@@ -102,20 +116,87 @@ type statementEdge struct {
 //
 // The text of an error says which rule was broken and nothing of what the envelope holds.
 func (r StatementResult) Validate() error {
+	envelope, err := r.parse()
+	if err != nil {
+		return err
+	}
+	return envelope.validate()
+}
+
+// ValidateWithin is [StatementResult.Validate], and refuses besides an answer whose graph holds a resource, or names a resource at
+// the end of a relationship, that the allow list does not hold, a node or a relationship end that names none, and a population
+// that the answer says was not observed and the allow list does not hold. The statement was given the allow list and reads
+// nothing outside it, so the host holds the answer to it as it holds the answer of every other read: it is the part of the rule
+// that can be checked of an answer that the host does not build. A cell of a row that holds text, a number or a time names no
+// resource, so that part of the answer rests on the implementation, which must read nothing outside the list.
+func (r StatementResult) ValidateWithin(allow []Population) error {
+	envelope, err := r.parse()
+	if err != nil {
+		return err
+	}
+	if err = envelope.validate(); err != nil {
+		return err
+	}
+	return envelope.within(allow)
+}
+
+// parse reads the envelope of an answer, and refuses one that is not the version this package describes.
+func (r StatementResult) parse() (*statementEnvelope, error) {
 	if r.EnvelopeVersion != StatementEnvelopeVersion {
-		return answerBroken("the envelope is not of the version this host reads")
+		return nil, answerBroken("the envelope is not of the version this host reads")
+	}
+	if err := exactEnvelope(r.Envelope); err != nil {
+		return nil, err
 	}
 	var envelope statementEnvelope
 	if err := json.Unmarshal(r.Envelope, &envelope); err != nil {
-		return answerBroken("the envelope is not the JSON object this package describes")
+		return nil, answerBroken("the envelope is not the JSON object this package describes")
 	}
 	if envelope.Version != StatementEnvelopeVersion {
-		return answerBroken("the envelope says another version than the answer")
+		return nil, answerBroken("the envelope says another version than the answer")
 	}
-	if err := envelope.validateGraph(); err != nil {
+	return &envelope, nil
+}
+
+func (e *statementEnvelope) validate() error {
+	if err := e.validateGraph(); err != nil {
 		return err
 	}
-	return envelope.validateRows()
+	return e.validateRows()
+}
+
+// within refuses a graph that holds a resource the allow list does not, and a population that is not observed and is not in the list.
+func (e *statementEnvelope) within(allow []Population) error {
+	for _, node := range e.Graph.Nodes {
+		if !allowHolds(allow, node.Ref) {
+			return answerBroken("a node of the graph is a resource that the allow list does not hold")
+		}
+	}
+	for _, edge := range e.Graph.Edges {
+		if !allowHolds(allow, edge.SrcRef) || !allowHolds(allow, edge.DstRef) {
+			return answerBroken("a relationship of the graph has an end that the allow list does not hold")
+		}
+	}
+	for _, population := range e.Meta.Unobserved {
+		if !(Unit{Type: population.Kind, Scope: population.Scope}).Within(Environment(population.Env), allow) {
+			return answerBroken("a population that is not observed is one that the allow list does not hold")
+		}
+	}
+	return nil
+}
+
+// allowHolds reports whether a population of the list holds the resource a reference names. A reference that names none holds nothing.
+func allowHolds(allow []Population, ref statementRef) bool {
+	if ref.Env == "" || ref.Kind == "" || ref.Name == "" {
+		return false
+	}
+	resource := Ref{Environment: Environment(ref.Env), Type: ref.Kind, Scope: ref.Scope, Name: ref.Name}
+	for _, population := range allow {
+		if population.Covers(resource) {
+			return true
+		}
+	}
+	return false
 }
 
 // validateGraph refuses a node or a relationship of the graph that holds what the history does not.

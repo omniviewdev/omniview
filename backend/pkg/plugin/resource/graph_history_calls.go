@@ -104,18 +104,38 @@ func validateGraphHistoryInstant(at graphhistory.Instant) error {
 	return nil
 }
 
-// checkGraphHistoryBounds refuses an answer that is larger than the bounds the history was asked to keep to. The history is not
-// trusted to have kept them: what a window is sent is bounded here too.
-func checkGraphHistoryBounds(count, maximum int, coverage graphhistory.Coverage) error {
+// checkGraphHistoryBounds refuses an answer that is larger than the bounds the history was asked to keep to, and one whose
+// coverage names a population that the caller may not read. The history is not trusted to have kept to either: what a window
+// is sent is held to them here too.
+func checkGraphHistoryBounds(count, maximum int, coverage graphhistory.Coverage, allow []graphhistory.Population) error {
 	if count > maximum || len(coverage.Unobserved) > graphhistory.MaxUnobserved {
 		return resourcev2.NewError("INTERNAL", "Graph history returned more than the request allows.")
+	}
+	for _, population := range coverage.Unobserved {
+		if !(graphhistory.Unit{Type: population.Type, Scope: population.Scope}).Within(population.Environment, allow) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a population the caller may not read.")
+		}
+	}
+	return nil
+}
+
+// checkGraphHistoryCatalogTypes refuses a catalog that counts a type that no population of the allow list holds: that there is such
+// a type is something the caller may not know. The names of relationships and label keys name no population, so what they count rests
+// on the history, which must count nothing outside the list.
+func checkGraphHistoryCatalogTypes(types []graphhistory.CatalogEntry, allow []graphhistory.Population) error {
+	for _, entry := range types {
+		if !slices.ContainsFunc(allow, func(population graphhistory.Population) bool { return population.Type == entry.Name }) {
+			return resourcev2.NewError("INTERNAL", "Graph history counted a type the caller may not read.")
+		}
 	}
 	return nil
 }
 
 // Info says whether the history can be read, and why not when it cannot. A request that names a connection also asks
 // whether recording is on for it; one that names none asks about the history as a whole. An unavailable history is an
-// answer and never an error, so a window can ask before it shows anything.
+// answer and never an error, so a window can ask before it shows anything. What it says of a connection is what that
+// connection observes: the start of the history is told only to a connection that reaches something of it, and a connection
+// that reaches nothing is told nothing of the environment it shares. The size and the settings are those of the whole history.
 func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfoRequest) (GraphHistoryInfo, error) {
 	target := GraphHistoryTarget{PluginID: request.PluginID, Route: request.Route, Reference: nil}
 	if err := validateGraphHistoryTarget(target, targetOptional); err != nil {
@@ -146,6 +166,10 @@ func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfo
 			result.Recording = s.ingest.recording(target.PluginID, target.Route.Connection)
 			if s.reachOf(ctx, call) == nil {
 				result.HistoryStart = historyStartOf(info.Horizons, call.reach.Environment)
+			} else {
+				// A connection that reaches nothing is told nothing of when the history it shares began, in whichever field: with one
+				// environment the usage says it too. The sizes stay.
+				result.Usage.HistoryStart = ""
 			}
 		}
 		return nil
@@ -191,7 +215,7 @@ func (s *GraphHistoryService) History(ctx context.Context, request GraphHistoryR
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
 		}
-		if err = checkGraphHistoryBounds(len(out.Versions), graphhistory.MaxHistoryVersions, out.Coverage); err != nil {
+		if err = checkGraphHistoryBounds(len(out.Versions), graphhistory.MaxHistoryVersions, out.Coverage, call.reach.Allow); err != nil {
 			return err
 		}
 		for i := range out.Versions {
@@ -207,6 +231,9 @@ func (s *GraphHistoryService) History(ctx context.Context, request GraphHistoryR
 
 // Neighbourhood returns the resources around one resource as of an instant, or now, and the edges between them. The
 // first node is the resource itself. Every resource of the answer is admitted again for the caller before it is returned.
+// A resource of a type, or of a scope, that the connection does not observe is not returned, and nor is a relationship that
+// reaches one: a view draws no line to a resource it cannot be shown. A resource of a type that the connection does not
+// observe is answered as a resource of a type that was never recorded.
 func (s *GraphHistoryService) Neighbourhood(ctx context.Context, request GraphHistoryNeighbourhoodRequest) (GraphHistoryNeighbourhood, error) {
 	if err := validateGraphHistoryTarget(request.Target, targetResource); err != nil {
 		return GraphHistoryNeighbourhood{}, err
@@ -219,18 +246,22 @@ func (s *GraphHistoryService) Neighbourhood(ctx context.Context, request GraphHi
 		if err := s.reachOf(ctx, call); err != nil {
 			return err
 		}
+		root := subject(call.reach, *request.Target.Reference)
 		out, err := s.backend.Neighbourhood(ctx, graphhistory.NeighbourhoodQuery{
-			Root: subject(call.reach, *request.Target.Reference), At: request.At, Up: request.Up, Down: request.Down,
+			Root: root, At: request.At, Up: request.Up, Down: request.Down,
 			Relationships: request.Relationships, MaxNodes: request.MaxNodes, Allow: call.reach.Allow,
 		})
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
 		}
-		if err = checkGraphHistoryBounds(len(out.Nodes), graphhistory.MaxNeighbourhoodNodes, out.Coverage); err != nil {
+		if err = checkGraphHistoryBounds(len(out.Nodes), graphhistory.MaxNeighbourhoodNodes, out.Coverage, call.reach.Allow); err != nil {
 			return err
 		}
 		if err = checkGraphHistoryNodes(out.Nodes); err != nil {
 			return err
+		}
+		if len(out.Nodes) > 0 && out.Nodes[0].Ref != root {
+			return resourcev2.NewError("INTERNAL", "Graph history did not answer with the resource first.")
 		}
 		result, err = s.translateNeighbourhood(ctx, call, out)
 		return err
@@ -332,7 +363,7 @@ func (s *GraphHistoryService) find(ctx context.Context, call *graphHistoryCall, 
 	if err != nil {
 		return GraphHistoryMatches{}, s.backendError(ctx, call.operation, err)
 	}
-	if err = checkGraphHistoryBounds(len(out.Matches), graphhistory.MaxFindResults, out.Coverage); err != nil {
+	if err = checkGraphHistoryBounds(len(out.Matches), graphhistory.MaxFindResults, out.Coverage, call.reach.Allow); err != nil {
 		return GraphHistoryMatches{}, err
 	}
 	if err = checkGraphHistoryFound(out.Matches, &asked); err != nil {
@@ -427,7 +458,8 @@ func (s *GraphHistoryService) translateFind(ctx context.Context, call *graphHist
 
 // Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a
 // page at a time. The neighbours are those of the resource as it was at the start of the window and as it was at its
-// end: a resource linked to it only inside the window may be missing.
+// end: a resource linked to it only inside the window may be missing. As for a neighbourhood, a resource that the
+// connection does not observe, and a relationship that reaches one, is not among them.
 func (s *GraphHistoryService) Changes(ctx context.Context, request GraphHistoryChangesRequest) (GraphHistoryChanges, error) {
 	if err := validateGraphHistoryTarget(request.Target, targetResource); err != nil {
 		return GraphHistoryChanges{}, err
@@ -453,7 +485,7 @@ func (s *GraphHistoryService) Changes(ctx context.Context, request GraphHistoryC
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
 		}
-		if err = checkGraphHistoryBounds(len(out.Nodes)+len(out.Links), graphhistory.MaxChangeEntries, out.Coverage); err != nil {
+		if err = checkGraphHistoryBounds(len(out.Nodes)+len(out.Links), graphhistory.MaxChangeEntries, out.Coverage, call.reach.Allow); err != nil {
 			return err
 		}
 		result, err = s.translateChanges(ctx, call, out)
@@ -492,7 +524,8 @@ func (s *GraphHistoryService) translateChanges(ctx context.Context, call *graphH
 
 // Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
 // been observed and when it was not within a window, so that a view never draws what nobody saw as what did not
-// change. A population that is named must be one the caller may read, and its answer is held to what was named.
+// change. A population that is named must be one the caller may read, and its answer is held to what was named. The
+// populations it finds are those the connection observes, and no other the environment holds.
 func (s *GraphHistoryService) Coverage(ctx context.Context, request GraphHistoryCoverageRequest) (graphhistory.CoverageResult, error) {
 	if err := validateGraphHistoryTarget(request.Target, targetConnection); err != nil {
 		return graphhistory.CoverageResult{}, err
@@ -530,10 +563,13 @@ func (s *GraphHistoryService) Coverage(ctx context.Context, request GraphHistory
 		if len(units) > 0 {
 			maximum = len(units)
 		}
-		if err = checkGraphHistoryBounds(len(out.Populations), maximum, out.Coverage); err != nil {
+		if err = checkGraphHistoryBounds(len(out.Populations), maximum, out.Coverage, call.reach.Allow); err != nil {
 			return err
 		}
 		if err = checkGraphHistoryNamed(out.Populations, call.reach.Environment, units); err != nil {
+			return err
+		}
+		if err = checkGraphHistoryReadable(out.Populations, call.reach.Allow); err != nil {
 			return err
 		}
 		if err = checkGraphHistoryFirstObserved(out.Populations); err != nil {
@@ -580,6 +616,18 @@ func checkGraphHistoryNamed(populations []graphhistory.PopulationCoverage, envir
 	return nil
 }
 
+// checkGraphHistoryReadable refuses an answer to a coverage read that holds a population the caller may not read, whether the
+// read named units or discovered them. The history is not trusted to have kept to what it was allowed to read.
+func checkGraphHistoryReadable(populations []graphhistory.PopulationCoverage, allow []graphhistory.Population) error {
+	for _, coverage := range populations {
+		unit := graphhistory.Unit{Type: coverage.Population.Type, Scope: coverage.Population.Scope}
+		if !unit.Within(coverage.Population.Environment, allow) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a population the caller may not read.")
+		}
+	}
+	return nil
+}
+
 // checkGraphHistoryFirstObserved refuses an answer that puts a gap, or observation, before its population was first observed: the
 // time before that is before the history of the population, which is never a gap. The history is not trusted to have kept to it.
 // A population with no first observation is held to nothing: it was never observed.
@@ -620,7 +668,8 @@ func checkGraphHistoryNodes(nodes []graphhistory.Node) error {
 }
 
 // Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the versioned
-// envelope of the history, which the host checks against the rules of the seam and passes on. It is for the host's own Graph page: a plugin's views use the typed reads.
+// envelope of the history, which the host checks against the rules of the seam, and against the allow list for every resource
+// and population it names, and passes on. It is for the host's own Graph page: a plugin's views use the typed reads.
 //
 // A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor
 // can show what is wrong beside the text, whether the statement was to run or to be explained. Any other failure is
@@ -647,7 +696,7 @@ func (s *GraphHistoryService) Statement(ctx context.Context, request GraphHistor
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
 		}
-		if err = out.Validate(); err != nil {
+		if err = out.ValidateWithin(call.reach.Allow); err != nil {
 			// The text of the error says which rule of the seam was broken in fixed words, and holds nothing of the answer.
 			s.log.Warnw(ctx, "graph history returned an answer to a statement that breaks the seam", "operation", call.operation, "rule", err.Error())
 			return resourcev2.NewError("INTERNAL", "Graph history returned an answer that cannot be shown.")
@@ -716,7 +765,7 @@ func validateGraphHistoryStatement(request GraphHistoryStatementRequest) error {
 }
 
 // Catalog lists the resource types, relationships and label keys that what the caller may read holds, with counts,
-// for completion and filters.
+// for completion and filters. A type the connection does not observe is not listed, and nothing of it is counted.
 func (s *GraphHistoryService) Catalog(ctx context.Context, request GraphHistoryCatalogRequest) (graphhistory.CatalogResult, error) {
 	if err := validateGraphHistoryTarget(request.Target, targetOptional); err != nil {
 		return graphhistory.CatalogResult{}, err
@@ -730,7 +779,10 @@ func (s *GraphHistoryService) Catalog(ctx context.Context, request GraphHistoryC
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)
 		}
-		if err = checkGraphHistoryBounds(max(len(out.Types), len(out.Relationships), len(out.LabelKeys)), graphhistory.MaxCatalogEntries, out.Coverage); err != nil {
+		if err = checkGraphHistoryBounds(max(len(out.Types), len(out.Relationships), len(out.LabelKeys)), graphhistory.MaxCatalogEntries, out.Coverage, call.reach.Allow); err != nil {
+			return err
+		}
+		if err = checkGraphHistoryCatalogTypes(out.Types, call.reach.Allow); err != nil {
 			return err
 		}
 		result = out

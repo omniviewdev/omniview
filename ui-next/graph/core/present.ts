@@ -1,5 +1,5 @@
 import { MICROS, parseInstant, type RangePresetValue, type StatusSummaryItem, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryDetails, GraphHistoryOlderDetails, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
+import type { GraphHistoryDetails, GraphHistoryOlderDetails, GraphHistoryRecording, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 import { MAX_DEPTH } from '../route';
 import { ACCESS, AXIS, BANNER, CANVAS, causeWord, COMPARE, detailsWord, FAILURE, FINDER, HISTORY, ignoredWord, INSPECTOR, RECORDED, STATUS_LINE, stateWords } from '../words';
 import { MAX_NODES, type GraphSnapshot } from './model';
@@ -418,6 +418,20 @@ export function recordedOf(state: GraphSnapshot): { readonly kinds: readonly Rec
       .sort((a, b) => a.label.localeCompare(b.label)),
     unrecorded: recording.unrecordedRelationships,
   };
+}
+
+/**
+ * How many of the kinds the host means to record with the connection it records now. A kind counts when the host follows it, or would but for the connection's own access (it is stopped, or the plugin could list only part of it); one the host will
+ * not record at all (no identity that outlives the connection, over the limit, no list by scope) is not one it meant to.
+ */
+export function recordedKinds(recording: GraphHistoryRecording): { readonly recorded: number; readonly meant: number } {
+  const meant = recording.types.filter((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted' || type.state === 'incomplete' || type.state === 'stopped');
+  return { recorded: meant.filter((type) => type.state === 'recording').length, meant: meant.length };
+}
+
+/** Whether the connection's own access lets the host read none of its kinds: each is stopped, or listed only in part. Nothing is read with the connection, whatever other connections to the same system recorded. */
+export function withoutAccess(recording: GraphHistoryRecording): boolean {
+  return recording.types.length > 0 && recording.types.every((type) => type.state === 'stopped' || type.state === 'incomplete');
 }
 
 /**

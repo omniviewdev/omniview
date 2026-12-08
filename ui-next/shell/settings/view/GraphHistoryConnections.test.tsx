@@ -104,4 +104,12 @@ describe('GraphHistoryConnections', () => {
 
     expect(await screen.findByText('No plugin lists a connection yet.')).toBeInTheDocument();
   });
+
+  it('says that a connection is recorded and read only as far as its own access reaches, and that inside that it shows what any connection recorded, and from before its access began', async () => {
+    const host = hostWith('[]');
+    render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} />);
+
+    expect(await screen.findByText(/recorded, and read, only as far as its own access reaches/)).toBeInTheDocument();
+    expect(screen.getByText(/including what other connections to the same system recorded and what was recorded before its own access began/)).toBeInTheDocument();
+  });
 });

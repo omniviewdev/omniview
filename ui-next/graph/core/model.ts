@@ -445,10 +445,14 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return { kind: 'not-connected' };
     }
 
+    // A kind is followed while the host reads it with this connection. The environment the host names is shared by every connection to the same system, so its being named promises nothing of this one: when no kind is followed, because each is one the host will not record or one the connection's own access does not let it read, nothing is recorded with it and waiting would be a dead end.
+    const following = recording.types.some((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted');
+    if (recording.types.length > 0 && !following) {
+      return { kind: 'unrecordable', recording };
+    }
+
     if (!recording.environment) {
-      // No environment is named until a kind is recorded: when every kind the host planned is one it will not record, none ever will be, and waiting for it would be a dead end.
-      const refused = recording.types.length > 0 && recording.types.every((type) => type.state === 'noEnvironment' || type.state === 'overLimit' || type.state === 'unsupportedScope');
-      return refused ? { kind: 'unrecordable', recording } : { kind: 'starting' };
+      return { kind: 'starting' };
     }
 
     return { kind: 'ready', recording, historyStart: value.historyStart, depth: value.neighbourhoodDepth >= 1 ? Math.min(MAX_DEPTH, value.neighbourhoodDepth) : FALLBACK_DEPTH };
@@ -489,7 +493,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const finderOf = (access: Access): FinderView => {
     const types: FinderType[] = access.kind === 'ready'
-      ? access.recording.types.filter((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted' || type.state === 'stopped').map((type) => ({ id: type.type, label: namesOf(kindNames)(type.type), partial: type.partial })).sort((a, b) => a.label.localeCompare(b.label))
+      ? access.recording.types.filter((type) => type.state === 'recording' || type.state === 'starting' || type.state === 'interrupted' || type.state === 'incomplete' || type.state === 'stopped').map((type) => ({ id: type.type, label: namesOf(kindNames)(type.type), partial: type.partial })).sort((a, b) => a.label.localeCompare(b.label))
       : [];
     const chosen = ui.finderType !== undefined && types.some((type) => type.id === ui.finderType) ? ui.finderType : undefined;
     return { types, type: chosen, text: finderText, results: finderResults, includeRemoved: includesRemoved() };
@@ -769,7 +773,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     compareBase = '';
 
     const base = JSON.stringify([request.plugin, request.connection, request.resource === undefined ? '' : addressKeyOf(request.resource), request.at ?? null, depthOf(access), retries.graph]);
-    const key = JSON.stringify([base, refreshes]);
+    const kindState = kindStateOf(access, request.resource);
+    const key = JSON.stringify([base, refreshes, kindState ?? '']);
     if (graphLane.key() === key) {
       return;
     }
@@ -785,7 +790,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         graph = { kind: 'ready', data: { read: outcome.answer, at, readMs: Math.max(0, Math.round(clock.tick() - began)), readAt: instantFromMillis(clock.now()) }, refreshing: false, stale: undefined };
       } else {
         const problem = problemOf(outcome.error);
-        graph = refreshing && was.kind === 'ready' ? { ...was, refreshing: false, stale: problem } : problem.kind === 'not-found' ? { kind: 'absent', problem } : { kind: 'failed', problem };
+        graph = refreshing && was.kind === 'ready' ? { ...was, refreshing: false, stale: problem } : absentOr(problem, kindState);
       }
 
       sync();
@@ -793,12 +798,25 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     });
   };
 
+  /** What the host does with the kind of a resource, as the access says it: nothing is said until the host has said what it records of the connection. */
+  const kindStateOf = (access: Access, subject: { readonly type: string } | undefined): string | undefined => {
+    if (subject === undefined || (access.kind !== 'ready' && access.kind !== 'unrecordable')) {
+      return undefined;
+    }
+
+    return access.recording.types.find((type) => type.type === subject.type)?.state;
+  };
+
+  /** A resource the history answers is not there for is absent only while the host records its kind: while it is listing it, trying it again or reading only part of it, the resource is not being read, and the read is made again when the kind is recording. */
+  const absentOr = (problem: Problem, state: string | undefined): { readonly kind: 'absent'; readonly problem: Problem } | { readonly kind: 'failed'; readonly problem: Problem } => (problem.kind === 'not-found' && (state === undefined || state === 'recording') ? { kind: 'absent', problem } : { kind: 'failed', problem });
+
   /** The graph at two times and the changes between them, read as one: what is drawn is the union of the two neighbourhoods, marked. Until it is read the canvas says it is loading, and one that was read is drawn while it is read again. */
   const syncCompare = (asked: GraphHistoryNeighbourhoodRequest, access: Access): void => {
     const from = request.at ?? '';
     const to = request.compare ?? '';
     const base = JSON.stringify([request.plugin, request.connection, request.resource === undefined ? '' : addressKeyOf(request.resource), from, to, depthOf(access), retries.graph]);
-    const key = JSON.stringify([base, to === 'live' ? refreshes : 0]);
+    const kindState = kindStateOf(access, request.resource);
+    const key = JSON.stringify([base, to === 'live' ? refreshes : 0, kindState ?? '']);
     if (compareLane.key() === key) {
       return;
     }
@@ -823,8 +841,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           compareView = was;
           graph = { ...wasGraph, refreshing: false, stale: problem };
         } else {
-          compareView = problem.kind === 'not-found' ? { kind: 'absent', problem } : { kind: 'failed', problem };
-          graph = problem.kind === 'not-found' ? { kind: 'absent', problem } : { kind: 'failed', problem };
+          compareView = absentOr(problem, kindState);
+          graph = absentOr(problem, kindState);
         }
       }
 
@@ -1052,7 +1070,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     const target = { pluginID: request.plugin, route: { connection: request.connection } };
-    const versionsKey = JSON.stringify([base, historyCursor, retries.history]);
+    const kindState = kindStateOf(access, subject);
+    const versionsKey = JSON.stringify([base, historyCursor, retries.history, kindState ?? '']);
     if (historyLane.key() !== versionsKey) {
       const before = historyCursor !== '' && versions.kind === 'ready' ? versions : undefined;
       versions = before === undefined ? { kind: 'loading' } : { ...before, more: { kind: 'reading' } };
@@ -1063,7 +1082,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           versions = { kind: 'ready', versions: [...(before?.versions ?? []), ...page.versions], more: page.next === '' ? { kind: 'end' } : { kind: 'available' }, scanCut: (before?.scanCut ?? false) || page.truncation.causes.includes('scan') };
         } else {
           const problem = problemOf(outcome.error);
-          versions = before === undefined ? (problem.kind === 'not-found' ? { kind: 'absent', problem } : { kind: 'failed', problem }) : { ...before, more: { kind: 'failed', problem } };
+          versions = before === undefined ? absentOr(problem, kindState) : { ...before, more: { kind: 'failed', problem } };
         }
 
         emit();
@@ -1191,19 +1210,28 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const ticker = (): void => {
     tick += 1;
     const access = accessOf(setupFor());
-    if (access.kind === 'starting' || access.kind === 'unrecordable') {
+    // A resource whose kind the host is listing, trying again or reads only in part cannot be read yet: the access is asked again each tick, so that the read is made again as soon as the kind is recording.
+    const state = kindStateOf(access, request.resource);
+    if (access.kind === 'starting' || access.kind === 'unrecordable' || state === 'starting' || state === 'interrupted' || state === 'incomplete') {
       retries.access += 1;
       sync();
       emit();
       return;
     }
 
-    if (tick % (FOLLOW_MS / TICK_MS) === 0 && request.at === undefined && access.kind === 'ready' && request.resource !== undefined && graph.kind === 'ready' && !graphLane.busy()) {
+    if (tick % (FOLLOW_MS / TICK_MS) !== 0 || access.kind !== 'ready') {
+      return;
+    }
+
+    // What the host records with the connection changes under an open page (a credential is refused, a kind stops), and what a read reaches with it, so the access is asked again on the tick that follows live: the page does not say "Recording" over what can no longer be read for longer than that.
+    retries.access += 1;
+    if (request.at === undefined && request.resource !== undefined && graph.kind === 'ready' && !graphLane.busy()) {
       nowMs = clock.now();
       refreshes += 1;
-      sync();
-      emit();
     }
+
+    sync();
+    emit();
   };
 
   return {

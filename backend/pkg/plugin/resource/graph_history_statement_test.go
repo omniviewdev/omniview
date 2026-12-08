@@ -45,6 +45,11 @@ func statementRowAt(t *testing.T, document map[string]any, index int) []any {
 	return statementList(t, statementList(t, document["rows"])[index])
 }
 
+// statementRefOf names a pod of the cluster the tests read as the envelope of a statement does.
+func statementRefOf(name string) map[string]any {
+	return map[string]any{"env": string(historyEnvironment), "kind": "pods", "scope": "namespace=default", "name": name}
+}
+
 // statementAnswer is the answer of a history that keeps every rule of the seam, with the pieces a test changes.
 func statementAnswer(t *testing.T, change func(*testing.T, map[string]any)) graphhistory.StatementResult {
 	t.Helper()
@@ -59,8 +64,8 @@ func statementAnswer(t *testing.T, change func(*testing.T, map[string]any)) grap
 			[]any{map[string]any{"string": "web-2"}, map[string]any{"string": "payments"}},
 		},
 		"graph": map[string]any{
-			"nodes": []any{map[string]any{"labels": map[string]any{"app": "web"}, "withheld_labels": []any{"owner"}}},
-			"edges": []any{map[string]any{"type": "owns", "label": "owned by", "inverse": true}},
+			"nodes": []any{map[string]any{"ref": statementRefOf("web-1"), "labels": map[string]any{"app": "web"}, "withheld_labels": []any{"owner"}}},
+			"edges": []any{map[string]any{"src_ref": statementRefOf("web-1"), "dst_ref": statementRefOf("web-2"), "type": "owns", "label": "owned by", "inverse": true}},
 		},
 		"meta": map[string]any{"live": false, "complete": true},
 	}

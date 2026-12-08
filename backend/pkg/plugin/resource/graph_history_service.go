@@ -71,10 +71,22 @@ type GraphHistorySettings interface {
 // and since when each population was observed. It is the only way a window reaches the history, and it records nothing:
 // the ingest of the host does.
 //
-// Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the
-// route's current catalog, the history is asked for the populations the caller may read now, and every resource that
-// comes back is admitted again before it is shown. A result says how far to trust it: the populations that were not
-// observed, whether it reaches before the history starts, and which bound cut it.
+// A connection reads from the history only what that connection is itself observing now. A population, a type and a scope, is
+// in the reach of a call only while one of the connection's own sources holds a listing of exactly that population that the
+// history took, that was whole when it was taken and has stayed whole, and follows it: not starting, not interrupted, not stopped,
+// not refused by the plugin, not listed in part, not waiting for the history to be listed again, and planned from the catalog as
+// it is. The history is shared by every connection to the same environment, and sharing changes nothing for what a connection
+// does not observe: a connection whose credential cannot read a type or a scope reads nothing of it. Inside the populations it
+// observes it reads everything the history holds, whichever connection recorded it and however long ago: reach is by population,
+// not by time. The reach is computed for every call from what the sources observe at that moment and is cached nowhere. A call
+// about a kind of the connection's plan that it does not observe now is answered UNAVAILABLE, which a page may ask again; any
+// other call that reaches nothing is answered as a call about a type that was never recorded.
+//
+// Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the route's
+// current catalog, the history is asked for the populations the caller may read now, and the resource a call is about is refused
+// before the history is asked when it lies outside them. Every resource that comes back is admitted again before it is shown, and
+// refused when it lies outside those populations. A result says how far to trust it: the populations that were not observed,
+// whether it reaches before the history starts, and which bound cut it.
 type GraphHistoryService struct {
 	realm             invocation.ContextScope
 	boundary          *invocation.Boundary
@@ -260,7 +272,10 @@ func requireTrustedUI(ctx context.Context) error {
 	return nil
 }
 
-// reachOf computes the reach of a call, and checks the allow list it returns.
+// reachOf computes the reach of a call, and checks the allow list it returns. A call about a resource is about one the caller may
+// read: a resource of a type or a scope outside the list is answered as one that was never recorded, before the history is asked
+// anything, so that what the history says of the neighbours or the versions of a resource it was not allowed to read is never
+// passed on.
 func (s *GraphHistoryService) reachOf(ctx context.Context, call *graphHistoryCall) error {
 	reach, err := s.reach(ctx, call.target)
 	if err != nil {
@@ -271,6 +286,9 @@ func (s *GraphHistoryService) reachOf(ctx context.Context, call *graphHistoryCal
 	}
 	if err = graphhistory.ValidateAllow(reach.Allow); err != nil {
 		return s.backendError(ctx, call.operation, err)
+	}
+	if reference := call.target.Reference; reference != nil && !graphHistoryAllowed(reach.Allow, subject(reach, *reference)) {
+		return s.backendError(ctx, call.operation, graphhistory.ErrNotFound)
 	}
 	call.reach = reach
 	return nil
@@ -301,6 +319,9 @@ func scopeEntries(scope []resourcev2.ScopeEntry) []graphhistory.ScopeEntry {
 // named for the caller, or that the boundary refuses, fails the whole call and is never shown. The key of its address
 // is the host's own, the one a live record of the resource carries.
 func (s *GraphHistoryService) resourceOf(ctx context.Context, call *graphHistoryCall, ref graphhistory.Ref) (GraphHistoryResource, error) {
+	if !graphHistoryAllowed(call.reach.Allow, ref) {
+		return GraphHistoryResource{}, resourcev2.NewError("INTERNAL", "Graph history returned a resource the caller may not read.")
+	}
 	if known, ok := call.located[ref]; ok {
 		return known, nil
 	}

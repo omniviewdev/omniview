@@ -34,7 +34,9 @@ export const CONNECTION = {
   recording: 'Recording',
   notRecording: 'Not recording',
   starting: 'Starting to record',
+  recordingSome: (recorded: number, meant: number): string => `Recording ${recorded} of ${meant} kinds`,
   unrecordable: 'Nothing can be recorded',
+  withoutAccess: 'Nothing can be recorded with this connection’s access',
   waiting: 'Recording when connected',
   none: 'No connection records history.',
 } as const;
@@ -101,7 +103,9 @@ export const typeStateWord = (state: GraphHistoryTypeState): string => {
     case 'interrupted':
       return 'Interrupted, trying again';
     case 'stopped':
-      return 'Stopped';
+      return 'Stopped: this connection can’t read it';
+    case 'incomplete':
+      return 'Listed in part: not read until the whole list is';
     case 'noEnvironment':
       return 'Not recorded: no identity that outlives the connection';
     case 'overLimit':
@@ -504,6 +508,12 @@ export const ACCESS = {
     icon: 'triangle-alert',
     title: (name: string): string => `Nothing of ${name} can be recorded yet`,
     hint: 'Recording is on, but the host can’t record any kind of this connection, so history can’t start. Each kind is listed with the reason. History starts when one of them can be recorded. This page asks again every few seconds.',
+    kinds: 'Kinds of this connection',
+  },
+  withoutAccess: {
+    icon: 'triangle-alert',
+    title: (name: string): string => `Nothing of ${name} can be recorded with its access`,
+    hint: 'Recording is on, but this connection can’t read any kind of its resources, so the host records nothing with it, and shows nothing that other connections to the same system recorded. Each kind is listed with its state. This page asks again every few seconds.',
     kinds: 'Kinds of this connection',
   },
   failed: { title: 'Graph history couldn’t be read', retry: 'Try again' },

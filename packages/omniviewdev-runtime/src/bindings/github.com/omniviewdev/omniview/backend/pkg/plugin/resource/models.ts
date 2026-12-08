@@ -2498,6 +2498,13 @@ export enum GraphHistoryTypeState {
      * its name or its scope is one the history cannot hold.
      */
     GraphHistoryTypeUnsupportedScope = "unsupportedScope",
+
+    /**
+     * GraphHistoryTypeIncomplete means the host follows the type but holds no complete listing of it: the plugin could list only
+     * part of it. The host records what it sees, and the history of the type is not read for the connection until a listing is
+     * complete.
+     */
+    GraphHistoryTypeIncomplete = "incomplete",
 };
 
 /**

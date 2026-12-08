@@ -122,6 +122,68 @@ describe('the access to a connection’s history', () => {
     expect(none.model.getSnapshot().access.kind).toBe('starting');
   });
 
+  it('is unrecordable, though the host names an environment, when the connection’s own access lets it follow no kind: what other connections to the same system recorded is not read with it', async () => {
+    const stopped = recording({
+      environment: true,
+      types: [
+        { type: 'widgets', state: 'stopped', partial: false },
+        { type: 'sprockets', state: 'stopped', partial: false },
+        { type: 'gadgets', state: 'unsupportedScope', partial: false },
+      ],
+    });
+    const made = await opened({}, info({ recording: stopped }));
+    expect(made.model.getSnapshot().access).toEqual({ kind: 'unrecordable', recording: stopped });
+    expect(made.host.calls.neighbourhood).toHaveLength(0);
+
+    // A kind that the host follows, or is about to follow, makes the connection one that records.
+    for (const state of ['recording', 'starting', 'interrupted'] as const) {
+      const following = await opened({}, info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'stopped', partial: false }, { type: 'sprockets', state, partial: false }] }) }));
+      expect(following.model.getSnapshot().access.kind, state).toBe('ready');
+    }
+  });
+
+  it('is unrecordable when every kind is stopped or listed only in part, and ready when one is recorded', async () => {
+    const partial = recording({ environment: true, types: [{ type: 'widgets', state: 'incomplete', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] });
+    const unreadable = await opened({}, info({ recording: partial }));
+    expect(unreadable.model.getSnapshot().access).toEqual({ kind: 'unrecordable', recording: partial });
+
+    const readable = await opened({}, info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'incomplete', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
+    expect(readable.model.getSnapshot().access.kind).toBe('ready');
+  });
+
+  it('asks for the access again on the tick that follows live, so that a page that was ready does not say Recording over what can no longer be read', async () => {
+    const made = await opened();
+    expect(made.model.getSnapshot().access.kind).toBe('ready');
+    expect(made.host.calls.info).toHaveLength(1);
+
+    made.timers.tick(5);
+    expect(made.host.calls.info).toHaveLength(1);
+    made.timers.tick(1);
+    expect(made.host.calls.info).toHaveLength(2);
+    expect(made.model.getSnapshot().access.kind, 'the last answer stays until the new one comes').toBe('ready');
+
+    made.host.calls.info[1]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'stopped', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] }) }));
+    await settle();
+    expect(made.model.getSnapshot().access.kind).toBe('unrecordable');
+  });
+
+  it('is not absent while the host is not recording the kind of the resource: it asks again each tick, and reads the resource again when the kind is recording', async () => {
+    const listing = recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] });
+    const made = await opened({}, info({ recording: listing }));
+    made.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
+    await settle();
+    expect(made.model.getSnapshot().graph.kind, 'a kind that is being listed has no record that says nothing was recorded').toBe('failed');
+
+    made.timers.tick(1);
+    expect(made.host.calls.info, 'the access is asked again while the kind is being listed').toHaveLength(2);
+    made.host.calls.info[1]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
+    await settle();
+    expect(made.host.calls.neighbourhood, 'and the resource is read again once the kind is recording').toHaveLength(2);
+    made.host.calls.neighbourhood[1]?.resolve(READ);
+    await settle();
+    expect(made.model.getSnapshot().graph.kind).toBe('ready');
+  });
+
   it('asks again while no kind can be recorded, and reads the graph when one can, and reads the names of the kinds it lists', async () => {
     const made = await opened({}, info({ recording: recording({ environment: false, types: [{ type: 'widgets', state: 'unsupportedScope', partial: false }] }) }));
     expect(made.host.calls.info).toHaveLength(1);
@@ -1055,6 +1117,15 @@ describe('the History view', () => {
     absent.host.calls.history[0]?.reject(NOT_FOUND);
     await settle();
     expect(absent.model.getSnapshot().history.versions.kind).toBe('absent');
+  });
+
+  it('does not say the versions are absent while the host is not recording the kind of the resource', async () => {
+    const listing = recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] });
+    const made = await opened({ params: ROUTE }, info({ recording: listing }));
+    made.host.calls.history[0]?.reject(NOT_FOUND);
+    await settle();
+
+    expect(made.model.getSnapshot().history.versions.kind).toBe('failed');
   });
 
   it('says the gaps could not be read, which the list does not draw as none, and reads them again on retry', async () => {

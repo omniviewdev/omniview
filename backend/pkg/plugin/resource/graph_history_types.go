@@ -122,6 +122,10 @@ const (
 	// GraphHistoryTypeUnsupportedScope means the type has no single list of its members that the host can name by scope, or
 	// its name or its scope is one the history cannot hold.
 	GraphHistoryTypeUnsupportedScope GraphHistoryTypeState = "unsupportedScope"
+	// GraphHistoryTypeIncomplete means the host follows the type but holds no complete listing of it: the plugin could list only
+	// part of it. The host records what it sees, and the history of the type is not read for the connection until a listing is
+	// complete.
+	GraphHistoryTypeIncomplete GraphHistoryTypeState = "incomplete"
 )
 
 // GraphHistoryRequest asks for the versions of one resource, newest first.

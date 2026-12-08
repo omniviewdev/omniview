@@ -18,7 +18,10 @@ const (
 	ReasonNotInBuild Reason = "notInBuild"
 )
 
-// Info is what a host learns of the history before it asks for any of it.
+// Info is what a host learns of the history before it asks for any of it. It is about the history as a whole and carries no allow
+// list: the host decides what of it a caller is told. The size and the settings are the whole history's and are for the person; the
+// horizon of an environment is told to a connection only while that connection reaches a population of the environment, because
+// the environment is shared by every connection to the same system and a connection that reads none of it is told nothing of it.
 type Info struct {
 	// Available is true when reads and writes can be served. When it is false, Reason says why, and no other field
 	// is set.

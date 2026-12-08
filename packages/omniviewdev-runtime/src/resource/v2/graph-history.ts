@@ -46,7 +46,7 @@ export type GraphHistoryInfo = {
 };
 
 /** What the host does with one type of a connection: it follows it, or it says why not. */
-export type GraphHistoryTypeState = 'recording' | 'starting' | 'interrupted' | 'stopped' | 'noEnvironment' | 'overLimit' | 'unsupportedScope';
+export type GraphHistoryTypeState = 'recording' | 'starting' | 'interrupted' | 'stopped' | 'noEnvironment' | 'overLimit' | 'unsupportedScope' | 'incomplete';
 
 export type GraphHistoryRecordedType = {
   readonly type: string;

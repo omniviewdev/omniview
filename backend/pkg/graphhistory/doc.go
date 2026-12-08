@@ -16,6 +16,27 @@
 // that an implementation never hands an empty list to a backend that reads one as unrestricted. Every read carries a
 // context with a deadline, and requests are held to the bounds in this package before they arrive.
 //
+// What a caller may read is what its own connection observes now. Connections of one plugin to one system share an environment, and
+// so one history, but they may not share what they can read. The host puts a population in the list only while a source of the
+// connection itself holds an accepted listing of exactly that population that was whole when it was taken and has stayed whole (a
+// session that says later that it lists only part of the type ends it), and follows it; it leaves out a population that is starting,
+// stopped, failed, awaiting a listing that was asked for again, or planned from a catalog that has since changed, and, for a type
+// that is written scope by scope, every scope the connection did not list. A resource outside the list does not exist for the read:
+// a resource is not found, a node or a link whose far end is outside the list is not returned, a population outside it is not
+// counted and is not named as unobserved, and a coverage that discovers names only populations of the list.
+//
+// Reach is by population, and not by time or by author. Inside the populations of its list a connection reads everything the
+// history holds of them, whichever connection recorded it and however long ago: a credential that can list a population today reads
+// its whole recorded past. What the host writes is never narrowed to what one connection reads.
+//
+// The host does not rest on an implementation to keep to the list for what it can check of an answer. The resource a call is about
+// is refused before the history is asked when it is outside the list, a neighbourhood answers with its root first, and the
+// resources and populations that an answer names, and the types that a catalog counts, are held to the list
+// ([StatementResult.ValidateWithin] for a statement, which also refuses an envelope that names a member twice or in two spellings):
+// an answer that names one outside it is refused as the fault of the implementation and never shown. What it cannot check rests on
+// the implementation: the text, numbers and JSON of the cells of a statement, its explain output and notices, and what a catalog
+// counts of relationships and label keys.
+//
 // Every result says how far to trust it: [Coverage] names the populations that were not observed, and says when the
 // read reaches before the history starts, and [Truncation] says which bound cut the answer. Unknown is never drawn
 // as unchanged. A node's [NodeState] says whether a resource still exists, so that a view never offers a live
@@ -99,8 +120,10 @@
 // # What a statement answers
 //
 // A statement is the one read whose answer the host does not build: the implementation runs the text a person wrote and returns the
-// result as one JSON envelope ([StatementResult]) that the window reads. The host checks the envelope with [StatementResult.Validate]
-// and passes it on. It translates nothing in it and never learns how an implementation keeps what it holds, so every statement of the
+// result as one JSON envelope ([StatementResult]) that the window reads. The host checks the envelope with [StatementResult.ValidateWithin]
+// (the rules of [StatementResult.Validate], and that every resource and population it names is in the allow list: a node and an end of
+// a relationship with no reference, or one outside the list, is refused as the fault of the implementation) and passes it on. It
+// translates nothing in it and never learns how an implementation keeps what it holds, so every statement of the
 // envelope is in the terms of this package and none in the terms of a storage. Where an implementation keeps something in a form of its
 // own, translating it is its duty, and the envelope says:
 //

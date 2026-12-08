@@ -255,7 +255,9 @@ type NeighbourhoodQuery struct {
 	// MaxNodes is the most nodes the result holds, the root included. Zero takes MaxNeighbourhoodNodes, and a larger
 	// value is lowered to it.
 	MaxNodes int `json:"maxNodes"`
-	// Allow is what the caller may read. A link is returned only when both of its ends are in the list.
+	// Allow is what the caller may read. A resource outside it does not exist for the read: it is not a node of the result and
+	// is not walked through, and a link is returned only when both of its ends are in the list, so that no link names a node
+	// that is not returned. A population outside it is not named in the coverage of the result.
 	Allow []Population `json:"allow"`
 }
 
@@ -534,7 +536,8 @@ type CoverageQuery struct {
 	From Instant `json:"from"`
 	To   Instant `json:"to"`
 	// Allow is what the caller may read. A unit outside it does not exist for the read, and is [ErrNotFound] as a root
-	// outside it is: the host never asks that.
+	// outside it is: the host never asks that. A query that names no unit discovers populations, and discovers only those that
+	// the list holds, in the scopes it names: a population outside the list is not found, whichever connection recorded it.
 	Allow []Population `json:"allow"`
 }
 
@@ -585,7 +588,10 @@ type StatementQuery struct {
 	Explain bool `json:"explain"`
 	// MaxRows bounds the rows: 1000 when zero, at most MaxStatementRows.
 	MaxRows int `json:"maxRows"`
-	// Allow is what the caller may read. The statement reads nothing outside it.
+	// Allow is what the caller may read. The statement reads nothing outside it: no resource, relationship or population,
+	// whatever its text asks. The host checks the resources and populations of the envelope against the list
+	// ([StatementResult.ValidateWithin]), which is why every node and every end of a relationship carries its reference; the
+	// text and numbers of the rows name no resource, and rest on the implementation.
 	Allow []Population `json:"allow"`
 }
 
@@ -602,7 +608,8 @@ type StatementResult struct {
 
 // CatalogQuery asks what the allowed populations hold.
 type CatalogQuery struct {
-	// Allow is what the caller may read. The catalog counts nothing outside it.
+	// Allow is what the caller may read. The catalog counts nothing outside it, and lists no type that no population of it
+	// holds. The host checks the type names against the list.
 	Allow []Population `json:"allow"`
 }
 

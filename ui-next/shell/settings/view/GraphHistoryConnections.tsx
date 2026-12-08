@@ -90,7 +90,7 @@ function Editor({ level, settings, connections }: { readonly level: Level; reado
       {problem === undefined ? null : <Notice tone="error" live="alert">{problem}</Notice>}
       <Stack gap={8}>
         <Text as={level} variant="title">Recorded connections</Text>
-        <Text as="p" variant="caption" tone="muted">The host records how the resources of a connection and their relationships change while it is connected, so that you can look back at them. Nothing is recorded until you turn a connection on.</Text>
+        <Text as="p" variant="caption" tone="muted">The host records how the resources of a connection and their relationships change while it is connected, so that you can look back at them. Nothing is recorded until you turn a connection on. A connection is recorded, and read, only as far as its own access reaches: a kind of resource it can’t read is left out. Of the kinds it can read it shows everything recorded of them, including what other connections to the same system recorded and what was recorded before its own access began.</Text>
         {rows.plugins.length === 0 && rows.unlisted.length === 0 && listed.phase === 'ready' ? <Text tone="muted">No plugin lists a connection yet.</Text> : null}
         {rows.plugins.map(({ plugin, connections: held }) => (
           <Stack key={plugin} gap={4}>
