@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
-import { openResourceShellFeed, type ResourceShellFrame, type ResourceShellTransport } from './resourceShellFeed';
+import { openResourceShellFeed, type ResourceShellFrame, type ResourceShellIdentity, type ResourceShellTransport } from './resourceShellFeed';
 import type { TerminalFeedSnapshot } from './feed';
 import { failureLines, laneOf, sessionStateOf, stateWords } from './state';
 
 function transport() {
-  const start = Promise.withResolvers<{ id: string; attachment: string; replay: string }>();
+  const start = Promise.withResolvers<{ id: string; attachment: string; replay: string; shell?: ResourceShellIdentity }>();
   const frames: Array<PromiseWithResolvers<ResourceShellFrame>> = [];
   const service = { create: vi.fn(async () => start.promise), check: vi.fn(async () => true), close: vi.fn(async () => undefined),
     write: vi.fn(async (_id: string, _lease: string, _data: string) => undefined), resize: vi.fn(async () => undefined),
@@ -13,8 +13,8 @@ function transport() {
     }),
   } satisfies ResourceShellTransport;
   const open = () => openResourceShellFeed(service, 'owner', 'id', '{}');
-  return { service, frames, open, attach: () => {
-    start.resolve({ id: 'id', attachment: 'native-lease', replay: btoa('before') });
+  return { service, frames, open, attach: (shell?: ResourceShellIdentity) => {
+    start.resolve({ id: 'id', attachment: 'native-lease', replay: btoa('before'), ...(shell === undefined ? {} : { shell }) });
   }, fail: (error: unknown) => {
     start.reject(error);
   } };
@@ -86,6 +86,38 @@ describe('native resource shell feed', () => {
     });
     expect(Array.from(parts.join(''), c => c.charCodeAt(0))).toEqual([...bytes, 255, 253]);
     await feed.close();
+  });
+});
+
+// The provider's command reports the shell it chose inside the resource (the host takes the report from the start of the output): the session names it as its program, with what is behind its name and the shells the
+// resource does not have, and keeps saying it once the shell is over.
+describe('the shell a resource shell runs', () => {
+  it('is the one the attachment reports, and an ended session still says it', async () => {
+    const { service, frames, open, attach } = transport(); const { feed, ready } = open();
+    attach({ name: 'sh', path: '/bin/sh', target: `/${'nested/'.repeat(10)}usr/bin/dash`, missing: ['bash', 'zsh', 'ash'] }); await ready;
+    expect(feed.getSnapshot()).toMatchObject({ state: 'running', program: 'sh', shellChoice: { target: 'dash', missing: ['bash', 'zsh', 'ash'] } });
+    frames[0].resolve({ state: 'ended', data: '' });
+    await service.read.mock.results[0].value;
+    expect(feed.getSnapshot()).toMatchObject({ state: 'ended', program: 'sh' });
+  });
+
+  it('is the one a later read reports, though no output came with it; a report with no name, or with words that are not text, says nothing', async () => {
+    const { service, frames, open, attach } = transport(); const { feed, ready } = open(); attach(); await ready;
+    expect(feed.getSnapshot().program).toBeUndefined();
+    const told = vi.fn(); feed.subscribe(told);
+    frames[0].resolve({ state: 'running', data: '', shell: { name: 'bash', path: '/usr/bin/bash', missing: null } });
+    await service.read.mock.results[0].value;
+    expect(told).toHaveBeenCalled();
+    expect(feed.getSnapshot()).toMatchObject({ state: 'running', program: 'bash', shellChoice: { missing: [] } });
+    expect(feed.getSnapshot().shellChoice?.target).toBeUndefined();
+
+    frames[1].resolve({ state: 'running', data: btoa('$ '), shell: { path: '/bin/zsh' } });
+    await service.read.mock.results[1].value;
+    expect(feed.getSnapshot().program).toBe('bash');
+    frames[2].resolve({ state: 'running', data: '' });
+    await vi.waitFor(() => {
+      expect(feed.getSnapshot().state).toBe('failed');
+    });
   });
 });
 

@@ -94,6 +94,9 @@ func (c *controller) OpenNativeSession(
 	if pc == nil {
 		return resourcev2.NewError("UNAVAILABLE", "The selected resource connection is unavailable. Reconnect and retry.")
 	}
+	if opts.Labels, err = c.withRemoteShells(opts.Labels); err != nil {
+		return err
+	}
 	command, err := provider.PlanNativeCommand(pc, opts)
 	if err != nil {
 		return err

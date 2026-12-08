@@ -5,11 +5,22 @@ import type { TerminalFeedCause, TerminalFeedHandle, TerminalFeedSnapshot } from
 import { createHeldOutput } from './heldOutput';
 
 /** A window-authenticated read waits for bytes or a terminal state. No stdout, error or attachment is broadcast. */
-export type ResourceShellFrame = { readonly data: string; readonly state: 'running' | 'ended' | 'failed' | 'detached'; readonly reason?: ResourceShellReason | null | undefined };
+export type ResourceShellFrame = {
+  readonly data: string;
+  readonly state: 'running' | 'ended' | 'failed' | 'detached';
+  readonly reason?: ResourceShellReason | null | undefined;
+  /** The provider's report of the shell it started, once, on the first read after it came (a running frame that has it may have no bytes). */
+  readonly shell?: ResourceShellIdentity | null | undefined;
+};
 /** Why the provider ended a shell that never wrote anything, in its own words (a failed final frame only). The host has cleaned and bounded them; the page reads them as untrusted all the same. */
 export type ResourceShellReason = { readonly title?: string | undefined; readonly detail?: string | undefined };
+/**
+ * What the provider's command reported of the shell it started inside the resource (`exec.ResourceShellIdentity`): the shell as it was tried, its path, the file the path resolves to when it is another one, and the shells
+ * tried before it that the resource does not have. The host took it from the start of the output and checked its characters; the page reads it as untrusted all the same.
+ */
+export type ResourceShellIdentity = { readonly name?: string; readonly path?: string; readonly target?: string; readonly missing?: readonly string[] | null };
 export type ResourceShellTransport = {
-  readonly create: (owner: string, encoded: string) => PromiseLike<{ readonly id: string; readonly attachment: string; readonly replay: string }>;
+  readonly create: (owner: string, encoded: string) => PromiseLike<{ readonly id: string; readonly attachment: string; readonly replay: string; readonly shell?: ResourceShellIdentity | null | undefined }>;
   readonly read: (id: string, attachment: string, signal: AbortSignal) => PromiseLike<ResourceShellFrame>;
   readonly check: (id: string, attachment: string, encodedRoot: string, signal: AbortSignal) => PromiseLike<boolean>;
   readonly write: (id: string, attachment: string, data: string) => PromiseLike<void>;
@@ -64,6 +75,23 @@ function reasonWords(title: unknown, detail: unknown): string {
   return sentences.join(' ');
 }
 
+const MAX_SHELL_WORD = 64;
+const MAX_MISSING = 8;
+
+/** The program and the shell choice a report says, each word through the host's text gate; nothing when the report names no shell. */
+function shellWords(shell: ResourceShellIdentity | null | undefined): Pick<TerminalFeedSnapshot, 'program' | 'shellChoice'> {
+  const word = (value: unknown) => (typeof value === 'string' ? line(value, MAX_SHELL_WORD) : '');
+  const program = word(shell?.name);
+  if (program === '') {
+    return {};
+  }
+
+  // The name of the program behind the shell's path: taken from the end of the path before the text gate cuts it, so a long path still names it.
+  const target = word(typeof shell?.target === 'string' ? shell.target.split('/').at(-1) : undefined);
+  const missing = (Array.isArray(shell?.missing) ? shell.missing : []).slice(0, MAX_MISSING).map(word).filter((name) => name !== '');
+  return { program, shellChoice: { ...(target === '' ? {} : { target }), missing } };
+}
+
 /** Why a launch failed: the provider's reason when the host says the provider ended the process (`omniview:session/failed`), and else the generic sentence. */
 function launchFailureWords(error: unknown): string {
   const read = parseAppError(error);
@@ -80,10 +108,21 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
   let reading = false, sending = false, resizing = false, inputFrames = 0, outputFrames = 0;
   let encoder: TextEncoder | undefined;
   let snapshot: TerminalFeedSnapshot = { state: 'starting' };
+  // What the provider reported of its shell: every later status keeps it, so an ended session still says which shell it ran.
+  let shell: Pick<TerminalFeedSnapshot, 'program' | 'shellChoice'> = {};
   const tell = () => {
     for (const listener of listeners) {
       listener();
     }
+  };
+
+  const identify = (report: ResourceShellIdentity | null | undefined) => {
+    const words = shellWords(report);
+    if (words.program !== undefined) {
+      shell = words; snapshot = { ...snapshot, ...shell };
+    }
+
+    return words.program !== undefined;
   };
 
   function finish(next: TerminalFeedSnapshot, close: boolean) {
@@ -92,7 +131,7 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
     }
 
     closing = close; lifetime.abort();
-    snapshot = next; input.clear(); size = undefined;
+    snapshot = { ...next, ...shell }; input.clear(); size = undefined;
     const lease = attachment; attachment = undefined;
     tell(); // The reader can still drain the bounded output of a held or ended session.
     if (lease && close) {
@@ -122,10 +161,13 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
           throw new Error('Shell output exceeded the buffer limit');
         }
 
+        const identified = identify(frame.shell);
         if (bytes.length) {
-          const wake = output.bytes() === 0; output.push(bytes); outputFrames++; if (wake) {
+          const wake = output.bytes() === 0; output.push(bytes); outputFrames++; if (wake || identified) {
             tell();
           }
+        } else if (identified) {
+          tell();
         }
 
         switch (frame.state) {
@@ -140,7 +182,7 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
           }
 
           case 'running':
-            if (!bytes.length) {
+            if (!bytes.length && !identified) {
               throw new Error('Empty live shell frame');
             }
 
@@ -282,7 +324,7 @@ export function openResourceShellFeed(native: ResourceShellTransport, owner: str
         output.push(replay); outputFrames++;
       }
 
-      snapshot = { state: 'running' }; tell(); void receive(); void flush(); void fit();
+      snapshot = { state: 'running' }; identify(reply.shell); tell(); void receive(); void flush(); void fit();
     } catch (error) {
       fail('start', launchFailureWords(error));
     }

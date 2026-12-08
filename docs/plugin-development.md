@@ -488,6 +488,27 @@ tags:
 
 For `exec` sessions, the host owns terminal tab state. When a provider supplies retryable shell errors and alternate commands, “Try a different shell” replaces the session in the existing tab, preserving tab order and focus. The host closes the old backend session; a failed retry stays in that same tab.
 
+#### Shells inside resources
+
+A shell inside a resource (a container, a VM) starts with the handler's
+`DefaultCommand`, so the provider chooses the shell. The host helps it in two ways:
+
+- **The shells to try.** Each resource shell, built-in or native, carries the label
+  `omniview.shells`: the user's `terminal.remoteShells` setting (default
+  `bash zsh ash sh`), as names or absolute paths separated by spaces. Try them in
+  order and fall back to `sh`. Pass them to the remote shell as arguments, never as
+  part of a script's text. A provider that ignores the label keeps its own command.
+- **The shell that started.** As the very first output of the session, the command
+  may report the shell it chose:
+  `ESC ] 6973 ; omniview-shell ; shell=<name> ; path=<path> ; target=<resolved path> ; missing=<a,b> BEL`
+  (without the spaces). Values use only letters, digits and `. _ + - / ,`. The host
+  removes the report from the output and shows the shell, the program behind it,
+  and the shells that were not found on the terminal session's card. A report that
+  is not at the start of the output stays output, which terminals ignore. Do not
+  print the report in a native terminal plan.
+
+The Kubernetes plugin's Pod shell is the reference: `sh -c '<script>' omniview-shell <shells...>`.
+
 #### Fresh external resource shells (macOS)
 
 The host's **Open in Native Terminal** action starts a new local CLI process in
