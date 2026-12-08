@@ -165,8 +165,8 @@ function Block({ block, show, onToggle, nested }: { readonly block: DiffRows; re
 }
 
 /**
- * One fact that changed: its sign (a mark and a word, never a tint alone), its key and word, and the values of its two sides, or the rows of what differs inside it. It is read as one sentence. A note says what the caller knows of when:
- * a change that happened while nothing was observed carries the span as the tip of a `~` after the key, and is never given a time.
+ * One fact that changed: its sign (+, − or ≠), its key and the values of its two sides, or the rows of what differs inside it. The word of the sign is its tip and the name of the row, which is read as one sentence, and is not written beside it.
+ * A note says what the caller knows of when: a change that happened while nothing was observed carries the span as the tip of a `~` after the key, and is never given a time.
  */
 function RowView({ row, show, onToggle }: { readonly row: DiffRow; readonly show: boolean; readonly onToggle: () => void }) {
   const code = row.code === true;
@@ -174,7 +174,7 @@ function RowView({ row, show, onToggle }: { readonly row: DiffRow; readonly show
   const note = row.note?.trim() ?? '';
   return (
     <div className={styles.row} role="group" aria-label={rowSentence(row)} data-ov-part="row" data-ov-status={row.status}>
-      <span className={styles.mark} data-ov-status={row.status} aria-hidden="true">
+      <span className={styles.mark} data-ov-status={row.status} aria-hidden="true" {...dataAttributes(tip(WORDS[row.status]))}>
         {SIGNS[row.status]}
       </span>
       <div className={styles.main}>
@@ -187,7 +187,6 @@ function RowView({ row, show, onToggle }: { readonly row: DiffRow; readonly show
               {UNDATED_CLOCK}
             </span>
           )}
-          <span className={styles.word}>{WORDS[row.status]}</span>
         </div>
         {row.nested === undefined ? (
           <div className={styles.values} data-ov-part="values">

@@ -21,10 +21,13 @@ const (
 // ResourceShellRead is one ordered piece of the private exec stream. Data is always base64 text,
 // including an empty final frame. A final state may accompany the last bytes: consume the bytes first.
 // A failed final frame carries a Reason when the provider ended a shell that never wrote anything and said why.
+// Shell is set once, on the first read after the provider reported the shell it started (unless the attachment had it already);
+// a running frame with a Shell may have no bytes.
 type ResourceShellRead struct {
-	Data   []byte               `json:"data"`
-	State  string               `json:"state"`
-	Reason *ResourceShellReason `json:"reason,omitempty"`
+	Data   []byte                 `json:"data"`
+	State  string                 `json:"state"`
+	Reason *ResourceShellReason   `json:"reason,omitempty"`
+	Shell  *ResourceShellIdentity `json:"shell,omitempty"`
 }
 
 // ResourceShellReason is the provider's own account of why it ended a shell before it wrote anything: the title and the suggestion of its classified error,
@@ -53,6 +56,10 @@ type shellOutput struct {
 	// reason is why the provider ended a shell that never wrote anything, when it said so (see shellReasonOf).
 	reason *ResourceShellReason
 	expiry *time.Timer
+	// examined says the first output was read for the provider's report of its shell (identify); shell is that report, and shellSent says the window has it.
+	examined  bool
+	shell     *ResourceShellIdentity
+	shellSent bool
 }
 
 func (o *shellOutput) notify() {
@@ -113,13 +120,20 @@ func (c *controller) readResourceShell(ctx context.Context, owner shellOwner, id
 		if c.resourceShells[id] != s {
 			return shellRead(nil, shellDetached), nil
 		}
-		if data, final := s.output.pending, s.output.final; data != nil || final != "" {
+		// The output is read for the provider's report in the order the window gets it, the replay first: a report that has not all come yet waits for the rest.
+		data, final := s.output.pending, s.output.final
+		data, ready := s.output.identify(data, final != "")
+		shell := s.output.takeShell()
+		if ready && (data != nil || final != "" || shell != nil) {
 			s.output.pending = nil
 			if final == "" {
-				return shellRead(data, shellRunning), nil
+				frame := shellRead(data, shellRunning)
+				frame.Shell = shell
+				return frame, nil
 			}
 			frame := shellRead(data, final)
 			frame.Reason = s.output.reason // only the provider's error sets one, and it fails the shell in the same step
+			frame.Shell = shell
 			c.forgetResourceShellLocked(s)
 			return frame, nil
 		}

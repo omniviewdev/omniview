@@ -74,6 +74,7 @@ type shellTestProvider struct {
 	closes     []string
 	resizes    []string
 	attachHook func(*sdkexec.Session)
+	replay     []byte // what the first attach replays; nil is "before attach"
 	closed     chan struct{}
 }
 
@@ -93,6 +94,9 @@ func (p *shellTestProvider) AttachSession(_ *sdktypes.PluginContext, id string) 
 	result := p.session
 	if p.attachHook != nil {
 		p.attachHook(&result)
+	}
+	if p.replay != nil {
+		return &result, p.replay, nil
 	}
 	return &result, []byte("before attach"), nil
 }

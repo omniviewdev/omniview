@@ -14,6 +14,8 @@ export type StateRecord = {
   readonly readiness: string;
   /** Why the last start failed, as the host classified it. Meaningful only when the readiness is `FAILED`. */
   readonly readinessError?: AppError | undefined;
+  /** When the host found a started connection no longer answering (an RFC 3339 time), present only with a `readinessError` that is that loss. */
+  readonly readinessSince?: string | undefined;
 };
 
 /** What a start or a check answered, when it answered. A call that could not run rejects instead, with the host's error. */
