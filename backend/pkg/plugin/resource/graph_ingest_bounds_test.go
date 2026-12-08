@@ -109,6 +109,9 @@ func TestIngestProjectionStaysWithinTheBoundsOfTheHistoryWhateverItIsGiven(t *te
 		"evidence past the bound is dropped": {
 			name: "web-0", namespace: "shop", incarnation: &over, revision: &over, labels: nil, facts: nil, body: body("shop", "config-a"),
 		},
+		"labels at the longest value the SDK records": {
+			name: "web-0", namespace: "shop", labels: manyLabels(resourcev2.MaxHistoryLabelValueBytes), facts: nil, body: body("shop"),
+		},
 		"labels past every bound": {
 			name: "web-0", namespace: "shop", labels: manyLabels(graphhistory.MaxNameBytes + 1), facts: nil, body: body("shop"),
 		},
@@ -134,13 +137,15 @@ func TestIngestProjectionStaysWithinTheBoundsOfTheHistoryWhateverItIsGiven(t *te
 		},
 	} {
 		member := profile.member(t)
-		upsert, held, ok := typ.upsertOf(member)
+		upsert, held, changing, ok := typ.upsertOf(member)
 		require.True(t, ok, name)
 		typ.attach(&upsert, "env-1", []byte(profile.body), typ.origins())
 
 		require.NoError(t, upsert.Validate(), name)
 		assert.Equal(t, profile.name, held.name, name)
-		assert.LessOrEqual(t, len(upsert.Labels), graphhistory.MaxLabels, name)
+		assert.LessOrEqual(t, len(upsert.Labels)+len(upsert.WithheldLabels), graphhistory.MaxLabels, name)
+		assert.LessOrEqual(t, len(changing), maxGraphIngestAttributeBytes, name)
+		assert.LessOrEqual(t, len(held.latest), maxGraphIngestAttributeBytes, "what the source remembers of the facts kept as last known is within the bound of all the attributes: "+name)
 		assert.LessOrEqual(t, len(upsert.Attributes), maxGraphIngestAttributeBytes, name)
 		assert.LessOrEqual(t, len(upsert.Edges), maxGraphIngestEdges, name)
 		for _, edge := range upsert.Edges {
@@ -158,10 +163,10 @@ func TestIngestLeavesOutAMemberItCannotNameAndKeepsTheRest(t *testing.T) {
 		"a name with a NUL":      {name: "web\x00", namespace: "shop"},
 		"a scope past the bound": {name: "web-0", namespace: longestScope() + "n"},
 	} {
-		_, _, ok := typ.upsertOf(profile.member(t))
+		_, _, _, ok := typ.upsertOf(profile.member(t))
 		assert.False(t, ok, name)
 	}
-	_, _, ok := typ.upsertOf(boundsProfile{name: strings.Repeat("x", graphhistory.MaxNameBytes), namespace: longestScope()}.member(t))
+	_, _, _, ok := typ.upsertOf(boundsProfile{name: strings.Repeat("x", graphhistory.MaxNameBytes), namespace: longestScope()}.member(t))
 	assert.True(t, ok, "a name and a scope at the bound are held")
 }
 

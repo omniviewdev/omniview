@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 const transport = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock('@wailsio/runtime', () => ({
@@ -7,8 +7,17 @@ vi.mock('@wailsio/runtime', () => ({
 }));
 import * as client from './graph-history-client';
 import * as generated from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/graphhistoryservice';
+import type { GraphHistoryRecordedType as GeneratedRecordedType } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/resource/models';
+import type { Version as GeneratedVersion } from '../../bindings/github.com/omniviewdev/omniview/backend/pkg/graphhistory/models';
 import type { ResourceReference } from './domain';
-import type { GraphHistoryChangesRequest, GraphHistoryCoverageRequest, GraphHistoryStatementResult, GraphHistoryTarget } from './graph-history';
+import type {
+  GraphHistoryChangesRequest,
+  GraphHistoryCoverageRequest,
+  GraphHistoryRecordedType,
+  GraphHistoryStatementResult,
+  GraphHistoryTarget,
+  GraphHistoryVersion,
+} from './graph-history';
 
 const service = 'github.com/omniviewdev/omniview/backend/pkg/plugin/resource.GraphHistoryService';
 const reference: ResourceReference = {
@@ -32,6 +41,12 @@ afterEach(() => vi.clearAllMocks());
 describe('graph history client', () => {
   it('offers exactly the methods the host binds, so a method added to the service cannot be missed here', () => {
     expect(Object.keys(client).sort()).toEqual(Object.keys(generated).sort());
+  });
+
+  it('names every field of the versions and of the recorded types that the host generates, so that a field added to one cannot be missed here', () => {
+    // A version carries the keys of the labels whose values are withheld apart from its labels, so that a label with an empty value is told from one that is withheld.
+    expectTypeOf<keyof GraphHistoryVersion>().toEqualTypeOf<keyof GeneratedVersion>();
+    expectTypeOf<keyof GraphHistoryRecordedType>().toEqualTypeOf<keyof GeneratedRecordedType>();
   });
 
   it.each([

@@ -179,9 +179,18 @@ type Version struct {
 	To Instant `json:"to"`
 	// Incarnation is the plugin's identifier of the object, empty when none was given.
 	Incarnation string `json:"incarnation"`
-	// Labels are the labels of the version.
+	// Labels are the labels of the version whose values the history holds. A label with an empty value is one of them, and no
+	// value holds a control character: see [ValidLabelValue].
 	Labels map[string]string `json:"labels"`
-	// Attributes is the recorded projection of the version, a JSON object, or empty for none.
+	// WithheldLabels are the keys, in the order of the keys, of the labels the resource carried in this version and whose
+	// values the history does not hold: see [Upsert.WithheldLabels]. A view says that the resource has the label and that
+	// its value is not recorded, and never that it has none or an empty one. A key is in Labels or here and never both.
+	// The list is empty, never null, when there is none.
+	WithheldLabels []string `json:"withheldLabels"`
+	// Attributes is the recorded projection of the version, a JSON object, or empty for none. A fact its plugin declares as
+	// last known holds the value it had when the version began. While the host goes on observing the resource's type a
+	// change of such facts alone opens no version, and the first listing after it starts observing the type again may open
+	// one for a resource whose only difference from its live version is one of them: see [Upsert.Attributes].
 	Attributes json.RawMessage `json:"attributes"`
 	// EndReason says why the version ended, and is empty while it is current.
 	EndReason EndReason `json:"endReason"`

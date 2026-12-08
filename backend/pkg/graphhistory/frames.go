@@ -31,9 +31,11 @@ func (e Edge) Validate() error {
 	return nil
 }
 
-// Validate refuses a resource the history cannot hold: no name, text it cannot hold, more than MaxLabels labels or a
-// label with no key, attributes that are not one JSON object within MaxAttributesBytes and MaxAttributesDepth, an event
-// time that is not canonical, an invalid edge, or an edge of an origin the resource does not list.
+// Validate refuses a resource the history cannot hold: no name, text it cannot hold, more than MaxLabels labels (the ones
+// it holds the values of and the withheld ones together), a label with no key or with a value that holds a control
+// character (see [ValidLabelValue]), a withheld key that is also a key of the labels or is named twice, attributes that are
+// not one JSON object within MaxAttributesBytes and MaxAttributesDepth, an event time that is not canonical, an invalid
+// edge, or an edge of an origin the resource does not list.
 func (u Upsert) Validate() error {
 	if u.Name == "" || !ValidText(u.Name) || !ValidText(u.Scope) || !ValidText(u.Incarnation) || !ValidText(u.SourceRevision) {
 		return fmt.Errorf("%w: a resource needs a name, and every text of it must be one the history can hold", ErrInvalid)
@@ -41,13 +43,16 @@ func (u Upsert) Validate() error {
 	if _, err := u.EventTime.Micros(); err != nil {
 		return err
 	}
-	if len(u.Labels) > MaxLabels {
+	if len(u.Labels)+len(u.WithheldLabels) > MaxLabels {
 		return fmt.Errorf("%w: a resource has at most %d labels", ErrInvalid, MaxLabels)
 	}
 	for key, value := range u.Labels {
-		if key == "" || !ValidText(key) || !ValidText(value) {
-			return fmt.Errorf("%w: a label needs a key, and both its key and value must be text the history can hold", ErrInvalid)
+		if key == "" || !ValidText(key) || !ValidLabelValue(value) {
+			return fmt.Errorf("%w: a label needs a key and a value the history can hold, and a value holds no control character", ErrInvalid)
 		}
+	}
+	if err := validWithheld(u.Labels, u.WithheldLabels); err != nil {
+		return err
 	}
 	if err := validAttributes(u.Attributes); err != nil {
 		return err
@@ -66,6 +71,24 @@ func (u Upsert) Validate() error {
 		if _, ok := listed[u.Edges[i].Origin]; !ok {
 			return fmt.Errorf("%w: an edge has an origin that the resource does not list", ErrInvalid)
 		}
+	}
+	return nil
+}
+
+// validWithheld accepts no withheld keys, or keys the history can hold that are each named once and are none of the keys
+// of the labels whose values it holds: a label is withheld or recorded, never both.
+func validWithheld(labels map[string]string, withheld []string) error {
+	if len(withheld) == 0 {
+		return nil
+	}
+	named := make(map[string]struct{}, len(withheld))
+	for _, key := range withheld {
+		_, recorded := labels[key]
+		_, repeated := named[key]
+		if key == "" || !ValidText(key) || recorded || repeated {
+			return fmt.Errorf("%w: a withheld label needs a key the history can hold, named once and not among the labels it holds", ErrInvalid)
+		}
+		named[key] = struct{}{}
 	}
 	return nil
 }

@@ -155,10 +155,10 @@ func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecord
 		if source := sources[t.typ]; source != nil {
 			state = source.status()
 		}
-		recording.Types = append(recording.Types, GraphHistoryRecordedType{Type: t.typ, State: state, Partial: t.scopes.mode == ingestScopeMember})
+		recording.Types = append(recording.Types, GraphHistoryRecordedType{Type: t.typ, State: state, Partial: t.scopes.mode == ingestScopeMember, Details: t.details})
 	}
 	for _, skipped := range plan.skipped {
-		recording.Types = append(recording.Types, GraphHistoryRecordedType{Type: skipped.typ, State: skipped.state, Partial: false})
+		recording.Types = append(recording.Types, GraphHistoryRecordedType{Type: skipped.typ, State: skipped.state, Partial: false, Details: ""})
 	}
 	slices.SortFunc(recording.Types, func(a, b GraphHistoryRecordedType) int { return cmp.Compare(a.Type, b.Type) })
 	recording.UnrecordedRelationships = append(recording.UnrecordedRelationships, plan.unrecorded...)

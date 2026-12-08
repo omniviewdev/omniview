@@ -151,6 +151,24 @@ func ValidText(text string) bool {
 	return len(text) <= MaxNameBytes && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }
 
+// ValidLabelValue reports whether the history can hold the text as the value of a label it records: text it can hold, as
+// [ValidText] says, that has no control character, none of U+0000 to U+001F and not U+007F. A value with control characters
+// is not text a person reads in a history, and an implementation may reserve such values for itself, so the host withholds
+// the value of a label that has one and sends its key in [Upsert.WithheldLabels], and [Upsert.Validate] refuses a frame that
+// carries one.
+func ValidLabelValue(value string) bool {
+	if len(value) > MaxNameBytes || !utf8.ValidString(value) {
+		return false
+	}
+	for i := range len(value) {
+		// Every byte of a multi-byte character is above 0x7f, so a byte below a space, or a DEL, is a character of its own.
+		if value[i] < ' ' || value[i] == '\x7f' {
+			return false
+		}
+	}
+	return true
+}
+
 // ScopeKey returns the canonical text of the identity dimensions of a resource: the entries in order of dimension,
 // each written dimension=value with both parts escaped as in a URL query, joined by "&". A resource with no
 // dimension has the empty key. The host writes the key of every population and every resource it records, and reads the

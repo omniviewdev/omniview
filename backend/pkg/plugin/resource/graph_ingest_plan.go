@@ -69,8 +69,16 @@ type ingestType struct {
 	scopes      ingestScopes
 	// identity is the sorted identity dimensions of the type.
 	identity []string
-	// facts are the names of the derived facts the type declares: the only ones recorded as attributes.
-	facts        []string
+	// history is what the plugin declares of the labels of the type: a copy of its policy, nil when it declares none. It
+	// decides, label by label, what is recorded of them (see [resourcev2.HistoryPolicy.LabelDisposition]), and for a
+	// sensitive type it leaves every label out.
+	history *resourcev2.HistoryPolicy
+	// facts are the derived facts the type records as attributes, sorted by name: the ones its plugin declares and does not
+	// leave untracked, and none for a sensitive type. A fact the type does not declare is never recorded, whatever the
+	// plugin derived.
+	facts []ingestFact
+	// details is what Info says of the labels and the facts the host records of the type.
+	details      GraphHistoryDetails
 	declarations []ingestDeclaration
 }
 
@@ -318,21 +326,72 @@ func ingestTypeOf(descriptor resourcev2.ResourceType) (ingestType, GraphHistoryT
 	if !ok {
 		return none, GraphHistoryTypeUnsupportedScope
 	}
-	facts := make([]string, 0, len(descriptor.Facts))
-	for _, fact := range descriptor.Facts {
-		facts = append(facts, fact.Name)
-	}
-	slices.Sort(facts)
-	facts = slices.Compact(facts)
 	return ingestType{
 		typ:          descriptor.Type,
 		target:       resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: ""}, Provider: "", Authority: "", Type: descriptor.Type, Scope: capability.Scope, Representation: descriptor.DefaultRepresentation},
 		environment:  slices.Clone(descriptor.Environment),
 		scopes:       scopes,
 		identity:     ingestDimensionNames(descriptor.IdentityDimensions),
-		facts:        facts,
+		history:      ingestPolicyOf(descriptor.History),
+		facts:        ingestFactsOf(descriptor),
+		details:      ingestDetailsOf(descriptor),
 		declarations: nil,
 	}, ""
+}
+
+// ingestFact is a derived fact the history records of a type, as the plugin of the type declares it.
+type ingestFact struct {
+	name string
+	// changes says that a change of the value makes a version of the resource. A fact that does not is kept as last known:
+	// it is recorded with the version that another change makes, and while the source that follows the type lasts no change
+	// of it makes one.
+	changes bool
+}
+
+// ingestFactsOf lists the facts the history records of a type, sorted by name: the facts it declares that its plugin does
+// not leave untracked. The tracking of each is the SDK's own answer, [resourcev2.ResourceType.FactTracking], which holds
+// that no fact of a sensitive type is recorded and that a fact with no declared tracking is kept as last known.
+func ingestFactsOf(descriptor resourcev2.ResourceType) []ingestFact {
+	names := make([]string, 0, len(descriptor.Facts))
+	for _, fact := range descriptor.Facts {
+		names = append(names, fact.Name)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	facts := make([]ingestFact, 0, len(names))
+	for _, name := range names {
+		switch descriptor.FactTracking(name) {
+		case resourcev2.FactTrackChanges:
+			facts = append(facts, ingestFact{name: name, changes: true})
+		case resourcev2.FactTrackLatest:
+			facts = append(facts, ingestFact{name: name, changes: false})
+		case resourcev2.FactTrackNone:
+		}
+	}
+	return facts
+}
+
+// ingestPolicyOf copies the history declaration of a type, so that the plan holds none of the memory of the catalog. A
+// declaration that declares nothing is none: an empty policy and no policy are the same to the history, and must not be two
+// plans.
+func ingestPolicyOf(policy *resourcev2.HistoryPolicy) *resourcev2.HistoryPolicy {
+	if policy == nil || (!policy.Sensitive && len(policy.WithholdLabelValues) == 0) {
+		return nil
+	}
+	return &resourcev2.HistoryPolicy{Sensitive: policy.Sensitive, WithholdLabelValues: slices.Clone(policy.WithholdLabelValues)}
+}
+
+// ingestDetailsOf says what the host records of the labels and the facts of a type, for Info: nothing of either when the
+// plugin declares the type sensitive, and facts that all fall to the default when the type has some and its plugin declares
+// the tracking of none of them, which is what a plugin built on an SDK older than the declarations does.
+func ingestDetailsOf(descriptor resourcev2.ResourceType) GraphHistoryDetails {
+	switch {
+	case descriptor.History != nil && descriptor.History.Sensitive:
+		return GraphHistoryDetailsSensitive
+	case len(descriptor.Facts) > 0 && !slices.ContainsFunc(descriptor.Facts, func(fact resourcev2.FactField) bool { return fact.Track != "" }):
+		return GraphHistoryDetailsUndeclared
+	}
+	return GraphHistoryDetailsRecorded
 }
 
 // ingestStrong reports whether an environment names a strong fingerprint the history can hold.
