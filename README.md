@@ -58,27 +58,41 @@ Select a plugin connection to see and edit its connection policy.
 Search the tool list by name, description, plugin, or route. Resource tools show a
 readable title and their MCP name; the MCP name remains the policy and client identifier.
 
-For configured Kubernetes connections, five generic resource tools remain available while
-the cluster is disconnected: `kubernetes_resource_discover`, `kubernetes_resource_read`,
-`kubernetes_resource_write`, `kubernetes_resource_action`, and `kubernetes_resource_telemetry`.
-The first call starts the selected connection. Use the `catalog` operation of
-`kubernetes_resource_discover` to find live operations and their argument schemas.
-The catalog includes action descriptors for resource types that support actions.
-Each tool uses an `operation` argument to select an operation. Unsupported operations
-return an error.
+For every plugin that has resources and a configured connection, five grouped resource tools
+remain available while the connection is disconnected: `<plugin>_resource_discover`,
+`<plugin>_resource_read`, `<plugin>_resource_write`, `<plugin>_resource_action`, and
+`<plugin>_resource_telemetry` (`kubernetes_resource_discover` and so on for the Kubernetes
+plugin). The first call starts the selected connection. Use the `catalog` operation of
+`<plugin>_resource_discover` to find live resource types, operations and their argument
+schemas. The catalog includes action descriptors for resource types that support actions.
+Each tool uses an `operation` argument to select an operation: `catalog` and `scope_values`
+(discover); `get`, `enumerate`, `native_query` and `related` (read); `create`, `update` and
+`delete` (write); `action` (action); `events`, `health`, `metrics` and `logs` (telemetry).
+Unsupported operations return an error.
 
-AI Tools applies policy to each generic group and connection, not to individual Kubernetes
-resource types. Existing resource-specific overrides and saved presets do not grant or deny
-the new tools. The current preset and its defaults apply to the new tool names.
-Review the new policies: the read-only preset can enable reads that an old override denied.
-Write and action calls require consent by default.
+AI Tools applies policy to each grouped tool and connection, not to individual resource
+types. A provider other than Kubernetes used to be offered one tool for each resource type
+and connection, under a generated name; those are now operations of the grouped tools, and
+existing resource-specific overrides and saved presets do not grant or deny them. The
+current preset and its defaults apply to the tool names. Review the new policies: the
+read-only preset can enable reads that an old override denied. Write and action calls
+require consent by default.
 
-For other providers, the read-only preset includes per-resource metrics and route-level
-events, health and related resources. Each route-level tool accepts a resource type from
-its advertised enum. Health can return `null` when the provider has no assessment.
-Related resources contain references, not resource bodies. The relay returns at most 1000
-edges and sets `truncated` when more edges exist. Route-level policy is plugin- and
-connection-scoped; disabling one type's get tool does not disable these separate read tools.
+The `health` operation can return `null` when the provider has no assessment. The `related`
+operation returns references, not resource bodies; the relay returns at most 1000 edges and
+sets `truncated` when more edges exist.
+
+Omniview's own tools are listed as `omniview_<tool>`. While at least one plugin is linked for
+development from a checkout, the relay offers the development tools `omniview_dev_plugins`,
+`omniview_dev_load`, `omniview_dev_unload`, `omniview_dev_reload`, `omniview_dev_rebuild`,
+`omniview_dev_logs` and `omniview_dev_problems`: they list the linked plugins with their state
+and the actions each offers now, start, stop, reload and rebuild one, and read the output and
+the compiler and bundler problems of its source. They are the service the Dev plugins page
+drives. The reads are read-only; unload is destructive and, like any destructive tool, asks
+for consent unless its confirm override is false. The relay never passes on the error text of
+a plugin's own tool to an agent; a development tool is the exception, because its answer is
+the developer's own build output and compiler messages (with the paths of the checkout), which
+an agent needs to fix a build.
 
 Plugins may declare access to selected resource types exported by another installed
 plugin. The host checks both manifests and routes each call through the owning plugin;
