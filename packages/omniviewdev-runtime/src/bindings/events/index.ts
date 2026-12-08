@@ -204,6 +204,11 @@ export const PluginInventoryChanged = "plugin/inventory_changed";
 export const PluginProcessLog = "plugin/process/log";
 
 /**
+ * Name of the custom event "plugin/rail_changed".
+ */
+export const PluginRailChanged = "plugin/rail_changed";
+
+/**
  * Name of the custom event "plugin/recovered".
  */
 export const PluginRecovered = "plugin/recovered";

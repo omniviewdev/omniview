@@ -1,0 +1,57 @@
+@layer ov.components {
+  /* The whole cell is the target and the paint: as wide as the rail it stands in and 40 px high, the glyph in the middle of it (equal room on both sides). The focus ring is drawn inside
+     the cell, over the fill, so that it is never cut off by the rail's edge. */
+  .root {
+    box-sizing: border-box;
+    display: grid;
+    flex: 0 0 40px;
+    place-items: center;
+    inline-size: 100%;
+    block-size: 40px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-tab);
+    background-color: transparent;
+    color: var(--ov-icon);
+    cursor: default;
+    outline: none;
+    touch-action: none;
+  }
+
+  /* The neutral fill under the pointer. The item whose place is shown has its own, below: the pointer over it changes nothing, so that hover and the open place are never the same thing. */
+  .root:hover {
+    background-color: var(--ov-hover-toolbar);
+  }
+
+  .root[aria-current='true'] {
+    background-color: var(--ov-accent);
+    color: var(--ov-icon-active);
+  }
+
+  .root:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* The plugin's own image carries its own colours, and on the accent fill they can be the accent (a brand blue on the blue of the open item). The glyph is in the active colour there; the image goes to its silhouette in it, white, as a glyph is. */
+  .root[aria-current='true'] img {
+    filter: brightness(0) invert(1);
+  }
+
+  /* On the accent fill the ring is the glyph's colour. */
+  .root[aria-current='true']:focus-visible {
+    outline-color: var(--ov-icon-active);
+  }
+
+  /* The item a drag has hold of (useSortable): it follows the pointer, over the others, and shows it. */
+  .root[data-ov-sortable-dragging] {
+    position: relative;
+    cursor: grabbing;
+    opacity: 0.8;
+  }
+
+  :global([data-ov-sorting]) .root {
+    cursor: grabbing;
+  }
+}

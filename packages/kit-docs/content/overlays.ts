@@ -94,6 +94,29 @@ export const entries = {
       'Only the gap has tokens here. Focus rings, fills, and typography belong to the controls inside the group.',
     ],
   },
+  RailItem: {
+    category: 'Navigation',
+    summary: 'RailItem is one cell of a vertical rail of places: an icon-only button that fills the rail’s width and keeps its accent while its place is open.',
+    guidance: [
+      'Provide a label that names the place. The glyph is decorative; the label is the accessible name and the tip, which opens at once.',
+      'Pass current for the open place. It keeps the accent fill and the active glyph whether or not the focus is in the rail. Hover is a different, neutral fill, so the two are never mistaken for each other.',
+      'Use problem for a place that cannot be opened: the reason follows the label in the tip. For a cell that opens a menu, such as an overflow cell, pass aria-haspopup="menu" and menuTrigger(...).',
+      'Put the cells in a RovingGroup so the rail is one Tab stop, and make them reorderable with useSortable.',
+      'The cell is 40 px square and the glyph 24 px, centred, so the whole width of the rail is the target. The focus ring is drawn inside the cell.',
+    ],
+  },
+  Sortable: {
+    category: 'Navigation',
+    summary: 'useSortable lets a person reorder a row or a column of items by dragging, or with Alt and the arrow keys, and says where the item went. The owner of the order changes it.',
+    guidance: [
+      'Mark each item with sortableItem(id) and attach the ref the hook returns to the container. The hook never reorders the DOM: onMove(id, before) is called once, with before undefined for the end, and the owner renders the new order.',
+      'A press that travels 6 px is a drag, so a click stays a click and the click that ends a drag is swallowed. Touch is ignored. Escape, a lost focus or a cancelled pointer ends a drag with nothing changed.',
+      'The dragged item follows the pointer and a marker in the top layer shows where it will land. Style the item being dragged with data-ov-sortable-dragging and the container with data-ov-sorting.',
+      'Alt with the arrows moves the focused item one place and keeps the focus on it. Use sortableStep(ids, id, step) to ask where a step lands for a menu command such as Move up.',
+      'Pass order, the whole list in order, when the container draws only the first of it and the rest is in an overflow menu: a key, or a drop past the last drawn item, then moves along the whole list, and before names an item of it.',
+      'enabled={false} turns the drag and the keys off, for a list the person may not change.',
+    ],
+  },
   Link: {
     category: 'Navigation',
     summary: 'Link is a native anchor for a host destination, with navigation delegated to LinkProvider.',

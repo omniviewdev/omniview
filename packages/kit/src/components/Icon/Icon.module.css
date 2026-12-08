@@ -23,6 +23,11 @@
     height: 20px;
   }
 
+  .root[data-ov-size='24'] {
+    width: 24px;
+    height: 24px;
+  }
+
   /* The paints the artwork pins to a theme role: the chevron grey and the status colours (design 11 palette policy). A literal
      colour of the artwork is a presentation attribute; ink is currentColor. */
   .root path[data-ov-fill='success'] {

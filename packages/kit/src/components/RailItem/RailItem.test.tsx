@@ -1,0 +1,158 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import type { ReactElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { RailItem } from './RailItem';
+import * as examples from './RailItem.examples';
+
+describe('RailItem', () => {
+  it('is a native button named by its label, with the glyph 24 px square and hidden from assistive technology', () => {
+    const { container } = render(<RailItem icon="box" label="Boxes" />);
+    const button = screen.getByRole('button', { name: 'Boxes' });
+    expect(button.tagName).toBe('BUTTON');
+    expect(button.getAttribute('type')).toBe('button');
+    const svg = container.querySelector('svg');
+    expect(svg?.getAttribute('data-ov-size')).toBe('24');
+    expect(svg?.getAttribute('aria-hidden')).toBe('true');
+    expect(button.hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('names itself in a tip that opens at once, and says what is wrong under the name', () => {
+    const { rerender } = render(<RailItem icon="box" label="Boxes" />);
+    const button = screen.getByRole('button');
+    expect(button.getAttribute('data-ov-tip')).toBe('Boxes');
+    expect(button.getAttribute('data-ov-tip-delay')).toBe('0');
+    expect(button.hasAttribute('title')).toBe(false);
+    rerender(<RailItem icon="status-error" label="Boxes, did not load" problem="The interface could not be read." />);
+    expect(screen.getByRole('button').getAttribute('data-ov-tip')).toBe('Boxes, did not load\nThe interface could not be read.');
+  });
+
+  it('says that it is the current one with aria-current, and nothing otherwise', () => {
+    const { rerender } = render(<RailItem icon="box" label="Boxes" current />);
+    expect(screen.getByRole('button').getAttribute('aria-current')).toBe('true');
+    rerender(<RailItem icon="box" label="Boxes" current={false} />);
+    expect(screen.getByRole('button').hasAttribute('aria-current')).toBe(false);
+  });
+
+  it('says that it opens a menu, and passes data attributes through and nothing else', () => {
+    const bypassed: Record<string, unknown> = { className: 'x', style: { color: 'red' } };
+    render(<RailItem icon="ellipsis" label="More" aria-haspopup="menu" data-testid="probe" {...bypassed} />);
+    const button = screen.getByRole('button');
+    expect(button.getAttribute('aria-haspopup')).toBe('menu');
+    expect(button.getAttribute('data-testid')).toBe('probe');
+    expect(button.hasAttribute('style')).toBe(false);
+    expect(button.className).not.toContain('x');
+  });
+
+  it('calls onClick with the click', () => {
+    const onClick = vi.fn();
+    render(<RailItem icon="box" label="Boxes" onClick={onClick} />);
+    fireEvent.click(screen.getByRole('button'));
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+// The paint is a stylesheet's: what it says is read from the stylesheet, as the other parts' tests do.
+const css = await readFile(path.join(import.meta.dirname, 'RailItem.module.css'), 'utf8');
+const rule = (selector: string) => declarationsOf(css, selector);
+
+describe('RailItem paint', () => {
+  it('fills the whole cell: as wide as its rail, 40 px high, the glyph centred, so that the room on both sides is the same', () => {
+    const root = rule('.root');
+    expect(root['inline-size']).toBe('100%');
+    expect(root['block-size']).toBe('40px');
+    expect(root['place-items']).toBe('center');
+  });
+
+  it('paints the item whose place is shown in the accent, with the active glyph, with no condition on the focus', () => {
+    const open = cssRules(css).filter((entry) => entry.selector.includes('[aria-current=\'true\']'));
+    expect(open.length).toBeGreaterThan(0);
+    for (const entry of open) {
+      expect(entry.selector, 'the open place is the same whether the rail has the focus or not').not.toMatch(/:focus(?!-visible)|focus-within/);
+    }
+
+    expect(rule('.root[aria-current=\'true\']')).toMatchObject({ 'background-color': 'var(--ov-accent)', color: 'var(--ov-icon-active)' });
+  });
+
+  it('keeps hover different from the open place: the neutral fill under the pointer, and the accent stays under it', () => {
+    const rules = cssRules(css);
+    const hover = rules.findIndex((entry) => entry.selector === '.root:hover');
+    const open = rules.findIndex((entry) => entry.selector === '.root[aria-current=\'true\']');
+    expect(rule('.root:hover')['background-color']).toBe('var(--ov-hover-toolbar)');
+    expect(open, 'the open place comes after the hover, so that it wins').toBeGreaterThan(hover);
+  });
+
+  it('draws the ring inside the cell, so that the rail\'s edge never cuts it, and in the glyph\'s colour on the accent', () => {
+    expect(rule('.root:focus-visible')).toMatchObject({ outline: '2px solid var(--ov-accent)', 'outline-offset': '-2px' });
+    expect(rule('.root[aria-current=\'true\']:focus-visible')['outline-color']).toBe('var(--ov-icon-active)');
+  });
+});
+
+// The a11y matrix of the examples: what a person who does not see the rail meets in each one.
+type Row = { readonly group: string; readonly items: ReadonlyArray<{ readonly name: string; readonly tip: string }>; readonly current?: string };
+const MATRIX: Readonly<Record<string, Row>> = {
+  Rail: { group: 'Tools', items: [{ name: 'Layers', tip: 'Layers' }, { name: 'Boxes', tip: 'Boxes' }, { name: 'Servers', tip: 'Servers' }], current: 'Layers' },
+  WithProblem: { group: 'Tools', items: [{ name: 'Servers, did not load', tip: 'Servers, did not load\nThe interface could not be read.' }] },
+};
+
+describe('RailItem examples: the a11y matrix', () => {
+  it('has a row for every example, and an example for every row', () => {
+    expect(Object.keys(examples).sort()).toEqual(Object.keys(MATRIX).sort());
+  });
+
+  for (const [exampleName, row] of Object.entries(MATRIX)) {
+    const Example = (examples as Record<string, () => ReactElement>)[exampleName];
+    it(`${exampleName}: a group named ${row.group} of ${String(row.items.length)} native buttons named by their labels, one Tab stop, a tip that opens at once${row.current === undefined ? '' : `, and ${row.current} as the place that is shown`}`, async () => {
+      expect(Example).toBeDefined();
+      if (Example === undefined) {
+        return;
+      }
+
+      const { container } = render(<Example />);
+      const buttons = within(screen.getByRole('group', { name: row.group })).getAllByRole('button');
+      const nameOf = (one: HTMLElement) => one.getAttribute('aria-label');
+      expect(buttons.map(nameOf)).toEqual(row.items.map((one) => one.name));
+      for (const [index, one] of buttons.entries()) {
+        expect(one.tagName).toBe('BUTTON');
+        expect(one.getAttribute('type')).toBe('button');
+        expect(one.getAttribute('data-ov-tip')).toBe(row.items[index]?.tip);
+        expect(one.getAttribute('data-ov-tip-delay')).toBe('0');
+        // The mark is decoration: the name is the label, and a tip is not a `title`.
+        expect(one.hasAttribute('title')).toBe(false);
+        expect(one.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+      }
+
+      // The place that is shown says so, and is the one Tab stop; with none shown, the first is.
+      expect(buttons.filter((one) => one.hasAttribute('aria-current')).map(nameOf)).toEqual(row.current === undefined ? [] : [row.current]);
+      expect(buttons.filter((one) => one.tabIndex === 0).map(nameOf)).toEqual([row.current ?? row.items[0]?.name]);
+
+      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`)).toEqual([]);
+    });
+  }
+
+  it('Rail: choosing another place moves aria-current and the Tab stop to it', () => {
+    render(<examples.Rail />);
+    fireEvent.click(screen.getByRole('button', { name: 'Boxes' }));
+    const boxes = screen.getByRole('button', { name: 'Boxes' });
+    const layers = screen.getByRole('button', { name: 'Layers' });
+    expect(boxes.getAttribute('aria-current')).toBe('true');
+    expect(layers.hasAttribute('aria-current')).toBe(false);
+    expect(boxes.tabIndex).toBe(0);
+    expect(layers.tabIndex).toBe(-1);
+  });
+});
+
+describe('RailItem mark', () => {
+  it('draws the item\'s own image in the box, with what happened to it as a badge on it, and the 24 px glyph while it has none', () => {
+    const { container, rerender } = render(<RailItem icon="layers" label="Alpha" image="/_/plugins/alpha/icon?v=1" status="error" />);
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('/_/plugins/alpha/icon?v=1');
+    expect(container.querySelector('[data-ov-status]')?.getAttribute('data-ov-status')).toBe('error');
+    rerender(<RailItem icon="layers" label="Alpha" />);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('svg')?.getAttribute('data-ov-size')).toBe('24');
+  });
+});

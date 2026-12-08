@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/derived"
@@ -20,6 +21,7 @@ import (
 	pluginmetric "github.com/omniviewdev/omniview/backend/pkg/plugin/metric"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/networker"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/pluginlog"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/rail"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/settings"
@@ -97,6 +99,10 @@ type Manager interface {
 
 	GetPlugin(id string) (plugintypes.PluginInfo, error)
 	ListPlugins() []plugintypes.PluginInfo
+	// GetRailLayout, MoveRailEntry and SetRailEntryHidden are the order of the window's rail (manager_rail.go): one for every window, kept by the host.
+	GetRailLayout() (rail.Layout, error)
+	MoveRailEntry(id, before string) (rail.Layout, error)
+	SetRailEntryHidden(id string, hidden bool) (rail.Layout, error)
 	GetInstalledPluginReadme(id string, revision string) (string, error)
 	ReadExtensionAsset(id, generation, role string) (string, error)
 	// ResolveExtensionRead is native broker authority, never a Wails method.
@@ -221,6 +227,9 @@ func NewManager(
 		localSelectionsMu:  sync.Mutex{},
 		localSelections:    nil,
 		registrySettingsMu: sync.Mutex{},
+		railOnce:           sync.Once{},
+		rail:               nil, // made by railStore
+		railSettled:        atomic.Bool{},
 	}
 	if source, ok := resourceController.(interface {
 		SetFatalTransportCallback(func(string, plugintypes.PluginBackend, func(func()) bool))
@@ -285,6 +294,12 @@ type pluginManager struct {
 	localSelectionsMu  sync.Mutex
 	localSelections    map[string]*localPluginSelection
 	registrySettingsMu sync.Mutex
+
+	// rail is the order of the window's rail (manager_rail.go), made on its first use. railSettled is set when Initialize has listed every plugin the host starts
+	// with: no plugin is placed on the rail before.
+	railOnce    sync.Once
+	rail        *rail.Store
+	railSettled atomic.Bool
 
 	// lifecycleCtxs maps a plugin ID to the span context of the lifecycle
 	// operation currently running for it, so nested steps become child spans.
@@ -705,6 +720,7 @@ func (pm *pluginManager) Initialize(ctx context.Context) error {
 		pm.logger.Errorw(pm.ctx, "failed to merge and persist plugin state", "error", err)
 	}
 
+	pm.railSettled.Store(true)
 	pm.emitter.Emit(EventInitComplete)
 	if builtinErr == nil {
 		go pm.syncHostChannelPlugins(ctx)

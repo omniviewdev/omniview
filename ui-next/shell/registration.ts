@@ -177,16 +177,21 @@ export type ShellRailEntry = {
   readonly status?: StatusRole | undefined;
   /** What is wrong with the place, in a sentence of its own (a plugin that did not load): the tip says it under the name, so the problem is found from the rail by hover, by focus and by a screen reader. */
   readonly problem?: string | undefined;
+  /** The person took the entry off the rail: it is not drawn on the rail, and the rail's overflow menu lists it (where it can be chosen, and put back). It keeps its place in `entries`. Absent: it is on the rail. */
+  readonly hidden?: boolean | undefined;
 };
 
 /**
  * The rail (ch16 R5, ch12 section 4): the 40 px column left of the sidebar, one entry for each place the window can show the sidebar of, in the order they are drawn. Choosing an entry
  * tells the host (`ShellProps.onSelectRail`); the host registers that entry as `current` and the sidebar it hands over with it, and only then is it selected. The rail is one tab stop: the
- * arrows move the focus and select nothing.
+ * arrows move the focus and select nothing. The order is the host's: the shell draws `entries` as they come, and says what the person does with them (`ShellProps.onMoveRail`, `onHideRail`): an entry
+ * dragged before another, or moved with Alt and the arrows, and an entry taken off the rail or put back. The entries that do not fit the column, and those that were taken off it, are in one overflow menu.
  */
 export type ShellRail = {
   /** Names the group of entries. */
   readonly label: string;
+  /** Names the overflow menu that lists the entries that are not on the rail (the button that opens it, and its tip). Absent: "More". */
+  readonly moreLabel?: string | undefined;
   readonly entries: readonly ShellRailEntry[];
   /** The entry whose sidebar is shown, an `id` of `entries`: selected (`aria-current`), and where the tab stop starts. Absent: none is, and the first holds the tab stop. */
   readonly current?: string | undefined;

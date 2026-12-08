@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/rail"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/registry"
 	plugintypes "github.com/omniviewdev/omniview/backend/pkg/plugin/types"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
@@ -63,6 +64,15 @@ func (s *ServiceWrapper) GetPlugin(id string) (plugintypes.PluginInfo, error) {
 }
 func (s *ServiceWrapper) ListPlugins() []plugintypes.PluginInfo {
 	return s.Mgr.ListPlugins()
+}
+func (s *ServiceWrapper) GetRailLayout() (rail.Layout, error) {
+	return s.Mgr.GetRailLayout()
+}
+func (s *ServiceWrapper) MoveRailEntry(id, before string) (rail.Layout, error) {
+	return s.Mgr.MoveRailEntry(id, before)
+}
+func (s *ServiceWrapper) SetRailEntryHidden(id string, hidden bool) (rail.Layout, error) {
+	return s.Mgr.SetRailEntryHidden(id, hidden)
 }
 func (s *ServiceWrapper) GetInstalledPluginReadme(id string, revision string) (string, error) {
 	return s.Mgr.GetInstalledPluginReadme(id, revision)

@@ -347,6 +347,20 @@ it('refuses cloned records, cross-connection locators, arbitrary pages, mismatch
   expect(JSON.stringify(data)).not.toMatch(/owner only|private resource body/);
 });
 
+it('keeps what a resource shell\'s menu is offered when its owner is only put elsewhere on the rail, and ends it when the owner loads again', async () => {
+  const w = await workspace();
+  const origin = () => w.shells.originOf(w.sessions.feedOf(w.second)!);
+  expect(origin()).toBeDefined();
+  act(() => {
+    w.plugins.set([{ ...w.entry, place: 0 }]);
+  });
+  expect(origin()).toBeDefined();
+  act(() => {
+    w.plugins.set([{ ...w.entry, place: 0, generation: 'new-owner' }]);
+  });
+  expect(origin()).toBeUndefined();
+});
+
 it('loads only the named scalar feature after selection; real feature code receives no terminal or connection authority', async () => {
   readAsset.mockReset().mockReturnValue(Object.assign(Promise.resolve(
     'System.register([],function(ex){return {execute:function(){ex(\'describe\',function(input,signal){return {text:Object.keys(input).join(\',\')+\':\'+input.mark+\':\'+Object.isFrozen(input)+\':\'+signal.aborted};});}};});',

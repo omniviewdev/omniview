@@ -114,9 +114,10 @@ import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
 import { PlaceholderPage } from './PlaceholderPage';
 import { QuickView } from './QuickView';
-import type { PluginEntry } from './pluginStore';
+import { sameLoad, type PluginEntry } from './pluginStore';
 import { Published } from './published';
-import { currentRail, failedOf, railOf, type RailEntry } from './rail';
+import { currentRail, failedOf, listedOf, railOf, type RailEntry } from './rail';
+import type { RailControls } from './railLayout';
 import { NO_PARAMS, type HostRoute } from './route';
 import { withWindows, type WindowService } from './windows';
 import { useScope, useScopeControls, useScopeFollow } from './scopeHooks';
@@ -215,6 +216,11 @@ export type PluginHostProps = {
    * recorded. Absent: the window has no history, and no page is given a handle, as a host that predates it (a test of another part).
    */
   readonly history?: HistorySource | undefined;
+  /**
+   * The host's order of the rail and what the person can do with it (`railLayout.ts`): which plugins they took off the rail, and the two things they say, an entry dropped before another and an entry taken off the rail or put back. The window waits for the host's
+   * answer before it draws the rail (`status`), so no entry is drawn and then moved. Absent: no order but the plugins' own, and a rail that cannot be arranged (a test of another part).
+   */
+  readonly rail?: RailControls | undefined;
   /**
    * The window's one store of the plugins a developer linked from a checkout (`shell/dev-plugins-page`): what the Dev plugins page draws and the Problems tool reads, so that the window has one listener for the host's development service. Absent: the window
    * has none, and no linked plugin is ever a problem (a test of another part).
@@ -554,6 +560,8 @@ type FrameInputs = {
   readonly rail: readonly RailEntry[];
   /** The plugins that did not load: entries of the rail after those, with no sidebar. */
   readonly failed: readonly RailEntry[];
+  /** The plugins the person took off the rail (`RailControls.hidden`): the shell lists them in the rail's overflow menu and does not draw them on the rail. */
+  readonly hidden: ReadonlySet<string>;
   readonly railPlugin: string | undefined;
   /** What the sidebar's data hook of the plugin on the rail answered: nothing until it does, and the contribution's skeleton stands (but for a page read in no connection: `bare`). */
   readonly nodes: readonly SidebarNodeV1[] | null | undefined;
@@ -601,6 +609,9 @@ const hasLanding = (entries: readonly PluginEntry[], plugin: string | undefined)
 /** What the window reads where it has no connection API: nothing, ever. */
 const ABSENT = { subscribe: (): (() => void) => () => undefined, getSnapshot: (): undefined => undefined };
 
+/** The plugins taken off the rail when the window has no order of the host's: none. One set, so that a window without one does not make a new set in each render. */
+const NO_HIDDEN: ReadonlySet<string> = new Set();
+
 /**
  * What the shell draws around the tab on screen. The island, the lane and the landmarks follow the tab on screen: while its plugin is loading (or a tab is on its way, from a link, or from a
  * session whose plugin is not known yet) the frame is pending, its regions reserved, so the plugin's frame lands in the rectangles they hold; a plugin that did not load is drawn bare. The rail
@@ -608,7 +619,7 @@ const ABSENT = { subscribe: (): (() => void) => () => undefined, getSnapshot: ()
  * plugin has settled once they are held (`held`): reserved empty, chosen when the last plugin has said what it is, so a plugin that registers late moves no entry that is drawn. With no plugin
  * that contributes there is nothing to reserve for and nothing to show: the frame is bare.
  */
-function registrationOf({ entries, coming, waiting, held, route, lane, inspector, rail, failed, railPlugin, nodes, bare, group }: FrameInputs): ShellRegistration {
+function registrationOf({ entries, coming, waiting, held, route, lane, inspector, rail, failed, hidden, railPlugin, nodes, bare, group }: FrameInputs): ShellRegistration {
   const active = route === undefined ? undefined : entries.find((candidate) => candidate.id === route.plugin);
   const loading = entries.find((candidate) => candidate.phase === 'loading');
 
@@ -636,12 +647,14 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
       : asked?.page === undefined ? undefined : currentOf(opened, asked.page, asked.params);
     return sidebarOf(contribution, opened, current, bare, group);
   })();
-  const listed = [...rail, ...failed];
+  // Every entry in the place the host gave it, the ones that did not load among them: a plugin that is being updated or failed is where the person put it, and not at the end.
+  const listed = listedOf(rail, failed);
   const railData: ShellRail | undefined =
     held || listed.length === 0
       ? undefined
       : {
         label: 'Plugins',
+        moreLabel: 'More plugins',
         entries: listed.map(({ id, label, icon, image, status, problem }) => ({
           id,
           label,
@@ -649,6 +662,7 @@ function registrationOf({ entries, coming, waiting, held, route, lane, inspector
           ...(image === undefined ? {} : { image }),
           ...(status === undefined ? {} : { status }),
           ...(problem === undefined ? {} : { problem }),
+          ...(hidden.has(id) ? { hidden: true as const } : {}),
         })),
         current: railPlugin,
       };
@@ -939,7 +953,7 @@ const DELETE_PENDING: PageOperation = {
   title: 'Delete resource', state: 'running', text: 'Deletion requested', progress: 'indeterminate',
 };
 
-/** Owner loss discards its drafts, including the ones in hidden Activity slots. */
+/** Owner loss discards its drafts, including the ones in hidden Activity slots. A move of the owner on the rail gives the store another entry for the same load, and is not a loss. */
 function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
   let entries = plugins.getSnapshot();
   return plugins.subscribe(() => {
@@ -953,7 +967,7 @@ function watchDraftOwners(plugins: PluginSource, tabs: TabsStore): () => void {
       }
 
       const owner = before.find(entry => entry.id === tab.location.route.plugin);
-      if (owner?.phase === 'ready' && !next.includes(owner)) {
+      if (owner?.phase === 'ready' && !sameLoad(next.find(entry => entry.id === owner.id), owner)) {
         tabs.setUnsaved(id, false);
       }
     }
@@ -1773,7 +1787,7 @@ function useSidebarMenuNavigation(
   }, [authority, sidebarPlacement, mountedScopeKey, shown, sidebarLocation, group, plugins, hostConnections, sidebarNodes, openView, origin, detailNavigation]);
 }
 
-export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems, history, devtools }: PluginHostProps) {
+export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory, onCloseWindow, openSettingsWindow, panel: given, session, savedNotices, terminals: terminalOptions, connections: connectionsApi, activity, networker, userActivation, ports: portsOptions, windows, scopes, statusItems, history, rail: arrangement, devtools }: PluginHostProps) {
   const entries = useSyncExternalStore(plugins.subscribe, plugins.getSnapshot);
   const tabLabels = useTabLabelsSetting();
   const authority = useContext(ExtensionAuthorityContext);
@@ -1910,7 +1924,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // Until every plugin has settled once, there is nothing to anchor a sidebar to and no rail to list: a plugin chosen by guess would run its hooks and then be replaced, and an entry drawn before
   // a plugin that registers late and sorts first would be pushed down by it. They wait (`held`), reserved empty, and come all at once; after that a plugin that loads again (a retry) takes
   // nothing away. State kept from the render before, as the rail's choice is.
-  const coming = inventory === 'loading' || entries.some((entry) => entry.phase === 'loading') || waiting;
+  // The host's order of the rail is waited for too: an entry drawn before it came would move when it did.
+  const coming = inventory === 'loading' || arrangement?.status === 'loading' || entries.some((entry) => entry.phase === 'loading') || waiting;
   const [settledOnce, setSettledOnce] = useState(false);
   if (!settledOnce && !coming) {
     setSettledOnce(true);
@@ -1918,7 +1933,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
 
   const held = !settledOnce;
   const missingOwner = route?.kind === 'extension-view' && chosen === route.plugin && !rail.some(row => row.id === route.plugin);
-  const railPlugin = held || missingOwner ? undefined : currentRail(rail, chosen, route?.plugin);
+  const hidden = arrangement?.hidden ?? NO_HIDDEN;
+  const railPlugin = held || missingOwner ? undefined : currentRail(rail, chosen, route?.plugin, hidden);
   const shown = railPlugin === undefined ? undefined : entries.find((candidate) => candidate.id === railPlugin);
 
   // Where each plugin was last shown, so the sidebar of a plugin the rail shows beside another plugin's tab, and what is opened from it, pick up at its connection.
@@ -2276,7 +2292,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
           panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
       ) : null}
       <Shell
-        registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group })}
+        registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group })}
         tabs={userTabs}
         pageKey={(tab: PageTab) => pageKeyOf(entries, tab)}
         renderPage={(tab: PageTab) => tab.location.route.kind === 'extension-view'
@@ -2314,6 +2330,8 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         onChoose={choose}
         onSidebarOpen={host.reportSidebarOpen}
         onSelectRail={selectRail}
+        onMoveRail={arrangement?.onMove}
+        onHideRail={arrangement?.onHide}
         onNewTab={newTab}
         onCloseWindow={onCloseWindow}
         panel={bindings}

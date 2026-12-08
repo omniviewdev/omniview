@@ -57,6 +57,12 @@ export type ShellProps = {
    * is it selected. Choosing one closes no tab: tabs of several places stay open together.
    */
   readonly onSelectRail?: ((id: string) => void) | undefined;
+  /**
+   * An entry of the rail was dropped before another (`before`: the id of the entry it now stands before, none when it is last), by the pointer or by Alt and the arrows. The shell reorders nothing: the host keeps the order and registers the rail in it. Absent: the entries cannot be moved.
+   */
+  readonly onMoveRail?: ((id: string, before: string | undefined) => void) | undefined;
+  /** An entry of the rail was taken off it, or put back (`hidden`): the host keeps it and registers the entry with `hidden`. Absent: no entry can be taken off the rail, and the overflow menu only lists the entries that do not fit. */
+  readonly onHideRail?: ((id: string, hidden: boolean) => void) | undefined;
   /** What the strip's new-tab control does. Absent: the strip draws none. */
   readonly onNewTab?: ((after?: TabId) => void) | undefined;
   /**
@@ -99,7 +105,7 @@ export type ShellProps = {
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
-export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSelectRail, onNewTab, onCloseWindow, panel, palette, notices, settings, statusItems, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
+export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSelectRail, onMoveRail, onHideRail, onNewTab, onCloseWindow, panel, palette, notices, settings, statusItems, tabLabels = DEFAULT_TAB_LABELS }: ShellProps) {
   const { plugin, rail, sidebar, scope, layout = 'document', pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
@@ -122,7 +128,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
       <div ref={root} className={styles.window} data-shell-part="window">
         <TopRow prefix={prefix} panelId={panelId} onNewTab={onNewTab} scope={<ScopeLane label={`${plugin.name} scope`} faces={scope} />} />
         <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined} data-inspector={drawn === undefined ? undefined : ''}>
-          {hasRail ? <Rail rail={rail} onSelect={onSelectRail} /> : null}
+          {hasRail ? <Rail rail={rail} onSelect={onSelectRail} onMove={onMoveRail} onHide={onHideRail} /> : null}
           {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} /> : null}
           <main className={styles.island} data-shell-region="island" data-split={layout === 'split' ? '' : undefined} data-shell-focus="" tabIndex={-1} aria-label={`${plugin.name} workspace`}>
             {/* A document page that scrolls is a tab stop of its own, as the tabs pattern asks of a panel that may hold no focusable content: a page of text

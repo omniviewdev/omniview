@@ -1,0 +1,9 @@
+@layer ov.components {
+  .column {
+    inline-size: 40px;
+  }
+
+  .row {
+    display: flex;
+  }
+}

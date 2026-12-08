@@ -7,7 +7,7 @@ import { openResourceShellFeed, type ResourceShellLaunch, type ResourceShellTran
 import type { TerminalFeedHandle } from '../../shell/panel/terminal/feed';
 import type { TerminalSessions } from '../../shell/panel/terminal/TerminalSessions';
 import type { ConnectionsStore } from './connections/store';
-import type { PluginEntry } from './pluginStore';
+import { sameLoad, type PluginEntry } from './pluginStore';
 import type { PluginSource } from './contributions';
 import type { ContextOf } from './tabContext';
 import { resourceShellTransport } from './resourceShellTransport';
@@ -120,7 +120,7 @@ export function createResourceShells({ plugins, connections, sessions, activated
   const ownerOf = (id: string) => plugins.getSnapshot().find(entry => entry.id === id);
   function connected(entry: ShellOwner, connection: string) {
     const state = connections.getSnapshot();
-    if (!state.loaded || state.failed || ownerOf(entry.id) !== entry) {
+    if (!state.loaded || state.failed || !sameLoad(ownerOf(entry.id), entry)) {
       return false;
     }
 

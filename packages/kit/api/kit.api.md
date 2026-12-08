@@ -9,6 +9,7 @@ import { MemoExoticComponent } from 'react';
 import { MouseEvent as MouseEvent_2 } from 'react';
 import { ReactElement } from 'react';
 import { ReactNode } from 'react';
+import { RefCallback } from 'react';
 
 // @public
 export function AccessChip(input: AccessChipProps): JSX.Element;
@@ -1716,7 +1717,7 @@ export type IconProps = {
 } & DataAttributes;
 
 // @public
-export type IconSize = 12 | 16 | 20;
+export type IconSize = 12 | 16 | 20 | 24;
 
 // @public
 export function IdentityCell(input: IdentityCellProps): JSX.Element;
@@ -2611,6 +2612,7 @@ export type PluginIconProps = {
     readonly fallback: IconName;
     readonly tone?: PluginIconTone | undefined;
     readonly size?: PluginIconSize | undefined;
+    readonly glyph?: IconSize | undefined;
     readonly tint?: boolean | undefined;
     readonly status?: StatusRole | undefined;
     readonly label?: string | undefined;
@@ -2717,6 +2719,21 @@ export type QuickFiltersProps = {
 
 // @public (undocumented)
 export type RadiusRole = 'mark' | 'control' | 'tab' | 'popup' | 'island';
+
+// @public
+export function RailItem(input: RailItemProps): JSX.Element;
+
+// @public (undocumented)
+export type RailItemProps = {
+    readonly label: string;
+    readonly icon: IconName;
+    readonly image?: string | undefined;
+    readonly status?: StatusRole | undefined;
+    readonly current?: boolean | undefined;
+    readonly problem?: string | undefined;
+    readonly 'aria-haspopup'?: 'menu' | undefined;
+    readonly onClick?: ((event: MouseEvent_2<HTMLButtonElement>) => void) | undefined;
+} & DataAttributes;
 
 // @public
 export type RangePresetOption = {
@@ -2984,6 +3001,30 @@ export type SliderProps = {
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
+
+// @public
+export type SortableAxis = 'block' | 'inline';
+
+// @public
+export function sortableItem(id: string): SortableItemAttributes;
+
+// @public
+export type SortableItemAttributes = {
+    readonly 'data-ov-sortable-item': string;
+};
+
+// @public (undocumented)
+export type SortableOptions = {
+    readonly axis: SortableAxis;
+    readonly onMove: (id: string, before: string | undefined) => void;
+    readonly enabled?: boolean | undefined;
+    readonly order?: readonly string[] | undefined;
+};
+
+// @public
+export function sortableStep(ids: readonly string[], id: string, step: -1 | 1): {
+    readonly before: string | undefined;
+} | undefined;
 
 // @public
 export function SourceChips(input: SourceChipsProps): JSX.Element | null;
@@ -3594,6 +3635,9 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
 
 // @public
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;
+
+// @public
+export function useSortable(options: SortableOptions): RefCallback<HTMLElement>;
 
 // @public (undocumented)
 export function useTheme(): ThemeState;
