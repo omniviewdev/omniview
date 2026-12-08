@@ -6,11 +6,13 @@ import type { ToolBadges } from '../../shell/panel/badge';
 import type { OpenSubject, Subject } from '../../shell/panel/subject';
 import { OPERATIONS_TOOL_ID, type CancelFailure, type Operations } from '../../shell/panel/operations';
 import { PROBLEMS_TOOL_ID, type Problems } from '../../shell/panel/problems';
-import { activityConditions, alertConditions, connectionConditions, extensionConditions, pluginConditions } from './conditions';
+import { activityConditions, alertConditions, connectionConditions, devPluginConditions, extensionConditions, pluginConditions } from './conditions';
 import type { ConnectionActions, ConnectionsStore, HostConnection } from './connections';
 import { HOME_PAGE, type PluginSource } from './contributions';
+import { HOST_PLUGIN } from './hostPages';
 import type { ExtensionAuthority } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
+import type { DevPluginsSnapshot } from '../../shell/dev-plugins-page';
 
 // The host's side of the Problems and Operations tools (ch16 S121, S122; docs/ui-next/status/PT1.md): which producers feed them and what keeps them true while the window lives. The tools and their models are the shell's
 // (`shell/panel/problems`, `shell/panel/operations`) and know no plugin; the producers are what the window already holds, each read where it is already live and never polled:
@@ -20,6 +22,7 @@ import type { PluginEntry } from './pluginStore';
 //   alerts       the activity service's alerts (a condition a plugin process reports and resolves; the runtime's provider observes them and the screen's tap hands them over, `PluginHostScreen.tsx`)
 //   activity     the activity service itself: when the provider could not observe it the feed carries its sentence, and one condition of the host says that nothing is known of the alerts and the tasks while it stands
 //   extensions   the extension authority's refusals (a plugin whose manifest was refused, an offer built against another definition than its owner's: from its static index, never the whole catalogue) and its diagnostics (one that failed, one that was slow)
+//   devtools     the plugins a developer linked from a checkout: what their builds and dev servers say is wrong (the host's development service, one store for the window, which the Dev plugins page reads too)
 //   operations   the activity service's tasks, the same feed
 //
 // A change of a plugin's name or of a connection's makes the rows of every tool say the new name, so a change of the plugins or the connections refreshes all of it; a change of the records is read by the tool that
@@ -88,6 +91,8 @@ export type PanelToolsDeps = {
   readonly connections: Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'> | undefined;
   /** Absent: the window has no extension authority, and no extension is ever a problem. */
   readonly extensions?: Pick<ExtensionAuthority, 'refusals' | 'sourceName' | 'subscribeCatalogue' | 'diagnostics'> | undefined;
+  /** Absent: the window has no development service, and no linked plugin is ever a problem. */
+  readonly devtools?: { readonly getSnapshot: () => DevPluginsSnapshot; readonly subscribe: (listener: () => void) => () => void } | undefined;
   readonly feed: ActivityFeed;
   readonly problems: Problems;
   readonly operations: Operations;
@@ -98,7 +103,7 @@ export type PanelToolsDeps = {
  * Keeps both tools true for as long as the window is on screen: reads every producer once, and again when it says it changed. Answers the function that stops it (nothing is followed afterwards). It costs
  * three subscriptions, two more when the window has extensions, and the Operations model's own, and no timer.
  */
-export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions }: PanelToolsDeps): () => void {
+export function attachPanelTools({ plugins, connections, feed, problems, operations, resolve, extensions, devtools }: PanelToolsDeps): () => void {
   const syncPlugins = (): void => {
     problems.set('plugins', pluginConditions(plugins.getSnapshot()));
   };
@@ -125,6 +130,10 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
     problems.set('extensions', extensions === undefined ? [] : extensionConditions(extensions.refusals(), extensions.diagnostics.getSnapshot(), (id) => extensions.sourceName(id) ?? resolve.plugin(id).name));
   };
 
+  const syncDevPlugins = (): void => {
+    problems.set('devtools', devtools === undefined ? [] : devPluginConditions(devtools.getSnapshot().plugins));
+  };
+
   // A plugin's name or a connection's changed: every row that names one is made again.
   const renamed = (): void => {
     syncAlerts();
@@ -136,6 +145,7 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
   syncAlerts();
   syncActivity();
   syncExtensions();
+  syncDevPlugins();
   const stops = [
     plugins.subscribe(() => {
       syncPlugins();
@@ -149,6 +159,7 @@ export function attachPanelTools({ plugins, connections, feed, problems, operati
     }),
     extensions?.subscribeCatalogue(syncExtensions),
     extensions?.diagnostics.subscribe(syncExtensions),
+    devtools?.subscribe(syncDevPlugins),
     feed.subscribe(() => {
       syncAlerts();
       syncActivity();
@@ -220,13 +231,19 @@ export type SubjectOpenerDeps = {
  */
 export function subjectOpener({ tabs, contributions, connections, notices, resolve, platform }: SubjectOpenerDeps, source: string): OpenSubject {
   /** Tells that what the button named could not be opened, with the sentence it was given when it was given one. */
-  const refused = (subject: Subject, detail: string | undefined): void => {
+  const refused = (subject: Exclude<Subject, { readonly kind: 'host' }>, detail: string | undefined): void => {
     const name = (subject.kind === 'connection' ? resolve.connection(subject.plugin, subject.connection) : undefined) ?? resolve.plugin(subject.plugin).name;
     notices.notify({ severity: 'error', title: `Couldn't open ${name}`, detail, initiator: 'user' });
   };
 
   return (subject, event) => {
     const how = dispositionOf(event, { platform });
+    if (subject.kind === 'host') {
+      // A page of the host is always there to open: the tab model's own rules (smart open, a singleton page shown where it is) decide where.
+      tabs.open({ route: { plugin: HOST_PLUGIN, contribution: subject.page, params: {} } }, { how, source });
+      return;
+    }
+
     if (subject.kind === 'connection') {
       void connections?.actions.go(subject.plugin, subject.connection, { how, source }).then((result) => {
         if (!result.ok && !result.cancelled) {

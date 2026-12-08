@@ -1,5 +1,8 @@
 import { subjectOf, type ActivityRecordLike, type ActivitySeverity, type SourceResolver } from '../../shell/panel/activity';
 import type { Condition, Severity } from '../../shell/panel/problems';
+import type { DevPlugin } from '../../shell/dev-plugins-page';
+import { problemRows } from '../../shell/dev-plugins-page/core/model';
+import { PAGE as DEV_PLUGINS, toolWord } from '../../shell/dev-plugins-page/core/words';
 import { failureWords } from '../loader/failure';
 import { faceOf, type ConnectionState, type ConnectionsState } from './connections';
 import type { ExtensionRefusals } from './extensionAuthority';
@@ -181,6 +184,50 @@ export function extensionConditions(refusals: ExtensionRefusals, d: ExtensionDia
 
     if (record.slow) {
       conditions.push({ key: `extension:slow:${record.key}`, severity: 'warning', label: 'Slow extension', title: record.slow.sentence, ...about(contributor(record.offer)) });
+    }
+  }
+
+  return conditions;
+}
+
+/** The word a problem of a linked plugin's source is a row of Problems by: the tool that found it and how bad it is (`Go build error`, `Vite warning`), or the severity alone for a problem no tool said. */
+function developmentLabel(tool: string, severity: 'error' | 'warning'): string {
+  const word = toolWord(tool);
+  const how = severity === 'error' ? 'error' : 'warning';
+  return word === '' ? `${how.charAt(0).toUpperCase()}${how.slice(1)}` : `${word} ${how}`;
+}
+
+/**
+ * What the plugins a developer linked from a checkout say is wrong with their source (the host's development service, `shell/dev-plugins-page`): each problem its build or its dev server left (a compiler's error with the place it names, a bundler's failure to
+ * transform a file) is a condition of its own, worded by the problem and its place, and a plugin that failed with no problem the tools could place (its dev server did not start, its load failed) is one condition worded by the host's sentence. A problem
+ * lasts as long as the tool says it does: the next build ends the compiler's, a hot update of the file ends the bundler's, so a condition goes the moment the producer stops saying it (S74). The row is about the plugin and goes to the Dev plugins page, which
+ * has its output.
+ */
+export function devPluginConditions(plugins: readonly DevPlugin[]): readonly Condition[] {
+  const conditions: Condition[] = [];
+  for (const plugin of plugins) {
+    const source = { id: plugin.id, name: plugin.name };
+    const subject = { kind: 'host', page: DEV_PLUGINS.id } as const;
+    const rows = problemRows(plugin);
+    for (const [index, row] of rows.entries()) {
+      const problem = plugin.problems[index];
+      if (problem === undefined) {
+        continue;
+      }
+
+      conditions.push({
+        key: `devtools:${JSON.stringify([plugin.id, row.id])}`,
+        severity: row.severity,
+        label: developmentLabel(problem.source, problem.severity),
+        title: `${plugin.name}: ${row.message}${row.location === undefined ? '' : ` (${row.location})`}`,
+        source,
+        target: plugin.name,
+        subject,
+      });
+    }
+
+    if (rows.length === 0 && plugin.phase === 'failed' && plugin.error !== undefined) {
+      conditions.push({ key: `devtools:${JSON.stringify([plugin.id])}`, severity: 'error', label: 'Failed', title: `${plugin.name}: ${plugin.error}`, source, target: plugin.name, subject });
     }
   }
 

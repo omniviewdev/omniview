@@ -10,7 +10,10 @@ import { alertConditions } from './conditions';
 import { createConnectionActions, type ActionResult, type ConnectOutcome, type ConnectionsState, type ConnectionsStore, type HostConnection } from './connections';
 import { ExtensionAuthority, type ExtensionSource } from './extensionAuthority';
 import type { PluginEntry } from './pluginStore';
-import { attachPanelTools, badgesOf, cancelFailed, HOST_NAME, resolverOf, subjectOpener, type SubjectOpenerDeps } from './panelTools';
+import { attachPanelTools, badgesOf, cancelFailed, HOST_NAME, resolverOf, subjectOpener, type PanelToolsDeps, type SubjectOpenerDeps } from './panelTools';
+import type { DevPluginsSnapshot } from '../../shell/dev-plugins-page';
+import { snapshotOf } from '../../shell/dev-plugins-page/core/read';
+import { devPlugin as devPluginWire } from '../../shell/dev-plugins-page/testing';
 
 // The host's side of Problems and Operations: the producers that exist today feed the two models, and what each says is true while the window is on screen. The models, the adapters and the bodies have tests of their own;
 // what is under test here is the wiring: which producer reaches which tool, that a producer's change reaches it (and nothing else's), that a name that changes is said, and that nothing is followed after the window lets go.
@@ -67,7 +70,7 @@ const alert = (id: string, state: 'firing' | 'resolved' | 'unknown', extra: Part
 });
 
 /** The window: every producer a test can drive, the two real models over them, and the wiring attached. */
-function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority) {
+function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')], connections: ConnectionsState['connections'] = [], failure?: string, extensions?: ExtensionAuthority, devtools?: PanelToolsDeps['devtools']) {
   const plugins = source(entries);
   const store = source(state(connections));
   const control = createActivityFeed({ cancel: async () => undefined, markRead: async () => undefined });
@@ -78,7 +81,7 @@ function mount(entries: readonly PluginEntry[] = [ready('alpha', 'Alpha Cloud')]
     control.push([], failure);
   }
 
-  const stop = attachPanelTools({ plugins, connections: store, feed: control.feed, problems, operations, resolve, extensions });
+  const stop = attachPanelTools({ plugins, connections: store, feed: control.feed, problems, operations, resolve, extensions, devtools });
   const heard = vi.fn();
   problems.subscribe(heard);
   return { plugins, store, control, problems, operations, resolve, stop, heard, rows: () => problems.getSnapshot().rows, ops: () => operations.getSnapshot().rows };
@@ -457,6 +460,72 @@ describe('Problems: the extensions of the window', () => {
   });
 });
 
+describe('Problems: the plugins a developer linked', () => {
+  /** The window's store of the plugins linked from a checkout, as a test drives it: what the host says now. */
+  const linked = (wire: ReadonlyArray<Record<string, unknown>> = []) => {
+    const make = (list: ReadonlyArray<Record<string, unknown>>): DevPluginsSnapshot => {
+      const snapshot = snapshotOf({ revision: 1, plugins: list.map((overrides) => devPluginWire({ id: 'orders', name: 'Orders', ...overrides })) });
+      return { status: 'ready', revision: snapshot.revision, plugins: snapshot.plugins, worst: snapshot.worst, asked: {}, failures: {} };
+    };
+
+    const held = source(make(wire));
+    return { ...held, say: (list: ReadonlyArray<Record<string, unknown>>) => {
+      held.set(make(list));
+    } };
+  };
+
+  const GO = { source: 'go-build', severity: 'error', location: 'src/main.go:42:9', message: 'undefined: renderPage' };
+
+  it('lists each problem a build left, and takes the row away when the next build leaves none: nothing is cleared by hand (S74)', () => {
+    const devtools = linked([{ phase: 'failed', error: 'Build failed.', errors: 1, problems: [GO] }]);
+    const window = mount([ready('alpha', 'Alpha Cloud')], [], undefined, undefined, devtools);
+    expect(window.rows()).toMatchObject([{ severity: 'error', label: 'Go build error', title: 'Orders: undefined: renderPage (src/main.go:42:9)', source: { id: 'orders', name: 'Orders' }, subject: { kind: 'host', page: 'dev-plugins' } }]);
+    devtools.say([{ phase: 'ready' }]);
+    expect(window.rows()).toEqual([]);
+    window.stop();
+  });
+
+  it('counts the errors on the tab of Problems, as it counts the errors of every other producer', () => {
+    const devtools = linked([{ phase: 'failed', errors: 2, problems: [GO, { ...GO, message: 'undefined: other' }] }]);
+    const window = mount([ready('alpha', 'Alpha Cloud')], [], undefined, undefined, devtools);
+    expect(window.problems.getSnapshot().counts).toMatchObject({ error: 2 });
+    window.stop();
+  });
+
+  it('keeps its rows apart from the others\': a plugin that stopped is its own row, and a change of the linked plugins takes nothing of it away', () => {
+    const devtools = linked([{ phase: 'failed', errors: 1, problems: [GO] }]);
+    const window = mount([failed('beta', 'Beta Tools')], [], undefined, undefined, devtools);
+    expect(window.rows().map((row) => row.key.split(':')[0])).toEqual(expect.arrayContaining(['plugin', 'devtools']));
+    devtools.say([]);
+    expect(window.rows().map((row) => row.key)).toEqual(['plugin:beta']);
+    window.stop();
+  });
+
+  it('is told once for a change of the linked plugins, and says what it said before as nothing at all', () => {
+    const devtools = linked([{ phase: 'failed', errors: 1, problems: [GO] }]);
+    const window = mount([ready('alpha', 'Alpha Cloud')], [], undefined, undefined, devtools);
+    window.heard.mockClear();
+    devtools.say([{ phase: 'failed', errors: 1, problems: [GO] }]);
+    expect(window.heard).not.toHaveBeenCalled();
+    devtools.say([{ phase: 'failed', errors: 2, problems: [GO, { ...GO, message: 'again' }] }]);
+    expect(window.heard).toHaveBeenCalledTimes(1);
+    window.stop();
+  });
+
+  it('lists nothing in a window that has no development service, and follows nothing of one once the window stops', () => {
+    const none = mount();
+    expect(none.rows()).toEqual([]);
+    none.stop();
+    const devtools = linked([{ phase: 'failed', errors: 1, problems: [GO] }]);
+    const window = mount([ready('alpha', 'Alpha Cloud')], [], undefined, undefined, devtools);
+    expect(devtools.listeners()).toBe(1);
+    window.stop();
+    expect(devtools.listeners()).toBe(0);
+    devtools.say([{ phase: 'failed', errors: 1, problems: [{ ...GO, message: 'after the stop' }] }]);
+    expect(window.rows().map((row) => row.title)).toEqual(['Orders: undefined: renderPage (src/main.go:42:9)']);
+  });
+});
+
 describe('a cancel the host did not do', () => {
   const POISON = 'cancel: exec /Users/me/.omniview/plugins/alpha/bin/alpha: token=abcdef0123456789abcdef0123456789';
 
@@ -518,6 +587,14 @@ describe('choosing a row', () => {
     const { open, opener } = make();
     opener({ kind: 'plugin', plugin: 'alpha' }, undefined);
     expect(open).toHaveBeenCalledWith({ route: home }, { how: 'smart', source: 'problems' });
+  });
+
+  it('opens a page of the host by its id, as the open model decides, and says the tool it came from', () => {
+    const { open, opener } = make();
+    opener({ kind: 'host', page: 'dev-plugins' }, undefined);
+    expect(open).toHaveBeenCalledWith({ route: { plugin: 'host', contribution: 'dev-plugins', params: {} } }, { how: 'smart', source: 'problems' });
+    opener({ kind: 'host', page: 'dev-plugins' }, { metaKey: true, type: 'click' });
+    expect(open).toHaveBeenLastCalledWith({ route: { plugin: 'host', contribution: 'dev-plugins', params: {} } }, { how: 'background', source: 'problems' });
   });
 
   it('lets the keys of the click pick the disposition: Command is a background tab on a Mac', () => {

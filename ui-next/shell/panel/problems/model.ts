@@ -45,6 +45,10 @@ function sameSubject(a: Subject | undefined, b: Subject | undefined): boolean {
     return b.kind === 'plugin' && a.plugin === b.plugin;
   }
 
+  if (a.kind === 'host') {
+    return b.kind === 'host' && a.page === b.page;
+  }
+
   return b.kind === 'connection' && a.plugin === b.plugin && a.connection === b.connection;
 }
 
