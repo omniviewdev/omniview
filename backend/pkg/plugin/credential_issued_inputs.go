@@ -28,7 +28,7 @@ import (
 //  4. When the issuer fails with an input, which it says by the slot that it names in its failure, the lease that it was served for the
 //     input is reported rejected, as a target's rejection of a lease is, so that a credential that is no good is not served again until
 //     a person replaces it, and the attempt is an input that needs a sign-in, which is not parked: it is made again after a backoff, finds
-//     the credential in need of attention, and goes on as it does for any, until the person replaces it.
+//     the credential in need of attention, and goes on as it does for any, until the person replaces it, which makes the attempt at once.
 //
 // The issuer never learns which credential it was served, or for whom the lease is made.
 

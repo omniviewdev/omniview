@@ -119,7 +119,8 @@ import (
 // that is under way is ended and what it returns is dropped. A call of Lease that follows asks the recipe book again, and so does
 // one that is asking it when Forget runs: what the book said may be the recipe that Forget has just ended, which is no entry yet
 // for Forget to find. InputGone ends the lease of the entries whose recipes name a credential that was deleted in the same way, and
-// keeps them, parked. InputReplaced sets the entries that a replacement of it can help going again (ParkRefused).
+// keeps them, parked. InputReplaced starts again the entries that a replacement of it can help: those parked because the issuer refused
+// (ParkRefused), and those whose last attempt failed because the input needs a sign-in (InputSignIn), which would wait for their backoff.
 //
 // Revisions. Every change that a subscriber is told of takes the next revision of one counter that the cache owns and nothing
 // lowers, for every entry: an entry that is evicted and made again takes revisions above those of the one it replaces, which a
@@ -941,7 +942,7 @@ func (c *LeaseCache) Reset(plugin string, id CredentialID) bool {
 	return true
 }
 
-// resetLocked is Reset for an entry that is parked.
+// resetLocked is Reset for an entry that is parked, and what InputReplaced does for one that waits for its input.
 func (c *LeaseCache) resetLocked(e *entry) {
 	e.blocked, e.failed, e.failures, e.retryAt, e.rejectedAt = nil, nil, 0, time.Time{}, time.Time{}
 	e.parked, e.input = ParkNone, ""
@@ -1019,16 +1020,28 @@ func (c *LeaseCache) InputGone(owner string, id CredentialID) {
 
 // InputReplaced is told that the credential of the plugin that recipes name as an input was replaced, so that what the issuer reads of it
 // is other than it was. A recipe that is parked because the issuer refused what it was asked or what it made for good, which may have
-// been what it read, is reset, as a person who found the cause would reset it. Any other entry is left as it is: a lease that is served
-// is not made again, and one whose attempts fail for the input is attempted again at its own time.
+// been what it read, is reset, as a person who found the cause would reset it. So is one whose last attempt failed because this input needs
+// a sign-in, whether or not its lease has run out: it is attempted at once, and not when its backoff ends, which may be a minute off.
+// Any other entry is left as it is: a lease that is served is not made again, and one whose attempts fail for another reason is
+// attempted again at its own time.
 func (c *LeaseCache) InputReplaced(owner string, id CredentialID) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for _, e := range c.entries {
-		if _, named := e.recipe.input(owner, id); named && e.parked == ParkRefused {
+		if slot, named := e.recipe.input(owner, id); named && e.helpedByReplacement(slot) {
 			c.resetLocked(e)
 		}
 	}
+}
+
+// helpedByReplacement says whether a replacement of the credential of the input could end what the entry waits for: the issuer refused
+// the recipe for good, or the last attempt failed because that input needs a sign-in, which a replacement ends.
+func (e *entry) helpedByReplacement(slot string) bool {
+	if e.parked == ParkRefused {
+		return true
+	}
+	var input *InputError
+	return e.blocked == nil && errors.As(e.failed, &input) && input.Failure == InputSignIn && input.Slot == slot
 }
 
 // Close ends the cache (see Close). It returns when no goroutine of the cache is left, and a call that finds the cache closed

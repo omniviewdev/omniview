@@ -934,7 +934,8 @@ func (s *IssuedCredentials) forgetRecord(owner, id string) {
 }
 
 // parentReplaced tells the cache that the material of a credential that a plugin entered was replaced: the recipes that read it as an
-// input and that the issuer refused for good may be served now (credentialhost.LeaseCache.InputReplaced).
+// input and that the issuer refused for good, or whose last attempt failed because it needed a sign-in, are attempted now
+// (credentialhost.LeaseCache.InputReplaced).
 func (s *IssuedCredentials) parentReplaced(owner string, id credentialhost.CredentialID) {
 	s.cache.InputReplaced(owner, id)
 }

@@ -148,22 +148,24 @@ func TestACredentialThatTheServiceRejectsNeedsAttentionAndTheIssuerIsNotAskedAga
 	ic.requireNoSessionLeaked(credentialIssuerRejectedSession)
 }
 
-// The credential that needs attention is replaced, and the recipe is served at its next attempt, which it makes after a backoff, with the
-// credential that replaced it: the recipe finds that it is no longer in need of attention before it asks the issuer.
+// The credential that needs attention is replaced, and the recipe is attempted at once, and not at the end of its backoff, with the
+// credential that replaced it: the recipe finds that it is no longer in need of attention before it asks the issuer. A consumer that
+// holds a Watch is told of the lease that is made.
 func TestARecipeWaitsForTheCredentialThatNeedsAttentionAndIsServedOnceItIsReplaced(t *testing.T) {
-	if testing.Short() {
-		t.Skip("slow: the recipe makes its next attempt after its first backoff, two seconds (the cache's own clock is faked in credentialhost)")
-	}
 	ic := newIssuedChain(t)
 	rejected := ic.session(credentialIssuerRejectedSession + "token")
 	id := ic.chainedRecipe(rejected)
 	ic.bindAndStart(id, "conn-1")
 	require.Equal(t, "err:reauthentication-required", ic.check("conn-1"))
+	_, watching := ic.watch("conn-1")
 
 	ic.replaceSession(rejected, "good-session")
 
+	for told := watching.next(); told.Status != credential.StatusActive; told = watching.next() {
+		require.Equal(t, credential.StatusIssuing, told.Status, "the watch is told that the recipe is issued, and then of the lease")
+	}
 	_, digest := ic.awaitServed("conn-1")
-	require.Len(t, ic.issues(), 2, "the next attempt made one more issue")
+	require.Len(t, ic.issues(), 2, "the replacement made one more issue")
 	require.Equal(t, served("chain.good-session."+ic.issues()[1].fields["op"]), digest, "with the credential that replaced it")
 	require.Equal(t, IssuedLeaseActive, ic.leaseState(id).State)
 	ic.requireNoSessionLeaked("good-session", credentialIssuerRejectedSession)
