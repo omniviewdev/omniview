@@ -21,6 +21,16 @@ export const entries = {
       'Indeterminate progress uses a stripe by default. Set indeterminateMotion to sweep for a moving segment. Both respect reduced motion.',
     ],
   },
+  LoadingRegion: {
+    category: 'Primitives',
+    summary: 'The placeholder of a region whose content waits for data and has no table: static bars after 250 ms.',
+    guidance: [
+      'Put it in the body of a view and keep the view header, tabs and commands outside it, drawn in every state, so nothing moves when the data arrives. In a ViewFrame it is the body.',
+      'Name what loads with label; the busy status says "Loading <label>". Give lines as many as the content has when the shape matters.',
+      'The region adds the 250 ms delay, so a fast read never flashes one, and honours reduced motion.',
+      'A table loads through DataTable and DataView instead: they keep their header and draw placeholder rows as tall as real rows.',
+    ],
+  },
   StaleIndicator: {
     category: 'Primitives',
     summary: 'The warning glyph a page shows when its rows may be out of date.',

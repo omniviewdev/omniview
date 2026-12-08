@@ -1961,6 +1961,15 @@ export function LoadingBody(input: {
 }): JSX.Element;
 
 // @public
+export function LoadingRegion(input: LoadingRegionProps): JSX.Element;
+
+// @public (undocumented)
+export type LoadingRegionProps = {
+    readonly label: string;
+    readonly lines?: number | undefined;
+} & DataAttributes;
+
+// @public
 export type LogFeed = {
     readonly subscribe: (listener: () => void) => () => void;
     readonly getSnapshot: () => LogFeedSnapshot;
