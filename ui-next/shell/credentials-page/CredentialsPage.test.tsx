@@ -1056,3 +1056,20 @@ describe('a connection the host refused to start on a credential', () => {
     expect(detailOf().querySelector('[data-cu-part="refusal"]')).toBeNull();
   });
 });
+
+describe('the header after Refresh', () => {
+  it('says Refreshing… while the read runs, and nothing once it ended well: no Updated notice is left in the header', async () => {
+    const { twin } = await drawn();
+    const reads = twin.calls.length;
+    press('Refresh Credentials');
+    expect(screen.queryAllByText('Refreshing…').length).toBeGreaterThan(0);
+    await flush();
+    expect(twin.calls.length).toBeGreaterThan(reads);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(800);
+    });
+    expect(screen.queryAllByText('Refreshing…')).toHaveLength(0);
+    expect(screen.queryByRole('article', { name: 'Success: Refresh Credentials' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refresh Credentials' })).not.toHaveAttribute('aria-disabled', 'true');
+  });
+});

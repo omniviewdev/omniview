@@ -35,6 +35,8 @@ type Options = {
   readonly failed: boolean;
   /** A confirmed scope replaces the previous one. A read gap is undefined; an access denial revokes the scope with null. */
   readonly scope?: string | null | undefined;
+  /** Whether a refresh that ended well is acknowledged in the slot with "Updated" (the default). `false`: the slot says nothing then; "Refreshing…" while it runs, a refresh that did not finish and the polite announcement are said all the same. */
+  readonly acknowledge?: boolean | undefined;
 };
 
 /**
@@ -46,7 +48,7 @@ type Options = {
  * The words are the page's own and the plugin's go to the log. The list page and the detail page, and so an overview, draw this one hook, so they all say it. A read that is given up on and answers later changes nothing: what was said stays said.
  * An acknowledgement belongs to the scope that asked for it. A new confirmed scope retires it, but a provisional receipt gap does not.
  */
-export function useRefreshFeedback({ title, refresh, failed, scope }: Options): RefreshFeedback {
+export function useRefreshFeedback({ title, refresh, failed, scope, acknowledge = true }: Options): RefreshFeedback {
   const [phase, setPhase] = useState<Phase>('idle');
   const [scopeInForce, setScopeInForce] = useState(scope);
   if (scope !== undefined && scope !== scopeInForce) {
@@ -140,14 +142,16 @@ export function useRefreshFeedback({ title, refresh, failed, scope }: Options): 
     phase === 'running'
       ? { title: `Refresh ${title}`, state: 'running', text: 'Refreshing…', progress: 'indeterminate' }
       : phase === 'updated'
-        ? {
-          title: `Refresh ${title}`,
-          state: 'succeeded',
-          text: 'Updated',
-          onDismiss: () => {
-            setPhase('idle');
-          },
-        }
+        ? acknowledge
+          ? {
+            title: `Refresh ${title}`,
+            state: 'succeeded',
+            text: 'Updated',
+            onDismiss: () => {
+              setPhase('idle');
+            },
+          }
+          : null
         : phase === 'failed'
           ? {
             title: `Refresh ${title}`,

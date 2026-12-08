@@ -112,6 +112,11 @@ export type ListPageDefinition<TRow> = {
    */
   readonly rowDetail?: ((row: TRow) => RowDetail | undefined) | undefined;
   /**
+   * What the header's slot says when a refresh the user asked for ended well: `updated` (the default, and what every list says) draws "Updated" for a moment; `none` draws nothing, for a page whose own state is its acknowledgement. "Refreshing…" while the read runs,
+   * a refresh that did not finish (with its Retry) and the polite announcement of both ends are said all the same.
+   */
+  readonly refreshNotice?: 'updated' | 'none' | undefined;
+  /**
    * What a person calls a row, in the words the host says which row a contributed command was chosen for: the question it asks first ("From <plugin> · <label>") and the notice that tells what came of it ("<item> · <label>"). The host calls it when a row's menu opens, with the row that is already in memory, for a row
    * that has a point (`rowOutlet`), and keeps what it answers for as long as that menu lives. Text of at most 256 characters, which the host says through its own text gate (one line, no escapes, at most 80 characters, then an ellipsis). `undefined`, a throw, an answer that is not text or is longer than that, and words that
    * are nothing once cleaned are no name: the question and the notice then say no row, and never the row's key, which is an identity and not a name (a uid, the hash of a read). A throw and an answer that is not text or too long are the plugin's errors, said once in the console for the definition. Absent: no row is named, as before this member existed.
