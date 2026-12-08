@@ -101,13 +101,13 @@ export * from './bindings/github.com/omniviewdev/plugin-sdk/settings/models';
 
 // devserver: re-export everything except LogEntry (collides with pluginlog)
 export {
-  BuildError,
   DevProcessStatus,
   LifecycleStage,
-  DevServerErrorPayload,
   DevServerMode,
+  DevServerProblemsPayload,
   DevServerState,
   LogEntry as DevServerLogEntry,
+  Problem as DevServerProblem,
 } from './bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/devserver/models';
 
 // pluginlog: only LogEntry remains (re-aliased to avoid collision with devserver)

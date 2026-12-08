@@ -42,9 +42,11 @@ const (
 	maxRequestBytes   = 1 << 20
 	bodyReadTimeout   = 5 * time.Second
 
-	instructions = "Omniview exposes tools from installed plugins. Tool names are `<plugin>_<tool>`. " +
-		"Tools that take `connection_id` act on one plugin connection (for example one Kubernetes cluster); " +
-		"call `<plugin>_list_connections` first to get IDs and the tools permitted on each connection. " +
+	instructions = "Omniview exposes tools from installed plugins and from Omniview itself. Tool names are `<plugin>_<tool>`; " +
+		"Omniview's own are `omniview_<tool>`. Tools that take `connection_id` act on one plugin connection (one cluster, " +
+		"one account); call `<plugin>_list_connections` first to get IDs and the tools permitted on each connection. " +
+		"A plugin's resources are reached through its `<plugin>_resource_*` tools: call `<plugin>_resource_discover` with " +
+		"operation `catalog` to learn the live operations and their arguments. " +
 		"Calls that the user has not permitted return an error result; pick another connection or ask the user."
 )
 
@@ -73,6 +75,10 @@ type Options struct {
 	// Facts describes returned records from the derived store (nil: records only).
 	Facts               ResourceFactsReader
 	BorrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
+	// HostTools are the families of tools the host serves itself beside the plugins' (host_tools.go).
+	HostTools []HostTools
+	// Names says a plugin's name as a person reads it, for the tools the host builds over its resources; nil or "": its ID.
+	Names func(pluginID string) string
 }
 
 // Relay owns the MCP server, the policy document and the HTTP listener.
@@ -92,6 +98,9 @@ type Relay struct {
 	graph                ResourceGraphReader
 	facts                ResourceFactsReader
 	borrowedConnections  func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
+	hostTools            []HostTools
+	names                func(pluginID string) string
+	unsubscribeHost      []func()
 	transitionMu         sync.Mutex
 	resyncMu             sync.Mutex
 	stopped              bool
@@ -114,7 +123,9 @@ type Relay struct {
 	discoveredBorrowed    map[string][]string
 	registered            map[string]bool
 	published             map[string]ToolInfo
-	listener              net.Listener
+	// hostCalls runs each host tool of the catalog, by MCP name.
+	hostCalls map[string]hostCall
+	listener  net.Listener
 	// drain stops a detached HTTP server; a field so that a test can look at the relay while it drains.
 	drain      func(context.Context, *http.Server, func()) error
 	unlisten   func() // removes the listener's address from the host's own servers (ownservers)
@@ -149,6 +160,8 @@ func New(o Options) *Relay {
 	r.graph = o.Graph
 	r.facts = o.Facts
 	r.borrowedConnections = o.BorrowedConnections
+	r.hostTools = o.HostTools
+	r.names = o.Names
 	r.lifecycleCtx, r.lifecycleCancel = context.WithCancel(context.Background())
 	r.authority.SetAudit(func(event AuditEvent) {
 		r.log.Infow(context.Background(), "MCP invocation audit", "event", event)
@@ -170,6 +183,9 @@ func New(o Options) *Relay {
 		r.unsubscribeTools = source.Subscribe(r.toolsChanged)
 	} else {
 		o.Tools.OnChange(r.toolsChanged)
+	}
+	for _, family := range r.hostTools {
+		r.unsubscribeHost = append(r.unsubscribeHost, family.Subscribe(r.toolsChanged))
 	}
 	return r
 }
@@ -212,6 +228,9 @@ func (r *Relay) ServiceShutdown() error {
 	}
 	if r.unsubscribeTools != nil {
 		r.unsubscribeTools()
+	}
+	for _, unsubscribe := range r.unsubscribeHost {
+		unsubscribe()
 	}
 	r.stopListener()
 	return nil
@@ -587,8 +606,10 @@ func (r *Relay) discoverLoop() {
 }
 
 func (r *Relay) discover(revision uint64) {
-	catalog := BuildCatalog(r.tools.ListAll())
-	catalog = append(catalog, genericKubernetesTools()...)
+	hosted, hostCalls := hostCatalog(r.hostTools)
+	declared := r.tools.ListAll()
+	catalog := BuildCatalog(declared)
+	catalog = append(catalog, hosted...)
 	listingCtx := invocation.HostContext(r.lifecycleCtx)
 	discoveryCtx, discoveryCancel := context.WithTimeout(listingCtx, 10*time.Second)
 	defer discoveryCancel()
@@ -605,38 +626,17 @@ func (r *Relay) discover(revision uint64) {
 		}
 		states, err := r.connections.GetAllConnectionStates(discoveryCtx)
 		if err == nil {
-			var routes []ResourceRoute
 			for pluginID, entries := range states {
 				for _, state := range entries {
 					if state.ReadinessError == nil && state.Readiness == sdktypes.ConnectionStatusConnected {
 						connected[pluginID] = append(connected[pluginID], state.Connection.ID)
-						if pluginID != "kubernetes" {
-							routes = append(routes, ResourceRoute{PluginID: pluginID, PluginName: pluginID,
-								Route: resourcev2.AccessRoute{Connection: state.Connection.ID}})
-						}
 					}
 				}
 			}
-			readers := ResourceReaders{Logs: r.logs, LogsV2: r.logsV2, Metrics: r.metrics, Graph: r.graph, Facts: r.facts}
-			generated, discoveryErr := BuildResourceCatalogWithReaders(discoveryCtx, r.connections, routes, readers)
-			catalog = append(catalog, generated...)
-			if discoveryErr != nil {
-				r.log.Warnw(discoveryCtx, "resource tool discovery incomplete", errorLogFields(discoveryErr)...)
-			}
 		}
-		builtins := map[string]bool{}
-		for _, tool := range catalog {
-			if tool.BuiltIn {
-				builtins[tool.PluginID] = true
-			}
-		}
-		for _, tool := range catalog {
-			if (tool.Resource != nil || isGenericKubernetesTool(tool)) && !builtins[tool.PluginID] {
-				builtins[tool.PluginID] = true
-				catalog = append(catalog, listConnectionsInfo(tool.PluginID, tool.PluginName))
-			}
-		}
+		catalog = append(catalog, r.resourceGroupCatalog(configured, declared)...)
 	}
+	catalog = withListConnections(catalog)
 
 	finalizeCatalog(catalog)
 	borrowed := map[string][]string{}
@@ -668,6 +668,7 @@ func (r *Relay) discover(revision uint64) {
 	}
 	catalogChanged := !sameCatalog(r.catalog, catalog)
 	r.catalog = catalog
+	r.hostCalls = hostCalls
 	r.inventoryReady = true
 	r.discoveredConnections = connected
 	r.configuredConnections = configured
@@ -678,43 +679,82 @@ func (r *Relay) discover(revision uint64) {
 	r.projectPolicyLocked(revision, catalogChanged)
 }
 
-// toolsChanged publishes the cheap native-tool snapshot before returning.
-// Resource discovery remains coalesced, but removed or replaced native tools
-// must not retain callable handlers while an unrelated resource scan runs.
+// resourceGroupCatalog is the grouped resource tools of every plugin that has
+// a configured connection: the tools are offered before the connection is
+// connected, and their first call starts it.
+func (r *Relay) resourceGroupCatalog(configured map[string][]string, declared map[string]tools.PluginTools) []ToolInfo {
+	pluginIDs := make([]string, 0, len(configured))
+	for pluginID, connections := range configured {
+		if len(connections) > 0 {
+			pluginIDs = append(pluginIDs, pluginID)
+		}
+	}
+	sort.Strings(pluginIDs)
+	var catalog []ToolInfo
+	for _, pluginID := range pluginIDs {
+		catalog = append(catalog, resourceGroupTools(pluginID, r.pluginName(pluginID, declared))...)
+	}
+	return catalog
+}
+
+// pluginName is what a person calls a plugin: the name the host knows, else
+// the name its tools declare, else its ID.
+func (r *Relay) pluginName(pluginID string, declared map[string]tools.PluginTools) string {
+	if r.names != nil {
+		if name := r.names(pluginID); name != "" {
+			return name
+		}
+	}
+	if name := declared[pluginID].Meta.Name; name != "" {
+		return name
+	}
+	return pluginID
+}
+
+// withListConnections adds the list_connections tool of every plugin whose
+// grouped resource tools the catalog holds and that has none yet (a plugin
+// with connection-scoped tools of its own has one from BuildCatalog).
+func withListConnections(catalog []ToolInfo) []ToolInfo {
+	listed := map[string]bool{}
+	for _, tool := range catalog {
+		if tool.BuiltIn {
+			listed[tool.PluginID] = true
+		}
+	}
+	for _, tool := range catalog {
+		if tool.Group != "" && !listed[tool.PluginID] {
+			listed[tool.PluginID] = true
+			catalog = append(catalog, listConnectionsInfo(tool.PluginID, tool.PluginName))
+		}
+	}
+	return catalog
+}
+
+// toolsChanged publishes the cheap snapshot of the plugins' and the host's
+// own tools before returning. Resource discovery remains coalesced, but
+// removed or replaced tools must not retain callable handlers while an
+// unrelated resource scan runs: the grouped resource tools of the last
+// discovery are kept until the next one.
 func (r *Relay) toolsChanged() {
+	hosted, hostCalls := hostCatalog(r.hostTools)
 	catalog := BuildCatalog(r.tools.ListAll())
-	catalog = append(catalog, genericKubernetesTools()...)
+	catalog = append(catalog, hosted...)
 	r.mu.Lock()
 	if !r.loaded || r.stopped {
 		r.mu.Unlock()
 		return
 	}
 	r.discoveryDirty = true
-	builtins := map[string]bool{}
-	for _, tool := range catalog {
-		if tool.BuiltIn {
-			builtins[tool.PluginID] = true
-		}
-	}
-	for _, tool := range catalog {
-		if isGenericKubernetesTool(tool) && !builtins[tool.PluginID] {
-			builtins[tool.PluginID] = true
-			catalog = append(catalog, listConnectionsInfo(tool.PluginID, tool.PluginName))
-		}
-	}
 	for _, tool := range r.catalog {
-		if tool.Resource == nil || tool.PluginID == "kubernetes" {
-			continue
-		}
-		catalog = append(catalog, tool)
-		if !builtins[tool.PluginID] {
-			builtins[tool.PluginID] = true
-			catalog = append(catalog, listConnectionsInfo(tool.PluginID, tool.PluginName))
+		if tool.Group != "" {
+			catalog = append(catalog, tool)
 		}
 	}
+	catalog = withListConnections(catalog)
 	finalizeCatalog(catalog)
 	changed := !sameCatalog(r.catalog, catalog)
 	r.catalog = catalog
+	r.hostCalls = hostCalls
 	if changed {
 		r.authority.UpdateCatalog(catalog)
 	}
@@ -723,6 +763,10 @@ func (r *Relay) toolsChanged() {
 	r.requestDiscovery()
 }
 
+// finalizeCatalog sorts the catalog and marks the tools whose MCP name is
+// taken twice as conflicts. A name the host's own tool holds (list_connections,
+// a grouped resource tool, a host family's tool) stays the host's: a plugin's
+// tool cannot take it or knock it out.
 func finalizeCatalog(catalog []ToolInfo) {
 	sort.SliceStable(catalog, func(i, j int) bool {
 		if catalog[i].MCPName != catalog[j].MCPName {
@@ -730,19 +774,20 @@ func finalizeCatalog(catalog []ToolInfo) {
 		}
 		return catalog[i].PluginID < catalog[j].PluginID
 	})
+	owns := func(tool ToolInfo) bool { return tool.BuiltIn || tool.Group != "" || tool.Host }
 	counts := make(map[string]int, len(catalog))
-	builtinNames := make(map[string]bool)
+	hostNames := make(map[string]bool)
 	for _, tool := range catalog {
 		if tool.Status == StatusOK || tool.Status == StatusConflict {
 			counts[tool.MCPName]++
-			if tool.BuiltIn && tool.Status == StatusOK {
-				builtinNames[tool.MCPName] = true
+			if owns(tool) && tool.Status == StatusOK {
+				hostNames[tool.MCPName] = true
 			}
 		}
 	}
 	for i := range catalog {
 		tool := &catalog[i]
-		if tool.Status == StatusOK && counts[tool.MCPName] > 1 && (!tool.BuiltIn || !builtinNames[tool.MCPName]) {
+		if tool.Status == StatusOK && counts[tool.MCPName] > 1 && (!owns(*tool) || !hostNames[tool.MCPName]) {
 			tool.Status = StatusConflict
 		}
 	}
@@ -759,7 +804,7 @@ func (r *Relay) projectPolicyLocked(revision uint64, catalogChanged bool) {
 	for _, tool := range r.catalog {
 		key := tool.PluginID
 		ids := r.discoveredConnections[tool.PluginID]
-		if isGenericKubernetesTool(tool) {
+		if tool.Group != "" {
 			key += "\x00configured"
 			ids = r.configuredConnections[tool.PluginID]
 		}
@@ -869,7 +914,7 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 		r.mu.Unlock()
 		var allowed []string
 		if t.Scope == ScopeConnection && t.ConnectionOwner == "" {
-			if isGenericKubernetesTool(t) {
+			if t.Group != "" {
 				r.mu.Lock()
 				allowed = append(allowed, r.configuredConnections[t.PluginID]...)
 				r.mu.Unlock()
@@ -887,9 +932,6 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 			id, ok := args[connectionIDArg].(string)
 			if !ok || id == "" {
 				return errorResult(fmt.Sprintf("%s is required; call %s_%s", connectionIDArg, t.PluginID, listConnectionsTool)), nil
-			}
-			if t.Resource != nil && id != t.Resource.Route.Connection {
-				return errorResult("connection does not match advertised resource route"), nil
 			}
 			var resolved sdktypes.Connection
 			if t.ConnectionOwner != "" {
@@ -985,8 +1027,8 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 		var builtinResult *mcp.CallToolResult
 		err = r.authority.Dispatch(callCtx, func(dispatchCtx context.Context) error {
 			var callErr error
-			if isGenericKubernetesTool(t) {
-				builtinResult, callErr = r.dispatchGenericKubernetes(dispatchCtx, t, connection, argsJSON)
+			if t.Group != "" {
+				builtinResult, callErr = r.dispatchResourceGroup(dispatchCtx, t, connection, argsJSON)
 				return callErr
 			}
 			if t.BuiltIn {
@@ -997,17 +1039,9 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 				builtinResult, err = r.listConnections(dispatchCtx, &policy, t)
 				return err
 			}
-			if t.Resource != nil {
-				value, resourceErr := DispatchResource(dispatchCtx, r.connections, t, argsJSON)
-				if resourceErr != nil {
-					return resourceErr
-				}
-				encoded, encodeErr := json.Marshal(value)
-				if encodeErr != nil {
-					return encodeErr
-				}
-				result = &sdktools.Result{StructuredContent: encoded}
-				return nil
+			if t.Host {
+				result, callErr = r.callHost(dispatchCtx, t, argsJSON)
+				return callErr
 			}
 			result, callErr = r.tools.CallTool(tools.WithGeneration(dispatchCtx, t.Generation), t.PluginID, connection, t.Name, argsJSON)
 			return callErr
@@ -1028,7 +1062,7 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 			}
 			return errorResult("tool invocation failed"), nil
 		}
-		if t.BuiltIn || isGenericKubernetesTool(t) {
+		if t.BuiltIn || t.Group != "" {
 			return builtinResult, nil
 		}
 		if result == nil {
@@ -1066,10 +1100,11 @@ func (r *Relay) handler(t ToolInfo) mcp.ToolHandler {
 	}
 }
 
-// dispatchResolvedKubernetes binds consent to the discovered operation's exact
-// target before using its catalog observation at the native boundary.
-func (r *Relay) dispatchResolvedKubernetes(ctx context.Context, tool ToolInfo, argsJSON []byte) (*mcp.CallToolResult, error) {
-	confirm, err := r.authority.resolveKubernetes(ctx, tool, argsJSON)
+// dispatchResolvedResource binds consent to the exact target of the operation
+// a grouped resource call resolved to, before using its catalog observation at
+// the native boundary.
+func (r *Relay) dispatchResolvedResource(ctx context.Context, tool ToolInfo, argsJSON []byte) (*mcp.CallToolResult, error) {
+	confirm, err := r.authority.resolveResourceGroup(ctx, tool, argsJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -1083,7 +1118,7 @@ func (r *Relay) dispatchResolvedKubernetes(ctx context.Context, tool ToolInfo, a
 		if !approved {
 			return errorResult("the user denied this call or authorization expired"), nil
 		}
-		if err := r.authority.approveResolvedKubernetes(ctx); err != nil {
+		if err := r.authority.approveResolvedResource(ctx); err != nil {
 			return nil, err
 		}
 	}

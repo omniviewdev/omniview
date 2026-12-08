@@ -27,9 +27,10 @@ export function initDevToolsBridge(): () => void {
   );
 
   cleanups.push(
-    Events.On('plugin/devserver/error', (ev) => {
-      const payload = ev.data as { pluginID: string; errors: DevBuildError[] };
-      devToolsChannel.emit('onBuildError', { pluginId: payload.pluginID, errors: payload.errors });
+    Events.On('plugin/devserver/problems', (ev) => {
+      // The event carries the plugin's whole current list.
+      const payload = ev.data as { pluginID: string; problems: DevBuildError[] };
+      devToolsChannel.emit('onBuildError', { pluginId: payload.pluginID, errors: payload.problems });
     }),
   );
 

@@ -99,7 +99,7 @@ func TestManager_ListDevServerStates_WithInstances(t *testing.T) {
 	ctx := context.Background()
 	noop := func(string, DevServerState) {}
 	noopLogs := func(string, []LogEntry) {}
-	noopErrors := func(string, []BuildError) {}
+	noopErrors := func(string, []Problem) {}
 
 	inst := NewDevServerInstance(
 		ctx, logging.NewNop(), "plugin-a", "/dev/path", 15173, BuildOpts{}, nil, nil, noop, noopLogs, noopErrors,
@@ -127,7 +127,7 @@ func TestManager_GetDevServerLogs_WithInstance(t *testing.T) {
 	ctx := context.Background()
 	noop := func(string, DevServerState) {}
 	noopLogs := func(string, []LogEntry) {}
-	noopErrors := func(string, []BuildError) {}
+	noopErrors := func(string, []Problem) {}
 
 	inst := NewDevServerInstance(
 		ctx, logging.NewNop(), "plugin-a", "/dev/path", 15173, BuildOpts{}, nil, nil, noop, noopLogs, noopErrors,
@@ -234,7 +234,7 @@ func TestManager_ServiceShutdown_WithInstances(t *testing.T) {
 	// so Stop() is safe.
 	noop := func(string, DevServerState) {}
 	noopLogs := func(string, []LogEntry) {}
-	noopErrors := func(string, []BuildError) {}
+	noopErrors := func(string, []Problem) {}
 
 	inst1 := NewDevServerInstance(
 		context.Background(), logging.NewNop(),
@@ -266,7 +266,7 @@ func TestManager_GetDevServerState_WithInstance(t *testing.T) {
 
 	noop := func(string, DevServerState) {}
 	noopLogs := func(string, []LogEntry) {}
-	noopErrors := func(string, []BuildError) {}
+	noopErrors := func(string, []Problem) {}
 
 	inst := NewDevServerInstance(
 		context.Background(), logging.NewNop(),
@@ -317,9 +317,9 @@ func TestManager_EmitLogs_NilCtx(t *testing.T) {
 	// No panic = success.
 }
 
-func TestManager_EmitErrors_NilCtx(t *testing.T) {
+func TestManager_EmitProblems_NilCtx(t *testing.T) {
 	mgr := newTestManager(t)
-	mgr.emitErrors("test", []BuildError{{Message: "err"}})
+	mgr.emitProblems("test", []Problem{{Message: "err"}})
 	// No panic = success.
 }
 
@@ -331,12 +331,12 @@ func TestManager_EmitLogs_EmptyEntries(t *testing.T) {
 	mgr.emitLogs("test", []LogEntry{})
 }
 
-func TestManager_EmitErrors_EmptyErrors(t *testing.T) {
+func TestManager_EmitProblems_EmptyProblems(t *testing.T) {
 	mgr := newTestManager(t)
 	mgr.ctx = context.Background()
-	// Empty errors should be a no-op.
-	mgr.emitErrors("test", nil)
-	mgr.emitErrors("test", []BuildError{})
+	// Without the application there is no one to tell.
+	mgr.emitProblems("test", nil)
+	mgr.emitProblems("test", []Problem{})
 }
 
 func TestManager_StartDevServer_PortExhaustion(t *testing.T) {
@@ -385,7 +385,7 @@ func TestManager_RebuildPlugin_WithInstance(t *testing.T) {
 	// Create an instance with a nil goWatcher — TriggerRebuild is a no-op.
 	noop := func(string, DevServerState) {}
 	noopLogs := func(string, []LogEntry) {}
-	noopErrors := func(string, []BuildError) {}
+	noopErrors := func(string, []Problem) {}
 	inst := NewDevServerInstance(
 		context.Background(), logging.NewNop(),
 		"rebuild-plugin", "/dev/path", 15173, BuildOpts{}, nil, nil,

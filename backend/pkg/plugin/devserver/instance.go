@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,8 +21,8 @@ type emitStatusFunc func(pluginID string, state DevServerState)
 // emitLogsFunc is the callback type for emitting log batches.
 type emitLogsFunc func(pluginID string, entries []LogEntry)
 
-// emitErrorsFunc is the callback type for emitting build errors.
-type emitErrorsFunc func(pluginID string, errors []BuildError)
+// emitProblemsFunc is the callback type for emitting a plugin's current problems.
+type emitProblemsFunc func(pluginID string, problems []Problem)
 
 // DevServerInstance manages the dev server lifecycle for a single plugin.
 // It coordinates the Vite process and Go file watcher.
@@ -42,9 +43,9 @@ type DevServerInstance struct {
 	hasBackend        bool
 
 	// Event emission callbacks (bound to DevServerManager methods)
-	onStatus emitStatusFunc
-	onLogs   emitLogsFunc
-	onErrors emitErrorsFunc
+	onStatus   emitStatusFunc
+	onLogs     emitLogsFunc
+	onProblems emitProblemsFunc
 
 	// Mutable state (protected by mu)
 	mu                sync.RWMutex
@@ -58,6 +59,14 @@ type DevServerInstance struct {
 	buildStatus       LifecycleStage
 	rpcStatus         LifecycleStage
 	controllerStatus  LifecycleStage
+	// seq is the number of the last log line appended.
+	seq uint64
+	// problems are the current problems, by the tool that reported them.
+	problems     map[string][]Problem
+	viteProblems *viteProblems
+	// publishMu orders the publication of problems: each publication reads the
+	// list current when it runs, so the last one told is the latest.
+	publishMu sync.Mutex
 
 	// Sub-components
 	logBuffer *LogRingBuffer
@@ -77,7 +86,7 @@ func NewDevServerInstance(
 	pluginsRoot *appstate.ScopedRoot,
 	onStatus emitStatusFunc,
 	onLogs emitLogsFunc,
-	onErrors emitErrorsFunc,
+	onProblems emitProblemsFunc,
 ) *DevServerInstance {
 	ctx, cancel := context.WithCancel(parentCtx)
 
@@ -95,7 +104,7 @@ func NewDevServerInstance(
 		runtimeGeneration: uuid.NewString(),
 		onStatus:          onStatus,
 		onLogs:            onLogs,
-		onErrors:          onErrors,
+		onProblems:        onProblems,
 		mu:                sync.RWMutex{},
 		mode:              DevServerModeManaged,
 		viteStatus:        DevProcessStatusIdle,
@@ -104,6 +113,10 @@ func NewDevServerInstance(
 		lastBuildTime:     time.Time{},
 		lastError:         "",
 		grpcConnected:     false,
+		seq:               0,
+		problems:          make(map[string][]Problem),
+		viteProblems:      newViteProblems(devPath),
+		publishMu:         sync.Mutex{},
 		logBuffer:         NewLogRingBuffer(DefaultLogBufferSize),
 		vite:              nil, // created by Start
 		goWatcher:         nil, // created by Start
@@ -154,7 +167,7 @@ func (inst *DevServerInstance) Start() error {
 		inst.appendLog,
 		inst.setGoStatus,
 		inst.setBuildResult,
-		inst.onErrors,
+		func(_ string, problems []Problem) { inst.setProblems(logSourceGoBuild, problems) },
 	)
 	inst.goWatcher.runtimeError = func(err error) { inst.notifyLifecycle(false, false, err) }
 	if err := inst.goWatcher.Start(); err != nil {
@@ -251,6 +264,79 @@ func (inst *DevServerInstance) GetLogs(count int) []LogEntry {
 	return inst.logBuffer.Last(count)
 }
 
+// LogsAfter returns at most limit entries written after the line numbered
+// seq, and whether more remain.
+func (inst *DevServerInstance) LogsAfter(seq uint64, limit int) ([]LogEntry, bool) {
+	inst.mu.RLock()
+	defer inst.mu.RUnlock()
+	return inst.logBuffer.After(seq, limit)
+}
+
+// Problems returns the current problems in the order every reader shows them.
+func (inst *DevServerInstance) Problems() []Problem {
+	inst.mu.RLock()
+	defer inst.mu.RUnlock()
+	return inst.problemsLocked()
+}
+
+func (inst *DevServerInstance) problemsLocked() []Problem {
+	count := 0
+	for _, problems := range inst.problems {
+		count += len(problems)
+	}
+	all := make([]Problem, 0, count)
+	for _, problems := range inst.problems {
+		all = append(all, problems...)
+	}
+	sortProblems(all)
+	return all
+}
+
+// setProblems replaces what one tool reports, and tells the manager the whole
+// list when that changed it.
+func (inst *DevServerInstance) setProblems(source string, problems []Problem) {
+	inst.mu.Lock()
+	changed := !slices.Equal(inst.problems[source], problems)
+	if changed {
+		inst.replaceProblemsLocked(source, problems)
+	}
+	inst.mu.Unlock()
+	if changed {
+		inst.publishProblems()
+	}
+}
+
+func (inst *DevServerInstance) replaceProblemsLocked(source string, problems []Problem) {
+	if len(problems) == 0 {
+		delete(inst.problems, source)
+		return
+	}
+	inst.problems[source] = slices.Clone(problems)
+}
+
+// publishProblems tells the manager the list as it is now: two publications
+// that race tell it in turn, and the second reads what the first changed.
+func (inst *DevServerInstance) publishProblems() {
+	inst.publishMu.Lock()
+	defer inst.publishMu.Unlock()
+	inst.onProblems(inst.pluginID, inst.Problems())
+}
+
+// clearProblems forgets the problems without telling anyone: the manager
+// says it of a stopped plugin itself.
+func (inst *DevServerInstance) clearProblems() {
+	inst.mu.Lock()
+	clear(inst.problems)
+	inst.mu.Unlock()
+}
+
+// lastSeq is the number of the last line written.
+func (inst *DevServerInstance) lastSeq() uint64 {
+	inst.mu.RLock()
+	defer inst.mu.RUnlock()
+	return inst.seq
+}
+
 // VitePGID returns the process group ID of the Vite child process, or 0.
 func (inst *DevServerInstance) VitePGID() int {
 	if inst.vite == nil {
@@ -330,10 +416,19 @@ func (inst *DevServerInstance) appendLog(entry LogEntry) {
 	}
 
 	inst.mu.Lock()
+	inst.seq++
+	entry.Seq = inst.seq
 	inst.logBuffer.Push(entry)
+	viteChanged := entry.Source == logSourceVite && inst.viteProblems.consume(entry.Message)
+	if viteChanged {
+		inst.replaceProblemsLocked(logSourceVite, inst.viteProblems.problems)
+	}
 	inst.mu.Unlock()
 
 	inst.onLogs(inst.pluginID, []LogEntry{entry})
+	if viteChanged {
+		inst.publishProblems()
+	}
 }
 
 func (inst *DevServerInstance) initializeStages() {

@@ -450,11 +450,11 @@ func (s *ServiceWrapper) ListTools(scope Scope) ([]ToolView, error) {
 				}
 			}
 			view.Ready = view.Ready && t.Status == StatusOK
-			if !scope.global() && !view.Ready && t.ConnectionOwner == "" && !isGenericKubernetesTool(t) {
+			if !scope.global() && !view.Ready && t.ConnectionOwner == "" && t.Group == "" {
 				view.Listed = false
 			}
 			if !scope.global() && view.ConnectionID != "" {
-				if t.ConnectionOwner != "" || isGenericKubernetesTool(t) {
+				if t.ConnectionOwner != "" || t.Group != "" {
 					_, configured := toolReady[view.ConnectionID]
 					view.Listed = view.Listed && configured
 				}
