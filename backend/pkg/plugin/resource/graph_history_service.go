@@ -106,10 +106,11 @@ type GraphHistoryService struct {
 	diskFree          func() (uint64, error)
 }
 
-// NewGraphHistoryService returns the service over a backend. The validate function checks a reference against its
-// route's current catalog and authority, as the graph service does, the settings say whether recording is on for a
-// connection, the ingest, which may be nil, says what is recorded of it, and the activity, which may be nil, shows the
-// long work of the history in the host's activity list.
+// NewGraphHistoryService returns the service over a backend. The validate function checks a reference against the catalog
+// and the authority of its route, and is called for every resource a read returns, so it must not ask the plugin each time:
+// the host passes [GraphIngest.ValidateReference], which checks it against the binding of the route. The settings say whether
+// recording is on for a connection, the ingest, which may be nil, says what is recorded of it, and the activity, which may be
+// nil, shows the long work of the history in the host's activity list.
 func NewGraphHistoryService(
 	validateReference func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error,
 	realm invocation.ContextScope,

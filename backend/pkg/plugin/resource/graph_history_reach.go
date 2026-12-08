@@ -43,7 +43,8 @@ func (c *ingestConnection) decided() (ingestPlan, map[string]graphhistory.Enviro
 // reads everything the history holds, whichever connection recorded it and however long ago; outside it, however much of it
 // another connection recorded, it reads nothing. A connection that observes nothing gets no environment and no population; a
 // read about a kind of its plan that it does not observe now is told as one to ask again, and any other as one about a type that
-// was never recorded.
+// was never recorded. The provider of the route and the authority of a type are those of its binding (see [routeBinding]), which
+// the plugin is asked for when it has changed and not at every call; what a connection observes is read from its sources at every call.
 func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, target GraphHistoryTarget) (graphHistoryReach, error) {
 	var none graphHistoryReach
 	if g == nil || g.ctrl == nil {
@@ -64,7 +65,7 @@ func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, 
 	if !found {
 		return none, notObservedError(plan, target)
 	}
-	admission, catalog, err := g.ctrl.routeCatalog(ctx, target.PluginID, target.Route)
+	binding, err := g.ctrl.bindingOf(ctx, target.PluginID, target.Route)
 	if err != nil {
 		return none, err
 	}
@@ -77,11 +78,11 @@ func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, 
 		if _, admitErr := boundary.Admit(ctx, graphHistoryReachOperation, invocation.Target{Provider: target.PluginID, Connection: target.Route.Connection, ResourceType: reached.typ, Object: "", Action: "", Scope: nil}); admitErr != nil {
 			continue
 		}
-		authority, authorityErr := g.ctrl.resolveAuthority(ctx, target.PluginID, target.Route, catalog, admission, reached.typ)
-		if authorityErr != nil {
+		bound, bindable := binding.types[reached.typ]
+		if !bindable {
 			continue
 		}
-		authorities[reached.typ] = authority.Authority
+		authorities[reached.typ] = bound.authority
 		for _, unit := range reached.units {
 			allow = append(allow, graphhistory.Population{Environment: environment, Type: reached.typ, Scope: unit})
 		}
@@ -89,7 +90,19 @@ func (g *GraphIngest) reach(ctx context.Context, boundary *invocation.Boundary, 
 	if len(allow) == 0 {
 		return none, noGraphHistoryError()
 	}
-	return graphHistoryReach{Environment: environment, Allow: allow, Locate: graphHistoryLocator(target, catalog.Provider, environment, authorities)}, nil
+	return graphHistoryReach{Environment: environment, Allow: allow, Locate: graphHistoryLocator(target, binding.provider, environment, authorities)}, nil
+}
+
+// ValidateReference checks a reference that a read of the graph history is about, or is about to return, against the binding of
+// its route: the provider, the type, the authority the host assigns the type and the dimensions of its identity. The service
+// takes it in place of the controller's function of the same name, which asks the plugin for the catalog of the route each time
+// it is called, and a read names a route for every resource it returns. The plugin is asked once, when something has changed
+// (see [routeBinding]).
+func (g *GraphIngest) ValidateReference(ctx context.Context, pluginID string, route resourcev2.AccessRoute, reference resourcev2.ResourceReference) error {
+	if g == nil || g.ctrl == nil {
+		return noGraphHistoryError()
+	}
+	return g.ctrl.validateBoundReference(ctx, pluginID, route, reference)
 }
 
 // ingestReached is a type of a connection that one of its sources observes now, in the scopes it listed.

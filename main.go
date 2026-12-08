@@ -680,8 +680,9 @@ func main() {
 	// cannot say whether a version ever held details, so only this can.
 	graphDetails := resource.NewGraphHistoryDetailsRecord(stateDir.RootDir(), log.Named("graph-history"))
 	graphIngest := resource.NewGraphIngest(resourceController, graphHistoryBackend, graphHistorySettings, log.Named("graph-history"), graphDetails)
-	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on.
-	graphHistory := resource.NewGraphHistoryService(resourceController.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
+	// The history's files are in the state root, so the disk that holds the root is the one a compaction needs room on. References are
+	// checked against the binding of their route, which asks the plugin for its catalog once and not for each resource of a read.
+	graphHistory := resource.NewGraphHistoryService(graphIngest.ValidateReference, resourceUIRealm, resourceBoundary, graphHistoryBackend,
 		graphHistorySettings, graphIngest, resource.NewGraphHistoryActivity(activityService), log.Named("graph-history"),
 		resource.WithDiskSpace(func() (uint64, error) { return diskspace.Available(stateDir.Root()) }))
 

@@ -770,6 +770,12 @@ func (s *ingestSource) reset(reason graphhistory.ResetReason) {
 	}
 	clear(s.units)
 	s.baseline, s.attempt, s.watermark = false, "", sourceReadWatermark{epoch: "", revision: 0}
+	// A plugin that replaces its native client ends the sessions that followed the old one: the next read of the history takes the
+	// binding of the route from the plugin again, which is when the host sees the new client. The binding goes before the source says
+	// it observes nothing, so that whoever finds the source not observing finds the binding gone.
+	if ctrl := s.conn.ingest.ctrl; ctrl != nil {
+		ctrl.dropRouteBinding(s.conn.key.pluginID, s.conn.key.connection)
+	}
 	s.unobserved()
 }
 

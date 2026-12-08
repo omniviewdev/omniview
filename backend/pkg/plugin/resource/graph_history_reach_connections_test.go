@@ -37,7 +37,7 @@ type reachRig struct {
 	sessions map[string]scriptedSourceOpen
 }
 
-func newReachRig(t *testing.T, scope resourcev2.QueryScope, dimensions ...string) *reachRig {
+func newReachRig(t testing.TB, scope resourcev2.QueryScope, dimensions ...string) *reachRig {
 	t.Helper()
 	rig := newIngestRig(t, scope, dimensions...)
 	history := newSharedHistory()
@@ -52,7 +52,7 @@ func newReachRig(t *testing.T, scope resourcev2.QueryScope, dimensions ...string
 }
 
 // session waits for the plugin to be asked for the session of a type of a connection, and returns it.
-func (r *reachRig) session(t *testing.T, connection, typ string) scriptedSourceOpen {
+func (r *reachRig) session(t testing.TB, connection, typ string) scriptedSourceOpen {
 	t.Helper()
 	key := connection + "/" + typ
 	deadline := time.After(10 * time.Second)
@@ -81,7 +81,7 @@ func (r *reachRig) refuseFor(connection string, types ...string) {
 }
 
 // listed waits until the history has the nth listing of a type.
-func (r *reachRig) listed(t *testing.T, typ string, nth int) {
+func (r *reachRig) listed(t testing.TB, typ string, nth int) {
 	t.Helper()
 	require.Eventually(t, func() bool { return len(r.history.sink.of("end", typ)) >= nth }, 10*time.Second, time.Millisecond, "the listing %d of %s", nth, typ)
 }
@@ -99,7 +99,7 @@ func (r *reachRig) recordFull(t *testing.T) (scriptedSourceOpen, scriptedSourceO
 }
 
 // observes waits until a connection observes a type: the host holds a complete listing of it that the history took.
-func (r *reachRig) observes(t *testing.T, connection, typ string) {
+func (r *reachRig) observes(t testing.TB, connection, typ string) {
 	t.Helper()
 	require.Eventually(t, func() bool { return r.reaches(connection, typ) }, 10*time.Second, time.Millisecond, "%s observes %s", connection, typ)
 }

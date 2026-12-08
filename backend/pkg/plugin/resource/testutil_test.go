@@ -656,7 +656,7 @@ func TestRecordingEmitter_Reset(t *testing.T) {
 
 // newTestControllerWithEmitter creates a controller with a recording emitter
 // and no-op logger. Suitable for unit tests.
-func newTestControllerWithEmitter(t *testing.T) (*controller, *recordingEmitter) {
+func newTestControllerWithEmitter(t testing.TB) (*controller, *recordingEmitter) {
 	t.Helper()
 	emitter := newRecordingEmitter()
 	svc := appstate.NewTestService(t)
