@@ -1046,7 +1046,7 @@ it('dismisses an open panel when the collection starts loading, and removes or c
   const bar = (state: 'loading' | 'ready') => (
     <DataView
       label="Items"
-      toolbar={<ListFilterBar label="Search and filter items" search={<SearchField label="Search items" value="" onValueChange={() => undefined} />} fields={[{ ...FIELDS[0], readSelection: () => ({ rules: [{ op: 'anyOf', values: [{ label: 'Running' }] }] }) }, ...FIELDS.slice(1)]} pinned={PINS} onPinnedChange={() => undefined} renderEditor={() => <div>editor</div>} onRemoveField={onRemove} onClear={onClear} />}
+      toolbar={<ListFilterBar label="Search and filter items" search={<SearchField label="Search items" value="" onValueChange={() => undefined} />} fields={FIELDS.map((field) => field.id === 'state' ? { ...field, readSelection: () => ({ rules: [{ op: 'anyOf' as const, values: [{ label: 'Running' }] }] }) } : field)} pinned={PINS} onPinnedChange={() => undefined} renderEditor={() => <div>editor</div>} onRemoveField={onRemove} onClear={onClear} />}
       table={{ rows: [], getRowKey: () => '', columns: [] }}
       footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
       state={{ kind: state }}

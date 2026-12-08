@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import commandStyles from '../../shared/command.module.css';
 import { usePending } from '../../shared/pending';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
@@ -662,12 +662,10 @@ export function ListFilterBar(props: ListFilterBarProps) {
       (target?.isConnected ? target : add.current)?.focus({ preventScroll: true });
     }
   }, []);
-  // A panel that is open when the collection starts loading goes with it: its editors and removal controls are not available.
-  useEffect(() => {
-    if (unavailable && panel !== null) {
-      dismiss(true);
-    }
-  }, [unavailable, panel, dismiss]);
+  // A panel that is open when the collection starts loading goes with it: its editors and removal controls are not available. State adjusted while rendering, as React documents for state that follows what it is given.
+  if (unavailable && panel !== null) {
+    setPanel(null);
+  }
 
   const openFrom = (trigger: HTMLButtonElement, id: string | null, toggle = false) => {
     if (unavailable) {
