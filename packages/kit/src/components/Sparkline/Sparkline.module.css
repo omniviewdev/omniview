@@ -1,6 +1,6 @@
 @layer ov.components {
-  /* A line of recent samples: 16 px high, 48, 64 or 96 wide, in the colour of its tone. The baseline is the quiet edge colour, the line the tone, with a round cap so a lone sample is a dot. The stroke is 1.5 px wide and does not scale: the
-     box is drawn at its own size. Nothing moves, so reduced motion has nothing to change. */
+  /* A line of recent samples: 16 px high, 48, 64 or 96 wide, in the colour of its tone. The baseline is the control edge colour, which shows on a panel (the subtle edge is the panel's own colour there); the line is the tone, with a round cap so a lone
+     sample is a dot. The stroke is 1.5 px wide and does not scale: the box is drawn at its own size. Nothing moves, so reduced motion has nothing to change. */
   .root {
     --_color: var(--ov-icon);
 
@@ -40,7 +40,7 @@
   }
 
   .base {
-    stroke: var(--ov-border-subtle);
+    stroke: var(--ov-border-control);
     stroke-width: 1px;
   }
 

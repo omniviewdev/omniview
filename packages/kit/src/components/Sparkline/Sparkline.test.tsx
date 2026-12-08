@@ -89,6 +89,8 @@ describe('Sparkline', () => {
     const colours = Object.fromEntries(['info', 'success', 'warning', 'error'].map((tone) => [tone, declarationsOf(css, `.root[data-ov-tone='${tone}']`)['--_color']]));
     expect(colours).toEqual({ info: 'var(--ov-link)', success: 'var(--ov-success-fg)', warning: 'var(--ov-warning-fg)', error: 'var(--ov-error-fg)' });
     expect(css).not.toMatch(/animation|transition|@keyframes/);
+    // The baseline is the colour of a control's edge, which shows on a panel: the subtle edge is the panel's own colour in the dark theme.
+    expect(declarationsOf(css, '.base').stroke).toBe('var(--ov-border-control)');
   });
 
   it.each(Object.entries(examples))('draws the %s example as images with names', (_name, Example) => {

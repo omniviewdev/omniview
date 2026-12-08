@@ -4,6 +4,7 @@ import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes
 import { heightOf } from '../DataTable/useMeasure';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { usePopup } from '../PagedPicker/usePopup';
+import { tip } from '../TooltipHost/tip';
 import styles from './Popover.module.css';
 
 /** The widths of the panel: narrow (280 px), standard (360 px) and wide (480 px). It is never wider than the window. */
@@ -14,7 +15,7 @@ const WIDTHS: Readonly<Record<PopoverWidth, number>> = { narrow: 280, standard: 
 export type PopoverProps = {
   /** Names the trigger and the panel: a name, not a sentence ("Profiling"). It is what a screen reader says of the trigger, whose face is for the eye. */
   readonly label: string;
-  /** What the trigger says of its state to a screen reader: a short phrase ("capturing CPU, 2 clients"), said after the name. It is never drawn, and it is not the panel's name. */
+  /** What the trigger says of its state to a screen reader: a short phrase ("capturing CPU, 2 clients"), said after the name. It is never drawn, and it is not the panel's name. With it the popover owns its tooltip, the name and then the state ("Profiling, capturing CPU, 2 clients"): a tip a caller gave is not used, and the tooltip host does not describe the trigger by it a second time. */
   readonly description?: string | undefined;
   /** What the trigger draws: glyphs and short values ("an Icon, 2"), set 4 px apart in a quiet 24 px button. */
   readonly face: ReactNode;
@@ -50,7 +51,7 @@ export function Popover({ label, description, face, width = 'standard', align = 
   return (
     <>
       <button
-        {...dataAttributes(rest)}
+        {...dataAttributes(description === undefined ? rest : { ...rest, ...tip(`${label}, ${description}`) })}
         ref={trigger}
         type="button"
         className={`${commandStyles.root} ${styles.trigger}`}

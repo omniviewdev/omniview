@@ -179,6 +179,16 @@ describe('Popover', () => {
     expect(panel().textContent).toBe('Detail');
   });
 
+  it('owns its tip when it has a description, its name and then its state, whatever tip a caller gave, and leaves a caller\'s tip alone when it has none', () => {
+    const { rerender } = render(<Sync data-ov-tip="a caller's tip" />);
+    expect(trigger().getAttribute('data-ov-tip')).toBe('a caller\'s tip');
+
+    rerender(<Sync data-ov-tip="a caller's tip" description="capturing CPU, 2 clients" />);
+
+    expect(trigger().getAttribute('data-ov-tip')).toBe('Sync, capturing CPU, 2 clients');
+    expect(trigger().getAttribute('aria-label')).toBe('Sync');
+  });
+
   it('keeps its props closed: data attributes reach the trigger and nothing else does', () => {
     const loose: Record<string, unknown> = { label: 'Sync', face: '3', className: 'restyled', style: { color: 'red' }, id: 'x', title: 'hint', tabIndex: 3, 'data-testid': 'probe' };
     render(<Popover {...(loose as PopoverProps)} />);

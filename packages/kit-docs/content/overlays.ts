@@ -15,7 +15,7 @@ export const entries = {
     category: 'Overlays',
     summary: 'Popover is a button whose press opens a non-modal panel of the caller’s content: the state of something at a glance in the face, and its detail in the panel.',
     guidance: [
-      'Name it with label, a name and not a sentence: it names both the trigger and the panel. The face is what the eye reads, glyphs and short values such as an Icon and a count; say the same to a screen reader with description, a short phrase such as “capturing CPU, 2 clients” that is said after the name and never drawn. The panel is for what a person looks up; anything they must read belongs in the page.',
+      'Name it with label, a name and not a sentence: it names both the trigger and the panel. The face is what the eye reads, glyphs and short values such as an Icon and a count; say the same to a screen reader with description, a short phrase such as “capturing CPU, 2 clients” that is said after the name and never drawn. With a description the popover owns its tooltip, the name and then the description, so give it no tip of its own. The panel is for what a person looks up; anything they must read belongs in the page.',
       'The panel draws only while open and holds anything a view composes from the kit: a KeyValue, a SectionCard, a list of rows with their own controls. It is a named dialog but not modal: nothing else is made inert and a press or the focus elsewhere closes it.',
       'The focus moves into the panel when it opens. Escape, from the panel or from the trigger, closes it and returns the focus to the trigger. Use onOpenChange to learn when the detail is on screen: the owner can keep its content current only while the panel is open.',
       'The panel is placed with the menus’ placement: below the trigger or above it, wherever there is room, lined up with its start edge or, with align="end", its end edge, and it scrolls when the window is too short. The widths are narrow (280 px), standard (360 px) and wide (480 px).',
@@ -51,7 +51,7 @@ export const entries = {
     guidance: [
       'Mount TooltipHost once at the application root. Add tip(text) to an existing trigger, or use data-ov-clip on text that should show a tip only when it clips.',
       'Name icon-only controls independently and keep essential facts available without a tooltip. Use HoverCard for links and buttons; tooltips contain only text and preserve line breaks.',
-      'Pointer hover normally waits 500 ms; data-ov-tip-delay="0" opens immediately. Keyboard-visible focus opens immediately too. Escape hides the tooltip without swallowing the key. For a tip that repeats the trigger’s aria-label, the host does not add a second description.',
+      'Pointer hover normally waits 500 ms; data-ov-tip-delay="0" opens immediately. Keyboard-visible focus opens immediately too. Escape hides the tooltip without swallowing the key. For a tip that repeats the trigger’s aria-label, or its aria-label and its description together, the host does not add a second description.',
       'The popover draws in the browser top layer rather than a portal. Text wraps within a 300 px cap or a narrower viewport, and the text body scrolls if height is constrained.',
     ],
   },
