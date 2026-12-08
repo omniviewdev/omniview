@@ -9,9 +9,10 @@ import styles from './Field.module.css';
 /**
  * `aligned` puts the label in a track of its own beside the control; `stacked` puts it above, for a long or constrained control; `row` is a
  * settings row: the title, the description and the message lane in a column on one side, and the control with a trailing slot on the other
- * (design 16 S126, 14 F-5).
+ * (design 16 S126, 14 F-5); `line` is a label at the start and a switch or a checkbox at the end of one centred line, as wide as its place, for a
+ * narrow pane whose other rows are 24 px lines (a filter): it has no description, no lane and no slot.
  */
-export type FieldLayout = 'aligned' | 'stacked' | 'row';
+export type FieldLayout = 'aligned' | 'stacked' | 'row' | 'line';
 
 export type FieldProps = {
   /** The visible name of the field, a real `<label for>` of its control. A noun phrase, in sentence case, without a colon. In a row it is the title. */
@@ -45,7 +46,7 @@ export type FieldProps = {
 } & DataAttributes &
   (
     | {
-      readonly layout?: Exclude<FieldLayout, 'row'> | undefined;
+      readonly layout?: Exclude<FieldLayout, 'row' | 'line'> | undefined;
       /** Only a row has a trailing slot: with any other layout it is a type error. */
       readonly trailing?: undefined;
     }
@@ -57,6 +58,16 @@ export type FieldProps = {
        */
       readonly trailing?: ReactNode;
     }
+    | {
+      readonly layout: 'line';
+      /** A line says nothing but its label, and its control says the value: with a description, a lane, a message or a slot it is a type error. The reason a line cannot change is the control's description. */
+      readonly trailing?: undefined;
+      readonly help?: undefined;
+      readonly info?: undefined;
+      readonly message?: undefined;
+      readonly lane?: undefined;
+      readonly onRetry?: undefined;
+    }
   );
 
 /**
@@ -64,13 +75,15 @@ export type FieldProps = {
  * together: the label is a real `<label for>`, the control is described by the help and the lane, marked invalid by an error and required
  * when the field is. Aligned, the label is in a track of 96 to 140 px beside the control, 6 px apart; stacked, it is above. A row (design 16
  * S126) is a settings row: the title, the description and the lane in a text column, then the control and its trailing slot in a column of
- * their own, on one line whose height is its content's, a message or a state change never altering it. The field holds no value and decides
+ * their own, on one line whose height is its content's, a message or a state change never altering it. A line is the label and the control at the two ends of one
+ * line, centred, 24 px high at least. The field holds no value and decides
  * nothing: the model says the message, the control says the value. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  */
 export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, info, message, lane, onRetry, disabledReason, readOnly, ...rest }: FieldProps) {
   const base = useId();
   const reason = disabledReason === undefined || disabledReason.trim() === '' ? undefined : disabledReason;
-  const shown = pick(message, reason);
+  // A line has no lane: its control describes the reason itself, and nothing of the field is reserved.
+  const shown = layout === 'line' ? undefined : pick(message, reason);
   // The lane prints the reason only when no message outranks it: a control unavailable for it describes the reason itself otherwise.
   const reasonShown = reason !== undefined && shown?.text === reason;
   const reserved = lane === true || shown !== undefined;

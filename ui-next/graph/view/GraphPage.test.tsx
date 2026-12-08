@@ -113,7 +113,13 @@ describe('the Graph page', () => {
     }
 
     // The canvas is a group named by what it draws, around what, and when.
-    expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships, centred on w1\. 2 steps\. Showing now\./u })).toBeDefined();
+    expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships, centred on widgets w1\. 2 steps\. Showing now\./u })).toBeDefined();
+    // The toolbar repeats nothing the canvas says: no chip names the centre (the canvas's name does), and its controls are the select, the switch and the views.
+    expect(visible(/^Centred on/u)).toHaveLength(0);
+    expect(screen.getByRole('group', { name: 'Graph view' }).querySelector('[data-ov-shape]')).toBeNull();
+    // The switch of the filters is a line: its label and the switch at the two ends of one centred line, with no slot after it.
+    const removed = within(regions[0]).getByRole('switch', { name: 'Show removed resources' });
+    expect(removed.closest('[data-ov-layout]')?.getAttribute('data-ov-layout')).toBe('line');
     // Nothing is selected: the details say so, and the filters count what was read.
     expect(within(regions[2]).getByText('Nothing selected')).toBeDefined();
     expect(within(regions[0]).getByRole('checkbox', { name: 'sprockets 2' })).toBeDefined();
@@ -219,6 +225,8 @@ describe('the Graph page', () => {
     const notice = document.querySelector('[data-ov-part="notice"]');
     expect(notice?.getAttribute('data-ov-tone')).toBe('warning');
     expect(notice?.querySelector('svg[data-ov-glyph="eye-off"]')).not.toBeNull();
+    // Said once: the banner has the glyph beside the time, and the readout under the canvas draws no mark for it.
+    expect(document.querySelector('[data-ov-part="time-axis"] [data-ov-part="readout"] [data-ov-part="badge"]')).toBeNull();
     expect(canvas?.getAttribute('data-ov-time')).toBe('gap');
     expect(states().length).toBeGreaterThan(0);
     expect(states().every((state) => state !== 'present')).toBe(true);

@@ -667,7 +667,7 @@ describe('Field layout="row": a title, a description and the message lane on one
     expect(part(container, 'control')?.hasAttribute('data-testid')).toBe(false);
   });
 
-  it('has closed props: the trailing slot is the row\'s alone, and a layout is one of three', () => {
+  it('has closed props: the trailing slot is the row\'s alone, and a layout is one of four', () => {
     // Types only: these are never rendered.
     const slot = <button type="button">Reset</button>;
     const accepted: FieldProps[] = [
@@ -677,6 +677,8 @@ describe('Field layout="row": a title, a description and the message lane on one
       { label: 'Font size', children: null, layout: 'row' },
       { label: 'Font size', children: null, layout: 'row', trailing: slot },
       { label: 'Font size', children: null, layout: 'row', trailing: undefined, help: 'Help.', lane: true },
+      { label: 'Font size', children: null, layout: 'line' },
+      { label: 'Font size', children: null, layout: 'line', required: true, disabledReason: 'Why not.' },
     ];
     // @ts-expect-error a trailing slot belongs to the row layout: the default layout (aligned) has none
     const slotInTheDefault: FieldProps = { label: 'Font size', children: null, trailing: slot };
@@ -690,7 +692,50 @@ describe('Field layout="row": a title, a description and the message lane on one
     const withClass: FieldProps = { label: 'Font size', children: null, layout: 'row', className: 'x' };
     // @ts-expect-error style is not a prop of a kit part
     const withStyle: FieldProps = { label: 'Font size', children: null, layout: 'row', style: { color: 'red' } };
-    expect([accepted, slotInTheDefault, slotInAligned, slotInStacked, unknownLayout, withClass, withStyle]).toHaveLength(7);
+    // @ts-expect-error a line says nothing but its label: no description
+    const helpInALine: FieldProps = { label: 'Font size', children: null, layout: 'line', help: 'Help.' };
+    // @ts-expect-error a line has no lane
+    const laneInALine: FieldProps = { label: 'Font size', children: null, layout: 'line', lane: true };
+    // @ts-expect-error a line has no slot
+    const slotInALine: FieldProps = { label: 'Font size', children: null, layout: 'line', trailing: slot };
+    expect([accepted, slotInTheDefault, slotInAligned, slotInStacked, unknownLayout, withClass, withStyle, helpInALine, laneInALine, slotInALine]).toHaveLength(10);
+  });
+});
+
+describe('Field layout="line": the label at the start and the control at the end of one line', () => {
+  const line = (props: Partial<Extract<FieldProps, { readonly layout: 'line' }>> = {}, control: ReactNode = <Toggle checked onCheckedChange={noop} />) => (
+    <Field label="Show removed resources" layout="line" {...props}>
+      {control}
+    </Field>
+  );
+
+  it('is the label and the control and nothing else: no columns, no description, no lane and no trailing slot', () => {
+    const { container } = render(line());
+    const root = container.firstElementChild;
+    expect(root?.getAttribute('data-ov-layout')).toBe('line');
+    expect(partsOf(root)).toEqual(['label', 'button']);
+    expect(container.querySelectorAll('*').length).toBe(4);
+    expect(part(container, 'trailing')).toBeNull();
+    expect(part(container, 'text')).toBeNull();
+    expect(part(container, 'help')).toBeNull();
+    expect(lane(container)).toBeNull();
+  });
+
+  it('names the switch by the label, and a click on the label presses it', () => {
+    const onChange = vi.fn();
+    const { container } = render(line({}, <Toggle checked={false} onCheckedChange={onChange} />));
+    expect(screen.getByRole('switch', { name: 'Show removed resources' })).toBeTruthy();
+    fireEvent.click(part(container, 'label')!);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it('says why it cannot change in the description of the control, and draws no lane for it', () => {
+    const { container } = render(line({ disabledReason: 'Turn on recording to change this.' }));
+    const control = screen.getByRole('switch');
+    expect(control.getAttribute('aria-disabled')).toBe('true');
+    expect(description(control)).toBe('Turn on recording to change this.');
+    expect(lane(container)).toBeNull();
+    expect(container.firstElementChild?.getAttribute('data-ov-unavailable')).toBe('true');
   });
 });
 
@@ -734,6 +779,7 @@ describe('the examples of Field', () => {
         'RowWithSelect',
         'RowWithNumberInput',
         'InfoInRow',
+        'LineWithToggle',
       ].sort(),
     );
   });

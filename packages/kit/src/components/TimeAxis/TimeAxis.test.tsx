@@ -365,3 +365,39 @@ describe('TimeAxis: the text of the strip', () => {
     expect(screen.getByText(/5 d ago/)).toBeTruthy();
   });
 });
+
+describe('TimeAxis: what the readout and the handle say once', () => {
+  const pills = () => [...document.querySelectorAll('[data-ov-part="handle-label"]')].map((pill) => pill.textContent);
+  const readout = () => document.querySelector<HTMLElement>('[data-ov-part="readout"]')!;
+  const marks = () => [...readout().querySelectorAll('[data-ov-part="badge"]')].map((badge) => badge.getAttribute('aria-label'));
+
+  it('draws no pill over a handle at rest, because the readout says the time, and draws two for a preview: the time to read and the time that was read', () => {
+    render(<TimeAxis {...base({ bands: ALL })} />);
+    expect(pills()).toEqual([]);
+    expect(readout().textContent).toContain('Nov 6, 00:00:00');
+    fireEvent.keyDown(slider(), { key: 'ArrowRight' });
+    expect(pills()).toEqual(['Nov 6, 01:00:00(Enter to read)', 'Nov 6, 00:00:00']);
+    fireEvent.keyDown(slider(), { key: 'Escape' });
+    expect(pills()).toEqual([]);
+  });
+
+  it('draws the pill of each handle of a comparison at rest: its readout says no time, so the pills are the only place the two times are written', () => {
+    render(<TimeAxis {...base({ bands: ALL, value: text(FROM + 2n * DAY), compareWith: text(FROM + 6n * DAY) })} />);
+    expect(pills()).toEqual(['ANov 3, 00:00:00', 'BNov 7, 00:00:00']);
+    expect(readout().textContent).not.toContain('Nov 3');
+  });
+
+  it('draws the mark of what is known about a time that was not observed, unless the page says it itself, and says it to assistive technology either way', () => {
+    const { rerender } = render(<TimeAxis {...base({ value: text(IN_GAP) })} />);
+    expect(marks()).toEqual(['Not observed']);
+    rerender(<TimeAxis {...base({ value: text(IN_GAP), coverageMark: false })} />);
+    expect(marks()).toEqual([]);
+    expect(readout().textContent).toContain('Nov 6, 12:00:00');
+    expect(slider().getAttribute('aria-valuetext')).toContain('Not observed');
+  });
+
+  it('leaves the mark of the gaps between the two times of a comparison alone: it is not the mark of one time', () => {
+    render(<TimeAxis {...base({ value: text(FROM + 2n * DAY), compareWith: text(FROM + 8n * DAY), coverageMark: false })} />);
+    expect(marks()).toEqual(['Gaps between: 1']);
+  });
+});

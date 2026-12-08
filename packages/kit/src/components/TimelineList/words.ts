@@ -3,17 +3,18 @@
 // caller's words (a gap's reason, a headline, a chip) are never rewritten here; only the part's own are.
 import { grouped } from '../CollectionFooter/CollectionCount';
 import type { HistoryChangeKind, HistoryChip } from './types';
+import type { SignName } from './signs';
 
 /** The name of one thing in the list and of several: `change` and `changes`, `version` and `versions`. */
 export type Nouns = { readonly noun: string; readonly plural: string };
 
-/** The sign drawn on the rail and the word that names it. The sign is never the only carrier: the word is spoken and shown in the tip. */
-export const KINDS: Readonly<Record<HistoryChangeKind, { readonly sign: string; readonly word: string }>> = {
-  created: { sign: '+', word: 'Created' },
-  'first-seen': { sign: '+', word: 'First seen' },
-  removed: { sign: '\u2212', word: 'Removed' },
-  updated: { sign: '\u2260', word: 'Updated' },
-  relationship: { sign: '\u2194', word: 'Relationship' },
+/** The sign drawn on the rail (`signs.tsx`) and the word that names it. The sign is never the only carrier: the word is spoken and shown in the tip. */
+export const KINDS: Readonly<Record<HistoryChangeKind, { readonly sign: SignName; readonly word: string }>> = {
+  created: { sign: 'plus', word: 'Created' },
+  'first-seen': { sign: 'plus', word: 'First seen' },
+  removed: { sign: 'minus', word: 'Removed' },
+  updated: { sign: 'not-equal', word: 'Updated' },
+  relationship: { sign: 'both-ways', word: 'Relationship' },
 };
 
 /** A row draws this many chips, then a count of the rest. */
@@ -29,6 +30,8 @@ export const LOAD_MORE = 'Load more';
 export const RETRY = 'Try again';
 /** What the button that opens the cause of a failed read says. */
 export const DETAILS = 'Details';
+/** The mark of the footer that counts the gaps of a list of one day (its day header carries no count): its name and the sentence of its tip. */
+export const GAPS = { label: 'Gaps', detail: GAP_MEANING } as const;
 
 /** What the time column draws for a change whose time is not known: a tilde, for "somewhere about here". The span it lies in is the tip of the column and part of the row's name. */
 export const UNDATED_CLOCK = '~';

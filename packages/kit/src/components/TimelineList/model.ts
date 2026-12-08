@@ -28,7 +28,7 @@ import {
   type Nouns,
 } from './words';
 
-/** The header of a calendar day: its words, and how many changes and gaps fall in it. */
+/** The header of a calendar day: its words, and how many changes and gaps fall in it when the list spans more than one day (in a list of one day the footer is the count, and the header says no number twice). */
 export type DayEntry = {
   readonly type: 'day';
   /** Unique among the entries: the key of the first row of the day. */
@@ -62,6 +62,8 @@ export type Timeline = {
   /** Rows that are changes, and rows that are gaps: what the footer counts. */
   readonly changes: number;
   readonly gaps: number;
+  /** The changes and gaps fall on more than one calendar day: the headers carry the counts of their days. In a list whose changes and gaps are all of one day (the row of the start of the history, which counts for nothing, may stand under a day of its own) they carry none, and the footer says the gaps. */
+  readonly spansDays: boolean;
   /** The year of the newest time in the list: a day or a time in another year says its own, as the time axis does. `undefined` when no row has a time. */
   readonly referenceYear: number | undefined;
 };
@@ -148,10 +150,11 @@ export function buildTimeline(rows: readonly TimelineRow[], { zone, nouns }: Tim
   const headerOf: number[] = [];
   let changes = 0;
   let gaps = 0;
+  const spansDays = groups.filter((group) => group.changes + group.gaps > 0).length > 1;
   for (const group of groups) {
     const header = entries.length;
     const first = rows[group.rows[0] ?? 0];
-    entries.push({ type: 'day', key: `day:${first?.id ?? header}`, label: group.label ?? TIME_UNKNOWN, summary: daySummary(group.changes, group.gaps, nouns) });
+    entries.push({ type: 'day', key: `day:${first?.id ?? header}`, label: group.label ?? TIME_UNKNOWN, summary: spansDays ? daySummary(group.changes, group.gaps, nouns) : '' });
     headerOf.push(header);
     changes += group.changes;
     gaps += group.gaps;
@@ -169,7 +172,7 @@ export function buildTimeline(rows: readonly TimelineRow[], { zone, nouns }: Tim
     });
   }
 
-  return { entries, options, optionOf, headerOf, changes, gaps, referenceYear };
+  return { entries, options, optionOf, headerOf, changes, gaps, spansDays, referenceYear };
 }
 
 /** How the times of a list are written and in which zone. */

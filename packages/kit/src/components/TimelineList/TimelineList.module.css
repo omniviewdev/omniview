@@ -168,7 +168,8 @@
     height: 14px;
   }
 
-  /* The mark: a sign in a ring. The sign and the word of the kind are its meaning; the colour only helps. First seen has no colour of its own. */
+  /* The mark: a sign in a ring. The sign and the word of the kind are its meaning; the colour only helps. First seen has no colour of its own. The sign is a drawing, not a letter, and its 12 px
+     artboard is centred in the ring by the grid, so that its ink is (a character sits where its font puts it, which is not the middle of a ring). */
   .mark {
     position: relative;
     z-index: 0;
@@ -181,9 +182,15 @@
     border-radius: 50%;
     background-color: var(--ov-bg-island);
     color: var(--ov-fg);
-    font-size: var(--ov-fs-12);
-    font-weight: 600;
-    line-height: var(--ov-lh-16);
+  }
+
+  .sign {
+    display: block;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .item[aria-selected='true'] .mark {
@@ -353,6 +360,14 @@
 
   .count[data-ov-tone='warning'] {
     color: var(--ov-warning-fg);
+  }
+
+  /* The count and the mark of the gaps after it, as one start group of the footer. */
+  .counts {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
   }
 
   .footerEnd {

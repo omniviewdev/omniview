@@ -176,9 +176,9 @@ describe('the canvas', () => {
     expect(canvasOf(ready.model.getSnapshot(), say)).toEqual({ kind: 'ready' });
   });
 
-  it('is named by what is drawn, around what, and when', async () => {
+  it('is named by what is drawn, around what (the kind and the name of the centre), and when', async () => {
     const live = await drawn(READ);
-    expect(canvasLabelOf(live.model.getSnapshot(), say)).toBe('Graph, 3 resources and 2 relationships, centred on w1. 2 steps. Showing now.');
+    expect(canvasLabelOf(live.model.getSnapshot(), say)).toBe('Graph, 3 resources and 2 relationships, centred on widgets w1. 2 steps. Showing now.');
 
     const past = await drawn(READ, { params: PAST });
     expect(canvasLabelOf(past.model.getSnapshot(), say)).toContain(`As it was at @${AT}.`);

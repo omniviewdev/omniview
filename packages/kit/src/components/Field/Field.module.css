@@ -40,6 +40,29 @@
     grid-column: 1;
   }
 
+  /* The line layout: the label at the start and the control at the end of one line, both centred on it, as wide as the place it is in and 24 px high at least (the height of a
+     switch's target and of a row of a filter list). The label takes what the control leaves and wraps when it is long; the control keeps its size. */
+  .root[data-ov-layout='line'] {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ov-spacing-8);
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 24px;
+  }
+
+  .root[data-ov-layout='line'] > .label {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .root[data-ov-layout='line'] > :not(.label) {
+    flex: none;
+  }
+
   /* The persistent label: 13/16 body type in the text role. A field that cannot change keeps a legible label: the control is the dimmed part
      and the reason is the lane (design SP-16: the disabled role is 1.6 to 2.5:1 on the island). */
   .label {

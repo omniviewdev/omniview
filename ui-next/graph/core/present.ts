@@ -265,7 +265,9 @@ export function canvasLabelOf(state: GraphSnapshot, say: Say): string {
       : request.at === undefined
         ? CANVAS.showingNow
         : CANVAS.showingAt(say.moment(request.at));
-  const centre = scene?.nodes.find((node) => node.id === scene.centreId)?.label ?? '';
+  const middle = scene?.nodes.find((node) => node.id === scene.centreId);
+  // The centre is named with its kind, since the toolbar no longer says it: the canvas is read around "Widget checkout-api-7f", not around a bare name.
+  const centre = middle === undefined ? '' : `${scene?.kinds[middle.kind]?.label ?? ''} ${middle.label}`.trim();
   return CANVAS.label({ resources: scene?.shown.resources ?? 0, relationships: scene?.shown.relationships ?? 0, centre, steps: state.depth, when });
 }
 
