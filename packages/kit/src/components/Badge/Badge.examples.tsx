@@ -6,6 +6,14 @@ export const Glyph = () => <Badge icon="lock" label="Recorded by name only" deta
 /** A number that was cut: a plus follows it, and the name says `or more`. A tone draws the chip's edge and fill. */
 export const AtLeast = () => <Badge count={250} atLeast tone="warning" label="Shown" detail="More exist than are shown." />;
 
+/** A time that is known only as a range, as the lists draw one: a tilde, with the range in the name and the tip. With a count, how many things have one. */
+export const Range = () => (
+  <Stack direction="row" gap={8} align="center">
+    <Badge range label="Between Dec 6, 22:40 and Dec 7, 08:50" detail="Found after a gap." />
+    <Badge range count={3} label="Times are ranges" detail="Found after a gap." />
+  </Stack>
+);
+
 /** A glyph and a number: a key and its value, with no word of their own. */
 export const GlyphAndCount = () => <Badge icon="eye-off" count={3} label="Not observed" />;
 

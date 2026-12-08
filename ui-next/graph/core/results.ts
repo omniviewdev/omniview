@@ -1,8 +1,8 @@
-import type { LinkTarget } from '@omniviewdev/kit';
+import type { BadgeProps, LinkTarget } from '@omniviewdev/kit';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import { paramsOf } from '../route';
 import { CELL, relationshipWord } from '../words';
-import type { Cell, Envelope, EnvelopeEdge, EnvelopeEnd, EnvelopeNode } from './envelope';
+import { boundsIn, type Cell, type Envelope, type EnvelopeEdge, type EnvelopeEnd, type EnvelopeNode } from './envelope';
 import type { Say } from './present';
 
 // The rows of an answer as the table draws them: the plain text of a cell (what the column is measured by, what a screen reader and a sort read), the sort key of a cell, and the address a link to a resource of the answer names. A cell that holds no
@@ -132,6 +132,20 @@ export function addressOf(node: EnvelopeNode, provider: string): ResourceAddress
   }
 
   return { provider, authority: '', type: node.kind, scope: scopeOf(node.scope), id: node.name };
+}
+
+/**
+ * The mark of a cell that holds a resource or a relationship whose time is only a bound: a tilde, as the lists draw one, with the range as its name (what the cell's own state says: it began, or ended, some time between two moments) and the reason as
+ * its tip. A cell that holds several (a list, a map, a path) says how many carry one. None for a cell that holds none: a time that was seen as it happened is drawn as it always was.
+ */
+export function rangeMarkOf(cell: Cell, read: Reading): BadgeProps | undefined {
+  const bounds = cell.tag === 'node' ? cell.node.bounds : cell.tag === 'edge' ? cell.edge.bounds : [];
+  if (bounds.length > 0) {
+    return { range: true, label: bounds.map((bound) => CELL.range[bound.end](read.say.moment(bound.after), read.say.moment(bound.by))).join('. '), detail: CELL.range.detail };
+  }
+
+  const count = boundsIn(cell);
+  return count === 0 ? undefined : { range: true, count, label: CELL.range.some, detail: CELL.range.detail };
 }
 
 /** What the tip of a cell says in full: the address of the resource a cell is, and of each end of a relationship, in the order the cell reads them. None for a cell that says all it holds. */

@@ -15,6 +15,11 @@ export type BadgeProps = {
   readonly detail?: string | undefined;
   /** A 12 px glyph from the registry, in the icon role (the text colour of its tone). */
   readonly icon?: IconName | undefined;
+  /**
+   * The glyph is the `~` of a time that is known only as a range (found after a gap), the mark the lists draw in their time column, in place of an icon. With a count, the number of things whose time is one. The name and the tip
+   * say what the range is: the badge draws no word of it.
+   */
+  readonly range?: boolean | undefined;
   /** A number after the glyph, in the plain text colour. Zero is a value. */
   readonly count?: number | undefined;
   /** The count is a lower bound, as when a list was cut: a plus follows it (`250+`) and the name says `or more`. Needs a count. */
@@ -43,14 +48,18 @@ export function badgeName(label: string, count: number | undefined, atLeast: boo
  * both, on hover and, while the badge is a Tab stop, on keyboard focus. It draws no word of its own: the words are the name and the tip, which is why a badge never stands for a fact that is not also in the name. A tone gives it
  * the edge and fill of a chip; without one it is the glyph or the number alone in the muted colour. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function Badge({ label, detail, icon, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps) {
+export function Badge({ label, detail, icon, range = false, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps) {
   const descriptionId = useId();
   if (label.trim() === '') {
     throw new TypeError('Badge needs a label: a glyph with no name tells no one anything');
   }
 
-  if (icon === undefined && count === undefined) {
+  if (icon === undefined && count === undefined && !range) {
     throw new TypeError('Badge needs a glyph or a count: a badge that draws nothing is no badge');
+  }
+
+  if (range && icon !== undefined) {
+    throw new TypeError('Badge has one glyph: the range mark takes the place of an icon');
   }
 
   const name = badgeName(label, count, atLeast);
@@ -71,7 +80,13 @@ export function Badge({ label, detail, icon, count, atLeast = false, tone, pulse
         data-ov-pulse={pulse === true ? 'true' : undefined}
         data-ov-spin={spin === true ? 'true' : undefined}
       >
-        {icon === undefined ? null : <Icon name={icon} size={12} />}
+        {range ? (
+          <span className={styles.range} aria-hidden="true" data-ov-part="range">
+            ~
+          </span>
+        ) : icon === undefined ? null : (
+          <Icon name={icon} size={12} />
+        )}
         {count === undefined ? null : (
           <b>
             {count}

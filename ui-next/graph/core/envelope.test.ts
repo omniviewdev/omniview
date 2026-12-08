@@ -73,14 +73,14 @@ describe('the envelope', () => {
   });
 
   it('names the resource of a node cell, and says whether the history holds a state of it at the instant', () => {
-    expect(cellOf({ node: 0 }, 'node')).toEqual({ tag: 'node', node: { kind: 'widgets', scope: 'bay=east', name: 'alpha', recorded: true } });
-    expect(cellOf({ node: 2 }, 'node')).toEqual({ tag: 'node', node: { kind: 'widgets', scope: 'bay=east', name: 'gamma', recorded: false } });
+    expect(cellOf({ node: 0 }, 'node')).toEqual({ tag: 'node', node: { kind: 'widgets', scope: 'bay=east', name: 'alpha', recorded: true, bounds: [] } });
+    expect(cellOf({ node: 2 }, 'node')).toEqual({ tag: 'node', node: { kind: 'widgets', scope: 'bay=east', name: 'gamma', recorded: false, bounds: [] } });
   });
 
   it('keeps the sense a relationship was stored in, with its label and the resources at its two ends', () => {
     expect(cellOf({ edge: 1 }, 'edge')).toEqual({
       tag: 'edge',
-      edge: { type: 'uses', label: 'app=checkout', inverse: true, from: { kind: 'sprockets', scope: 'bay=east', name: 'beta' }, to: { kind: 'widgets', scope: 'bay=east', name: 'alpha' } },
+      edge: { type: 'uses', label: 'app=checkout', inverse: true, from: { kind: 'sprockets', scope: 'bay=east', name: 'beta' }, to: { kind: 'widgets', scope: 'bay=east', name: 'alpha' }, bounds: [] },
     });
     expect(cellOf({ edge: 0 }, 'edge')).toMatchObject({ edge: { type: 'owns', label: '', inverse: false } });
   });
@@ -88,7 +88,7 @@ describe('the envelope', () => {
   it('names the resources along a path, and how many relationships it crosses', () => {
     expect(cellOf({ path: { nodes: [0, 1], edges: [0] } }, 'path')).toEqual({
       tag: 'path',
-      nodes: [{ kind: 'widgets', scope: 'bay=east', name: 'alpha', recorded: true }, { kind: 'sprockets', scope: 'bay=east', name: 'beta', recorded: true }],
+      nodes: [{ kind: 'widgets', scope: 'bay=east', name: 'alpha', recorded: true, bounds: [] }, { kind: 'sprockets', scope: 'bay=east', name: 'beta', recorded: true, bounds: [] }],
       hops: 1,
     });
   });
@@ -170,5 +170,81 @@ describe('the meta', () => {
   it('says the bound on the rows that the history applied', () => {
     expect(metaOf({})?.maxRows).toBe(1000);
     expect(metaOf({ budgets: {} })?.maxRows).toBeUndefined();
+  });
+});
+
+describe('the times of a resource and of a relationship that are only bounds', () => {
+  const GAP = '2026-11-17T02:00:00.000000Z';
+  const marked = (over: Record<string, unknown>) => ({ ...WIDGET, ...over });
+  const nodeCell = (node: Record<string, unknown>) => readEnvelope(envelope({ graph: { nodes: [node], edges: [] } }))?.rows[0]?.[0];
+  const edgeCell = (edge: Record<string, unknown>) => readEnvelope(envelope({ columns: [{ name: 'r', type: 'edge' }], rows: [[{ edge: 0 }]], graph: { nodes: [WIDGET, SPROCKET], edges: [edge] } }))?.rows[0]?.[0];
+
+  it('are none for a state that was seen as it happened', () => {
+    expect(nodeCell(WIDGET)).toMatchObject({ node: { bounds: [] } });
+    expect(nodeCell(marked({ valid_to: '2026-11-17T02:30:00.000000Z' }))).toMatchObject({ node: { bounds: [] } });
+    expect(nodeCell(marked({ valid_from_gap: null }))).toMatchObject({ node: { bounds: [] } });
+  });
+
+  it('say the beginning of a resource is some time after the start of a gap and no later than the instant it was noticed', () => {
+    expect(nodeCell(marked({ valid_from_gap: GAP }))).toMatchObject({ node: { bounds: [{ end: 'began', after: instantOfWire(GAP), by: instantOfWire('2026-11-17T02:14:00.000000Z') }] } });
+  });
+
+  it('say the end of a state as they say its beginning, and both when both are bounds', () => {
+    const both = nodeCell(marked({ valid_from_gap: GAP, valid_to: '2026-11-17T02:40:00.000000Z', valid_to_gap: '2026-11-17T02:20:00.000000Z' }));
+
+    expect(both).toMatchObject({
+      node: {
+        bounds: [
+          { end: 'began', after: instantOfWire(GAP), by: instantOfWire('2026-11-17T02:14:00.000000Z') },
+          { end: 'ended', after: instantOfWire('2026-11-17T02:20:00.000000Z'), by: instantOfWire('2026-11-17T02:40:00.000000Z') },
+        ],
+      },
+    });
+  });
+
+  it('are said of a relationship as of a resource', () => {
+    expect(edgeCell({ ...OWNS, valid_from_gap: GAP })).toMatchObject({ edge: { bounds: [{ end: 'began', after: instantOfWire(GAP), by: instantOfWire('2026-11-17T02:15:00.000000Z') }] } });
+    expect(edgeCell(OWNS)).toMatchObject({ edge: { bounds: [] } });
+  });
+
+  it.each([
+    ['a gap for a time that is not given', { valid_from: undefined, valid_from_gap: GAP }],
+    ['a gap that is not an instant', { valid_from_gap: 'before' }],
+    ['a gap that is a number', { valid_from_gap: 7 }],
+    ['a gap that is empty', { valid_from_gap: '' }],
+    ['a gap that starts after the time it qualifies', { valid_from_gap: '2026-11-17T02:30:00.000000Z' }],
+    ['a gap for an end that is not given', { valid_to_gap: GAP }],
+  ])('make the answer unreadable with %s: a mark that cannot be read is never taken for no mark', (_say, over) => {
+    expect(readEnvelope(envelope({ graph: { nodes: [{ ...WIDGET, ...over }], edges: [] } }))).toBeUndefined();
+    expect(readEnvelope(envelope({ graph: { nodes: [WIDGET, SPROCKET], edges: [{ ...OWNS, ...over }] } }))).toBeUndefined();
+  });
+
+  it('count the rows that hold a resource or a relationship with one, in a cell, a list, a map or a path, and each row once', () => {
+    const read = readEnvelope(
+      envelope({
+        columns: [{ name: 'a', type: 'any' }, { name: 'b', type: 'any' }],
+        rows: [
+          [{ node: 0 }, { node: 0 }],
+          [{ node: 1 }, { string: 'x' }],
+          [{ list: [{ node: 1 }, { node: 0 }] }, null],
+          [{ map: { r: { edge: 0 } } }, null],
+          [{ path: { nodes: [1, 0], edges: [0] } }, null],
+          [{ int: 3 }, { time: '2026-11-17T02:14:00.000000Z' }],
+        ],
+        graph: { nodes: [marked({ valid_from_gap: GAP }), SPROCKET], edges: [{ ...OWNS, valid_from_gap: GAP }] },
+      }),
+    );
+
+    expect(read?.boundedRows).toBe(4);
+  });
+
+  it('are none in an answer whose graph holds none', () => {
+    expect(readEnvelope(envelope())?.boundedRows).toBe(0);
+  });
+
+  it('are said as a whole by the meta when a cell that is a bare instant holds one', () => {
+    expect(readEnvelope(envelope({ meta: { ...META, bounded_instants: true } }))?.meta.boundedInstants).toBe(true);
+    expect(readEnvelope(envelope())?.meta.boundedInstants).toBe(false);
+    expect(readEnvelope(envelope({ meta: { ...META, bounded_instants: 'yes' } }))?.meta.boundedInstants).toBe(false);
   });
 });
