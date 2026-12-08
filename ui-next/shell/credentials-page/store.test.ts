@@ -62,7 +62,7 @@ describe('what the store reads when it is shown', () => {
       'credentials:delta-vault', 'bindings:delta-vault:',
     ]);
     expect(snapshot(store)).toMatchObject({ loaded: true, inventory: 'ready', plugins: 4, statusFailed: false, panel: undefined, body: { kind: 'list' } });
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
   });
 
   it('has one call pending at a time, however many plugins there are', async () => {
@@ -95,6 +95,36 @@ describe('what the store reads when it is shown', () => {
     connections.set(FILLED_CONNECTIONS.map((entry) => (entry.key === 'production' ? connection('atlas', 'production', 'Prod', 'connected') : entry)));
     expect(used()).toEqual(['Prod', 'Staging']);
   });
+
+  it('says where each connection that uses a credential stands as the window says it and as that moves, with no read of the credentials', async () => {
+    const { twin, store, connections, show } = setup();
+    show();
+    await idle(store);
+    const stands = () => snapshot(store).rows.find((row) => row.label === 'ci-token')?.usedBy.map((use) => use.face?.word);
+    expect(stands()).toEqual(['Connected', 'Disconnected']);
+    const before = twin.calls.length;
+    connections.set(FILLED_CONNECTIONS.map((entry) => (entry.key === 'production' ? connection('atlas', 'production', 'Production', 'unauthorized') : entry.key === 'staging' ? connection('atlas', 'staging', 'Staging', 'connected') : entry)));
+    expect(stands()).toEqual(['Needs sign-in', 'Connected']);
+    expect(twin.calls.length).toBe(before);
+  });
+
+  it('asks the window to read its connections when it is shown and when a person refreshes, and for nothing the host tells', async () => {
+    const { twin, clock, store, connections, show } = setup();
+    expect(connections.reads()).toBe(0);
+    const stop = show();
+    await idle(store);
+    expect(connections.reads()).toBe(1);
+    twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
+    twin.emit({ kind: 'binding', plugin: 'atlas', connection: 'production', slot: 'api', change: 'set' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(connections.reads()).toBe(1);
+    await store.refresh();
+    expect(connections.reads()).toBe(2);
+    stop();
+    show();
+    expect(connections.reads()).toBe(3);
+  });
 });
 
 describe('the names the window gives the connections', () => {
@@ -123,7 +153,7 @@ describe('what the store holds while nobody listens', () => {
     expect(twin.listeners()).toEqual({ events: 0, inventory: 0, reconnect: 0 });
     expect(connections.listeners()).toBe(0);
     expect(clock.pending()).toBe(0);
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
   });
 
   it('reads again when it is shown again, and has its rows at once while it does', async () => {
@@ -133,7 +163,7 @@ describe('what the store holds while nobody listens', () => {
     stop();
     const before = twin.calls.length;
     show();
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
     expect(snapshot(store).loaded).toBe(true);
     await idle(store);
     expect(twin.calls.length).toBeGreaterThan(before);
@@ -249,7 +279,7 @@ describe('what the host says changed', () => {
     const before = twin.calls.length;
     twin.set({ credentials: { atlas: [], borealis: [], cirrus: [], 'delta-vault': [] }, bindings: {} });
     twin.emit({ kind: 'reset' });
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
     clock.fire(COALESCE_MS);
     await turns(2);
     expect(snapshot(store).rows).toHaveLength(0);
@@ -309,7 +339,7 @@ describe('a store that cannot be used', () => {
     void store.refresh();
     await idle(store);
     expect(snapshot(store)).toMatchObject({ panel: undefined, problems: [] });
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
   });
 
   it('does not try a store that only a person ends, even when a person asks: trying again does not help', async () => {
@@ -331,7 +361,7 @@ describe('a store that cannot be used', () => {
     expect(snapshot(store).panel).toBeUndefined();
     clock.fire(COALESCE_MS);
     await idle(store);
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
 
     const second = setup();
     second.show();
@@ -350,7 +380,7 @@ describe('a store that cannot be used', () => {
     twin.emit({ kind: 'status', status: unusable('damaged', 'user') });
     expect(snapshot(store).panel).toMatchObject({ title: 'Store damaged', recovery: 'person' });
     expect(snapshot(store).body).toMatchObject({ kind: 'panel', panel: { id: 'store', reason: 'damaged' } });
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
   });
 
   it('says a build with no keychain as information, which reads no list and clears by no means of its own', async () => {
@@ -369,7 +399,7 @@ describe('a store that cannot be used', () => {
     void store.refresh();
     await idle(store);
     expect(snapshot(store)).toMatchObject({ statusFailed: true });
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
     twin.fail('status', undefined, undefined);
     void store.refresh();
     await idle(store);
@@ -481,7 +511,7 @@ describe('a read that waits', () => {
     void store.refresh();
     await idle(store);
     expect(snapshot(store)).toMatchObject({ cancelled: false });
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
   });
 
   it('forgets what was wanted behind the read it gave up', async () => {
@@ -734,7 +764,7 @@ describe('the reset of the credential store', () => {
     const { twin, clock, store, show } = setup();
     show();
     await idle(store);
-    expect(snapshot(store).rows).toHaveLength(15);
+    expect(snapshot(store).rows).toHaveLength(16);
     twin.set({ credentials: {}, bindings: {} });
     twin.emit({ kind: 'reset' });
     clock.fire(COALESCE_MS);

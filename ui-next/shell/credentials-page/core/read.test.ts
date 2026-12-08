@@ -12,7 +12,7 @@ const wire = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
 describe('nothing a credential holds can reach the page: the readers copy the members they name', () => {
   it('drops a member the host did not promise, at every level of a credential, a lease, a binding, a plugin and a status', () => {
     const credentials = credentialsOf([
-      wire({ material: SENTINEL, secret: SENTINEL, token: SENTINEL, issued: { issuerPlugin: 'p', issuer: 'i', secret: SENTINEL, parameters: { candidate: 'c', maxLeaseSeconds: 0, token: SENTINEL }, lease: { state: 'active', failure: '', handle: SENTINEL, expires: '2026-12-01T10:00:00.000Z' } } }),
+      wire({ material: SENTINEL, secret: SENTINEL, token: SENTINEL, issued: { issuerPlugin: 'p', issuer: 'i', secret: SENTINEL, issuerParameters: { role: SENTINEL }, inputs: { login: 'cr-9' }, parameters: { candidate: 'c', maxLeaseSeconds: 0, token: SENTINEL }, lease: { state: 'active', failure: '', input: '', handle: SENTINEL, expires: '2026-12-01T10:00:00.000Z' } } }),
     ]);
     const bindings = bindingsOf([{ connection: 'k', slot: 's', credential: 'cr-1', exists: true, status: 'ready', damaged: false, value: SENTINEL }]);
     const plugins = pluginsOf([{ id: 'p', name: 'P', running: true, lastError: SENTINEL }]);
@@ -26,17 +26,17 @@ describe('credentialsOf', () => {
   it('reads a credential, its times as instants, and the lease of an issued one', () => {
     const [stored, issued] = credentialsOf([
       wire(),
-      wire({ id: 'cr-2', kind: 'issued', revision: 0, issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'renewable', maxLeaseSeconds: 300 }, lease: { state: 'renewing', expires: '2026-12-01T10:00:00.000Z', failure: 'unavailable' } } }),
+      wire({ id: 'cr-2', kind: 'issued', revision: 0, issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'renewable', maxLeaseSeconds: 300 }, inputs: {}, lease: { state: 'renewing', expires: '2026-12-01T10:00:00.000Z', failure: 'unavailable', input: '' } } }),
     ]);
     expect(stored).toMatchObject({ id: 'cr-1', type: 'core.bearer/v1', label: 'ci-token', revision: 3, status: 'ready', kind: 'stored', created: Date.UTC(2026, 11, 1, 9, 30), issued: undefined });
-    expect(issued?.issued).toEqual({ issuerPlugin: 'delta-vault', issuer: 'tokens', candidate: 'renewable', maxLeaseSeconds: 300, lease: { state: 'renewing', expires: Date.UTC(2026, 11, 1, 10, 0), failure: 'unavailable' } });
+    expect(issued?.issued).toEqual({ issuerPlugin: 'delta-vault', issuer: 'tokens', candidate: 'renewable', maxLeaseSeconds: 300, inputs: [], lease: { state: 'renewing', expires: Date.UTC(2026, 11, 1, 10, 0), failure: 'unavailable', input: '' } });
   });
 
   it('reads the empty kind of a record nothing is known of as none, and a word of a newer host as unknown', () => {
     const [record, newer] = credentialsOf([wire({ id: 'a', kind: '', status: 'damaged' }), wire({ id: 'b', kind: 'borrowed', status: 'frozen', issued: { lease: { state: 'dreaming', failure: 'mood' } }, created: '0001-01-01T00:00:00.000Z' })]);
     expect(record).toMatchObject({ kind: 'none', status: 'damaged' });
     expect(newer).toMatchObject({ kind: 'unknown', status: 'unknown', created: undefined });
-    expect(newer?.issued?.lease).toEqual({ state: 'unknown', expires: undefined, failure: 'unknown' });
+    expect(newer?.issued?.lease).toEqual({ state: 'unknown', expires: undefined, failure: 'unknown', input: '' });
   });
 
   it('reads a list Go sent as null as empty, drops a record with no id, and lists a credential once', () => {
@@ -51,6 +51,37 @@ describe('credentialsOf', () => {
     expect(credential?.label).toHaveLength(200);
     expect(credential?.label.startsWith('boldxxx')).toBe(true);
     expect(credential?.type).toBe('core.bearer/v1');
+  });
+});
+
+describe('the credentials an issued credential reads, and how its lease failed', () => {
+  const leased = (lease: Record<string, unknown>, inputs?: unknown): Record<string, unknown> => wire({ id: 'cr-2', kind: 'issued', issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'c', maxLeaseSeconds: 0 }, ...(inputs === undefined ? {} : { inputs }), lease } });
+
+  it('reads the credentials an issued credential reads by the name of the input each fills, in the order of the names', () => {
+    const [credential] = credentialsOf([leased({ state: 'active', failure: '' }, { zone: 'cr-3', login: 'cr-1' })]);
+    expect(credential?.issued?.inputs).toEqual([{ name: 'login', credential: 'cr-1' }, { name: 'zone', credential: 'cr-3' }]);
+  });
+
+  it('reads no input for an issued credential whose issuer declares none, for a list Go sent as null and for an input that is no id', () => {
+    expect(credentialsOf([leased({ state: 'idle', failure: '' })])[0]?.issued?.inputs).toEqual([]);
+    expect(credentialsOf([leased({ state: 'idle', failure: '' }, null)])[0]?.issued?.inputs).toEqual([]);
+    expect(credentialsOf([leased({ state: 'idle', failure: '' }, { a: 7, b: '', c: null, d: ['x'], e: { id: 'cr-1' } })])[0]?.issued?.inputs).toEqual([]);
+  });
+
+  it('bounds the inputs it keeps, and cleans their names and ids as any text a plugin wrote', () => {
+    const many = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`input-${String(index).padStart(2, '0')}`, `cr-${String(index)}`]));
+    expect(credentialsOf([leased({ state: 'idle', failure: '' }, many)])[0]?.issued?.inputs).toHaveLength(16);
+    const [credential] = credentialsOf([leased({ state: 'idle', failure: '' }, { '\u202Elog\u001b[31min': `cr-\u202E1${'x'.repeat(300)}` })]);
+    expect(credential?.issued?.inputs[0]?.name).toBe('login');
+    expect(credential?.issued?.inputs[0]?.credential.length).toBeLessThanOrEqual(64);
+    expect(credential?.issued?.inputs[0]?.credential).not.toMatch(/[\u202A-\u202E\u001b]/);
+  });
+
+  it('reads each word the host says a lease failed or stopped by, and the name of the input it is about', () => {
+    const words = ['unavailable', 'access-required', 'not-configured', 'sign-in', 'refused', 'rejected', 'input-gone', 'input-sign-in'];
+    const read = credentialsOf(words.map((word, index) => ({ ...leased({ state: 'needs-attention', failure: word, input: word.startsWith('input') ? 'login' : '' }), id: `cr-${String(index)}` })));
+    expect(read.map((credential) => credential.issued?.lease.failure)).toEqual(words);
+    expect(read.map((credential) => credential.issued?.lease.input)).toEqual(['', '', '', '', '', '', 'login', 'login']);
   });
 });
 

@@ -30,7 +30,7 @@ export type CredentialsPageDeps = {
 
 /** What a window with no connection API reads: nothing, ever. */
 const NONE: ConnectionsState = { loaded: true, failed: false, connections: [] };
-const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NONE };
+const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NONE, refresh: async () => undefined };
 
 function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps & { readonly deps: CredentialsPageDeps }) {
   const [store] = useState(() => createCredentialsStore({ client: deps.client, connections: connections?.store ?? NO_CONNECTIONS, schedule: deps.schedule }));

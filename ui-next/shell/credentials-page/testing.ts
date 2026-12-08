@@ -25,13 +25,13 @@ export function stored(over: Partial<WireCredential> & { readonly id: string }):
   return { type: 'core.bearer/v1', label: over.id, created: AT, updated: AT, revision: 1, status: 'ready', kind: 'stored', ...over };
 }
 
-/** A credential a plugin issues, with where its lease stands. `status` follows the lease as the host's does: it needs attention when the lease does. */
-export function issued(over: Partial<WireCredential> & { readonly id: string; readonly lease?: Partial<WireLease> }): WireCredential {
-  const { lease, ...rest } = over;
+/** A credential a plugin issues, with where its lease stands and the credentials it reads, by input. `status` follows the lease as the host's does: it needs attention when the lease does. */
+export function issued(over: Partial<WireCredential> & { readonly id: string; readonly lease?: Partial<WireLease>; readonly inputs?: Readonly<Record<string, string>> }): WireCredential {
+  const { lease, inputs, ...rest } = over;
   const state = lease?.state ?? 'idle';
   return {
     type: 'core.bearer/v1', label: over.id, created: AT, updated: AT, revision: 0, status: state === 'needs-attention' ? 'needs-attention' : 'ready', kind: 'issued',
-    issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'renewable', maxLeaseSeconds: 0 }, lease: { state, failure: '', ...lease } },
+    issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'renewable', maxLeaseSeconds: 0 }, inputs: inputs ?? {}, lease: { state, failure: '', input: '', ...lease } },
     ...rest,
   };
 }
@@ -332,11 +332,14 @@ export type FakeConnections = {
   readonly source: ConnectionSource;
   readonly set: (list: readonly HostConnection[], loaded?: boolean) => void;
   readonly listeners: () => number;
+  /** How many times the page asked the window to read its connections again. */
+  readonly reads: () => number;
 };
 
 /** The window's connection store, as far as the page reads it: a list a test changes. */
 export function fakeConnections(initial: readonly HostConnection[] = [], loaded = true): FakeConnections {
   let state = { loaded, failed: false, connections: initial };
+  let asked = 0;
   const listeners = new Set<() => void>();
   return {
     source: {
@@ -347,6 +350,9 @@ export function fakeConnections(initial: readonly HostConnection[] = [], loaded 
           listeners.delete(listener);
         };
       },
+      refresh: async () => {
+        asked += 1;
+      },
     },
     set: (list, ready = true) => {
       state = { loaded: ready, failed: false, connections: list };
@@ -355,6 +361,7 @@ export function fakeConnections(initial: readonly HostConnection[] = [], loaded 
       }
     },
     listeners: () => listeners.size,
+    reads: () => asked,
   };
 }
 
@@ -384,18 +391,20 @@ export function filled(now: number): World {
         stored({ id: 'cr-ci-token', label: 'ci-token', type: 'core.bearer/v1', created: '2026-11-20T08:00:00.000Z', updated: '2026-12-02T10:15:00.000Z', revision: 3 }),
         stored({ id: 'cr-dev-login', label: 'dev-login', type: 'core.basic/v1', created: '2026-11-21T08:00:00.000Z', updated: '2026-11-21T08:00:00.000Z' }),
         stored({ id: 'cr-mesh-cert', label: 'mesh client certificate', type: 'core.x509/v1', status: 'needs-attention', created: '2026-11-22T08:00:00.000Z', updated: '2026-12-03T07:45:00.000Z', revision: 2 }),
-        issued({ id: 'cr-active', label: 'deploy token', lease: { state: 'active', expires: at(42) }, created: '2026-11-25T08:00:00.000Z' }),
-        issued({ id: 'cr-renewing', label: 'build token', lease: { state: 'renewing', expires: at(7) }, created: '2026-11-25T09:00:00.000Z' }),
-        issued({ id: 'cr-idle', label: 'nightly job', lease: { state: 'idle' }, created: '2026-11-26T08:00:00.000Z' }),
-        issued({ id: 'cr-issuing', label: 'preview token', lease: { state: 'issuing' }, created: '2026-11-26T09:00:00.000Z' }),
+        issued({ id: 'cr-active', label: 'deploy token', lease: { state: 'active', expires: at(42) }, inputs: { login: 'cr-vault-login' }, created: '2026-11-25T08:00:00.000Z' }),
+        issued({ id: 'cr-renewing', label: 'build token', lease: { state: 'renewing', expires: at(7) }, inputs: { login: 'cr-vault-login' }, created: '2026-11-25T09:00:00.000Z' }),
+        issued({ id: 'cr-idle', label: 'nightly job', lease: { state: 'idle', failure: 'access-required' }, created: '2026-11-26T08:00:00.000Z' }),
+        issued({ id: 'cr-issuing', label: 'preview token', lease: { state: 'issuing', failure: 'input-sign-in', input: 'login' }, inputs: { login: 'cr-vault-login' }, created: '2026-11-26T09:00:00.000Z' }),
         issued({ id: 'cr-expired', label: 'audit token', lease: { state: 'expired', expires: at(-3) }, created: '2026-11-26T10:00:00.000Z' }),
-        issued({ id: 'cr-parked', label: 'release token', lease: { state: 'needs-attention', failure: 'access-required' }, created: '2026-11-27T08:00:00.000Z' }),
+        issued({ id: 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', label: 'release token', lease: { state: 'needs-attention', failure: 'input-gone', input: 'login' }, inputs: { login: 'cr-vault-gone' }, created: '2026-11-27T08:00:00.000Z' }),
         issued({ id: 'cr-away', label: 'archive token', lease: { state: 'issuer-unavailable', failure: 'unavailable' }, created: '2026-11-27T09:00:00.000Z', issued: { issuerPlugin: 'delta-vault', issuer: 'tokens', parameters: { candidate: 'fixed', maxLeaseSeconds: 300 }, lease: { state: 'issuer-unavailable', failure: 'unavailable' } } }),
         record('cr-record-unreadable', 'unreadable'),
         record('cr-record-damaged', 'damaged'),
       ],
       borealis: [stored({ id: 'cr-registry', label: 'registry key', type: 'core.opaque/v1', created: '2026-11-23T08:00:00.000Z' })],
       cirrus: [],
+      // The issuer's plugin holds the credential its issued credentials read: a login its target rejected.
+      'delta-vault': [stored({ id: 'cr-vault-login', label: 'vault login', type: 'delta.login/v1', status: 'needs-attention', created: '2026-11-19T08:00:00.000Z', updated: '2026-12-04T09:00:00.000Z', revision: 2 })],
     },
     bindings: {
       atlas: [

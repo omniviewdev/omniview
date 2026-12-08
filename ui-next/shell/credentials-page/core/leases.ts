@@ -1,4 +1,4 @@
-import type { Face, LeaseFacts, LeaseFailure, LeaseState } from './types';
+import type { FailureWords, Face, LeaseFacts, LeaseFailure, LeaseState } from './types';
 import { entryOf } from './words';
 
 // Where the lease of an issued credential stands, in words. The state word is ALWAYS the host's: the page never computes a state from the clock, so a lease whose expiry has passed keeps the word the host last said until the host says
@@ -26,18 +26,52 @@ export function leaseWords(state: LeaseFacts['state']): LeaseWords {
 /** The states in which the host stopped asking, or cannot, or the lease ended: what a person looks at first. */
 export const leaseNeedsAttention = (state: LeaseFacts['state']): boolean => state === 'needs-attention' || state === 'issuer-unavailable' || state === 'expired';
 
-type FailureWords = { readonly label: string };
+type FailureText = { readonly label: string; readonly line: (about: string) => string };
 
-const FAILURES: Readonly<Record<LeaseFailure, FailureWords>> = {
-  unavailable: { label: 'Unavailable' },
-  'access-required': { label: 'Access required' },
-  'not-configured': { label: 'Not configured' },
+/** Each way the host says the last attempt failed, or why it stopped asking: a word, and the line that says what is at fault and the one thing that helps. `about` names the input an input failure is about. */
+const FAILURES: Readonly<Record<LeaseFailure, FailureText>> = {
+  unavailable: { label: 'Unavailable', line: () => 'The issuer failed or did not answer. Omniview tries again.' },
+  'access-required': { label: 'Access required', line: () => 'The issuer needs access granted elsewhere. Omniview tries again.' },
+  'not-configured': { label: 'Not configured', line: () => 'The issuer no longer has this candidate. Make a new one.' },
+  'sign-in': { label: 'Sign-in needed', line: () => 'The issuer needs you to sign in. Sign in there, then ask again.' },
+  refused: { label: 'Refused', line: () => 'The issuer refused it for good. Make a new one.' },
+  rejected: { label: 'Rejected', line: () => 'The target rejected the lease and its replacement. Ask again.' },
+  'input-gone': { label: 'Input deleted', line: (about) => `${about} was deleted. Make a new issued credential.` },
+  'input-sign-in': { label: 'Input can\'t be used', line: (about) => `${about} can't be used. Replace it or unlock the keychain.` },
 };
 
-/** How the last attempt to make or renew a lease failed, in the host's fixed words: nothing of what the issuer said. */
-export function failureWords(failure: LeaseFacts['failure']): FailureWords | undefined {
-  return failure === 'none' ? undefined : entryOf(FAILURES, failure) ?? { label: 'Unknown' };
+/** What a failure this version has no words for says: that there is a failure, and that the page cannot name it. */
+const OTHER: FailureWords = { label: 'Other', line: 'The issuer reported a failure this version can\'t name.' };
+
+/** What an input failure says of an input the page cannot name. */
+const SOME_INPUT = 'An input';
+
+/**
+ * How the last attempt to make or renew a lease failed, or why the host stopped asking, in the host's fixed words and none of what the issuer said, or nothing when it did not fail. `about` is what an input failure is about, as a noun phrase
+ * (`Input "login"`, or the credential's label when the page lists it).
+ */
+export function failureWords(failure: LeaseFacts['failure'], about: string = SOME_INPUT): FailureWords | undefined {
+  if (failure === 'none') {
+    return undefined;
+  }
+
+  const words = entryOf(FAILURES, failure);
+  return words === undefined ? OTHER : { label: words.label, line: words.line(about) };
 }
+
+/** The failures that need a person, or a new credential: the issuer wants access or a sign-in, or refused for good, or the target or an input is at fault. The others (`unavailable`) the host tries again by itself; one this version cannot name says nothing of it. */
+const NEEDS_PERSON: Readonly<Record<LeaseFailure, boolean>> = {
+  unavailable: false,
+  'access-required': true,
+  'not-configured': true,
+  'sign-in': true,
+  refused: true,
+  rejected: true,
+  'input-gone': true,
+  'input-sign-in': true,
+};
+
+export const failureNeedsPerson = (failure: LeaseFacts['failure']): boolean => entryOf(NEEDS_PERSON, failure) === true;
 
 /** The most seconds a lease may be capped to, and what the host uses where the cap is 0 (`credentialhost.MaxLeaseTTL`, the default of an hour). */
 const HOUR = 3600;

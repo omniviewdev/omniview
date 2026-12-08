@@ -93,13 +93,94 @@ describe('rowsOf: a credential', () => {
   it('says a credential that needs attention, and what is wrong in one line', () => {
     const [row] = rowsOf(plugin([credential({ id: 'a', status: 'needs-attention' })]), names({}));
     expect(row).toMatchObject({ face: { role: 'attention', word: 'Needs attention' }, attention: true });
-    expect(row?.note).toBe('Its target rejected it.');
+    expect(row?.note).toBe('Its target rejected it. Replace it.');
   });
 
   it('names the plugin that issues a credential by its manifest\'s name where the page lists it, and by its cleaned id where not', () => {
     const rows = rowsOf(plugin([issued('a', 'idle'), issued('b', 'idle')]), names({}), new Map([['delta', 'Delta Vault']]));
     expect(rows.map((row) => row.issuerName)).toEqual(['Delta Vault', 'Delta Vault']);
     expect(rowsOf(plugin([issued('a', 'idle')]), names({}))[0]?.issuerName).toBe('delta');
+  });
+});
+
+describe('rowsOf: how the last attempt to make a lease failed', () => {
+  it('says a failure that needs a person in a line of its own, whatever the state, and keeps the state\'s word the host\'s', () => {
+    const [active] = rowsOf(plugin([issued('a', 'active', { failure: 'input-sign-in', input: 'login' })]), names({}));
+    expect(active).toMatchObject({ face: { role: 'healthy', word: 'Active' }, attention: true, note: 'Input \u201clogin\u201d can\'t be used. Replace it or unlock the keychain.', failure: { label: 'Input can\'t be used' } });
+    const [parked] = rowsOf(plugin([issued('b', 'needs-attention', { failure: 'sign-in' })]), names({}));
+    expect(parked).toMatchObject({ attention: true, note: 'The issuer needs you to sign in. Sign in there, then ask again.', failure: { label: 'Sign-in needed' } });
+  });
+
+  it('leaves a failure the host tries again by itself to the Lease section: no line, and the row does not ask for attention', () => {
+    const [row] = rowsOf(plugin([issued('a', 'active', { failure: 'unavailable' })]), names({}));
+    expect(row).toMatchObject({ attention: false, note: '', failure: { label: 'Unavailable' } });
+    const [away] = rowsOf(plugin([issued('b', 'issuer-unavailable', { failure: 'unavailable' })]), names({}));
+    expect(away?.note).toBe('The issuer can\'t be asked.');
+  });
+
+  it('says nothing of an attempt that did not fail, and "Other" of a failure this version cannot name, never Unknown', () => {
+    const [none, newer] = rowsOf(plugin([issued('a', 'idle'), issued('b', 'idle', { failure: 'mood' })]), names({}));
+    expect(none?.failure).toBeUndefined();
+    expect(newer?.failure?.label).toBe('Other');
+    expect(newer?.attention).toBe(false);
+  });
+
+  it('words a failure of every state the host can park a lease in, and every one names a thing to do', () => {
+    const words = ['sign-in', 'refused', 'rejected', 'input-gone'];
+    const rows = rowsOf(plugin(words.map((word) => issued(`c-${word}`, 'needs-attention', { failure: word, input: 'login' }))), names({}));
+    expect(rows.map((row) => row.failure?.label)).toEqual(['Sign-in needed', 'Refused', 'Rejected', 'Input deleted']);
+    expect(rows.every((row) => row.attention && /\b(sign in|make a new|ask again|replace)\b/i.test(row.note))).toBe(true);
+  });
+});
+
+describe('rowsOfAll: the chain, from an issued credential to the credentials it reads', () => {
+  const reading = (id: string, state: string, inputs: Record<string, string>, over: Record<string, unknown> = {}): Record<string, unknown> =>
+    credential({ id, kind: 'issued', label: id, status: state === 'needs-attention' ? 'needs-attention' : 'ready', issued: { ...lease(state, over), inputs } });
+  const issuer = (credentials: ReadonlyArray<Record<string, unknown>> | undefined): PluginFacts => ({ ...plugin([]), id: 'delta', name: 'Delta Vault', credentials: credentials === undefined ? undefined : credentialsOf(credentials) });
+  const login = credential({ id: 'cr-login', label: 'vault login', type: 'delta.login/v1', status: 'needs-attention' });
+
+  it('shows the credential an issued credential reads, by its label and state, though it is a credential of another plugin', () => {
+    const rows = rowsOfAll([plugin([reading('deploy', 'active', { login: 'cr-login' })]), issuer([login])], names({}));
+    const deploy = rows.find((row) => row.label === 'deploy');
+    expect(deploy?.inputs).toEqual([{ name: 'login', known: 'listed', key: JSON.stringify(['delta', 'cr-login']), label: 'vault login', face: { role: 'attention', word: 'Needs attention' } }]);
+  });
+
+  it('shows the issued credentials that read a credential, in the order of their names, one for each input it fills', () => {
+    const rows = rowsOfAll([plugin([reading('zeta', 'active', { login: 'cr-login' }), reading('Alpha', 'needs-attention', { login: 'cr-login', backup: 'cr-login' })]), issuer([login])], names({}));
+    const read = rows.find((row) => row.label === 'vault login');
+    expect(read?.readBy.map((reader) => [reader.label, reader.input, reader.face.word])).toEqual([['Alpha', 'backup', 'Needs attention'], ['Alpha', 'login', 'Needs attention'], ['zeta', 'login', 'Active']]);
+    expect(read?.readBy[0]?.key).toBe(JSON.stringify(['atlas', 'Alpha']));
+    expect(rows.find((row) => row.label === 'Alpha')?.readBy).toEqual([]);
+  });
+
+  it('says an input whose credential the issuer\'s plugin no longer holds as missing, and one whose plugin was not read as unread, which claims nothing', () => {
+    const missing = rowsOfAll([plugin([reading('a', 'needs-attention', { login: 'cr-gone' }, { failure: 'input-gone', input: 'login' })]), issuer([login])], names({}));
+    expect(missing.find((row) => row.label === 'a')).toMatchObject({
+      inputs: [{ name: 'login', known: 'missing', key: '', label: 'login', face: { word: 'Missing' } }], note: 'Input \u201clogin\u201d was deleted. Make a new issued credential.', failure: { label: 'Input deleted' },
+    });
+    const unread = rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' })]), issuer(undefined)], names({}));
+    expect(unread.find((row) => row.label === 'a')?.inputs).toEqual([{ name: 'login', known: 'unread', key: '', label: 'login', face: undefined }]);
+    expect(rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' })])], names({})).find((row) => row.label === 'a')?.inputs[0]?.known).toBe('unread');
+  });
+
+  it('names the credential an input failure is about by its label, where the page lists it, and bounds what it says of it', () => {
+    const rows = rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' }, { failure: 'input-sign-in', input: 'login' })]), issuer([login])], names({}));
+    expect(rows.find((row) => row.label === 'a')?.note).toBe('\u201cvault login\u201d can\'t be used. Replace it or unlock the keychain.');
+    const long = rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' }, { failure: 'input-sign-in', input: 'login' })]), issuer([credential({ id: 'cr-login', label: 'x'.repeat(200) })])], names({}));
+    // A label of 200 characters is cut to what a line can hold: the note stays one short sentence, which the label's length does not set.
+    expect(long.find((row) => row.label === 'a')?.note.length).toBeLessThan(100);
+  });
+
+  it('reads only the credential of the plugin that issues, never one of another plugin with the same id', () => {
+    const other: PluginFacts = { ...plugin([credential({ id: 'cr-login', label: 'someone else\'s' })]), id: 'borealis', name: 'Borealis' };
+    const rows = rowsOfAll([plugin([reading('a', 'active', { login: 'cr-login' })]), issuer([login]), other], names({}));
+    expect(rows.find((row) => row.label === 'a')?.inputs[0]).toMatchObject({ label: 'vault login' });
+    expect(rows.find((row) => row.label === 'someone else\'s')?.readBy).toEqual([]);
+  });
+
+  it('has no chain for a credential that was entered, or for one a plugin cannot read', () => {
+    const rows = rowsOfAll([plugin([credential({ id: 'a', label: 'ci-token' }), credential({ id: 'cr-d', status: 'damaged', kind: '', label: '' })])], names({}));
+    expect(rows.map((row) => [row.inputs, row.readBy])).toEqual([[[], []], [[], []]]);
   });
 });
 

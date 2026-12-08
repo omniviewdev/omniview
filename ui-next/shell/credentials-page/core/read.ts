@@ -1,4 +1,4 @@
-import type { BindingFacts, CredentialEvent, CredentialFacts, CredentialKind, CredentialPlugin, CredentialStatus, IssuedFacts, LeaseFacts, LeaseFailure, LeaseState, Recovery, StoreStatus } from './types';
+import type { BindingFacts, CredentialEvent, CredentialFacts, CredentialKind, CredentialPlugin, CredentialStatus, InputFacts, IssuedFacts, LeaseFacts, LeaseFailure, LeaseState, Recovery, StoreStatus } from './types';
 import { BOUNDS, countOf, instantOf, plain } from './text';
 
 // What the page keeps of what the service answers. Each reader takes the members it names and no others, and builds a new object from them: whatever else an answer carries (a member of a newer host, one that a defect put there) is not
@@ -23,7 +23,10 @@ const RECOVERIES: readonly Recovery[] = ['none', 'retry', 'user'];
 const STATUSES: readonly CredentialStatus[] = ['ready', 'needs-attention', 'unreadable', 'damaged'];
 const KINDS: readonly CredentialKind[] = ['stored', 'issued'];
 const LEASE_STATES: readonly LeaseState[] = ['idle', 'issuing', 'active', 'renewing', 'expired', 'needs-attention', 'issuer-unavailable'];
-const LEASE_FAILURES: readonly LeaseFailure[] = ['unavailable', 'access-required', 'not-configured'];
+const LEASE_FAILURES: readonly LeaseFailure[] = ['unavailable', 'access-required', 'not-configured', 'sign-in', 'refused', 'rejected', 'input-gone', 'input-sign-in'];
+
+/** The most inputs of one issued credential the page keeps: an issuer declares a few. */
+const INPUT_MAX = 16;
 
 /** The state of the store: whether it can be used, why not, and whether the cause clears by itself. */
 export function statusOf(wire: unknown): StoreStatus {
@@ -37,7 +40,22 @@ function leaseOf(wire: unknown): LeaseFacts {
     state: wordOf(lease.state, LEASE_STATES) ?? 'unknown',
     expires: instantOf(lease.expires),
     failure: lease.failure === '' || lease.failure === undefined ? 'none' : wordOf(lease.failure, LEASE_FAILURES) ?? 'unknown',
+    input: plain(lease.input, BOUNDS.slot),
   };
+}
+
+/** The credentials an issued credential reads, by the name of the input each fills, in the order of the names: the ids are the issuer's plugin's credentials, and no material. */
+function inputsOf(wire: unknown): readonly InputFacts[] {
+  const inputs: InputFacts[] = [];
+  for (const [key, value] of Object.entries(looseOf(wire))) {
+    const name = plain(key, BOUNDS.slot);
+    const credential = typeof value === 'string' ? plain(value, BOUNDS.id) : '';
+    if (name !== '' && credential !== '' && inputs.length < INPUT_MAX) {
+      inputs.push({ name, credential });
+    }
+  }
+
+  return inputs.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
 function issuedOf(wire: unknown): IssuedFacts | undefined {
@@ -52,6 +70,7 @@ function issuedOf(wire: unknown): IssuedFacts | undefined {
     issuer: plain(issued.issuer, BOUNDS.issuer),
     candidate: plain(parameters.candidate, BOUNDS.candidate),
     maxLeaseSeconds: countOf(parameters.maxLeaseSeconds),
+    inputs: inputsOf(issued.inputs),
     lease: leaseOf(issued.lease),
   };
 }

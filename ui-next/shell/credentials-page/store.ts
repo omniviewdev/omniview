@@ -21,8 +21,8 @@ import type { ConnectionName, ConnectionNames, CredentialEvent, CredentialPlugin
 // call that is pending for `WAIT_MS` says so (`waiting`, and the page offers to stop waiting: `cancel`), and nothing retries by itself. The lists are read only while the store is usable, or when a person asks and the store says that trying again can help (it is the list that
 // raises the prompt that unlocks a store that is locked).
 
-/** The window's connections, as far as the page reads them: what they are called and where they stand. */
-export type ConnectionSource = Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'>;
+/** The window's connections, as far as the page reads them: what they are called and where they stand. The window keeps them current from the host's events; the page asks for a read when it is shown and when a person refreshes, so that what a hidden page missed is not shown. */
+export type ConnectionSource = Pick<ConnectionsStore, 'getSnapshot' | 'subscribe' | 'refresh'>;
 
 /** Runs `run` after `ms` milliseconds; answers the function that cancels it. */
 export type Schedule = (run: () => void, ms: number) => () => void;
@@ -515,6 +515,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
 
     wants = { ...wants, inventory: true, all: true };
     changed();
+    void connections.refresh();
     void drain();
   };
 
@@ -602,8 +603,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       const over = new Promise<void>((resolve) => {
         waiters.push(resolve);
       });
+      const states = connections.refresh();
       void drain();
-      await over;
+      await Promise.all([over, states]);
     },
     retry: (plugin) => {
       if (!listening) {
