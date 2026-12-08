@@ -37,7 +37,8 @@ type Info struct {
 }
 
 // Horizon is the history start of one environment: the earliest instant the history answers for it. Nothing before it
-// is held, and a read that reaches before it says so (see [Coverage]).
+// is held, and a read that reaches before it says so (see [Coverage]). It is never before the first write of the
+// environment: see [Usage.HistoryStart].
 type Horizon struct {
 	Environment  Environment `json:"environment"`
 	HistoryStart Instant     `json:"historyStart"`

@@ -295,8 +295,10 @@ func (s *GraphHistoryService) translateNeighbourhood(ctx context.Context, call *
 // Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope and
 // name, a page at a time. The caller must be able to read the type, and the scope when one is named: what it cannot read is
 // not found, as a resource that was never recorded is not. A resource found as of an instant says whether it still exists
-// now. Every resource of the answer is admitted again for the caller before it is returned, and the answer is held to what
-// was asked: a resource of another type or scope, or whose name does not begin with the prefix, fails the whole call.
+// now. A find that asks for the removed resources also returns those that did not exist at the instant and had existed
+// before it, each as its last state, with the instant that state ended. Every resource of the answer is admitted again for
+// the caller before it is returned, and the answer is held to what was asked: a resource of another type or scope, or whose
+// name does not begin with the prefix, or a removal that does not fit the request, fails the whole call.
 func (s *GraphHistoryService) Find(ctx context.Context, request GraphHistoryFindRequest) (GraphHistoryMatches, error) {
 	unit, err := validateGraphHistoryFind(request)
 	if err != nil {
@@ -319,17 +321,18 @@ func (s *GraphHistoryService) find(ctx context.Context, call *graphHistoryCall, 
 	if !graphHistoryReaches(call.reach, unit) {
 		return GraphHistoryMatches{}, s.backendError(ctx, call.operation, graphhistory.ErrNotFound)
 	}
-	out, err := s.backend.Find(ctx, graphhistory.FindQuery{
+	asked := graphhistory.FindQuery{
 		Environment: call.reach.Environment, Type: unit.Type, Scope: unit.Scope, Prefix: request.Prefix, At: request.At,
-		Limit: request.Limit, Cursor: request.Cursor, Allow: call.reach.Allow,
-	})
+		Limit: request.Limit, Cursor: request.Cursor, Allow: call.reach.Allow, IncludeRemoved: request.IncludeRemoved,
+	}
+	out, err := s.backend.Find(ctx, asked)
 	if err != nil {
 		return GraphHistoryMatches{}, s.backendError(ctx, call.operation, err)
 	}
 	if err = checkGraphHistoryBounds(len(out.Matches), graphhistory.MaxFindResults, out.Coverage); err != nil {
 		return GraphHistoryMatches{}, err
 	}
-	if err = checkGraphHistoryFound(out.Matches, call.reach.Environment, unit, request.Prefix); err != nil {
+	if err = checkGraphHistoryFound(out.Matches, &asked); err != nil {
 		return GraphHistoryMatches{}, err
 	}
 	return s.translateFind(ctx, call, out)
@@ -369,17 +372,41 @@ func graphHistoryReaches(reach graphHistoryReach, unit graphhistory.Unit) bool {
 	})
 }
 
-// checkGraphHistoryFound refuses an answer to a find that holds a resource that was not asked about: of another environment or
-// type, outside the scope that was named, or with a name that does not begin with the prefix. The history is not trusted to
-// have kept to what it was asked about.
-func checkGraphHistoryFound(matches []graphhistory.Match, environment graphhistory.Environment, unit graphhistory.Unit, prefix string) error {
-	for _, match := range matches {
+// checkGraphHistoryFound refuses an answer to a find that holds what was not asked about: a resource of another environment or
+// type, outside the scope that was named, or with a name that does not begin with the prefix, and a removal that does not fit
+// what was asked. The history is not trusted to have kept to what it was asked about.
+func checkGraphHistoryFound(matches []graphhistory.Match, asked *graphhistory.FindQuery) error {
+	for i := range matches {
+		match := &matches[i]
 		ref := match.Ref
-		if ref.Environment != environment || ref.Type != unit.Type || (unit.Scope != "" && ref.Scope != unit.Scope) || !strings.HasPrefix(ref.Name, prefix) {
+		if ref.Environment != asked.Environment || ref.Type != asked.Type || (asked.Scope != "" && ref.Scope != asked.Scope) || !strings.HasPrefix(ref.Name, asked.Prefix) {
 			return resourcev2.NewError("INTERNAL", "Graph history returned a resource that was not asked about.")
+		}
+		if !graphHistoryRemovalFits(match, asked) {
+			return resourcev2.NewError("INTERNAL", "Graph history returned a removal that does not fit what was asked.")
 		}
 	}
 	return nil
+}
+
+// graphHistoryRemovalFits reports whether what a match says of its removal fits what the find asked. A resource that is not
+// removed says nothing of one. A resource that is removed was asked for, and says when its last state ended: at or before the
+// instant that was read, when one was given, and, when it names the start of a gap the end was found after, no later than
+// that end.
+func graphHistoryRemovalFits(match *graphhistory.Match, asked *graphhistory.FindQuery) bool {
+	if !match.Removed {
+		return match.RemovedAt == "" && match.RemovedGap == ""
+	}
+	removedAt, err := match.RemovedAt.Micros()
+	if err != nil || removedAt == 0 || !asked.IncludeRemoved {
+		return false
+	}
+	at, err := asked.At.Micros()
+	if err != nil || (at != 0 && removedAt > at) {
+		return false
+	}
+	gap, err := match.RemovedGap.Micros()
+	return err == nil && gap <= removedAt
 }
 
 // translateFind names every match of the answer in the caller's terms and admits each of them again.
@@ -390,7 +417,7 @@ func (s *GraphHistoryService) translateFind(ctx context.Context, call *graphHist
 		if err != nil {
 			return GraphHistoryMatches{}, err
 		}
-		matches = append(matches, GraphHistoryMatch{Resource: resource, State: match.State})
+		matches = append(matches, GraphHistoryMatch{Resource: resource, State: match.State, Removed: match.Removed, RemovedAt: match.RemovedAt, RemovedGap: match.RemovedGap})
 	}
 	return GraphHistoryMatches{Matches: matches, Next: out.Next, Coverage: out.Coverage, Truncation: out.Truncation}, nil
 }

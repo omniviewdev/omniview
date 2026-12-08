@@ -71,8 +71,10 @@ export function Coverage(request: $models.GraphHistoryCoverageRequest): $Cancell
  * Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope and
  * name, a page at a time. The caller must be able to read the type, and the scope when one is named: what it cannot read is
  * not found, as a resource that was never recorded is not. A resource found as of an instant says whether it still exists
- * now. Every resource of the answer is admitted again for the caller before it is returned, and the answer is held to what
- * was asked: a resource of another type or scope, or whose name does not begin with the prefix, fails the whole call.
+ * now. A find that asks for the removed resources also returns those that did not exist at the instant and had existed
+ * before it, each as its last state, with the instant that state ended. Every resource of the answer is admitted again for
+ * the caller before it is returned, and the answer is held to what was asked: a resource of another type or scope, or whose
+ * name does not begin with the prefix, or a removal that does not fit the request, fails the whole call.
  */
 export function Find(request: $models.GraphHistoryFindRequest): $CancellablePromise<$models.GraphHistoryMatches> {
     return $Call.ByID(547288827, request).then(($result: any) => {

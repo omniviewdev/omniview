@@ -146,7 +146,7 @@ export enum Cause {
 
     /**
      * CauseScan means the bound on the work of the read ended it before the answer was complete: a find did not examine every
-     * resource of its scope, or a history or changes read did not read all the gaps of observation of its entries.
+     * resource of its scope, or a history, changes or find read did not read all the gaps of observation of its entries.
      */
     CauseScan = "scan",
 };
@@ -209,7 +209,9 @@ export class Coverage {
 
     /**
      * BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the
-     * answer covers only the part from HistoryStart on. It is never true of a result that is complete.
+     * answer covers only the part from HistoryStart on. It is never true of a result that is complete. A find that asks for
+     * the resources that were removed ([FindQuery.IncludeRemoved]) reaches back without a bound, so it is true of it whenever
+     * the retention has deleted history, whether or not a removed resource was left out.
      */
     "beforeHistoryStart": boolean;
 
@@ -478,7 +480,9 @@ export class HistoryResult {
 export type Instant = string;
 
 /**
- * NodeState says how a resource of a neighbourhood or of a find stands now, compared with the instant that was read.
+ * NodeState says how a resource of a neighbourhood or of a find stands now, compared with the state that was returned of it:
+ * the state it had at the instant that was read or, for a resource that a find returns as removed because it did not exist
+ * then (see [Match.Removed]), the last state it had before.
  */
 export enum NodeState {
     /**
@@ -489,18 +493,18 @@ export enum NodeState {
     /**
      * The states of a node.
      *
-     * NodeLive means the resource exists now, as the object it was at the instant that was read.
+     * NodeLive means the resource exists now, as the object that state is of.
      */
     NodeLive = "live",
 
     /**
-     * NodeHistorical means the resource existed at the instant that was read and the name exists now as another object:
-     * its state is from the past, and a live view of the name shows something else.
+     * NodeHistorical means the name of the resource exists now as another object: the state that was returned is from the
+     * past, and a live view of the name shows something else.
      */
     NodeHistorical = "historical",
 
     /**
-     * NodeRemoved means the resource existed at the instant that was read and does not exist now.
+     * NodeRemoved means the resource does not exist now.
      */
     NodeRemoved = "removed",
 };
@@ -719,7 +723,9 @@ export class Usage {
 
     /**
      * HistoryStart is the earliest instant the history answers for any environment, and empty while nothing has
-     * been recorded.
+     * been recorded. It is never before the first write: a history that was never expired starts at its first write, and not
+     * at a horizon that was asked for. The host reads it to choose how much of the oldest history to delete when the history
+     * is over its size cap, and a start before the first write would make that delete nothing.
      */
     "historyStart": Instant;
 

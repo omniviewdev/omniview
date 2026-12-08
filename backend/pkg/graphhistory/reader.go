@@ -102,7 +102,9 @@ type Coverage struct {
 	// set whenever it is known, and always when BeforeHistoryStart is.
 	HistoryStart Instant `json:"historyStart"`
 	// BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the
-	// answer covers only the part from HistoryStart on. It is never true of a result that is complete.
+	// answer covers only the part from HistoryStart on. It is never true of a result that is complete. A find that asks for
+	// the resources that were removed ([FindQuery.IncludeRemoved]) reaches back without a bound, so it is true of it whenever
+	// the retention has deleted history, whether or not a removed resource was left out.
 	BeforeHistoryStart bool `json:"beforeHistoryStart"`
 }
 
@@ -122,7 +124,7 @@ const (
 	// CauseRows means the cap on rows or entries of the page was reached.
 	CauseRows Cause = "rows"
 	// CauseScan means the bound on the work of the read ended it before the answer was complete: a find did not examine every
-	// resource of its scope, or a history or changes read did not read all the gaps of observation of its entries.
+	// resource of its scope, or a history, changes or find read did not read all the gaps of observation of its entries.
 	CauseScan Cause = "scan"
 )
 
@@ -245,17 +247,19 @@ type NeighbourhoodQuery struct {
 	Allow []Population `json:"allow"`
 }
 
-// NodeState says how a resource of a neighbourhood or of a find stands now, compared with the instant that was read.
+// NodeState says how a resource of a neighbourhood or of a find stands now, compared with the state that was returned of it:
+// the state it had at the instant that was read or, for a resource that a find returns as removed because it did not exist
+// then (see [Match.Removed]), the last state it had before.
 type NodeState string
 
 // The states of a node.
 const (
-	// NodeLive means the resource exists now, as the object it was at the instant that was read.
+	// NodeLive means the resource exists now, as the object that state is of.
 	NodeLive NodeState = "live"
-	// NodeHistorical means the resource existed at the instant that was read and the name exists now as another object:
-	// its state is from the past, and a live view of the name shows something else.
+	// NodeHistorical means the name of the resource exists now as another object: the state that was returned is from the
+	// past, and a live view of the name shows something else.
 	NodeHistorical NodeState = "historical"
-	// NodeRemoved means the resource existed at the instant that was read and does not exist now.
+	// NodeRemoved means the resource does not exist now.
 	NodeRemoved NodeState = "removed"
 )
 
@@ -308,8 +312,9 @@ type NeighbourhoodResult struct {
 // host never asks that.
 //
 // The read is as of At, or now when At is empty, and a match is a resource that exists then: one that was removed before At,
-// or began after it, is not found. A match says how it stands now (see [Match.State]), so that a read as of an instant before
-// a resource was removed finds it, and says that it is gone.
+// or began after it, is not found, unless IncludeRemoved asks for the resources that were removed as well. A match says how it
+// stands now (see [Match.State]), so that a read as of an instant before a resource was removed finds it, and says that it is
+// gone.
 //
 // Matches come in ascending order of scope key and then name, byte for byte, a page at a time. A cursor holds no state of the
 // history: it names where the order was left, so that following Next until it is empty returns every match once. A read of the
@@ -331,14 +336,58 @@ type FindQuery struct {
 	Cursor string `json:"cursor"`
 	// Allow is what the caller may read. A resource outside it does not exist for the read.
 	Allow []Population `json:"allow"`
+	// IncludeRemoved asks for the resources that were removed as well: those that did not exist at the instant and had existed
+	// before it, each returned as its last state, with [Match.Removed] set. A resource that never existed before the instant is
+	// not one of them, and neither is one whose last state ended before the history start, which the retention deleted.
+	//
+	// A find without it examines the resources that exist at the instant, the live ones when At is empty. A find with it must
+	// consider every resource of its scope that the history recorded, so the work of the read may follow the size of the scope
+	// and not what is live in it, and a find of a whole type, or with a short prefix, may meet the bound on that work often. The
+	// page that bound ends holds fewer matches than its limit, or none, and has a Next, and its truncation names [CauseScan]:
+	// the caller continues from Next, page after page, until it is empty, and never takes an empty page for the end of the
+	// list. A find that names its scope and a long prefix is the least likely to be cut.
+	//
+	// The history keeps only what its retention keeps. Once the retention has deleted history, a find with the option has
+	// [Coverage.BeforeHistoryStart] set and [Coverage.HistoryStart] says since when the resources that were removed are found,
+	// whether or not any was left out. A find without the option never reaches before the instant it reads.
+	IncludeRemoved bool `json:"includeRemoved"`
 }
 
 // Match is one resource of a find.
+//
+// A find returns the resources that exist at the instant that was read, each as it was then. A find that asks for the
+// resources that were removed ([FindQuery.IncludeRemoved]) returns, with them, those that did not exist at the instant and
+// had existed before it, each as its last state: Removed is set, and RemovedAt says when that state ended.
+//
+// Two questions are told apart that are easily taken for one. Removed asks whether the resource existed at the instant that
+// was read, and State asks how its name stands now, compared with the state that was returned of it. These are all the
+// answers that go together:
+//
+//	Removed  State       the resource
+//	false    live        existed at the instant, and exists now as the same object
+//	false    historical  existed at the instant, and its name now holds another object
+//	false    removed     existed at the instant, and has been removed since
+//	true     removed     did not exist at the instant, its last state having ended, and does not exist now
+//	true     live        did not exist at the instant, its last state having ended, and is back now as the same object
+//	true     historical  did not exist at the instant, its last state having ended, and its name now holds another object
+//
+// A find of the state now, with no instant, returns the first and the fourth of these only: what it finds is live, or is
+// removed.
 type Match struct {
 	Ref Ref `json:"ref"`
-	// State says how the resource stands now, compared with the instant that was read, as it does for a node of a
-	// neighbourhood. A resource found now is live.
+	// State says how the resource stands now, compared with the state that was returned of it, as it does for a node of a
+	// neighbourhood: see [NodeState], and the table above.
 	State NodeState `json:"state"`
+	// Removed is true when the resource did not exist at the instant that was read, and Ref names one that had existed before
+	// it. It is true only in a find that asked for the resources that were removed.
+	Removed bool `json:"removed"`
+	// RemovedAt is the instant the last state of a removed resource ended, as the history noticed it: at or before the instant
+	// that was read. It is empty when Removed is false.
+	RemovedAt Instant `json:"removedAt"`
+	// RemovedGap says of RemovedAt what [Version.ToGap] says of To: the resource was removed some time after RemovedGap and no
+	// later than RemovedAt. It is empty when the history saw the removal, and when Removed is false. A result whose truncation
+	// names [CauseScan] may leave it empty for a removal that was found after a gap.
+	RemovedGap Instant `json:"removedGap"`
 }
 
 // FindResult is a page of the resources a find matched, in ascending order of scope key and then name, byte for byte. Its
