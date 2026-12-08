@@ -657,7 +657,7 @@ export async function plugins({ browser, engine, viewportName, viewport, product
     // The tab's tooltip is the rich card the hover host draws (`[data-ov-part="tab-tooltip"]`): hover the tab, read the card's text.
     await page.locator('[role="tablist"] [role="tab"][aria-selected="true"]').hover();
     await page.locator('[data-ov-part="tab-tooltip"]').waitFor({ state: 'visible', timeout: 10_000 });
-    const tip = await page.locator('[data-ov-part="tab-tooltip"]').textContent();
+    const tip = await page.locator('[data-ov-part="tab-tooltip"]').innerText();
     const shell = await page.evaluate(() => {
       const named = ['aria-label', 'title', 'alt', 'placeholder'];
       const attributes = [...document.querySelectorAll('*')].flatMap((node) => named.flatMap((name) => (node.hasAttribute(name) ? [`${name}: ${node.getAttribute(name)}`] : [])));

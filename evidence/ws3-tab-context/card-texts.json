@@ -1,0 +1,8 @@
+{
+  "01-top-tab-card-pods-list": "PodsKubernetesConnectionkind-kindPathPods",
+  "02-top-tab-card-pod-detail": "web-server-pod · PodKubernetesConnectionkind-kindPathPodsweb-server-pod",
+  "04-drawer-logs-session-card": "LogsPod web-server-podKubernetesConnectionkind-kindNamespacedefaultStateStreaming · since 14:14Open Pod",
+  "03-drawer-terminal-session-card": "Shellweb-server-pod/web-serverKubernetesConnectionkind-kindShellbashStateConnected · since 14:14",
+  "08-icon-only-top-tab-card-still-full": "web-server-pod · PodKubernetesConnectionkind-kindPathPodsweb-server-pod",
+  "09-icon-only-drawer-card-still-full": "Shellweb-server-pod/web-serverKubernetesConnectionkind-kindShellbashStateConnected · since 14:14"
+}
