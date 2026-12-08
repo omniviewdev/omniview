@@ -1,0 +1,293 @@
+import { adjacentChange, Chip, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphNode, type GraphTime } from '@omniviewdev/kit';
+import { useId } from 'react';
+import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
+import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
+import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
+import { AdvancedPanel } from './AdvancedCentre';
+import { Banners } from './Banners';
+import { CompareToggle, RangeAxis } from './Compare';
+import { HistoryPanel } from './HistoryCentre';
+import styles from './Page.module.css';
+import { ExploreGuide } from './PageGuide';
+import { AccessScreen } from './States';
+import { ViewTabs } from './ViewTabs';
+
+// The pane with the graph: a toolbar, what the page has to say about what is drawn, the canvas, the time axis and the status line. Every sentence and every state comes from `present.ts`; a choice is a call on the model.
+
+type CentreProps = {
+  readonly model: GraphModel;
+  readonly state: GraphSnapshot;
+  readonly say: Say;
+  /** The page's clock, as an instant. */
+  readonly now: string;
+  readonly timeZone: string | undefined;
+  readonly openSettings: ((target: string) => void) | undefined;
+};
+
+/** What the key says of what is drawn. */
+const LEGEND: GraphLegend = {
+  title: CANVAS.key,
+  entries: [
+    { kind: 'node', state: 'present', label: CANVAS.keyExists },
+    { kind: 'node', state: 'removed', label: CANVAS.keyRemoved },
+    { kind: 'node', state: 'last-seen', label: CANVAS.keyLastSeen },
+    { kind: 'node', state: 'unknown', label: CANVAS.keyUnresolved },
+  ],
+};
+
+/** What the key says while two times are compared: what the marks mean. */
+const COMPARE_LEGEND: GraphLegend = {
+  title: CANVAS.key,
+  entries: [
+    { kind: 'node', state: 'present', mark: 'added', label: COMPARE.legend.added },
+    { kind: 'node', state: 'removed', mark: 'removed', label: COMPARE.legend.removed },
+    { kind: 'node', state: 'present', mark: 'changed', label: COMPARE.legend.changed },
+  ],
+};
+
+const STEPS = [1, 2, 3, 4, 5].map((count) => ({ value: String(count), label: TOOLBAR.stepOption(count) }));
+
+function Toolbar({ model, state }: { readonly model: GraphModel; readonly state: GraphSnapshot }) {
+  const { scene } = state;
+  const centre = scene?.nodes.find((node) => node.id === scene.centreId);
+  const kind = centre === undefined ? undefined : scene?.kinds[centre.kind]?.label;
+  return (
+    <WorkspaceToolbar
+      label={LANDMARK.toolbar}
+      end={
+        <>
+          <GraphViewToggle view={state.ui.display} onViewChange={model.setDisplay} label={TOOLBAR.view} />
+          <ExploreGuide />
+        </>
+      }
+    >
+      {centre === undefined || kind === undefined ? null : <Chip tone="neutral">{TOOLBAR.centredOn(kind, centre.label)}</Chip>}
+      <Select
+        label={TOOLBAR.stepsLabel}
+        value={String(state.depth)}
+        options={STEPS}
+        onValueChange={(value) => {
+          model.setDepth(Number(value));
+        }}
+      />
+      <CompareToggle model={model} state={state} />
+    </WorkspaceToolbar>
+  );
+}
+
+/**
+ * A time nobody observed (and one before the history starts) draws the last state that was recorded, and says so on the canvas itself: what stands is drawn as last seen (hatched, with a clock), as the nodes of a kind that was not observed are, its connections dotted, and the frame
+ * is hatched in the warning colour (`time="gap"`). A view that is not an observed one is never drawn as one.
+ */
+const LAST_KNOWN = stateWords.label('live', true);
+const lastSeenNodes = (nodes: readonly GraphNode[]): readonly GraphNode[] => nodes.map((node) => (node.state === 'present' ? { ...node, state: 'last-seen' as const, stateLabel: LAST_KNOWN } : node));
+const lastSeenEdges = (edges: readonly GraphEdge[]): readonly GraphEdge[] => edges.map((edge) => (edge.state === 'present' ? { ...edge, state: 'last-seen' as const } : edge));
+type CanvasProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly plan: CanvasPlan; readonly time: GraphTime; readonly run: (action: BannerAction) => void };
+
+function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
+  const { scene } = state;
+  switch (plan.kind) {
+    case 'loading':
+      return <GraphCanvas state="loading" label={LANDMARK.canvas} time={time} />;
+    case 'empty': {
+      const { action } = plan;
+      return (
+        <GraphCanvas
+          state="empty"
+          label={LANDMARK.canvas}
+          time={time}
+          icon={plan.icon}
+          title={plan.title}
+          action={
+            action === undefined
+              ? undefined
+              : {
+                label: action === 'live' ? AXIS.backToLive : AXIS.startOfHistory,
+                onSelect: () => {
+                  run(action);
+                },
+              }
+          }
+        />
+      );
+    }
+
+    case 'failed':
+      return (
+        <GraphCanvas
+          state="failed"
+          label={LANDMARK.canvas}
+          time={time}
+          title={plan.title}
+          onRetry={() => {
+            model.retry('graph');
+          }}
+        />
+      );
+    case 'ready':
+      return scene === undefined ? null : (
+        <GraphCanvas
+          state="ready"
+          label={canvasLabelOf(state, say)}
+          time={time}
+          nodes={time === 'gap' ? lastSeenNodes(scene.nodes) : scene.nodes}
+          edges={time === 'gap' ? lastSeenEdges(scene.edges) : scene.edges}
+          kinds={scene.kinds}
+          nouns={{ node: CANVAS.nodes, edge: CANVAS.edges }}
+          centreId={scene.centreId}
+          selectedId={state.selection?.kind === 'node' ? state.selection.id : undefined}
+          selectedEdgeId={state.selection?.kind === 'edge' ? state.selection.id : undefined}
+          steps={state.depth}
+          fit={String(state.depth)}
+          legend={state.request.compare === undefined ? LEGEND : COMPARE_LEGEND}
+          view={state.ui.display}
+          onSelect={(id) => {
+            if (id === undefined) {
+              model.deselect('node');
+            } else {
+              model.select({ kind: 'node', id });
+            }
+          }}
+          onSelectEdge={(id) => {
+            if (id === undefined) {
+              model.deselect('edge');
+            } else {
+              model.select({ kind: 'edge', id });
+            }
+          }}
+          onViewChange={model.setDisplay}
+        />
+      );
+  }
+}
+
+function Axis({ model, state, now, timeZone, say }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly now: string; readonly timeZone: string | undefined; readonly say: Say }) {
+  const { axis, request, graph, ui } = state;
+  const following = state.following && graph.kind === 'ready';
+  return (
+    <TimeAxis
+      label={AXIS.label}
+      range={axis.range}
+      bands={axis.bands}
+      density={axis.density}
+      bucketMinutes={axis.bucketMinutes}
+      value={request.at ?? 'live'}
+      now={now}
+      zone={ui.zone}
+      timeZone={timeZone}
+      busy={graph.kind === 'loading'}
+      disabled={request.resource === undefined ? { reason: AXIS.chooseResource } : undefined}
+      loading={(axis.coverage === 'loading' && axis.bands === undefined) || (axis.changes === 'loading' && axis.density === undefined)}
+      collapsed={ui.axisHidden}
+      onCollapsedChange={model.setAxisHidden}
+      liveDetail={following && graph.kind === 'ready' ? AXIS.followingTip(say.agoShort(graph.data.readAt), FOLLOW_MS / 1000) : undefined}
+      changeAt={axis.changes === 'ready' && !axis.changesCut ? (from, direction) => adjacentChange(axis.changeTimes, from, direction) : undefined}
+      rangePreset={axis.preset}
+      rangePresets={presetOptionsOf(state)}
+      onRangeChange={(preset) => {
+        if (isRangePresetValue(preset)) {
+          model.setPreset(preset);
+        }
+      }}
+      onZoneChange={model.setZone}
+      onRetry={() => {
+        model.retry('coverage');
+      }}
+      onCommit={(_end, at) => {
+        model.setInstant(at);
+      }}
+    />
+  );
+}
+
+/** What the Explore view shows under the strip of views: the toolbar, what the page says of what is drawn, the canvas, the time axis and the status line. */
+function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
+  const plan = canvasOf(state, say);
+  const comparing = state.request.compare !== undefined;
+  const banners = comparing ? compareBannersOf(state, say) : bannersOf(state, say);
+  const line = statusLineOf(state, say);
+  const where = whereAt(state.axis.bands, state.request.at);
+  const time: GraphTime = state.request.at === undefined ? 'live' : where.state === 'not-observed' || where.state === 'before-start' ? 'gap' : 'past';
+  const run = (action: BannerAction): void => {
+    switch (action) {
+      case 'live':
+        model.setInstant('live');
+        break;
+      case 'retry-graph':
+        model.retry('graph');
+        break;
+      case 'retry-changes':
+        model.retry('changes');
+        break;
+      case 'retry-coverage':
+        model.retry('coverage');
+        break;
+      case 'start-of-history':
+        model.setInstant(state.access.kind === 'ready' ? state.access.historyStart : 'live');
+        break;
+    }
+  };
+
+  return (
+    <>
+      <div className={styles.toolbar}>
+        <Toolbar model={model} state={state} />
+      </div>
+      <Banners banners={banners} run={run} />
+      <div className={styles.canvas}>
+        <Canvas model={model} state={state} say={say} plan={plan} time={time} run={run} />
+      </div>
+      {plan.kind === 'failed' ? (
+        <div className={styles.failure}>
+          <Disclosure title={FAILURE.title}>
+            <KeyValue rows={failureRows(state, 'graph', connectionName(state)).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
+          </Disclosure>
+        </div>
+      ) : null}
+      <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} now={now} timeZone={timeZone} /> : <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} />}</div>
+      {comparing || line.length === 0 ? null : (
+        <div className={styles.status}>
+          <StatusSummary label={LANDMARK.status} items={line} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** The panel of the view that is shown, and the name of the landmark it is. */
+const LANDMARKS = { explore: LANDMARK.canvas, history: LANDMARK.versions, advanced: LANDMARK.advanced } as const;
+
+function Panel(props: CentreProps) {
+  switch (props.state.request.view) {
+    case 'history':
+      return <HistoryPanel model={props.model} state={props.state} timeZone={props.timeZone} />;
+    case 'advanced':
+      return <AdvancedPanel model={props.model} state={props.state} say={props.say} />;
+    case 'explore':
+      return <ExplorePanel {...props} />;
+  }
+}
+
+export function Centre(props: CentreProps) {
+  const tabs = useId();
+  const { model, state } = props;
+  if (state.access.kind !== 'ready') {
+    return (
+      <section className={styles.centre} aria-label={LANDMARK.canvas}>
+        <AccessScreen model={model} state={state} say={props.say} openSettings={props.openSettings} />
+      </section>
+    );
+  }
+
+  const { view } = state.request;
+  return (
+    <section className={styles.centre} aria-label={LANDMARKS[view]}>
+      <div className={styles.views}>
+        <ViewTabs id={tabs} model={model} state={state} />
+      </div>
+      <TabPanel id={tabs} selected={view} data-graph-panel="">
+        <Panel {...props} />
+      </TabPanel>
+    </section>
+  );
+}

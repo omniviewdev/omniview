@@ -1,6 +1,9 @@
 package plugin
 
 import (
+	"slices"
+	"strings"
+
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
@@ -33,6 +36,50 @@ func (pm *pluginManager) CredentialDeclarations(pluginID string) CredentialDecla
 		answer.Reason = DeclarationsNone
 	}
 	return answer
+}
+
+// CredentialIssuers says what the plugins that run declare of issuers, by plugin and issuer: what each makes, and whether this host
+// serves it (unservedReason). It is what the plugins' binds pinned, so that a plugin that is not running, whose declarations are not
+// known, has none listed. The answer is never nil.
+func (pm *pluginManager) CredentialIssuers() []CredentialIssuer {
+	b := &pm.credentialBinds
+	b.mu.Lock()
+	issuers := make([]CredentialIssuer, 0)
+	for pluginID, process := range b.processes {
+		for _, declared := range process.declarations.Issuers {
+			reason := unservedReason(declared)
+			issuers = append(issuers, CredentialIssuer{
+				Plugin: pluginID, Issuer: declared.ID, Produces: declared.Produces, Serving: reason == IssuerReasonNone, Reason: reason,
+				Parameters: declaredParameters(declared.Parameters), Inputs: declaredInputs(declared.Requires),
+			})
+		}
+	}
+	b.mu.Unlock()
+	slices.SortFunc(issuers, func(left, right CredentialIssuer) int {
+		if c := strings.Compare(left.Plugin, right.Plugin); c != 0 {
+			return c
+		}
+		return strings.Compare(left.Issuer, right.Issuer)
+	})
+	return issuers
+}
+
+// declaredParameters is the typed parameters that an issuer declares, as the service lists them, in the order in which it declares them.
+func declaredParameters(fields []credential.Field) []CredentialIssuerParameter {
+	parameters := make([]CredentialIssuerParameter, 0, len(fields))
+	for _, field := range fields {
+		parameters = append(parameters, CredentialIssuerParameter{Name: field.Name, Required: field.Required, Format: field.Format})
+	}
+	return parameters
+}
+
+// declaredInputs is the inputs that an issuer declares, as the service lists them, in the order in which it declares them.
+func declaredInputs(slots []credential.Slot) []CredentialIssuerInput {
+	inputs := make([]CredentialIssuerInput, 0, len(slots))
+	for _, slot := range slots {
+		inputs = append(inputs, CredentialIssuerInput{Name: slot.Name, Accepts: append(make([]string, 0, len(slot.Accepts)), slot.Accepts...)})
+	}
+	return inputs
 }
 
 // enterableTypeDeclarations is the types that a user may enter a credential of for a plugin that pinned these declarations, in the

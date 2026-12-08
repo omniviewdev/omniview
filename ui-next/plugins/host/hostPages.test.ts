@@ -1,12 +1,12 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createElement } from 'react';
+import { createElement, useEffect } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { openSession, SESSION_VERSION } from '../../shell/session';
 import { createTabsStore, type Contributions, type Route, type TabsStore } from '../../shell';
 import { acme } from '../testing';
 import { createContributions, type PluginSource } from './contributions';
-import { allHostPages, HOST_PLUGIN, hostPageOf, registerHostPage, type HostPageDefinition } from './hostPages';
+import { allHostPages, HOST_PLUGIN, hostPageOf, registerHostPage, type HostPageDefinition, type HostPageProps } from './hostPages';
 import { createHostPalette, type HostPalette } from './palette';
 import type * as Host from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -27,6 +27,29 @@ function openTwo(tabs: TabsStore): void {
 }
 
 const ids = (): string[] => allHostPages().map((registered) => registered.id);
+
+/** How often the stand-in pages of the frame tests were drawn from scratch. */
+const mounts = { follows: 0, leaves: 0 };
+
+/** A stand-in page that follows its route, counts how often it is drawn from scratch, and changes its own route when it is pressed. */
+function Follows({ tabs, tabId }: HostPageProps) {
+  useEffect(() => {
+    mounts.follows += 1;
+  }, []);
+  return createElement('button', { type: 'button', onClick: () => {
+    tabs.replace(tabId, { plugin: HOST_PLUGIN, contribution: 'follows', params: { n: '2' } });
+  } }, 'change follows');
+}
+
+/** The same, for a page that does not follow its route. */
+function Leaves({ tabs, tabId }: HostPageProps) {
+  useEffect(() => {
+    mounts.leaves += 1;
+  }, []);
+  return createElement('button', { type: 'button', onClick: () => {
+    tabs.replace(tabId, { plugin: HOST_PLUGIN, contribution: 'leaves', params: { n: '2' } });
+  } }, 'change leaves');
+}
 
 const ACME: PluginEntry = { id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme() };
 
@@ -153,6 +176,71 @@ describe('what the tab model asks the host about a host route', () => {
   });
 });
 
+describe('a host page that names its tab for a route', () => {
+  it('is described as the page says for the route, and by its title for a route that says nothing more', () => {
+    registerHostPage({ ...page('eta', 'Eta'), titleOf: (own) => (typeof own.params.name === 'string' ? `Eta · ${own.params.name}` : 'Eta') });
+    const { contributions } = world();
+
+    expect(contributions.describe(route('eta', HOST_PLUGIN, { name: 'checkout' }))).toMatchObject({ title: 'Eta · checkout', singleton: true, path: [] });
+    expect(contributions.describe(route('eta'))).toMatchObject({ title: 'Eta' });
+  });
+
+  it('names the tab again when the route changes, and not before', () => {
+    registerHostPage({ ...page('eta', 'Eta'), singleton: false, titleOf: (own) => (typeof own.params.name === 'string' ? `Eta · ${own.params.name}` : 'Eta') });
+    const { tabs } = world();
+    tabs.open({ route: route('eta') }, { how: 'new' });
+    const id = tabs.getSnapshot().order[0] ?? '';
+
+    expect(tabs.getSnapshot().tabs[id]?.face.title).toBe('Eta');
+    tabs.replace(id, route('eta', HOST_PLUGIN, { name: 'checkout' }));
+    expect(tabs.getSnapshot().tabs[id]?.face.title).toBe('Eta · checkout');
+  });
+});
+
+describe('a host page the window does not offer', () => {
+  let why: string | undefined;
+  const theta: HostPageDefinition = { ...page('theta', 'Theta'), unavailable: () => why };
+
+  it('is refused when a route names it, with the page’s own sentence, and opens when the page is offered', () => {
+    registerHostPage(theta);
+    const { contributions, tabs } = world();
+    why = 'Theta is not in this version of Omniview.';
+
+    expect(contributions.availability?.(route('theta'))).toEqual({ state: 'unavailable', reason: 'Theta is not in this version of Omniview.' });
+    expect(tabs.open({ route: route('theta') }, { how: 'new' })).toMatchObject({ status: 'refused', message: 'Theta is not in this version of Omniview.' });
+    expect(tabs.getSnapshot().order).toEqual([]);
+
+    why = undefined;
+    expect(contributions.availability?.(route('theta'))).toEqual({ state: 'available' });
+    expect(tabs.open({ route: route('theta') }, { how: 'new' }).status).toBe('done');
+  });
+
+  it('is not brought back with a saved tab or an entry of a history, while the pages that are offered, and every plugin’s, are', () => {
+    registerHostPage(theta);
+    const { contributions } = world();
+    why = 'Theta is not in this version of Omniview.';
+
+    expect(contributions.restore?.(route('theta'))).toBe(false);
+    const plugins = route('widgets', 'acme');
+    expect(contributions.restore?.(plugins)).toBe(plugins);
+    why = undefined;
+    const kept = route('theta');
+    expect(contributions.restore?.(kept)).toBe(kept);
+  });
+
+  it('is left out of the palette while it is not offered, and is in it when it is', () => {
+    registerHostPage(theta);
+    const { plugins, contributions, tabs } = world();
+    openTwo(tabs);
+
+    why = 'Theta is not in this version of Omniview.';
+    expect(commandsOf(paletteOver(tabs, contributions, plugins)).map((command) => command.command)).not.toContain('host.theta');
+
+    why = undefined;
+    expect(commandsOf(paletteOver(tabs, contributions, plugins)).map((command) => command.command)).toContain('host.theta');
+  });
+});
+
 describe('the palette\'s commands for the host\'s pages', () => {
   it('has exactly one command for each registered page: host.<id>, its title, the Window context and its glyph, placed after Previous tab', () => {
     registerHostPage(page('alpha', 'Alpha', 'layers'));
@@ -261,5 +349,49 @@ describe('the window\'s frame for a host page', () => {
     expect(frame()).toHaveAttribute('data-sidebar');
     expect(screen.getByRole('navigation', { name: 'Acme navigation' })).toBeInTheDocument();
     expect(railButtons().filter((button) => button.hasAttribute('aria-current')).map((button) => button.getAttribute('aria-label'))).toEqual(['Beta']);
+  });
+
+  /** A window saved with these tabs of the host's own pages, the first on screen. */
+  const mountSaved = (list: ReadonlyArray<{ readonly id: string; readonly contribution: string }>) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const plugins: PluginSource = { getSnapshot: () => entries, subscribe: () => () => undefined };
+    const tabs = list.map((tab) => ({ id: tab.id, route: { plugin: HOST_PLUGIN, contribution: tab.contribution, params: {} }, key: `host:${tab.contribution}`, pinned: false, preview: false }));
+    const text = JSON.stringify({ version: SESSION_VERSION, tabs: { version: 1, active: list[0]?.id ?? null, tabs }, rail: null, panel: { version: 1 } });
+    render(createElement(PluginHost, { plugins, inventory: 'ready', link: NO_ROUTE, onRetry: vi.fn(), onRetryInventory: vi.fn(), session: openSession({ read: async () => text, write: async () => undefined, keep: async () => undefined }, text) }));
+  };
+
+  it('does not bring back a saved tab of a page the window does not offer, and keeps the others', () => {
+    registerHostPage({ ...page('iota', 'Iota'), unavailable: () => 'Iota is not in this version of Omniview.', Page: () => createElement('p', null, 'the page iota') });
+    mountSaved([{ id: 'a', contribution: 'plugins' }, { id: 'b', contribution: 'iota' }]);
+
+    expect(within(screen.getByRole('tablist', { name: 'Open tabs' })).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Plugins']);
+    expect(screen.queryByText('the page iota')).toBeNull();
+  });
+
+  it('keeps a page that follows its route when only the parameters change', async () => {
+    registerHostPage({ ...page('follows', 'Follows'), singleton: false, followsRoute: true, Page: Follows });
+    mounts.follows = 0;
+    mountSaved([{ id: 'a', contribution: 'follows' }]);
+    expect(mounts.follows).toBe(1);
+
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'change follows' }));
+    });
+
+    expect(mounts.follows).toBe(1);
+    expect(screen.getByRole('button', { name: 'change follows' })).toBeInTheDocument();
+  });
+
+  it('draws a page that does not follow its route again when the parameters change', async () => {
+    registerHostPage({ ...page('leaves', 'Leaves'), singleton: false, Page: Leaves });
+    mounts.leaves = 0;
+    mountSaved([{ id: 'a', contribution: 'leaves' }]);
+    expect(mounts.leaves).toBe(1);
+
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'change leaves' }));
+    });
+
+    expect(mounts.leaves).toBe(2);
   });
 });

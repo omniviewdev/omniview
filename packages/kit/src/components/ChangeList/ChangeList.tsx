@@ -15,8 +15,8 @@ export type ChangeListProps = HistoryListFrame & DataAttributes & (ChangeListRea
  * The changes of many things in a window of time, newest first, grouped by calendar day under a header that sticks to the top while its day scrolls and
  * says how many changes and gaps the day holds. Each change has a time, a sign on the rail with its word, what it happened to (a glyph from the
  * window's visual source, the kind in bold and the name), an optional second line and chips for what changed (at most three, then a count). Time that
- * nobody observed is kept in line as a gap row (hatched: how long, from when to when, why, and that changes in it are unknown, not absent), and a change
- * found after a gap has no time and says so. The footer says how many changes are shown and how many exist at least, and offers more or the caller's
+ * nobody observed is kept in line as a gap row (a hatched divider with how long it lasted; its tip and accessible name say from when to when, why, and that changes in it are unknown, not absent), and a change
+ * found after a gap has no time (a tilde, and the span in its tip and its name). The footer is the count: `3 changes`, or `500 of 1,204+ changes`, and offers more or the caller's
  * own advice when the list holds only part.
  *
  * Built for windows of thousands of changes: past a few hundred rows only the rows in view are mounted, measured as they mount (a row may wrap to three
@@ -26,7 +26,7 @@ export type ChangeListProps = HistoryListFrame & DataAttributes & (ChangeListRea
  * It is a listbox with one Tab stop (the active row is the focus, so a row that is not mounted never loses it). Tab lands on the selected row, or the
  * first; Up and Down move one row and gap rows take the focus; Home and End the first and last (End asks for more when the rows are paged); Page Up and
  * Page Down about one screen; Enter or Space chooses the row, and Enter on a gap asks the caller to move its time to the start of the gap. Command-C copies
- * the row under the focus as one line of text. Every row is named by the words it draws, in the order it draws them. Nothing here offers to open a thing
+ * the row under the focus as one line of text. Every row is named in full: the words it draws, in the order it draws them, and the ones it keeps for its tip. Nothing here offers to open a thing
  * that was removed. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function ChangeList(props: ChangeListProps) {

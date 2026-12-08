@@ -228,11 +228,12 @@ type connectionCredentialChanges interface {
 var _ resource.CredentialBinder = (*pluginManager)(nil)
 
 // bindingWrite is what a change of a binding made in the records: whether it changed anything, the credentials the connection is
-// bound to afterwards, ErrCredentialCommitIncomplete when the store owes its last steps for a change that it has, and the mark of
-// the plugin's table that the change was made under.
+// bound to afterwards and what its slots are pinned to, ErrCredentialCommitIncomplete when the store owes its last steps for a change
+// that it has, and the mark of the plugin's table that the change was made under.
 type bindingWrite struct {
 	changed bool
 	next    map[string]credentialhost.CredentialID
+	pins    bindingPins
 	owed    error
 	dropped uint64
 }
@@ -324,7 +325,7 @@ func (pm *pluginManager) changeBinding(
 		case writeErr != nil:
 			return refusedBinding(writeErr)
 		case !wrote.changed:
-			return pm.unchangedBinding(ctx, pluginID, connectionID, wrote, apply)
+			return pm.unchangedBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		}
 		outcome, applyErr := pm.applyBinding(ctx, pluginID, connectionID, wrote, apply, turn)
 		if !errors.Is(applyErr, errBindingsMoved) {
@@ -340,9 +341,10 @@ func (pm *pluginManager) changeBinding(
 // restart failed. The connection is started again, as it is for any change that applies now, when the host takes it to be running and
 // the set that the plugin acknowledged for it (credentialAttachment) is not the set that the table binds, as seen under the
 // registration of the connection, where the attachment moves; the outcome says whether it was. The registration is not asked for when
-// the attachment is the table's already, which is every change that is made again for nothing.
+// the attachment is the table's already, which is every change that is made again for nothing. The turn is let go before the restart, as
+// applyBinding lets it go.
 func (pm *pluginManager) unchangedBinding(
-	ctx context.Context, pluginID, connectionID string, wrote bindingWrite, apply BindingApply,
+	ctx context.Context, pluginID, connectionID string, wrote bindingWrite, apply BindingApply, turn *bindingTurn,
 ) (BindingOutcome, error) {
 	b := &pm.credentialBinds
 	unchanged := BindingOutcome{Applied: BindingUnchanged, Restart: nil, StoppedMeanwhile: false}
@@ -360,6 +362,7 @@ func (pm *pluginManager) unchangedBinding(
 	case !running || !behind:
 		return unchanged, nil
 	}
+	turn.let()
 	return pm.restartForBinding(ctx, pluginID, connectionID, wrote), nil
 }
 
@@ -390,12 +393,14 @@ func (pm *pluginManager) admitSlot(pluginID, slot string) (credential.Inventory,
 // writeBinding makes the change in the records, with nothing of the controller held, under the gate of the writes so that no
 // credential is deleted or replaced between the check of the credential and the write of the binding, and no erase of the plugin's
 // records overlaps it: it reads the plugin's bindings if they were not read, checks the plugin's bind (for a clear as for a set) and the
-// credential, and saves the new set of the connection to the store. The table is not touched: the change reaches it under the
-// registration of the connection (applyBinding). It answers an error only for a change that was not made.
+// credential, and saves the new set of the connection to the store. The slot that the change is of has no pin afterwards, whatever it
+// is bound to: the pin is part of what a person approved, so a person who binds the credential that the slot is bound to already
+// approves the target that its connection reports now, and that is a change (credential_pin.go). The table is not touched: the change
+// reaches it under the registration of the connection (applyBinding). It answers an error only for a change that was not made.
 func (pm *pluginManager) writeBinding(
 	ctx context.Context, stored *StoredCredentials, pluginID, connectionID, slot string, id credentialhost.CredentialID,
 ) (bindingWrite, error) {
-	none := bindingWrite{changed: false, next: nil, owed: nil, dropped: 0}
+	none := bindingWrite{changed: false, next: nil, pins: nil, owed: nil, dropped: 0}
 	b := &pm.credentialBinds
 	view, err := stored.records.OwnerView(ctx, pluginID)
 	if err != nil {
@@ -429,18 +434,21 @@ func (pm *pluginManager) writeBinding(
 	default:
 		next[slot] = id
 	}
+	pins := b.pinsOf(pluginID, connectionID)
+	_, wasPinned := pins[slot]
+	delete(pins, slot)
 	// A record that cannot be read says nothing of what it binds, so a change is always made over it.
 	switch {
-	case maps.Equal(current, next) && !b.unreadable(pluginID, connectionID):
-		return bindingWrite{changed: false, next: current, owed: nil, dropped: dropped}, nil
+	case maps.Equal(current, next) && !wasPinned && !b.unreadable(pluginID, connectionID):
+		return bindingWrite{changed: false, next: current, pins: pins, owed: nil, dropped: dropped}, nil
 	case len(next) > maxCredentialSources:
 		return none, &CredentialBindingError{Reason: BindingReasonTooManySlots}
 	}
-	owed := persistBinding(ctx, view, pluginID, connectionID, next)
+	owed := persistBinding(ctx, view, pluginID, connectionID, next, pins)
 	if !made(owed) {
 		return none, storedFailure(owed)
 	}
-	return bindingWrite{changed: true, next: next, owed: owed, dropped: dropped}, nil
+	return bindingWrite{changed: true, next: next, pins: pins, owed: owed, dropped: dropped}, nil
 }
 
 // admitCredential checks a binding against the plugin's bind and the store, under the gate: the plugin must be bound, its pinned
@@ -490,7 +498,9 @@ func (pm *pluginManager) applyBinding(
 	ctx context.Context, pluginID, connectionID string, wrote bindingWrite, apply BindingApply, turn *bindingTurn,
 ) (BindingOutcome, error) {
 	b := &pm.credentialBinds
-	land := func(context.Context) error { return b.apply(pluginID, connectionID, wrote.next, wrote.dropped) }
+	land := func(context.Context) error {
+		return b.apply(pluginID, connectionID, wrote.next, wrote.pins, wrote.dropped)
+	}
 	running, err := pm.underConnectionCall(ctx, pluginID, connectionID, land)
 	switch {
 	case errors.Is(err, errBindingsMoved):
@@ -504,6 +514,10 @@ func (pm *pluginManager) applyBinding(
 	case apply != BindingApplyNow || !running || b.changes == nil:
 		return BindingOutcome{Applied: BindingSavedForNextStart, Restart: nil, StoppedMeanwhile: false}, wrote.owed
 	}
+	// The change is in the table, which is what the turn is held for: no other change of the connection can read the table before it has
+	// this one. The restart is a start of the connection, whose first use of the binding records its pin under the same turn and would
+	// find it held (credential_pin.go): the turn is let go before it.
+	turn.let()
 	return pm.restartForBinding(ctx, pluginID, connectionID, wrote), wrote.owed
 }
 
@@ -868,7 +882,7 @@ func (pm *pluginManager) forgetBinding(ctx context.Context, stored *StoredCreden
 	}
 	owe()
 	dropped, _ := b.marks(pluginID)
-	land := func(context.Context) error { return b.apply(pluginID, connectionID, nil, dropped) }
+	land := func(context.Context) error { return b.apply(pluginID, connectionID, nil, nil, dropped) }
 	if _, err := pm.underConnectionCall(ctx, pluginID, connectionID, land); err != nil && !errors.Is(err, errBindingsMoved) {
 		// The connection could not be reached: the entry goes all the same, as it does for a manager with no controller.
 		_ = land(ctx)

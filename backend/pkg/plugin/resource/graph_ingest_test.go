@@ -1,0 +1,677 @@
+package resource
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/derived"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// The ingest is driven with the host's own source sessions, fed by a scripted provider, and a sink that writes down what
+// it is told. Nothing waits on a clock: the time the ingest waits on is stepped by the test.
+
+// ingestFrame is one call the ingest made to the sink.
+type ingestFrame struct {
+	kind       string
+	population graphhistory.Population
+	upserts    []graphhistory.Upsert
+	removes    []graphhistory.Remove
+	complete   bool
+	reason     graphhistory.ResetReason
+}
+
+// breaks says what a frame does against the bounds of the history, by the checks of the seam: an implementation refuses a
+// frame that breaks one, and the ingest answers a refusal by listing the type again.
+func (f ingestFrame) breaks() []string {
+	var found []string
+	if err := f.population.Validate(); err != nil {
+		found = append(found, f.kind+": "+err.Error())
+	}
+	for _, upsert := range f.upserts {
+		if err := upsert.Validate(); err != nil {
+			found = append(found, f.kind+" "+upsert.Name+": "+err.Error())
+		}
+		if !f.population.Covers(graphhistory.Ref{Environment: f.population.Environment, Type: f.population.Type, Scope: upsert.Scope, Name: upsert.Name}) {
+			found = append(found, f.kind+" "+upsert.Name+": the population does not hold the scope of the resource")
+		}
+	}
+	for _, remove := range f.removes {
+		if err := remove.Validate(); err != nil {
+			found = append(found, f.kind+" "+remove.Name+": "+err.Error())
+		}
+		if !f.population.Covers(graphhistory.Ref{Environment: f.population.Environment, Type: f.population.Type, Scope: remove.Scope, Name: remove.Name}) {
+			found = append(found, f.kind+" "+remove.Name+": the population does not hold the scope of the removal")
+		}
+	}
+	return found
+}
+
+// ingestSink is a sink that records every frame, and answers errors it was told to.
+type ingestSink struct {
+	mu      sync.Mutex
+	frames  []ingestFrame
+	ensured []graphhistory.EnvironmentSpec
+	handler func(graphhistory.Event)
+	failing map[string][]error
+	broken  []string
+	stamp   graphhistory.Instant
+	// live is what the sink says the history holds as the live version of each resource it was given, and opened how many
+	// versions it opened for it: the history opens one when the content it is given differs from the live version's, as
+	// [graphhistory.Upsert] says.
+	live   map[string]string
+	opened map[string]int
+}
+
+func newIngestSink() *ingestSink {
+	return &ingestSink{failing: make(map[string][]error), live: make(map[string]string), opened: make(map[string]int)}
+}
+
+func (s *ingestSink) record(frame ingestFrame) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.frames = append(s.frames, frame)
+	s.broken = append(s.broken, frame.breaks()...)
+	if queue := s.failing[frame.kind]; len(queue) > 0 {
+		s.failing[frame.kind] = queue[1:]
+		return queue[0]
+	}
+	for _, upsert := range frame.upserts {
+		key := frame.population.Type + "/" + upsert.Scope + "/" + upsert.Name
+		if content := ingestContent(upsert); s.live[key] != content {
+			s.live[key] = content
+			s.opened[key]++
+		}
+	}
+	for _, remove := range frame.removes {
+		delete(s.live, frame.population.Type+"/"+remove.Scope+"/"+remove.Name)
+	}
+	return nil
+}
+
+// ingestContent is what a version of a resource is made of, as the history holds it: the incarnation, the labels, the keys
+// of the withheld labels and the attributes, which the history holds in a canonical form.
+func ingestContent(upsert graphhistory.Upsert) string {
+	var attributes any
+	if len(upsert.Attributes) > 0 {
+		_ = json.Unmarshal(upsert.Attributes, &attributes)
+	}
+	encoded, _ := json.Marshal([]any{upsert.Incarnation, upsert.Labels, slices.Sorted(slices.Values(upsert.WithheldLabels)), attributes})
+	return string(encoded)
+}
+
+// versions is how many versions the history opened for an unscoped resource of a type.
+func (s *ingestSink) versions(typ, name string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.opened[typ+"//"+name]
+}
+
+// emit tells the ingest what a sink tells it.
+func (s *ingestSink) emit(event graphhistory.Event) {
+	s.mu.Lock()
+	handler := s.handler
+	s.mu.Unlock()
+	handler(event)
+}
+
+// failNext makes the next frame of the kind answer err.
+func (s *ingestSink) failNext(kind string, err error) {
+	s.mu.Lock()
+	s.failing[kind] = append(s.failing[kind], err)
+	s.mu.Unlock()
+}
+
+func (s *ingestSink) all() []ingestFrame {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]ingestFrame(nil), s.frames...)
+}
+
+// violations lists what the frames and environments the sink was given did against the bounds of the history.
+func (s *ingestSink) violations() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.broken...)
+}
+
+// of returns the frames of a kind for a type, in order.
+func (s *ingestSink) of(kind, typ string) []ingestFrame {
+	var found []ingestFrame
+	for _, frame := range s.all() {
+		if frame.kind == kind && frame.population.Type == typ {
+			found = append(found, frame)
+		}
+	}
+	return found
+}
+
+func (s *ingestSink) EnsureEnvironment(_ context.Context, spec graphhistory.EnvironmentSpec) (graphhistory.Environment, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ensured = append(s.ensured, spec)
+	if err := spec.Validate(); err != nil {
+		s.broken = append(s.broken, "environment: "+err.Error())
+	}
+	return "env-1", nil
+}
+
+func (s *ingestSink) BeginSnapshot(population graphhistory.Population) error {
+	return s.record(ingestFrame{kind: "begin", population: population})
+}
+
+func (s *ingestSink) SnapshotPart(population graphhistory.Population, upserts []graphhistory.Upsert) error {
+	return s.record(ingestFrame{kind: "part", population: population, upserts: upserts})
+}
+
+func (s *ingestSink) EndSnapshot(population graphhistory.Population, complete bool) error {
+	return s.record(ingestFrame{kind: "end", population: population, complete: complete})
+}
+
+func (s *ingestSink) Update(population graphhistory.Population, upserts []graphhistory.Upsert, removes []graphhistory.Remove) error {
+	return s.record(ingestFrame{kind: "update", population: population, upserts: upserts, removes: removes})
+}
+
+func (s *ingestSink) Reset(population graphhistory.Population, reason graphhistory.ResetReason) error {
+	return s.record(ingestFrame{kind: "reset", population: population, reason: reason})
+}
+
+func (s *ingestSink) Flush(context.Context) error  { return nil }
+func (s *ingestSink) Resume(context.Context) error { return nil }
+func (s *ingestSink) Close(context.Context) error  { return nil }
+
+// Clock is what the test says the clock of the sink reads: nothing until it says, as a sink that cannot say.
+func (s *ingestSink) Clock() graphhistory.Instant {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stamp
+}
+
+func (s *ingestSink) setClock(instant graphhistory.Instant) {
+	s.mu.Lock()
+	s.stamp = instant
+	s.mu.Unlock()
+}
+
+func (s *ingestSink) SetEventHandler(handler func(graphhistory.Event)) {
+	s.mu.Lock()
+	s.handler = handler
+	s.mu.Unlock()
+}
+
+// ingestSettings turns recording on and off for every connection.
+type ingestSettings struct{ enabled atomic.Bool }
+
+func (s *ingestSettings) Enabled(string, string) bool { return s.enabled.Load() }
+func (s *ingestSettings) NeighbourhoodDepth() int     { return 2 }
+func (s *ingestSettings) RetentionDays() int          { return 30 }
+func (s *ingestSettings) MaxSizeBytes() int64         { return 1 << 30 }
+
+// ingestFakeClock is the time the ingest reads and waits on: a wait ends when the test says so, and the time is the one the test
+// set, a day of a past year, until it moves it.
+type ingestFakeClock struct {
+	mu      sync.Mutex
+	waiters []chan time.Time
+	delays  []time.Duration
+	moved   time.Duration
+}
+
+// Now is the time the test says it is.
+func (c *ingestFakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC).Add(c.moved)
+}
+
+// move sets the time forward.
+func (c *ingestFakeClock) move(by time.Duration) {
+	c.mu.Lock()
+	c.moved += by
+	c.mu.Unlock()
+}
+
+func (c *ingestFakeClock) After(delay time.Duration) <-chan time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	waiter := make(chan time.Time, 1)
+	c.waiters = append(c.waiters, waiter)
+	c.delays = append(c.delays, delay)
+	return waiter
+}
+
+// fire ends every wait there is.
+func (c *ingestFakeClock) fire() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, waiter := range c.waiters {
+		waiter <- time.Time{}
+	}
+	c.waiters = nil
+}
+
+func (c *ingestFakeClock) waiting() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.waiters)
+}
+
+// ingestProvider is a provider that declares relationships and opens source sessions its test feeds.
+type ingestProvider struct {
+	*scriptedSourceProvider
+	mu           sync.Mutex
+	revision     string
+	declarations map[string][]resourcev2.RelationshipDescriptor
+	// facts and history are what the plugin declares of the details of each type: a type with no entry declares the fact
+	// "phase" and no tracking for it, as a plugin built on an SDK that predates the declarations does.
+	facts   map[string][]resourcev2.FactField
+	history map[string]*resourcev2.HistoryPolicy
+	// refuse, when set, is asked before a session is opened: an error it returns is what the plugin answers the host, as it
+	// does for a credential that cannot read what a session lists.
+	refuse func(resourcev2.SourceOpenRequest) error
+}
+
+func (p *ingestProvider) OpenSourceStream(ctx context.Context, request resourcev2.SourceOpenRequest) (resourcev2.SourceStream, error) {
+	p.mu.Lock()
+	refuse := p.refuse
+	p.mu.Unlock()
+	if refuse != nil {
+		if err := refuse(request); err != nil {
+			return nil, err
+		}
+	}
+	return p.scriptedSourceProvider.OpenSourceStream(ctx, request)
+}
+
+// refusing makes the plugin refuse every session the function says it refuses.
+func (p *ingestProvider) refusing(refuse func(resourcev2.SourceOpenRequest) error) {
+	p.mu.Lock()
+	p.refuse = refuse
+	p.mu.Unlock()
+}
+
+func (p *ingestProvider) Features(context.Context) (resourcev2.FeatureSet, error) {
+	return resourcev2.FeatureSet{Traits: []resourcev2.Feature{resourcev2.FeatureConnections, resourcev2.FeatureSourceSessions, resourcev2.FeatureRelationships}}, nil
+}
+
+func (p *ingestProvider) set(revision string, declarations map[string][]resourcev2.RelationshipDescriptor) {
+	p.mu.Lock()
+	p.revision, p.declarations = revision, declarations
+	p.mu.Unlock()
+}
+
+// declare sets what the plugin declares of the details of a type: its facts, and its history policy or none.
+func (p *ingestProvider) declare(typ string, facts []resourcev2.FactField, history *resourcev2.HistoryPolicy) {
+	p.mu.Lock()
+	p.facts[typ], p.history[typ] = facts, history
+	p.mu.Unlock()
+}
+
+// ingestRig is an ingest over a controller whose plugin lists pods and nodes: a pod runs on a node.
+type ingestRig struct {
+	ctrl     *controller
+	provider *ingestProvider
+	sink     *ingestSink
+	settings *ingestSettings
+	clock    *ingestFakeClock
+	ingest   *GraphIngest
+	opens    map[string]scriptedSourceOpen
+}
+
+func newIngestRig(t *testing.T, scope resourcev2.QueryScope, dimensions ...string) *ingestRig {
+	t.Helper()
+	ctrl, _ := newTestControllerWithEmitter(t)
+	rig := &ingestRig{ctrl: ctrl, sink: newIngestSink(), settings: &ingestSettings{}, clock: &ingestFakeClock{}, opens: make(map[string]scriptedSourceOpen)}
+	base := &mockProvider{}
+	base.CatalogFunc = func(context.Context, resourcev2.CatalogRequest) (resourcev2.Catalog, error) {
+		rig.provider.mu.Lock()
+		defer rig.provider.mu.Unlock()
+		catalog := canonicalTestCatalog("p1", "pods")
+		catalog.Revision = rig.provider.revision
+		pods, nodes := catalog.Types[0], catalog.Types[0]
+		nodes.Type, nodes.DisplayName = "nodes", "nodes"
+		for _, descriptor := range []*resourcev2.ResourceType{&pods, &nodes} {
+			descriptor.DefaultRepresentation = "native"
+			descriptor.Environment = ingestTestEnvironment("uid-1")
+			descriptor.Facts, descriptor.History = []resourcev2.FactField{{Name: "phase", Kind: resourcev2.FactKindString, Description: ""}}, nil
+			if facts, declared := rig.provider.facts[descriptor.Type]; declared {
+				descriptor.Facts, descriptor.History = facts, rig.provider.history[descriptor.Type]
+			}
+			descriptor.Capabilities = append(slicesClone(descriptor.Capabilities), resourcev2.Capability{Operation: resourcev2.OperationSourceUpdates, Scope: resourcev2.QueryScope{}, Guarantee: resourcev2.ContinuityBestEffort})
+		}
+		pods.IdentityDimensions, pods.QueryDimensions = ingestDimensions(dimensions), ingestDimensions(dimensions)
+		for i := range pods.Capabilities {
+			pods.Capabilities[i].Scope = resourcev2.QueryScope{}
+			for _, name := range dimensions {
+				pods.Capabilities[i].Scope = append(pods.Capabilities[i].Scope, resourcev2.ScopeConstraint{Dimension: name, Match: resourcev2.ScopeAny, Values: nil})
+			}
+		}
+		pods.Capabilities[len(pods.Capabilities)-1].Scope = scope
+		catalog.Types = []resourcev2.ResourceType{pods, nodes}
+		return catalog, nil
+	}
+	base.GetRelationshipsFunc = func(_ context.Context, _ resourcev2.AccessRoute, resourceType string) ([]resourcev2.RelationshipDescriptor, error) {
+		rig.provider.mu.Lock()
+		defer rig.provider.mu.Unlock()
+		return rig.provider.declarations[resourceType], nil
+	}
+	rig.provider = &ingestProvider{
+		scriptedSourceProvider: &scriptedSourceProvider{mockProvider: base, opens: make(chan scriptedSourceOpen, 16)}, mu: sync.Mutex{}, revision: "", declarations: nil,
+		facts: make(map[string][]resourcev2.FactField), history: make(map[string]*resourcev2.HistoryPolicy),
+	}
+	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{
+		"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},
+	})
+	registerMockPlugin(ctrl, "p1", rig.provider)
+	// Derived facts are kept on members only while the host has its derived store.
+	engine := derived.NewEngine(derived.Options{})
+	engine.Start()
+	ctrl.SetDerived(engine)
+	t.Cleanup(func() {
+		ctrl.visualDemand.stop()
+		engine.Stop()
+	})
+	rig.settings.enabled.Store(true)
+	rig.ingest = newGraphIngest(ctrl, rig.sink, rig.settings, logging.NewNop(), rig.clock)
+	ctrl.graphIngest.Store(rig.ingest)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		assert.NoError(t, rig.ingest.Shutdown(ctx))
+		assert.Empty(t, rig.sink.violations(), "every frame the ingest sent is within the bounds of the history")
+	})
+	return rig
+}
+
+func slicesClone[T any](values []T) []T { return append([]T(nil), values...) }
+
+func ingestDimensions(names []string) []resourcev2.Dimension {
+	dimensions := make([]resourcev2.Dimension, 0, len(names))
+	for _, name := range names {
+		dimensions = append(dimensions, resourcev2.Dimension{Name: name, AllowEmpty: false})
+	}
+	return dimensions
+}
+
+// open waits for the session of a type to be opened, and returns it.
+func (r *ingestRig) open(t *testing.T, typ string) scriptedSourceOpen {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		if open, found := r.opens[typ]; found {
+			delete(r.opens, typ)
+			return open
+		}
+		select {
+		case open := <-r.provider.opens:
+			r.opens[open.request.Target.Type] = open
+		case <-deadline:
+			t.Fatalf("no session of %q was opened", typ)
+		}
+	}
+}
+
+// snapshot sends the listing of a type, exhaustive or not, with the records it names.
+func ingestSnapshot(open scriptedSourceOpen, enumeration string, observations ...resourcev2.SourceObservation) {
+	sourceSend(open.stream, resourcev2.SourceFrame{Begin: &resourcev2.SourceBegin{Mode: open.request.Mode}})
+	sourceSend(open.stream, resourcev2.SourceFrame{Snapshot: &resourcev2.SourceSnapshot{Observations: observations}})
+	sourceSend(open.stream, sourceBoundary(enumeration))
+}
+
+// ingestObservation is a record of a type with a body, an incarnation and labels, whose phase is running.
+func ingestObservation(open scriptedSourceOpen, id, incarnation string, body map[string]resourcev2.Value, labels map[string]string) resourcev2.SourceObservation {
+	return ingestObservationFacts(open, id, incarnation, body, labels, map[string]resourcev2.FactValue{"phase": resourcev2.StringFact("Running")})
+}
+
+// ingestObservationFacts is a record of a type with a body, an incarnation, labels and the derived facts a test names.
+func ingestObservationFacts(open scriptedSourceOpen, id, incarnation string, body map[string]resourcev2.Value, labels map[string]string, facts map[string]resourcev2.FactValue) resourcev2.SourceObservation {
+	record := sourceTestRecord(open.request.Target, id, incarnation)
+	record.Body = resourcev2.Value{Kind: "map", Map: body}
+	return resourcev2.SourceObservation{
+		Record: resourcev2.CompactSourceRecord(record), Metadata: &resourcev2.ResourceMetadata{Labels: labels},
+		Derived: &resourcev2.DerivedFacts{Facts: facts},
+	}
+}
+
+func ingestNodeName(name string) map[string]resourcev2.Value {
+	return map[string]resourcev2.Value{"spec": {Kind: "map", Map: map[string]resourcev2.Value{"nodeName": {Kind: "string", String: name}}}}
+}
+
+// waitFrames waits until the sink holds a frame the condition accepts.
+func (r *ingestRig) waitFrames(t *testing.T, what string, condition func(sink *ingestSink) bool) {
+	t.Helper()
+	require.Eventually(t, func() bool { return condition(r.sink) }, 10*time.Second, time.Millisecond, what)
+}
+
+func ingestBaselineOfBoth(t *testing.T, rig *ingestRig) (scriptedSourceOpen, scriptedSourceOpen) {
+	t.Helper()
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-1", ingestNodeName("node-1"), map[string]string{"app": "web"}))
+	rig.waitFrames(t, "both types listed", func(sink *ingestSink) bool {
+		return len(sink.of("end", "nodes")) == 1 && len(sink.of("end", "pods")) == 1
+	})
+	return nodes, pods
+}
+
+func TestIngestListsATypeThenFollowsItsChanges(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+
+	_, pods := ingestBaselineOfBoth(t, rig)
+
+	require.Len(t, rig.sink.ensured, 1, "the environment is named once for the connection, by the fingerprints its types declare")
+	assert.Equal(t, []graphhistory.Fingerprint{{Scheme: "p1:cluster", Value: "uid-1", Strong: true, Exclusive: false}}, rig.sink.ensured[0].Fingerprints)
+	population := graphhistory.Population{Environment: "env-1", Type: "pods", Scope: ""}
+	require.Len(t, rig.sink.of("begin", "pods"), 1)
+	assert.Equal(t, population, rig.sink.of("begin", "pods")[0].population)
+	assert.True(t, rig.sink.of("end", "pods")[0].complete, "an exhaustive listing of every scope is complete")
+	part := rig.sink.of("part", "pods")
+	require.Len(t, part, 1)
+	require.Len(t, part[0].upserts, 1)
+	pod := part[0].upserts[0]
+	assert.Equal(t, "pod-1", pod.Name)
+	assert.Equal(t, "uid-1", pod.Incarnation)
+	assert.Equal(t, map[string]string{"app": "web"}, pod.Labels)
+	assert.JSONEq(t, `{"phase":"Running"}`, string(pod.Attributes))
+	require.Len(t, pod.Edges, 1)
+	assert.Equal(t, graphhistory.Edge{
+		Relationship: "runs_on", Inverse: false, Label: "label of runs_on", Origin: pod.EdgeOrigins[0],
+		Target: graphhistory.Ref{Environment: "env-1", Type: "nodes", Scope: "", Name: "node-1"},
+	}, pod.Edges[0])
+
+	// A change of the session reaches the history as an update, and a removal names the incarnation that was recorded.
+	second := ingestObservation(pods, "pod-2", "uid-2", ingestNodeName("node-1"), nil)
+	gone := sourceTestRecord(pods.request.Target, "pod-1", "").Reference
+	sourceSend(pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{
+		{Kind: resourcev2.SourceChangeUpsert, Observation: &second},
+		{Kind: resourcev2.SourceChangeRemove, Reference: &gone},
+	}}})
+	rig.waitFrames(t, "the update", func(sink *ingestSink) bool { return len(sink.of("update", "pods")) == 1 })
+	update := rig.sink.of("update", "pods")[0]
+	require.Len(t, update.upserts, 1)
+	assert.Equal(t, "pod-2", update.upserts[0].Name)
+	assert.Equal(t, []graphhistory.Remove{{Scope: "", Name: "pod-1", Incarnation: "uid-1", EventTime: ""}}, update.removes)
+}
+
+func TestIngestNeverCompletesAListingThatWasNotExhaustive(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+
+	ingestSnapshot(nodes, resourcev2.EnumerationPartial, ingestObservation(nodes, "node-1", "", map[string]resourcev2.Value{}, nil))
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+	rig.waitFrames(t, "both types listed", func(sink *ingestSink) bool {
+		return len(sink.of("end", "nodes")) == 1 && len(sink.of("end", "pods")) == 1
+	})
+
+	assert.False(t, rig.sink.of("end", "nodes")[0].complete, "a listing that was partial closes nothing")
+	assert.True(t, rig.sink.of("end", "pods")[0].complete)
+}
+
+func TestIngestWritesEachScopeOfAFiniteListAsItsOwnPopulation(t *testing.T) {
+	names := []string{"a", "b"}
+	rig := newIngestRig(t, resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &names}}, "namespace")
+	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{
+		"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},
+	})
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	namespaced := ingestObservation(pods, "pod-1", "", ingestNodeName("node-1"), nil)
+	namespaced.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "a"}}
+
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, namespaced)
+	rig.waitFrames(t, "both scopes listed", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
+
+	begins := rig.sink.of("begin", "pods")
+	require.Len(t, begins, 2)
+	assert.Equal(t, "namespace=a", begins[0].population.Scope)
+	assert.Equal(t, "namespace=b", begins[1].population.Scope, "a scope of the list with no resource is a complete listing of nothing")
+	for _, end := range rig.sink.of("end", "pods") {
+		assert.True(t, end.complete)
+	}
+	part := rig.sink.of("part", "pods")
+	require.Len(t, part, 1)
+	assert.Equal(t, "namespace=a", part[0].population.Scope)
+	assert.Equal(t, "namespace=a", part[0].upserts[0].Scope, "every resource names its own scope")
+}
+
+func TestIngestHoldsNoInterestWhileRecordingIsOffAndFollowsTheSetting(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	rig.settings.enabled.Store(false)
+
+	rig.ingest.connectionReady("p1", "conn-1")
+
+	select {
+	case open := <-rig.provider.opens:
+		t.Fatalf("a session of %q was opened while recording is off", open.request.Target.Type)
+	case <-time.After(100 * time.Millisecond):
+	}
+	assert.Empty(t, rig.sink.all(), "nothing is written, and no environment is named")
+
+	rig.settings.enabled.Store(true)
+	rig.ingest.SettingsChanged()
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+	rig.waitFrames(t, "listed", func(sink *ingestSink) bool {
+		return len(sink.of("end", "pods")) == 1 && len(sink.of("end", "nodes")) == 1
+	})
+
+	rig.settings.enabled.Store(false)
+	rig.ingest.SettingsChanged()
+	rig.waitFrames(t, "both types reset", func(sink *ingestSink) bool {
+		return len(sink.of("reset", "pods")) == 1 && len(sink.of("reset", "nodes")) == 1
+	})
+	assert.Equal(t, graphhistory.ResetStopped, rig.sink.of("reset", "pods")[0].reason)
+	select {
+	case <-pods.stream.closed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the session was not released when recording was turned off")
+	}
+}
+
+func TestIngestResetsWhatItWroteWhenTheConnectionStopsOrTheHostShutsDown(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	ingestBaselineOfBoth(t, rig)
+
+	rig.ingest.connectionStopped("p1", "conn-1")
+	rig.waitFrames(t, "reset", func(sink *ingestSink) bool {
+		return len(sink.of("reset", "pods")) == 1 && len(sink.of("reset", "nodes")) == 1
+	})
+	assert.Equal(t, graphhistory.ResetStopped, rig.sink.of("reset", "pods")[0].reason, "the connection stopped on purpose")
+
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted)
+	rig.waitFrames(t, "listed again", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	require.NoError(t, rig.ingest.Shutdown(ctx))
+	assert.Len(t, rig.sink.of("reset", "pods"), 2, "the host shutting down resets every unit that is written")
+	assert.Equal(t, graphhistory.ResetStopped, rig.sink.of("reset", "pods")[1].reason)
+}
+
+func TestIngestListsAgainAfterTheHistoryAsksAndTheWaitIsOver(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	_, pods := ingestBaselineOfBoth(t, rig)
+	rig.sink.failNext("update", graphhistory.ErrRelist)
+
+	next := ingestObservation(pods, "pod-2", "", ingestNodeName("node-1"), nil)
+	sourceSend(pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &next}}}})
+
+	rig.waitFrames(t, "the reset the refusal asked for", func(sink *ingestSink) bool { return len(sink.of("reset", "pods")) == 1 })
+	assert.Equal(t, graphhistory.ResetOverflow, rig.sink.of("reset", "pods")[0].reason)
+	require.Eventually(t, func() bool { return rig.clock.waiting() > 0 }, 10*time.Second, time.Millisecond, "the source waits before it lists again")
+	assert.Len(t, rig.sink.of("begin", "pods"), 1, "nothing is listed again until the wait is over")
+	rig.clock.fire()
+	rig.waitFrames(t, "the listing again", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
+	part := rig.sink.of("part", "pods")
+	require.Len(t, part, 2)
+	assert.Len(t, part[1].upserts, 2, "the listing again names what the session holds now")
+}
+
+func TestIngestListsAgainWhenTheSessionCannotNameTheChanges(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	_, pods := ingestBaselineOfBoth(t, rig)
+	// The interest was last acknowledged at another place than the one the source remembers: the session cannot say what changed.
+	rig.ctrl.sources.mu.Lock()
+	for _, interest := range rig.ctrl.sources.interests {
+		if interest.read != nil && interest.session != nil && interest.session.target.Type == "pods" {
+			interest.session.mu.Lock()
+			interest.read.baseline = sourceReadWatermark{epoch: "another", revision: 7}
+			interest.session.mu.Unlock()
+		}
+	}
+	rig.ctrl.sources.mu.Unlock()
+
+	next := ingestObservation(pods, "pod-2", "", ingestNodeName("node-1"), nil)
+	sourceSend(pods.stream, resourcev2.SourceFrame{Changes: &resourcev2.SourceChanges{Changes: []resourcev2.SourceChange{{Kind: resourcev2.SourceChangeUpsert, Observation: &next}}}})
+
+	rig.waitFrames(t, "a new listing", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
+	assert.Equal(t, graphhistory.ResetOverflow, rig.sink.of("reset", "pods")[0].reason, "the source lost its place, and the history is told")
+	assert.Empty(t, rig.sink.of("update", "pods"), "the changes are not guessed at: the type is listed whole")
+}
+
+func TestIngestClosesTheEdgesOfADeclarationThatWasDropped(t *testing.T) {
+	rig := newIngestRig(t, resourcev2.QueryScope{})
+	configs := ingestDeclared(resourcev2.RelUses, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.config"))
+	rig.provider.set("r1", map[string][]resourcev2.RelationshipDescriptor{
+		"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName")), configs},
+	})
+	rig.ingest.connectionReady("p1", "conn-1")
+	nodes, pods := rig.open(t, "nodes"), rig.open(t, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "", ingestNodeName("node-1"), nil))
+	rig.waitFrames(t, "listed", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 1 })
+	first := rig.sink.of("part", "pods")[0].upserts[0]
+	require.Len(t, first.EdgeOrigins, 2)
+
+	// The plugin stops declaring "uses": the origin goes, and the edges of exactly that origin close.
+	rig.provider.set("r2", map[string][]resourcev2.RelationshipDescriptor{
+		"pods": {ingestDeclared(resourcev2.RelRunsOn, "nodes", resourcev2.EdgeOutgoing, ingestFieldPath("spec.nodeName"))},
+	})
+	for _, held := range rig.ingest.held() {
+		held.wake()
+	}
+	pods = rig.open(t, "pods")
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "", ingestNodeName("node-1"), nil))
+	rig.waitFrames(t, "listed again", func(sink *ingestSink) bool { return len(sink.of("end", "pods")) == 2 })
+
+	again := rig.sink.of("part", "pods")[1].upserts[0]
+	assert.ElementsMatch(t, first.EdgeOrigins, again.EdgeOrigins, "the origin of the dropped declaration is still named, so that its edges close")
+	require.Len(t, again.Edges, 1)
+	assert.Equal(t, "runs_on", again.Edges[0].Relationship)
+	assert.Equal(t, graphhistory.ResetBindingChanged, rig.sink.of("reset", "pods")[0].reason, "the plan changed under the source")
+}

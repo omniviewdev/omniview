@@ -30,6 +30,7 @@ type historyBackend struct {
 	info          func() (graphhistory.Info, error)
 	history       func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error)
 	neighbourhood func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
+	find          func(graphhistory.FindQuery) (graphhistory.FindResult, error)
 	changes       func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
 	coverage      func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
 	statement     func(graphhistory.StatementQuery) (graphhistory.StatementResult, error)
@@ -81,6 +82,19 @@ func (b *historyBackend) Neighbourhood(_ context.Context, query graphhistory.Nei
 		return b.Backend.Neighbourhood(context.Background(), query)
 	}
 	return b.neighbourhood(query)
+}
+
+func (b *historyBackend) Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error) {
+	b.count()
+	if b.entered != nil {
+		b.entered <- struct{}{}
+		<-ctx.Done()
+		return graphhistory.FindResult{}, ctx.Err()
+	}
+	if b.find == nil {
+		return b.Backend.Find(context.Background(), query)
+	}
+	return b.find(query)
 }
 
 func (b *historyBackend) Changes(_ context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
@@ -169,12 +183,24 @@ func historyReach(located ...string) (graphHistoryReachFunc, *int) {
 	}, &calls
 }
 
+// historySettings answers the graph history settings from memory.
+type historySettings struct {
+	enabled bool
+	depth   int
+}
+
+func (s *historySettings) Enabled(string, string) bool { return s.enabled }
+func (s *historySettings) NeighbourhoodDepth() int     { return s.depth }
+func (s *historySettings) RetentionDays() int          { return 30 }
+func (s *historySettings) MaxSizeBytes() int64         { return 1 << 30 }
+
 // historyFixture is the service under test, with what it was given.
 type historyFixture struct {
 	service   *GraphHistoryService
 	backend   *historyBackend
 	admitted  *[]invocation.Target
 	validated *[]string
+	settings  *historySettings
 	locates   *int
 }
 
@@ -189,6 +215,7 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 	backend := newHistoryBackend()
 	var admitted []invocation.Target
 	var validated []string
+	settings := &historySettings{enabled: true, depth: 2}
 	boundary := invocation.NewBoundary(invocation.AuthorizeFunc(func(_ invocation.Principal, _ string, target invocation.Target) error {
 		admitted = append(admitted, target)
 		if options.deny != nil && options.deny(target) {
@@ -203,10 +230,10 @@ func newHistoryFixture(t *testing.T, options fixtureOptions) historyFixture {
 		}
 		return nil
 	}
-	service := NewGraphHistoryService(validate, invocation.NewScope(invocation.TrustedUI), boundary, backend, logging.Default())
+	service := NewGraphHistoryService(validate, invocation.NewScope(invocation.TrustedUI), boundary, backend, settings, nil, nil, logging.Default())
 	reach, locates := historyReach(options.located...)
 	service.reach = reach
-	return historyFixture{service: service, backend: backend, admitted: &admitted, validated: &validated, locates: locates}
+	return historyFixture{service: service, backend: backend, admitted: &admitted, validated: &validated, settings: settings, locates: locates}
 }
 
 // codeOf returns the class of the error a window would be shown.
@@ -233,7 +260,24 @@ func TestGraphHistoryInfoAnswersEveryStateOfTheBackendAndTheConnection(t *testin
 	require.NoError(t, err)
 	assert.True(t, info.Available)
 	assert.Equal(t, graphhistory.Instant("1700000000000000"), info.HistoryStart, "the history start of the environment of the connection")
+	assert.Equal(t, 2, info.NeighbourhoodDepth, "the depth a graph view starts with is the person's setting")
+	fixture.settings.depth = 4
+	info, err = fixture.service.Info(ctx, connection)
+	require.NoError(t, err)
+	assert.Equal(t, 4, info.NeighbourhoodDepth, "a change of the setting is read at the next call")
 
+	fixture.settings.enabled = false
+	info, err = fixture.service.Info(ctx, connection)
+	require.NoError(t, err)
+	assert.False(t, info.Available)
+	assert.Equal(t, graphhistory.ReasonOff, info.Reason, "recording is off for this connection")
+	assert.Empty(t, info.Version, "an unavailable history says nothing but why")
+	info, err = fixture.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "", Route: resourcev2.AccessRoute{Connection: ""}})
+	require.NoError(t, err)
+	assert.True(t, info.Available, "a connection that is off does not make the history as a whole unavailable")
+	assert.Equal(t, 4, info.NeighbourhoodDepth, "and the history as a whole also says the depth")
+
+	fixture.settings.enabled = true
 	fixture.backend.info = func() (graphhistory.Info, error) {
 		return graphhistory.Info{Available: false, Reason: graphhistory.ReasonFile}, nil
 	}
@@ -267,6 +311,16 @@ func TestGraphHistoryReadsAnswerUnavailableWhileTheHistoryIsUnavailable(t *testi
 	assert.Zero(t, fixture.backend.readCount(), "nothing was asked of a history that is unavailable")
 }
 
+func TestGraphHistoryReadsAreRefusedForAConnectionThatIsOff(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.settings.enabled = false
+
+	_, err := fixture.service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
+
+	assert.Equal(t, "UNAVAILABLE", codeOf(t, err), "Info said so, so the read agrees")
+	assert.Zero(t, fixture.backend.readCount())
+}
+
 func TestGraphHistoryAsksForTheCallersPopulationsAndNamesTheResourceByItsIdentity(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
 	var asked graphhistory.HistoryQuery
@@ -297,6 +351,26 @@ func TestGraphHistoryAsksForTheCallersPopulationsAndNamesTheResourceByItsIdentit
 	require.Len(t, result.Versions, 1)
 }
 
+func TestGraphHistoryNamesTheLabelsWhoseValuesTheHostWithholdsAndNeverAnswersNull(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	fixture.backend.history = func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error) {
+		return graphhistory.HistoryResult{Versions: []graphhistory.Version{
+			{From: "1700000000000003", Labels: map[string]string{"app": "web", "empty": ""}, WithheldLabels: []string{"owner", "token"}},
+			{From: "1700000000000001", Labels: map[string]string{"app": "web"}, WithheldLabels: nil},
+		}}, nil
+	}
+
+	result, err := fixture.service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
+
+	require.NoError(t, err)
+	require.Len(t, result.Versions, 2)
+	assert.Equal(t, []string{"owner", "token"}, result.Versions[0].WithheldLabels, "the keys of the labels whose values are withheld reach the window")
+	assert.Contains(t, result.Versions[0].Labels, "empty", "a label with an empty value is a label whose value is recorded, and is not a withheld one")
+	encoded, err := json.Marshal(result.Versions[1])
+	require.NoError(t, err)
+	assert.Contains(t, string(encoded), `"withheldLabels":[]`, "a history that withholds nothing may answer none, and a window reads an array")
+}
+
 func TestGraphHistoryAdmitsTheTargetBeforeItAsksForAnything(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{
 		deny: func(target invocation.Target) bool { return target.Object == "secret-pod" },
@@ -325,7 +399,7 @@ func TestGraphHistoryRefusesAReferenceThatIsNotCurrentForItsRoute(t *testing.T) 
 func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
 	fixture := newHistoryFixture(t, fixtureOptions{})
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.Host), invocation.NewBoundary(nil), fixture.backend, logging.Default())
+		invocation.NewScope(invocation.Host), invocation.NewBoundary(nil), fixture.backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
 
 	_, err := service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
 	_, connectionErr := service.Coverage(context.Background(), GraphHistoryCoverageRequest{Target: historyConnection()})
@@ -338,7 +412,7 @@ func TestGraphHistoryIsRefusedToACallerThatIsNotAWindow(t *testing.T) {
 func TestGraphHistoryHasNoReachUntilTheIngestGivesIt(t *testing.T) {
 	backend := newHistoryBackend()
 	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
-		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, logging.Default())
+		invocation.NewScope(invocation.TrustedUI), invocation.NewBoundary(nil), backend, &historySettings{enabled: true, depth: 2}, nil, nil, logging.Default())
 
 	_, err := service.History(context.Background(), GraphHistoryRequest{Target: historyTarget("web-0")})
 
@@ -361,7 +435,7 @@ func TestGraphHistoryNeighbourhoodNamesEveryNodeForTheCallerAndAdmitsItAgain(t *
 				{Source: historyRef("web-0"), Target: historyRef("owner-0"), Relationship: "owned_by", Label: "owned by", From: "1700000000000001", To: ""},
 				{Source: historyRef("web-0"), Target: historyRef("node-0"), Relationship: "runs_on", Label: "runs on", From: "1700000000000002", To: "1700000000000003"},
 			},
-			Coverage:   graphhistory.Coverage{Partial: true, Unobserved: []graphhistory.Population{{Environment: historyEnvironment, Type: "services", Scope: ""}}, UnobservedTotal: 1},
+			Coverage:   graphhistory.Coverage{Partial: true, Unobserved: []graphhistory.Population{{Environment: historyEnvironment, Type: "replicasets", Scope: ""}}, UnobservedTotal: 1},
 			Truncation: graphhistory.Cut(graphhistory.CauseNodes),
 		}, nil
 	}
@@ -923,7 +997,7 @@ func TestGraphHistoryAcceptsRequestsAtTheirBounds(t *testing.T) {
 		return graphhistory.NeighbourhoodResult{Nodes: []graphhistory.Node{{Ref: historyRef("web-0")}}}, nil
 	}
 	fixture.backend.statement = func(graphhistory.StatementQuery) (graphhistory.StatementResult, error) {
-		return graphhistory.StatementResult{EnvelopeVersion: 1, Envelope: []byte(`{}`)}, nil
+		return graphhistory.StatementResult{EnvelopeVersion: graphhistory.StatementEnvelopeVersion, Envelope: []byte(`{"version":1}`)}, nil
 	}
 	fixture.backend.changes = func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {
 		return graphhistory.ChangesResult{}, nil

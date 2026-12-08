@@ -22,7 +22,7 @@ type ScrollMemoryOptions = {
   readonly label: string;
   /** The list has everything it will show: a position it cannot reach now it never will, and is put back as far as it goes. */
   readonly settled: boolean;
-  /** Structured lists remove their table while the source cannot prove a readable receipt. Legacy lists keep their existing restore behavior. */
+  /** Structured lists have no table while they show no rows (loading, a refusal): `suspended`. Rows that stay on screen, a stale reply's last rows included, are a table like any other: `readable`. Legacy lists keep their existing restore behavior. */
   readonly availability: 'readable' | 'suspended' | undefined;
 };
 

@@ -39,6 +39,18 @@ const CodeCredentialRemovalListUnusable = "CREDENTIAL_REMOVAL_LIST_UNUSABLE" //n
 // runs. The words of the class are the host's own.
 const CodeCredentialIssuerUnavailable = "CREDENTIAL_ISSUER_UNAVAILABLE" //nolint:gosec // G101: the name of an error class, not a credential.
 
+// CodeCredentialTargetMismatch is the class of a connection start that fails because the host refused to send its credential to the
+// server that the connection points at: the credential was approved for another server (the one the connection pointed at when its
+// credential was first used), so the connection now points somewhere else than that, and binding the credential to the connection
+// again approves the new server. The words of the class are the host's own, and say nothing of either server.
+const CodeCredentialTargetMismatch = "CREDENTIAL_TARGET_MISMATCH" //nolint:gosec // G101: the name of an error class, not a credential.
+
+// CodeCredentialAudienceMismatch is the class of a connection start that fails because the host refused to send a credential that a
+// plugin issues to the server that the connection points at: the issuer attested the servers that the credential is valid for, and this
+// is not one of them (or the connection's plugin said none). Binding the credential again does not change what the issuer attested, so
+// the words of the class do not suggest it. They are the host's own, and say nothing of the servers.
+const CodeCredentialAudienceMismatch = "CREDENTIAL_AUDIENCE_MISMATCH" //nolint:gosec // G101: the name of an error class, not a credential.
+
 type resourceClass struct {
 	uri      string
 	status   int
@@ -109,6 +121,19 @@ func classifyResource(code string) (string, resourceClass) {
 			"The plugin that issues a credential for this connection is not running, so the credential is unavailable until it is. " +
 				"Check that the plugin is installed and enabled, then connect again.",
 		}
+	case CodeCredentialTargetMismatch:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential not approved for this server",
+			"This connection now points at a different server than the one its credential was approved for, so the credential was not " +
+				"sent. If the new server is the one you want, bind the credential to the connection again to approve it.",
+		}
+	case CodeCredentialAudienceMismatch:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential not valid for this server",
+			"The credential that was issued for this connection is not valid for the server that the connection points at, so it was " +
+				"not sent. Binding it again does not change that: use a credential that is valid for this server, or point the " +
+				"connection at the server that this one was issued for.",
+		}
 	default:
 		code = "INTERNAL"
 		c = resourceClass{TypeInternal, 500, "none", "Internal error", "The operation could not be completed."}
@@ -162,8 +187,8 @@ func codeFromType(e *AppError) string {
 // The class decides the title and the sentence the user reads. For a class that may
 // show provider text the provider's own sentence replaces the class's, after
 // PublicText has cleaned it, and the class's stays when there is none or it is
-// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED,
-// CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED, CREDENTIAL_REMOVAL_LIST_UNUSABLE and CREDENTIAL_ISSUER_UNAVAILABLE always use
+// refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
+// CREDENTIAL_REMOVAL_LIST_UNUSABLE, CREDENTIAL_ISSUER_UNAVAILABLE, CREDENTIAL_TARGET_MISMATCH and CREDENTIAL_AUDIENCE_MISMATCH always use
 // the class's text.
 func ForResource(err error, requestID string) *AppError {
 	if err == nil {
@@ -268,7 +293,7 @@ func providerSentence(roe *resource.ResourceOperationError) string {
 func classTextOnly(code string) bool {
 	switch code {
 	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
-		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable:
+		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable, CodeCredentialTargetMismatch, CodeCredentialAudienceMismatch:
 		return true
 	}
 	return false

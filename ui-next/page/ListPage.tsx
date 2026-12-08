@@ -16,7 +16,9 @@ import { keepSort, keptSort, sortInForce } from './sort';
 import { useRefreshFeedback } from './useRefreshFeedback';
 import { SEARCH_DELAY_MS, useSearchDraft } from './useSearchDraft';
 import { useScrollMemory } from './useScrollMemory';
+import { useStaleAnnouncement } from './useStaleAnnouncement';
 import { deriveListView, normalizeSearch } from './view';
+import { withheldItems } from './withheld';
 
 type ListMenus<TRow> = {
   /**
@@ -33,6 +35,8 @@ type ListMenus<TRow> = {
   readonly selectionHint?: readonly OfferedAction[] | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
+  /** Host-only: the row a person activated (a click on it), for a page that shows it elsewhere, such as a detail beside the list. Rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
+  readonly onRowActivate?: ((row: TRow) => void) | undefined;
 };
 
 type ListShellProps<TRow> = ListMenus<TRow> & {
@@ -210,9 +214,13 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const { rows } = source;
   const { access, received, enumeration, contextKey } = source.filtering;
   const publication = useMemo(() => ({ rows, filtering: { access, received, enumeration, contextKey } }), [rows, access, received, enumeration, contextKey]);
-  // In-progress resolution may publish a provisional key. Bind memory only after a readable reply.
-  const readable = access === 'readable' && (received === 'page' || received === 'snapshot');
-  const scope = useMemo(() => readable ? JSON.stringify([ownerKey, contextKey]) : undefined, [readable, ownerKey, contextKey]);
+  // In-progress resolution may publish a provisional key. Bind memory only after a reply was received.
+  const replied = received === 'page' || received === 'snapshot';
+  // The rows a page may act on are the readable ones. A stale reply's last rows stay on screen without actions, under the scope they were received in, until a readable reply replaces them. An empty reply is kept as well, as the empty state with the mark: a skeleton in
+  // its place would be a page that nothing can be asked of while the source opens again.
+  const readable = access === 'readable' && replied;
+  const retained = access === 'stale' && replied;
+  const scope = useMemo(() => readable || retained ? JSON.stringify([ownerKey, contextKey]) : undefined, [readable, retained, ownerKey, contextKey]);
   const [rejectedAuthority, setRejectedAuthority] = useState<{ readonly scope: string; readonly reason: 'context' | 'incompatible' }>();
   const catalog = definition.filters;
   const pinned = useMemo(() => customPins === undefined
@@ -225,12 +233,12 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const heldLegacyScope = useSyncExternalStore(binding?.subscribe ?? NO_LEGACY_SCOPE.subscribe, binding?.getSnapshot ?? NO_LEGACY_SCOPE.getSnapshot);
   // Only a committed readable view may claim legacy criteria that no previous visit bound.
   useLayoutEffect(() => {
-    if (binding !== undefined && scope !== undefined && heldLegacyScope === undefined) {
+    if (binding !== undefined && readable && scope !== undefined && heldLegacyScope === undefined) {
       binding.bind(scope);
     }
-  }, [binding, scope, heldLegacyScope]);
+  }, [binding, readable, scope, heldLegacyScope]);
   // A standalone page without a tab store only needs a render-derived binding for its own lifetime.
-  if (legacy && binding === undefined && localLegacyScope === undefined && scope !== undefined) {
+  if (legacy && binding === undefined && localLegacyScope === undefined && readable && scope !== undefined) {
     setLocalLegacyScope(scope);
   }
 
@@ -369,9 +377,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const failure = source.state.kind === 'failed' ? source.state : undefined;
   if (access === 'denied') {
     state = { kind: 'error', title: `Access to ${definition.title} denied`, message: failure?.message };
-  } else if (access === 'stale' && source.state.kind !== 'loading') {
-    state = { kind: 'error', title: `${definition.title} data is stale`, message: failure?.message ?? 'Current results are not available.', onRetry: failure?.retry };
-  } else if ((access === 'unavailable' && source.state.kind !== 'loading') || (received === 'none' && failure !== undefined)) {
+  } else if ((access === 'unavailable' && source.state.kind !== 'loading') || ((received === 'none' || (access === 'stale' && rows.length === 0)) && failure !== undefined)) {
+    // Rows that are not there leave the failure as the page's body, and a stale source with none and no failure is only loading: its rows are on their way, and a page that has some keeps them (below).
     state = { kind: 'error', message: failure?.message, onRetry: failure?.retry };
   } else if (refusal !== undefined) {
     state = {
@@ -416,11 +423,18 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     footer = {
       shown: match.rows.length,
       total: partial || match.unavailable ? { kind: 'unknown', loaded: rows.length } : { kind: 'exact', value: rows.length },
-      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure?.message !== undefined ? { text: failure.message } : source.refreshing ? { text: 'Refreshing…', busy: true } : undefined,
+      // Rows kept beside a failure say `Load failed` (slice 1a, the states table of 1.4); the footer has no action to retry with, so Refresh is the retry, and uses the source's own when it has one.
+      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure !== undefined ? { text: 'Load failed' } : source.refreshing ? { text: 'Refreshing…', busy: true } : undefined,
     };
   }
 
-  const actionRows = !readable || match === undefined || fault !== undefined || refusal !== undefined ? undefined : match.rows;
+  // What is drawn and what may be acted on differ in a stale reply: it keeps its last rows on screen, and nothing may be done to them.
+  const shown = (readable || retained) && match !== undefined && fault === undefined && refusal === undefined ? match.rows : undefined;
+  const actionRows = readable ? shown : undefined;
+  // The mark is for rows that are on screen, none of them for an empty reply. With nothing to keep, or beside a failure that is the page's body, there is nothing out of date to point at: the page says so itself.
+  const stale = access === 'stale' && shown !== undefined && state.kind !== 'error'
+    ? { label: `${definition.title} may be out of date. Showing the last results received. Refresh to update.` }
+    : undefined;
   return (
     <ListLayout
       {...shell}
@@ -428,12 +442,14 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       source={source}
       memory={memory}
       opened={opened}
-      rows={actionRows ?? NO_ROWS}
+      rows={shown ?? NO_ROWS}
       actionRows={actionRows}
       state={state}
       footer={footer}
+      stale={stale}
       settled={actionRows !== undefined && match?.coverage === 'complete'}
       compact
+      staleReply={access === 'stale'}
       scope={scope}
       appliedText={plan?.text ?? ''}
       appliedFilter={appliedFilter}
@@ -469,6 +485,11 @@ type CollectionProps<TRow> = ListMenus<TRow> & {
   readonly operation?: PageHeaderProps['operation'];
   readonly quickFilters?: DataViewProps<TRow>['quickFilters'];
   readonly toolbar?: ReactNode;
+  /**
+   * The rows on screen may be out of date: the header says so with the kit's indicator once that has lasted `STALE_GRACE_MS`, and the rows stay. From the first moment nothing may be done to them, and nothing the page drew for them leaves: the selection column,
+   * the header's commands and the page's own row menu stay where they are, unavailable for the label, which says what to do. The selection is cleared, as it is for any rows that are not vouched for.
+   */
+  readonly stale?: PageHeaderProps['stale'];
   readonly footer?: Footer | undefined;
   readonly compact?: boolean;
 };
@@ -484,26 +505,34 @@ type ListLayoutProps<TRow> = ListShellProps<TRow> &
     readonly source: ListSource<TRow>;
     readonly settled: boolean;
     readonly refreshAvailability?: 'allowed' | 'unavailable' | 'denied' | 'blocked';
+    /** The reply the page draws is stale, with rows kept or none (an empty state, a skeleton, a failure): Refresh is how the person asks again, and only their own refresh under way holds it, whatever the source reports (`refreshing`, loading). */
+    readonly staleReply?: boolean;
   };
 
-function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', verifyFilter, actionRows, withMenus, ...collection }: ListLayoutProps<TRow>) {
+function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, refreshAvailability = 'allowed', staleReply = false, verifyFilter, actionRows, withMenus, ...collection }: ListLayoutProps<TRow>) {
   const [chosenSort, setChosenSort] = useState<DataTableSort | undefined>(() => keptSort(definition.columns, opened));
   const page = useRef<HTMLDivElement>(null);
-  const availability = collection.compact === true ? (actionRows === undefined ? 'suspended' : 'readable') : undefined;
+  // Rows on screen that nothing vouches for (a stale reply's last rows): the table is there, so the list restores its scroll and records it as it does for a readable one.
+  const kept = collection.stale !== undefined;
+  const asks = kept || staleReply;
+  const availability = collection.compact === true ? (actionRows === undefined && !kept ? 'suspended' : 'readable') : undefined;
   const scroll = useScrollMemory({ root: page, memory, opened, label: definition.title, settled, availability });
   const sort = sortInForce(definition.columns, chosenSort, definition.defaultSort);
   const feedback = useRefreshFeedback({
     title: definition.title, refresh: source.refresh,
-    failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended',
+    // A list that is still stale when the felt time ends was not brought up to date: it is not acknowledged as updated.
+    failed: source.state.kind === 'failed' || collection.state.kind === 'error' || availability === 'suspended' || asks,
     scope: refreshAvailability === 'denied' ? null : scope,
   });
   const failedRefresh = feedback.operation?.state === 'failed';
   const recovery = collection.compact === true && collection.state.kind === 'error' ? collection.state.onRetry : undefined;
-  // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh.
+  // Keep the native button focused during handoff. A terminal denial cannot start or retry a refresh. A list whose reply is stale can always ask again, whatever it draws (rows kept, an empty state, a skeleton, the failure): only the person's own refresh under way holds
+  // the command, so that being stale, and what the source reports of it (`refreshing`, loading), is never a reason against the one command that ends it.
   const disabledReason = refreshAvailability === 'denied' ? 'Access denied'
-    : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading'))
+    : (asks ? refreshReason(feedback.felt, false) : refreshReason(feedback.felt || source.refreshing, source.state.kind === 'loading' || (collection.compact === true && collection.state.kind === 'loading')))
       ?? (refreshAvailability === 'blocked' || (refreshAvailability === 'unavailable' && !failedRefresh) ? 'Data is unavailable' : undefined);
   const showFeedback = refreshAvailability === 'allowed' || (refreshAvailability === 'unavailable' && (feedback.felt || failedRefresh));
+  const staleSaid = useStaleAnnouncement(collection.stale);
   const utility: PageHeaderCommands['utility'] = {
     id: 'refresh',
     label: `Refresh ${definition.title}`,
@@ -542,7 +571,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
       settled={settled}
       verifyFilter={verifyFilter}
       commands={{
-        ...(actionRows === undefined ? undefined : menus === undefined ? definition.commands : menus.commands),
+        ...(actionRows === undefined ? (kept ? definition.commands : undefined) : menus === undefined ? definition.commands : menus.commands),
         utility,
       }}
       operation={operation}
@@ -551,11 +580,11 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
     />
   );
   return (
-    <div className={styles.page} ref={page} onScrollCapture={actionRows === undefined ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
+    <div className={styles.page} ref={page} onScrollCapture={availability === 'suspended' ? undefined : scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {withMenus === undefined ? draw() : withMenus(actionRows, draw, menuScope, visibleRows, verifyFilter)}
-      {/* Always mounted so assistive technology announces refresh updates. */}
+      {/* Always mounted so assistive technology announces refresh updates, and the stale mark that appears. */}
       <span className={styles.live} role="status">
-        {showFeedback ? feedback.announcement : ''}
+        {showFeedback && feedback.announcement !== '' ? feedback.announcement : staleSaid}
       </span>
     </div>
   );
@@ -563,12 +592,16 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, selectionHint,
+  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, onRowActivate, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
   const hasOptions = options !== undefined && actionRows !== undefined;
   const enabled = hasOptions && options.actions.length !== 0;
+  // Rows that stay on screen because they may be out of date have no authority: nothing may be done to them, and nothing drawn for them leaves, so that the page does not move when authority goes and comes back. What the person could do stays
+  // where it was, unavailable for the mark's label, which says what to do; what the host and the extensions would add is made from rows that may be acted on, and these may not.
+  const heldReason = actionRows === undefined ? stale?.label : undefined;
+  const drawn = options !== undefined && options.actions.length !== 0 && (hasOptions || heldReason !== undefined);
   const hostScope = options?.scope;
   const getRowIdentity = options?.getRowIdentity;
   const capture = options?.capture;
@@ -601,17 +634,19 @@ function ListCollection<TRow>({
     return batch === undefined ? undefined : guardBatch(batch, authority, selectionScope);
   };
 
-  const selectionReason = !ready ? 'Wait for the list to finish loading.'
+  const selectionReason = heldReason ?? (!ready ? 'Wait for the list to finish loading.'
     : selected.unavailable ? 'Some selected rows are hidden, changed, or unavailable. Clear selection or select rows again.'
-      : undefined;
+      : undefined);
   // A long reason goes in the footer lane (ellipsised), not in a command face, so making a selection does not take height from the table.
   const selectionStatus = selected.count === 0 ? undefined : selectionReason ?? options?.actions.find(action =>
     action.disabledReason === undefined && action.limit !== undefined && selected.count > action.limit.max,
   )?.limit?.reason ?? selected.captureReason;
-  const identityText = enabled ? definition.columns.find(column => column.fit === 'id')?.text : undefined;
-  // While the rows load or are read again the table keeps the selection column the page offered when it was last ready (its checkboxes do nothing), so no header or cell moves when the rows arrive.
-  const columnKept = (!enabled && selectionHint !== undefined && selectionHint.length !== 0) || (enabled && !ready);
-  const selection = enabled && ready ? {
+  const identityText = drawn ? definition.columns.find(column => column.fit === 'id')?.text : undefined;
+  // The header's checkbox stays with the column, for rows that are on screen: held rows have no selection to read it from, and it reads as nothing selected.
+  const allState = heldReason === undefined ? selected.all : rows.length === 0 ? undefined : false;
+  const hinted = !drawn && selectionHint !== undefined && selectionHint.length !== 0 && state.kind !== 'error';
+  // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
+  const selection = drawn && state.kind !== 'error' ? {
     selected: selected.checked,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
@@ -619,8 +654,8 @@ function ListCollection<TRow>({
         selected.toggle(row);
       }
     },
-    all: selected.all === undefined ? undefined : {
-      state: selected.all,
+    all: allState === undefined ? undefined : {
+      state: allState,
       label: 'Select all loaded rows',
       onToggle: () => {
         if (canSelect()) {
@@ -628,13 +663,14 @@ function ListCollection<TRow>({
         }
       },
     },
-  } : columnKept ? {
-    // Shown as it is held and not to be changed: the rows stay on screen while they are read again, and what was selected stays selected.
-    selected: enabled ? selected.checked : NO_SELECTED,
-    label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
+    disabledReason: heldReason ?? (ready ? undefined : 'Wait for the list to finish loading.'),
+  } : hinted ? {
+    // While the rows load, the table keeps the selection column the page offered when it was last ready (its checkboxes do nothing), so no header or cell moves when the rows arrive.
+    selected: NO_SELECTED,
+    label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? definition.nouns.one}`,
     onToggle: () => undefined,
-    disabled: true,
-    all: enabled && selected.all !== undefined ? { state: selected.all, label: 'Select all loaded rows', onToggle: () => undefined } : undefined,
+    all: undefined,
+    disabledReason: 'Wait for the list to finish loading.',
   } : undefined;
   // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
   const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
@@ -642,7 +678,7 @@ function ListCollection<TRow>({
   const blocked = useSyncExternalStore(options?.subscribe ?? noSubscription, () => options === undefined ? '' : options.actions.map(action => (
     action.blocked !== undefined && disabledOf(action) === undefined && selected.hasBlocked(action.id, action.blocked.includes) ? '1' : '0'
   )).join(''));
-  const selectionFooter = !enabled ? undefined : {
+  const selectionFooter = !drawn ? undefined : {
     count: selected.count,
     onClear: (event: MouseEvent<HTMLButtonElement>) => {
       focusList(event.currentTarget);
@@ -685,6 +721,12 @@ function ListCollection<TRow>({
   useLayoutEffect(() => () => opening.current?.dismiss(), []);
 
   const rowMenu = useMenu((key) => {
+    if (heldReason !== undefined) {
+      const held = key === undefined ? undefined : rows.find((candidate) => getRowKey(candidate) === key);
+      const items = held === undefined ? NO_ITEMS : ownItems(definition, held);
+      return items.length === 0 ? null : withheldItems(items, heldReason);
+    }
+
     const row = key === undefined ? undefined : actionRows?.find((candidate) => getRowKey(candidate) === key);
     if (key === undefined || row === undefined) {
       return null;
@@ -726,7 +768,7 @@ function ListCollection<TRow>({
   return (
     <DataView<TRow>
       label={definition.title}
-      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={menuScope} operation={operation} />}
+      header={<PageHeader title={definition.title} tile={definition.tile} commands={commands} extendMenu={actionRows === undefined ? undefined : extendMenu} menuRevision={menuScope} operation={operation} stale={stale} />}
       quickFilters={quickFilters}
       toolbar={toolbarContent}
       toolbarLayout={compact ? 'compact' : undefined}
@@ -740,8 +782,13 @@ function ListCollection<TRow>({
         sort,
         onSortChange,
         rowsAreImmutable: true,
+        onRowActivate: onRowActivate === undefined ? undefined : (row) => {
+          onRowActivate(row);
+        },
         selection,
-        rowMenu: actionRows === undefined || (definition.rowMenu === undefined && extendRowMenu === undefined && (!ready || rowItems === undefined)) ? undefined : rowMenu,
+        rowMenu: (heldReason === undefined
+          ? actionRows !== undefined && (definition.rowMenu !== undefined || extendRowMenu !== undefined || (ready && rowItems !== undefined))
+          : definition.rowMenu !== undefined) ? rowMenu : undefined,
       }}
       footer={{
         ...(footer ?? HIDDEN_COUNT), noun: definition.nouns.one, plural: definition.nouns.other, selection: selectionFooter,

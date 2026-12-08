@@ -932,6 +932,28 @@ describe('TooltipHost', () => {
       expect(trigger.hasAttribute('aria-describedby')).toBe(false);
     });
 
+    it('gets no description when its name and its description together are the text, and one when the text says more', () => {
+      mount(
+        <>
+          <button type="button" aria-label="Profiling" aria-describedby="state" {...tip('Profiling, capturing CPU')} />
+          <span id="state" hidden>
+            capturing CPU
+          </span>
+          <button type="button" aria-label="Sync" aria-describedby="state" {...tip('Sync, capturing CPU and more')} />
+        </>,
+      );
+      const said = document.querySelector<HTMLButtonElement>('button[aria-label="Profiling"]')!;
+      const more = document.querySelector<HTMLButtonElement>('button[aria-label="Sync"]')!;
+      hover(said);
+      expect(isOpen()).toBe(true);
+      expect(said.getAttribute('aria-describedby')).toBe('state');
+      leave(said);
+
+      hover(more);
+      expect(isOpen()).toBe(true);
+      expect(more.getAttribute('aria-describedby')).toBe(`state ${host().id}`);
+    });
+
     it('never gets a native title, and its attributes are its own after', () => {
       mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
       const trigger = document.querySelector('button')!;

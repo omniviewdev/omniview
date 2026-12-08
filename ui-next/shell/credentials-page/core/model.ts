@@ -1,0 +1,151 @@
+import { leaseNeedsAttention, leaseWords } from './leases';
+import { BOUNDS, keyOf, plain } from './text';
+import type { BindingFacts, ConnectionNames, CredentialFacts, PluginFacts, Row, StorePanel, StoreStatus, UsedBy } from './types';
+import {
+  CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, STATUS_FACES, STATUS_NOTES, TYPE_WORDS, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL,
+} from './words';
+
+// What the page draws, from what it holds: the store's state as a panel, and every credential of every credential-capable plugin as a row, with the connections that use it. Pure: the rows are a function of the facts and the window's connection
+// names, so a test builds each of them as plain data. Filtering and sorting are the list's (the host's list page), not this file's.
+
+/** The panel of a store that cannot be used, or none while it can. The words are the page's (`words.ts`); `no-custody` is two states, told apart by whether it clears by itself. */
+export function panelOf(status: StoreStatus): StorePanel | undefined {
+  if (status.usable) {
+    return undefined;
+  }
+
+  const noKeychain = status.reason === 'no-custody' && status.recovery === 'user';
+  const words = noKeychain ? NO_KEYCHAIN_BUILD : entryOf(REASONS, status.reason) ?? UNKNOWN_REASON;
+  const recovery: StorePanel['recovery'] = noKeychain ? 'build' : status.recovery === 'retry' ? 'clears' : status.recovery === 'user' ? 'person' : 'unknown';
+  return { tone: words.tone, title: words.title, line: words.line, recovery, reason: status.reason };
+}
+
+const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** A connection that uses a credential by a slot: the window's name and state for it, or a word that says the window does not list it (never the key). */
+function bindingUse(plugin: string, binding: BindingFacts, names: ConnectionNames): UsedBy {
+  const found = names.find(plugin, binding.connection);
+  if (found !== undefined) {
+    return { connection: binding.connection, slot: binding.slot, known: 'listed', name: found.name, face: found.face };
+  }
+
+  return { connection: binding.connection, slot: binding.slot, known: names.loaded ? 'unlisted' : 'unread', name: names.loaded ? CONNECTION_UNLISTED : CONNECTION_UNREAD, face: undefined };
+}
+
+/** By name as plain text (a machine's locale moves no row), then slot, then key. */
+const byUse = (a: UsedBy, b: UsedBy): number => raw(a.name.toLowerCase(), b.name.toLowerCase()) || raw(a.name, b.name) || raw(a.slot, b.slot) || raw(a.connection, b.connection);
+
+function usesOf(plugin: PluginFacts, names: ConnectionNames): ReadonlyMap<string, readonly UsedBy[]> {
+  const uses = new Map<string, UsedBy[]>();
+  for (const binding of plugin.bindings ?? []) {
+    if (binding.damaged || binding.credential === '') {
+      continue;
+    }
+
+    const list = uses.get(binding.credential) ?? [];
+    list.push(bindingUse(plugin.id, binding, names));
+    uses.set(binding.credential, list);
+  }
+
+  for (const list of uses.values()) {
+    list.sort(byUse);
+  }
+
+  return uses;
+}
+
+function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy: readonly UsedBy[], issuers: ReadonlyMap<string, string>): Row {
+  const issuer = credential.issued?.issuerPlugin;
+  const base = {
+    key: keyOf(plugin.id, credential.id), plugin: plugin.id, pluginName: plugin.name, pluginRunning: plugin.running, id: credential.id, usedBy, created: credential.created, updated: credential.updated, revision: credential.revision, issued: credential.issued,
+    issuerName: issuer === undefined ? '' : issuers.get(issuer) ?? plain(issuer, BOUNDS.plugin),
+  };
+  if (credential.status === 'unreadable' || credential.status === 'damaged') {
+    // Nothing but the id and a time is known of such a record: no label, no type, no kind (`credential_stored.go`).
+    return { ...base, form: credential.status, label: credential.status === 'damaged' ? DAMAGED_LABEL : UNREADABLE_LABEL, type: '', typeWord: '', kind: 'none', kindWord: KIND_WORDS.none, face: STATUS_FACES[credential.status], note: STATUS_NOTES[credential.status] ?? '', attention: true };
+  }
+
+  const lease = credential.kind === 'issued' ? credential.issued?.lease : undefined;
+  // An issued credential says where its lease stands; one that was entered says its status. A lease whose state this page does not know falls back to the credential's own status.
+  const words = lease === undefined || lease.state === 'unknown' ? undefined : leaseWords(lease.state);
+  return {
+    ...base,
+    form: 'credential',
+    label: credential.label === '' ? UNNAMED_CREDENTIAL : credential.label,
+    type: credential.type,
+    typeWord: entryOf(TYPE_WORDS, credential.type) ?? '',
+    kind: credential.kind,
+    kindWord: KIND_WORDS[credential.kind],
+    face: words?.face ?? STATUS_FACES[credential.status],
+    note: words?.note ?? STATUS_NOTES[credential.status] ?? '',
+    attention: credential.status === 'needs-attention' || (lease !== undefined && leaseNeedsAttention(lease.state)),
+  };
+}
+
+/** A binding whose credential the plugin no longer has: one row for the credential's id, with the connections that name it. */
+function missingRow(plugin: PluginFacts, id: string, usedBy: readonly UsedBy[]): Row {
+  return {
+    key: keyOf(plugin.id, id), form: 'missing', plugin: plugin.id, pluginName: plugin.name, pluginRunning: plugin.running, id, label: MISSING.label, type: '', typeWord: '', kind: 'none', kindWord: '', face: MISSING.face, note: MISSING.note,
+    attention: true, usedBy, created: undefined, updated: undefined, revision: 0, issued: undefined, issuerName: '',
+  };
+}
+
+/** A connection's record of bindings that fails authentication. `connection` is empty when the page could not tell whose record it is. */
+function recordRow(plugin: PluginFacts, at: string, usedBy: readonly UsedBy[]): Row {
+  return {
+    key: keyOf(plugin.id, `record:${at}`), form: 'record', plugin: plugin.id, pluginName: plugin.name, pluginRunning: plugin.running, id: '', label: RECORD.label, type: '', typeWord: '', kind: 'none', kindWord: '', face: RECORD.face,
+    note: usedBy.length === 0 ? RECORD.unnamed : RECORD.note, attention: true, usedBy, created: undefined, updated: undefined, revision: 0, issued: undefined, issuerName: '',
+  };
+}
+
+/**
+ * Every row of one plugin: its credentials in the host's order (oldest first), then the credentials its bindings name and it no longer has, then its damaged records of bindings. A binding whose credential exists is not dangling (`exists`),
+ * and one the credentials read does not list yet (it was made after that read) is left for the read its event asks for.
+ */
+export function rowsOf(plugin: PluginFacts, names: ConnectionNames, issuers: ReadonlyMap<string, string> = new Map()): readonly Row[] {
+  const uses = usesOf(plugin, names);
+  const rows: Row[] = [];
+  const listed = new Set<string>();
+  for (const credential of plugin.credentials ?? []) {
+    listed.add(credential.id);
+    rows.push(credentialRow(plugin, credential, uses.get(credential.id) ?? [], issuers));
+  }
+
+  const dangling = new Set((plugin.bindings ?? []).filter((binding) => !binding.damaged && !binding.exists && binding.credential !== '' && !listed.has(binding.credential)).map((binding) => binding.credential));
+  for (const id of dangling) {
+    rows.push(missingRow(plugin, id, uses.get(id) ?? []));
+  }
+
+  const records = (plugin.bindings ?? []).filter((binding) => binding.damaged).length;
+  for (const connection of plugin.damaged) {
+    rows.push(recordRow(plugin, connection, [bindingUse(plugin.id, { connection, slot: '', credential: '', exists: false, damaged: true }, names)]));
+  }
+
+  for (let unnamed = plugin.damaged.length; unnamed < records; unnamed += 1) {
+    rows.push(recordRow(plugin, `#${String(unnamed)}`, []));
+  }
+
+  if (plugin.problem !== undefined) {
+    rows.push(problemRow(plugin, plugin.problem.text));
+  }
+
+  return rows;
+}
+
+/** A plugin whose credentials could not be read: one row that says so, with the host's line for why. The rows it had are kept. */
+function problemRow(plugin: PluginFacts, text: string): Row {
+  return {
+    key: keyOf(plugin.id, 'problem'), form: 'problem', plugin: plugin.id, pluginName: plugin.name, pluginRunning: plugin.running, id: '', label: PROBLEM.label, type: '', typeWord: '', kind: 'none', kindWord: '', face: PROBLEM.face, note: text,
+    attention: true, usedBy: [], created: undefined, updated: undefined, revision: 0, issued: undefined, issuerName: '',
+  };
+}
+
+/** By label as plain text (a machine's locale moves no row), then plugin, then id: the order the list opens in. */
+const byLabel = (a: Row, b: Row): number => raw(a.label.toLowerCase(), b.label.toLowerCase()) || raw(a.label, b.label) || raw(a.pluginName, b.pluginName) || raw(a.id, b.id) || raw(a.key, b.key);
+
+/** Every row of every plugin, in the order the list opens in. */
+export function rowsOfAll(plugins: readonly PluginFacts[], names: ConnectionNames): readonly Row[] {
+  const issuers = new Map(plugins.map((plugin) => [plugin.id, plugin.name]));
+  const rows = plugins.flatMap((plugin) => rowsOf(plugin, names, issuers));
+  return rows.sort(byLabel);
+}

@@ -63,10 +63,6 @@ export type DataTableSelection<TRow> = {
   readonly selected: ReadonlySet<string>;
   /** A row's checkbox was used. */
   readonly onToggle: (row: TRow) => void;
-  /**
-   * The column is there and the checkboxes show what is held, but none can be changed now (the rows are being read again): each says `aria-disabled`, a press or a key changes nothing, and `onToggle` is not called. The column keeps its width, so nothing moves when it is available again.
-   */
-  readonly disabled?: boolean | undefined;
   /** The accessible name of a row's checkbox: "Select" and the row's name. */
   readonly label: (row: TRow) => string;
   /** The checkbox of the header, when the table has a select-all. Without it the header cell stays empty (no invented select-all). */
@@ -77,6 +73,11 @@ export type DataTableSelection<TRow> = {
       readonly onToggle: () => void;
     }
     | undefined;
+  /**
+   * Why the checkboxes cannot be used now (the rows may be out of date). The column and every checkbox stay where they are, so that nothing moves when selecting goes and comes back: each is `aria-disabled` and still a Tab stop, with the reason as its description and its tip, and a press
+   * or Space changes nothing and does not call `onToggle`. A blank reason is no reason. Print the same reason where the user reads the page (design 14 P2).
+   */
+  readonly disabledReason?: string | undefined;
 };
 
 export type DataTableProps<TRow> = {

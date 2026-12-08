@@ -329,12 +329,25 @@ describe('applied list filter', () => {
     expect(matchListFilter(sourceOf(rows), plan)).toMatchObject({ rows: [], fault: 'site' });
   });
 
-  it.each(['denied', 'unavailable', 'stale'] as const)('does not read retained %s rows', access => {
+  it.each(['denied', 'unavailable'] as const)('does not read retained %s rows', access => {
     const searchText = vi.fn(definition.searchText);
     const plan = compileListFilter({ ...definition, searchText }, query('first', { field: 'site', values: ['West'] }));
     const view = matchListFilter(sourceOf([{ name: 'First', site: 'West' }], { access }), plan);
     expect(view).toEqual({ rows: [], coverage: 'unknown', unavailable: false });
     expect(searchText).not.toHaveBeenCalled();
+  });
+
+  it('reads the last rows of a stale reply, so that the applied criteria hold on screen, and never calls them complete', () => {
+    const searchText = vi.fn(definition.searchText);
+    const plan = compileListFilter({ ...definition, searchText }, query('first', { field: 'site', values: ['West'] }));
+    const rows = [{ name: 'First', site: 'West' }, { name: 'First east', site: 'East' }, { name: 'Other', site: 'West' }];
+    const view = matchListFilter(sourceOf(rows, { access: 'stale', enumeration: 'exhausted' }), plan);
+    expect(view).toEqual({ rows: [rows[0]], coverage: 'unknown', unavailable: false });
+    expect(searchText).toHaveBeenCalled();
+    // A current reply of the same rows, exhausted, is complete.
+    expect(matchListFilter(sourceOf(rows, { enumeration: 'exhausted' }), plan).coverage).toBe('complete');
+    // A stale reply that never held rows has none to read.
+    expect(matchListFilter(sourceOf(rows, { access: 'stale', received: 'none' }), plan)).toEqual({ rows: [], coverage: 'unknown', unavailable: false });
   });
 
   it('never shows retained rows before the first authorized publication', () => {

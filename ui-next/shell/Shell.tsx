@@ -82,13 +82,18 @@ export type ShellProps = {
    * sheet is a modal over the window. Absent: no gear, no chord, nothing mounted.
    */
   readonly settings?: SettingsControl | undefined;
+  /**
+   * What the host adds to the status bar, after the path and before the bell: items of its own, as the profiling build's indicator is. The shell draws them as given and decides nothing by them, so it stays ignorant of what they are.
+   * Absent: the bar has the toggle, the path and the bell.
+   */
+  readonly statusItems?: ReactNode;
 };
 
 /**
  * The window header owns navigation, tabs, scope and window actions. The plugin frame holds the rail, sidebar and page island; the page host fills the island in either layout.
  * F6 and Escape move between named regions. A loading plugin reserves its navigation, never a scope slot. See README.md for the frame contract.
  */
-export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSelectRail, onNewTab, onCloseWindow, panel, palette, notices, settings }: ShellProps) {
+export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose, onSidebarOpen, onSelectRail, onNewTab, onCloseWindow, panel, palette, notices, settings, statusItems }: ShellProps) {
   const { plugin, rail, sidebar, scope, layout = 'document', pending = false, held = false, inspector } = registration;
   const ids = useId();
   const prefix = `${ids}-tab`;
@@ -121,7 +126,7 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>
         {panel === undefined ? null : <Panel platform={platform} />}
-        <StatusBar platform={platform} />
+        <StatusBar platform={platform} items={statusItems} />
         {notices === undefined ? null : <Toasts />}
         {/* Settings before the palette: both listen on the window in the capture phase, and Settings' listener must be the first, so that a palette chord pressed over the open sheet is taken before the palette sees it. */}
         {settings === undefined ? null : <Settings />}

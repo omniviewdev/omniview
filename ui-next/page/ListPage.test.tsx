@@ -87,6 +87,15 @@ describe('ListPage: the composition', () => {
     expect(footer(container)).toBe('5 Items');
   });
 
+  it('tells a page which row was clicked, for a page that shows it beside the list, and draws nothing of its own for it', () => {
+    const activated = vi.fn();
+    render(<ListPage definition={definition} source={source()} onRowActivate={activated} />);
+    fireEvent.click(within(screen.getByRole('table')).getByText('beta-one'));
+    expect(activated).toHaveBeenCalledTimes(1);
+    expect(activated.mock.calls[0]).toEqual([ITEMS[2]]);
+    expect(rowNames()).toEqual(['alpha-one', 'alpha-two', 'beta-one', 'beta-two', 'gamma']);
+  });
+
   it('is a pure function of its definition and its source: another list is another page, with nothing of the first left', () => {
     const { rerender } = render(page());
     rerender(page({ rows: [item('z', 'zeta', 'Done')] }));

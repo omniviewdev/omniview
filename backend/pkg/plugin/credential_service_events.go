@@ -9,7 +9,8 @@ import (
 // reference: a window that is told one reads what it needs through the service, as it reads anything else.
 const (
 	// EventCredentialChanged is told when a stored credential is made, replaced, renamed, deleted or marked as needing attention,
-	// by whoever did it: a window, or the plugin whose lease the target rejected.
+	// by whoever did it: a window, or the plugin whose lease the target rejected. It is told when a credential that a plugin issues is
+	// made or deleted as well: where its lease stands is EventCredentialLeaseChanged's.
 	EventCredentialChanged = "credential/changed" //nolint:gosec // G101: the name of an event, not a credential.
 	// EventCredentialBindingChanged is told when a binding of a plugin's connection is set or cleared through the service, and when a
 	// call that asked for a binding that was saved already to apply now has the connection started again on it.
@@ -22,6 +23,12 @@ const (
 	// and binding of every plugin may be gone, and every list that a window holds of them is stale. It carries nothing; a window reads
 	// the lists and the status again through the service.
 	EventCredentialStoreReset = "credential/store_reset" //nolint:gosec // G101: the name of an event, not a credential.
+	// EventCredentialLeaseChanged is told when where the lease of a credential that a plugin issues stands may have changed: the host
+	// asked the issuer for the first lease of it, a lease was made, renewed, withdrawn or reached its expiry, an attempt failed, the
+	// credential needs attention or was reset, or the host dropped it after ten minutes with no use. It carries the plugin id and the
+	// credential id, and a window reads the list again (ListCredentials). It is not told when a renewal begins or ends, which is not a
+	// change of the lease, and a credential whose state changed more than once before it was told is told once.
+	EventCredentialLeaseChanged = "credential/lease_changed" //nolint:gosec // G101: the name of an event, not a credential.
 )
 
 // CredentialChangeKind says what was done to a stored credential.
@@ -65,4 +72,10 @@ type CredentialBindingChangedPayload struct {
 	ConnectionID string            `json:"connectionID"`
 	Slot         string            `json:"slot"`
 	Change       BindingChangeKind `json:"change"`
+}
+
+// CredentialLeaseChangedPayload is sent with EventCredentialLeaseChanged.
+type CredentialLeaseChangedPayload struct {
+	PluginID     string                      `json:"pluginID"`
+	CredentialID credentialhost.CredentialID `json:"credentialID"`
 }

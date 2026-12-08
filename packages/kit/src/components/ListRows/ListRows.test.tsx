@@ -484,3 +484,26 @@ describe('the ListRows stylesheet', () => {
     }
   });
 });
+
+describe('a ListRow of a thing that is gone', () => {
+  it('marks the row removed for the stylesheet, and leaves a row that is there unmarked', () => {
+    const { container } = render(
+      <ListRows
+        label="Matching"
+        rows={[
+          { id: 'a', title: 'checkout-api', removed: true, tip: 'Removed Dec 4, 14:24' },
+          { id: 'b', title: 'checkout-db' },
+        ]}
+      />,
+    );
+
+    const rows = [...container.querySelectorAll('[data-ov-part="list-row"]')];
+    expect(rows.map((row) => row.getAttribute('data-ov-removed'))).toEqual(['true', null]);
+    expect(rows[0]?.getAttribute('data-ov-tip')).toBe('Removed Dec 4, 14:24');
+  });
+
+  it('strikes the title and mutes it, and nothing else of the row', () => {
+    const rule = cssRules(css).find((entry) => entry.selector === '.row[data-ov-removed=\'true\'] .title');
+    expect(rule?.declarations).toMatchObject({ color: 'var(--ov-fg-muted)', 'text-decoration': 'line-through' });
+  });
+});

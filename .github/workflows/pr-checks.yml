@@ -426,6 +426,9 @@ jobs:
 
       - name: Lint
         if: ${{ !cancelled() }}
+        # One eslint process reads every UI source in the repository, and its heap passes Node's default limit.
+        env:
+          NODE_OPTIONS: "--max-old-space-size=8192"
         run: task check:ui-lint
 
       # The kit's build, typecheck and stylelint already ran above (task packages, task check:ui-typecheck, task check:ui-lint).

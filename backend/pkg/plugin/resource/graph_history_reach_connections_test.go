@@ -1,0 +1,504 @@
+package resource
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/apperror"
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/internal/appstate"
+	logging "github.com/omniviewdev/plugin-sdk/log"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// A connection reads from the history only what it observes itself. Two connections of one plugin to the same cluster share one
+// environment, and so one history: one of them (full) can read everything, and records it; the other (restricted) is refused
+// by the plugin, because its credential reads less. What full recorded is not what restricted may read, and a read of the
+// restricted connection reaches only the populations that its own sources hold a complete listing of.
+
+const (
+	reachFull       = "conn-1"
+	reachRestricted = "conn-2"
+)
+
+// reachRig is an ingest of two connections over one history that they share, with a service that reads it.
+type reachRig struct {
+	*ingestRig
+	history  *sharedHistory
+	service  *GraphHistoryService
+	sessions map[string]scriptedSourceOpen
+}
+
+func newReachRig(t *testing.T, scope resourcev2.QueryScope, dimensions ...string) *reachRig {
+	t.Helper()
+	rig := newIngestRig(t, scope, dimensions...)
+	history := newSharedHistory()
+	rig.ingest = newGraphIngest(rig.ctrl, history, rig.settings, logging.NewNop(), rig.clock)
+	rig.ctrl.graphIngest.Store(rig.ingest)
+	t.Cleanup(func() {
+		assert.Empty(t, history.sink.violations(), "every frame the ingest sent is within the bounds of the history")
+	})
+	service := NewGraphHistoryService(func(context.Context, string, resourcev2.AccessRoute, resourcev2.ResourceReference) error { return nil },
+		invocation.NewScope(invocation.TrustedUI), ingestAdmitAll(), history, rig.settings, rig.ingest, nil, logging.NewNop())
+	return &reachRig{ingestRig: rig, history: history, service: service, sessions: make(map[string]scriptedSourceOpen)}
+}
+
+// session waits for the plugin to be asked for the session of a type of a connection, and returns it.
+func (r *reachRig) session(t *testing.T, connection, typ string) scriptedSourceOpen {
+	t.Helper()
+	key := connection + "/" + typ
+	deadline := time.After(10 * time.Second)
+	for {
+		if open, found := r.sessions[key]; found {
+			delete(r.sessions, key)
+			return open
+		}
+		select {
+		case open := <-r.provider.opens:
+			r.sessions[open.request.Target.Route.Connection+"/"+open.request.Target.Type] = open
+		case <-deadline:
+			t.Fatalf("no session of %q of %q was opened", typ, connection)
+		}
+	}
+}
+
+// refuseFor makes the plugin refuse the sessions of the types a connection's credential cannot read: every type when none is named.
+func (r *reachRig) refuseFor(connection string, types ...string) {
+	r.provider.refusing(func(request resourcev2.SourceOpenRequest) error {
+		if request.Target.Route.Connection == connection && (len(types) == 0 || slices.Contains(types, request.Target.Type)) {
+			return resourcev2.NewError("FORBIDDEN", "The credential of the connection cannot read this.")
+		}
+		return nil
+	})
+}
+
+// listed waits until the history has the nth listing of a type.
+func (r *reachRig) listed(t *testing.T, typ string, nth int) {
+	t.Helper()
+	require.Eventually(t, func() bool { return len(r.history.sink.of("end", typ)) >= nth }, 10*time.Second, time.Millisecond, "the listing %d of %s", nth, typ)
+}
+
+// recordFull connects the full connection and lists a node, and a pod that runs on it, to the history.
+func (r *reachRig) recordFull(t *testing.T) (scriptedSourceOpen, scriptedSourceOpen) {
+	t.Helper()
+	r.ingest.connectionReady("p1", reachFull)
+	nodes, pods := r.session(t, reachFull, "nodes"), r.session(t, reachFull, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted, ingestObservation(nodes, "node-1", "uid-n1", map[string]resourcev2.Value{}, map[string]string{"role": "worker"}))
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-p1", ingestNodeName("node-1"), map[string]string{"app": "web"}))
+	r.listed(t, "nodes", 1)
+	r.listed(t, "pods", 1)
+	return nodes, pods
+}
+
+// observes waits until a connection observes a type: the host holds a complete listing of it that the history took.
+func (r *reachRig) observes(t *testing.T, connection, typ string) {
+	t.Helper()
+	require.Eventually(t, func() bool { return r.reaches(connection, typ) }, 10*time.Second, time.Millisecond, "%s observes %s", connection, typ)
+}
+
+// reaches says whether a connection observes a type now, in some scope: whether a read of the connection may reach it.
+func (r *reachRig) reaches(connection, typ string) bool {
+	held := r.ingest.connection("p1", connection)
+	if held == nil {
+		return false
+	}
+	_, _, sources := held.decided()
+	source := sources[typ]
+	if source == nil {
+		return false
+	}
+	_, observing := source.observing()
+	return observing
+}
+
+// stopped waits until every type of a connection is stopped: the plugin refused each of its sessions.
+func (r *reachRig) stopped(t *testing.T, connection string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		recording := r.ingest.recording("p1", connection)
+		return len(recording.Types) > 0 && !slices.ContainsFunc(recording.Types, func(recorded GraphHistoryRecordedType) bool { return recorded.State != GraphHistoryTypeStopped })
+	}, 10*time.Second, time.Millisecond, "every type of %s is stopped", connection)
+}
+
+func reachTarget(connection string) GraphHistoryTarget {
+	return GraphHistoryTarget{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: connection}, Reference: nil}
+}
+
+func reachPod(connection, name string, scope ...resourcev2.ScopeEntry) GraphHistoryTarget {
+	reference := resourcev2.ResourceReference{
+		Address:     resourcev2.ResourceAddress{Provider: "p1", Authority: "authority:" + connection, Type: "pods", Scope: scope, ID: name},
+		Incarnation: nil,
+	}
+	return GraphHistoryTarget{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: connection}, Reference: &reference}
+}
+
+// reads is every read of the service about the pod "pod-1" and the connection, by name.
+func (r *reachRig) reads(connection string) map[string]func() error {
+	ctx := context.Background()
+	target, pod := reachTarget(connection), reachPod(connection, "pod-1")
+	return map[string]func() error{
+		"find": func() error {
+			_, err := r.service.Find(ctx, GraphHistoryFindRequest{Target: target, Type: "pods"})
+			return err
+		},
+		"find of the nodes": func() error {
+			_, err := r.service.Find(ctx, GraphHistoryFindRequest{Target: target, Type: "nodes"})
+			return err
+		},
+		"history": func() error {
+			_, err := r.service.History(ctx, GraphHistoryRequest{Target: pod})
+			return err
+		},
+		"neighbourhood": func() error {
+			_, err := r.service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: pod, Up: 1, Down: 1})
+			return err
+		},
+		"changes": func() error {
+			_, err := r.service.Changes(ctx, GraphHistoryChangesRequest{Target: pod, Up: 1, Down: 1})
+			return err
+		},
+		"coverage that discovers": func() error {
+			_, err := r.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: target})
+			return err
+		},
+		"coverage of a unit": func() error {
+			_, err := r.service.Coverage(ctx, GraphHistoryCoverageRequest{Target: target, Units: []GraphHistoryUnit{{Type: "pods"}}})
+			return err
+		},
+		"statement": func() error {
+			_, err := r.service.Statement(ctx, GraphHistoryStatementRequest{Target: target, Text: "MATCH (n) RETURN n"})
+			return err
+		},
+		"catalog": func() error {
+			_, err := r.service.Catalog(ctx, GraphHistoryCatalogRequest{Target: target})
+			return err
+		},
+	}
+}
+
+func TestGraphHistoryAConnectionThatCannotListAnythingReadsNothingOfWhatAnotherRecorded(t *testing.T) {
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	rig.refuseFor(reachRestricted)
+	rig.recordFull(t)
+	rig.ingest.connectionReady("p1", reachRestricted)
+	rig.stopped(t, reachRestricted)
+
+	// What the full connection reads is what it recorded, in the populations of its own sources.
+	for _, name := range slices.Sorted(maps.Keys(rig.reads(reachFull))) {
+		t.Run("full "+name, func(t *testing.T) {
+			require.NoError(t, rig.reads(reachFull)[name]())
+		})
+	}
+	assert.ElementsMatch(t, []graphhistory.Population{{Environment: "env-1", Type: "nodes", Scope: ""}, {Environment: "env-1", Type: "pods", Scope: ""}}, rig.history.allowOf("find"),
+		"the full connection may read the populations that its own sources listed")
+	asked := rig.history.readCount()
+
+	// The restricted connection observes nothing: every read of it is answered as of a type that was never recorded, and none
+	// reaches the history.
+	for _, name := range slices.Sorted(maps.Keys(rig.reads(reachRestricted))) {
+		t.Run("restricted "+name, func(t *testing.T) {
+			code := "NOT_FOUND"
+			if name == "history" || name == "neighbourhood" || name == "changes" {
+				code = "UNAVAILABLE" // a kind of the plan that the connection does not observe: to be asked again
+			}
+			assert.Equal(t, code, codeOf(t, rig.reads(reachRestricted)[name]()))
+		})
+	}
+	assert.Equal(t, asked, rig.history.readCount(), "a read that reaches nothing is never asked of the history")
+	for _, state := range rig.ingest.recording("p1", reachRestricted).Types {
+		assert.Equal(t, GraphHistoryTypeStopped, state.State, state.Type)
+	}
+
+	// Nor does it write into the history that it shares: a connection the plugin refuses lists nothing, so the populations that the
+	// full connection listed are neither begun again nor reset (which would say that nobody observes them) by it.
+	for _, typ := range []string{"nodes", "pods"} {
+		assert.Len(t, rig.history.sink.of("begin", typ), 1, typ+": only the full connection listed it")
+		assert.Empty(t, rig.history.sink.of("reset", typ), typ+": and the refusal of the other did not mark it as unobserved")
+	}
+}
+
+func TestGraphHistoryInfoTellsAConnectionThatReachesNothingNothingOfTheEnvironmentItShares(t *testing.T) {
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	details := NewGraphHistoryDetailsRecord(appstate.NewTestService(t).RootDir(), logging.NewNop())
+	rig.ingest.details = details
+	rig.refuseFor(reachRestricted)
+	rig.recordFull(t)
+	rig.ingest.connectionReady("p1", reachRestricted)
+	rig.stopped(t, reachRestricted)
+	// The plugin declared the pods sensitive after the host recorded their details, for each of the two connections.
+	for _, connection := range []string{reachFull, reachRestricted} {
+		for hours, mode := range []GraphHistoryDetails{GraphHistoryDetailsRecorded, GraphHistoryDetailsSensitive} {
+			details.observe("p1", connection, []detailsSeen{{typ: "pods", name: "pods", environment: "env-1", mode: mode}}, rig.clock.Now().Add(time.Duration(hours+1)*time.Hour))
+		}
+	}
+	ctx := context.Background()
+
+	full, err := rig.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachFull}})
+	require.NoError(t, err)
+	restricted, err := rig.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachRestricted}})
+	require.NoError(t, err)
+
+	assert.NotEmpty(t, full.HistoryStart, "a connection that reaches something is told since when it can read")
+	assert.Empty(t, restricted.HistoryStart, "one that reaches nothing is told nothing of the history it shares")
+	assert.NotEmpty(t, full.Usage.HistoryStart, "the usage of the history says when it began, to a connection that reads it")
+	assert.Empty(t, restricted.Usage.HistoryStart, "and not to one that reaches nothing of it: with one environment that is the very start")
+	assert.NotZero(t, restricted.Usage.UsedBytes, "the sizes stay")
+	require.NotNil(t, restricted.Recording)
+	assert.True(t, restricted.Recording.Connected)
+	for _, recorded := range restricted.Recording.Types {
+		assert.Equal(t, GraphHistoryTypeStopped, recorded.State, "and is told, type by type, that the host records nothing with it")
+		assert.Nil(t, recorded.OlderDetails, "and nothing of the older details that the history holds of the type")
+	}
+	pods := slices.IndexFunc(full.Recording.Types, func(recorded GraphHistoryRecordedType) bool { return recorded.Type == "pods" })
+	require.GreaterOrEqual(t, pods, 0)
+	assert.NotNil(t, full.Recording.Types[pods].OlderDetails, "a connection that observes the pods is told of them")
+}
+
+func TestGraphHistoryAConnectionReadsTheTypesItObservesAndNoOthers(t *testing.T) {
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	rig.refuseFor(reachRestricted, "nodes")
+	rig.recordFull(t)
+	rig.ingest.connectionReady("p1", reachRestricted)
+	pods := rig.session(t, reachRestricted, "pods")
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-p1", ingestNodeName("node-1"), map[string]string{"app": "web"}))
+	rig.observes(t, reachRestricted, "pods")
+	ctx := context.Background()
+	reads := rig.reads(reachRestricted)
+
+	require.NoError(t, reads["find"](), "the pods it lists are read")
+	assert.Equal(t, "NOT_FOUND", codeOf(t, reads["find of the nodes"]()), "the nodes its credential cannot read are not, whatever the other connection recorded of them")
+	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: ""}}, rig.history.allowOf("find"))
+
+	hood, err := rig.service.Neighbourhood(ctx, GraphHistoryNeighbourhoodRequest{Target: reachPod(reachRestricted, "pod-1"), Up: 1, Down: 1})
+	require.NoError(t, err)
+	require.Len(t, hood.Nodes, 1, "the node a pod runs on is of a type it does not observe: neither it nor the link to it is returned")
+	assert.Empty(t, hood.Edges)
+	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: ""}}, rig.history.allowOf("neighbourhood"))
+
+	statement, err := rig.service.Statement(ctx, GraphHistoryStatementRequest{Target: reachTarget(reachRestricted), Text: "MATCH (n) RETURN n"})
+	require.NoError(t, err)
+	assert.NotContains(t, string(statement.Envelope), "nodes/", "a statement reads nothing of the types outside the reach")
+	catalog, err := rig.service.Catalog(ctx, GraphHistoryCatalogRequest{Target: reachTarget(reachRestricted)})
+	require.NoError(t, err)
+	assert.Equal(t, []graphhistory.CatalogEntry{{Name: "pods", Count: 1}}, catalog.Types, "the counts of the kinds outside the reach are not told")
+	assert.Equal(t, []graphhistory.CatalogEntry{{Name: "app", Count: 1}}, catalog.LabelKeys, "nor the label keys of them")
+}
+
+func TestGraphHistoryAMemberScopedTypeIsReadOnlyInTheScopesItsOwnSourceListed(t *testing.T) {
+	selected := []string{"a", "b"}
+	scope := resourcev2.QueryScope{{Dimension: "namespace", Match: resourcev2.ScopeOneOf, Values: &selected}, {Dimension: "zone", Match: resourcev2.ScopeAny, Values: nil}}
+	rig := newReachRig(t, scope, "namespace", "zone")
+	rig.refuseFor(reachRestricted, "nodes")
+	podIn := func(open scriptedSourceOpen, namespace, name string) resourcev2.SourceObservation {
+		observation := ingestObservation(open, name, "uid-"+name, ingestNodeName("node-1"), nil)
+		observation.Record.Reference.Address.Scope = []resourcev2.ScopeEntry{{Dimension: "namespace", Value: namespace}, {Dimension: "zone", Value: "z"}}
+		return observation
+	}
+	rig.ingest.connectionReady("p1", reachFull)
+	nodes, pods := rig.session(t, reachFull, "nodes"), rig.session(t, reachFull, "pods")
+	ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, podIn(pods, "a", "pod-a"), podIn(pods, "b", "pod-b"))
+	rig.observes(t, reachFull, "pods")
+	rig.ingest.connectionReady("p1", reachRestricted)
+	restricted := rig.session(t, reachRestricted, "pods")
+	ingestSnapshot(restricted, resourcev2.EnumerationExhausted, podIn(restricted, "a", "pod-a"))
+	rig.observes(t, reachRestricted, "pods")
+	ctx := context.Background()
+	inA := []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "a"}, {Dimension: "zone", Value: "z"}}
+	inB := []resourcev2.ScopeEntry{{Dimension: "namespace", Value: "b"}, {Dimension: "zone", Value: "z"}}
+	every, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachRestricted), Type: "pods"})
+	require.NoError(t, err)
+	require.Len(t, every.Matches, 1, "a type written by the scopes its members name is read in the scopes the connection listed")
+	assert.Equal(t, "pod-a", every.Matches[0].Resource.Reference.Address.ID)
+	// From here the history answers whatever it holds, whatever the list says: what the connection did not list is refused by the host.
+	rig.history.lax = true
+	asked := rig.history.readCount()
+	_, err = rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachRestricted), Type: "pods", Scope: inB})
+	assert.Equal(t, "NOT_FOUND", codeOf(t, err), "a scope it did not list is not read, though another connection recorded it")
+	_, err = rig.service.History(ctx, GraphHistoryRequest{Target: reachPod(reachRestricted, "pod-b", inB...)})
+	assert.Equal(t, "NOT_FOUND", codeOf(t, err))
+	assert.Equal(t, asked, rig.history.readCount(), "the host refused both, and did not ask the history")
+	_, err = rig.service.History(ctx, GraphHistoryRequest{Target: reachPod(reachRestricted, "pod-a", inA...)})
+	require.NoError(t, err)
+	assert.Equal(t, []graphhistory.Population{{Environment: "env-1", Type: "pods", Scope: graphhistory.ScopeKey([]graphhistory.ScopeEntry{{Dimension: "namespace", Value: "a"}, {Dimension: "zone", Value: "z"}})}},
+		rig.history.allowOf("history"), "the allow list names the scope and no other")
+	both, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	require.NoError(t, err)
+	assert.Len(t, both.Matches, 2, "the connection that listed both reads both")
+}
+
+func TestGraphHistoryAnEnumerationThatWasNotCompleteIsNotAReach(t *testing.T) {
+	for name, test := range map[string]struct {
+		enumeration string
+		reached     bool
+		state       GraphHistoryTypeState
+	}{
+		"an exhaustive enumeration":      {resourcev2.EnumerationExhausted, true, GraphHistoryTypeRecording},
+		"a partial enumeration":          {resourcev2.EnumerationPartial, false, GraphHistoryTypeIncomplete},
+		"an enumeration that is unknown": {resourcev2.EnumerationUnknown, false, GraphHistoryTypeIncomplete},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newReachRig(t, resourcev2.QueryScope{})
+			rig.ingest.connectionReady("p1", reachFull)
+			nodes, pods := rig.session(t, reachFull, "nodes"), rig.session(t, reachFull, "pods")
+			ingestSnapshot(nodes, resourcev2.EnumerationExhausted)
+			ingestSnapshot(pods, test.enumeration, ingestObservation(pods, "pod-1", "uid-p1", ingestNodeName("node-1"), nil))
+			rig.listed(t, "pods", 1)
+			require.Eventually(t, func() bool {
+				return slices.ContainsFunc(rig.ingest.recording("p1", reachFull).Types, func(recorded GraphHistoryRecordedType) bool {
+					return recorded.Type == "pods" && recorded.State == test.state
+				})
+			}, 10*time.Second, time.Millisecond, "the host says what it does with a type that the connection reads, and with one it follows and cannot read: it does not say it records both")
+
+			_, err := rig.service.Find(context.Background(), GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+
+			if test.reached {
+				require.NoError(t, err)
+				return
+			}
+			assert.Equal(t, "NOT_FOUND", codeOf(t, err), "a connection that listed only part of a type does not read the rest of it from the history")
+		})
+	}
+}
+
+func TestGraphHistoryAReachEndsAtOnceWhenTheHistoryAsksForAListingAndReturnsWithTheListing(t *testing.T) {
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	rig.recordFull(t)
+	rig.observes(t, reachFull, "pods")
+	ctx := context.Background()
+	_, err := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	require.NoError(t, err)
+
+	// The history asks for the pods to be listed again, and the listing is held before the history takes it: until it is taken,
+	// the connection holds no listing of the pods that the history took.
+	release := rig.history.hold("pods")
+	t.Cleanup(release)
+	rig.history.sink.emit(graphhistory.Event{Kind: graphhistory.EventRelist, Population: graphhistory.Population{Environment: "env-1", Type: "pods", Scope: ""}, Relist: graphhistory.RelistStale})
+	_, err = rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+	assert.Equal(t, "NOT_FOUND", codeOf(t, err), "the very next read finds the pods out of reach, however soon it is made")
+	assert.False(t, rig.reaches(reachFull, "pods"))
+	assert.True(t, rig.reaches(reachFull, "nodes"), "and the types that the history did not ask about are still read")
+
+	// The listing is taken, and the reach returns with it.
+	release()
+	rig.listed(t, "pods", 2)
+	require.Eventually(t, func() bool {
+		_, readErr := rig.service.Find(ctx, GraphHistoryFindRequest{Target: reachTarget(reachFull), Type: "pods"})
+		return readErr == nil
+	}, 10*time.Second, time.Millisecond, "a reach is computed for every read, and nothing keeps it after the listing that gave it was outdated")
+}
+
+func TestGraphHistoryAListingThatARequestOutdatedWhileItWasWrittenIsNoReach(t *testing.T) {
+	source := newIngestSource(&ingestConnection{ctx: context.Background()}, ingestType{typ: "pods"}, "env-1", "r1", nil)
+	defer source.cancel()
+	listing := source.requested()
+
+	source.relistSoon()
+	source.listingTaken(listing, []string{""}, true)
+	units, observing := source.observing()
+	assert.False(t, observing, "a listing begun before the history asked is outdated by the ask: it is not one that the history took")
+	assert.Empty(t, units)
+	assert.Equal(t, GraphHistoryTypeStarting, source.status(), "and the type is not recording while it waits to be listed again")
+
+	source.listingTaken(source.requested(), []string{""}, true)
+	units, observing = source.observing()
+	assert.True(t, observing)
+	assert.Equal(t, []string{""}, units)
+	assert.Equal(t, GraphHistoryTypeRecording, source.status())
+
+	source.unobserved()
+	_, observing = source.observing()
+	assert.False(t, observing, "a reset ends it")
+
+	source.listingTaken(source.requested(), nil, false)
+	_, observing = source.observing()
+	assert.False(t, observing, "a listing that was not complete in any scope is no reach")
+	assert.True(t, source.following(), "though the source goes on following the type")
+	assert.Equal(t, GraphHistoryTypeIncomplete, source.status(), "and says so: it is not recording what it cannot read")
+}
+
+func TestOlderDetailsOfATypeAConnectionDoesNotObserveAreForTheHostWindowAndNotForAPlugin(t *testing.T) {
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	details := NewGraphHistoryDetailsRecord(appstate.NewTestService(t).RootDir(), logging.NewNop())
+	rig.ingest.details = details
+	rig.refuseFor(reachRestricted)
+	rig.recordFull(t)
+	rig.ingest.connectionReady("p1", reachRestricted)
+	rig.stopped(t, reachRestricted)
+	// The plugin declared the pods sensitive after the host recorded their details, for the connection that cannot read them.
+	for hours, mode := range []GraphHistoryDetails{GraphHistoryDetailsRecorded, GraphHistoryDetailsSensitive} {
+		details.observe("p1", reachRestricted, []detailsSeen{{typ: "pods", name: "pods", environment: "env-1", mode: mode}}, rig.clock.Now().Add(time.Duration(hours+1)*time.Hour))
+	}
+	ctx := context.Background()
+
+	// What a plugin's page is told of its connection holds nothing of the older details of a type the connection does not observe.
+	info, err := rig.service.Info(ctx, GraphHistoryInfoRequest{PluginID: "p1", Route: resourcev2.AccessRoute{Connection: reachRestricted}})
+	require.NoError(t, err)
+	require.NotNil(t, info.Recording)
+	for _, recorded := range info.Recording.Types {
+		assert.Nil(t, recorded.OlderDetails, recorded.Type)
+	}
+
+	// The host's window lists them all the same, and chooses for them: it reads only the host's record, and a person who cannot reach
+	// the system now may still want what the history holds of it removed.
+	listed, err := rig.service.ListOlderDetails(ctx)
+	require.NoError(t, err)
+	// The question is the history's, so every connection to its environment is listed with it, whether or not it reads the type.
+	at := slices.IndexFunc(listed, func(entry GraphHistoryConnectionOlderDetails) bool { return entry.Connection == reachRestricted })
+	require.GreaterOrEqual(t, at, 0, "the connection that cannot read the type is listed")
+	require.Len(t, listed[at].Types, 1)
+	assert.Equal(t, GraphHistoryOlderDetailsAwaiting, listed[at].Types[0].State)
+	removed, err := rig.service.RemoveOlderDetails(ctx, GraphHistoryOlderDetailsDecision{
+		Target: reachTarget(reachRestricted),
+		Types:  []GraphHistoryOlderDetailsQuestion{{Type: "pods", Stopped: listed[at].Types[0].Stopped}},
+	})
+	require.NoError(t, err)
+	require.Len(t, removed.Types, 1)
+	assert.Equal(t, GraphHistoryOlderDetailsRemoving, removed.Types[0].State)
+}
+
+func TestGraphHistoryAKindThatIsNotBeingReadJustNowIsAnsweredToAskAgainAndAKindOfNoPlanAsNeverRecorded(t *testing.T) {
+	rig := newReachRig(t, resourcev2.QueryScope{})
+	rig.ingest.connectionReady("p1", reachFull)
+	_, pods := rig.session(t, reachFull, "nodes"), rig.session(t, reachFull, "pods")
+	ctx := context.Background()
+	read := func(target GraphHistoryTarget) error {
+		_, err := rig.service.History(ctx, GraphHistoryRequest{Target: target})
+		return err
+	}
+	require.Eventually(t, func() bool {
+		return slices.ContainsFunc(rig.ingest.recording("p1", reachFull).Types, func(recorded GraphHistoryRecordedType) bool {
+			return recorded.Type == "pods" && recorded.State == GraphHistoryTypeStarting
+		})
+	}, 10*time.Second, time.Millisecond)
+
+	// The pods are in the plan of the connection and its session has not listed them yet: they cannot be read just now.
+	assert.Equal(t, "UNAVAILABLE", codeOf(t, read(reachPod(reachFull, "pod-1"))), "a page may ask again, and is not told that nothing was recorded")
+	secret := reachPod(reachFull, "key")
+	secret.Reference.Address.Type = "secrets"
+	assert.Equal(t, "NOT_FOUND", codeOf(t, read(secret)), "a kind that is in no plan of the connection was never recorded by it")
+
+	ingestSnapshot(pods, resourcev2.EnumerationExhausted, ingestObservation(pods, "pod-1", "uid-p1", ingestNodeName("node-1"), nil))
+	rig.observes(t, reachFull, "pods")
+	assert.NotEqual(t, "UNAVAILABLE", errorClassOf(read(reachPod(reachFull, "pod-1"))), "and once the listing is taken the pods are read")
+}
+
+// errorClassOf is the class of an error a window would be shown, and empty for none.
+func errorClassOf(err error) string {
+	if err == nil {
+		return ""
+	}
+	var shown *apperror.AppError
+	if errors.As(err, &shown) {
+		return shown.Code
+	}
+	return "OTHER"
+}

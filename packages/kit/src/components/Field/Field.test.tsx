@@ -97,6 +97,42 @@ describe('Field', () => {
     });
   });
 
+  describe('the info', () => {
+    it('is a mark after the label that holds the explanation in its tip, and the page holds none of it', () => {
+      const { container } = render(field({ info: 'The address of the API, with its scheme.' }));
+      const mark = screen.getByRole('img', { name: 'About API URL' });
+      expect(mark.getAttribute('data-ov-tip')).toBe('About API URL\nThe address of the API, with its scheme.');
+      expect(mark.getAttribute('tabindex')).toBe('0');
+      expect(part(container, 'help')).toBeNull();
+      expect([...(part(container, 'title')?.children ?? [])][0]).toBe(screen.getByText('API URL'));
+      // The label stays the name of the control: the mark stands beside it and not in it.
+      expect(screen.getByRole('textbox', { name: 'API URL' })).toBeTruthy();
+      expect(part(container, 'label')?.textContent).toBe('API URL');
+      // The sentence is in no element that is drawn: the tip and the two descriptions (the mark's and the control's) are the only places it stands.
+      expect([...container.querySelectorAll('[hidden]')].map((hidden) => hidden.textContent)).toEqual(['The address of the API, with its scheme.', 'The address of the API, with its scheme.']);
+    });
+
+    it('describes the control, ahead of the lane, with words that nobody sees', () => {
+      const { container } = render(field({ info: 'The address of the API.', message: { kind: 'hint', text: 'Include https://.' } }));
+      const control = screen.getByRole('textbox');
+      expect(description(control)).toBe('The address of the API. Include https://.');
+      const described = (control.getAttribute('aria-describedby') ?? '').split(' ')[0] ?? '';
+      expect(container.ownerDocument.getElementById(described)?.hasAttribute('hidden')).toBe(true);
+    });
+
+    it('follows the help in the control’s description when a field has both', () => {
+      render(field({ help: 'The address.', info: 'With its scheme.' }));
+      expect(description(screen.getByRole('textbox'))).toBe('The address. With its scheme.');
+    });
+
+    it('leaves a field whose info is empty as it was: no title lane, no mark, no description', () => {
+      const { container } = render(field({ info: '  ' }));
+      expect(part(container, 'title')).toBeNull();
+      expect(screen.queryByRole('img')).toBeNull();
+      expect(screen.getByRole('textbox').hasAttribute('aria-describedby')).toBe(false);
+    });
+  });
+
   describe('the message lane (design S127, A4)', () => {
     it('is not there for a field that has nothing to say, and is there, empty, for a field that can validate: its height is reserved', () => {
       const { container, rerender } = render(field());
@@ -423,6 +459,7 @@ type RowOptions = {
   readonly required?: boolean;
   readonly aside?: string;
   readonly help?: string;
+  readonly info?: string;
   readonly message?: FieldMessage;
   readonly lane?: boolean;
   readonly onRetry?: () => void;
@@ -457,6 +494,13 @@ describe('Field layout="row": a title, a description and the message lane on one
     const { container } = render(row());
     expect(partsOf(part(container, 'text'))).toEqual(['label']);
     expect(partsOf(part(container, 'control'))).toEqual(['input', 'trailing']);
+  });
+
+  it('puts the mark that explains the title in one lane with it, and draws no line for the explanation', () => {
+    const { container } = render(row({ info: 'The size of the text, in pixels.' }));
+    expect(partsOf(part(container, 'text'))).toEqual(['title']);
+    expect(partsOf(part(container, 'title'))).toEqual(['label', 'badge', 'span', 'span']);
+    expect(part(container, 'help')).toBeNull();
   });
 
   it('is the few elements it needs: the root, the two columns, the title, the control and the slot', () => {
@@ -661,6 +705,7 @@ describe('the examples of Field', () => {
         'Required',
         'WithAside',
         'WithHelp',
+        'WithInfo',
         'LaneHint',
         'LaneError',
         'LaneWarning',
@@ -688,6 +733,7 @@ describe('the examples of Field', () => {
         'RowWithTextInput',
         'RowWithSelect',
         'RowWithNumberInput',
+        'InfoInRow',
       ].sort(),
     );
   });

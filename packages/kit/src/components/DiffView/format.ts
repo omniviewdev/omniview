@@ -2,7 +2,7 @@
 // copy carries. Pure functions of the data, so that a test pins each. The caller's words (a key, a reason, a note) are never rewritten.
 import type { DiffCell, DiffCounts, DiffGroup, DiffRow, DiffRows, DiffUnchanged, DiffValue } from './types';
 
-export const SIGNS = { added: '+', removed: '\u2212', changed: '\u2260' } as const;
+export const SIGNS = { added: '+', removed: '\u2212', changed: '\u2260', same: '=' } as const;
 export const WORDS = { added: 'Added', removed: 'Removed', changed: 'Changed' } as const;
 
 /** The most characters of one value that are drawn: the rest is counted, so that nothing is cut without saying so. */

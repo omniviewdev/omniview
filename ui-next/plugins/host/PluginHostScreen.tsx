@@ -1,9 +1,12 @@
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
-import { NetworkerClient, WindowClient } from '@omniviewdev/runtime/api';
+import { GraphHistoryClient, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { isNativeWindow, loadNotices, loadSession, noticesStorage, resolveWindowName, windowStorage, type LoadedNotices, type LoadedSession } from '../../shell';
+import { graphHistoryOffer } from '../../graph';
+import { createRecordedStore } from '../../shell/settings/model/recordedConnections';
+import { runtimeClient } from '../../shell/settings/runtime';
 import { productionApi } from './connections';
 import { openExternal } from './openExternal';
 import { ExtensionAuthority } from './extensionAuthority';
@@ -17,6 +20,7 @@ import { attachLocalTerminal, localRestartTarget, restoreLocalTerminals, type Te
 import { loadAppTerminalChannels } from '../../shell/panel/terminal/terminalChannel';
 import { listenForLifecycle } from './lifecycle';
 import { PluginHost } from './PluginHost';
+import type { HistorySource } from './historyHost';
 import { PluginStore } from './pluginStore';
 import type { PortForwardNetwork } from './portForward';
 import { useHashLink } from './route';
@@ -62,6 +66,30 @@ async function showSettingsWindow(target?: string): Promise<void> {
 function closedId(data: unknown): string | undefined {
   return typeof data === 'object' && data !== null && 'id' in data && typeof data.id === 'string' && data.id !== '' ? data.id : undefined;
 }
+
+/**
+ * What the window's history handles are made over (`ContextV1.history`, `historyHost.ts`): the runtime's own reads of the history and its resolution of the authority that is current, as they are, and the setting that says which connections the person records, read as the Settings page reads it.
+ * The reads are called when a page asks, not when this file is loaded, and answer the client's own promise that can be cancelled: an async wrapper would drop its `cancel`.
+ */
+const historySource: HistorySource = {
+  reads: {
+    /* eslint-disable @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away */
+    info: (request) => GraphHistoryClient.Info(request),
+    neighbourhood: (request) => GraphHistoryClient.Neighbourhood(request),
+    changes: (request) => GraphHistoryClient.Changes(request),
+    coverage: (request) => GraphHistoryClient.Coverage(request),
+    history: (request) => GraphHistoryClient.History(request),
+    find: (request) => GraphHistoryClient.Find(request),
+    /* eslint-enable @typescript-eslint/promise-function-async */
+  },
+  authority: {
+    // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away
+    resolve: (plugin, request) => ResourceClient.ResolveTarget(plugin, request),
+  },
+  recorded: createRecordedStore(runtimeClient()),
+  // graph-history: remove at publication
+  offered: () => graphHistoryOffer.unavailable() === undefined,
+};
 
 /**
  * The host's networker as a page's forward reaches it (`ctx.panel.ports.forward`, and the `stop` of the forward it answers): the runtime's own calls, as they are, and nothing decided here. `start` is the typed start: the plugin and the
@@ -134,8 +162,10 @@ const loadWindowScopes = async (): Promise<LoadedScopes> => loadScopesWithin(sco
  * is bounded (`READ_DEADLINE_MS`) and never fails, so the window is never held back by it for longer than that, and never blank for good. The capabilities of the window's terminals are read from the tab's own storage (`loadAppTerminalChannels`: synchronous, never failing), so that the terminals the window left are found from the first frame.
  *
  * What a person turned off (`extensionSettings`: the host's settings `extensions.*`) is read beside the first paint and told to the authority, which places no contribution until it has been told (`awaitSwitches`): the window is drawn at once, and an extension turned off is never placed, not even for the moment the host takes to say so. The wait is bounded (`SETTLE_MS`) and never fails: a host that does not answer leaves everything on until it does.
+ *
+ * `statusItems` is what the entry adds to the window's status bar, beside the bell (`PluginHostProps.statusItems`): the profiling build's indicator today. Absent: nothing.
  */
-export function PluginHostScreen() {
+export function PluginHostScreen({ statusItems }: { readonly statusItems?: ReactNode }) {
   const [store] = useState(() => new PluginStore());
   const [onCloseWindow] = useState(() => (isNativeWindow() ? closeWindow : undefined));
   const [windows] = useState(() => (isNativeWindow() ? windowService : undefined));
@@ -188,7 +218,9 @@ export function PluginHostScreen() {
   useEffect(() => {
     let current = true;
     const channels = loadAppTerminalChannels();
-    void Promise.all([loadWindowSession(), loadWindowNotices(), loadWindowScopes()]).then(([session, notices, savedScopes]) => {
+    // The offer of the Graph page is waited for beside them (bounded, and it never rejects): a saved tab of a page the build does not have is dropped as the tabs come back, which is when the answer is needed.
+    // graph-history: remove at publication: the wait for the offer goes with `graphHistoryOffer`.
+    void Promise.all([loadWindowSession(), loadWindowNotices(), loadWindowScopes(), graphHistoryOffer.settle()]).then(([session, notices, savedScopes]) => {
       if (current) {
         // When the window attaches, the Terminal tool asks the host for the terminals this window left (`restoreLocalTerminals`), and a terminal another tab took over is attached again (`attachLocalTerminal`) and an ended one is started again in its tab (`localRestartTarget`), all
         // through the page's channels, which hold the capabilities. A stream that drops is connected again by its own feed, so there is no signal to forward. A link a person follows in a terminal opens in the system browser (`openExternal`).
@@ -244,6 +276,8 @@ export function PluginHostScreen() {
               terminals={loaded.terminals}
               activity={activity.feed}
               networker={networker}
+              statusItems={statusItems}
+              history={historySource}
             />
           )}
         </ActivityProvider>

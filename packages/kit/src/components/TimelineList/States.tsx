@@ -7,7 +7,7 @@ import type { IconName } from '../Icon';
 import { Notice } from '../Notice';
 import styles from './TimelineList.module.css';
 import type { HistoryAction, HistoryEmptyReason } from './types';
-import { RETRY, failedTitle, loadingName, type Nouns } from './words';
+import { DETAILS, RETRY, failedTitle, loadingName, type Nouns } from './words';
 
 /** The widths of the bars of the skeleton: a fixed set, so that it is the same placeholder every time. */
 const BARS = [78, 62, 70, 54] as const;
@@ -42,8 +42,8 @@ const EMPTY_GLYPH: Readonly<Record<HistoryEmptyReason, IconName>> = {
   'before-start': 'history',
 };
 
-/** No rows, and why, in the caller's words. The reason picks the glyph and `data-ov-why`, so that the three never look alike. A polite status: it answers a query. */
-export function EmptyBody({ why, title, text, action }: { readonly why: HistoryEmptyReason; readonly title: string; readonly text: string; readonly action: HistoryAction | undefined }) {
+/** No rows, and why: the reason picks the glyph and `data-ov-why`, so that the three never look alike, and the title says it in a few words. The caller's sentence is optional, and a surface that carries no prose leaves it out. A polite status: it answers a query. */
+export function EmptyBody({ why, title, text, action }: { readonly why: HistoryEmptyReason; readonly title: string; readonly text: string | undefined; readonly action: HistoryAction | undefined }) {
   return (
     <div className={styles.state} role="status" data-ov-part="empty" data-ov-why={why}>
       <EmptyState icon={EMPTY_GLYPH[why]} title={title} hint={text} action={action} />
@@ -55,13 +55,13 @@ export function EmptyBody({ why, title, text, action }: { readonly why: HistoryE
 export function NothingBody() {
   return (
     <div className={styles.state} role="status" data-ov-part="nothing">
-      <EmptyState icon="circle-minus" title="Nothing to show" hint="This list has no rows." />
+      <EmptyState icon="circle-minus" title="Nothing to show" />
     </div>
   );
 }
 
-/** A read failed: one notice, with what went wrong and a way to try again. It is an alert, because it appears after something the person asked for. */
-export function FailedBody({ nouns, message, onRetry }: { readonly nouns: Nouns; readonly message: string; readonly onRetry: () => void }) {
+/** A read failed: one notice with its title and a way to try again, an alert because it appears after something the person asked for. What went wrong, when the caller says it, is behind a Details button: the notice stays one line until it is opened. */
+export function FailedBody({ nouns, message, onRetry }: { readonly nouns: Nouns; readonly message: string | undefined; readonly onRetry: () => void }) {
   return (
     <div className={styles.failure} data-ov-part="failed">
       <Notice
@@ -73,15 +73,14 @@ export function FailedBody({ nouns, message, onRetry }: { readonly nouns: Nouns;
             {RETRY}
           </Button>
         }
-      >
-        {message}
-      </Notice>
+        details={message === undefined ? undefined : { label: DETAILS, text: message }}
+      />
     </div>
   );
 }
 
 type FooterProps = {
-  /** The count, in the footer's own words: `Showing 11 of 11 changes`. */
+  /** The count, in the footer's own words: `11 changes`, `500 of 1,204+ changes`. */
   readonly text: string;
   /** The list holds part of what exists: the count is a warning. */
   readonly partial: boolean;

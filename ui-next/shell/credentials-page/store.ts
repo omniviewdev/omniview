@@ -1,0 +1,620 @@
+import { parseAppError } from '@omniviewdev/runtime/ui/v1';
+import type { ConnectionsState, ConnectionsStore } from '../../plugins/host/connections';
+import { faceOf } from '../../plugins/host/connections/words';
+import { failureOf } from './core/errors';
+import { bodyOf, type Body } from './core/body';
+import { panelOf, rowsOfAll } from './core/model';
+import { isNothing, NOTHING, wantsAfter, type Occurrence, type Wants } from './core/plan';
+import { bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
+import { BOUNDS, plain } from './core/text';
+import type { ConnectionName, ConnectionNames, CredentialEvent, CredentialPlugin, CredentialsClient, Failure, PluginFacts, PluginProblem, Row, StorePanel, StoreStatus } from './core/types';
+
+// What the Credentials page holds: what the host said of the store and of every credential-capable plugin's credentials and bindings, what the person chose to see, and what is being read. A framework-free store over the credential service's seam
+// (`CredentialsClient`) and the window's connections, so that the page costs nothing while it is not on screen.
+//
+// IT LISTENS ONLY WHILE SOMEBODY LISTENS TO IT (a page that is hidden holds no subscription: React releases its effects). The first listener subscribes to the host's events, the inventory and the connections, and reads everything; the last one removes them all, cancels
+// what is pending and clears its timers, and what was read stays, so a page shown again has its rows at once while it reads again. There is no timer, no polling and no read on focus: the page reads when it is shown, when a person asks (`refresh`, `retry`) and when the host
+// says something changed (the events, 100 ms after the first of a burst, as the connection store reads).
+//
+// READS ARE SERIAL AND CAN BE GIVEN UP. A read of the credentials may raise the keychain's prompt, which holds the store's lock for as long as the person takes: the status, every other plugin's reads and the start of a connection wait behind it. So one call is pending at a time, a
+// call that is pending for `WAIT_MS` says so (`waiting`, and the page offers to stop waiting: `cancel`), and nothing retries by itself. The lists are read only while the store is usable, or when a person asks and the store says that trying again can help (it is the list that
+// raises the prompt that unlocks a store that is locked).
+
+/** The window's connections, as far as the page reads them: what they are called and where they stand. */
+export type ConnectionSource = Pick<ConnectionsStore, 'getSnapshot' | 'subscribe'>;
+
+/** Runs `run` after `ms` milliseconds; answers the function that cancels it. */
+export type Schedule = (run: () => void, ms: number) => () => void;
+
+const timeout: Schedule = (run, ms) => {
+  const handle = setTimeout(run, ms);
+  return () => {
+    clearTimeout(handle);
+  };
+};
+
+/** How long a burst of events is gathered before the one read it asks for, as the connection store does. */
+export const COALESCE_MS = 100;
+
+/** How long a read may be pending before the page says it is waiting (a keychain's prompt takes as long as the person takes; a read that is quick never says it). */
+export const WAIT_MS = 750;
+
+export type CredentialsSnapshot = {
+  /** The first read has ended, whatever it came to. Until then there is nothing to say of the credentials, and the page says it is loading. */
+  readonly loaded: boolean;
+  /** The list of credential-capable plugins: not read yet, read, or its last read failed. */
+  readonly inventory: 'loading' | 'ready' | 'failed';
+  /** What the host said of the store: undefined until it has said it. */
+  readonly status: StoreStatus | undefined;
+  /** The store's state when it cannot be used: none while it is usable or not known. */
+  readonly panel: StorePanel | undefined;
+  /** What the main area is: the skeleton, the list, or one centred panel. */
+  readonly body: Body;
+  /** The last read of the status failed. */
+  readonly statusFailed: boolean;
+  /** A read is pending now. */
+  readonly reading: boolean;
+  /** A read has been pending for `WAIT_MS`: the keychain may be asking, and the person may stop waiting. */
+  readonly waiting: boolean;
+  /** A person stopped the read, so what is shown may be incomplete. */
+  readonly cancelled: boolean;
+  /** The events connection dropped and came back: what was told meanwhile is lost, and what is shown may be out of date. */
+  readonly stale: boolean;
+  /** The plugins whose lists could not be read, in the host's words, and a person's Retry for each. */
+  readonly problems: readonly PluginProblem[];
+  /** How many plugins declare the credential capability. */
+  readonly plugins: number;
+  /** Every row, in the order the list opens in: filtering and sorting are the list's. */
+  readonly rows: readonly Row[];
+  /** The row the detail shows: the one the person chose while it is there, else the first row, and none once the person closed the detail. */
+  readonly selected: Row | undefined;
+};
+
+export type CredentialsStore = {
+  readonly subscribe: (listener: () => void) => () => void;
+  readonly getSnapshot: () => CredentialsSnapshot;
+  /** A person asks to read everything again (Refresh): the status, then each plugin's credentials and bindings. A locked store is tried, which may raise the keychain's prompt. Resolves when the read is over, and never rejects. */
+  readonly refresh: () => Promise<void>;
+  /** A person asks to read one plugin's credentials and bindings again (Retry). */
+  readonly retry: (plugin: string) => void;
+  /** A person stops waiting for what is pending, and what is wanted after it. Nothing is read again until somebody asks. */
+  readonly cancel: () => void;
+  /** The person chose a credential to see. */
+  readonly select: (key: string) => void;
+  /** The person closed the detail: nothing is shown until another credential is chosen. */
+  readonly dismiss: () => void;
+};
+
+export type CredentialsStoreDeps = {
+  readonly client: CredentialsClient;
+  readonly connections: ConnectionSource;
+  /** Default: the platform's timers. */
+  readonly schedule?: Schedule | undefined;
+};
+
+const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** By name as plain text (a machine's locale moves no row), then id. */
+const byName = (a: { readonly name: string; readonly id: string }, b: { readonly name: string; readonly id: string }): number => raw(a.name.toLowerCase(), b.name.toLowerCase()) || raw(a.name, b.name) || raw(a.id, b.id);
+
+/** The window's connections as the page asks for them: by plugin and key, with the name a person reads (a connection's name is what a person or a plugin wrote, so it is cleaned like any other text) and the word of where it stands. The key is only what the two lists are matched by. */
+function namesOf(state: ConnectionsState): ConnectionNames {
+  const byKey = new Map<string, ConnectionName>();
+  for (const connection of state.connections) {
+    byKey.set(JSON.stringify([connection.plugin, connection.key]), { name: plain(connection.name, BOUNDS.label), face: faceOf(connection.state) });
+  }
+
+  return { loaded: state.loaded, find: (plugin, key) => byKey.get(JSON.stringify([plugin, key])) };
+}
+
+/** What one step of a read is: the list of plugins, the status and every plugin, the status alone, or the lists of one plugin. */
+type Step = 'inventory' | 'all' | 'status' | { readonly plugin: string; readonly credentials: boolean; readonly bindings: boolean };
+
+const NO_IDS: ReadonlySet<string> = new Set<string>();
+
+export function createCredentialsStore({ client, connections, schedule = timeout }: CredentialsStoreDeps): CredentialsStore {
+  const listeners = new Set<() => void>();
+  let status: StoreStatus | undefined;
+  let statusFailed = false;
+  let inventory: CredentialsSnapshot['inventory'] = 'loading';
+  let plugins: readonly PluginFacts[] = [];
+  /** The credential the person chose; `undefined`: none chosen yet (the first shows); `null`: the person closed the detail. */
+  let selectedKey: string | null | undefined;
+  /** Callers of `refresh` that wait for the read to end. */
+  let waiters: Array<() => void> = [];
+  let loaded = false;
+  let reading = false;
+  let waiting = false;
+  let cancelled = false;
+  let stale = false;
+  let wants: Wants = NOTHING;
+  let person = false;
+  let listening = false;
+  /** One for each time the store starts and stops listening: a read that began in another is no longer anyone's, and changes nothing. */
+  let epoch = 0;
+  let running = -1;
+  let controller: AbortController | undefined;
+  let stops: Array<() => void> = [];
+  let stopTimer: (() => void) | undefined;
+  let stopWaiting: (() => void) | undefined;
+  let revision = 0;
+  let cached: { readonly revision: number; readonly value: CredentialsSnapshot } | undefined;
+  let named: { readonly state: ConnectionsState; readonly names: ConnectionNames } | undefined;
+
+  const changed = (): void => {
+    revision += 1;
+    for (const listener of [...listeners]) {
+      listener();
+    }
+  };
+
+  /** Lets the callers of `refresh` go: the read they asked for is over, or nobody listens any more. */
+  const release = (): void => {
+    const held = waiters;
+    waiters = [];
+    for (const resolve of held) {
+      resolve();
+    }
+  };
+
+  const patch = (id: string, change: Partial<PluginFacts>): void => {
+    plugins = plugins.map((plugin) => (plugin.id === id ? { ...plugin, ...change } : plugin));
+  };
+
+  const setPlugins = (list: readonly CredentialPlugin[]): void => {
+    const held = new Map(plugins.map((plugin) => [plugin.id, plugin]));
+    plugins = [...list].sort(byName).map((plugin) => {
+      const before = held.get(plugin.id);
+      return { id: plugin.id, name: plugin.name, running: plugin.running, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
+    });
+  };
+
+  /** Waits for a call, and says that the page is waiting when the call has been pending for `WAIT_MS`. */
+  const awaiting = async <T>(call: Promise<T>): Promise<T> => {
+    stopWaiting = schedule(() => {
+      waiting = true;
+      changed();
+    }, WAIT_MS);
+    try {
+      return await call;
+    } finally {
+      stopWaiting?.();
+      stopWaiting = undefined;
+      if (waiting) {
+        waiting = false;
+        changed();
+      }
+    }
+  };
+
+  /** What a rejection came to. A read that was cancelled leaves the page as it is, incomplete and saying so; a refusal of the store means its state may have changed, so the status is read again. */
+  const refused = (error: unknown, run: number): Failure | undefined => {
+    if (run !== epoch) {
+      return undefined;
+    }
+
+    const failure = failureOf(parseAppError(error));
+    if (failure.kind === 'cancelled') {
+      cancelled = true;
+      wants = NOTHING;
+      changed();
+    }
+
+    return failure;
+  };
+
+  const readStatus = async (run: number, signal: AbortSignal): Promise<StoreStatus | undefined> => {
+    try {
+      const next = statusOf(await awaiting(client.status(signal)));
+      if (run !== epoch) {
+        return undefined;
+      }
+
+      status = next;
+      statusFailed = false;
+      changed();
+      return next;
+    } catch (error) {
+      const failure = refused(error, run);
+      if (failure !== undefined && failure.kind !== 'cancelled') {
+        statusFailed = true;
+        changed();
+      }
+
+      return undefined;
+    }
+  };
+
+  /** The connections of a plugin whose record of bindings fails authentication: the list of every connection cannot name one, so each connection the window lists for the plugin is asked. */
+  const damagedOf = async (plugin: string, run: number, signal: AbortSignal): Promise<readonly string[]> => {
+    const found: string[] = [];
+    for (const connection of connections.getSnapshot().connections.filter((candidate) => candidate.plugin === plugin)) {
+      try {
+        const own = bindingsOf(await awaiting(client.bindings(plugin, connection.key, signal)));
+        if (run !== epoch) {
+          return found;
+        }
+
+        if (own.some((binding) => binding.damaged)) {
+          found.push(connection.key);
+        }
+      } catch (error) {
+        // A connection that could not be asked leaves its record unnamed. Only a person's stop ends the read.
+        if (refused(error, run)?.kind === 'cancelled') {
+          return found;
+        }
+      }
+    }
+
+    return found;
+  };
+
+  /** One plugin's credentials, then its bindings. A refusal of the credentials leaves the bindings (the same cause would refuse them); the plugins after it are read all the same. */
+  const readPlugin = async (plugin: string, want: { readonly credentials: boolean; readonly bindings: boolean }, run: number, signal: AbortSignal): Promise<void> => {
+    if (want.credentials) {
+      try {
+        const credentials = credentialsOf(await awaiting(client.credentials(plugin, signal)));
+        if (run !== epoch) {
+          return;
+        }
+
+        patch(plugin, { credentials, problem: undefined });
+        changed();
+      } catch (error) {
+        const failure = refused(error, run);
+        if (failure !== undefined && failure.kind !== 'cancelled') {
+          patch(plugin, { problem: { kind: failure.kind, text: failure.text } });
+          if (failure.kind === 'store') {
+            wants = { ...wants, status: true };
+          }
+
+          changed();
+        }
+
+        return;
+      }
+    }
+
+    if (want.bindings) {
+      try {
+        const bindings = bindingsOf(await awaiting(client.bindings(plugin, '', signal)));
+        if (run !== epoch) {
+          return;
+        }
+
+        const damaged = bindings.some((binding) => binding.damaged) ? await damagedOf(plugin, run, signal) : [];
+        if (run !== epoch) {
+          return;
+        }
+
+        patch(plugin, { bindings, damaged, problem: undefined });
+        changed();
+      } catch (error) {
+        const failure = refused(error, run);
+        if (failure !== undefined && failure.kind !== 'cancelled') {
+          patch(plugin, { problem: { kind: failure.kind, text: failure.text } });
+          if (failure.kind === 'store') {
+            wants = { ...wants, status: true };
+          }
+
+          changed();
+        }
+      }
+    }
+  };
+
+  /** The status, then each plugin's lists when the store can be read: usable, or locked and a person asked (the list is what raises the prompt that unlocks it). */
+  const readAll = async (run: number, signal: AbortSignal): Promise<void> => {
+    const now = await readStatus(run, signal);
+    if (now === undefined) {
+      return;
+    }
+
+    if (now.usable || (person && now.recovery === 'retry')) {
+      for (const plugin of plugins.map(({ id }) => id)) {
+        if (run !== epoch || signal.aborted) {
+          return;
+        }
+
+        await readPlugin(plugin, { credentials: true, bindings: true }, run, signal);
+      }
+
+      if (!now.usable && run === epoch && !signal.aborted) {
+        // The lists may have unlocked it, and the host told the window when its state moved: the status is the one thing read to be sure.
+        await readStatus(run, signal);
+      }
+    }
+
+    if (run === epoch && !signal.aborted) {
+      stale = false;
+      changed();
+    }
+  };
+
+  /** The list of plugins that declare the capability. A plugin that is new is read, when the store can be. */
+  const readInventory = async (run: number, signal: AbortSignal): Promise<void> => {
+    try {
+      const list = pluginsOf(await awaiting(client.plugins(signal)));
+      if (run !== epoch) {
+        return;
+      }
+
+      const known = new Set(plugins.map(({ id }) => id));
+      setPlugins(list);
+      inventory = 'ready';
+      const fresh = plugins.filter(({ id }) => !known.has(id)).map(({ id }) => id);
+      if (status?.usable === true && fresh.length > 0) {
+        wants = { ...wants, credentials: new Set([...wants.credentials, ...fresh]), bindings: new Set([...wants.bindings, ...fresh]) };
+      }
+
+      changed();
+    } catch (error) {
+      const failure = refused(error, run);
+      if (failure !== undefined && failure.kind !== 'cancelled') {
+        inventory = 'failed';
+        changed();
+      }
+    }
+  };
+
+  /** The next thing wanted, and it is no longer wanted. */
+  const next = (): Step | undefined => {
+    if (wants.reset) {
+      wants = { ...wants, reset: false, all: true };
+      plugins = plugins.map((plugin) => ({ ...plugin, credentials: undefined, bindings: undefined, damaged: [], problem: undefined }));
+      selectedKey = undefined;
+      changed();
+    }
+
+    if (wants.inventory) {
+      wants = { ...wants, inventory: false };
+      return 'inventory';
+    }
+
+    if (wants.all) {
+      wants = { ...wants, all: false, status: false, credentials: NO_IDS, bindings: NO_IDS };
+      return 'all';
+    }
+
+    if (wants.status) {
+      wants = { ...wants, status: false };
+      return 'status';
+    }
+
+    const at = plugins.find(({ id }) => wants.credentials.has(id) || wants.bindings.has(id));
+    if (at === undefined) {
+      wants = { ...wants, credentials: NO_IDS, bindings: NO_IDS };
+      return undefined;
+    }
+
+    const step: Step = { plugin: at.id, credentials: wants.credentials.has(at.id), bindings: wants.bindings.has(at.id) };
+    wants = { ...wants, credentials: new Set([...wants.credentials].filter((id) => id !== at.id)), bindings: new Set([...wants.bindings].filter((id) => id !== at.id)) };
+    return step;
+  };
+
+  const perform = async (step: Step, run: number, signal: AbortSignal): Promise<void> => {
+    if (step === 'inventory') {
+      await readInventory(run, signal);
+    } else if (step === 'all') {
+      await readAll(run, signal);
+    } else if (step === 'status') {
+      const before = status;
+      const now = await readStatus(run, signal);
+      if (run === epoch && now?.usable === true && before !== undefined && !before.usable) {
+        wants = { ...wants, all: true };
+      }
+    } else if (status?.usable === true || person) {
+      // The lists of a store that is not usable are read only for a person: a read that nobody asked for must not raise the keychain's prompt.
+      await readPlugin(step.plugin, step, run, signal);
+    }
+  };
+
+  /** Reads what is wanted, one call at a time, until nothing is. */
+  const drain = async (): Promise<void> => {
+    if (!listening || running === epoch) {
+      return;
+    }
+
+    const run = epoch;
+    running = run;
+    const own = new AbortController();
+    controller = own;
+    reading = true;
+    changed();
+    try {
+      for (let step = next(); step !== undefined; step = next()) {
+        if (run !== epoch || own.signal.aborted) {
+          break;
+        }
+
+        await perform(step, run, own.signal);
+      }
+    } finally {
+      if (run === epoch) {
+        running = -1;
+        controller = undefined;
+        reading = false;
+        waiting = false;
+        person = false;
+        loaded = true;
+        changed();
+        release();
+      }
+    }
+  };
+
+  /** Events are gathered for `COALESCE_MS` after the first of a burst, and read once. */
+  const gather = (): void => {
+    if (!listening || stopTimer !== undefined) {
+      return;
+    }
+
+    stopTimer = schedule(() => {
+      stopTimer = undefined;
+      void drain();
+    }, COALESCE_MS);
+  };
+
+  const want = (event: Occurrence): void => {
+    wants = wantsAfter(wants, event);
+    if (!isNothing(wants)) {
+      gather();
+    }
+  };
+
+  const hear = (event: CredentialEvent): void => {
+    if (event.kind !== 'status') {
+      want(event);
+      return;
+    }
+
+    // The new state is in the event: it is the banner at once, and a store that became usable is read.
+    const before = status;
+    status = statusOf(event.status);
+    statusFailed = false;
+    if (status.usable && before !== undefined && !before.usable) {
+      wants = { ...wants, all: true };
+      gather();
+    }
+
+    changed();
+  };
+
+  const start = (): void => {
+    listening = true;
+    epoch += 1;
+    cancelled = false;
+    person = false;
+    stops = [
+      client.onEvent(hear),
+      client.onInventoryChanged(() => {
+        want({ kind: 'inventory' });
+      }),
+      connections.subscribe(changed),
+    ];
+    if (client.onReconnect !== undefined) {
+      stops.push(client.onReconnect(() => {
+        // Nothing told while the connection was down is replayed: what is shown may be out of date, and the status (which never prompts) is read to say whether the store is still what it was.
+        stale = true;
+        want({ kind: 'reconnect' });
+        changed();
+      }));
+    }
+
+    wants = { ...wants, inventory: true, all: true };
+    changed();
+    void drain();
+  };
+
+  const stop = (): void => {
+    listening = false;
+    epoch += 1;
+    for (const undo of stops) {
+      undo();
+    }
+
+    stops = [];
+    stopTimer?.();
+    stopTimer = undefined;
+    stopWaiting?.();
+    stopWaiting = undefined;
+    controller?.abort();
+    controller = undefined;
+    running = -1;
+    wants = NOTHING;
+    reading = false;
+    waiting = false;
+    person = false;
+    release();
+  };
+
+  const build = (): CredentialsSnapshot => {
+    const state = connections.getSnapshot();
+    if (named?.state !== state) {
+      named = { state, names: namesOf(state) };
+    }
+
+    const rows = rowsOfAll(plugins, named.names);
+    const panel = status === undefined ? undefined : panelOf(status);
+    return {
+      loaded,
+      inventory,
+      status,
+      panel,
+      body: bodyOf({ loaded, inventory, plugins: plugins.length, store: panel, statusFailed, waiting, cancelled, rows }),
+      statusFailed,
+      reading,
+      waiting,
+      cancelled,
+      stale,
+      problems: plugins.flatMap((plugin) => (plugin.problem === undefined ? [] : [{ plugin: plugin.id, pluginName: plugin.name, problem: plugin.problem }])),
+      plugins: plugins.length,
+      rows,
+      selected: selectedKey === null ? undefined : rows.find((row) => row.key === selectedKey) ?? rows[0],
+    };
+  };
+
+  return {
+    subscribe: (listener) => {
+      listeners.add(listener);
+      if (listeners.size === 1) {
+        start();
+      }
+
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) {
+          stop();
+        }
+      };
+    },
+    getSnapshot: () => {
+      if (cached?.revision !== revision) {
+        cached = { revision, value: build() };
+      }
+
+      return cached.value;
+    },
+    refresh: async () => {
+      if (!listening) {
+        return;
+      }
+
+      cancelled = false;
+      person = true;
+      wants = { ...wants, inventory: true, all: true };
+      const over = new Promise<void>((resolve) => {
+        waiters.push(resolve);
+      });
+      void drain();
+      await over;
+    },
+    retry: (plugin) => {
+      if (!listening) {
+        return;
+      }
+
+      cancelled = false;
+      person = true;
+      wants = { ...wants, credentials: new Set([...wants.credentials, plugin]), bindings: new Set([...wants.bindings, plugin]) };
+      void drain();
+    },
+    cancel: () => {
+      if (!listening || !reading) {
+        return;
+      }
+
+      person = false;
+      wants = NOTHING;
+      controller?.abort();
+    },
+    select: (key) => {
+      selectedKey = key;
+      changed();
+    },
+    dismiss: () => {
+      selectedKey = null;
+      changed();
+    },
+  };
+}

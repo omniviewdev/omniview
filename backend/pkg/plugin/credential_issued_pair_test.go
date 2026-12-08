@@ -368,8 +368,8 @@ func TestALeaseThatTheHostRefusesServesNothingAndIsToldAsACredentialThatCannotBe
 	ic.bindAndStart(ic.recipe("overlong"), "conn-2")
 
 	require.Equal(t, "err:Unavailable", ic.check("conn-1"), "a lease that is shorter than the host serves")
-	require.Equal(t, "err:Unavailable", ic.check("conn-2"),
-		"and one that the issuer's own SDK refused for its life, which it tells as Internal: not the data loss of the host's client")
+	require.Equal(t, "err:reauthentication-required", ic.check("conn-2"),
+		"and one that the issuer's own SDK refused for its life, which it tells as data loss since plugin-sdk v0.32.1 (it told Internal before), as the host's client always has: refused for good, so the recipe needs attention")
 	require.Len(t, ic.issues(), 2)
 	ic.requireNothingLeaked()
 }
@@ -465,6 +465,7 @@ func TestTheUninstallOfTheIssuerErasesTheRecipesThatNameItAndTheConnectionIsTold
 	require.Equal(t, "err:credential-required", ic.check("conn-1"))
 }
 
+// Each plugin agrees the extensions of the role that it declares and no others: the issuer the audience and the consumer the target.
 func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) {
 	ic := newIssuedChain(t)
 	agree := func(client *credential.PluginClient) []protocol.Feature {
@@ -475,10 +476,13 @@ func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) 
 	issuer, ok := requireBoundCredential(t, ic.pm, credentialIssuerPluginID).client.(*credential.PluginClient)
 	require.True(t, ok, "the issuer's client is the SDK's")
 
-	require.Equal(t, []protocol.Feature{protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial},
-		agree(issuer), "a plugin that declares an issuer agrees the feature")
-	require.Equal(t, []protocol.Feature{protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeatureSlots},
-		agree(ic.sdk), "and one that declares none does not")
+	require.Equal(t, []protocol.Feature{
+		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial,
+		protocol.FeatureParameters,
+	}, agree(issuer), "a plugin that declares an issuer agrees the feature, the audience that it may name and the parameters that it takes")
+	require.Equal(t, []protocol.Feature{
+		protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeatureSlots, protocol.FeatureTarget,
+	}, agree(ic.sdk), "and one that declares none does not, and agrees the target that a consumer reports")
 
 	_, err := ic.pm.IssuedCredentials().Create(t.Context(), credentialPluginID, NewIssuedCredential{
 		IssuerPlugin: credentialPluginID, Issuer: credentialIssuerName, Candidate: "ttl60s", Label: "the consumer is no issuer",

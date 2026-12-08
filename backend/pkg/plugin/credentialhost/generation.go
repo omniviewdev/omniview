@@ -86,6 +86,10 @@ type Generation struct {
 	protected
 	// plugin is the plugin whose bind this is, which the lease source is told on every call.
 	plugin string
+	// id tells this bind from every other of the process of this host, and from the bind of the plugin's process before and after it: the
+	// revisions of the sets of a connection are counted within a Generation, so a set of this one and a set of the next can have one. It
+	// is random, and the lease source is told it on every call (Requester.Bind).
+	id uint64
 	// source is where leases come from. It is nil when the host gave none, and then nothing can be bound.
 	source LeaseSource
 
@@ -126,6 +130,9 @@ type binding struct {
 	watches map[*watch]struct{}
 	// rejected is the report of the newest lease that was reported on the reference, and its outcome.
 	rejected *rejection
+	// operation is the operation that the reference was minted for, for an input of an issuer plugin's operation (BeginOperation), and nil
+	// for a binding of a connection. Such a reference can be used for a Get, and for nothing else.
+	operation *Operation
 }
 
 // Attachment is a source set that Prepare has minted for a connection and that the plugin has not acknowledged yet: the
@@ -150,13 +157,19 @@ func (a *Attachment) Revision() uint64 { return a.revision }
 // type, which renders as a fixed word. Pass them to AttachSources and keep them nowhere.
 func (a *Attachment) Sources() []credential.SourceRef { return a.sources }
 
+// bindIDBytes is the size of the identity that a Generation takes.
+const bindIDBytes = 8
+
 // NewGeneration opens the state of the bind of a plugin's process. A nil source opens a Generation that can bind nothing,
 // so that every reference presented to it is refused.
 func NewGeneration(plugin string, source LeaseSource) *Generation {
+	var identity [bindIDBytes]byte
+	_, _ = rand.Read(identity[:]) // Read never returns an error and always fills the slice.
 	return &Generation{
 		protected:   protected{},
 		plugin:      plugin,
 		source:      source,
+		id:          binary.BigEndian.Uint64(identity[:]),
 		mu:          sync.Mutex{},
 		closed:      false,
 		done:        make(chan struct{}),
@@ -165,6 +178,9 @@ func NewGeneration(plugin string, source LeaseSource) *Generation {
 		refs:        make(map[[sha256.Size]byte]*binding),
 	}
 }
+
+// ID is what tells this bind from every other (Requester.Bind). It is no reference and gives no access to anything.
+func (g *Generation) ID() uint64 { return g.id }
 
 // Prepare mints the source set of a connection: one fresh reference for each slot, and the revision to attach them under.
 // The connection's previous set is revoked before Prepare returns, and the new references refer to nothing until Commit:
@@ -225,6 +241,7 @@ func (g *Generation) Prepare(id string, slots map[string]CredentialID) (*Attachm
 			live:         false,
 			watches:      nil,
 			rejected:     nil,
+			operation:    nil,
 		}
 		g.refs[b.digest] = b
 		set.bindings = append(set.bindings, b)

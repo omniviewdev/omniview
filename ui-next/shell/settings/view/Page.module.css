@@ -23,6 +23,11 @@
     min-block-size: 28px;
   }
 
+  /* The title of a page that has a guide: the heading and the info mark at its end. */
+  .header > .title {
+    gap: var(--ov-spacing-8);
+  }
+
   .header > p {
     min-inline-size: 0;
     overflow-x: hidden;

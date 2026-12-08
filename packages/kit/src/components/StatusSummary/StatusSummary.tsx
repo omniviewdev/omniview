@@ -1,5 +1,6 @@
 import { Fragment, type ReactElement } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Badge, type BadgeProps } from '../Badge';
 import { Status, type StatusRole } from '../Status';
 import styles from './StatusSummary.module.css';
 
@@ -12,7 +13,9 @@ export type StatusSummaryItem =
   /** A bold value and what it counts: "3/3 ready". */
   | { readonly value: string; readonly label?: string | undefined; readonly tone?: StatusSummaryTone | undefined }
   /** A plain fact: "up to date". */
-  | { readonly text: string; readonly tone?: StatusSummaryTone | undefined };
+  | { readonly text: string; readonly tone?: StatusSummaryTone | undefined }
+  /** A `Badge`: a glyph or a count with a name and a tip and no words of its own ("250+", a clock). The line draws no sentence for a state the badge can show. */
+  | { readonly badge: BadgeProps };
 
 export type StatusSummaryProps = {
   /** Names the group ("orders-api status"). */
@@ -32,6 +35,14 @@ function itemOf(item: StatusSummaryItem): ReactElement {
         ) : (
           <Status role={role}>{label}</Status>
         )}
+      </span>
+    );
+  }
+
+  if ('badge' in item) {
+    return (
+      <span className={styles.item} data-ov-part="item" data-ov-kind="badge">
+        <Badge icon={item.badge.icon} count={item.badge.count} atLeast={item.badge.atLeast} tone={item.badge.tone} pulse={item.badge.pulse} spin={item.badge.spin} label={item.badge.label} detail={item.badge.detail} focusable={item.badge.focusable} />
       </span>
     );
   }

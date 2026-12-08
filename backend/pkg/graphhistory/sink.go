@@ -53,6 +53,15 @@ type Sink interface {
 	// Resume ends a stop for want of disk space: the sink sends the batch it held, and the rest. The host calls it when it
 	// has told the person and there is room.
 	Resume(ctx context.Context) error
+	// Clock returns an instant that fences what the sink has written from what it writes after: it is later than the stamp of
+	// every frame the sink has given so far, and every frame it stamps after the call is stamped later than it, whatever a step of
+	// a clock does. It is the clock the versions are stamped with, and not the host's. The host takes the instants it keeps of what
+	// it recorded from it, such as the moment it first met a type whose plugin declares it sensitive and the moment a type was
+	// recorded with details again, so that they compare with the instants of the versions: the versions that began before such an
+	// instant are the ones written before it, and the history is asked and redacted as of it. It reads no file and waits for no
+	// writer, so the host calls it on the path of a connection that starts. It returns the empty instant when the sink cannot say,
+	// and the host then uses its own clock.
+	Clock() Instant
 	// Close refuses new frames, writes what is queued, resets every population that was written since its last reset,
 	// and releases the files. Called on a [Backend] it ends the backend: every call after it is [ErrClosed]. It may be
 	// called again and returns the same result.
@@ -87,7 +96,12 @@ type Fingerprint struct {
 	Exclusive bool `json:"exclusive"`
 }
 
-// Upsert states the current projection of one resource.
+// Upsert states the current projection of one resource. The host holds it to the bounds of this package before it sends
+// it, and [Upsert.Validate] says whether it is within them.
+//
+// An upsert opens a version of the resource when its incarnation, its labels, its withheld label keys or its attributes
+// differ from those of the live version, and changes nothing when they are the same: the source revision and the event
+// time are evidence, and never make a version. A snapshot upsert that says what the live version says is not a change.
 type Upsert struct {
 	// Scope is the scope key of the resource. It is set when the population has an empty scope, which covers every scope
 	// of its type, and it equals the population's scope otherwise.
@@ -96,10 +110,27 @@ type Upsert struct {
 	// Incarnation is the plugin's identifier of the object behind the name, empty when it makes no claim. A new one over
 	// a live resource ends that resource and begins another; an empty one never does.
 	Incarnation string `json:"incarnation"`
-	// Labels are the labels of the resource, at most 256 of them. The sink drops what the bounds of the history refuse.
+	// Labels are the labels of the resource whose values the history records: at most MaxLabels of them together with
+	// WithheldLabels, each with a key, and a key and a value of at most MaxNameBytes bytes. A label whose value is the
+	// empty string is a label of this map. A value holds no control character, none of U+0000 to U+001F and not U+007F
+	// (see [ValidLabelValue]): such a value is not text a person reads in a history, and an implementation may reserve such
+	// values for itself, so the host withholds the value of a label that has one and sends its key in WithheldLabels.
 	Labels map[string]string `json:"labels"`
-	// Attributes is the projection of the resource the host chose to record: a JSON object, or empty for none. It is
-	// never a body, and it carries no secret.
+	// WithheldLabels are the keys of the labels the resource carries and whose values the host does not record: its plugin
+	// declares them secret, personal or volatile, or the value looks like a credential or holds a control character. The
+	// history keeps the key with the version, so that a label that is carried and withheld is told from one that is not
+	// carried and from one with an empty value, which Labels holds. It never receives the value, nor anything derived from
+	// it, so a change of a withheld value is not a change the history sees; a key that moves between Labels and
+	// WithheldLabels, or is added or dropped, is one. A key is in Labels or here and never both, and it is named once. The
+	// list is a set: its order means nothing.
+	WithheldLabels []string `json:"withheldLabels"`
+	// Attributes is the projection of the resource the host chose to record: a JSON object of at most MaxAttributesBytes
+	// bytes nested at most MaxAttributesDepth deep, or empty for none. It holds the derived facts the plugin of the
+	// resource declares the history may hold, each under its name, and it is never a body and carries no secret. A fact
+	// the plugin declares as last known is in it with the value it had when the host last sent the resource: while the
+	// host goes on observing the type it sends no upsert for a change of such facts alone, and a listing after it starts
+	// observing the type again sends the values they have then, so the history opens a version for a resource whose only
+	// difference from its live version is one of them.
 	Attributes json.RawMessage `json:"attributes"`
 	// SourceRevision is the plugin's revision of this state, kept as evidence.
 	SourceRevision string `json:"sourceRevision"`
@@ -119,7 +150,15 @@ type Edge struct {
 	// Relationship is the name under which the edge is stored. The host's table of relationships chose it, and a
 	// read returns it unchanged, so that the host can say the relationship as a source declared it.
 	Relationship string `json:"relationship"`
-	// Label is the words a person reads for the edge.
+	// Inverse says that Relationship reads from Target to the resource that holds the edge, against the direction the
+	// edge is stored in. The host stores each relationship in one direction whichever end a source declared it from:
+	// "owns" is held by the owned resource, which is the one a source declares it from, and it reads from the owner.
+	// A read returns the flag as [Link.Inverse], and the Up and Down of a read cross the edge in the sense it reads in,
+	// not the direction it is stored in: see [NeighbourhoodQuery.Up].
+	Inverse bool `json:"inverse"`
+	// Label is the words a person reads for the edge: at most MaxEdgeLabelBytes bytes, with no control character (see
+	// [ValidLabelValue]), so that an implementation may keep the sense of an edge, or anything else of its own, beside it
+	// and a read returns the label as it was sent.
 	Label string `json:"label"`
 	// Target is the resource at the other end, possibly in another environment of the host.
 	Target Ref `json:"target"`

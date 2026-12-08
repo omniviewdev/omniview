@@ -39,6 +39,7 @@ func init() {
 	application.RegisterEvent[CredentialBindingChangedPayload](EventCredentialBindingChanged)
 	application.RegisterEvent[CredentialStoreStatus](EventCredentialStoreStatusChanged)
 	application.RegisterEvent[application.Void](EventCredentialStoreReset)
+	application.RegisterEvent[CredentialLeaseChangedPayload](EventCredentialLeaseChanged)
 }
 
 // Plugin event constants.

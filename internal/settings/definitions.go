@@ -1,11 +1,17 @@
 package categories
 
-import "github.com/omniviewdev/plugin-sdk/settings"
+import (
+	"slices"
+
+	"github.com/omniviewdev/plugin-sdk/settings"
+)
 
 // Definitions is the single category source for startup and configured-value UI reads.
-// The host initializer copies these definitions before registering them.
-func Definitions(isDev bool) []settings.Category {
+// The host initializer copies these definitions before registering them. A build that cannot use a category names its
+// ID in unavailable: the category is then left out, so that no window draws it and no value of it is stored.
+func Definitions(isDev bool, unavailable ...string) []settings.Category {
 	telemetry := Telemetry
 	telemetry.Settings = buildTelemetrySettings(isDev)
-	return withNextCategories([]settings.Category{General, Appearance, Terminal, Editor, Developer, telemetry})
+	categories := withNextCategories([]settings.Category{General, Appearance, Terminal, Editor, Developer, telemetry})
+	return slices.DeleteFunc(categories, func(category settings.Category) bool { return slices.Contains(unavailable, category.ID) })
 }

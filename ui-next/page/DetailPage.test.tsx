@@ -72,6 +72,24 @@ it('uses the object\'s visual only while showing its authorized view', () => {
   expect(screen.getByText('Access to lathe-4 is denied')).toBeInTheDocument();
 });
 
+describe('the frame (one scroll region)', () => {
+  it('keeps the header and the strip outside the region that holds the tab\'s panel', () => {
+    render(page(source({ kind: 'ready' })));
+    const body = screen.getByRole('tabpanel').parentElement;
+    expect(body?.getAttribute('data-ov-part')).toBe('view-frame-body');
+    expect(body?.contains(screen.getByRole('heading', { level: 1 }))).toBe(false);
+    expect(body?.contains(screen.getByRole('tablist'))).toBe(false);
+  });
+
+  it('draws the same chrome while the object loads, so that nothing of it moves when the object arrives', () => {
+    const { container, rerender } = render(page(source({ kind: 'loading' }, undefined)));
+    const chrome = () => [...container.querySelectorAll('[data-ov-part="view-frame-header"], [data-ov-part="view-frame-tabs"]')];
+    const before = chrome();
+    rerender(page(source({ kind: 'ready' })));
+    expect(chrome()).toEqual(before);
+  });
+});
+
 describe('a read that fails after the object was shown', () => {
   it('keeps what was shown and says so in the header\'s slot, with the plugin\'s Retry', () => {
     const retry = vi.fn();

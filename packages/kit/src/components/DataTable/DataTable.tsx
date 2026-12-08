@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
+import { useId, useMemo, useRef, useState, type FocusEvent, type MouseEvent } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { useVirtualRows } from '../../table/useVirtualRows';
 import { useTableFit, type FitColumn } from '../TableFit/useTableFit';
@@ -90,6 +90,10 @@ export function DataTable<TRow>({
 
   const hasSelection = selection !== undefined;
   const placeholder = pending && sorted.length === 0;
+  // The selection is unavailable for a reason: its column stays, its checkboxes say why and do nothing. A blank reason is no reason, as a command reads its own.
+  const reasonId = useId();
+  const unavailable = selection?.disabledReason;
+  const selectReason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const canSort = onSortChange !== undefined;
   const fitted = useMemo(() => fitColumns(columns, hasSelection, canSort), [columns, hasSelection, canSort]);
   const first = windowed.items[0];
@@ -148,8 +152,8 @@ export function DataTable<TRow>({
 
     const control = target.closest(INTERACTIVE);
     if (control !== null && element.contains(control)) {
-      // The row's own checkbox is the one control the table handles: one handler for every row's.
-      if (control.hasAttribute('data-ov-select') && control.getAttribute('aria-disabled') !== 'true') {
+      // The row's own checkbox is the one control the table handles: one handler for every row's. While the selection is unavailable it does nothing.
+      if (control.hasAttribute('data-ov-select') && selectReason === undefined) {
         selection?.onToggle(original);
       }
 
@@ -185,6 +189,11 @@ export function DataTable<TRow>({
     >
       <span ref={probeRef} className={styles.probe} aria-hidden="true" />
       {placeholder ? <span className={styles.hidden} role="status" aria-busy="true" aria-label={`Loading ${label}`} /> : null}
+      {selectReason === undefined ? null : (
+        <span id={reasonId} hidden>
+          {selectReason}
+        </span>
+      )}
       <table
         className={styles.table}
         style={{
@@ -207,6 +216,8 @@ export function DataTable<TRow>({
         <TableHeader
           columns={columns}
           selection={selection}
+          reason={selectReason}
+          reasonId={reasonId}
           sort={sort}
           onSort={onSortChange === undefined ? undefined : (column) => {
             onSortChange({ column, direction: nextDirection(sort, column) });
@@ -220,6 +231,8 @@ export function DataTable<TRow>({
           rowHeight={rowHeight}
           columns={columns}
           selection={selection}
+          reason={selectReason}
+          reasonId={reasonId}
           pins={pins}
           menu={rowMenu}
           groupStart={sort === undefined ? groupStart : undefined}

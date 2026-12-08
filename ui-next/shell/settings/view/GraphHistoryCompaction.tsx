@@ -1,0 +1,62 @@
+import { Badge, Button, Icon, Stack, Text, tip } from '@omniviewdev/kit';
+import { GraphHistoryClient } from '@omniviewdev/runtime/api';
+import { useContext } from 'react';
+import { SettingsWindowShown } from '../context';
+import { CompactionNumbers, figuresTip, useCompaction } from './compaction';
+import { hostCompactionCost, type CompactionCostSource } from './compactionCost';
+import { COMPACTION, SECTION } from './historyWords';
+import styles from './GraphHistoryCompaction.module.css';
+
+// The one thing about the recorded history that is done when a person asks: giving the room that deleted history left back to the disk. The host deletes old history by itself, a little at a time; compacting rewrites the files,
+// holds recording off while it runs and needs free disk of up to twice the size of the history's file, so it is a button and nothing the host decides. The section is one row: what compacting needs and what the disk has free as two
+// numbers (red when the disk has less), and the button. What the numbers are, and that recording pauses, is the tip of the button; when the disk has less free than compacting may need, a confirm dialog says so when the button is pressed.
+
+type Level = 'h3' | 'h4';
+
+export type GraphHistoryCompactionProps = {
+  readonly level: Level;
+  /** Compacts the history. Absent: the host's. */
+  readonly compact?: (() => Promise<void>) | undefined;
+  /** Reads what compacting asks of the disk. Absent: the host's. */
+  readonly cost?: CompactionCostSource | undefined;
+};
+
+const hostCompact = async (): Promise<void> => GraphHistoryClient.Compact();
+
+export function GraphHistoryCompaction({ level, compact = hostCompact, cost = hostCompactionCost }: GraphHistoryCompactionProps) {
+  const shown = useContext(SettingsWindowShown);
+  return shown ? <Section level={level} compact={compact} cost={cost} /> : null;
+}
+
+function Section({ level, compact, cost }: Required<GraphHistoryCompactionProps>) {
+  const { figures, phase, press, dialog } = useCompaction(compact, cost, 0);
+  const said = figuresTip(figures);
+  const running = phase === 'running';
+  const empty = figures.kind === 'empty';
+  return (
+    <Stack gap={8}>
+      <Text as={level} variant="title">{SECTION.disk}</Text>
+      <div className={styles.row} data-ov-part="compaction">
+        <span className={styles.glyph} aria-hidden="true">
+          <Icon name="hard-drive" />
+        </span>
+        <CompactionNumbers figures={figures} />
+        <div className={styles.end}>
+          {phase === 'done' ? <Badge icon="status-success" tone="success" label={COMPACTION.done} detail={COMPACTION.doneDetail} /> : null}
+          {phase === 'failed' ? <Badge icon="status-warning" tone="warning" label={COMPACTION.failed} detail={COMPACTION.failedDetail} /> : null}
+          <Button
+            size="row"
+            busy={running}
+            disabledReason={running ? COMPACTION.runningDetail : empty ? COMPACTION.nothing : undefined}
+            description={said}
+            {...tip(said)}
+            onClick={press}
+          >
+            {phase === 'failed' ? COMPACTION.retry : COMPACTION.button}
+          </Button>
+        </div>
+      </div>
+      {dialog}
+    </Stack>
+  );
+}

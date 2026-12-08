@@ -1,0 +1,480 @@
+package resource
+
+import (
+	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
+)
+
+// What the ingest records of a connection is decided here, from the catalog and the relationships its plugin declares,
+// and from nothing else: the functions of this file take values and return values, so that the decision can be read and
+// tested without a controller.
+
+const (
+	// maxGraphIngestTypes is the most types of one connection the ingest records. Each one is a standing source
+	// session held for as long as the connection is connected, and a session keeps the bodies of its members: the
+	// source ledgers of the host bound the memory of each, so the number of sessions is the memory the history costs.
+	// A type over the number is reported to the person, and never dropped without a word.
+	maxGraphIngestTypes = 48
+	// maxGraphIngestUnits is the most scopes of a type that is written as a finite list of them. A type with more is
+	// recorded scope by scope, as its members name them.
+	maxGraphIngestUnits = 64
+	// graphIngestOriginHashBytes is how many bytes of the hash of a declaration its origin keeps.
+	graphIngestOriginHashBytes = 6
+)
+
+// ingestScopeMode says how the members of a type fall into the populations the history keeps.
+type ingestScopeMode uint8
+
+const (
+	// ingestScopeWhole: the session lists every scope of the type, and one population of every scope holds it.
+	ingestScopeWhole ingestScopeMode = iota + 1
+	// ingestScopeFinite: the session lists a finite list of scopes, and a population holds each of them.
+	ingestScopeFinite
+	// ingestScopeMember: the session lists some of the values of a dimension and all of another, so the scopes are
+	// those its members name, and no list of them can say that a scope is empty.
+	ingestScopeMember
+)
+
+// ingestScopes is the scope of a type's session in the terms of populations.
+type ingestScopes struct {
+	mode ingestScopeMode
+	// keys holds the scope key of every population of a finite scope, sorted.
+	keys []string
+}
+
+// ingestDeclaration is one relationship declaration the ingest records the edges of.
+type ingestDeclaration struct {
+	descriptor resourcev2.RelationshipDescriptor
+	// origin identifies the declaration, so that dropping it closes exactly its edges.
+	origin string
+	// inverse says that the relationship reads from the target to the declaring resource.
+	inverse bool
+	// targetIdentity is the sorted identity dimensions of the target type.
+	targetIdentity []string
+}
+
+// ingestType is one type of a catalog the ingest records, with everything its session needs.
+type ingestType struct {
+	typ string
+	// target is the read target of the session without its authority, which is resolved when the session opens.
+	target      resourcev2.ReadTarget
+	environment []resourcev2.EnvironmentIdentity
+	scopes      ingestScopes
+	// identity is the sorted identity dimensions of the type.
+	identity []string
+	// history is what the plugin declares of the labels of the type: a copy of its policy, nil when it declares none. It
+	// decides, label by label, what is recorded of them (see [resourcev2.HistoryPolicy.LabelDisposition]), and for a
+	// sensitive type it leaves every label out.
+	history *resourcev2.HistoryPolicy
+	// facts are the derived facts the type records as attributes, sorted by name: the ones its plugin declares and does not
+	// leave untracked, and none for a sensitive type. A fact the type does not declare is never recorded, whatever the
+	// plugin derived.
+	facts []ingestFact
+	// details is what Info says of the labels and the facts the host records of the type.
+	details      GraphHistoryDetails
+	declarations []ingestDeclaration
+}
+
+// origins returns the origins of the declarations of the type, sorted.
+func (t *ingestType) origins() []string {
+	origins := make([]string, 0, len(t.declarations))
+	for _, declaration := range t.declarations {
+		origins = append(origins, declaration.origin)
+	}
+	slices.Sort(origins)
+	return slices.Compact(origins)
+}
+
+// ingestSkip is a type of the catalog that is not recorded, and why.
+type ingestSkip struct {
+	typ   string
+	state GraphHistoryTypeState
+}
+
+// ingestPlan is what the ingest records of one catalog.
+type ingestPlan struct {
+	revision string
+	types    []ingestType
+	skipped  []ingestSkip
+	// unrecorded lists, sorted, the relationship types the catalog declares of which no declaration is recorded.
+	unrecorded []string
+	// names holds what the plugin calls each type the plan records. A source never reads it, so a plugin that renames a type
+	// does not make the type start again.
+	names map[string]string
+}
+
+// ingestHolderIsObject says which end of a relationship holds its edge. The origin of a relationship holds it, as the
+// resource whose body refers to the other; "owns" is the exception, because it is the owned resource that names its
+// owner and the owner that lists nothing.
+func ingestHolderIsObject(relationship resourcev2.RelationshipType) bool {
+	return relationship == resourcev2.RelOwns
+}
+
+// ingestReference reports whether a declaration reads a reference from the body of the declaring resource: a field
+// path that names the targets. A selector, and a declaration that leaves resolution to the plugin, are not references.
+func ingestReference(declaration resourcev2.RelationshipDescriptor) bool {
+	extractor := declaration.Extractor
+	return extractor != nil && extractor.Method == "fieldPath" && extractor.FieldPath != ""
+}
+
+// ingestOrigin identifies a declaration by what it reads and where it points.
+func ingestOrigin(declaration resourcev2.RelationshipDescriptor) string {
+	parts := []string{string(declaration.Type), declaration.TargetType, string(declaration.Direction), declaration.Extractor.FieldPath}
+	for _, entry := range declaration.TargetScope {
+		parts = append(parts, entry.Dimension+"="+entry.Value)
+	}
+	for _, extractor := range declaration.ScopeExtractors {
+		parts = append(parts, extractor.Dimension+":"+extractor.FieldPath)
+	}
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return string(declaration.Type) + ":" + hex.EncodeToString(sum[:graphIngestOriginHashBytes])
+}
+
+func ingestDimensionNames(dimensions []resourcev2.Dimension) []string {
+	names := make([]string, 0, len(dimensions))
+	for _, dimension := range dimensions {
+		names = append(names, dimension.Name)
+	}
+	slices.Sort(names)
+	return names
+}
+
+// ingestScopesOf says how the members of a type fall into populations, given the scope of its session. It reports false
+// for a scope the ingest does not record: one that constrains a dimension the type does not query, leaves one out, selects
+// nothing, or selects some values of a dimension that is not part of the identity.
+//
+// A query dimension that is not part of the identity (a name a read can select by) selects what a read lists and says
+// nothing of where a member lives. A session that lists every value of it lists whole populations, as one that has no such
+// dimension does; one that lists only some lists part of each population, which no list of members can say.
+func ingestScopesOf(descriptor resourcev2.ResourceType, scope resourcev2.QueryScope) (ingestScopes, bool) {
+	var none ingestScopes
+	identity := ingestDimensionNames(descriptor.IdentityDimensions)
+	selection := ingestDimensionNames(descriptor.QueryDimensions)
+	if len(scope) != len(selection) || slices.ContainsFunc(identity, func(name string) bool { return !slices.Contains(selection, name) }) {
+		return none, false
+	}
+	finite := true
+	values := make(map[string][]string, len(scope))
+	for _, constraint := range scope {
+		if !slices.Contains(selection, constraint.Dimension) {
+			return none, false
+		}
+		member := slices.Contains(identity, constraint.Dimension)
+		switch constraint.Match {
+		case resourcev2.ScopeAny:
+			finite = finite && !member
+		case resourcev2.ScopeOneOf:
+			if !member || constraint.Values == nil || len(*constraint.Values) == 0 {
+				return none, false
+			}
+			selected := slices.Clone(*constraint.Values)
+			slices.Sort(selected)
+			values[constraint.Dimension] = slices.Compact(selected)
+		default:
+			return none, false
+		}
+	}
+	if len(values) == 0 {
+		return ingestScopes{mode: ingestScopeWhole, keys: nil}, true
+	}
+	if !finite {
+		return ingestScopes{mode: ingestScopeMember, keys: nil}, true
+	}
+	keys, within := ingestScopeProduct(identity, values)
+	if !within {
+		return ingestScopes{mode: ingestScopeMember, keys: nil}, true
+	}
+	if slices.ContainsFunc(keys, func(key string) bool { return !graphhistory.ValidText(key) }) {
+		return none, false
+	}
+	return ingestScopes{mode: ingestScopeFinite, keys: keys}, true
+}
+
+// ingestScopeProduct returns the scope key of every combination of the selected values, sorted, and false when there
+// are more combinations than the ingest records as populations.
+func ingestScopeProduct(dimensions []string, values map[string][]string) ([]string, bool) {
+	combinations := [][]graphhistory.ScopeEntry{nil}
+	for _, dimension := range dimensions {
+		next := make([][]graphhistory.ScopeEntry, 0, len(combinations)*len(values[dimension]))
+		for _, combination := range combinations {
+			for _, value := range values[dimension] {
+				next = append(next, append(slices.Clone(combination), graphhistory.ScopeEntry{Dimension: dimension, Value: value}))
+			}
+		}
+		if len(next) > maxGraphIngestUnits {
+			return nil, false
+		}
+		combinations = next
+	}
+	keys := make([]string, 0, len(combinations))
+	for _, combination := range combinations {
+		keys = append(keys, graphhistory.ScopeKey(combination))
+	}
+	slices.Sort(keys)
+	return keys, true
+}
+
+// ingestUpdatesCapability returns the one capability of updates of a type. A type that advertises several is not
+// recorded: which of them the history is about is not a question the ingest can answer.
+func ingestUpdatesCapability(descriptor resourcev2.ResourceType) (resourcev2.Capability, bool) {
+	var found resourcev2.Capability
+	count := 0
+	for _, capability := range descriptor.Capabilities {
+		if capability.Operation == resourcev2.OperationSourceUpdates {
+			found = capability
+			count++
+		}
+	}
+	return found, count == 1
+}
+
+// planIngest decides which types of the catalog are recorded and which relationships of them. A type is recorded when it
+// holds the reference of a recorded relationship, or is the type such a reference points at: facts alone select nothing,
+// because a plugin may declare facts on every type it has, and every type that is recorded is a session held open for
+// as long as the connection is. declared holds the declarations of each type of the catalog.
+func planIngest(catalog resourcev2.Catalog, declared map[string][]resourcev2.RelationshipDescriptor, limit int) ingestPlan {
+	byType := make(map[string]resourcev2.ResourceType, len(catalog.Types))
+	for _, descriptor := range catalog.Types {
+		byType[descriptor.Type] = descriptor
+	}
+	seen := make(map[string]bool)
+	recorded := make(map[string]bool)
+	var declarers []string
+	for _, descriptor := range catalog.Types {
+		holds := false
+		for _, declaration := range declared[descriptor.Type] {
+			seen[string(declaration.Type)] = true
+			if ingestRecordable(descriptor, declaration, byType) {
+				recorded[string(declaration.Type)] = true
+				holds = true
+			}
+		}
+		if holds {
+			declarers = append(declarers, descriptor.Type)
+		}
+	}
+	var plan ingestPlan
+	plan.revision = catalog.Revision
+	for relationship := range seen {
+		if !recorded[relationship] {
+			plan.unrecorded = append(plan.unrecorded, relationship)
+		}
+	}
+	slices.Sort(plan.unrecorded)
+	kept := make(map[string]bool)
+	slices.Sort(declarers)
+	plan.admit(byType, declarers, limit, kept)
+	// What a recorded declarer points at is recorded after the declarers, so that the types that hold an edge come first.
+	var targets []string
+	for _, token := range declarers {
+		for _, declaration := range declared[token] {
+			if kept[token] && !kept[declaration.TargetType] && ingestRecordable(byType[token], declaration, byType) && !slices.Contains(targets, declaration.TargetType) {
+				targets = append(targets, declaration.TargetType)
+			}
+		}
+	}
+	slices.Sort(targets)
+	plan.admit(byType, targets, limit, kept)
+	for i := range plan.types {
+		plan.types[i].declarations = ingestDeclarationsOf(plan.types[i].typ, declared, byType, kept)
+	}
+	slices.SortFunc(plan.types, func(a, b ingestType) int { return cmp.Compare(a.typ, b.typ) })
+	plan.names = make(map[string]string, len(plan.types))
+	for _, t := range plan.types {
+		plan.names[t.typ] = byType[t.typ].DisplayName
+	}
+	slices.SortFunc(plan.skipped, func(a, b ingestSkip) int { return cmp.Compare(a.typ, b.typ) })
+	return plan
+}
+
+// admit records each of the types, or says why it does not.
+func (p *ingestPlan) admit(byType map[string]resourcev2.ResourceType, tokens []string, limit int, kept map[string]bool) {
+	for _, token := range tokens {
+		typ, state := ingestTypeOf(byType[token])
+		switch {
+		case state != "":
+			p.skipped = append(p.skipped, ingestSkip{typ: token, state: state})
+		case len(p.types) >= limit:
+			p.skipped = append(p.skipped, ingestSkip{typ: token, state: GraphHistoryTypeOverLimit})
+		default:
+			kept[token] = true
+			p.types = append(p.types, typ)
+		}
+	}
+}
+
+// ingestRecordable reports whether the edges of a declaration are recorded: it reads a reference, the type it declares
+// on holds the edge, and it points at a type of the catalog. Two types that both name an environment must name the same
+// one: an edge never leaves the environment of its resource.
+func ingestRecordable(descriptor resourcev2.ResourceType, declaration resourcev2.RelationshipDescriptor, byType map[string]resourcev2.ResourceType) bool {
+	if !ingestReference(declaration) || (declaration.Direction == resourcev2.EdgeIncoming) != ingestHolderIsObject(declaration.Type) {
+		return false
+	}
+	target, found := byType[declaration.TargetType]
+	if !found {
+		return false
+	}
+	named := resourcev2.HasStrongEnvironment(descriptor.Environment) && resourcev2.HasStrongEnvironment(target.Environment)
+	return !named || resourcev2.SameEnvironment(descriptor.Environment, target.Environment)
+}
+
+// ingestTypeOf describes a type the ingest records, or says why it does not.
+func ingestTypeOf(descriptor resourcev2.ResourceType) (ingestType, GraphHistoryTypeState) {
+	var none ingestType
+	if descriptor.DefaultRepresentation == "" || descriptor.Type == "" || !graphhistory.ValidText(descriptor.Type) {
+		return none, GraphHistoryTypeUnsupportedScope
+	}
+	if !ingestStrong(descriptor.Environment) {
+		return none, GraphHistoryTypeNoEnvironment
+	}
+	capability, single := ingestUpdatesCapability(descriptor)
+	if !single {
+		return none, GraphHistoryTypeUnsupportedScope
+	}
+	scopes, ok := ingestScopesOf(descriptor, capability.Scope)
+	if !ok {
+		return none, GraphHistoryTypeUnsupportedScope
+	}
+	return ingestType{
+		typ:          descriptor.Type,
+		target:       resourcev2.ReadTarget{Route: resourcev2.AccessRoute{Connection: ""}, Provider: "", Authority: "", Type: descriptor.Type, Scope: capability.Scope, Representation: descriptor.DefaultRepresentation},
+		environment:  slices.Clone(descriptor.Environment),
+		scopes:       scopes,
+		identity:     ingestDimensionNames(descriptor.IdentityDimensions),
+		history:      ingestPolicyOf(descriptor.History),
+		facts:        ingestFactsOf(descriptor),
+		details:      ingestDetailsOf(descriptor),
+		declarations: nil,
+	}, ""
+}
+
+// ingestFact is a derived fact the history records of a type, as the plugin of the type declares it.
+type ingestFact struct {
+	name string
+	// changes says that a change of the value makes a version of the resource. A fact that does not is kept as last known:
+	// it is recorded with the version that another change makes, and while the source that follows the type lasts no change
+	// of it makes one.
+	changes bool
+}
+
+// ingestFactsOf lists the facts the history records of a type, sorted by name: the facts it declares that its plugin does
+// not leave untracked. The tracking of each is the SDK's own answer, [resourcev2.ResourceType.FactTracking], which holds
+// that no fact of a sensitive type is recorded and that a fact with no declared tracking is kept as last known.
+func ingestFactsOf(descriptor resourcev2.ResourceType) []ingestFact {
+	names := make([]string, 0, len(descriptor.Facts))
+	for _, fact := range descriptor.Facts {
+		names = append(names, fact.Name)
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	facts := make([]ingestFact, 0, len(names))
+	for _, name := range names {
+		switch descriptor.FactTracking(name) {
+		case resourcev2.FactTrackChanges:
+			facts = append(facts, ingestFact{name: name, changes: true})
+		case resourcev2.FactTrackLatest:
+			facts = append(facts, ingestFact{name: name, changes: false})
+		case resourcev2.FactTrackNone:
+		}
+	}
+	return facts
+}
+
+// ingestPolicyOf copies the history declaration of a type, so that the plan holds none of the memory of the catalog. A
+// declaration that declares nothing is none: an empty policy and no policy are the same to the history, and must not be two
+// plans.
+func ingestPolicyOf(policy *resourcev2.HistoryPolicy) *resourcev2.HistoryPolicy {
+	if policy == nil || (!policy.Sensitive && len(policy.WithholdLabelValues) == 0) {
+		return nil
+	}
+	return &resourcev2.HistoryPolicy{Sensitive: policy.Sensitive, WithholdLabelValues: slices.Clone(policy.WithholdLabelValues)}
+}
+
+// ingestDetailsOf says what the host records of the labels and the facts of a type, for Info: nothing of either when the
+// plugin declares the type sensitive, and facts that all fall to the default when the type has some and its plugin declares
+// the tracking of none of them, which is what a plugin built on an SDK older than the declarations does.
+func ingestDetailsOf(descriptor resourcev2.ResourceType) GraphHistoryDetails {
+	switch {
+	case descriptor.History != nil && descriptor.History.Sensitive:
+		return GraphHistoryDetailsSensitive
+	case len(descriptor.Facts) > 0 && !slices.ContainsFunc(descriptor.Facts, func(fact resourcev2.FactField) bool { return fact.Track != "" }):
+		return GraphHistoryDetailsUndeclared
+	}
+	return GraphHistoryDetailsRecorded
+}
+
+// ingestStrong reports whether an environment names a strong fingerprint the history can hold.
+func ingestStrong(identities []resourcev2.EnvironmentIdentity) bool {
+	return slices.ContainsFunc(identities, func(identity resourcev2.EnvironmentIdentity) bool {
+		return identity.Strength == resourcev2.EnvironmentStrong && identity.Scheme != "" && identity.ID != "" &&
+			graphhistory.ValidText(identity.Scheme) && graphhistory.ValidText(identity.ID)
+	})
+}
+
+// ingestFingerprints returns the fingerprints the history is given for an environment, from the identities that the types
+// of it declare. They are namespaced by plugin, so that the facts of two plugins never meet; each scheme and value is
+// held once, as strong when any declaration says so; none is one the history cannot hold; an exclusive one is strong; a
+// value of a scheme that an exclusive value of it rules out is left out; and at most MaxFingerprints are kept, the strong
+// ones first. A spec of the result is one the history resolves, as long as some identity was strong: see [ingestStrong].
+func ingestFingerprints(pluginID string, identities []resourcev2.EnvironmentIdentity) []graphhistory.Fingerprint {
+	merged := make(map[[2]string]graphhistory.Fingerprint, len(identities))
+	for _, identity := range identities {
+		fingerprint := graphhistory.Fingerprint{
+			Scheme: pluginID + ":" + identity.Scheme, Value: identity.ID,
+			Strong: identity.Strength == resourcev2.EnvironmentStrong, Exclusive: identity.Strength == resourcev2.EnvironmentStrong && identity.Exclusive,
+		}
+		if identity.Scheme == "" || identity.ID == "" || !graphhistory.ValidText(fingerprint.Scheme) || !graphhistory.ValidText(fingerprint.Value) {
+			continue
+		}
+		key := [2]string{fingerprint.Scheme, fingerprint.Value}
+		if held, seen := merged[key]; seen {
+			fingerprint.Strong = fingerprint.Strong || held.Strong
+			fingerprint.Exclusive = fingerprint.Exclusive || held.Exclusive
+		}
+		merged[key] = fingerprint
+	}
+	rank := func(fingerprint graphhistory.Fingerprint) int {
+		if fingerprint.Strong {
+			return 0
+		}
+		return 1
+	}
+	list := slices.SortedFunc(maps.Values(merged), func(a, b graphhistory.Fingerprint) int {
+		return cmp.Or(cmp.Compare(rank(a), rank(b)), cmp.Compare(a.Scheme, b.Scheme), cmp.Compare(a.Value, b.Value))
+	})
+	kept := list[:0]
+	for _, candidate := range list {
+		ruledOut := slices.ContainsFunc(kept, func(held graphhistory.Fingerprint) bool {
+			return held.Scheme == candidate.Scheme && held.Value != candidate.Value && (held.Exclusive || candidate.Exclusive)
+		})
+		if !ruledOut {
+			kept = append(kept, candidate)
+		}
+	}
+	return kept[:min(len(kept), graphhistory.MaxFingerprints)]
+}
+
+// ingestDeclarationsOf lists the declarations of a type that are recorded, to the types that are recorded.
+func ingestDeclarationsOf(typ string, declared map[string][]resourcev2.RelationshipDescriptor, byType map[string]resourcev2.ResourceType, kept map[string]bool) []ingestDeclaration {
+	var list []ingestDeclaration
+	for _, declaration := range declared[typ] {
+		if !ingestRecordable(byType[typ], declaration, byType) || !kept[declaration.TargetType] {
+			continue
+		}
+		list = append(list, ingestDeclaration{
+			descriptor:     declaration,
+			origin:         ingestOrigin(declaration),
+			inverse:        declaration.Direction == resourcev2.EdgeIncoming,
+			targetIdentity: ingestDimensionNames(byType[declaration.TargetType].IdentityDimensions),
+		})
+	}
+	slices.SortFunc(list, func(a, b ingestDeclaration) int { return cmp.Compare(a.origin, b.origin) })
+	return list
+}

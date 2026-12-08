@@ -6,6 +6,7 @@ import { IconButton } from '../IconButton';
 import type { KindTileTone } from '../KindTile';
 import { menuTrigger, useMenu, type MenuItem, type MenuSource } from '../Menu';
 import { ResourceGlyph } from '../ResourceGlyph';
+import { StaleIndicator } from '../StaleIndicator';
 import { Status, type StatusRole } from '../Status';
 import { laneMode } from './lane';
 import { isDisabled, overflowItems, withAdded, type OverflowEntry } from './overflow';
@@ -118,6 +119,14 @@ export type PageHeaderProps = {
    * nothing below the header moves when it starts, ends, fails, retries or clears.
    */
   readonly operation?: PageOperation | null | undefined;
+  /**
+   * Set while what the page shows may be out of date: the page keeps showing its rows and says so with `StaleIndicator`, the warning glyph alone, in the lane before Refresh, which is how the person asks again. The mark appears once `stale` has stayed set for `graceMs`
+   * (`STALE_GRACE_MS` when absent) and goes with it, so a change that is current again within the grace is never seen. `label` is its accessible name and its tip: what may be out of date and what to do about it.
+   * The lane's mode is decided without the mark, in its grace and after it, so that it does not change when the mark comes and goes (a Refresh would move the header at every narrow width): where the lane is full, the mark takes its 28 px from the title, which clips. From the moment `stale` is
+   * set the labelled commands and the overflow entries are unavailable for `label`: they act on what may be out of date, and they keep their place and their face, so nothing moves when they go or come back. That reason is the mark's to say, so it is not written in the identity line,
+   * where a line that came and went with it would move the page. Refresh is the page's own and is left as it is given.
+   */
+  readonly stale?: { readonly label: string; readonly graceMs?: number | undefined } | undefined;
   /** Names the group of commands; "<title> commands" when it is not given. */
   readonly label?: string | undefined;
 } & DataAttributes;
@@ -219,10 +228,10 @@ const HEADINGS = ['h1', 'h2', 'h3', 'h4'] as const;
 /**
  * The header of a page (design 12 PH1 to PH3; the mock's `H.pageHeader`): a breadcrumb, a row with the kind tile, the one h1 and the commands,
  * and one identity line that holds the state, at most four facts, the first reason a command cannot be used and the operation slot. The commands
- * are in one fixed order, primary, at most two secondaries, danger, the Refresh utility, the overflow menu last; the identity line is one 28 px
+ * are in one fixed order, primary, at most two secondaries, danger, the stale mark when the page is stale, the Refresh utility, the overflow menu last; the identity line is one 28 px
  * line that never wraps. Overflow commands, and the commands that have targets, use the window's `MenuHost`. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, label, ...rest }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, level = 1, path, tile, state, facts, note, commands, menuRevision, extendMenu, operation, stale, label, ...rest }: PageHeaderProps) {
   if (title.trim() === '') {
     throw new TypeError('PageHeader needs a title: a page with no h1 is a defect');
   }
@@ -235,16 +244,20 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
   const secondary = commands?.secondary ?? [];
   const drawn = secondary.slice(0, MAX_SECONDARY);
   const visible = new Set([primary, ...drawn, danger, utility].flatMap((command) => (command === undefined ? [] : [command.id])));
+  // While the page is stale nothing it offers acts on current data: the labelled commands and the overflow entries stay where they are, unavailable for the mark's label.
+  const held = stale?.label;
+  const holding = (command: PageHeaderCommand): PageHeaderCommand => (held === undefined ? command : { ...command, disabledReason: held });
   const moved = secondary.slice(MAX_SECONDARY).map((command): OverflowEntry => hasTargets(command)
-    ? { id: command.id, label: command.label, icon: command.icon, items: command.menu, disabled: command.disabledReason }
-    : { id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: command.disabledReason });
-  const entries = [...moved, ...(commands?.menu ?? [])];
+    ? { id: command.id, label: command.label, icon: command.icon, items: command.menu, disabled: held ?? command.disabledReason }
+    : { id: command.id, label: command.label, icon: command.icon, onSelect: command.onSelect, disabled: held ?? command.disabledReason });
+  const entries = [...moved, ...(held === undefined ? commands?.menu ?? [] : (commands?.menu ?? []).map((entry): OverflowEntry => ({ ...entry, disabled: held })))];
   const hasOverflow = entries.some((entry) => !visible.has(entry.id));
   const hasMenu = hasOverflow || extendMenu?.present === true;
 
   const labelled = [primary, ...drawn, danger].flatMap((command) => (command === undefined ? [] : [command]));
   const icons = (utility === undefined ? 0 : 1) + (hasMenu ? 1 : 0);
-  const hasLane = labelled.length + icons > 0;
+  // The mark is not counted in the mode (see `stale`); a lane that holds it alone is still a lane.
+  const hasLane = labelled.length + icons > 0 || stale !== undefined;
   const mode = labelled.length === 0 && icons === 1 ? 'icon-only' : laneMode({
     labels: labelled.map((command) => command.label),
     chevrons: labelled.filter(hasTargets).length,
@@ -345,11 +358,12 @@ export function PageHeader({ title, subtitle, level = 1, path, tile, state, fact
         {inRow ? slot : null}
         {hasLane ? (
           <div className={styles.commands} role="group" aria-label={label ?? `${title} commands`}>
-            {primary === undefined ? null : <Labelled command={primary} variant="primary" menuRevision={menuRevision} />}
+            {primary === undefined ? null : <Labelled command={holding(primary)} variant="primary" menuRevision={menuRevision} />}
             {drawn.map((command) => (
-              <Labelled key={command.id} command={command} variant="secondary" menuRevision={menuRevision} />
+              <Labelled key={command.id} command={holding(command)} variant="secondary" menuRevision={menuRevision} />
             ))}
-            {danger === undefined ? null : <Labelled command={danger} variant="secondary" tone="danger" menuRevision={menuRevision} />}
+            {danger === undefined ? null : <Labelled command={holding(danger)} variant="secondary" tone="danger" menuRevision={menuRevision} />}
+            {stale === undefined ? null : <StaleIndicator label={stale.label} graceMs={stale.graceMs} />}
             {utility === undefined ? null : (
               <IconButton
                 icon={utility.icon ?? 'refresh'}

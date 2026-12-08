@@ -1,0 +1,44 @@
+// The Credentials page in the real window: the product's own shell and plugin host with the page registered over the credential service in memory (ui-next/shell/probes/credentials-fixture.tsx), opened by its address, in WebKit and
+// Chromium at 1440 x 900 and 1280 x 800, in six scenes (no plugin offers credentials, an empty store, a locked store, a build with no keychain, a damaged store, and a store of entered and issued credentials with each state of a lease,
+// bindings, a binding whose credential is gone and a connection's damaged record of bindings). The list is the host's list page and a state with no list to draw is one centred panel in the main area. No mock draws this page, so there is no
+// reference: the boxes are the page's own structure (a 360 px detail beside the list, the height of the page, rows of one height, a panel in the middle of its island, nothing wider than the window), the words are read from the page and are
+// few (the header is the page's name, a panel is a title and one short line), axe-core finds nothing, Tab reaches its controls in order, and an idle page, or one that is off the screen, asks the service for nothing. It builds its own
+// fixture into the shard's shared BUILD_CACHE, so it does not read PROBE_DIST.
+//
+// THE SECONDS ARE ESTIMATES, from a laptop at a load of 4 to 30 (task local:probes: the probe 73 s with the build shared, the controls of the boxes and words a few seconds each and the five of the page 20 s, two pages side by side) rounded up
+// for the runner, which loads pages and presses keys more slowly. Nothing here has run on the runner yet: the summary of the first shard that runs a unit prints the real seconds.
+
+export const units = [
+  {
+    id: 'credentials',
+    name: 'Probe the Credentials page in the real window',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40', REPORT: '$RUNNER_TEMP/credentials-probe.json' },
+    seconds: 110,
+  },
+
+  // The negative controls of the page's boxes and words, each a change to the loaded page right before it is read, run in Chromium with the clean page and the perturbed one side by side, passing only when the assertion it is named for holds
+  // without it and fails with it and nothing else does but what follows from it: a detail of 420 px (`layout.detail`), a part of the list wider than the list (`layout.overflow`), a countdown that makes its row taller (`layout.rows`), a
+  // locked store's panel that is not drawn (`scene.locked`), one that is off the middle of its island (`layout.centre`) and one with a paragraph under its line (`text.short`). With ASSERTION_OFF=<its assertion> the fault must pass undetected.
+  {
+    id: 'credentials-controls-boxes',
+    name: 'Probe that the Credentials page probe sees a page whose boxes and words are wrong',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['detail-wide', 'list-overflow', 'tall-row', 'state-hidden', 'off-centre', 'chatty'],
+    plants: 'page',
+    seconds: 25,
+  },
+
+  // The negative controls of the names, the keys and the cost: a button with no name (axe), a cell that is a Tab stop, a page that asks the service for the status every 250 ms, one that reads when the window gets focus, and one that leaves
+  // a listener of the service's events behind when it goes off the screen.
+  {
+    id: 'credentials-controls-page',
+    name: 'Probe that the Credentials page probe sees a page whose names, keys and cost are wrong',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['no-name', 'extra-stop', 'poll', 'focus-read', 'hidden-listener'],
+    plants: 'page',
+    seconds: 40,
+  },
+];

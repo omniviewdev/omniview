@@ -41,6 +41,12 @@ export function instantOf(count: bigint): TimeInstant {
   return (count < 0n ? 0n : count).toString();
 }
 
+/** The last instant before another: one microsecond earlier. `undefined` for the epoch itself, which nothing precedes, and for text that is not an instant. */
+export function justBefore(instant: TimeInstant): TimeInstant | undefined {
+  const count = parseInstant(instant);
+  return count === undefined || count === 0n ? undefined : instantOf(count - 1n);
+}
+
 /**
  * The instant of a `Date`, to the millisecond (a `Date` holds no more). Throws a `RangeError` for an invalid date or one before the epoch:
  * pass `new Date()` as the caller's clock, never a value that was not checked.
@@ -52,6 +58,17 @@ export function instantFromDate(date: Date): TimeInstant {
   }
 
   return (BigInt(Math.trunc(millis)) * MICROS.millisecond).toString();
+}
+
+/**
+ * The instant of a clock reading in milliseconds (`Date.now()`), whole milliseconds; a reading before the epoch is the epoch. Throws a `RangeError` for a reading that is not a finite number, as `instantFromDate` does for an invalid date.
+ */
+export function instantFromMillis(millis: number): TimeInstant {
+  if (!Number.isFinite(millis)) {
+    throw new RangeError('The reading is not an instant: it is not a finite number of milliseconds.');
+  }
+
+  return (BigInt(Math.max(0, Math.trunc(millis))) * MICROS.millisecond).toString();
 }
 
 /** The `Date` of an instant, rounded down to the millisecond. An invalid instant gives an invalid `Date`, as `new Date(NaN)` does. */

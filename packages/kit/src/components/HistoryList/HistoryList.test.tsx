@@ -70,7 +70,7 @@ describe('HistoryList rows', () => {
     expect(options().every((option) => option.getAttribute('aria-setsize') === '6')).toBe(true);
   });
 
-  it('names a row by the words it draws, in the order it draws them, and says first that the time of a row found after a gap is unknown', () => {
+  it('names a row in full: the words it draws, in the order it draws them, and the ones it keeps for its tip; and says first that the time of a row found after a gap is unknown', () => {
     render(ready());
     expect(names()).toEqual([
       'Dec 5, 09:00:00. Updated. Title c1. Restarts 1 to 2.',
@@ -82,19 +82,35 @@ describe('HistoryList rows', () => {
     ]);
   });
 
-  it('keeps a gap in its place, never folded: it reads whole and says that changes in it are unknown, not absent', () => {
+  it('draws a gap as a hatched divider with how long it lasted and nothing else, and keeps what it means for its tip and its name: never folded, never a quiet time', () => {
     const { container } = render(ready());
     const gap = container.querySelector('[data-ov-part="gap"]');
-    expect(gap?.textContent).toContain('Not observed \u00b7 10 h 10 min');
-    expect(gap?.textContent).toContain('Changes in this time are unknown, not absent.');
+    expect(gap?.querySelector('[data-ov-part="body"]')?.textContent).toBe('10 h 10 min');
+    expect(gap?.querySelector('svg[data-ov-glyph="eye-off"]')).not.toBeNull();
+    expect(gap?.textContent).not.toContain('unknown');
+    expect(gap?.getAttribute('data-ov-tip')).toBe('Not observed \u00b7 10 h 10 min\nDec 4, 22:40 to Dec 5, 08:50\nThe app was closed.\nChanges in this time are unknown, not absent.');
+    expect(gap?.getAttribute('aria-label')).toContain('Changes in this time are unknown, not absent.');
     expect(gap?.hasAttribute('aria-selected')).toBe(false);
   });
 
-  it('draws a row found after a gap with a question mark and a dashed sign, and a first-seen row with its own word', () => {
+  it('draws the start of the history as a tick with its time, and keeps why it begins there for its tip and its name', () => {
+    const { container } = render(ready());
+    const start = container.querySelector('[data-ov-part="start"]');
+    expect(start?.querySelector('[data-ov-part="body"]')?.textContent).toBe('History starts');
+    expect(start?.querySelector('[data-ov-part="time"]')?.textContent).toBe('11:40:05');
+    expect(start?.querySelector('svg[data-ov-glyph="history"]')).not.toBeNull();
+    expect(start?.getAttribute('data-ov-tip')).toBe('History starts Dec 4, 11:40:05\nOlder history was removed to keep 14 days.\nNothing was recorded before this.');
+    expect(start?.textContent).not.toContain('recorded');
+  });
+
+  it('draws a row found after a gap with a tilde and a dashed sign, keeps the span for the tip of its time and for its name, and draws a first-seen row with its own word', () => {
     const { container } = render(ready({ rows: [FOUND, version('f', '2026-12-04T10:00:00Z', { change: 'first-seen' })] }));
     const found = container.querySelector('[data-ov-dated="false"]');
-    expect(found?.querySelector('[data-ov-part="time"]')?.textContent).toBe('?');
-    expect(found?.querySelector('[data-ov-part="statement"]')?.textContent).toBe('Found after a gap. It happened between Dec 4, 22:40 and Dec 5, 08:50.');
+    const time = found?.querySelector('[data-ov-part="time"]');
+    expect(time?.textContent).toBe('~');
+    expect(time?.getAttribute('data-ov-tip')).toBe('Found after a gap\nBetween Dec 4, 22:40 and Dec 5, 08:50');
+    expect(found?.querySelector('[data-ov-part="statement"]')).toBeNull();
+    expect(found?.getAttribute('aria-label')).toContain('Found after a gap, between Dec 4, 22:40 and Dec 5, 08:50.');
     expect(names()[1]).toContain('First seen.');
   });
 
@@ -121,15 +137,15 @@ describe('HistoryList rows', () => {
     expect(option(0).getAttribute('aria-label')).toBe('Dec 5, 02:30:00. Updated. Title late.');
   });
 
-  it('says how many are shown and how many exist at least, in the footer, and asks for more', async () => {
+  it('counts what it shows, and how many exist at least with the plus of a lower bound, in the footer, and asks for more', async () => {
     const user = userEvent.setup();
     const onLoadMore = vi.fn();
     const onAdvice = vi.fn();
     const { container, rerender } = render(ready());
-    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('Showing 4 of 4 versions');
+    expect(container.querySelector('[data-ov-part="count"]')?.textContent).toBe('4 versions');
     rerender(ready({ truncated: { atLeast: 1204, onLoadMore, advice: { label: 'Narrow the window', onSelect: onAdvice } }, note: 'Window: Dec 4' }));
     const count = container.querySelector('[data-ov-part="count"]');
-    expect(count?.textContent).toBe('Showing 4 of at least 1,204 versions');
+    expect(count?.textContent).toBe('4 of 1,204+ versions');
     expect(count?.getAttribute('role')).toBe('status');
     expect(container.querySelector('[data-ov-part="footer"]')?.textContent).toContain('Window: Dec 4');
     // The list does not know how many there are: its options say so.
@@ -151,7 +167,7 @@ describe('HistoryList rows', () => {
   it('has a row for nothing at all and says so, and never claims the window was seen', () => {
     const { container } = render(ready({ rows: [] }));
     expect(screen.queryByRole('listbox')).toBeNull();
-    expect(container.querySelector('[data-ov-part="nothing"]')?.textContent).toContain('Nothing to show');
+    expect(container.querySelector('[data-ov-part="nothing"]')?.textContent).toBe('Nothing to show');
   });
 });
 
@@ -176,16 +192,31 @@ describe('HistoryList states', () => {
     }
   });
 
-  it('says a read failed in an alert, with its words and a way to try again, and draws no list', async () => {
+  it('draws an empty list as a glyph, a title and an action when the caller gives no sentence, with no caption', () => {
+    const { container } = render(<HistoryList state="empty" why="not-observed" aria-label="Versions" title="Not observed" action={{ label: 'Go to start', onSelect: vi.fn() }} />);
+    const empty = container.querySelector('[data-ov-part="empty"]');
+    expect(empty?.querySelector('[data-ov-part="hint"]')).toBeNull();
+    expect(empty?.textContent).toBe('Not observedGo to start');
+  });
+
+  it('says a read failed in an alert, with its title and a way to try again, holds what went wrong behind Details, and draws no list', async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();
     render(<HistoryList state="failed" aria-label="Versions" message="The read took longer than 5 s." onRetry={onRetry} />);
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('Versions couldn\u2019t be read.');
+    expect(alert.textContent).not.toContain('The read took longer than 5 s.');
+    await user.click(within(alert).getByRole('button', { name: 'Details' }));
     expect(alert.textContent).toContain('The read took longer than 5 s.');
     expect(screen.queryByRole('listbox')).toBeNull();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws a failed list as its title and the way to try again when the caller gives no message', () => {
+    render(<HistoryList state="failed" aria-label="Versions" onRetry={vi.fn()} />);
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe('Versions couldn\u2019t be read.Try again');
   });
 });
 

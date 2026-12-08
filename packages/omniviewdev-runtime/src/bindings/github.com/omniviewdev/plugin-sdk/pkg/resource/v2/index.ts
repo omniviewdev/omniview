@@ -22,6 +22,7 @@ export {
     EventSeverity,
     FactField,
     FactKind,
+    FactTrack,
     Feature,
     FeatureSet,
     GetRequest,

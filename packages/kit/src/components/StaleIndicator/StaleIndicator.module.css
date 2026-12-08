@@ -1,0 +1,19 @@
+@layer ov.components {
+  /* The mark that the data may be out of date: the 16 px warning glyph centred in a box of the control height, so that it sits in the lane of a page's commands like the icon commands beside it, and with the radius of a control, so that its focus ring is
+     the shape of theirs. It is not a command: no fill, no border and no hover. A keyboard reaches it so that the tip, which is also its name, can be read. */
+  .root {
+    display: inline-grid;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    place-items: center;
+    inline-size: var(--ov-control-height);
+    block-size: var(--ov-control-height);
+    border-radius: var(--ov-radius-control);
+    cursor: default;
+  }
+
+  .root:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 2px;
+  }
+}

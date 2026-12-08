@@ -312,6 +312,92 @@ describe('selection', () => {
   });
 });
 
+describe('selection that cannot be used (disabledReason)', () => {
+  const REASON = 'Items may be out of date. Refresh before acting on rows.';
+  const described = (element: HTMLElement) => document.getElementById(element.getAttribute('aria-describedby') ?? '')?.textContent;
+  const table = (reason: string | undefined, handlers: { readonly onToggle?: (row: Item) => void; readonly onAll?: () => void; readonly onActivate?: (row: Item) => void } = {}) => (
+    <DataTable
+      label="Items"
+      rows={items(20)}
+      getRowKey={getRowKey}
+      columns={columns}
+      onRowActivate={handlers.onActivate}
+      selection={{
+        selected: new Set(['k1']),
+        label: (row) => `Select ${row.name}`,
+        onToggle: handlers.onToggle ?? (() => undefined),
+        all: { state: 'mixed', label: 'Select all 20 rows', onToggle: handlers.onAll ?? (() => undefined) },
+        disabledReason: reason,
+      }}
+    />
+  );
+
+  it('keeps the column and every checkbox where they are, each unavailable for the reason as its description and its tip', () => {
+    const { rerender } = render(table(undefined));
+    const before = within(screen.getByRole('table')).getAllByRole('columnheader').length;
+    const widths = [...screen.getByRole('table').querySelectorAll('col')].map((col) => col.getAttribute('style'));
+    rerender(table(REASON));
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader')).toHaveLength(before);
+    expect([...screen.getByRole('table').querySelectorAll('col')].map((col) => col.getAttribute('style'))).toEqual(widths);
+    for (const name of ['Select item-3', 'Select item-1', 'Select all 20 rows']) {
+      const checkbox = screen.getByRole('checkbox', { name });
+      expect(checkbox.getAttribute('aria-disabled'), name).toBe('true');
+      // Never the native attribute: the checkbox keeps the focus it has and stays a Tab stop.
+      expect(checkbox.hasAttribute('disabled'), name).toBe(false);
+      expect(checkbox.getAttribute('data-ov-tip'), name).toBe(REASON);
+      expect(described(checkbox), name).toBe(REASON);
+    }
+
+    // One description for the table, not one for each row.
+    expect(screen.getByRole('region').querySelectorAll('[hidden]')).toHaveLength(1);
+  });
+
+  it('keeps what is selected and shows it, and changes nothing: a press or Space on a row\'s checkbox, or the header\'s, calls no one and does not activate the row', () => {
+    const onToggle = vi.fn();
+    const onAll = vi.fn();
+    const onActivate = vi.fn();
+    render(table(REASON, { onToggle, onAll, onActivate }));
+    const row = screen.getByRole('checkbox', { name: 'Select item-3' });
+    const selected = screen.getByRole('checkbox', { name: 'Select item-1' });
+    const all = screen.getByRole('checkbox', { name: 'Select all 20 rows' });
+    expect(selected).toHaveProperty('checked', true);
+    for (const checkbox of [row, selected, all]) {
+      fireEvent.click(checkbox);
+    }
+
+    expect(onToggle).not.toHaveBeenCalled();
+    expect(onAll).not.toHaveBeenCalled();
+    expect(onActivate).not.toHaveBeenCalled();
+    // The marks are the ones the caller gave: the DOM state the press flipped is put back.
+    expect(row).toHaveProperty('checked', false);
+    expect(selected).toHaveProperty('checked', true);
+    expect(all).toHaveProperty('indeterminate', true);
+  });
+
+  it('stays a Tab stop that can hold the focus', () => {
+    render(table(REASON));
+    const row = screen.getByRole('checkbox', { name: 'Select item-3' });
+    row.focus();
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('works again when the reason goes, and a blank reason is none', () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(table(REASON, { onToggle }));
+    rerender(table(undefined, { onToggle }));
+    expect(screen.getByRole('checkbox', { name: 'Select item-3' }).hasAttribute('aria-disabled')).toBe(false);
+    expect(screen.getByRole('checkbox', { name: 'Select item-3' }).hasAttribute('data-ov-tip')).toBe(false);
+    expect(screen.getByRole('region').querySelector('[hidden]')).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-3' }));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    rerender(table('   ', { onToggle }));
+    expect(screen.getByRole('checkbox', { name: 'Select item-4' }).hasAttribute('aria-disabled')).toBe(false);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-4' }));
+    expect(onToggle).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('row activation', () => {
   it('calls back with the row for a click on a plain cell, from one handler on the body', () => {
     const onRowActivate = vi.fn();
@@ -485,7 +571,7 @@ describe('rows that lead with a glyph', () => {
 });
 
 describe('a held selection column', () => {
-  const held = { selected: new Set(['k1']), label: (row: Item) => `Select ${row.name}`, onToggle: vi.fn(), disabled: true, all: { state: 'mixed' as const, label: 'Select all', onToggle: vi.fn() } };
+  const held = { selected: new Set(['k1']), label: (row: Item) => `Select ${row.name}`, onToggle: vi.fn(), disabledReason: 'The rows are being read again.', all: { state: 'mixed' as const, label: 'Select all', onToggle: vi.fn() } };
 
   it('shows what is selected, says aria-disabled, and answers no press and no key', () => {
     render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={held} />);
@@ -502,7 +588,7 @@ describe('a held selection column', () => {
 
   it('works as before when it is not held', () => {
     const onToggle = vi.fn();
-    render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={{ ...held, disabled: false, onToggle }} />);
+    render(<DataTable<Item> label="Items" rows={items(3)} getRowKey={getRowKey} columns={columns} selection={{ ...held, disabledReason: undefined, onToggle }} />);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select item-2' }));
     expect(onToggle).toHaveBeenCalledOnce();
   });

@@ -145,7 +145,8 @@ export enum Cause {
     CauseRows = "rows",
 
     /**
-     * CauseScan means the bound on the work of the read ended it before the answer was complete.
+     * CauseScan means the bound on the work of the read ended it before the answer was complete: a find did not examine every
+     * resource of its scope, or a history, changes or find read did not read all the gaps of observation of its entries.
      */
     CauseScan = "scan",
 };
@@ -201,14 +202,19 @@ export class Coverage {
     "unobservedTotal": number;
 
     /**
-     * HistoryStart is the earliest instant the history answers for the environments the read touched. It is
-     * set whenever it is known, and always when BeforeHistoryStart is.
+     * HistoryStart is the earliest instant from which the history answers for what the read depends on. For one environment it
+     * is the start of its history. A read that reaches before the first observation of a population its answer depends on
+     * ([PopulationCoverage.FirstObserved]) names the latest of the start of the environment and of those first observations,
+     * the first instant from which every population it depends on has a history. It is set whenever it is known, and always
+     * when BeforeHistoryStart is.
      */
     "historyStart": Instant;
 
     /**
      * BeforeHistoryStart is true when the instant or the window of the read reaches before HistoryStart, so that the
-     * answer covers only the part from HistoryStart on. It is never true of a result that is complete.
+     * answer covers only the part from HistoryStart on. It is never true of a result that is complete. A find that asks for
+     * the resources that were removed ([FindQuery.IncludeRemoved]) reaches back without a bound, so it is true of it whenever
+     * the retention has deleted history, whether or not a removed resource was left out.
      */
     "beforeHistoryStart": boolean;
 
@@ -382,7 +388,8 @@ export enum EndReason {
 export type Environment = string;
 
 /**
- * Gap is an interval in which a population was not observed.
+ * Gap is an interval in which a population was not observed, after the population was first observed: the time before its first
+ * observation ([PopulationCoverage.FirstObserved]) is before its history, and is never a gap.
  */
 export class Gap {
     "from": Instant;
@@ -477,7 +484,10 @@ export class HistoryResult {
 export type Instant = string;
 
 /**
- * NodeState says how a resource of a neighbourhood stands now, compared with the instant that was read.
+ * NodeState says how a resource of a neighbourhood or of a find stands now, compared with the state that was returned of it:
+ * the state it had at the instant that was read or, for a resource that a find returns as removed because it did not exist
+ * then (see [Match.Removed]), the last state it had before. A node that is [Node.Unresolved] has no state that was returned: its
+ * name is compared with nothing, and stands live when something of that name exists now and removed when nothing does.
  */
 export enum NodeState {
     /**
@@ -488,18 +498,18 @@ export enum NodeState {
     /**
      * The states of a node.
      *
-     * NodeLive means the resource exists now, as the object it was at the instant that was read.
+     * NodeLive means the resource exists now, as the object that state is of.
      */
     NodeLive = "live",
 
     /**
-     * NodeHistorical means the resource existed at the instant that was read and the name exists now as another object:
-     * its state is from the past, and a live view of the name shows something else.
+     * NodeHistorical means the name of the resource exists now as another object: the state that was returned is from the
+     * past, and a live view of the name shows something else.
      */
     NodeHistorical = "historical",
 
     /**
-     * NodeRemoved means the resource existed at the instant that was read and does not exist now.
+     * NodeRemoved means the resource does not exist now.
      */
     NodeRemoved = "removed",
 };
@@ -548,14 +558,22 @@ export class PopulationCoverage {
     "population": Population;
 
     /**
+     * FirstObserved is the instant the population was first observed: when its first complete listing ended. It is the start
+     * of its history. Before it the history holds nothing of the population, and that is not a gap. It is set for every
+     * population that was ever observed, however long ago, and empty for one that never was, such as a population that
+     * discovery lists because a resource of it is live and which has not been listed: the whole window is a gap then.
+     */
+    "firstObserved": Instant;
+
+    /**
      * ObservedSince is the instant observation of the population began and has gone on since, empty when it is not
-     * observed now.
+     * observed now. It is never before FirstObserved.
      */
     "observedSince": Instant;
 
     /**
      * Gaps are the intervals of the window in which the population was not observed, oldest first, at most
-     * MaxCoverageGaps. When more exist the result is truncated by CauseRows.
+     * MaxCoverageGaps. When more exist the result is truncated by CauseRows. No gap begins before FirstObserved.
      */
     "gaps": Gap[];
 
@@ -563,6 +581,9 @@ export class PopulationCoverage {
     constructor($$source: Partial<PopulationCoverage> = {}) {
         if (!("population" in $$source)) {
             this["population"] = (new Population());
+        }
+        if (!("firstObserved" in $$source)) {
+            this["firstObserved"] = "";
         }
         if (!("observedSince" in $$source)) {
             this["observedSince"] = "";
@@ -579,13 +600,13 @@ export class PopulationCoverage {
      */
     static createFrom($$source: any = {}): PopulationCoverage {
         const $$createField0_0 = $$createType4;
-        const $$createField2_0 = $$createType11;
+        const $$createField3_0 = $$createType11;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("population" in $$parsedSource) {
             $$parsedSource["population"] = $$createField0_0($$parsedSource["population"]);
         }
         if ("gaps" in $$parsedSource) {
-            $$parsedSource["gaps"] = $$createField2_0($$parsedSource["gaps"]);
+            $$parsedSource["gaps"] = $$createField3_0($$parsedSource["gaps"]);
         }
         return new PopulationCoverage($$parsedSource as Partial<PopulationCoverage>);
     }
@@ -602,9 +623,15 @@ export enum Reason {
     $zero = "",
 
     /**
-     * The reason that belongs to a running host. One more reason exists only while the history is not built into every
-     * host; it is declared with the registry that needs it.
+     * The reasons. They are declared together, in one block of one file: the binding generator orders the members of an enum by
+     * where they are declared, and it reads the files of a package in no fixed order, so members spread over several files
+     * come out in a different order from one run to the next.
      *
+     * ReasonOff means recording is off for the connection a call is about: the person has not turned it on.
+     */
+    ReasonOff = "off",
+
+    /**
      * ReasonFile means the history file cannot be used: it could not be opened, it is damaged, it has a layout this host
      * does not read, or the disk is unusable. The detail goes to the host's log, as a class and never as text.
      */
@@ -712,7 +739,9 @@ export class Usage {
 
     /**
      * HistoryStart is the earliest instant the history answers for any environment, and empty while nothing has
-     * been recorded.
+     * been recorded. It is never before the first write: a history that was never expired starts at its first write, and not
+     * at a horizon that was asked for. The host reads it to choose how much of the oldest history to delete when the history
+     * is over its size cap, and a start before the first write would make that delete nothing.
      */
     "historyStart": Instant;
 
@@ -751,9 +780,18 @@ export class Usage {
  */
 export class Version {
     /**
-     * From is the instant the version began.
+     * From is the instant the version began, as the history noticed it.
      */
     "from": Instant;
+
+    /**
+     * FromGap is set when the history noticed the version only at the first complete listing after a period in which its
+     * population was not observed: the version began some time after FromGap, the last instant the population was observed
+     * before that period, and no later than From. It is empty when the history saw the version begin, and for a version noticed
+     * at the first listing of its population, which ends no gap. A result whose truncation names [CauseScan] may leave it empty
+     * for a version that was found after a gap, because the history reads the gaps of the populations of a page within a bound.
+     */
+    "fromGap": Instant;
 
     /**
      * To is the instant it ended, empty while it is current.
@@ -761,17 +799,35 @@ export class Version {
     "to": Instant;
 
     /**
+     * ToGap says of To what FromGap says of From: the version ended some time after ToGap and no later than To. It is empty
+     * while the version is current, and when the history saw it end.
+     */
+    "toGap": Instant;
+
+    /**
      * Incarnation is the plugin's identifier of the object, empty when none was given.
      */
     "incarnation": string;
 
     /**
-     * Labels are the labels of the version.
+     * Labels are the labels of the version whose values the history holds. A label with an empty value is one of them, and no
+     * value holds a control character: see [ValidLabelValue].
      */
     "labels": { [_ in string]?: string };
 
     /**
-     * Attributes is the recorded projection of the version, a JSON object, or empty for none.
+     * WithheldLabels are the keys, in the order of the keys, of the labels the resource carried in this version and whose
+     * values the history does not hold: see [Upsert.WithheldLabels]. A view says that the resource has the label and that
+     * its value is not recorded, and never that it has none or an empty one. A key is in Labels or here and never both.
+     * The list is empty, never null, when there is none.
+     */
+    "withheldLabels": string[];
+
+    /**
+     * Attributes is the recorded projection of the version, a JSON object, or empty for none. A fact its plugin declares as
+     * last known holds the value it had when the version began. While the host goes on observing the resource's type a
+     * change of such facts alone opens no version, and the first listing after it starts observing the type again may open
+     * one for a resource whose only difference from its live version is one of them: see [Upsert.Attributes].
      */
     "attributes": json$0.RawMessage;
 
@@ -801,14 +857,23 @@ export class Version {
         if (!("from" in $$source)) {
             this["from"] = "";
         }
+        if (!("fromGap" in $$source)) {
+            this["fromGap"] = "";
+        }
         if (!("to" in $$source)) {
             this["to"] = "";
+        }
+        if (!("toGap" in $$source)) {
+            this["toGap"] = "";
         }
         if (!("incarnation" in $$source)) {
             this["incarnation"] = "";
         }
         if (!("labels" in $$source)) {
             this["labels"] = {};
+        }
+        if (!("withheldLabels" in $$source)) {
+            this["withheldLabels"] = [];
         }
         if (!("attributes" in $$source)) {
             this["attributes"] = null;
@@ -833,10 +898,14 @@ export class Version {
      * Creates a new Version instance from a string or object.
      */
     static createFrom($$source: any = {}): Version {
-        const $$createField3_0 = $$createType13;
+        const $$createField5_0 = $$createType13;
+        const $$createField6_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
-            $$parsedSource["labels"] = $$createField3_0($$parsedSource["labels"]);
+            $$parsedSource["labels"] = $$createField5_0($$parsedSource["labels"]);
+        }
+        if ("withheldLabels" in $$parsedSource) {
+            $$parsedSource["withheldLabels"] = $$createField6_0($$parsedSource["withheldLabels"]);
         }
         return new Version($$parsedSource as Partial<Version>);
     }
@@ -857,3 +926,4 @@ const $$createType10 = Gap.createFrom;
 const $$createType11 = $Create.Array($$createType10);
 const $$createType12 = $Create.Array($Create.Any);
 const $$createType13 = $Create.Map($Create.Any, $Create.Any);
+const $$createType14 = $Create.Array($Create.Any);

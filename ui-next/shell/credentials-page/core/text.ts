@@ -1,0 +1,30 @@
+import { line } from '../../core/notices/text';
+
+// The one rule for text that is not the host's own: a plugin's name, a connection's name, a credential's label, a type, slot, issuer or candidate (what a person or a plugin wrote, or what a plugin declared) is bounded and cleaned BEFORE
+// it enters the page's store, by the shell's own text gate (`line`: terminal escapes removed whole, control, format and bidirectional characters gone, white space collapsed, cut with an ellipsis), and is drawn only as text: never as markup,
+// a link, an `id` or a style. A sentence of the host's is fixed text, and goes through the same gate where it may carry a name.
+
+/** How much of each text a cell, a row and a pane can hold. */
+export const BOUNDS = Object.freeze({ label: 200, plugin: 80, type: 128, slot: 128, candidate: 128, issuer: 128, id: 64, sentence: 480 });
+
+/** `value` as one plain line of at most `max` characters; empty for anything that is not text. */
+export const plain = (value: unknown, max: number): string => line(value, max);
+
+/** The instant of an RFC 3339 text, in epoch milliseconds; `undefined` for text that is not a time and for the zero time (`0001-01-01`) the host sends where it knows none. */
+export function instantOf(value: unknown): number | undefined {
+  if (typeof value !== 'string' || value === '') {
+    return undefined;
+  }
+
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) && time > 0 ? time : undefined;
+}
+
+/** An instant in words that do not depend on the machine's zone: `2026-11-14 11:03 UTC`. */
+export const stampOf = (time: number): string => `${new Date(time).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+
+/** A canonical key for a plugin's credential: a tuple, so that ids which contain each other never run together. */
+export const keyOf = (plugin: string, id: string): string => JSON.stringify([plugin, id]);
+
+/** A number the host promises to be a whole count, or `fallback`. */
+export const countOf = (value: unknown, fallback = 0): number => (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : fallback);

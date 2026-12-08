@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -216,6 +217,9 @@ type controller struct {
 	// owners and releases its entities name observed.
 	visuals      *derived.Engine
 	visualDemand *visualDemand
+	// graphIngest records what the host observes of the connections whose history a person turned on (graph_ingest.go). It is
+	// empty until the host installs it, and every hook on it is safe to call then.
+	graphIngest atomic.Pointer[GraphIngest]
 }
 
 // compile-time assertions.
@@ -479,6 +483,8 @@ func (c *controller) OnPluginStop(pluginID string, _ config.PluginMeta) error {
 	c.lifecycleMu.Lock()
 	defer c.lifecycleMu.Unlock()
 	c.actions.stopPlugin(pluginID)
+	// What the ingest wrote of the plugin's connections is reset as stopped, before the plugin's sources are invalidated.
+	c.graphIngest.Load().pluginStopped(pluginID)
 
 	// Cancel watch goroutines.
 	c.pluginsMu.RLock()
@@ -681,18 +687,28 @@ func (c *controller) startConnection(
 	believed := attachment == CredentialAttachmentCurrent
 
 	conn, err := provider.StartConnection(ctx, connectionID)
+	code := answeredFailureCode(conn.Status)
 	if err != nil {
-		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, resource.ErrorCode(err))
+		code = resource.ErrorCode(err)
+	}
+	if told := refusedTarget(credentials, pluginID, connectionID, code); told != "" {
+		// The host refused the credential for the server that the connection points at, which the plugin knows as the access that is
+		// denied, whether it fails the start with an error or answers a status: the start fails as an error does, and the person is told
+		// what happened and what to do about it, in the host's words.
+		err, code = resource.NewError(told, ""), told
+	}
+	if err != nil {
+		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)
 		telemetryutil.RecordError(span, err)
 		c.publishStartFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, err)
-		c.distrustAttachedCredentialSources(attachment, startGeneration, pluginID, connectionID, resource.ErrorCode(err))
+		c.distrustAttachedCredentialSources(attachment, startGeneration, pluginID, connectionID, code)
 		return types.ConnectionStatus{}, err
 	}
 	// A start can end without an error and answer a status that is a failure (UNAUTHORIZED, FORBIDDEN,
 	// FAILED and the like). It is a failed start like the one above: admitted, kept and announced in the
 	// same place, with the public error of the status's class and nothing of the status's own text. The
 	// host's refusal is its answer when the start is no longer admitted, as for any other result of a start.
-	if code := answeredFailureCode(conn.Status); code != "" {
+	if code != "" {
 		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)
 		if refusal := c.publishAnsweredFailure(ctx, pluginID, connectionID, startGeneration, startEpoch, conn, code); refusal != nil {
 			return types.ConnectionStatus{}, refusal
@@ -754,6 +770,8 @@ func (c *controller) startConnection(
 		c.startConnectionUpdatesAfterReady(pluginID, resource.AccessRoute{Connection: connectionID})
 		// A scope watch the plugin refused for want of a started connection opens again now.
 		c.scopeWatches.connectionReady(pluginID, connectionID)
+		// What is recorded of the connection is decided now that it is connected.
+		c.graphIngest.Load().connectionReady(pluginID, connectionID)
 	}
 
 	return c.displayedStatus(pluginID, conn), nil
@@ -808,6 +826,8 @@ func (c *controller) StopConnection(ctx context.Context, pluginID, connectionID 
 func (c *controller) stopNative(
 	ctx context.Context, provider resource.ConnectionLifecycle, pluginID, connectionID string,
 ) (types.Connection, error) {
+	// What the ingest wrote of the connection is reset as stopped before its sources close, so that the history says why.
+	c.graphIngest.Load().connectionStopped(pluginID, connectionID)
 	c.sources.closeConnectionInterests(pluginID, connectionID)
 
 	conn, err := provider.StopConnection(ctx, connectionID)

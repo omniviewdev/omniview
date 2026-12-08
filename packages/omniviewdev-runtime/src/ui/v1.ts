@@ -123,6 +123,65 @@ export type {
 } from '../errors/types';
 export { isCancelledError, parseAppError } from '../errors/parseAppError';
 
+// The types of the history handle that a plugin's pages are given (`ContextV1.history`: what the window recorded of the resources of the plugin's own connection, and the relationships between them, over time) and what its reads answer. The handle is the host's and is filled in
+// only in a window that has a history and records the connection, so there is nothing to import to make one: a plugin tests for it, and a plugin's tests of a view of the history make a stand-in with `createHistoryDouble` (a test builds one with it, as it builds a record with `jsonToValue`). A MINOR addition,
+// on the terms of rule 4: a host that predates it has an entry without the double and a context without the handle, so a plugin that offers a view of the history offers none there.
+export { createHistoryDouble } from './historyDouble';
+export type { HistoryDouble, HistoryDoubleRead, HistoryOperation, HistoryOperations } from './historyDouble';
+export type {
+  HistoryChangesRequestV1,
+  HistoryCoverageRequestV1,
+  HistoryFindRequestV1,
+  HistoryHostV1,
+  HistoryInfoV1,
+  HistoryNeighbourhoodRequestV1,
+  HistoryReadOptionsV1,
+  HistoryShowRequestV1,
+  HistoryShowResultV1,
+  HistoryVersionsRequestV1,
+} from './history';
+export type {
+  GraphHistoryCause,
+  GraphHistoryChangeKind,
+  GraphHistoryChanges,
+  GraphHistoryCoverage,
+  GraphHistoryCoverageResult,
+  GraphHistoryCoveredConnection,
+  GraphHistoryDetails,
+  GraphHistoryEdge,
+  GraphHistoryEdgeChange,
+  GraphHistoryEndReason,
+  GraphHistoryGap,
+  GraphHistoryInstant,
+  GraphHistoryMatch,
+  GraphHistoryMatches,
+  GraphHistoryNeighbourhood,
+  GraphHistoryNode,
+  GraphHistoryNodeChange,
+  GraphHistoryNodeState,
+  GraphHistoryOlderDetails,
+  GraphHistoryOlderDetailsState,
+  GraphHistoryPopulation,
+  GraphHistoryPopulationCoverage,
+  GraphHistoryReason,
+  GraphHistoryRecordedType,
+  GraphHistoryRecording,
+  GraphHistoryRemovalFailure,
+  GraphHistoryResource,
+  GraphHistoryTruncation,
+  GraphHistoryTypeState,
+  GraphHistoryUnit,
+  GraphHistoryVersion,
+  GraphHistoryVersions,
+} from '../resource/v2/graph-history';
+// graph-history: remove at publication
+export type { GraphHistoryBuildReason } from '../resource/v2/graph-history';
+
+// The names a resource has in the history, written as the host writes them (a scope key, a population, a resource's key in a view's maps), and what tells which resources a read could not observe (`coverage.unobserved`) and which populations a coverage read
+// is asked about: the same text on both sides, so a view and the host agree on the population a resource is in. Pure. A MINOR addition, on the terms of rule 4.
+export { coverageUnitsOf, populationOf, resourceKeyOf, scopeKeyOf, sortedScope, unobservedSet } from './historyScope';
+export type { UnobservedPopulations } from './historyScope';
+
 // A plugin's own saved data (LH2): a JSON value under a key of the plugin's store in the host, read on the first subscriber, swapped on the revision that was read, and followed across windows (`./pluginData` says how it works). A MINOR addition, on the terms of rule 4: a host
 // that predates it has an entry without the name, so a plugin tests for it. The contributor's copy of this entry never has it (`ui-next/plugins/host/extensionRuntime.ts`).
 export { pluginData } from './pluginData';

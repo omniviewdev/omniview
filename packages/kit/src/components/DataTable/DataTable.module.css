@@ -231,21 +231,6 @@
     background-color: var(--ov-hover-toolbar);
   }
 
-  /* Held while the rows are read again: the marks are shown as they are, in the disabled roles, and nothing answers a press. */
-  .check[aria-disabled='true'] {
-    cursor: default;
-  }
-
-  .check[aria-disabled='true']::before {
-    border-color: var(--ov-border-disabled);
-  }
-
-  .check[aria-disabled='true']:checked::before,
-  .check[aria-disabled='true']:indeterminate::before {
-    border-color: var(--ov-border-disabled);
-    background-color: var(--ov-border-disabled);
-  }
-
   /* The mark: a 16 px box with the radius of a control, an island fill and the raised edge when off; accent, edge and all, when on or
      mixed (base.css 1138-1139). */
   .check::before {
@@ -314,6 +299,23 @@
       visibility: visible;
       animation: none;
     }
+  }
+
+  /* Unavailable for a reason (`selection.disabledReason`): the disabled roles on the mark, as the Checkbox part paints its own, never opacity, and no hover (the hover rule above leaves it out, as the Checkbox part's does). The column keeps its width and the
+     checkbox stays a Tab stop, so that nothing moves when selecting goes and comes back. */
+  .check[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .check[aria-disabled='true']::before,
+  .check[aria-disabled='true']:checked::before,
+  .check[aria-disabled='true']:indeterminate::before {
+    border-color: var(--ov-border-disabled);
+    background-color: var(--ov-bg-island);
+  }
+
+  .check[aria-disabled='true']::after {
+    border-color: var(--ov-icon-disabled);
   }
 
   /* The rows above and below the mounted window: one empty cell as tall as the rows it stands for. */

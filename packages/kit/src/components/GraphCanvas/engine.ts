@@ -64,8 +64,10 @@ export type GraphSceneEdge = {
   /** The three corners of the arrowhead at `(x2, y2)`, or none for a connection that is not shown yet. */
   readonly arrow: readonly [GraphPoint, GraphPoint, GraphPoint] | undefined;
   readonly label: string | undefined;
-  /** The middle of the line, where the label is centred. */
+  /** Where the word is centred: the middle of the line, or the nearest place along it that is clear of every name, slot and other word. */
   readonly labelAt: GraphPoint;
+  /** Whether the word is drawn at rest. A connection with no clear place along its line has none, and is named only while it is hovered, selected or focused, as a node with no room for its name is. */
+  readonly labelled: boolean;
   readonly state: GraphEdgeState;
   readonly mark: GraphMark | undefined;
   readonly dimmed: boolean;
@@ -101,6 +103,8 @@ export type GraphScene = {
   readonly centreId: string | undefined;
   /** Everything the scene draws, in the graph's units. */
   readonly bounds: GraphRect;
+  /** What the graph draws without its rings: the nodes with their labels, and the slots. A fit shows this, so that the rings (decoration, larger than the nodes they hold) do not make a graph small. */
+  readonly content: GraphRect;
 };
 
 /** The colours of the theme the graph is drawn in, as the strings the theme holds (an engine that draws on a canvas or a GPU cannot read a stylesheet). They are read again when the theme changes. */

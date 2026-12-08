@@ -17,7 +17,7 @@ import {
   type VisualSource,
 } from '@omniviewdev/kit';
 import styles from './GraphCanvas.examples.module.css';
-import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, neighbourhoodGraph, statesGraph, type SampleGraph } from './exampleGraphs';
+import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, neighbourhoodGraph, reachGraph, statesGraph, type SampleGraph } from './exampleGraphs';
 
 // A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
 // and the credential it uses, and the host an instance runs on.
@@ -123,6 +123,9 @@ export const Live = () => <Explore graph={neighbourhoodGraph()} label="Graph, ce
 
 /** A few nodes only: one step, the connections labelled. */
 export const Basic = () => <Explore graph={basicGraph()} label="Graph, 3 resources and 2 connections, centred on checkout-api." steps={1} />;
+
+/** Three steps out, as a real application is: ten resources and seventeen connections. The graph is fitted whole where its labels can be read, with the words of the connections drawn from a scale of 0.6; a graph too large even for that is cut at the edges and reached by panning, and the fit tool shows the whole of it at any scale. */
+export const ThreeSteps = () => <Explore graph={reachGraph()} label="Graph, centred on checkout-api. 3 steps. Showing now." steps={3} />;
 
 /** Every state of a node and of a connection in one picture, with the key open on request: exists, removed, last seen before a gap, not observed, not shown yet, and connections left out. */
 export const AllStates = () => <Explore graph={statesGraph()} label="Graph with every state of a node and a connection." legend={KEY} selected="rel" size="tall" />;
