@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button } from '../Button';
-import { CoverageLegend, type CoverageLegendEntry } from './CoverageLegend';
+import { IconButton } from '../IconButton';
 import { coverageAt } from './coverage';
 import { busiestRows, coverageRows, summaryText, textContextOf, type TextContext } from './describe';
 import { zoneNameAt } from './format';
@@ -30,27 +30,6 @@ export type SharedInput = {
   readonly summaryPrefix: string;
 };
 
-/** The legend names what the strip shows, and no more. */
-function legendEntries(data: DataModel): readonly CoverageLegendEntry[] {
-  const entries: CoverageLegendEntry[] = [];
-  const kinds = new Set((data.bands ?? []).map((band) => band.kind));
-  for (const kind of ['observed', 'partial', 'not-observed', 'before-start'] as const) {
-    if (kinds.has(kind)) {
-      entries.push(kind);
-    }
-  }
-
-  if ((data.buckets ?? []).some((bucket) => bucket.dated)) {
-    entries.push('changes');
-  }
-
-  if ((data.buckets ?? []).some((bucket) => !bucket.dated)) {
-    entries.push('undated-changes');
-  }
-
-  return entries;
-}
-
 export type Shared = {
   readonly text: TextContext;
   /** The highest instant a handle can stand at: the end of the range, or now when that comes first. */
@@ -66,8 +45,6 @@ export type Shared = {
   readonly end: (own: ReactNode) => ReactNode;
   /** What the key button opens: only when the row is reduced. */
   readonly details: ReactNode;
-  /** The key, drawn under the strip when the row is not reduced. */
-  readonly legend: ReactNode;
   readonly list: ReactNode;
   readonly description: string;
   readonly zoneName: string;
@@ -107,23 +84,24 @@ export function useShared({ props, data, ids, width, size, zoneFor, summaryPrefi
       </Button>
     );
 
-  const entries = useMemo(() => legendEntries(data), [data]);
-  const legend = (
-    <CoverageLegend
-      entries={entries}
-      onToggleList={() => {
-        setListShown(!listShown);
-      }}
-      listShown={listShown}
-      listId={ids.list}
-    />
-  );
   const list = useMemo(
     () => (listShown ? <ListRegion id={ids.list} coverage={coverageRows(text, data)} busiest={busiestRows(text, data, 10)} /> : null),
     [listShown, ids.list, text, data],
   );
   const description = useMemo(() => `${summaryPrefix}${summaryText(text, data)}`, [summaryPrefix, text, data]);
 
+  // The coverage and the busiest times as a list stay one press away for a person who cannot use the strip: a glyph button in the row, named and tipped with its words.
+  const listToggle = (
+    <IconButton
+      icon="table"
+      label={WORDS.showAsList}
+      variant="ghost"
+      pressed={listShown}
+      onClick={() => {
+        setListShown(!listShown);
+      }}
+    />
+  );
   const end = (own: ReactNode): ReactNode => {
     if (off) {
       return action;
@@ -133,6 +111,7 @@ export function useShared({ props, data, ids, width, size, zoneFor, summaryPrefi
       <>
         {size === 'standard' ? presets : null}
         {retry}
+        {listToggle}
         {own}
       </>
     ) : (
@@ -140,6 +119,7 @@ export function useShared({ props, data, ids, width, size, zoneFor, summaryPrefi
         {presets}
         {zoneToggle}
         {retry}
+        {listToggle}
         {own}
       </>
     );
@@ -150,7 +130,6 @@ export function useShared({ props, data, ids, width, size, zoneFor, summaryPrefi
       <>
         {size === 'compact' ? presets : null}
         {zoneToggle}
-        {legend}
       </>
     );
 
@@ -165,7 +144,6 @@ export function useShared({ props, data, ids, width, size, zoneFor, summaryPrefi
     coverageUnknown,
     end,
     details,
-    legend: off || reduced ? null : legend,
     list: off ? null : list,
     description,
     zoneName,

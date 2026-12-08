@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -260,6 +261,58 @@ func sameASCIIProfileLabel(value, lowerLabel string) bool {
 	return true
 }
 
+const wkperfEnvironmentPrefix = "OMNIVIEW_WKPERF_"
+
+func wkperfEnvironmentKey(key string) string {
+	if runtime.GOOS == "windows" {
+		if len(key) >= len(wkperfEnvironmentPrefix) &&
+			strings.EqualFold(key[:len(wkperfEnvironmentPrefix)], wkperfEnvironmentPrefix) {
+			return strings.ToUpper(key)
+		}
+	} else if strings.HasPrefix(key, wkperfEnvironmentPrefix) {
+		return key
+	}
+	return ""
+}
+
+// WKPerfControls is the host-only profiling configuration captured at launch.
+type WKPerfControls struct {
+	TracePath             string
+	ReadyPath             string
+	InspectorEndpointPath string
+	InspectorAllowScript  bool
+	Presentation          bool
+}
+
+// ConsumeWKPerfEnvironment snapshots launch controls and removes their entire
+// namespace before the host can spawn a child with the inherited environment.
+func ConsumeWKPerfEnvironment() (WKPerfControls, error) {
+	var controls WKPerfControls
+	for _, entry := range os.Environ() {
+		key, value, _ := strings.Cut(entry, "=")
+		control := wkperfEnvironmentKey(key)
+		if control == "" {
+			continue
+		}
+		if err := os.Unsetenv(key); err != nil {
+			return WKPerfControls{}, err
+		}
+		switch control {
+		case "OMNIVIEW_WKPERF_TRACE":
+			controls.TracePath = value
+		case "OMNIVIEW_WKPERF_READY":
+			controls.ReadyPath = value
+		case "OMNIVIEW_WKPERF_INSPECTOR_ENDPOINT_FILE":
+			controls.InspectorEndpointPath = value
+		case "OMNIVIEW_WKPERF_INSPECTOR_ALLOW_SCRIPT":
+			controls.InspectorAllowScript = value == "1"
+		case "OMNIVIEW_WKPERF_PRESENTATION":
+			controls.Presentation = value == "1"
+		}
+	}
+	return controls, nil
+}
+
 // ChildEnvironment replaces inherited ownership values, including for a root
 // selected programmatically or by ldflags. It never replaces HOME/credentials.
 func (p Profile) ChildEnvironment(base []string, pluginID string) ([]string, error) {
@@ -276,6 +329,9 @@ func (p Profile) ChildEnvironment(base []string, pluginID string) ([]string, err
 	env := make([]string, 0, len(base)+len(values))
 	for _, entry := range base {
 		key, _, _ := strings.Cut(entry, "=")
+		if wkperfEnvironmentKey(key) != "" {
+			continue
+		}
 		if pluginID != "" && (strings.HasPrefix(key, "OMNIVIEW_PROCESS_BRIDGE_") || strings.HasPrefix(key, "OMNIVIEW_SUPERVISOR_") || key == "OMNIVIEW_PLUGIN_PNPM_COMMANDS" || key == "OMNIVIEW_P02_METRICS_SOCKET") {
 			continue
 		}

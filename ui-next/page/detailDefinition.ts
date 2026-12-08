@@ -189,6 +189,12 @@ export type DetailView = {
   readonly operation?: PageOperation | undefined;
   /** The count after a tab's label, by tab id. */
   readonly counts?: Readonly<Record<string, number>> | undefined;
+  /**
+   * Tabs this object offers besides the definition's, drawn after them in the order given: for a tab that exists only for some objects, or only where the window has what it shows (a plugin's history tab is offered only in a window that keeps history, and for a kind it records). The page draws them while the object is shown, so the strip of the
+   * definition is there from the first frame and nothing of it moves. Each needs its content in `tabs`: one with no content, one whose id is a definition tab's or an earlier extra tab's, and one that has no label, is not drawn. An extra tab is selected, and restored with the tab, as any is; a tab left selected that the object does not offer (yet, or any more)
+   * is not selected, and the first tab is. A host that predates the member never reads it and draws the definition's strip, so a plugin that offers a tab here never has it drawn with nothing behind it.
+   */
+  readonly extraTabs?: readonly DetailTab[] | undefined;
   /** What each tab shows, by tab id. A tab of the definition that is not here shows nothing. */
   readonly tabs: Readonly<Record<string, DetailTabContent>>;
 };

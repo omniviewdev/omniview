@@ -554,6 +554,7 @@ describe('the files that read a route\'s connection parameter', () => {
   const SKIP = /(?:\.test\.tsx?|\.d\.ts)$|[\\/](?:probes|e2e|fixture|testing)[\\/]|[\\/]testing\.tsx?$/;
 
   const ALLOWED: Readonly<Record<string, string>> = {
+    'graph/route.ts': 'reads the connection the Graph page is about from its route and writes it back: the key is the plugin\'s id for it, sent to the graph history and compared with the window\'s list, and never drawn (the page says the connection\'s name, which the list gives)',
     'plugins/host/connectionName.ts': 'the naming module: a saved face holds the key of its route, and the key is taken out of it here',
     'plugins/host/connections/actions.ts': 'changes a tab\'s connection and opens a plugin\'s first page in one: the route it makes carries the key the person chose, and a tab already in that connection is left alone',
     'plugins/host/connections/reach.ts': 'counts the tabs and the live sessions of the bottom panel that are in one connection, for the question a disconnect asks: the number is drawn, never the key',

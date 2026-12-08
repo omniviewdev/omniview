@@ -96,6 +96,63 @@ describe('deriveDetailModel: the header and the strip are the route\'s and the d
   });
 });
 
+describe('deriveDetailModel: the tabs an object offers besides the definition\'s', () => {
+  const history = { id: 'history', label: 'History', icon: 'history' } as const;
+  const withHistory = (over: Partial<DetailView> = {}) =>
+    view({ extraTabs: [history], tabs: { overview: { kind: 'overview', sections: [] }, parts: { kind: 'custom', content: 'the parts' }, history: { kind: 'custom', content: 'the history' } }, ...over });
+
+  it('draws them after the definition\'s once the object is shown, and not before: the strip of the definition is there from the first frame', () => {
+    expect(model(source({ kind: 'loading' }, undefined)).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts']);
+    expect(model(source({ kind: 'ready' }, withHistory())).tabs.map((tab) => [tab.id, tab.label, tab.icon])).toEqual([
+      ['overview', 'Overview', undefined],
+      ['parts', 'Parts', undefined],
+      ['history', 'History', 'history'],
+    ]);
+    expect(model(source({ kind: 'failed', message: 'The read timed out.' }, withHistory())).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts', 'history']);
+    expect(model(source({ kind: 'denied' }, withHistory())).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts']);
+  });
+
+  it('shows an extra tab\'s content when it is selected, and counts it as any tab', () => {
+    const ready = source({ kind: 'ready' }, withHistory({ counts: { history: 7 } }));
+
+    expect(model(ready, 'history').selected).toBe('history');
+    expect(model(ready, 'history').body).toEqual({ kind: 'tab', tab: 'history', content: { kind: 'custom', content: 'the history' } });
+    expect(model(ready).tabs.find((tab) => tab.id === 'history')?.count).toBe(7);
+  });
+
+  it('selects the first tab when the tab that was left selected is not offered, whether it is one that is not offered yet or one that is not offered any more', () => {
+    expect(model(source({ kind: 'ready' }, view()), 'history').selected).toBe('overview');
+    expect(model(source({ kind: 'loading' }, undefined), 'history').selected).toBe('overview');
+    expect(model(source({ kind: 'ready' }, withHistory()), 'history').selected).toBe('history');
+  });
+
+  it('leaves out what cannot be drawn: a tab with no content, a tab whose id the definition or an earlier extra tab has, and a tab that is not one', () => {
+    const bad = [
+      { id: 'contentless', label: 'Contentless' },
+      { id: 'overview', label: 'Overview again' },
+      history,
+      { id: 'history', label: 'History twice' },
+      { id: '', label: 'No id' },
+      { id: 'nameless', label: '' },
+      'history',
+      null,
+      { label: 'No id at all' },
+      { id: 'constructor', label: 'Inherited from every object, and not content of this view' },
+    ] as unknown as DetailView['extraTabs'];
+    // eslint-disable-next-line @typescript-eslint/naming-convention -- an empty tab id is what is under test
+    const tabs = { overview: { kind: 'overview', sections: [] }, parts: { kind: 'custom', content: 'p' }, history: { kind: 'custom', content: 'h' }, nameless: { kind: 'custom', content: 'n' }, '': { kind: 'custom', content: 'e' } } satisfies DetailView['tabs'];
+    const shown = model(source({ kind: 'ready' }, view({ extraTabs: bad, tabs })));
+
+    expect(shown.tabs.map((tab) => tab.id)).toEqual(['overview', 'parts', 'history']);
+    expect(shown.tabs.find((tab) => tab.id === 'history')?.label).toBe('History');
+  });
+
+  it('draws the definition\'s strip for an extra list that is not a list, and for none', () => {
+    expect(model(source({ kind: 'ready' }, view({ extraTabs: 'history' as unknown as DetailView['extraTabs'] }))).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts']);
+    expect(model(source({ kind: 'ready' }, view({ extraTabs: [] }))).tabs.map((tab) => tab.id)).toEqual(['overview', 'parts']);
+  });
+});
+
 describe('deriveDetailModel: the states', () => {
   it('words not found, denied and a failure in the page\'s own words, with the plugin\'s detail under them', () => {
     expect(model(source({ kind: 'not-found' })).body).toEqual({ kind: 'not-found', title: 'lathe-4 was not found', hint: 'Widget lathe-4 doesn\'t exist here. It may have been deleted.' });

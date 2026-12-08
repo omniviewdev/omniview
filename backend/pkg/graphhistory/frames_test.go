@@ -1,0 +1,266 @@
+package graphhistory_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
+)
+
+// A frame is within the bounds when every text is valid and at most as long as its bound, and one byte more, or one
+// piece of text the history cannot hold, is refused. The tests hold each bound at its edge.
+
+func validEdge() graphhistory.Edge {
+	return graphhistory.Edge{
+		Relationship: "owns", Inverse: true, Label: "owned by",
+		Target: graphhistory.Ref{Environment: "env", Type: "deployments", Scope: "namespace=shop", Name: "web"}, Origin: "owns:abc",
+	}
+}
+
+func validUpsert() graphhistory.Upsert {
+	return graphhistory.Upsert{
+		Scope: "namespace=shop", Name: "web-0", Incarnation: "uid-1", Labels: map[string]string{"app": "web"}, Attributes: []byte(`{"phase":"Running"}`),
+		SourceRevision: "42", EventTime: "1700000000000000", Edges: []graphhistory.Edge{validEdge()}, EdgeOrigins: []string{"owns:abc"},
+	}
+}
+
+func TestAnEdgeIsWithinTheBoundsAtTheLongestLabel(t *testing.T) {
+	edge := validEdge()
+	require.NoError(t, edge.Validate())
+
+	edge.Label = strings.Repeat("l", graphhistory.MaxEdgeLabelBytes)
+	require.NoError(t, edge.Validate(), "the longest label is within the bound")
+	edge.Label = strings.Repeat("l", graphhistory.MaxEdgeLabelBytes+1)
+	require.ErrorIs(t, edge.Validate(), graphhistory.ErrInvalid, "one byte more is refused")
+	edge.Label = strings.Repeat("\u00e9", graphhistory.MaxEdgeLabelBytes/2)
+	require.NoError(t, edge.Validate(), "bytes are counted, not characters: 128 two-byte characters are 256 bytes")
+	edge.Label += "x"
+	require.ErrorIs(t, edge.Validate(), graphhistory.ErrInvalid)
+	assert.Less(t, graphhistory.MaxEdgeLabelBytes, graphhistory.MaxNameBytes, "a label leaves room under the bound of a name for what an implementation stores with it")
+}
+
+func TestAnEdgeNeedsARelationshipATargetAndAnOrigin(t *testing.T) {
+	for name, damage := range map[string]func(*graphhistory.Edge){
+		"no relationship":           func(e *graphhistory.Edge) { e.Relationship = "" },
+		"a relationship over bound": func(e *graphhistory.Edge) { e.Relationship = strings.Repeat("r", graphhistory.MaxNameBytes+1) },
+		"a label with a NUL":        func(e *graphhistory.Edge) { e.Label = "a\x00b" },
+		"a label not UTF-8":         func(e *graphhistory.Edge) { e.Label = string([]byte{0xff}) },
+		"a label with a tab":        func(e *graphhistory.Edge) { e.Label = "a\tb" },
+		"a label with U+0001":       func(e *graphhistory.Edge) { e.Label = "a\x01b" },
+		"a label with a newline":    func(e *graphhistory.Edge) { e.Label = "owned\nby" },
+		"a label with DEL":          func(e *graphhistory.Edge) { e.Label = "a\x7fb" },
+		"no target name":            func(e *graphhistory.Edge) { e.Target.Name = "" },
+		"a target over bound":       func(e *graphhistory.Edge) { e.Target.Scope = strings.Repeat("s", graphhistory.MaxNameBytes+1) },
+		"no origin":                 func(e *graphhistory.Edge) { e.Origin = "" },
+		"an origin over bound":      func(e *graphhistory.Edge) { e.Origin = strings.Repeat("o", graphhistory.MaxNameBytes+1) },
+	} {
+		edge := validEdge()
+		damage(&edge)
+		require.ErrorIs(t, edge.Validate(), graphhistory.ErrInvalid, name)
+	}
+	edge := validEdge()
+	edge.Relationship, edge.Origin = strings.Repeat("r", graphhistory.MaxNameBytes), strings.Repeat("o", graphhistory.MaxNameBytes)
+	assert.NoError(t, edge.Validate(), "a relationship and an origin of the bound of a name are held")
+}
+
+func TestAResourceIsWithinTheBoundsAtEachLimit(t *testing.T) {
+	require.NoError(t, validUpsert().Validate())
+
+	labels := make(map[string]string, graphhistory.MaxLabels)
+	for i := range graphhistory.MaxLabels {
+		labels[strings.Repeat("k", graphhistory.MaxNameBytes-3)+string(rune('a'+i%26))+string(rune('a'+i/26%26))+string(rune('a'+i/676))] = strings.Repeat("v", graphhistory.MaxNameBytes)
+	}
+	maximal := validUpsert()
+	maximal.Name, maximal.Scope = strings.Repeat("n", graphhistory.MaxNameBytes), strings.Repeat("s", graphhistory.MaxNameBytes)
+	maximal.Incarnation, maximal.SourceRevision = strings.Repeat("i", graphhistory.MaxNameBytes), strings.Repeat("r", graphhistory.MaxNameBytes)
+	maximal.Labels = labels
+	require.Len(t, maximal.Labels, graphhistory.MaxLabels)
+	require.NoError(t, maximal.Validate(), "every text at the bound of a name, and as many labels as are held")
+
+	maximal.Labels["one more"] = "label"
+	assert.ErrorIs(t, maximal.Validate(), graphhistory.ErrInvalid, "one label more is refused")
+}
+
+func TestAResourceIsRefusedForWhatTheHistoryCannotHold(t *testing.T) {
+	for name, damage := range map[string]func(*graphhistory.Upsert){
+		"no name":                     func(u *graphhistory.Upsert) { u.Name = "" },
+		"a name over bound":           func(u *graphhistory.Upsert) { u.Name = strings.Repeat("n", graphhistory.MaxNameBytes+1) },
+		"a scope with a NUL":          func(u *graphhistory.Upsert) { u.Scope = "a\x00" },
+		"an incarnation over bound":   func(u *graphhistory.Upsert) { u.Incarnation = strings.Repeat("i", graphhistory.MaxNameBytes+1) },
+		"a source revision not UTF-8": func(u *graphhistory.Upsert) { u.SourceRevision = string([]byte{0xc3}) },
+		"an event time not canonical": func(u *graphhistory.Upsert) { u.EventTime = "01" },
+		"a label with no key":         func(u *graphhistory.Upsert) { u.Labels = map[string]string{"": "v"} },
+		"a label key over bound": func(u *graphhistory.Upsert) {
+			u.Labels = map[string]string{strings.Repeat("k", graphhistory.MaxNameBytes+1): "v"}
+		},
+		"a label value with a NUL":      func(u *graphhistory.Upsert) { u.Labels = map[string]string{"k": "v\x00"} },
+		"an edge with no origin":        func(u *graphhistory.Upsert) { u.Edges[0].Origin = "" },
+		"an edge of an unlisted origin": func(u *graphhistory.Upsert) { u.EdgeOrigins = []string{"another"} },
+		"an origin over bound": func(u *graphhistory.Upsert) {
+			u.EdgeOrigins = append(u.EdgeOrigins, strings.Repeat("o", graphhistory.MaxNameBytes+1))
+		},
+		"an empty origin":               func(u *graphhistory.Upsert) { u.EdgeOrigins = append(u.EdgeOrigins, "") },
+		"a label of an edge over bound": func(u *graphhistory.Upsert) { u.Edges[0].Label = strings.Repeat("l", graphhistory.MaxEdgeLabelBytes+1) },
+	} {
+		upsert := validUpsert()
+		upsert.Edges = []graphhistory.Edge{validEdge()}
+		damage(&upsert)
+		require.ErrorIs(t, upsert.Validate(), graphhistory.ErrInvalid, name)
+	}
+
+	listed := validUpsert()
+	listed.EdgeOrigins = append(listed.EdgeOrigins, "declares:nothing now")
+	require.NoError(t, listed.Validate(), "an origin that declares no edge now is listed so that its edges close")
+	none := validUpsert()
+	none.Edges, none.EdgeOrigins, none.Labels, none.Attributes, none.EventTime = nil, nil, nil, nil, ""
+	assert.NoError(t, none.Validate(), "a resource with a name and nothing else is held")
+}
+
+func TestAResourceHoldsLabelsAndTheKeysOfWithheldLabelsWithinOneBoundAndNeverAKeyInBoth(t *testing.T) {
+	keys := func(prefix string, count int) []string {
+		list := make([]string, 0, count)
+		for i := range count {
+			list = append(list, fmt.Sprintf("%s%03d", prefix, i))
+		}
+		return list
+	}
+	labelsOf := func(count int) map[string]string {
+		labels := make(map[string]string, count)
+		for _, key := range keys("l", count) {
+			labels[key] = "v"
+		}
+		return labels
+	}
+
+	carried := validUpsert()
+	carried.WithheldLabels = []string{"owner", "api-token"}
+	require.NoError(t, carried.Validate(), "labels the resource carries whose values are withheld, beside the ones recorded")
+	carried.Labels, carried.WithheldLabels = map[string]string{"empty": ""}, []string{"owner"}
+	require.NoError(t, carried.Validate(), "a label with an empty value is a label, and a withheld key is another")
+	carried.WithheldLabels = []string{}
+	require.NoError(t, carried.Validate(), "no withheld key is none, however it is written")
+
+	// The bound is on the labels together: the ones whose values are held and the ones whose values are withheld.
+	split := validUpsert()
+	split.Labels, split.WithheldLabels = labelsOf(graphhistory.MaxLabels-10), keys("w", 10)
+	require.NoError(t, split.Validate(), "as many labels as are held, some of them withheld")
+	split.WithheldLabels = keys("w", 11)
+	require.ErrorIs(t, split.Validate(), graphhistory.ErrInvalid, "one label more is refused, whichever kind it is")
+	only := validUpsert()
+	only.Labels, only.WithheldLabels = nil, keys("w", graphhistory.MaxLabels)
+	require.NoError(t, only.Validate(), "a resource all of whose labels are withheld")
+	only.WithheldLabels = keys("w", graphhistory.MaxLabels+1)
+	require.ErrorIs(t, only.Validate(), graphhistory.ErrInvalid)
+
+	for name, damage := range map[string]func(*graphhistory.Upsert){
+		"a key that is withheld and recorded": func(u *graphhistory.Upsert) { u.WithheldLabels = []string{"app"} },
+		"a key named twice":                   func(u *graphhistory.Upsert) { u.WithheldLabels = []string{"owner", "api-token", "owner"} },
+		"no key":                              func(u *graphhistory.Upsert) { u.WithheldLabels = []string{"owner", ""} },
+		"a key over bound": func(u *graphhistory.Upsert) {
+			u.WithheldLabels = []string{strings.Repeat("k", graphhistory.MaxNameBytes+1)}
+		},
+		"a key with a NUL":        func(u *graphhistory.Upsert) { u.WithheldLabels = []string{"a\x00b"} },
+		"a key that is not UTF-8": func(u *graphhistory.Upsert) { u.WithheldLabels = []string{string([]byte{0xff})} },
+	} {
+		upsert := validUpsert()
+		damage(&upsert)
+		require.ErrorIs(t, upsert.Validate(), graphhistory.ErrInvalid, name)
+	}
+	atBound := validUpsert()
+	atBound.WithheldLabels = []string{strings.Repeat("k", graphhistory.MaxNameBytes)}
+	assert.NoError(t, atBound.Validate(), "a key of the bound of a name is held")
+}
+
+func TestAttributesAreOneObjectWithinTheBounds(t *testing.T) {
+	nested := func(depth int) []byte {
+		return []byte(strings.Repeat(`{"a":`, depth) + `1` + strings.Repeat(`}`, depth))
+	}
+	// An object that holds arrays nested deep: the object is at depth 1 and each array adds one.
+	inArrays := func(arrays int) []byte {
+		return []byte(`{"a":` + strings.Repeat(`[`, arrays) + strings.Repeat(`]`, arrays) + `}`)
+	}
+	for name, attributes := range map[string][]byte{
+		"an object":                     []byte(`{"phase":"Running"}`),
+		"an object after white space":   []byte(" \n\t{\"a\":[1,{\"b\":\"]\"}]}"),
+		"the deepest object":            nested(graphhistory.MaxAttributesDepth),
+		"the deepest arrays":            inArrays(graphhistory.MaxAttributesDepth - 1),
+		"the longest object":            []byte(`{"a":"` + strings.Repeat("x", graphhistory.MaxAttributesBytes-8) + `"}`),
+		"an escaped quote and brackets": []byte(`{"a":"\"{{[[","b":{}}`),
+	} {
+		upsert := validUpsert()
+		upsert.Attributes = attributes
+		require.NoError(t, upsert.Validate(), name)
+	}
+	for name, attributes := range map[string][]byte{
+		"an array":                      []byte(`[1]`),
+		"a string":                      []byte(`"a"`),
+		"not JSON":                      []byte(`{"a":`),
+		"objects nested one deeper":     nested(graphhistory.MaxAttributesDepth + 1),
+		"arrays nested one deeper":      inArrays(graphhistory.MaxAttributesDepth),
+		"one byte over":                 []byte(`{"a":"` + strings.Repeat("x", graphhistory.MaxAttributesBytes-7) + `"}`),
+		"a string that is not UTF-8":    append([]byte(`{"a":"`), 0xff, '"', '}'),
+		"white space and then an array": []byte(" [{}]"),
+		"two objects":                   []byte(`{}{}`),
+	} {
+		upsert := validUpsert()
+		upsert.Attributes = attributes
+		assert.ErrorIs(t, upsert.Validate(), graphhistory.ErrInvalid, name)
+	}
+}
+
+func TestARemovalNeedsANameTheHistoryCanHold(t *testing.T) {
+	assert.NoError(t, graphhistory.Remove{Scope: "namespace=shop", Name: "web-0", Incarnation: "uid-1", EventTime: "1700000000000000"}.Validate())
+	assert.NoError(t, graphhistory.Remove{Name: strings.Repeat("n", graphhistory.MaxNameBytes), Scope: strings.Repeat("s", graphhistory.MaxNameBytes)}.Validate())
+	for name, remove := range map[string]graphhistory.Remove{
+		"no name":                     {Scope: "a"},
+		"a name over bound":           {Name: strings.Repeat("n", graphhistory.MaxNameBytes+1)},
+		"an incarnation with a NUL":   {Name: "a", Incarnation: "\x00"},
+		"an event time not canonical": {Name: "a", EventTime: "x"},
+	} {
+		assert.ErrorIs(t, remove.Validate(), graphhistory.ErrInvalid, name)
+	}
+}
+
+func TestAnEnvironmentSpecNeedsAStrongFingerprintAndHoldsAFewConsistentOnes(t *testing.T) {
+	strong := graphhistory.Fingerprint{Scheme: "kubernetes:cluster-uid", Value: "uid-1", Strong: true, Exclusive: true}
+	weak := graphhistory.Fingerprint{Scheme: "kubernetes:context", Value: "dev", Strong: false, Exclusive: false}
+	spec := graphhistory.EnvironmentSpec{Fingerprints: []graphhistory.Fingerprint{strong, weak}, DisplayName: "Development"}
+	require.NoError(t, spec.Validate())
+
+	many := make([]graphhistory.Fingerprint, 0, graphhistory.MaxFingerprints)
+	for i := range graphhistory.MaxFingerprints {
+		many = append(many, graphhistory.Fingerprint{Scheme: "s" + string(rune('a'+i)), Value: "v", Strong: i == 0, Exclusive: false})
+	}
+	require.NoError(t, graphhistory.EnvironmentSpec{Fingerprints: many}.Validate(), "as many fingerprints as are held, and no name")
+	require.ErrorIs(t, graphhistory.EnvironmentSpec{Fingerprints: append(many, graphhistory.Fingerprint{Scheme: "x", Value: "y"})}.Validate(), graphhistory.ErrInvalid, "one more is refused")
+
+	for name, damaged := range map[string]graphhistory.EnvironmentSpec{
+		"no fingerprint":                 {},
+		"no strong fingerprint":          {Fingerprints: []graphhistory.Fingerprint{weak}},
+		"a name over bound":              {Fingerprints: []graphhistory.Fingerprint{strong}, DisplayName: strings.Repeat("d", graphhistory.MaxNameBytes+1)},
+		"a name with a NUL":              {Fingerprints: []graphhistory.Fingerprint{strong}, DisplayName: "a\x00"},
+		"no scheme":                      {Fingerprints: []graphhistory.Fingerprint{{Value: "v", Strong: true}}},
+		"no value":                       {Fingerprints: []graphhistory.Fingerprint{{Scheme: "s", Strong: true}}},
+		"a value over bound":             {Fingerprints: []graphhistory.Fingerprint{{Scheme: "s", Value: strings.Repeat("v", graphhistory.MaxNameBytes+1), Strong: true}}},
+		"an exclusive weak fingerprint":  {Fingerprints: []graphhistory.Fingerprint{strong, {Scheme: "w", Value: "1", Exclusive: true}}},
+		"one fingerprint twice":          {Fingerprints: []graphhistory.Fingerprint{strong, strong}},
+		"two values of an exclusive one": {Fingerprints: []graphhistory.Fingerprint{strong, {Scheme: strong.Scheme, Value: "uid-2"}}},
+		"two values when the other is":   {Fingerprints: []graphhistory.Fingerprint{{Scheme: "s", Value: "1"}, {Scheme: "s", Value: "2", Strong: true, Exclusive: true}}},
+	} {
+		require.ErrorIs(t, damaged.Validate(), graphhistory.ErrInvalid, name)
+	}
+	twoWeak := graphhistory.EnvironmentSpec{Fingerprints: []graphhistory.Fingerprint{strong, {Scheme: "w", Value: "1"}, {Scheme: "w", Value: "2"}}}
+	assert.NoError(t, twoWeak.Validate(), "two values of a scheme are held when neither is exclusive")
+}
+
+func TestTextIsHeldAtTheBoundOfAName(t *testing.T) {
+	assert.True(t, graphhistory.ValidText(""))
+	assert.True(t, graphhistory.ValidText(strings.Repeat("n", graphhistory.MaxNameBytes)))
+	assert.False(t, graphhistory.ValidText(strings.Repeat("n", graphhistory.MaxNameBytes+1)))
+	assert.False(t, graphhistory.ValidText("a\x00b"))
+	assert.False(t, graphhistory.ValidText(string([]byte{0xe2, 0x82})), "half a character is not valid UTF-8")
+}

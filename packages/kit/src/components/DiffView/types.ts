@@ -1,4 +1,4 @@
-import type { TimeInstant } from '../TimeAxis';
+import type { TimeInstant, TimeSpan } from '../TimeAxis';
 
 /**
  * A recorded value: what JSON can hold. A string, a number, a boolean, `null`, a list of values or an object of values. `undefined` is not a value:
@@ -10,15 +10,17 @@ export type DiffValue = string | number | boolean | null | readonly DiffValue[] 
 export type DiffRecord = Readonly<Record<string, DiffValue>>;
 
 /**
- * One side of a row: a recorded value, or the statement that it is not recorded. A value that is not recorded is never drawn as equal, as empty or as
- * removed: it says that it is not recorded, and why, in the caller's words (`Not recorded for this kind`, `Recorded by name only`).
+ * One side of a row: a recorded value, or the mark that says it is not recorded. A value that is not recorded is never drawn as equal, as empty or as
+ * removed: it is a glyph, named by the reason in the caller's words (`Not recorded for this kind`, `Recorded by name only`), which is its tip and what a screen reader says.
  */
 export type DiffCell =
   | { readonly kind: 'value'; readonly value: DiffValue }
   | {
     readonly kind: 'unknown';
-    /** Why it is not recorded, said as the words that stand in place of the value. */
+    /** Why it is not recorded: the name of the glyph that stands in place of the value, its tip, and what a screen reader says in its place. */
     readonly reason: string;
+    /** The glyph: `eye-off` (the default: not recorded), `lock` (kept by name only), `shield` (a sensitive kind) or `circle-dashed` (named by a relationship and not recorded). */
+    readonly glyph?: 'eye-off' | 'lock' | 'shield' | 'circle-dashed' | undefined;
   };
 
 /** What happened to a fact between the two versions. A fact that did not change is not a row: it is counted. */
@@ -32,8 +34,8 @@ type RowBase = {
   /** The key and the values are in the code face: identifiers, labels, names. */
   readonly code?: boolean | undefined;
   /**
-   * A sentence under the row. For a change that happened while nothing was observed it gives the span and says that when is unknown; the change is
-   * never given a time.
+   * Where the change is known to lie, when it is not known when it happened: the tip of a `~` after the key, which is what the row draws of it. For a change that happened while nothing was observed it gives the span and says that when
+   * is unknown; the change is never given a time. It is also said after the sentence that names the row, for a screen reader.
    */
   readonly note?: string | undefined;
 };
@@ -95,6 +97,8 @@ export type DiffEnd = {
   readonly label: string;
   /** When, as an instant: decimal microseconds since the Unix epoch, as text (`instantFromDate` converts a `Date`). Absent: no time is drawn, only a dash. */
   readonly at?: TimeInstant | undefined;
+  /** Absent a time, the stretch it lies in, when that is known (a version found after a gap): drawn as a `~` and the end of the stretch, with both ends as its tip. Ignored when `at` is given. */
+  readonly between?: TimeSpan | undefined;
   /**
    * `present`: a version. `removed`: the thing was removed at this end, so every row against it is removed. `not-observed`: this end is a time that was not
    * observed, so the comparison reaches into time nobody saw; an empty comparison is then never "no differences".

@@ -197,7 +197,7 @@ function Body({ body, name, afterMainSections, notFoundAction }: { readonly body
  * Refresh is felt in the header's slot, as the list's is.
  */
 export function DetailPage({ definition, params, source, memory, renderStrip, extendMenu, guardedCommands, notFoundAction, operationFallback }: DetailPageProps) {
-  const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read(), definition.tabs));
+  const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read()));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
   const root = useRef<HTMLDivElement>(null);

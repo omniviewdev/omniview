@@ -7,6 +7,8 @@ export { QueryLeaseObserver } from './resource/v2/query-observer';
 export type { ObserverAction, ObserverSnapshot } from './resource/v2/query-observer';
 export * as GraphClient from './resource/v2/graph-client';
 export * as GraphHistoryClient from './resource/v2/graph-history-client';
+export { withCurrentAuthority } from './resource/v2/graph-history-authority';
+export type { AuthorityClient, Cancellable, GraphHistoryReads, ResolvedAuthority } from './resource/v2/graph-history-authority';
 export * as SettingsService from './bindings/github.com/omniviewdev/omniview/backend/pkg/settings/binding';
 export type { AppearanceSnapshot, ConnectionResult } from './bindings/github.com/omniviewdev/omniview/backend/pkg/settings/models';
 export * as HostProfiling from './bindings/github.com/omniviewdev/omniview/internal/profiling/servicewrapper';

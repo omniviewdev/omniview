@@ -4,6 +4,7 @@ import type { ResolvedResourceTarget, ResolveTargetRequest } from '../../resourc
 import { parseAppError } from '../../errors/parseAppError';
 import { useResolvedPluginId } from '../useResolvedPluginId';
 import { useConnectionReadiness } from '../connection/useConnectionReadiness';
+import { catalogQueryKey, fenceCatalogRevision } from './useResourceCatalog';
 import { useConnectionGeneration } from './useConnectionGeneration';
 import { useConnectionQueryGuard } from './useConnectionQueryGuard';
 
@@ -56,13 +57,14 @@ export function useResolvedResourceTarget({
           provider: target.target.provider, authority: target.target.authority,
           catalogRevision: target.catalogRevision,
         });
+        fenceCatalogRevision(queryClient, pluginID, request.route, generation, target.catalogRevision);
         return target;
       };
       try {
         return await resolve();
       } catch (error) {
         if (parseAppError(error).code !== 'RESET_REQUIRED') throw error;
-        await queryClient.invalidateQueries({ queryKey: [pluginID, 'resource-v2', 'catalog', request.route, generation] });
+        await queryClient.invalidateQueries({ queryKey: catalogQueryKey(pluginID, request.route, generation) });
         return resolve();
       }
     } : skipToken,

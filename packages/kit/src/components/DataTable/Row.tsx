@@ -21,6 +21,10 @@ type RowProps<TRow> = {
   readonly selected: boolean | undefined;
   /** The accessible name of the row's checkbox. */
   readonly selectLabel: string;
+  /** Why the row's checkbox cannot be used, when it cannot: it is `aria-disabled` with this as its description and its tip, and does nothing. */
+  readonly selectReason: string | undefined;
+  /** The id of the table's one element that holds the reason, for `aria-describedby`. */
+  readonly selectReasonId: string;
   readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
   readonly pins: Pins;
   /** The id of the view's menu, when rows open one: the row is its context trigger, keyed by the row's identity. */
@@ -35,13 +39,23 @@ type RowProps<TRow> = {
 // is a function that is not made again for each row.
 const noop = () => undefined;
 
-function RowImpl<TRow>({ row, index, selected, selectLabel, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
+function RowImpl<TRow>({ row, index, selected, selectLabel, selectReason, selectReasonId, columns, pins, menu, rowKey, start }: RowProps<TRow>) {
   const shift = selected === undefined ? 0 : 1;
   const cells = (
     <>
       {selected === undefined ? null : (
         <td className={styles.cell} data-ov-kind="select" data-ov-pin={pins.pinned[0] ? 0 : undefined} data-ov-edge={pins.edge === 0 ? '' : undefined}>
-          <input type="checkbox" className={styles.check} checked={selected} onChange={noop} aria-label={selectLabel} data-ov-select="" />
+          <input
+            type="checkbox"
+            className={styles.check}
+            checked={selected}
+            onChange={noop}
+            aria-label={selectLabel}
+            aria-disabled={selectReason === undefined ? undefined : 'true'}
+            aria-describedby={selectReason === undefined ? undefined : selectReasonId}
+            data-ov-tip={selectReason}
+            data-ov-select=""
+          />
         </td>
       )}
       {columns.map((column, position) => {

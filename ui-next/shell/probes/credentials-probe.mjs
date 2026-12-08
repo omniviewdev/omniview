@@ -1,0 +1,573 @@
+// Probes the Credentials page in the real window (credentials-fixture.tsx): the product's own shell and plugin host with the page registered over the credential service in memory (`credential-page/testing.ts`), opened by its address
+// (#/host/credentials), in WebKit and Chromium at 1440 x 900 and 1280 x 800, in six scenes: no plugin offers credentials, an empty store, a locked store, a build with no keychain, a damaged store, and a store with entered and issued
+// credentials (each state of a lease, bindings, a binding whose credential is gone and a connection's damaged record of bindings). The list is the host's list page (the plugins' resource lists are drawn by it: its header, search and filter bar,
+// sortable table and count), and a state with no list to draw is ONE centred panel in the main area. No mock of the design lab draws this page, so there is NO REFERENCE to compare boxes with: the geometry is the page's own structure (a 360 px
+// detail beside the list, both the height of the page, rows of one height, a panel in the middle of its island, nothing wider than the window), and the rest is what a person would see, read from the page, and what it costs when nobody does anything.
+//
+//   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture (OMNIVIEW_UI=next) into a temp dir (or BUILD_CACHE), serves it, probes it
+//
+//   FIXTURE_DIST=<dir>        probe an existing build                FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      REPORT=<file>   the report as JSON
+//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it)
+//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png
+//   DUMP=1                    prints what the probe read of each scene
+//   NEGATIVE_CONTROL=<name>   perturbs the loaded page right before the probe reads it and runs ONE section in Chromium, twice: without the perturbation (the assertion the control is named for must hold) and with it (it must fail,
+//                             and nothing else but what follows from it); "detected" and exit 0 when it did, "NOT DETECTED" and exit 1 when it did not. Each perturbation is the fault ONE assertion is there to see:
+//                               detail-wide      the detail column is 420 px                                                                  -> layout.detail
+//                               list-overflow    a part of the list is wider than the list                                                    -> layout.overflow
+//                               tall-row         the countdown beside a lease's state is large, and its row is taller than the others          -> layout.rows
+//                               state-hidden     the locked store's panel is not drawn                                                        -> scene.locked
+//                               off-centre       the locked store's panel is pushed 140 px to the right of the middle of its island            -> layout.centre
+//                               chatty           the locked store's panel has a paragraph of explanation under its line                       -> text.short
+//                               no-name          the button that shows a credential's details has no name                                     -> a11y.axe
+//                               extra-stop       a cell of a row is a Tab stop                                                                -> keyboard.order
+//                               poll             the page asks the service for the status every 250 ms                                        -> idle.calls
+//                               focus-read       the page reads the service when the window gets focus                                        -> idle.focus
+//                               hidden-listener  a listener of the service's events is never removed when the page goes off the screen         -> idle.hidden (and idle.shown: it is there twice)
+//   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
+//
+// Assertions (the name starts each line of a failure):
+//   page.error        no script error, no request that failed
+//   layout.detail     the detail is 360 px wide (the column the page asks for), where there is a list
+//   layout.panes      the list is left of the detail, with the 5 px between them, and the two are as tall as the page and not shorter than 300 px
+//   layout.rows       every row of the table is as tall as the others (a countdown beside a state does not make its row taller)
+//   layout.overflow   nothing is wider than its pane, and the window does not scroll sideways
+//   layout.panel      a state with no list to draw has no table, no search field and no detail: the panel takes the place of the list
+//   layout.centre     that panel is in the middle of its island, across and in the middle third down
+//   text.short        the page's header is its name and nothing more, and a panel is a title and one short line (80 characters at most), whatever the state
+//   scene.<name>      what a person reads in the scene: in a state with no list, the panel's glyph, title, one line, its tone and its action (only where trying again can help); in the filled store every credential
+//                     (read by scrolling the table through) with its plugin, type, kind, state and the connections that use it, the count under the table, and the first one in the detail
+//   a11y.axe          axe-core finds no violation in the page, in every scene
+//   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
+//   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
+//   idle.calls        the service is asked nothing in 3 s of an idle page
+//   idle.focus        nor when the window gets and loses focus, becomes hidden or comes online
+//   idle.hidden       a page that is off the screen holds no listener and reads nothing of what the host tells meanwhile
+//   idle.shown        shown again, it listens again and reads
+//   live.lease        the host says a lease moved: the credential says it in the next second, with one read of that plugin's credentials and nothing else; 20 events in a burst are one read
+//   live.waiting      a read that waits on the keychain is a panel after a moment, and "Stop waiting" ends it: nothing pending, nothing read after, and a panel that says it stopped
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sharedBuild } from '../../../packages/kit/probes/build-cache.mjs';
+import { awaitFonts, ENGINES, launch } from '../../../packages/kit/probes/probe-lib.mjs';
+import { AXE, NATIVE_VIEWPORTS, open, serveFixtures, sleep } from './harness.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repo = path.resolve(here, '../../..');
+const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
+const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live').split(',');
+const wants = (name) => SECTIONS.includes(name);
+const SHOTS = process.env.SHOTS ?? '';
+const DUMP = process.env.DUMP === '1';
+const CONTROL = process.env.NEGATIVE_CONTROL ?? '';
+const OFF = process.env.ASSERTION_OFF === undefined ? undefined : new RegExp(process.env.ASSERTION_OFF);
+const SCENES = ['none', 'empty', 'locked', 'nokeychain', 'damaged', 'filled'];
+const IDLE_MS = 3000;
+const TAB = (engine) => (engine === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab');
+
+/** The faults, each: the section it runs, the scenes it draws, the assertion it is named for, the failures a perturbed run may have (the named one, and what follows from it), and the change to the loaded page. */
+const style = (content) => async (page) => page.addStyleTag({ content });
+const CONTROLS = {
+  'detail-wide': { section: 'scenes', scenes: ['filled'], named: 'layout.detail', allowed: ['layout.detail'], plant: style('[data-cu-page] { grid-template-columns: minmax(0, 1fr) 5px 420px !important; }') },
+  'list-overflow': {
+    section: 'scenes',
+    scenes: ['filled'],
+    named: 'layout.overflow',
+    allowed: ['layout.overflow'],
+    plant: async (page) => page.evaluate(() => document.querySelector('[data-cu-part="list"]').insertAdjacentHTML('beforeend', '<div style="inline-size: 3000px; block-size: 1px"></div>')),
+  },
+  'tall-row': { section: 'scenes', scenes: ['filled'], named: 'layout.rows', allowed: ['layout.rows'], plant: style('[data-cu-part="countdown"] { font-size: 30px !important; line-height: 40px !important; }') },
+  'state-hidden': { section: 'scenes', scenes: ['locked'], named: 'scene.locked', allowed: ['scene.locked', 'text.short'], plant: style('[data-cu-part="state"] { display: none !important; }') },
+  'off-centre': { section: 'scenes', scenes: ['locked'], named: 'layout.centre', allowed: ['layout.centre'], plant: style('[data-cu-part="state"] { position: relative; inset-inline-start: 140px; }') },
+  chatty: {
+    section: 'scenes',
+    scenes: ['locked'],
+    named: 'text.short',
+    allowed: ['text.short'],
+    plant: async (page) => page.evaluate(() => document.querySelector('[data-cu-part="state"]').insertAdjacentHTML('beforeend', '<p>The system keychain is locked, so credentials cannot be read or saved. Unlock it, then try again, and if it keeps failing restart.</p>')),
+  },
+  'no-name': {
+    section: 'a11y',
+    scenes: ['filled'],
+    named: 'a11y.axe',
+    allowed: ['a11y.axe'],
+    plant: async (page) => page.evaluate(() => document.querySelector('button[aria-label^="Show details of"]').removeAttribute('aria-label')),
+  },
+  'extra-stop': {
+    section: 'keyboard',
+    scenes: ['filled'],
+    named: 'keyboard.order',
+    allowed: ['keyboard.order'],
+    plant: async (page) => page.evaluate(() => document.querySelector('[data-cu-part="list"] tr td').setAttribute('tabindex', '0')),
+  },
+  poll: {
+    section: 'idle',
+    scenes: ['filled'],
+    named: 'idle.calls',
+    allowed: ['idle.calls', 'idle.focus', 'idle.hidden'],
+    plant: async (page) => page.evaluate(() => setInterval(() => void window.__twin.client.status(new AbortController().signal), 250)),
+  },
+  'focus-read': {
+    section: 'idle',
+    scenes: ['filled'],
+    named: 'idle.focus',
+    allowed: ['idle.focus'],
+    plant: async (page) => page.evaluate(() => window.addEventListener('focus', () => void window.__twin.client.status(new AbortController().signal))),
+  },
+  'hidden-listener': {
+    section: 'idle',
+    scenes: ['filled'],
+    named: 'idle.hidden',
+    allowed: ['idle.hidden', 'idle.shown'],
+    plant: async (page) => page.evaluate(() => window.__twin.client.onEvent(() => undefined)),
+  },
+};
+if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// What the scenes say. A word is a text the page must hold, or a pattern for the ones that count time (a lease that ends in 42 minutes says 41 or 42 a moment later).
+
+const PANELS = {
+  none: { state: 'plugins', tone: 'info', words: ['No credential plugins', 'Plugins that keep credentials appear here.'], buttons: [] },
+  empty: { state: 'empty', tone: 'info', words: ['No credentials yet', 'Entered and issued credentials appear here.'], buttons: [] },
+  locked: { state: 'store', tone: 'warning', words: ['Keychain locked', 'Unlock it, then try again.'], buttons: ['Try again'] },
+  nokeychain: { state: 'store', tone: 'info', words: ['No keychain', 'This build can\'t keep credentials.'], buttons: [] },
+  damaged: { state: 'store', tone: 'error', words: ['Store damaged', 'It can\'t be used until it is reset.'], buttons: [] },
+};
+const ROWS = [
+  ['ci-token', ['Atlas Deploy', 'Bearer token', 'Entered', 'Ready', '2 connections']],
+  ['dev-login', ['Atlas Deploy', 'Username and password', 'Entered', 'Ready', 'Not used']],
+  ['mesh client certificate', ['X.509 certificate', 'Entered', 'Needs attention', 'Not used']],
+  ['deploy token', ['Issued', 'Active', /in 4[12]m/]],
+  ['build token', ['Issued', 'Renewing', /in [67]m/]],
+  ['nightly job', ['Issued', 'Idle']],
+  ['preview token', ['Issued', 'Requesting']],
+  ['audit token', ['Issued', 'Expired', /[34]m ago/]],
+  ['release token', ['Issued', 'Needs attention']],
+  ['archive token', ['Issued', 'Issuer unavailable']],
+  ['Unreadable credential', ['cr-record-unreadable', 'Unreadable']],
+  ['Damaged credential', ['cr-record-damaged', 'Damaged', 'Sandbox']],
+  ['Missing credential', ['cr-removed', 'Missing', 'Unlisted connection']],
+  ['Damaged binding record', ['Damaged', 'Sandbox']],
+  ['registry key', ['Borealis Registry', 'Main registry']],
+];
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Page side. Every function below is serialized into the page: it is self-contained and reads only its argument.
+
+/** The boxes and the words of the page as it is now. */
+const READ = () => {
+  const rect = (el) => {
+    if (el === null) return null;
+    const box = el.getBoundingClientRect();
+    return { x: box.x, y: box.y, w: box.width, h: box.height, r: box.right, b: box.bottom };
+  };
+  const text = (el) => (el === null ? '' : (el.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const scrolls = (el) => (el === null ? null : { sw: el.scrollWidth, cw: el.clientWidth });
+  const page = document.querySelector('[data-cu-page]');
+  const list = document.querySelector('[data-cu-part="list"]');
+  const detail = document.querySelector('[data-cu-part="detail"]');
+  const state = document.querySelector('[data-cu-part="state"]');
+  const wide = [];
+  for (const el of document.querySelectorAll('[data-cu-page] *')) {
+    const box = el.getBoundingClientRect();
+    if (box.width > 0 && box.right > window.innerWidth + 1) wide.push(el.tagName.toLowerCase() + (el.getAttribute('data-cu-part') ? `[${el.getAttribute('data-cu-part')}]` : ''));
+  }
+  return {
+    page: rect(page),
+    list: rect(list),
+    detail: rect(detail),
+    listScroll: scrolls(list),
+    detailScroll: scrolls(detail),
+    doc: { sw: document.documentElement.scrollWidth, iw: window.innerWidth },
+    wide: wide.slice(0, 5),
+    state: state === null ? null : { box: rect(state), text: text(state), tone: state.getAttribute('data-cu-tone'), id: state.getAttribute('data-cu-state'), buttons: [...state.querySelectorAll('button')].map((button) => text(button)), glyph: state.querySelector('svg') !== null },
+    hasTable: document.querySelector('[role="region"][aria-label="Credentials"]') !== null,
+    hasSearch: document.querySelector('[data-cu-page] input[type="search"]') !== null,
+    title: text(document.querySelector('[data-cu-page] h1')),
+    listText: text(list),
+    detailText: text(detail),
+    heading: text(detail === null ? null : detail.querySelector('h2')),
+  };
+};
+
+/** Every row of the table, by scrolling it through (the table draws the rows in view): the label of the credential and the text of its cells. */
+const ROWS_READ = async () => {
+  const region = document.querySelector('[role="region"][aria-label="Credentials"]');
+  if (region === null) return [];
+  const frame = async () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const scroller = [region, ...region.querySelectorAll('*')].find((el) => el.scrollHeight > el.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(el).overflowY)) ?? region;
+  const seen = new Map();
+  const take = () => {
+    for (const row of region.querySelectorAll('tr')) {
+      const label = row.querySelector('button[aria-label^="Show details of "]')?.getAttribute('aria-label');
+      if (label !== null && label !== undefined) seen.set(label.slice('Show details of '.length), { text: row.innerText.replace(/\s+/g, ' ').trim(), h: row.getBoundingClientRect().height });
+    }
+  };
+  scroller.scrollTop = 0;
+  await frame();
+  take();
+  for (let step = 0; step < 60 && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1; step += 1) {
+    scroller.scrollTop += Math.max(40, scroller.clientHeight - 60);
+    await frame();
+    take();
+  }
+  scroller.scrollTop = 0;
+  await frame();
+  return [...seen];
+};
+
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/** The fixture, built with the repository's own Vite configuration (credentials-build.mjs). BUILD_CACHE: build once into `<dir>/credentials-fixture/production` and read it afterwards. */
+function buildFixture() {
+  if (process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '') return process.env.FIXTURE_DIST;
+  return sharedBuild({ kind: 'credentials-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'credentials-build.mjs'), out], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next' }, stdio: 'pipe' }) });
+}
+
+const fixtureUrl = (origin, scene, query = '', hash = '#/host/credentials') => `${origin}/shell/probes/credentials-fixture.html?scene=${scene}${query}${hash}`;
+
+/** The service's calls, as `name:plugin:connection`. */
+const callsOf = async (page) => page.evaluate(() => window.__twin.calls.map((call) => [call.name, call.plugin ?? '', call.connection ?? ''].join(':')));
+
+/** Waits until the page has read what it reads when it is shown: the calls stop coming and none is pending, as far as the window's own frames go. */
+async function quiet(page) {
+  let last = -1;
+  for (let turn = 0; turn < 60; turn += 1) {
+    const [count, pending] = await page.evaluate(() => [window.__twin.calls.length, window.__twin.pending()]);
+    if (count === last && pending === 0 && count > 0) break;
+    last = count;
+    await sleep(120);
+  }
+  await sleep(250);
+}
+
+async function scenePage(browser, origin, viewport, scene, { query = '', settled = true } = {}) {
+  const opened = await open(browser, fixtureUrl(origin, scene, query), viewport, { waitFor: '[data-cu-page]' });
+  await awaitFonts(opened.page);
+  if (settled) await quiet(opened.page);
+  return opened;
+}
+
+const near = (value, want, tolerance = 1) => Math.abs(value - want) <= tolerance;
+const holds = (text, word) => (word instanceof RegExp ? word.test(text) : text.includes(word));
+
+/** A reporter for one run: the failures of it, by assertion name, minus the ones ASSERTION_OFF removes. */
+function reporter(where) {
+  const out = [];
+  return {
+    out,
+    fail: (name, text) => {
+      const line = `${name} [${where}]: ${text}`;
+      if (OFF === undefined || !OFF.test(line)) out.push(line);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The sections. Each returns the failures of one engine at one viewport; `plant` is the control's change to the loaded page, applied right before the page is read.
+
+async function scenesSection(browser, engine, viewportName, viewport, origin, plant, scenes, report) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  for (const scene of scenes) {
+    const opened = await scenePage(browser, origin, viewport, scene);
+    const { page, context, errors } = opened;
+    try {
+      for (const error of errors) fail('page.error', `${scene}: ${error}`);
+      if (plant !== undefined) await plant(page);
+      const view = await page.evaluate(READ);
+      const rows = scene === 'filled' ? await page.evaluate(ROWS_READ) : [];
+      if (DUMP) console.log(`\n== ${scene} ${engine} ${viewportName}\n${JSON.stringify({ ...view, listText: view.listText.slice(0, 600), detailText: view.detailText.slice(0, 500), rows }, null, 1)}`);
+      report[scene] = { view, rows };
+      if (SHOTS !== '') {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.mouse.move(1, 1);
+        await page.screenshot({ path: path.join(SHOTS, `${scene}-${engine}-${viewportName}.png`) });
+      }
+      // The boxes.
+      const { page: P, list: L, detail: D, state: S } = view;
+      const panelScene = PANELS[scene] !== undefined;
+      if (view.doc.sw > view.doc.iw + 1 || (view.listScroll !== null && view.listScroll.sw > view.listScroll.cw + 1) || (view.detailScroll !== null && view.detailScroll.sw > view.detailScroll.cw + 1) || view.wide.length > 0) {
+        fail('layout.overflow', `${scene}: the window is ${view.doc.iw} px wide and scrolls ${view.doc.sw}, the list scrolls ${view.listScroll?.sw} of ${view.listScroll?.cw}, the detail ${view.detailScroll?.sw} of ${view.detailScroll?.cw}, wider than the window: ${view.wide.join(', ')}`);
+      }
+      // The words are few: the header is the page's name, and a panel is a title and one short line.
+      if (view.title !== 'Credentials' || (S !== null && S.text.length > 80)) fail('text.short', `${scene}: the header says "${view.title}" (wanted Credentials and nothing more)${S === null ? '' : `, the panel says ${S.text.length} characters: "${S.text.slice(0, 120)}" (wanted 80 at most)`}`);
+      if (panelScene) {
+        // A state with no list to draw: the panel takes the place of the list, in the middle of its island.
+        if (view.hasTable || view.hasSearch || D !== null) fail('layout.panel', `${scene}: a table (${String(view.hasTable)}), a search field (${String(view.hasSearch)}) or a detail (${String(D !== null)}) is drawn with the panel (wanted none)`);
+        // A panel that is not drawn has no middle: the scene's own assertion says so.
+        if (S !== null && S.box !== null && S.box.w > 0 && L !== null) {
+          const across = Math.abs(S.box.x + S.box.w / 2 - (L.x + L.w / 2));
+          const down = (S.box.y + S.box.h / 2 - L.y) / L.h;
+          if (across > 3 || down < 0.3 || down > 0.7) fail('layout.centre', `${scene}: the panel is ${Math.round(across)} px from the middle of its island and ${Math.round(down * 100)} percent of the way down (wanted 3 px at most, and between 30 and 70 percent)`);
+        }
+        const want = PANELS[scene];
+        const seen = S !== null && S.box !== null && S.box.w >= 120 && S.box.h >= 60;
+        const missing = S === null ? want.words : want.words.filter((word) => !S.text.includes(word));
+        const buttons = S === null ? [] : S.buttons;
+        if (!seen || S.id !== want.state || S.tone !== want.tone || !S.glyph || JSON.stringify(buttons) !== JSON.stringify(want.buttons) || missing.length > 0) {
+          fail(`scene.${scene}`, `panel ${S === null ? 'not drawn' : `${seen ? '' : 'not in view (it has no box of 120 x 60 px); '}${S.id} (wanted ${want.state}), tone ${S.tone} (wanted ${want.tone}), glyph ${String(S.glyph)}, buttons ${JSON.stringify(buttons)} (wanted ${JSON.stringify(want.buttons)})`}; missing ${JSON.stringify(missing)}`);
+        }
+      } else {
+        if (P === null || L === null || D === null) {
+          fail('layout.panes', `${scene}: the page, its list or its detail is not drawn (page ${String(P !== null)}, list ${String(L !== null)}, detail ${String(D !== null)})`);
+        } else {
+          if (!near(D.w, 360)) fail('layout.detail', `${scene}: the detail is ${D.w} px wide, wanted 360`);
+          const gap = D.x - L.r;
+          if (!near(gap, 5) || !near(L.h, D.h) || !near(L.h, P.h) || L.h < 300) fail('layout.panes', `${scene}: the gap between the list and the detail is ${gap} px (wanted 5), the list is ${L.h} px tall, the detail ${D.h}, the page ${P.h} (wanted equal and 300 or more)`);
+        }
+        const byLabel = new Map(rows);
+        const lacks = [];
+        const heights = rows.map(([, row]) => row.h);
+        if (heights.length > 0 && Math.max(...heights) - Math.min(...heights) > 1) fail('layout.rows', `the rows are ${Math.min(...heights)} to ${Math.max(...heights)} px tall (wanted one height): ${rows.filter(([, row]) => row.h > Math.min(...heights) + 1).map(([label]) => label).join(', ')}`);
+        for (const [label, words] of ROWS) {
+          const text = byLabel.get(label)?.text;
+          if (text === undefined) lacks.push(`${label}: no row`);
+          else {
+            const missing = words.filter((word) => !holds(text, word));
+            if (missing.length > 0) lacks.push(`${label}: lacks ${missing.map(String).join(', ')} (the row says "${text}")`);
+          }
+        }
+        if (rows.length !== ROWS.length) lacks.push(`${rows.length} rows, wanted ${ROWS.length}`);
+        if (S !== null) lacks.push('a panel is drawn over a store that can be used');
+        if (view.heading !== 'archive token' || !view.detailText.includes('Lease') || !view.listText.includes('15 Credentials')) lacks.push(`the detail shows "${view.heading}" (wanted archive token, with its Lease) and the list says "${view.listText.slice(-60)}" (wanted 15 Credentials)`);
+        if (lacks.length > 0) fail(`scene.${scene}`, lacks.join('; '));
+      }
+    } finally {
+      await context.close();
+    }
+  }
+  return out;
+}
+
+async function axeOf(page, axe) {
+  if (!(await page.evaluate(() => 'axe' in window))) await page.addScriptTag({ content: axe });
+  return page.evaluate(async () => {
+    const root = document.querySelector('[data-cu-page]');
+    const result = await window.axe.run(root, { resultTypes: ['violations'] });
+    return result.violations.map((violation) => ({ id: violation.id, impact: violation.impact, nodes: violation.nodes.length, first: violation.nodes[0]?.html.slice(0, 140) }));
+  });
+}
+
+async function a11ySection(browser, engine, viewportName, viewport, origin, plant, scenes, axe) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  for (const scene of scenes) {
+    const { page, context } = await scenePage(browser, origin, viewport, scene);
+    try {
+      if (plant !== undefined) await plant(page);
+      const violations = await axeOf(page, axe);
+      if (violations.length > 0) fail('a11y.axe', `${scene}: ${violations.map((violation) => `${violation.id} (${violation.impact}, ${violation.nodes} nodes, first ${violation.first})`).join('; ')}`);
+    } finally {
+      await context.close();
+    }
+  }
+  return out;
+}
+
+/** The name of what holds the focus: the label of a control, or its words. */
+const focusedName = async (page) => page.evaluate(() => (document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 60));
+
+async function keyboardSection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context } = await scenePage(browser, origin, viewport, 'filled');
+  try {
+    if (plant !== undefined) await plant(page);
+    await page.evaluate(() => {
+      const button = [...document.querySelectorAll('[data-cu-page] button')].find((candidate) => candidate.getAttribute('aria-label') === 'Refresh Credentials');
+      button.focus();
+    });
+    const stops = [await focusedName(page)];
+    for (let press = 0; press < 30 && !stops[stops.length - 1].startsWith('Show details of'); press += 1) {
+      await page.keyboard.press(TAB(engine));
+      stops.push(await focusedName(page));
+    }
+    const want = ['Refresh Credentials', 'Search Credentials', 'Add filter', 'State', 'Kind', 'Plugin', 'Credentials', 'Name', 'Plugin', 'Kind', 'State', 'Used by', 'Updated', 'Show details of archive token'];
+    if (JSON.stringify(stops) !== JSON.stringify(want)) fail('keyboard.order', `Tab from Refresh reached ${JSON.stringify(stops)}, wanted ${JSON.stringify(want)}`);
+    await page.locator('button[aria-label="Show details of dev-login"]').focus();
+    await page.keyboard.press('Enter');
+    await sleep(150);
+    const heading = await page.evaluate(() => document.querySelector('[data-cu-part="detail"] h2')?.textContent ?? '');
+    if (heading.trim() !== 'dev-login') fail('keyboard.order', `Enter on the control of dev-login put "${heading.trim()}" in the detail`);
+  } finally {
+    await context.close();
+  }
+  return out;
+}
+
+async function idleSection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context } = await scenePage(browser, origin, viewport, 'filled');
+  try {
+    const listening = async () => page.evaluate(() => window.__twin.listeners());
+    const count = async () => page.evaluate(() => window.__twin.calls.length);
+    const on = await listening();
+    if (on.events !== 1 || on.inventory !== 1 || on.reconnect !== 1) fail('idle.listeners', `on screen the service has ${JSON.stringify(on)}, wanted one of each`);
+    if (plant !== undefined) await plant(page);
+    const first = await count();
+    await sleep(IDLE_MS);
+    const second = await count();
+    if (second !== first) fail('idle.calls', `${second - first} calls in ${IDLE_MS} ms of an idle page (${(await callsOf(page)).slice(first).join(', ')}), wanted none`);
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('online'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.focus();
+    });
+    await sleep(500);
+    const third = await count();
+    if (third !== second) fail('idle.focus', `${third - second} calls after focus, blur, online and visibility events (${(await callsOf(page)).slice(second).join(', ')}), wanted none`);
+    // The page goes off the screen: another page of the window takes the tab.
+    await page.evaluate(() => {
+      window.location.hash = '#/host/blank';
+    });
+    await page.waitForSelector('[data-fixture="blank"]');
+    await sleep(300);
+    const away = await listening();
+    if (away.events !== 0 || away.inventory !== 0 || away.reconnect !== 0) fail('idle.hidden', `off the screen the service has ${JSON.stringify(away)}, wanted none`);
+    const before = await count();
+    await page.evaluate(() => {
+      window.__twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
+      window.__twin.emit({ kind: 'reset' });
+      window.__twin.emitInventory();
+    });
+    await sleep(600);
+    const after = await count();
+    if (after !== before) fail('idle.hidden', `${after - before} calls for what the host said while the page was off the screen (${(await callsOf(page)).slice(before).join(', ')}), wanted none`);
+    await page.evaluate(() => {
+      window.location.hash = '#/host/credentials';
+    });
+    await page.waitForSelector('[data-cu-page]');
+    await quiet(page);
+    const back = await listening();
+    const reread = (await count()) - after;
+    if (back.events !== 1 || back.inventory !== 1 || back.reconnect !== 1 || reread === 0) fail('idle.shown', `shown again the service has ${JSON.stringify(back)} and ${reread} calls were made (wanted one of each and a read)`);
+  } finally {
+    await context.close();
+  }
+  return out;
+}
+
+async function liveSection(browser, engine, viewportName, viewport, origin) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context } = await scenePage(browser, origin, viewport, 'filled');
+  try {
+    const rowText = async (label) => page.evaluate((name) => document.querySelector(`button[aria-label="Show details of ${name}"]`)?.closest('tr')?.innerText.replace(/\s+/g, ' ').trim() ?? '', label);
+    const before = (await callsOf(page)).length;
+    await page.evaluate(() => {
+      window.__lease('atlas', 'cr-active', { state: 'renewing' });
+      window.__twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
+    });
+    let told = false;
+    for (let turn = 0; turn < 20 && !told; turn += 1) {
+      await sleep(100);
+      told = (await rowText('deploy token')).includes('Renewing');
+    }
+    await sleep(300);
+    const reads = (await callsOf(page)).slice(before);
+    if (!told || JSON.stringify(reads) !== JSON.stringify(['credentials:atlas:'])) fail('live.lease', `the host said a lease moved: the row ${told ? 'says Renewing' : `still says "${await rowText('deploy token')}"`}, the reads were ${JSON.stringify(reads)} (wanted only credentials:atlas:)`);
+    const burst = (await callsOf(page)).length;
+    await page.evaluate(() => {
+      for (let event = 0; event < 20; event += 1) window.__twin.emit({ kind: 'lease', plugin: 'borealis', credential: `c${event}` });
+    });
+    await sleep(700);
+    const bursted = (await callsOf(page)).slice(burst);
+    if (JSON.stringify(bursted) !== JSON.stringify(['credentials:borealis:'])) fail('live.lease', `20 events in a burst were read as ${JSON.stringify(bursted)} (wanted one read of credentials:borealis:)`);
+  } finally {
+    await context.close();
+  }
+  const waiting = await scenePage(browser, origin, viewport, 'filled', { query: '&hold=credentials:atlas', settled: false });
+  try {
+    const { page } = waiting;
+    let said = false;
+    for (let turn = 0; turn < 30 && !said; turn += 1) {
+      await sleep(100);
+      said = (await page.evaluate(() => document.querySelector('[data-cu-state="waiting"]')?.textContent ?? '')).includes('Waiting for the keychain');
+    }
+    if (!said) fail('live.waiting', 'no panel said the read was waiting after 3 s');
+    else {
+      const calls = (await callsOf(page)).length;
+      await page.locator('[data-cu-state="waiting"] button', { hasText: 'Stop waiting' }).click();
+      await sleep(300);
+      const state = await page.evaluate(() => ({ pending: window.__twin.pending(), stopped: document.querySelector('[data-cu-state="stopped"]') !== null, waiting: document.querySelector('[data-cu-state="waiting"]') !== null }));
+      await sleep(600);
+      const later = (await callsOf(page)).length;
+      if (state.pending !== 0 || !state.stopped || state.waiting || later !== calls) fail('live.waiting', `after Stop waiting: ${state.pending} calls pending, panel of the stop ${String(state.stopped)}, panel of the wait ${String(state.waiting)}, ${later - calls} calls made after it (wanted 0, true, false, 0)`);
+    }
+  } finally {
+    await waiting.context.close();
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+
+const dist = buildFixture();
+const { server, origin } = await serveFixtures(dist);
+const axe = wants('a11y') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
+const uptime = execFileSync('uptime', { encoding: 'utf8' }).trim();
+console.log(`uptime: ${uptime}`);
+const report = { uptime, runs: {} };
+
+/** One run of a section in an engine: the failures it has. */
+async function runSection(browser, engine, section, viewportName, plant, scenes, sink) {
+  const viewport = NATIVE_VIEWPORTS[viewportName];
+  if (section === 'scenes') return scenesSection(browser, engine, viewportName, viewport, origin, plant, scenes ?? SCENES, sink);
+  if (section === 'a11y') return a11ySection(browser, engine, viewportName, viewport, origin, plant, scenes ?? SCENES, axe);
+  if (section === 'keyboard') return keyboardSection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'idle') return idleSection(browser, engine, viewportName, viewport, origin, plant);
+  return liveSection(browser, engine, viewportName, viewport, origin);
+}
+
+if (CONTROL === '') {
+  const failures = [];
+  for (const engine of engineNames) {
+    const browser = await launch(engine);
+    try {
+      for (const [index, viewportName] of viewportNames.entries()) {
+        for (const section of SECTIONS) {
+          // The keyboard, the idle page and the live page do not depend on the viewport.
+          if (index > 0 && ['keyboard', 'idle', 'live'].includes(section)) continue;
+          const started = Date.now();
+          const sink = {};
+          const found = await runSection(browser, engine, section, viewportName, undefined, undefined, sink);
+          report.runs[`${engine} ${viewportName} ${section}`] = { failures: found, seconds: Math.round((Date.now() - started) / 100) / 10 };
+          failures.push(...found);
+          console.log(`${engine} ${viewportName} ${section}: ${found.length === 0 ? 'ok' : `${found.length} failure(s)`} (${Math.round((Date.now() - started) / 100) / 10} s)`);
+        }
+      }
+    } finally {
+      await browser.close();
+    }
+  }
+  if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify(report, null, 1));
+  server.close();
+  if (failures.length > 0) {
+    console.log(`\n${failures.length} failure(s):\n${failures.join('\n')}`);
+    process.exit(1);
+  }
+  console.log(`\nthe Credentials page drew ${SCENES.join(', ')} with the words and boxes it should, passed axe, was reached by Tab in its order, read nothing while idle or off the screen, and followed a lease, in ${engineNames.join(' and ')} at ${viewportNames.join(' and ')}`);
+} else {
+  const { section, scenes, named, allowed, plant } = CONTROLS[CONTROL];
+  const engine = engineNames.length === 1 || process.env.ENGINES !== undefined ? engineNames[0] : 'chromium';
+  const viewportName = viewportNames[0];
+  // Side by side: the two pages do not depend on each other, and a step of the shard is held to the seconds of its table.
+  const browsers = await Promise.all([launch(engine), launch(engine)]);
+  try {
+    const [clean, perturbed] = await Promise.all([runSection(browsers[0], engine, section, viewportName, undefined, scenes, {}), runSection(browsers[1], engine, section, viewportName, plant, scenes, {})]);
+    const cleanFailures = clean.filter((line) => line.startsWith(named));
+    const seen = perturbed.filter((line) => line.startsWith(named));
+    const stray = perturbed.filter((line) => !allowed.some((name) => line.startsWith(name)));
+    console.log(`\nwithout the perturbation (${engine}): ${cleanFailures.length === 0 ? `${named} holds` : cleanFailures[0]}\nwith it: ${perturbed.length === 0 ? 'no failure' : perturbed.join('\n         ')}`);
+    const detected = cleanFailures.length === 0 && seen.length > 0 && stray.length === 0;
+    console.log(detected ? `\nNEGATIVE CONTROL "${CONTROL}": detected (${seen[0]})` : `\nNEGATIVE CONTROL "${CONTROL}": NOT DETECTED (clean: ${cleanFailures.length} ${named} failures; perturbed: ${seen.length}; others: ${stray.join(' | ')})`);
+    console.log(`its assertion, to remove with ASSERTION_OFF: ^${named.replace('.', '\\.')} `);
+    if (process.env.REPORT) writeFileSync(process.env.REPORT, JSON.stringify({ control: CONTROL, clean, perturbed }, null, 1));
+    server.close();
+    process.exit(detected ? 0 : 1);
+  } finally {
+    await Promise.all(browsers.map(async (browser) => browser.close()));
+  }
+}

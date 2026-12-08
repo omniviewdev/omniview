@@ -11,6 +11,27 @@ export const entries = {
       'The native popover stays in the React tree but draws in the browser top layer. It opens below the anchor or flips above; it caps its width at 336 px and scrolls its body if height is constrained.',
     ],
   },
+  Popover: {
+    category: 'Overlays',
+    summary: 'Popover is a button whose press opens a non-modal panel of the caller’s content: the state of something at a glance in the face, and its detail in the panel.',
+    guidance: [
+      'Name it with label, a name and not a sentence: it names both the trigger and the panel. The face is what the eye reads, glyphs and short values such as an Icon and a count; say the same to a screen reader with description, a short phrase such as “capturing CPU, 2 clients” that is said after the name and never drawn. With a description the popover owns its tooltip, the name and then the description, so give it no tip of its own. The panel is for what a person looks up; anything they must read belongs in the page.',
+      'The panel draws only while open and holds anything a view composes from the kit: a KeyValue, a SectionCard, a list of rows with their own controls. It is a named dialog but not modal: nothing else is made inert and a press or the focus elsewhere closes it.',
+      'The focus moves into the panel when it opens. Escape, from the panel or from the trigger, closes it and returns the focus to the trigger. Use onOpenChange to learn when the detail is on screen: the owner can keep its content current only while the panel is open.',
+      'The panel is placed with the menus’ placement: below the trigger or above it, wherever there is room, lined up with its start edge or, with align="end", its end edge, and it scrolls when the window is too short. The widths are narrow (280 px), standard (360 px) and wide (480 px).',
+      'busy turns the glyph that starts the face for work under way, where motion is allowed; reduced motion stills it, and aria-busy is not set, because it tells a screen reader to wait for the button. A glyph that turns is drawn again every frame for as long as the work runs: leave busy off for work that is long and has its own progress. For a command that opens a menu use Menu, and for a read-only preview on hover use HoverCard.',
+    ],
+  },
+  Guide: {
+    category: 'Overlays',
+    summary: 'Guide is the one details popover of a surface: the small i at the end of its toolbar, and behind it the words the surface does not carry.',
+    guidance: [
+      'Put the explanation here and nowhere else on the surface: what each glyph and hatch means, what a limit is, what is not known and why. The surface itself carries names, numbers, times and labels of a few words, and a person who wants a sentence opens the guide. A surface has one guide; the tips and accessible names of its marks carry the rest.',
+      'Name it with label, a name and not a sentence ("About this view"): it names the button, the panel and the button’s tip. Fill it with GuideHeading (a heading of a few words), GuideRow (a mark and the sentence that says what it means) and GuideNote (a sentence with no mark).',
+      'A row’s mark is drawn, never read: it is hidden from assistive technology, because the sentence beside it says the same. Use an Icon, a drawn sample, or a Badge that is not a Tab stop (focusable={false}). The glyph in a row is the glyph the surface draws for that meaning, so a person finds the same mark on the page.',
+      'It is a Popover: the panel is a named dialog in the top layer, placed against the button, the focus moves into it, and Escape gives the focus back. It lines up with the end of its button by default and is 480 px wide.',
+    ],
+  },
   Menu: {
     category: 'Overlays',
     summary: 'MenuHost renders command dropdowns and context menus on demand from delegated triggers.',
@@ -40,7 +61,7 @@ export const entries = {
     guidance: [
       'Mount TooltipHost once at the application root. Add tip(text) to an existing trigger, or use data-ov-clip on text that should show a tip only when it clips.',
       'Name icon-only controls independently and keep essential facts available without a tooltip. Use HoverCard for links and buttons; tooltips contain only text and preserve line breaks.',
-      'Pointer hover normally waits 500 ms; data-ov-tip-delay="0" opens immediately. Keyboard-visible focus opens immediately too. Escape hides the tooltip without swallowing the key. For a tip that repeats the trigger’s aria-label, the host does not add a second description.',
+      'Pointer hover normally waits 500 ms; data-ov-tip-delay="0" opens immediately. Keyboard-visible focus opens immediately too. Escape hides the tooltip without swallowing the key. For a tip that repeats the trigger’s aria-label, or its aria-label and its description together, the host does not add a second description.',
       'The popover draws in the browser top layer rather than a portal. Text wraps within a 300 px cap or a narrower viewport, and the text body scrolls if height is constrained.',
     ],
   },
@@ -106,9 +127,9 @@ export const entries = {
   },
   InspectorPanel: {
     category: 'Layout',
-    summary: 'InspectorPanel is the quick view of one thing for a window’s right-hand region: a header, a key-value body, a notice, and a footer with one primary action and a menu.',
+    summary: 'InspectorPanel is the quick view of one thing for a window’s right-hand region: a header, a key-value body that can hold the owner’s own parts, a notice, and a footer with one primary action and a menu.',
     guidance: [
-      'It is data only: pass a title and onClose, and optionally an icon, a meta line, a status, rows, a notice, a primary action, a menu and onCopy. There are no render props and no className. The panel fills the box it is given and draws no edge, width or landmark.',
+      'The facts are data: pass a title and onClose, and optionally an icon or a visual, a meta line, a status, rows, a notice, a primary action, a menu and onCopy. visual is a VisualRef, the glyph the window resolved for the thing, drawn in the place of icon with icon or the reference’s fallback until the store has one. What the panel has no row for, such as labels as a TagList or related things as chips, goes in as children, in the body under the notice. There are no render props and no className. The panel fills the box it is given and draws no edge, width or landmark.',
       'The region that presents it does what the panel leaves out: it names itself (the landmark), takes the focus on an element of its own (tabIndex -1) when the panel opens, closes on Escape pressed from inside it, and gives the focus back to the opener when it closes. The panel takes no key and handles no focus.',
       'A row value is text, or a list of short texts drawn as chips that wrap. An absent or empty value shows the dash named for the label. Use mono for an identifier; it applies to text, not to a list. Give a text row a copyLabel ("connection ID") and the panel one onCopy: the row gets a Copy button named "Copy connection ID", and the caller copies.',
       'status takes the platform’s own word and a role, as the state of PageHeader does. The notice sits under the facts, in a tone, for what needs a sentence. It is not a live region: a record swapped in later is not announced, so announce it where that matters.',

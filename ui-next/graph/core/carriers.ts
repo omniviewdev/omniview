@@ -1,0 +1,38 @@
+import type { GraphHistoryStatementResult } from '@omniviewdev/runtime/models';
+import type { Envelope } from './envelope';
+import { answerOf } from './statement';
+
+// Which kinds carry which label keys, as the history says it of what it holds: the kind, the key, and how many resources of the kind carry it. The example of a label in the Advanced view is made from it, because a statement that filters by a label
+// key reads resources and filters them after, and the history reads only the first of a numerous kind, so one that starts from no kind may read none that carries the key. The page asks the history in the history's own language, with the procedure
+// that its documentation names for it, as it asks how the kinds are joined (`joins.ts`).
+
+/** One label key a kind carries: the kind as the history stores it, the key, and how many resources of the kind carry it now. */
+export type Carrier = { readonly kind: string; readonly key: string; readonly count: number };
+
+/** The statement that reads which kinds carry which label keys. */
+export const CARRIERS_STATEMENT = 'CALL graph.catalog({facet: \'labelKeys\'}) YIELD kind, label, count RETURN kind, label, count';
+
+/** The label keys the kinds carry, as an answer holds them, or none when it lacks a column of them: a row that is not one is left out. */
+export function carriersOf(envelope: Envelope): readonly Carrier[] {
+  const at = (name: string): number => envelope.columns.findIndex((column) => column.name === name);
+  const [kind, label, count] = [at('kind'), at('label'), at('count')];
+  if (kind < 0 || label < 0 || count < 0) {
+    return [];
+  }
+
+  const carriers: Carrier[] = [];
+  for (const row of envelope.rows) {
+    const [of, key, many] = [row[kind], row[label], row[count]];
+    if (of?.tag === 'string' && key?.tag === 'string' && many?.tag === 'int') {
+      carriers.push({ kind: of.text, key: key.text, count: Number(many.text) });
+    }
+  }
+
+  return carriers;
+}
+
+/** The label keys the kinds carry, as the history answered, or none when it refused the statement, did not answer it, or answered in a form the page does not read. Never a failure: the examples are made without them. */
+export function carriersFrom(result: GraphHistoryStatementResult): readonly Carrier[] {
+  const view = answerOf(result, { text: CARRIERS_STATEMENT, at: '' }, 0);
+  return view.kind === 'ready' ? carriersOf(view.envelope) : [];
+}

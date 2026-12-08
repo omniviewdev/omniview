@@ -30,7 +30,7 @@
   }
 
   .ringLabel {
-    fill: var(--ov-fg-secondary);
+    fill: var(--ov-fg-muted);
     font-family: var(--ov-font-ui);
     font-size: var(--ov-fs-12);
     stroke-width: 4;

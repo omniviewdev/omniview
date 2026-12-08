@@ -8,8 +8,8 @@ export type EmptyStateProps = {
   readonly icon: IconName;
   /** Say what is missing. */
   readonly title: string;
-  /** Say what appears here and how it gets here. */
-  readonly hint: string;
+  /** Say what appears here and how it gets here. Optional: a state that is an icon, a title and an action says no more on the page, and what is left to say is the caller's tip or its details popover. */
+  readonly hint?: string | undefined;
   /** Use a bare glyph and body text instead of the standard icon box and caption. */
   readonly compact?: boolean | undefined;
   /** The one action that leads out of the state, if there is one. */
@@ -26,9 +26,11 @@ export function EmptyState({ icon, title, hint, compact = false, action, ...rest
       <Text as="p" variant="title" data-ov-part="title">
         {title}
       </Text>
-      <Text as="p" variant={compact ? 'body' : 'caption'} tone="muted" data-ov-part="hint">
-        {hint}
-      </Text>
+      {hint === undefined || hint === '' ? null : (
+        <Text as="p" variant={compact ? 'body' : 'caption'} tone="muted" data-ov-part="hint">
+          {hint}
+        </Text>
+      )}
       {action === undefined ? null : (
         <Button
           icon={action.icon}

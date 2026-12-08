@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { IconName, LogFeed, LogFeedSnapshot, LogFeedSourceReplay, LogFeedSourceState, MenuItem, MenuSource, NoticeTone, PageHeaderCommand, PageHeaderState, StatusRole, VisualRef } from '@omniviewdev/kit';
-import type { ExtensionRootV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
+import type { ExtensionRootV1, HistoryHostV1, HostRecord, ResourceReference, Value } from '@omniviewdev/runtime/ui/v1';
 import type { DetailPageDefinition, DetailSource, DetailTab, ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSource, MenuOutlet } from '../../page';
 import type { ShellAccent, ShellScopeFace, ShellTreeNode } from '../../shell';
 
@@ -271,6 +271,12 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // drawn with before; a feed that lists no source and says no summary has no strip, as before. (3) Rule (3) turns round, as for `ctx.panel`: the members are in no artifact, a host that predates them never reads them, and a plugin that uses them has a feed that such a host draws as the feed it always drew (the lines, and the sources it lists). The host reads every word of them as the plugin
 // wrote it and invents none: it has no vocabulary of what a source is.
 //
+// The history of the plugin's own connection (resource history) is minor, on the terms of the panel handle: `ContextV1` gains ONE NEW optional member that the HOST fills in, `history` (`HistoryHostV1`, declared in the runtime's entry with the shapes of every read), and `DetailView` ONE NEW optional member, `extraTabs`.
+// (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before them is admitted and drawn as before: a hook that never reads `ctx.history` is unchanged, and a view with no `extraTabs` has the tabs its definition names. (3) Rule (3) turns round, as for `ctx.panel`: there is nothing in the artifact for an older
+// admission to refuse, a host that predates the handle leaves `ctx.history` absent, and a host that predates `extraTabs` never reads it and draws the strip of the definition, so a tab that a plugin offers only where the window has a history is never drawn with nothing behind it. The host fills the handle in only in a window that has a history
+// and records the page's connection (`ContextV1.route.connection`, or, when the route names none, the plugin's only connection), made for that plugin and that connection alone: no request names either, so a page reads the history of its own connection and no other, and a resource of another provider is refused. The handle reads and never writes, and holds no
+// statement of the history's own language: a statement is the host's. Where it is absent a plugin offers no view of the history: no tab, no section, no command. What `extraTabs` is for, and how a tab that is not in the definition is selected and restored, is written at `DetailView.extraTabs`.
+//
 // Everything a plugin may use at run time is the shared list (`../loader/specifiers.ts`): React, the kit and, with the curated runtime entry, the
 // data hooks. A contribution is plain data and functions; it never reaches into the shell's DOM and never imports the host.
 
@@ -365,6 +371,8 @@ export type ContextV1 = {
   readonly route: RouteV1;
   /** What the plugin asks of the bottom panel (P1b-3a). Absent on a host that predates it: a plugin that needs it tests for it. A hook and a command's callback both close over the context, so both reach it. */
   readonly panel?: PanelHostV1 | undefined;
+  /** What a page asks of the window's resource history, for the connection it is read in (`HistoryHostV1`): the versions of a resource, the resources around it at an instant, what changed, and since when each kind was observed. Absent on a host that predates it, in a window that has no history, and for a connection the window does not record: a plugin that offers a view of the history tests for it and offers none where it is absent. */
+  readonly history?: HistoryHostV1 | undefined;
   /** What a detail or custom page asks of the settings of its own plugin (LH5): `connection`, the values each connection holds of the settings the plugin lets them override. Absent on a host that predates it, and on any other page. */
   readonly settings?: { readonly connection?: ConnectionSettingsV1 | undefined } | undefined;
   /** What the person chose in the connection the page is read in (SC1): the one its route names, else the plugin's only connection. One entry for each dimension of `ContributionV1.scopes`; the shape is a query scope's, so it is handed to a read as it is. Absent: a host that predates it, or a page that is read in no connection (its route names none and the plugin has not exactly one); read it as every value. */

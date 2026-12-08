@@ -23,6 +23,11 @@ var ErrNotConfigured = errors.New("no credential is configured")
 // naming its slot, and nothing is presented.
 var ErrSignInRequired = errors.New("the credential needs a sign-in")
 
+// ErrTargetMismatch is what a LeaseSource answers when the target that the consumer reported with the call (Requester.Target) is not
+// the one the binding was approved for: the connection now points somewhere else than the server that the credential was bound to. The
+// plugin is told that access is required, naming its slot, and is served nothing.
+var ErrTargetMismatch = errors.New("the credential is not approved for that target")
+
 // LeaseIdentity says which lease of a credential is the current one: its revision and the SHA-256 of its handle. The
 // handle itself does not travel for this.
 type LeaseIdentity struct {
@@ -31,12 +36,29 @@ type LeaseIdentity struct {
 }
 
 // Requester says for whom a call of a LeaseSource is made: the plugin whose bind it is, and the connection and the slot of
-// the binding whose reference the plugin presented. It is host metadata with no reference, handle or material in it, for
-// a source to decide on, to account for the call by or to log.
+// the binding whose reference the plugin presented, and, for a Get or a Watch, the target that the plugin reported with it. It is
+// host metadata with no reference, handle or material in it, for a source to decide on, to account for the call by or to log.
 type Requester struct {
 	Plugin     string
 	Connection string
 	Slot       string
+	// Revision is the revision of the source set whose reference the plugin presented (Generation.Prepare). A source that has to tell a
+	// use of the set that the host holds now from a use of an older one compares it with the revision that it attached. It is zero for a
+	// call that is made for no set.
+	Revision uint64
+	// Bind is the identity of the Generation that the call came through (Generation.ID): the process of the plugin that made it, and no
+	// other, since the revision above is counted within one Generation. It is zero for a call that comes through none.
+	Bind uint64
+	// Target is where the plugin said it will send the credential: origin claims in canonical form, which the SDK has already
+	// admitted (at most 32, none repeated). It is nil when the plugin reported none (an older plugin never does) and for a call that
+	// carries none (Current, Reject). It is the plugin's own statement, never proof and never a grant: a source compares it with what
+	// the host approved and widens nothing for it. The slice is the Generation's, and a source does not change it.
+	Target []credential.Claim
+	// Input says that the call is an issuer plugin's read of an input of the operation that it is serving (Generation.BeginOperation) and
+	// not the use of a binding: there is no connection, no set revision and no target, and what a source holds the use of a binding to (the
+	// pin of a slot of a connection) does not apply to it. The credential is one of the plugin that the call is made for, and the issuer
+	// is served it for the one operation.
+	Input bool
 }
 
 // LeaseSource is where the credentials the host holds come from. A Generation calls it for each use of a reference, and

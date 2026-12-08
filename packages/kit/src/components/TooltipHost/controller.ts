@@ -13,7 +13,7 @@ import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE } fr
  *            the trigger leaving the page or changing what it says, or opening a popup of its own
  *   Escape   hides the tip and goes on: it is never prevented or stopped, so a dialog whose Close shows its tip closes on that same
  *            press (the mock, finding PB-13). The same hover or focus does not bring the tip back; leaving it does
- *   sets     the trigger is described by the tip while it is open, unless its own name already is the text
+ *   sets     the trigger is described by the tip while it is open, unless its own name, or its name and its description together, already are the text
  *
  * Scrolling. A tip describes the trigger the pointer is on, so a scroll ends it when that trigger is no longer where the pointer reached it: its
  * rectangle changed (which is what a trigger scrolled out of the window does too). The mock closes a tip on ANY scroll of anything that holds its
@@ -160,6 +160,20 @@ export function attachTooltips(host: HTMLElement): () => void {
     }
   };
 
+  /** Whether a trigger already says `text` by itself: its name is the text, or its name and what else describes it (not this host) make it ("Profiling, capturing CPU"). A tip adds nothing then, and a second description would be said twice. */
+  const saysAlready = (element: Element, text: string) => {
+    const said = text.trim();
+    const name = element.getAttribute('aria-label')?.trim() ?? '';
+    if (name === said) {
+      return true;
+    }
+
+    const described = ids(element)
+      .filter((id) => id !== host.id)
+      .map((id) => doc.getElementById(id)?.textContent?.trim() ?? '');
+    return [name, ...described].filter((part) => part !== '').join(', ') === said;
+  };
+
   /** A trigger worth a tip now: on the page, not behind an inert region, not holding a popup of its own, with something to say. */
   const valid = (element: Element, measure: boolean): Described | null => {
     if (!element.isConnected || element.closest('[inert]') !== null || holdsPopup(element)) {
@@ -262,8 +276,8 @@ export function attachTooltips(host: HTMLElement): () => void {
     open = true;
     shown = owner;
     shownText = said.text;
-    // A trigger whose name already is the text needs no second description; a clipping element holds the text as its own content.
-    if (!said.clip && owner.getAttribute('aria-label')?.trim() !== said.text.trim()) {
+    // A trigger that already says the text, by its name or by its name and its description, needs no second description; a clipping element holds the text as its own content.
+    if (!said.clip && !saysAlready(owner, said.text)) {
       describe(owner);
     }
 

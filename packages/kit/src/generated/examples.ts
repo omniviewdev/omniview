@@ -3,6 +3,7 @@
 // To add examples, add `<Part>.examples.tsx` to the part directory; never edit this file or src/examples.ts.
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
+import * as badgeModule from '../components/Badge/Badge.examples';
 import * as buttonModule from '../components/Button/Button.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
 import * as changeListModule from '../components/ChangeList/ChangeList.examples';
@@ -23,8 +24,10 @@ import * as emptyStateModule from '../components/EmptyState/EmptyState.examples'
 import * as facetLabelModule from '../components/FacetLabel/FacetLabel.examples';
 import * as fieldModule from '../components/Field/Field.examples';
 import * as fileButtonModule from '../components/FileButton/FileButton.examples';
+import * as filterListModule from '../components/FilterList/FilterList.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
+import * as guideModule from '../components/Guide/Guide.examples';
 import * as historyListModule from '../components/HistoryList/HistoryList.examples';
 import * as hoverCardModule from '../components/HoverCard/HoverCard.examples';
 import * as iconModule from '../components/Icon/Icon.examples';
@@ -49,9 +52,11 @@ import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
+import * as popoverModule from '../components/Popover/Popover.examples';
 import * as progressBarModule from '../components/ProgressBar/ProgressBar.examples';
 import * as quickFiltersModule from '../components/QuickFilters/QuickFilters.examples';
 import * as ratingModule from '../components/Rating/Rating.examples';
+import * as readoutModule from '../components/Readout/Readout.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
 import * as resourceChipModule from '../components/ResourceChip/ResourceChip.examples';
 import * as resourceGlyphModule from '../components/ResourceGlyph/ResourceGlyph.examples';
@@ -64,6 +69,8 @@ import * as selectModule from '../components/Select/Select.examples';
 import * as sheetModule from '../components/Sheet/Sheet.examples';
 import * as sliderModule from '../components/Slider/Slider.examples';
 import * as sourceChipsModule from '../components/SourceChips/SourceChips.examples';
+import * as sparklineModule from '../components/Sparkline/Sparkline.examples';
+import * as staleIndicatorModule from '../components/StaleIndicator/StaleIndicator.examples';
 import * as statusModule from '../components/Status/Status.examples';
 import * as statusSummaryModule from '../components/StatusSummary/StatusSummary.examples';
 import * as swatchPickerModule from '../components/SwatchPicker/SwatchPicker.examples';
@@ -83,6 +90,7 @@ import * as workspaceToolbarModule from '../components/WorkspaceToolbar/Workspac
 export const partExamples = {
   AccessChip: accessChipModule,
   Avatar: avatarModule,
+  Badge: badgeModule,
   Button: buttonModule,
   CardGrid: cardGridModule,
   ChangeList: changeListModule,
@@ -103,8 +111,10 @@ export const partExamples = {
   FacetLabel: facetLabelModule,
   Field: fieldModule,
   FileButton: fileButtonModule,
+  FilterList: filterListModule,
   FormActions: formActionsModule,
   GraphCanvas: graphCanvasModule,
+  Guide: guideModule,
   HistoryList: historyListModule,
   HoverCard: hoverCardModule,
   Icon: iconModule,
@@ -129,9 +139,11 @@ export const partExamples = {
   NumberInput: numberInputModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
+  Popover: popoverModule,
   ProgressBar: progressBarModule,
   QuickFilters: quickFiltersModule,
   Rating: ratingModule,
+  Readout: readoutModule,
   ResourceCard: resourceCardModule,
   ResourceChip: resourceChipModule,
   ResourceGlyph: resourceGlyphModule,
@@ -144,6 +156,8 @@ export const partExamples = {
   Sheet: sheetModule,
   Slider: sliderModule,
   SourceChips: sourceChipsModule,
+  Sparkline: sparklineModule,
+  StaleIndicator: staleIndicatorModule,
   Status: statusModule,
   StatusSummary: statusSummaryModule,
   SwatchPicker: swatchPickerModule,

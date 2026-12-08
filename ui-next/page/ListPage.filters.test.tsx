@@ -1,4 +1,4 @@
-import { HoverCardHost, MenuHost, type MenuItem } from '@omniviewdev/kit';
+import { HoverCardHost, MenuHost, STALE_GRACE_MS, type MenuItem } from '@omniviewdev/kit';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '../shell/core/tabs/types';
@@ -441,7 +441,6 @@ describe('the filter list through the real toolbar and table', () => {
   });
 
   it.each([
-    ['stale', 'Items data is stale'],
     ['denied', 'Access to Items denied'],
     ['unavailable', 'Couldn\'t load Items'],
   ] as const)('hides saved criteria across %s, provisional resolution and a replaced binding', (access, title) => {
@@ -1303,3 +1302,419 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
+
+describe('a stale reply: the last rows stay on screen', () => {
+  const MAY_BE_OUT_OF_DATE = 'Items may be out of date. Showing the last results received. Refresh to update.';
+  const stale = (rows = ITEMS, filtering: Partial<ListFilterSource<Item>['filtering']> = {}) => source({ access: 'stale', enumeration: 'unknown', ...filtering }, rows);
+  const page = (publication: ListFilterSource<Item>, memory?: PageMemory) => <MenuHost><ListPage kind="filter-list" definition={DEFINITION} source={publication} memory={memory} /></MenuHost>;
+  const mark = () => screen.queryByRole('img', { name: MAY_BE_OUT_OF_DATE });
+  const advance = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  it('lists them with the saved criteria applied and no failure over them, and never says they are all there is', () => {
+    const { rerender } = render(page(source()));
+    openField('node');
+    fireEvent.click(option('Node', 'Worker-01'));
+    dismissPanel();
+    submitSearch('alpha');
+    expect(names()).toEqual(['alpha/core']);
+    expect(screen.getByText('1 of 5 Items')).toBeVisible();
+
+    rerender(page(stale()));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('table')).toBeVisible();
+    expect(names()).toEqual(['alpha/core']);
+    expect(search()).toHaveValue('alpha');
+    expect(facet('node')).toBeVisible();
+    // What is out of date has no complete count.
+    expect(screen.getByText('1 shown · 5 loaded')).toBeVisible();
+    expect(screen.queryByText('1 of 5 Items')).toBeNull();
+
+    rerender(page(source()));
+    expect(names()).toEqual(['alpha/core']);
+    expect(screen.getByText('1 of 5 Items')).toBeVisible();
+  });
+
+  it('says nothing for the grace, then draws the indicator beside Refresh, and the rows never leave', () => {
+    const { rerender } = render(page(source()));
+    rerender(page(stale()));
+    advance(STALE_GRACE_MS - 1);
+    expect(mark()).toBeNull();
+    expect(names()).toHaveLength(5);
+    advance(1);
+    const lane = screen.getByRole('group', { name: 'Items commands' });
+    expect(within(lane).getByRole('img', { name: MAY_BE_OUT_OF_DATE })).toBeVisible();
+    expect(within(lane).getByRole('button', { name: 'Refresh Items' })).toBeVisible();
+    expect(mark()).toHaveAttribute('data-ov-tip', MAY_BE_OUT_OF_DATE);
+    expect(names()).toHaveLength(5);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/data is stale/)).toBeNull();
+  });
+
+  it('is cleared as soon as a readable reply returns, and the next stale one starts its own grace', () => {
+    const { rerender } = render(page(stale()));
+    advance(STALE_GRACE_MS);
+    expect(mark()).toBeVisible();
+
+    rerender(page(source()));
+    expect(mark()).toBeNull();
+    advance(STALE_GRACE_MS * 2);
+    expect(mark()).toBeNull();
+
+    rerender(page(stale()));
+    advance(STALE_GRACE_MS - 1);
+    expect(mark()).toBeNull();
+    advance(1);
+    expect(mark()).toBeVisible();
+  });
+
+  it('never draws the indicator for a change that is current again within the grace', () => {
+    const { rerender } = render(page(source()));
+    for (let change = 0; change < 3; change++) {
+      rerender(page(stale()));
+      advance(STALE_GRACE_MS - 1);
+      expect(mark()).toBeNull();
+      rerender(page(source()));
+    }
+
+    advance(STALE_GRACE_MS * 2);
+    expect(mark()).toBeNull();
+    expect(names()).toHaveLength(5);
+  });
+
+  it('keeps the rows beside a failure, with `Load failed` in the footer in the words of the spec, not the source\'s', () => {
+    render(page({ ...stale(), state: { kind: 'failed', message: 'The cluster did not answer.', retry: vi.fn() } }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(names()).toHaveLength(5);
+    expect(screen.getByText('Load failed')).toBeVisible();
+    expect(screen.queryByText('The cluster did not answer.')).toBeNull();
+    advance(STALE_GRACE_MS);
+    expect(mark()).toBeVisible();
+    // Refresh is the retry: the footer has no control of its own.
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('lets the person ask again: Refresh is available and reads the source', async () => {
+    const refreshItems = vi.fn(async () => undefined);
+    render(page({ ...stale(), refresh: refreshItems }));
+    press('Refresh Items');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FELT_MS);
+    });
+    expect(refreshItems).toHaveBeenCalledOnce();
+    expect(names()).toHaveLength(5);
+  });
+
+  describe('Refresh, the one command that ends the wait', () => {
+    beforeEach(() => {
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('is not held by what the source says of a feed that opens again: its refreshing is not the person\'s', () => {
+      const refreshItems = vi.fn(async () => undefined);
+      render(page({ ...stale(), refreshing: true, refresh: refreshItems }));
+      expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+      press('Refresh Items');
+      expect(refreshItems).toHaveBeenCalledOnce();
+    });
+
+    it('is held only by the person\'s own refresh under way, and given back after it, without calling a list that is still stale updated', async () => {
+      const refreshItems = vi.fn(async () => undefined);
+      render(page({ ...stale(), refreshing: true, refresh: refreshItems }));
+      press('Refresh Items');
+      expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+      press('Refresh Items');
+      expect(refreshItems).toHaveBeenCalledOnce();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FELT_MS);
+      });
+      expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+      expect(screen.queryByRole('article', { name: /Refresh Items/ })).toBeNull();
+      expect(screen.queryByText('Updated')).toBeNull();
+      expect(names()).toHaveLength(5);
+    });
+
+    it('is there for the Retry of a refresh that did not finish, where the source still says refreshing', async () => {
+      const read = Promise.withResolvers<void>();
+      const refreshItems = vi.fn(async (): Promise<void> => undefined).mockImplementationOnce(async () => read.promise);
+      render(page({ ...stale(), refreshing: true, refresh: refreshItems }));
+      press('Refresh Items');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(REFRESH_LIMIT_MS);
+      });
+      const operation = screen.getByRole('article', { name: 'Error: Refresh Items' });
+      expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+      const retry = within(operation).getByRole('button', { name: 'Retry' });
+      expect(retry).not.toHaveAttribute('aria-disabled');
+      fireEvent.click(retry);
+      expect(refreshItems).toHaveBeenCalledTimes(2);
+    });
+
+    it('is still held by a readable list that is refreshing: that wait is the person\'s, or a resynchronisation the list shows', () => {
+      render(page({ ...source(), refreshing: true }));
+      expect(screen.getByRole('button', { name: 'Refresh Items', description: 'Refreshing' })).toHaveAttribute('aria-disabled', 'true');
+    });
+  });
+
+  describe('what the page drew for the rows stays where it was, unavailable, and says what to do', () => {
+    const inspect = vi.fn();
+    const selection = { actions: [{ id: 'inspect', label: 'Inspect selected', onSelect: inspect }] };
+    const listed = (publication: ListFilterSource<Item>, over: Partial<ListFilterDefinition<Item>> = {}) => (
+      <MenuHost><ListPage kind="filter-list" definition={{ ...DEFINITION, rowLabel: (row) => row.name, ...over }} source={publication} selection={selection} /></MenuHost>
+    );
+    const checkbox = (name: string) => screen.getByRole('checkbox', { name: `Select ${name}` });
+    const columns = () => screen.getAllByRole('columnheader').length;
+
+    it('keeps the selection column, unavailable from the first moment, and clears what was selected', () => {
+      const { rerender } = render(listed(source()));
+      const columnCount = columns();
+      fireEvent.click(checkbox('alpha/core'));
+      expect(screen.getByText('1 selected')).toBeVisible();
+
+      rerender(listed(stale()));
+      // The grace has not elapsed, so the mark is not drawn; nothing was withheld from the page's layout.
+      expect(mark()).toBeNull();
+      expect(columns()).toBe(columnCount);
+      for (const name of ['alpha/core', 'beta/core', 'all loaded rows']) {
+        expect(checkbox(name)).toHaveAttribute('aria-disabled', 'true');
+        expect(checkbox(name)).toHaveAttribute('data-ov-tip', MAY_BE_OUT_OF_DATE);
+        expect(checkbox(name)).toHaveAccessibleDescription(MAY_BE_OUT_OF_DATE);
+        expect(checkbox(name)).not.toBeChecked();
+      }
+
+      expect(screen.queryByText('1 selected')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Clear selection' })).toBeNull();
+      // The commands for a selection are in the footer with the selection, so with none there are none to show.
+      expect(screen.queryByRole('button', { name: 'Inspect selected' })).toBeNull();
+      fireEvent.click(checkbox('alpha/core'));
+      fireEvent.click(checkbox('all loaded rows'));
+      expect(checkbox('alpha/core')).not.toBeChecked();
+      expect(inspect).not.toHaveBeenCalled();
+
+      // The selection is gone for good, not held for the list's return.
+      rerender(listed(source()));
+      expect(columns()).toBe(columnCount);
+      expect(checkbox('alpha/core')).not.toHaveAttribute('aria-disabled');
+      expect(checkbox('alpha/core')).not.toBeChecked();
+      expect(screen.queryByText('1 selected')).toBeNull();
+    });
+
+    it('keeps the selection column while a readable list is refreshing, unavailable until it is done', () => {
+      const { rerender } = render(listed(source()));
+      const columnCount = columns();
+      rerender(listed({ ...source(), refreshing: true }));
+      expect(columns()).toBe(columnCount);
+      expect(checkbox('alpha/core')).toHaveAttribute('aria-disabled', 'true');
+      expect(checkbox('alpha/core')).toHaveAccessibleDescription('Wait for the list to finish loading.');
+      rerender(listed(source()));
+      expect(checkbox('alpha/core')).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('has no column of checkboxes where the page shows no table, and so leaves the skeleton as it is', () => {
+      render(listed(stale([], { received: 'none', contextKey: 'pending' })));
+      expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).toBeNull();
+      // The skeleton counts the columns it will have: the selection's is not among them until there are rows.
+      expect(document.querySelector('[data-ov-skeleton-row]')?.getAttribute('style')).toContain('--_cols: 1');
+    });
+
+    it('keeps the header\'s labelled commands, unavailable, and writes no line for them that would move the page', () => {
+      const create = vi.fn();
+      const commands = { primary: { id: 'create', label: 'Create item', onSelect: create } };
+      const { container, rerender } = render(listed(source(), { commands }));
+      const lane = () => within(screen.getByRole('group', { name: 'Items commands' })).getAllByRole('button').length;
+      const before = lane();
+      rerender(listed(stale(), { commands }));
+      expect(lane()).toBe(before);
+      const button = screen.getByRole('button', { name: 'Create item' });
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAccessibleDescription(MAY_BE_OUT_OF_DATE);
+      fireEvent.click(button);
+      expect(create).not.toHaveBeenCalled();
+      expect(container.querySelector('[data-ov-reason], [data-ov-meta]')).toBeNull();
+      // Refresh is the person's.
+      expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+
+      rerender(listed(source(), { commands }));
+      expect(screen.getByRole('button', { name: 'Create item' })).not.toHaveAttribute('aria-disabled');
+    });
+
+    it('opens the page\'s own row items unavailable, and asks the host and its extensions for nothing', () => {
+      const edit = vi.fn();
+      const rowMenu = vi.fn((row: Item): readonly MenuItem[] => [
+        { kind: 'action', id: 'edit', label: `Edit ${row.name}`, onSelect: edit },
+        { kind: 'submenu', id: 'more', label: 'More', items: [{ kind: 'action', id: 'copy', label: 'Copy', onSelect: edit }] },
+      ]);
+      const extendRowMenu = vi.fn((_row: Item, items: readonly MenuItem[]): readonly MenuItem[] => items);
+      const { rerender } = render(<MenuHost><ListPage kind="filter-list" definition={{ ...DEFINITION, rowMenu }} source={source()} extendRowMenu={extendRowMenu} /></MenuHost>);
+      rerender(<MenuHost><ListPage kind="filter-list" definition={{ ...DEFINITION, rowMenu }} source={stale()} extendRowMenu={extendRowMenu} /></MenuHost>);
+      fireEvent.contextMenu(screen.getByRole('cell', { name: 'alpha/core' }).closest('tr')!, { button: 2, clientX: 40, clientY: 60 });
+      const items = within(screen.getByRole('menu')).getAllByRole('menuitem');
+      expect(items.map((entry) => entry.getAttribute('aria-label'))).toEqual(['Edit alpha/core', 'More']);
+      for (const entry of items) {
+        expect(entry).toHaveAttribute('aria-disabled', 'true');
+      }
+
+      fireEvent.click(items[0]);
+      expect(edit).not.toHaveBeenCalled();
+      expect(extendRowMenu).not.toHaveBeenCalled();
+    });
+
+    it('leaves the contextual menu alone on a page that has no row items of its own', () => {
+      render(page(stale()));
+      expect(document.querySelector('[data-ov-menu]')).toBeNull();
+      expect(fireEvent.contextMenu(screen.getByRole('cell', { name: 'alpha/core' }).closest('tr')!, { button: 2 })).toBe(true);
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
+
+    it('reads nothing for a suggestion', () => {
+      render(page(stale()));
+      readNode.mockClear();
+      openField('node');
+      expect(readNode).not.toHaveBeenCalled();
+      expect(names()).toHaveLength(5);
+    });
+  });
+
+  describe('the mark, for a screen reader', () => {
+    const said = () => screen.queryAllByText(MAY_BE_OUT_OF_DATE, { selector: '[role="status"]' });
+
+    it('is said once, in the page\'s status, as the grace ends and the mark appears, and not before', () => {
+      render(page(stale()));
+      advance(STALE_GRACE_MS - 1);
+      expect(said()).toHaveLength(0);
+      advance(1);
+      expect(mark()).toBeVisible();
+      expect(said()).toHaveLength(1);
+      advance(STALE_GRACE_MS * 3);
+      expect(said()).toHaveLength(1);
+    });
+
+    it('is not said for a change that is current again within the grace, and is said again by the next stale period', () => {
+      const { rerender } = render(page(source()));
+      rerender(page(stale()));
+      advance(STALE_GRACE_MS - 1);
+      rerender(page(source()));
+      advance(STALE_GRACE_MS * 2);
+      expect(said()).toHaveLength(0);
+
+      rerender(page(stale()));
+      advance(STALE_GRACE_MS);
+      expect(said()).toHaveLength(1);
+      rerender(page(source()));
+      expect(said()).toHaveLength(0);
+      rerender(page(stale()));
+      advance(STALE_GRACE_MS);
+      expect(said()).toHaveLength(1);
+    });
+
+    it('leaves the refresh announcements first: the status says what the person asked, and the mark again after it', async () => {
+      render(page({ ...stale(), refresh: async () => undefined }));
+      advance(STALE_GRACE_MS);
+      expect(said()).toHaveLength(1);
+      press('Refresh Items');
+      expect(said()).toHaveLength(0);
+      expect(screen.getByText('Refreshing Items', { selector: '[role="status"]' })).toBeInTheDocument();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FELT_MS);
+      });
+      expect(said()).toHaveLength(1);
+    });
+  });
+
+  it('is only loading when it has no rows to keep and no failure to show, and draws no mark: there is nothing out of date to point at', () => {
+    render(page(stale([], { received: 'none', contextKey: 'pending' })));
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByRole('table')).toBeNull();
+    advance(STALE_GRACE_MS * 2);
+    expect(screen.queryByRole('img', { name: /Items/ })).toBeNull();
+    expect(screen.queryAllByText(/out of date/, { selector: '[role="status"]' })).toHaveLength(0);
+  });
+
+  it('keeps an empty reply as the empty state, with the mark after the grace: a skeleton would leave nothing to ask again of', () => {
+    render(page(stale([])));
+    expect(screen.queryByRole('status', { name: 'Loading Items' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    // Not "No Items": what is out of date proves no more than what was loaded.
+    expect(screen.getByText('No Items loaded in the selected scope yet')).toBeVisible();
+    expect(mark()).toBeNull();
+    advance(STALE_GRACE_MS);
+    expect(mark()).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('does not put a skeleton over an empty list that goes stale and comes back, and keeps Refresh for the person while the source opens again', () => {
+    const refreshItems = vi.fn(async () => undefined);
+    const { rerender } = render(page({ ...source({}, []), refresh: refreshItems }));
+    expect(screen.getByText('No Items')).toBeVisible();
+    rerender(page({ ...stale([]), refreshing: true, refresh: refreshItems }));
+    expect(screen.queryByRole('status', { name: 'Loading Items' })).toBeNull();
+    expect(screen.getByText('No Items loaded in the selected scope yet')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+    press('Refresh Items');
+    expect(refreshItems).toHaveBeenCalledOnce();
+    rerender(page({ ...source({}, []), refresh: refreshItems }));
+    expect(screen.getByText('No Items')).toBeVisible();
+  });
+
+  it('lets the person ask again of a skeleton the source keeps stale: Refresh is held by neither Loading nor the source\'s refreshing', () => {
+    const refreshItems = vi.fn(async () => undefined);
+    render(page({ ...stale([], { received: 'none', contextKey: 'pending' }), state: { kind: 'loading' }, refreshing: true, refresh: refreshItems }));
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    const refresh = screen.getByRole('button', { name: 'Refresh Items' });
+    expect(refresh).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(refresh);
+    expect(refreshItems).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a failure as the page body when there are no rows to keep, with its Retry and no indicator added', () => {
+    const retry = vi.fn();
+    render(page({ ...stale([]), state: { kind: 'failed', message: 'The cluster did not answer.', retry } }));
+    expect(screen.getByRole('alert')).toHaveTextContent('The cluster did not answer.');
+    expect(screen.queryByText(/data is stale/)).toBeNull();
+    press('Retry');
+    expect(retry).toHaveBeenCalledOnce();
+    advance(STALE_GRACE_MS);
+    expect(screen.queryByRole('img', { name: /Items/ })).toBeNull();
+    // The failure's Retry and Refresh are both the person's way to ask again.
+    expect(screen.getByRole('button', { name: 'Refresh Items' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('keeps no rows of another scope: the criteria saved in one are not applied in the other, stale or not', () => {
+    const { rerender } = render(page(source()));
+    openField('node');
+    fireEvent.click(option('Node', 'Worker-01'));
+    dismissPanel();
+    expect(names()).toEqual(['alpha/core', 'beta/core']);
+
+    rerender(page(stale([{ name: 'zeta', state: 'running', node: 'Worker-02' }], { contextKey: 'items/west' })));
+    expect(screen.getByRole('alert')).toHaveTextContent('Saved filters belong to a different data scope');
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(screen.queryByText('zeta')).toBeNull();
+  });
+
+  it('does not let a stale reply claim legacy criteria that no readable one bound', () => {
+    let kept: unknown = { search: 'alpha' };
+    const memory: PageMemory = { read: () => kept, write: vi.fn((next: unknown) => {
+      kept = next;
+    }) };
+    const { rerender } = render(page(stale(), memory));
+    expect(screen.getByRole('status', { name: 'Loading Items' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).toBeNull();
+    expect(memory.write).not.toHaveBeenCalled();
+
+    rerender(page(source(), memory));
+    expect(names()).toEqual(['alpha/core']);
+    expect(memory.write).not.toHaveBeenCalled();
+  });
+});
+

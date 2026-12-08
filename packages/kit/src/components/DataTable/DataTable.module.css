@@ -217,7 +217,7 @@
     vertical-align: middle;
   }
 
-  .check:hover {
+  .check:not([aria-disabled='true']):hover {
     background-color: var(--ov-hover-toolbar);
   }
 
@@ -265,6 +265,23 @@
   .check:focus-visible {
     outline: 2px solid var(--ov-accent);
     outline-offset: -2px;
+  }
+
+  /* Unavailable for a reason (`selection.disabledReason`): the disabled roles on the mark, as the Checkbox part paints its own, never opacity, and no hover (the hover rule above leaves it out, as the Checkbox part's does). The column keeps its width and the
+     checkbox stays a Tab stop, so that nothing moves when selecting goes and comes back. */
+  .check[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  .check[aria-disabled='true']::before,
+  .check[aria-disabled='true']:checked::before,
+  .check[aria-disabled='true']:indeterminate::before {
+    border-color: var(--ov-border-disabled);
+    background-color: var(--ov-bg-island);
+  }
+
+  .check[aria-disabled='true']::after {
+    border-color: var(--ov-icon-disabled);
   }
 
   /* The rows above and below the mounted window: one empty cell as tall as the rows it stands for. */

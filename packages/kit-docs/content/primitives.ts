@@ -10,6 +10,17 @@ export const entries = {
       'The chip is as tall as a line of text, so it fits a cell of a 24 px table row. Use it in its own narrow fixed column or after a path, not as a status of the row.',
     ],
   },
+  Badge: {
+    category: 'Primitives',
+    summary: 'A mark with a name and no text: a glyph, a number or both, for a state a page would otherwise say in a sentence.',
+    guidance: [
+      'Use it where a state is a glyph and a few words are all it needs: not observed, recorded by name only, sensitive, partial, cut (a number with a plus), live, starting. Pass label, which is the accessible name and the first line of the tip, and detail, one sentence more for the tip and the description. The page draws neither: the words are one hover or one Tab away, never on the surface.',
+      'A number after the glyph is a value, and zero is a value. Set atLeast when the count was cut: the plus follows it and the name says or more. Set a tone to draw the edge and fill of a chip; without one the badge is the bare glyph or number in the muted colour. A tone never stands alone: the glyph, the number and the name say it too.',
+      'pulse turns the glyph into the live mark (the dot), and spin makes a loader turn for work under way; both hold still under reduced motion, and the name says it either way.',
+      'A badge that stands alone is a Tab stop, so a keyboard shows its tip. Inside a row whose own name and tip already say what the badge says, pass focusable={false}, so that a list of rows is not a list of Tab stops.',
+      'The same glyph carries the same meaning on every surface: use the glyph the other surfaces use for a meaning, and never draw a second glyph for a meaning that already has one.',
+    ],
+  },
   Chip: {
     category: 'Primitives',
     summary: 'A compact label with an optional count and tone. It can be static, actionable, or removable.',
@@ -128,7 +139,7 @@ export const entries = {
     summary: 'A compact overview of related statuses, values, and facts that wraps when needed.',
     guidance: [
       'Give the group a descriptive label, such as Orders API status. Supply items in reading order; an empty array renders nothing.',
-      'Use status for a glyph and state label, value for a bold quantity with an optional label, and text for a plain fact.',
+      'Use status for a glyph and state label, value for a bold quantity with an optional label, text for a plain fact, and badge for a glyph or a count with a name and a tip (“250+”, a clock) when the line should not carry a sentence for a state.',
       'Use tone on value and text items as a secondary cue. Assistive technology reads the items and skips the separator dots.',
     ],
   },

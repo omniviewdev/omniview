@@ -1,5 +1,6 @@
-import { editor, KeyCode, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
-import type { CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorProblems, EditorScope, EditorSurface } from './editorState';
+import { editor, KeyCode, KeyMod, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
+import type { CodeEditorMarker, CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorProblems, EditorScope, EditorSurface } from './editorState';
+import { diagnosticsOf, drawMarkers } from './markers';
 import type { ModelLease } from './models';
 import { models, mountAppearance, sharedOptions } from './platform';
 import { createPresentation, type SourcePresentation } from './presentation';
@@ -70,6 +71,9 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   let content: IDisposable | undefined;
   let markers: IDisposable | undefined;
   let escape: IDisposable | undefined;
+  let runKey: IDisposable | undefined;
+  /** The markers the caller supplied that are drawn now, by identity: a user edit clears them, and the caller's next array is drawn in their place. */
+  let drawn: readonly CodeEditorMarker[] | undefined;
   let wrapping = false;
   let composing = false;
   let rejected = false;
@@ -101,7 +105,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   }
 
   function publishProblems() {
-    const enabled = input?.diagnostics ?? input?.schema !== undefined;
+    const enabled = input !== undefined && diagnosticsOf(input);
     if (!lease || (!enabled && !rejected)) {
       if (problems) {
         problems = undefined;
@@ -155,6 +159,11 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
   function detach() {
     content?.dispose();
     presentation?.detach(!composing && !disposed && (!edited || lease?.text() === openingText));
+    if (lease && drawn !== undefined) {
+      drawMarkers(lease.model, undefined);
+    }
+
+    drawn = undefined;
     widget.setModel(null);
     lease?.release();
     lease = undefined;
@@ -184,8 +193,8 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         }
       }
 
-      const nextDiagnostics = next.diagnostics ?? next.schema !== undefined;
-      const previousDiagnostics = previous === undefined ? undefined : previous.diagnostics ?? previous.schema !== undefined;
+      const nextDiagnostics = diagnosticsOf(next);
+      const previousDiagnostics = previous === undefined ? undefined : diagnosticsOf(previous);
       if (next.accessibleLabel !== previous?.accessibleLabel || next.readOnly !== previous?.readOnly || nextDiagnostics !== previousDiagnostics) {
         widget.updateOptions({
           ariaLabel: next.accessibleLabel,
@@ -193,6 +202,13 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
           domReadOnly: next.readOnly ?? false,
           renderValidationDecorations: nextDiagnostics ? 'on' : 'off',
         });
+      }
+
+      // Wrapping is the caller's default and the person's own to switch: the toolbar's command flips it, and it is set again only when the caller asks for the other.
+      if ((next.wrap ?? false) !== (previous?.wrap ?? false)) {
+        wrapping = next.wrap ?? false;
+        widget.updateOptions({ wordWrap: wrapping ? 'on' : 'off' });
+        publish();
       }
 
       if (Boolean(next.onDismiss) !== Boolean(previous?.onDismiss)) {
@@ -208,6 +224,19 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         }) : undefined;
       }
 
+      if (Boolean(next.onRun) !== Boolean(previous?.onRun)) {
+        runKey?.dispose();
+        runKey = next.onRun ? widget.addAction({
+          id: 'ov-editor-run', label: 'Run', keybindings: [KeyMod.CtrlCmd | KeyCode.Enter],
+          precondition: 'editorTextFocus && !isComposing',
+          run: () => {
+            if (active && !composing) {
+              input?.onRun?.();
+            }
+          },
+        }) : undefined;
+      }
+
       if (nextDiagnostics !== previousDiagnostics) {
         markers?.dispose();
         markers = nextDiagnostics ? editor.onDidChangeMarkers((resources) => {
@@ -218,7 +247,9 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         }) : undefined;
       }
 
+      let fresh = false;
       if (!lease || next.uri !== previous?.uri) {
+        fresh = true;
         detach();
         edited = false;
         openingText = next.value;
@@ -228,6 +259,11 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
         content = current.model.onDidChangeContent(() => {
           if (!current.muted) {
             edited = true;
+            // The markers describe the text as it was: the first edit of a person clears them.
+            if (drawn !== undefined) {
+              drawMarkers(current.model, undefined);
+              drawn = undefined;
+            }
           }
 
           presentation?.invalidate();
@@ -246,6 +282,11 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
 
       if (next.value !== previous?.value || next.uri !== previous?.uri) {
         lease.sync(next.value, !next.readOnly);
+      }
+
+      if (next.markers !== previous?.markers || (fresh && next.markers !== undefined)) {
+        drawMarkers(lease.model, next.markers);
+        drawn = next.markers;
       }
 
       if (!presentation && next.presentation) {
@@ -267,6 +308,7 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
     dispose() {
       disposed = true;
       escape?.dispose();
+      runKey?.dispose();
       markers?.dispose();
       start.dispose();
       end.dispose();

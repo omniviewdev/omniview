@@ -1,0 +1,172 @@
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import commandStyles from '../../shared/command.module.css';
+import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { heightOf } from '../DataTable/useMeasure';
+import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
+import { usePopup } from '../PagedPicker/usePopup';
+import { tip } from '../TooltipHost/tip';
+import styles from './Popover.module.css';
+
+/** The widths of the panel: narrow (280 px), standard (360 px) and wide (480 px). It is never wider than the window. */
+export type PopoverWidth = 'narrow' | 'standard' | 'wide';
+
+const WIDTHS: Readonly<Record<PopoverWidth, number>> = { narrow: 280, standard: 360, wide: 480 };
+
+export type PopoverProps = {
+  /** Names the trigger and the panel: a name, not a sentence ("Profiling"). It is what a screen reader says of the trigger, whose face is for the eye. */
+  readonly label: string;
+  /** What the trigger says of its state to a screen reader: a short phrase ("capturing CPU, 2 clients"), said after the name. It is never drawn, and it is not the panel's name. With it the popover owns its tooltip, the name and then the state ("Profiling, capturing CPU, 2 clients"): a tip a caller gave is not used, and the tooltip host does not describe the trigger by it a second time. */
+  readonly description?: string | undefined;
+  /** What the trigger draws: glyphs and short values ("an Icon, 2"), set 4 px apart in a quiet 24 px button. */
+  readonly face: ReactNode;
+  /** The panel's width: narrow, standard (default) or wide. */
+  readonly width?: PopoverWidth | undefined;
+  /** The edge of the trigger the panel lines up with: its start (default) or its end, for a trigger at the end of a lane. The panel opens below the trigger or above it, wherever there is room. */
+  readonly align?: 'start' | 'end' | undefined;
+  /** Work is under way (a capture, a transfer): the glyph that starts the face turns, where motion is allowed. Reduced motion stills it. It is for the eye only: `aria-busy` tells a screen reader to wait for the button, so it is not set; say the state in `description`. */
+  readonly busy?: boolean | undefined;
+  /** What the panel holds. It is drawn only while the panel is open, so a closed popover holds nothing. */
+  readonly children?: ReactNode;
+} & ExpandState &
+  DataAttributes;
+
+/**
+ * A button that opens a panel of the caller's content, beside it and over the page: the status of something at a glance in the trigger's face, and its detail in the panel. The trigger is a native button (`aria-haspopup="dialog"`,
+ * `aria-expanded`) in the face of a ghost command; the panel is a named `dialog` in the browser top layer, so no ancestor clips it, placed against the trigger with the menus' placement. It is not modal: nothing else is made
+ * inert, and the panel goes when something else is used (a press or the focus elsewhere). The focus moves into it when it opens; Escape closes it and gives the focus back to the trigger. Controlled (`open` and `onOpenChange`) or
+ * uncontrolled (`defaultOpen`). Props are closed: no `className`, no `style`; `data-*` goes to the trigger.
+ */
+export function Popover({ label, description, face, width = 'standard', align = 'start', busy, children, open: controlled, defaultOpen, onOpenChange, ...rest }: PopoverProps) {
+  const { open, set, bodyId } = useExpanded({ open: controlled, defaultOpen, onOpenChange });
+  const trigger = useRef<HTMLButtonElement>(null);
+  const descriptionId = useId();
+  const close = (restoreFocus: boolean) => {
+    if (restoreFocus) {
+      trigger.current?.focus({ preventScroll: true });
+    }
+
+    set(false);
+  };
+
+  return (
+    <>
+      <button
+        {...dataAttributes(description === undefined ? rest : { ...rest, ...tip(`${label}, ${description}`) })}
+        ref={trigger}
+        type="button"
+        className={`${commandStyles.root} ${styles.trigger}`}
+        data-ov-variant="ghost"
+        data-ov-tone="neutral"
+        data-ov-size="row"
+        data-ov-part="popover-trigger"
+        data-ov-busy={busy === true ? 'true' : undefined}
+        aria-label={label}
+        aria-describedby={description === undefined ? undefined : descriptionId}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? bodyId : undefined}
+        onClick={() => {
+          set(!open);
+        }}
+        onKeyDown={(event) => {
+          escape(event, open, close);
+        }}
+      >
+        {face}
+      </button>
+      {description === undefined ? null : (
+        <span id={descriptionId} hidden>
+          {description}
+        </span>
+      )}
+      {open ? (
+        <Panel id={bodyId} label={label} anchor={trigger} width={WIDTHS[width]} align={align} onClose={close}>
+          {children}
+        </Panel>
+      ) : null}
+    </>
+  );
+}
+
+/** Escape closes an open panel and gives the focus back to the trigger; the page does not hear it. */
+function escape(event: KeyboardEvent, open: boolean, close: (restoreFocus: boolean) => void) {
+  if (open && event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing) {
+    event.preventDefault();
+    event.stopPropagation();
+    close(true);
+  }
+}
+
+type PanelProps = {
+  readonly id: string;
+  readonly label: string;
+  readonly anchor: RefObject<HTMLElement | null>;
+  readonly width: number;
+  readonly align: 'start' | 'end';
+  readonly onClose: (restoreFocus: boolean) => void;
+  readonly children: ReactNode;
+};
+
+/** The panel: in the top layer, placed against its trigger once it is measured, drawn only then. */
+function Panel({ id, label, anchor, width, align, onClose, children }: PanelProps) {
+  // The place is made again when what the panel holds changes its height: one that opens above its trigger keeps its lower edge on it.
+  const [height, setHeight] = useState(0);
+  const { popup, placement } = usePopup({
+    anchor,
+    width,
+    align,
+    onAway: () => {
+      onClose(false);
+    },
+    layoutKey: height,
+  });
+  const ready = placement !== undefined;
+
+  useLayoutEffect(() => {
+    const element = popup.current;
+    if (element === null || typeof ResizeObserver === 'undefined') {
+      return undefined;
+    }
+
+    const observer = new ResizeObserver(() => {
+      setHeight(heightOf(element));
+    });
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [popup]);
+
+  // The focus goes in once the panel is placed: a box that is not drawn yet takes no focus.
+  useLayoutEffect(() => {
+    if (ready) {
+      popup.current?.focus({ preventScroll: true });
+    }
+  }, [ready, popup]);
+
+  return (
+    <div
+      ref={popup}
+      id={id}
+      role="dialog"
+      aria-label={label}
+      tabIndex={-1}
+      className={styles.panel}
+      // The popover API puts the panel in the top layer, above the page that holds its trigger. An engine without it draws a fixed box.
+      popover={typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function' ? 'manual' : undefined}
+      data-ov-part="popover"
+      data-ov-side={placement?.side}
+      style={{
+        '--_x': placement === undefined ? undefined : `${String(placement.left)}px`,
+        '--_y': placement === undefined ? undefined : `${String(placement.top)}px`,
+        '--_width': placement === undefined ? undefined : `${String(placement.width)}px`,
+        '--_max': placement?.maxHeight === undefined ? undefined : `${String(placement.maxHeight)}px`,
+      }}
+      onKeyDown={(event) => {
+        escape(event, true, onClose);
+      }}
+    >
+      {children}
+    </div>
+  );
+}

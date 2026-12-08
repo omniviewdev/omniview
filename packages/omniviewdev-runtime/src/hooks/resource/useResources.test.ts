@@ -172,7 +172,7 @@ function denied<T>(message: string) {
 
 const podsRoute = { connection: 'c' };
 const catalogKey = ['provider', 'resource-v2', 'catalog', podsRoute];
-const catalogOf = (label: string, revision = 'ovc1.binding.native') => ({
+const catalogOf = (label: string, revision = 'catalog-1') => ({
   provider: 'provider',
   revision,
   types: [{ type: 'pods', displayName: label }],
@@ -195,12 +195,10 @@ const targetOf = (targetId: string) => ({
   authority: { continuity: 'connectionLocal', limitations: [] },
   catalogRevision: 'catalog-1',
 });
-/** A long-lived screen outlives the catalog's 30 second freshness window. */
+/** Mark the cached catalog stale without refetching it, as an invalidation does while no screen observes it. */
 function ageCatalog(client: QueryClient) {
   act(() => {
-    for (const query of client.getQueryCache().findAll({ queryKey: catalogKey })) {
-      client.setQueryData(query.queryKey, query.state.data, { updatedAt: 1 });
-    }
+    void client.invalidateQueries({ queryKey: catalogKey, refetchType: 'none' });
   });
 }
 /**
@@ -1077,9 +1075,15 @@ it('separates group caches by opaque route', async () => {
   client.clear();
 });
 
-const staleCauses: [string, (client: QueryClient) => Promise<void>][] = [
-  ['time', (client) => { ageCatalog(client); return Promise.resolve(); }],
+const staleCauses: [string, (client: QueryClient, wrapper: Wrapper) => Promise<void>][] = [
   ['invalidation while no screen was open', (client) => client.invalidateQueries({ queryKey: catalogKey })],
+  ['a resolved target of another catalog revision', async (client, wrapper) => {
+    native.resolveTarget.mockImplementationOnce(() => ready({ ...targetOf('moved'), catalogRevision: 'catalog-2' }));
+    const target = mountTarget(wrapper);
+    await waitFor(() => expect(target.result.current.data?.targetId).toBe('moved'));
+    target.unmount();
+    expect(client.getQueryState([...catalogKey, 1])?.isInvalidated).toBe(true);
+  }],
 ];
 
 it.each(staleCauses)(
@@ -1089,9 +1093,7 @@ it.each(staleCauses)(
     const first = openScreen(wrapper);
     await waitFor(() => expect(first.result.current.resourceTypes.data?.[0].displayName).toBe('Pods'));
     first.unmount();
-    await act(async () => {
-      await makeStale(client);
-    });
+    await makeStale(client, wrapper);
     native.catalog.mockImplementation(() => ready(catalogOf('Updated pods')));
     // Rows mount into the stale catalog while no screen is open. Scrolling is not a refresh.
     for (let index = 0; index < 3; index++) {
@@ -1111,6 +1113,81 @@ it.each(staleCauses)(
     client.clear();
   },
 );
+
+it('reads no catalog when pages open under the same catalog revision, and refetches once the revision moves', async () => {
+  const { client, wrapper } = setup({ staleTime: 0 });
+  const first = openScreen(wrapper);
+  await waitFor(() => expect(first.result.current.resourceTypes.data?.[0].displayName).toBe('Pods'));
+  expect(native.catalog).toHaveBeenCalledTimes(1);
+  first.unmount();
+  // Page switches, well past any time-based freshness window, with targets of the cached revision.
+  for (let index = 0; index < 3; index++) {
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    const target = mountTarget(wrapper);
+    await waitFor(() => expect(target.result.current.data).toBeDefined());
+    const page = openScreen(wrapper);
+    expect(page.result.current.resourceTypes.data?.[0].displayName).toBe('Pods');
+    await act(async () => {});
+    page.unmount();
+    target.unmount();
+    client.removeQueries({ queryKey: [...catalogKey.slice(0, 2), 'resolve-target'] });
+  }
+  expect(native.catalog).toHaveBeenCalledTimes(1);
+  // A page that resolves under a new revision invalidates the catalog, and the screen on it refetches.
+  const screen = openScreen(wrapper);
+  native.catalog.mockImplementation(() => ready(catalogOf('Updated pods', 'catalog-2')));
+  native.resolveTarget.mockImplementation(() => ready({ ...targetOf('moved'), catalogRevision: 'catalog-2' }));
+  const moved = mountTarget(wrapper);
+  await waitFor(() => expect(screen.result.current.resourceTypes.data?.[0].displayName).toBe('Updated pods'));
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  // Under the new revision the next opening reads nothing again.
+  screen.unmount();
+  moved.unmount();
+  openScreen(wrapper).unmount();
+  await act(async () => {});
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  client.clear();
+});
+
+it('refetches a catalog that was read before the revision a resolve reported, once the fetch settles', async () => {
+  const inFlight = Promise.withResolvers<unknown>();
+  native.catalog.mockReturnValueOnce(Object.assign(inFlight.promise, { cancel: vi.fn() }));
+  const { client, wrapper } = setup();
+  const screen = openScreen(wrapper);
+  await waitFor(() => expect(native.catalog).toHaveBeenCalledTimes(1));
+  // A page resolves under a newer revision while the catalog request is still out.
+  native.resolveTarget.mockImplementation(() => ready({ ...targetOf('moved'), catalogRevision: 'catalog-2' }));
+  const target = mountTarget(wrapper);
+  await waitFor(() => expect(target.result.current.data?.targetId).toBe('moved'));
+  expect(native.catalog).toHaveBeenCalledTimes(1);
+  // The request settles on the older revision. That result must not stick.
+  native.catalog.mockImplementation(() => ready(catalogOf('Updated pods', 'catalog-2')));
+  await act(async () => inFlight.resolve(catalogOf('Old pods', 'catalog-1')));
+  await waitFor(() => expect(screen.result.current.resourceTypes.data?.[0].displayName).toBe('Updated pods'));
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  await act(async () => {});
+  expect(native.catalog).toHaveBeenCalledTimes(2);
+  screen.unmount();
+  target.unmount();
+  client.clear();
+});
+
+it('keeps a catalog that settles on the revision a resolve reported during its fetch', async () => {
+  const inFlight = Promise.withResolvers<unknown>();
+  native.catalog.mockReturnValueOnce(Object.assign(inFlight.promise, { cancel: vi.fn() }));
+  const { client, wrapper } = setup();
+  const screen = openScreen(wrapper);
+  await waitFor(() => expect(native.catalog).toHaveBeenCalledTimes(1));
+  const target = mountTarget(wrapper);
+  await waitFor(() => expect(target.result.current.data).toBeDefined());
+  await act(async () => inFlight.resolve(catalogOf('Pods', 'catalog-1')));
+  await waitFor(() => expect(screen.result.current.resourceTypes.data?.[0].displayName).toBe('Pods'));
+  await act(async () => {});
+  expect(native.catalog).toHaveBeenCalledTimes(1);
+  screen.unmount();
+  target.unmount();
+  client.clear();
+});
 
 it('refreshes a stale catalog on focus for screens only, although the app disables focus refetching', async () => {
   const { client, wrapper } = setup({ refetchOnWindowFocus: false });

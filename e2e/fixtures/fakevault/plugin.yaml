@@ -1,0 +1,12 @@
+id: fakevault
+version: 0.1.0
+name: Fake Vault (test only)
+icon: LuFlaskConical
+description: Test-only issuer of fake bearer tokens, shaped as a secrets vault's token backend, for trying issued credentials in a development workspace. Not a product plugin.
+license: Apache-2.0
+author:
+  name: Omniview
+schema_version: 1
+sdk_protocol_version: 1
+capabilities:
+  - credential

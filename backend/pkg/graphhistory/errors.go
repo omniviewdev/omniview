@@ -7,7 +7,7 @@ import "errors"
 // logs the class and never the text, because a file error names a path. The one thing of an error that may reach a
 // person is the [Diagnostic] of a statement, which the implementation supplies through [RefuseStatement].
 var (
-	// ErrUnavailable means the call cannot be served now: the history is not built into this host, or its file
+	// ErrUnavailable means the call cannot be served now: the history is off, not built into this host, or its file
 	// cannot be used. An error that matches it is an *UnavailableError, which says why.
 	ErrUnavailable = errors.New("graph history: unavailable")
 	// ErrInvalid means the request is malformed or breaks a bound of this package: an empty allow list, a text that

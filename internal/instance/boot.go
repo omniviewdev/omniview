@@ -16,10 +16,14 @@ import (
 // BootMiddleware wraps the outer asset chain, including the Vite proxy. JSON's
 // default HTML escaping prevents a display name from terminating the script.
 // HTML is never cached across instances; source index.html is not modified.
-func BootMiddleware(identity devcontract.BootIdentity) func(http.Handler) http.Handler {
+// Optional markup must be trusted, application-owned inline script.
+func BootMiddleware(identity devcontract.BootIdentity, trustedMarkup ...string) func(http.Handler) http.Handler {
 	encoded, _ := json.Marshal(identity) // This fixed scalar-only contract cannot fail.
 	script := append([]byte("<script>window.__OMNIVIEW_INSTANCE__="), encoded...)
 	script = append(script, []byte(";</script>")...)
+	for _, markup := range trustedMarkup {
+		script = append(script, markup...)
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Runtime IPC, websocket/HMR upgrades and static assets bypass the wrapper

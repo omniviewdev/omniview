@@ -1,0 +1,336 @@
+import type { GraphHistoryInfo, GraphHistoryRecordedType } from '@omniviewdev/runtime/models';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { expectNoProse } from '../../../testing/prose';
+import type { ConnectionsClient, ListedPlugin } from '../connectionsService';
+import { RECORDED_SETTING, type RecordedClient } from '../model/recordedConnections';
+import { category, setting } from '../model/testing';
+import type { HostCommit, HostSnapshot } from '../model/types';
+import { GraphHistoryConnections } from './GraphHistoryConnections';
+import type { AccessSource } from './recordedAccess';
+
+// One switch for each connection of each plugin, drawn from what the host lists and from the stored list: pressing one writes the whole list, and a recorded connection that no plugin lists is still there to turn off. The list says no
+// sentence: a state of it is a mark or a state of a few words. A recorded connection whose access reaches no kind of its resources is marked, since its switch would say the opposite of what the host does. Invented names (Acme, east, west).
+
+const PLUGINS: readonly ListedPlugin[] = [{ plugin: 'acme', connections: [{ id: 'east', name: 'East cluster' }, { id: 'west', name: 'West cluster' }] }];
+
+function hostWith(initial: string, refuse?: string) {
+  let stored = initial;
+  const commits: string[] = [];
+  const snapshot = (): HostSnapshot => ({
+    categories: { graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [setting('connections', 'text', 'Recorded connections', '', stored)]) },
+  });
+  const client: RecordedClient = {
+    snapshot: async () => snapshot(),
+    commit: async (_scope, values): Promise<HostCommit> => {
+      if (refuse !== undefined) {
+        throw new Error(refuse);
+      }
+
+      const text = values[RECORDED_SETTING];
+      if (typeof text === 'string') {
+        commits.push(text);
+        stored = text;
+      }
+
+      return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
+    },
+    onChanged: () => () => undefined,
+  };
+  return { client, commits };
+}
+
+const listing = (plugins: readonly ListedPlugin[]): ConnectionsClient => ({ list: async () => plugins, onChanged: () => () => undefined });
+
+/** What the host says of one connection's recording: whether it is connected and the state of each kind it plans. */
+const info = (connected: boolean, ...states: ReadonlyArray<GraphHistoryRecordedType['state']>): GraphHistoryInfo => ({
+  available: true,
+  usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' },
+  historyStart: '1700000000000000',
+  settings: [],
+  neighbourhoodDepth: 2,
+  recording: { connected, environment: true, unrecordedRelationships: [], types: states.map((state, index) => ({ type: `acme::Kind${String(index)}`, state, partial: false })) },
+});
+
+/** A host that follows the kinds of every connection: nothing is marked. */
+const following: AccessSource = async () => info(true, 'recording');
+
+afterEach(cleanup);
+
+describe('GraphHistoryConnections', () => {
+  it('draws a switch for each connection, on only for the ones in the list, and no sentence', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+    const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={following} />);
+
+    const east = await screen.findByRole('switch', { name: 'Record history of East cluster' });
+    const west = await screen.findByRole('switch', { name: 'Record history of West cluster' });
+
+    await waitFor(() => {
+      expect(west).toHaveAttribute('aria-checked', 'true');
+    });
+    expect(east).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByText('Recorded connections')).toBeInTheDocument();
+    expectNoProse(container);
+  });
+
+  it('writes the connection in when its switch is pressed on, and out when it is pressed off', async () => {
+    const host = hostWith('[]');
+    render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={following} />);
+
+    const east = await screen.findByRole('switch', { name: 'Record history of East cluster' });
+    await waitFor(() => {
+      expect(east).not.toHaveAttribute('aria-disabled');
+    });
+    fireEvent.click(east);
+    await waitFor(() => {
+      expect(host.commits).toEqual(['[{"plugin":"acme","connection":"east"}]']);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Record history of East cluster' })).toHaveAttribute('aria-checked', 'true');
+    });
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Record history of East cluster' }));
+    await waitFor(() => {
+      expect(host.commits).toEqual(['[{"plugin":"acme","connection":"east"}]', '[]']);
+    });
+  });
+
+  it('keeps a recorded connection that no plugin lists, marked as not listed, so that it can be turned off', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"gone"}]');
+    const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={following} />);
+
+    const gone = await screen.findByRole('switch', { name: 'Record history of gone of acme' });
+    await waitFor(() => {
+      expect(gone).not.toHaveAttribute('aria-disabled');
+    });
+    expect(gone).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('img', { name: 'Not listed' }).getAttribute('data-ov-tip')).toContain('No plugin lists this connection now.');
+    expectNoProse(container);
+    fireEvent.click(gone);
+
+    await waitFor(() => {
+      expect(host.commits).toEqual(['[]']);
+    });
+  });
+
+  it('marks the connection whose change the host did not save, with the host’s words in its tip, and leaves the switch where it was', async () => {
+    const host = hostWith('[]', 'The host refused.');
+    render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={following} />);
+
+    const east = await screen.findByRole('switch', { name: 'Record history of East cluster' });
+    await waitFor(() => {
+      expect(east).not.toHaveAttribute('aria-disabled');
+    });
+    fireEvent.click(east);
+
+    const mark = await screen.findByRole('img', { name: 'Not saved' });
+    expect(mark.getAttribute('data-ov-tip')).toContain('The host refused.');
+    expect(screen.getByRole('switch', { name: 'Record history of East cluster' })).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('says in a state of its own, with a retry, that the list of connections cannot be read, and draws no switch that is off', async () => {
+    const host = hostWith('[]');
+    const failing: ConnectionsClient = { list: async () => Promise.reject(new Error('down')), onChanged: () => () => undefined };
+    const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={failing} access={following} />);
+
+    expect(await screen.findByText('Can’t list connections')).toBeInTheDocument();
+    expect(container.querySelector('[data-ov-part="empty-state"]')?.getAttribute('data-ov-tip')).toBe('The list of connections is unavailable.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expectNoProse(container);
+  });
+
+  it('says in a state of its own that the recorded connections cannot be read, and retries the read', async () => {
+    let reads = 0;
+    const down: RecordedClient = { ...hostWith('[]').client, snapshot: async () => (++reads < 2 ? Promise.reject(new Error('down')) : hostWith('[]').client.snapshot({ kind: 'host' })) };
+    render(<GraphHistoryConnections level="h3" settings={down} connections={listing(PLUGINS)} access={following} />);
+
+    expect(await screen.findByText('Can’t read the list')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByRole('switch', { name: 'Record history of East cluster' })).toBeInTheDocument();
+  });
+
+  it('has a state of its own, with no sentence, when no plugin lists a connection and none is recorded', async () => {
+    const host = hostWith('[]');
+    const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing([])} access={following} />);
+
+    expect(await screen.findByText('Nothing to record')).toBeInTheDocument();
+    expectNoProse(container);
+  });
+});
+
+describe('a recorded connection that records nothing', () => {
+  it('is marked as the Graph page marks it, the stopped glyph and two words, with the sentence in its tip and its description and not on the page, and its switch still says what is chosen', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"east"},{"plugin":"acme","connection":"west"}]');
+    const refused: AccessSource = async (_plugin, connection) => (connection === 'west' ? info(true, 'stopped', 'incomplete') : info(true, 'recording', 'stopped'));
+    const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={refused} />);
+
+    const mark = await screen.findByRole('img', { name: 'No access' });
+    const row = mark.closest('li');
+    if (row === null) {
+      throw new Error('the mark is not in a row');
+    }
+
+    expect(row).toHaveTextContent('West cluster');
+    expect(row).toHaveTextContent('No access');
+    expect(mark.querySelector('[data-ov-glyph="circle-minus"]')).not.toBeNull();
+    expect(mark.getAttribute('data-ov-tip')).toContain('Recording is on, but this connection can’t read any kind of its resources');
+    expect(mark).toHaveAccessibleDescription('Recording is on, but this connection can’t read any kind of its resources, so the host records nothing with it.');
+    expect(mark).toHaveAttribute('tabindex', '0');
+    expect(row.querySelector('[role="switch"]')).toHaveAttribute('aria-checked', 'true');
+    // East follows a kind, so it has no mark.
+    expect(screen.getAllByRole('img', { name: 'No access' })).toHaveLength(1);
+    expectNoProse(container);
+  });
+
+  it('says "Can’t record" when the host will not record the kinds the connection reads, as the Graph page does, and "No access" only when no kind can be read', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"east"},{"plugin":"acme","connection":"west"}]');
+    const answers = new Map([['east', info(true, 'noEnvironment', 'overLimit')], ['west', info(true, 'stopped', 'noEnvironment')]]);
+    const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={async (_plugin, connection) => answers.get(connection) ?? info(true, 'recording')} />);
+
+    // West has a kind that is stopped and another that the host will not record: not every kind is unreadable, so it is not "no access".
+    const marks = await screen.findAllByRole('img', { name: 'Can’t record' });
+    expect(marks).toHaveLength(2);
+    expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
+    expect(marks[0]).toHaveAccessibleDescription('Recording is on, but the host can’t record any kind of this connection, so history can’t start.');
+    expect(marks[0]?.querySelector('[data-ov-glyph="circle-minus"]')).not.toBeNull();
+    expectNoProse(container);
+  });
+
+  it.each([
+    ['one the host follows', async () => info(true, 'recording', 'stopped')],
+    ['one that has only begun', async () => info(true, 'starting')],
+    ['one that is listed again after a wait', async () => info(true, 'interrupted', 'stopped')],
+    ['one that is not connected', async () => info(false, 'stopped')],
+    ['one whose kinds the host has not planned yet', async () => info(true)],
+    ['one the host could not be asked about', async () => Promise.reject(new Error('UNAVAILABLE'))],
+  ])('is not marked for %s, and only the recorded connection is asked about', async (_name, answer) => {
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+    const asked = vi.fn<AccessSource>(async () => answer());
+    render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={asked} />);
+
+    await waitFor(() => {
+      expect(asked).toHaveBeenCalledTimes(1);
+    });
+    await act(async () => undefined);
+
+    expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Can’t record' })).toBeNull();
+    expect(asked).toHaveBeenCalledExactlyOnceWith('acme', 'west', expect.any(AbortSignal));
+  });
+
+  it('follows the host: the mark comes when no kind is followed and goes when one is, as the status of the connection changes', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+    let answer = info(true, 'starting');
+    const asked: AccessSource = async () => answer;
+    let changed: () => void = () => undefined;
+    const statuses: ConnectionsClient = {
+      list: async () => PLUGINS,
+      onChanged: (listener) => {
+        changed = listener;
+        return () => undefined;
+      },
+    };
+    render(<GraphHistoryConnections level="h3" settings={host.client} connections={statuses} access={asked} />);
+
+    await screen.findByRole('switch', { name: 'Record history of West cluster' });
+    expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
+
+    answer = info(true, 'stopped');
+    act(() => {
+      changed();
+    });
+    expect(await screen.findByRole('img', { name: 'No access' })).toBeInTheDocument();
+
+    answer = info(true, 'recording');
+    act(() => {
+      changed();
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
+    });
+  });
+
+  it('never holds the list: the rows and their switches are there while the host has not answered, and a switch still writes', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+    const silent: AccessSource = async () => new Promise<never>(() => undefined);
+    render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={silent} />);
+
+    const east = await screen.findByRole('switch', { name: 'Record history of East cluster' });
+    expect(screen.getByRole('switch', { name: 'Record history of West cluster' })).toHaveAttribute('aria-checked', 'true');
+    await waitFor(() => {
+      expect(east).not.toHaveAttribute('aria-disabled');
+    });
+    fireEvent.click(east);
+
+    await waitFor(() => {
+      expect(host.commits).toEqual(['[{"plugin":"acme","connection":"west"},{"plugin":"acme","connection":"east"}]']);
+    });
+    expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
+  });
+
+  it('cancels what it asked the host when the page goes', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+    const signals: AbortSignal[] = [];
+    const silent: AccessSource = async (_plugin, _connection, signal) => {
+      signals.push(signal);
+      return new Promise<never>(() => undefined);
+    };
+
+    const { unmount } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={silent} />);
+
+    await waitFor(() => {
+      expect(signals).toHaveLength(1);
+    });
+    expect(signals[0]?.aborted).toBe(false);
+    unmount();
+
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('cancels the batch that is waiting when the recorded set changes, and asks again for the new set', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+    const signals: AbortSignal[] = [];
+    const silent: AccessSource = async (_plugin, _connection, signal) => {
+      signals.push(signal);
+      return new Promise<never>(() => undefined);
+    };
+
+    render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={silent} />);
+    await waitFor(() => {
+      expect(signals).toHaveLength(1);
+    });
+
+    const east = await screen.findByRole('switch', { name: 'Record history of East cluster' });
+    await waitFor(() => {
+      expect(east).not.toHaveAttribute('aria-disabled');
+    });
+    fireEvent.click(east);
+
+    // West, then West and East: the first batch was cancelled and the second is waiting.
+    await waitFor(() => {
+      expect(signals).toHaveLength(3);
+    });
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+    expect(signals[2]?.aborted).toBe(false);
+  });
+
+  it('drops the mark of a connection at once when it is switched off, with no new answer from the host', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]');
+    const refused: AccessSource = async () => info(true, 'stopped');
+    render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={refused} />);
+
+    await screen.findByRole('img', { name: 'No access' });
+    const west = screen.getByRole('switch', { name: 'Record history of West cluster' });
+    await waitFor(() => {
+      expect(west).not.toHaveAttribute('aria-disabled');
+    });
+    fireEvent.click(west);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('img', { name: 'No access' })).toBeNull();
+    });
+  });
+});

@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { VisualSourceProvider, type VisualSource } from '../ResourceGlyph';
 import { InspectorPanel, type InspectorPanelProps } from './InspectorPanel';
 import * as examples from './InspectorPanel.examples';
 
@@ -36,6 +37,54 @@ describe('InspectorPanel', () => {
     // Work that waits to start is the clock, not the loader.
     rerender(<InspectorPanel title="orders-api" onClose={noop} status={{ role: 'progress', label: 'Pending', queued: true }} />);
     expect(container.querySelector('[data-ov-part="meta"] svg')?.getAttribute('data-ov-glyph')).toBe('clock');
+  });
+
+  it('draws the thing’s own glyph in the place of the icon: the window’s visual store first, then the reference’s fallback, then the icon, then the generic box', () => {
+    const glyph = (container: HTMLElement) => container.querySelector('[data-ov-part="icon"] svg')?.getAttribute('data-ov-glyph');
+    const { container, rerender } = render(<InspectorPanel title="orders-api" onClose={noop} icon="clock" visual={{ visual: 'res:orders-api', fallback: 'server' }} />);
+    expect(glyph(container)).toBe('server');
+    expect(container.querySelector('[data-ov-part="header"]')?.getAttribute('data-ov-icon')).toBe('true');
+
+    rerender(<InspectorPanel title="orders-api" onClose={noop} icon="clock" visual={{ visual: 'res:orders-api' }} />);
+    expect(glyph(container)).toBe('clock');
+
+    rerender(<InspectorPanel title="orders-api" onClose={noop} visual={{ type: 'type:orders' }} />);
+    expect(glyph(container)).toBe('box');
+
+    const resolved = { icon: 'layers' };
+    const store: VisualSource = { get: (key) => (key === 'res:orders-api' ? resolved : undefined), subscribe: () => () => undefined };
+    rerender(
+      <VisualSourceProvider source={store}>
+        <InspectorPanel title="orders-api" onClose={noop} icon="clock" visual={{ visual: 'res:orders-api', fallback: 'server' }} />
+      </VisualSourceProvider>,
+    );
+    expect(glyph(container)).toBe('layers');
+  });
+
+  it('lays the owner’s own parts out in the body under the facts and the notice, and watches them as it watches the facts', () => {
+    const watched: Element[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe(element: Element) {
+          watched.push(element);
+        }
+
+        disconnect() {
+          watched.length = 0;
+        }
+      },
+    );
+    const { container } = render(
+      <InspectorPanel title="orders-api" onClose={noop} rows={[{ label: 'Region', value: 'north-1' }]} notice={{ message: 'More to know.' }}>
+        <p data-own="related">Related things</p>
+      </InspectorPanel>,
+    );
+    const body = container.querySelector<HTMLElement>('[data-ov-part="body"]')!;
+
+    expect(body.children).toHaveLength(3);
+    expect(body.lastElementChild?.getAttribute('data-own')).toBe('related');
+    expect(watched).toContain(body.lastElementChild);
   });
 
   it('asks to close with Close, the first control and a Tab stop, and never closes itself', () => {

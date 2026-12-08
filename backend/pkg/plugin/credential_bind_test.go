@@ -393,10 +393,14 @@ func TestAPluginThatAdvertisesTheCredentialCapabilityIsBoundBeforeItRuns(t *test
 	defer cancel()
 	// The plugin advertises every role and the prompt. The SDK refuses a second offer that does not agree the same
 	// set, so a successful answer says that the set the host offered is the one agreed: the host callback, the
-	// material and the slots whose sources the host attaches, and nothing the plugin could have used without a bind.
-	agreed, err := client.Negotiate(ctx, []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers})
+	// material, the slots whose sources the host attaches and the issuers, the target and the audience that the pin
+	// of a binding is decided from, the parameters of an issuer and the AWS credential type, and nothing the plugin could have used without a bind.
+	agreed, err := client.Negotiate(ctx, credentialOffer())
 	require.NoError(t, err)
-	require.Equal(t, []protocol.Feature{protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial, protocol.FeatureSlots}, agreed)
+	require.Equal(t, []protocol.Feature{
+		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial,
+		protocol.FeatureParameters, protocol.FeatureSlots, protocol.FeatureTarget,
+	}, agreed)
 	inventory, err := client.Declarations(ctx, credentialPluginID)
 	require.NoError(t, err)
 	require.Len(t, inventory.Types, 1)
@@ -712,7 +716,10 @@ func TestTheBindIsInPlaceBeforeAnyControllerStartsAndSaysWhatTheHostOffers(t *te
 	require.Equal(t, []string{"init:true", "start:true"}, seen, "the bind was in place when the host initialised and started the plugin")
 	require.Equal(t, []string{"negotiate", "declarations", "serve"}, fake.called(), "in the order the SDK needs")
 	require.Equal(t, credentialPluginID, fake.owner, "the declarations are pinned to the plugin that was installed")
-	require.ElementsMatch(t, []protocol.Feature{protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers}, fake.offered)
+	require.ElementsMatch(t, []protocol.Feature{
+		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers,
+		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials,
+	}, fake.offered)
 	require.Equal(t, 1, fake.services, "the service the bind was given is the registry's, with nothing bound")
 	require.Zero(t, fake.stopped())
 	require.Equal(t, []string{credential.PluginID}, counting.dispenses(), "the client is dispensed once, and kept")
@@ -843,13 +850,16 @@ func requireFailedCredentialLoad(t *testing.T, pm *pluginManager, err error, rea
 	require.False(t, bound, "a bind that failed is not kept")
 }
 
-// The features that plugin-sdk v0.31.0 added are each negotiated by both peers. The host offers none of them: a plugin that
-// needs one is refused at the bind, and the SDK sends the host no target, audience, parameter or AWS credential.
-func TestTheHostOffersNoneOfTheCredentialFeaturesOfSDKv031(t *testing.T) {
-	notOffered := []protocol.Feature{
-		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters,
-		protocol.FeatureLeaseInputs, protocol.FeatureAWSCredentials,
+// Of the features that plugin-sdk v0.31.0 added, which both peers negotiate, the host offers four: the target that a consumer reports of
+// where it sends the credential, the audience that an issuer names for a lease, which the pin of a binding is decided from, the typed
+// parameters of an issuer, which a recipe holds and every issue is given, and the AWS credential type. It does not offer the inputs of
+// the revocation of a lease: the host revokes nothing, and the SDK sends it no inputs for one.
+func TestTheHostOffersTheTargetTheAudienceTheParametersAndTheAWSTypeAndNotTheInputsOfARevocation(t *testing.T) {
+	offered := []protocol.Feature{protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials}
+	for _, feature := range offered {
+		require.Contains(t, credentialOffer(), feature)
 	}
+	notOffered := []protocol.Feature{protocol.FeatureLeaseInputs}
 	for _, feature := range notOffered {
 		require.NotContains(t, credentialOffer(), feature)
 	}

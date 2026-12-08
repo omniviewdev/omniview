@@ -38,6 +38,8 @@ type Service struct {
 	PluginRegistryClient *registry.Client
 	// ResourceVisuals receives the resourceVisuals settings before plugins load and on every commit.
 	ResourceVisuals *derived.Engine
+	// GraphHistory is told when the Resource history settings change, so that what is recorded follows them. Nil records nothing.
+	GraphHistory interface{ SettingsChanged() }
 }
 
 func (b *Service) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
@@ -81,6 +83,12 @@ func (b *Service) attachSettingsEffects(ctx context.Context) {
 		}
 		if category == coresettings.ResourceVisuals.ID {
 			b.applyResourceVisuals(values)
+			return nil
+		}
+		if category == coresettings.GraphHistory.ID {
+			if b.GraphHistory != nil {
+				b.GraphHistory.SettingsChanged()
+			}
 			return nil
 		}
 		if category != coresettings.Telemetry.ID {

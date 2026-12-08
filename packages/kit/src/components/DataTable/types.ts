@@ -73,6 +73,11 @@ export type DataTableSelection<TRow> = {
       readonly onToggle: () => void;
     }
     | undefined;
+  /**
+   * Why the checkboxes cannot be used now (the rows may be out of date). The column and every checkbox stay where they are, so that nothing moves when selecting goes and comes back: each is `aria-disabled` and still a Tab stop, with the reason as its description and its tip, and a press
+   * or Space changes nothing and does not call `onToggle`. A blank reason is no reason. Print the same reason where the user reads the page (design 14 P2).
+   */
+  readonly disabledReason?: string | undefined;
 };
 
 export type DataTableProps<TRow> = {

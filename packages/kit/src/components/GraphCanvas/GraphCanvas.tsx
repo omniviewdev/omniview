@@ -20,7 +20,7 @@ import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from 
 import { buildScene } from './scene';
 import type { GraphCanvasProps, GraphLegendEntry, GraphViewport } from './types';
 import { useNodeIcons } from './useNodeIcons';
-import { fitViewport, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
+import { fitContent, panBy, revealBox, sameViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
 import { WORDS, wordsFor } from './words';
 
 type ReadyProps = Extract<GraphCanvasProps, { readonly state: 'ready' }>;
@@ -148,7 +148,7 @@ function LoadingBody({ label }: { readonly label: string }) {
 }
 
 function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly label: string }) {
-  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', steps = 2, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
+  const { nodes, edges, kinds, nouns, centreId, selectedId, selectedEdgeId, slots, layout = 'rings', steps = 2, fit: fitCause, ringLabels, legend, view = 'graph', animate = false, status, openElsewhere, engine, onSelect, onSelectEdge, onActivate, onExpand, onViewChange, onViewportChange, onEngineFailure } = canvas;
   const time = canvas.time ?? 'live';
   const viewportProp = canvas.viewport;
   // The words that name the things are made from the caller's nouns, and again only when one of the four changes, not whenever the caller makes a new object of the same ones.
@@ -192,15 +192,17 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     };
   }, [view]);
   const measured = size.width > 0 && size.height > 0;
-  const fitKey = `${model.centre?.id ?? ''}|${layout}`;
-  const [held, setHeld] = useState<{ readonly key: string; readonly viewport: GraphViewport } | undefined>(undefined);
-  if (measured && held?.key !== fitKey) {
-    setHeld({ key: fitKey, viewport: fitViewport(scene.bounds, size) });
+  // A graph with more nodes than can be labelled draws no words, and is fitted whole.
+  const crowded = model.nodes.length > LABELLED_NODE_LIMIT;
+  const fitKey = `${model.centre?.id ?? ''}|${layout}|${fitCause ?? ''}`;
+  const nodeIds = useMemo(() => model.nodes.map((node) => node.id).join('\u0000'), [model]);
+  const [held, setHeld] = useState<{ readonly key: string; readonly nodes: string; readonly moved: boolean; readonly viewport: GraphViewport } | undefined>(undefined);
+  if (measured && (held?.key !== fitKey || (!held.moved && held.nodes !== nodeIds))) {
+    setHeld({ key: fitKey, nodes: nodeIds, moved: false, viewport: fitContent(scene.content, size, !crowded) });
   }
 
   const viewport = viewportProp ?? held?.viewport ?? IDENTITY;
   const compact = measured && size.width < COMPACT_WIDTH;
-  const crowded = model.nodes.length > LABELLED_NODE_LIMIT;
   const labels: GraphEngineFrame['labels'] = crowded || viewport.k < LABEL_MIN_SCALE ? 'emphasised' : 'all';
   const wordsDrawn = (k: number): boolean => !crowded && !compact && k >= EDGE_LABEL_MIN_SCALE;
   const edgeLabels = wordsDrawn(viewport.k);
@@ -224,7 +226,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const partInput = !engineOn || engine.input !== 'engine';
 
   // The key opens by itself only where it would cover no node of the graph as it is fitted.
-  const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured ? keyCovers(placed.nodes, fitViewport(scene.bounds, size), keyRect(legend.entries, size)) : false), [legend, measured, placed, scene, size]);
+  const keyCovered = useMemo(() => (legend?.defaultOpen === true && measured ? keyCovers(placed.nodes, fitContent(scene.content, size, !crowded), keyRect(legend.entries, size)) : false), [legend, measured, placed, scene, size, crowded]);
   const keyOpen = keyChoice ?? (legend?.defaultOpen === true && !keyCovered);
 
   const select = (id: string | undefined) => {
@@ -286,9 +288,9 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     },
     [],
   );
-  const setView = (next: GraphViewport, done: boolean) => {
+  const setView = (next: GraphViewport, done: boolean, moved = true) => {
     if (viewportProp === undefined) {
-      setHeld({ key: fitKey, viewport: next });
+      setHeld({ key: fitKey, nodes: nodeIds, moved, viewport: next });
     }
 
     if (done || viewportProp !== undefined) {
@@ -305,15 +307,17 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
     }
   };
 
-  const glide = (to: GraphViewport) => {
+  const glide = (to: GraphViewport, moved = true) => {
     cancelGlide.current?.();
     cancelGlide.current = undefined;
     if (!animate || prefersReducedMotion() || typeof requestAnimationFrame !== 'function') {
-      setView(to, true);
+      setView(to, true, moved);
       return;
     }
 
-    cancelGlide.current = glideBetween(viewport, to, setView);
+    cancelGlide.current = glideBetween(viewport, to, (next, done) => {
+      setView(next, done, moved);
+    });
   };
 
   const centreOfBox: GraphPoint = { x: size.width / 2, y: size.height / 2 };
@@ -323,7 +327,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 
   const fit = () => {
     if (measured) {
-      glide(fitViewport(scene.bounds, size));
+      glide(fitContent(scene.content, size, false), false);
     }
   };
 
@@ -816,7 +820,7 @@ export function GraphCanvas(props: GraphCanvasProps) {
       {props.state === 'loading' ? <LoadingBody label={label} /> : null}
       {props.state === 'empty' ? (
         <div className={styles.centred}>
-          <EmptyState icon="waypoints" title={props.title} hint={props.hint} compact />
+          <EmptyState icon={props.icon ?? 'waypoints'} title={props.title} hint={props.hint} action={props.action} compact />
         </div>
       ) : null}
       {props.state === 'failed' ? (

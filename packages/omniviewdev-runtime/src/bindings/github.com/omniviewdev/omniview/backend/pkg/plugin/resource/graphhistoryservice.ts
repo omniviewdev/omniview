@@ -3,13 +3,26 @@
 
 /**
  * GraphHistoryService reads the history of the resources of the host's connections: the versions of one resource, the
- * resources around it as of an instant, what changed in a window, and since when each population was observed. It is
- * the only way a window reaches the history, and it records nothing: the ingest of the host does.
+ * resources around it as of an instant, the resources of a type whose names begin with a prefix, what changed in a window,
+ * and since when each population was observed. It is the only way a window reaches the history, and it records nothing:
+ * the ingest of the host does.
  * 
- * Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the
- * route's current catalog, the history is asked for the populations the caller may read now, and every resource that
- * comes back is admitted again before it is shown. A result says how far to trust it: the populations that were not
- * observed, whether it reaches before the history starts, and which bound cut it.
+ * A connection reads from the history only what that connection is itself observing now. A population, a type and a scope, is
+ * in the reach of a call only while one of the connection's own sources holds a listing of exactly that population that the
+ * history took, that was whole when it was taken and has stayed whole, and follows it: not starting, not interrupted, not stopped,
+ * not refused by the plugin, not listed in part, not waiting for the history to be listed again, and planned from the catalog as
+ * it is. The history is shared by every connection to the same environment, and sharing changes nothing for what a connection
+ * does not observe: a connection whose credential cannot read a type or a scope reads nothing of it. Inside the populations it
+ * observes it reads everything the history holds, whichever connection recorded it and however long ago: reach is by population,
+ * not by time. The reach is computed for every call from what the sources observe at that moment and is cached nowhere. A call
+ * about a kind of the connection's plan that it does not observe now is answered UNAVAILABLE, which a page may ask again; any
+ * other call that reaches nothing is answered as a call about a type that was never recorded.
+ * 
+ * Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the route's
+ * current catalog, the history is asked for the populations the caller may read now, and the resource a call is about is refused
+ * before the history is asked when it lies outside them. Every resource that comes back is admitted again before it is shown, and
+ * refused when it lies outside those populations. A result says how far to trust it: the populations that were not observed,
+ * whether it reaches before the history starts, and which bound cut it.
  * @module
  */
 
@@ -27,7 +40,7 @@ import * as $models from "./models.js";
 
 /**
  * Catalog lists the resource types, relationships and label keys that what the caller may read holds, with counts,
- * for completion and filters.
+ * for completion and filters. A type the connection does not observe is not listed, and nothing of it is counted.
  */
 export function Catalog(request: $models.GraphHistoryCatalogRequest): $CancellablePromise<graphhistory$0.CatalogResult> {
     return $Call.ByID(2856312479, request).then(($result: any) => {
@@ -38,7 +51,8 @@ export function Catalog(request: $models.GraphHistoryCatalogRequest): $Cancellab
 /**
  * Changes returns what changed in a window among one resource and its neighbours, as slim entries in order of time, a
  * page at a time. The neighbours are those of the resource as it was at the start of the window and as it was at its
- * end: a resource linked to it only inside the window may be missing.
+ * end: a resource linked to it only inside the window may be missing. As for a neighbourhood, a resource that the
+ * connection does not observe, and a relationship that reaches one, is not among them.
  */
 export function Changes(request: $models.GraphHistoryChangesRequest): $CancellablePromise<$models.GraphHistoryChanges> {
     return $Call.ByID(2482236465, request).then(($result: any) => {
@@ -47,50 +61,131 @@ export function Changes(request: $models.GraphHistoryChangesRequest): $Cancellab
 }
 
 /**
- * Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
- * been observed and when it was not within a window, so that a view never draws what nobody saw as what did not
- * change. A population that is named must be one the caller may read, and its answer is held to what was named.
+ * Compact gives the space of deleted history back to the operating system, and removes from its files the bytes of details that
+ * were removed from it. It holds the writers of the history off for as long as it takes and needs free disk of up to twice the
+ * size of the file, so it is done when a person asks, and the activity list shows it while it runs.
  */
-export function Coverage(request: $models.GraphHistoryCoverageRequest): $CancellablePromise<graphhistory$0.CoverageResult> {
-    return $Call.ByID(3072490714, request).then(($result: any) => {
+export function Compact(): $CancellablePromise<void> {
+    return $Call.ByID(931473381);
+}
+
+/**
+ * CompactionCost says what compacting the history asks of the disk, so that a window says it before a person starts a compaction that
+ * holds recording off for as long as it takes: the size of the history's file, the free space compacting may need (up to twice that
+ * size, as Compact says) and the free space the disk has, when the host can read it. It compacts nothing.
+ */
+export function CompactionCost(): $CancellablePromise<$models.GraphHistoryCompactionCost> {
+    return $Call.ByID(32128208).then(($result: any) => {
         return $$createType2($result);
     });
 }
 
 /**
- * History returns the versions of one resource, newest first, a page at a time. A resource that was never recorded, and
- * one the caller may not read, are answered alike.
+ * Coverage says, for the populations a request names, or for those it finds when it names none, since when each has
+ * been observed and when it was not within a window, so that a view never draws what nobody saw as what did not
+ * change. A population that is named must be one the caller may read, and its answer is held to what was named. The
+ * populations it finds are those the connection observes, and no other the environment holds.
  */
-export function History(request: $models.GraphHistoryRequest): $CancellablePromise<graphhistory$0.HistoryResult> {
-    return $Call.ByID(183067576, request).then(($result: any) => {
+export function Coverage(request: $models.GraphHistoryCoverageRequest): $CancellablePromise<graphhistory$0.CoverageResult> {
+    return $Call.ByID(3072490714, request).then(($result: any) => {
         return $$createType3($result);
     });
 }
 
 /**
- * Info says whether the history can be read, and why not when it cannot. A request that names a connection has that
- * connection admitted first and gets the start of its history; one that names none asks about the history as a whole.
- * An unavailable history is an answer and never an error, so a window can ask before it shows anything.
+ * Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope and
+ * name, a page at a time. The caller must be able to read the type, and the scope when one is named: what it cannot read is
+ * not found, as a resource that was never recorded is not. A resource found as of an instant says whether it still exists
+ * now. A find that asks for the removed resources also returns those that did not exist at the instant and had existed
+ * before it, each as its last state, with the instant that state ended. Every resource of the answer is admitted again for
+ * the caller before it is returned, and the answer is held to what was asked: a resource of another type or scope, or whose
+ * name does not begin with the prefix, or a removal that does not fit the request, fails the whole call.
+ */
+export function Find(request: $models.GraphHistoryFindRequest): $CancellablePromise<$models.GraphHistoryMatches> {
+    return $Call.ByID(547288827, request).then(($result: any) => {
+        return $$createType4($result);
+    });
+}
+
+/**
+ * History returns the versions of one resource, newest first, a page at a time. A resource that was never recorded, and
+ * one the caller may not read, are answered alike. A label whose value the host withholds is a key of the version's
+ * WithheldLabels, and never of its Labels: a version says that the label exists and that its value is not recorded.
+ */
+export function History(request: $models.GraphHistoryRequest): $CancellablePromise<graphhistory$0.HistoryResult> {
+    return $Call.ByID(183067576, request).then(($result: any) => {
+        return $$createType5($result);
+    });
+}
+
+/**
+ * Info says whether the history can be read, and why not when it cannot. A request that names a connection also asks
+ * whether recording is on for it; one that names none asks about the history as a whole. An unavailable history is an
+ * answer and never an error, so a window can ask before it shows anything. What it says of a connection is what that
+ * connection observes: the start of the history is told only to a connection that reaches something of it, and a connection
+ * that reaches nothing is told nothing of the environment it shares. The size and the settings are those of the whole history.
  */
 export function Info(request: $models.GraphHistoryInfoRequest): $CancellablePromise<$models.GraphHistoryInfo> {
     return $Call.ByID(1506179548, request).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType6($result);
+    });
+}
+
+/**
+ * KeepOlderDetails is a person's choice to keep the details that were recorded of some types of a connection before their plugins
+ * declared them sensitive: they stay in the history, and readable there. It also stops a removal that is under way, which keeps
+ * what it has not removed. A person may still choose to remove them later. It answers what stands of the connection after the
+ * choice.
+ */
+export function KeepOlderDetails(request: $models.GraphHistoryOlderDetailsDecision): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails> {
+    return $Call.ByID(3490915685, request).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+/**
+ * ListOlderDetails says, for every connection the host has something to say of, what stands of the details it recorded of its
+ * types before their plugins declared them sensitive: some await a person's choice, some are being removed, some were removed and
+ * some were kept. A connection with none is not listed, and a connection that is not connected is, while its types are. It reads
+ * the host's record and nothing of the history.
+ */
+export function ListOlderDetails(): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails[]> {
+    return $Call.ByID(49112148).then(($result: any) => {
+        return $$createType8($result);
     });
 }
 
 /**
  * Neighbourhood returns the resources around one resource as of an instant, or now, and the edges between them. The
  * first node is the resource itself. Every resource of the answer is admitted again for the caller before it is returned.
+ * A resource of a type, or of a scope, that the connection does not observe is not returned, and nor is a relationship that
+ * reaches one: a view draws no line to a resource it cannot be shown. A resource of a type that the connection does not
+ * observe is answered as a resource of a type that was never recorded.
  */
 export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest): $CancellablePromise<$models.GraphHistoryNeighbourhood> {
     return $Call.ByID(391794985, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType9($result);
     });
 }
 
 /**
- * Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the opaque,
- * versioned envelope of the history. It is for the host's own Graph page: a plugin's views use the typed reads.
+ * RemoveOlderDetails is a person's choice to remove the details that were recorded of some types of a connection before their
+ * plugins declared them sensitive. The types are the ones the person was told about, and only they are chosen for. The host
+ * removes the details a few versions at a time, in the loop that maintains the history, and goes on after a restart; a person
+ * who chose to keep them may still choose this. What it removes is the labels and the recorded facts of those versions, and
+ * nothing else: their identities, their times and the relationships stay. It answers what stands of the connection after the
+ * choice.
+ */
+export function RemoveOlderDetails(request: $models.GraphHistoryOlderDetailsDecision): $CancellablePromise<$models.GraphHistoryConnectionOlderDetails> {
+    return $Call.ByID(4176311956, request).then(($result: any) => {
+        return $$createType7($result);
+    });
+}
+
+/**
+ * Statement runs one bounded, read-only statement over what the caller may read, and returns its result as the versioned
+ * envelope of the history, which the host checks against the rules of the seam, and against the allow list for every resource
+ * and population it names, and passes on. It is for the host's own Graph page: a plugin's views use the typed reads.
  * 
  * A statement the history refuses, and can say why, is answered with the diagnostic of the refusal, so that an editor
  * can show what is wrong beside the text, whether the statement was to run or to be explained. Any other failure is
@@ -98,15 +193,19 @@ export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest)
  */
 export function Statement(request: $models.GraphHistoryStatementRequest): $CancellablePromise<$models.GraphHistoryStatementResult> {
     return $Call.ByID(4063364541, request).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType10($result);
     });
 }
 
 // Private type creation functions
 const $$createType0 = graphhistory$0.CatalogResult.createFrom;
 const $$createType1 = $models.GraphHistoryChanges.createFrom;
-const $$createType2 = graphhistory$0.CoverageResult.createFrom;
-const $$createType3 = graphhistory$0.HistoryResult.createFrom;
-const $$createType4 = $models.GraphHistoryInfo.createFrom;
-const $$createType5 = $models.GraphHistoryNeighbourhood.createFrom;
-const $$createType6 = $models.GraphHistoryStatementResult.createFrom;
+const $$createType2 = $models.GraphHistoryCompactionCost.createFrom;
+const $$createType3 = graphhistory$0.CoverageResult.createFrom;
+const $$createType4 = $models.GraphHistoryMatches.createFrom;
+const $$createType5 = graphhistory$0.HistoryResult.createFrom;
+const $$createType6 = $models.GraphHistoryInfo.createFrom;
+const $$createType7 = $models.GraphHistoryConnectionOlderDetails.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = $models.GraphHistoryNeighbourhood.createFrom;
+const $$createType10 = $models.GraphHistoryStatementResult.createFrom;

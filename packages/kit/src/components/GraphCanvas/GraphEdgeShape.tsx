@@ -59,7 +59,7 @@ export type GraphEdgeLabelProps = {
 } & DataAttributes;
 
 function EdgeLabel({ edge, selected = false, picked = false, hovered = false, ...rest }: GraphEdgeLabelProps) {
-  if (edge.label === undefined) {
+  if (edge.label === undefined || (!edge.labelled && !selected && !picked && !hovered)) {
     return null;
   }
 
@@ -80,7 +80,7 @@ function EdgeLabel({ edge, selected = false, picked = false, hovered = false, ..
   );
 }
 
-/** The word on a connection, centred on its middle and haloed in the canvas colour so that the line does not cut it. Drawn after every line, so that no line crosses a word. Props are closed; `data-*` passes through. */
+/** The word on a connection, centred where `labelAt` says and haloed in the canvas colour so that the line does not cut it. Drawn after every line, so that no line crosses a word. A word with no clear place is drawn only while its connection is hovered, selected or touches the selected node. Props are closed; `data-*` passes through. */
 export const GraphEdgeLabel = memo(EdgeLabel);
 
 export type GraphRingShapeProps = {

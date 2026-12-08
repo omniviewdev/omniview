@@ -9,17 +9,21 @@ import {
   KINDS,
   START_TITLE,
   TIME_UNKNOWN,
+  UNDATED_CLOCK,
   daySummary,
-  foundAfterGapLine,
   foundAfterGapName,
+  foundAfterGapTip,
   gapDetail,
+  gapLabel,
   gapName,
+  gapTip,
   gapTitle,
   joinSentences,
   sentence,
   spoken,
   startDetail,
   startName,
+  startTip,
   visibleChips,
   type Nouns,
 } from './words';
@@ -200,14 +204,14 @@ function spanStamps(span: TimeSpan | undefined, context: FaceContext): { readonl
 
 export type ChangeFace = {
   readonly kind: 'change';
-  /** The time column: the clock, or `?` when the time is unknown. */
+  /** The time column: the clock, or `~` when the time is unknown. */
   readonly clock: string;
   readonly dated: boolean;
-  /** The second line of a change found after a gap. */
-  readonly statement: string | undefined;
+  /** The tip of the time column of a change found after a gap: that it was, and the span it must have happened in. Not drawn: absent for a change with a time. */
+  readonly timeTip: string | undefined;
   /** The headline: the title of a version, or the thing a change happened to. */
   readonly headline: string;
-  /** What a screen reader reads for the row, in the order it is drawn. */
+  /** What a screen reader reads for the row: the words it draws, and the ones it keeps off the page (a change found after a gap says when it must have happened). */
   readonly name: string;
   /** What a copy carries: one line. */
   readonly copy: string;
@@ -216,8 +220,10 @@ export type ChangeFace = {
 export type GapFace = {
   readonly kind: 'gap';
   readonly clock: string;
+  /** What the row draws: how long it lasted, and nothing else. */
   readonly title: string;
-  readonly detail: string;
+  /** What the row says in a tip, a line each: when, why and what it means. */
+  readonly tip: string;
   readonly name: string;
   readonly copy: string;
 };
@@ -226,7 +232,8 @@ export type StartFace = {
   readonly kind: 'start';
   readonly clock: string;
   readonly title: string;
-  readonly detail: string;
+  /** What the row says in a tip, a line each: when it starts, why, and what it means. */
+  readonly tip: string;
   readonly name: string;
   readonly copy: string;
 };
@@ -239,7 +246,7 @@ function changeFace(row: TimelineChange, context: FaceContext): ChangeFace {
   const count = row.at === undefined ? undefined : countOf(row.at);
   const dated = count !== undefined;
   const between = dated ? undefined : spanStamps(row.between, context);
-  const statement = dated ? undefined : foundAfterGapLine(between);
+  const timeTip = dated ? undefined : foundAfterGapTip(between);
   const stamp = dated ? stampOf(count, context, true) : undefined;
   const headline = headlineOf(row);
   const word = KINDS[row.change].word;
@@ -261,12 +268,12 @@ function changeFace(row: TimelineChange, context: FaceContext): ChangeFace {
     word,
     headline,
     detail,
-    statement,
+    dated ? undefined : foundAfterGapName(between),
     chipWords.length === 0 ? undefined : chipWords.join(', ') + (chips.rest === 0 ? '' : ` +${String(chips.rest)}`),
   ]
     .filter((part): part is string => part !== undefined && part.trim() !== '')
     .join(' \u00b7 ');
-  return { kind: 'change', clock: dated ? clockText(civilAt(count, context.zone), true) : '?', dated, statement, headline, name, copy };
+  return { kind: 'change', clock: dated ? clockText(civilAt(count, context.zone), true) : UNDATED_CLOCK, dated, timeTip, headline, name, copy };
 }
 
 function gapFace(row: HistoryGap, context: FaceContext): GapFace {
@@ -280,7 +287,7 @@ function gapFace(row: HistoryGap, context: FaceContext): GapFace {
   // A span whose ends are not instants is still a gap: it says what the caller said, and that changes in it are unknown.
   const detail = stamps === undefined ? joinSentences(sentence(row.reason), GAP_MEANING) : gapDetail(stamps.from, stamps.to, row.reason);
   const name = stamps === undefined ? joinSentences(`${title}.`, detail) : gapName(stamps.from, stamps.to, duration, row.reason);
-  return { kind: 'gap', clock, title, detail, name, copy: `${title} \u00b7 ${detail}` };
+  return { kind: 'gap', clock, title: gapLabel(duration), tip: gapTip(stamps, duration, row.reason), name, copy: `${title} \u00b7 ${detail}` };
 }
 
 function startFace(row: HistoryStart, context: FaceContext): StartFace {
@@ -291,13 +298,13 @@ function startFace(row: HistoryStart, context: FaceContext): StartFace {
     kind: 'start',
     clock: count === undefined ? '?' : clockText(civilAt(count, context.zone), true),
     title: START_TITLE,
-    detail,
+    tip: startTip(stamp, row.text),
     name: stamp === undefined ? joinSentences(`${START_TITLE}.`, detail) : startName(stamp, row.text),
     copy: [stamp, START_TITLE, detail].filter((part): part is string => part !== undefined && part !== '').join(' \u00b7 '),
   };
 }
 
-/** What a row says, in every form the list needs: its clock, its second line, its name and its copy. */
+/** What a row says, in every form the list needs: its clock, what it draws, what it keeps for a tip, its name and its copy. */
 export function faceOf(row: TimelineChange, context: FaceContext): ChangeFace;
 export function faceOf(row: HistoryGap, context: FaceContext): GapFace;
 export function faceOf(row: HistoryStart, context: FaceContext): StartFace;
@@ -321,14 +328,14 @@ export function estimateSize(entry: Entry | undefined, dense: boolean): number {
 
   const { row } = entry;
   if (row.kind === 'gap') {
-    return 76;
+    return 36;
   }
 
   if (row.kind === 'start') {
-    return 60;
+    return 36;
   }
 
-  const lines = (dense ? 0 : row.detail === undefined ? 0 : 1) + (row.at === undefined ? 1 : 0);
+  const lines = dense ? 0 : row.detail === undefined ? 0 : 1;
   const chips = row.chips === undefined || row.chips.length === 0 ? 0 : dense ? 0 : 1;
   return (dense ? 30 : 34) + lines * 18 + chips * 24;
 }
