@@ -37,7 +37,7 @@ func hidden(layout Layout) []string {
 	return out
 }
 
-func newStore(t *testing.T) (*Store, *appstate.Service) {
+func newStore(t testing.TB) (*Store, *appstate.Service) {
 	t.Helper()
 	svc := appstate.NewTestService(t)
 	return NewStore(svc.RootDir(), nil), svc
@@ -396,4 +396,50 @@ func TestAStoreWithNoRootKeepsTheOrderInMemory(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, changed)
 	assert.Equal(t, []string{"b", "a"}, ids(layout))
+}
+
+// BenchmarkLayoutSteady is the read the window makes when it starts and after each change: every plugin is placed already, so nothing is written.
+func BenchmarkLayoutSteady(b *testing.B) {
+	for _, size := range []int{10, 100} {
+		b.Run(fmt.Sprintf("%d plugins", size), func(b *testing.B) {
+			store, _ := newStore(b)
+			candidates := make([]Candidate, size)
+			for i := range candidates {
+				candidates[i] = Candidate{ID: fmt.Sprintf("plugin-%03d", i), InstalledAt: at(i)}
+			}
+			if _, _, err := store.Layout(candidates); err != nil {
+				b.Fatal(err)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, _, err := store.Layout(candidates); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+// BenchmarkMove is a drop: the order is changed in memory and written whole, to a file of its own, then renamed over the old one.
+func BenchmarkMove(b *testing.B) {
+	store, _ := newStore(b)
+	candidates := make([]Candidate, 20)
+	for i := range candidates {
+		candidates[i] = Candidate{ID: fmt.Sprintf("plugin-%03d", i), InstalledAt: at(i)}
+	}
+	if _, _, err := store.Layout(candidates); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		// The last entry goes before the first, then the first before the last: the order changes every time.
+		before := "plugin-000"
+		id := "plugin-019"
+		if i%2 == 1 {
+			before, id = "", "plugin-019"
+		}
+		if _, _, err := store.Move(id, before); err != nil {
+			b.Fatal(err)
+		}
+	}
 }
