@@ -1,6 +1,6 @@
 import type { ConnectionState, HostConnection } from '../../plugins/host/connections';
 import { REASON_CODES } from './core/words';
-import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireCredential, WireLease, WireStatus } from './core/types';
+import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireCredential, WireDeclarations, WireLease, WireStatus } from './core/types';
 import type { ConnectionSource, Schedule } from './store';
 
 // The credential service in memory, for tests and probes; nothing in the product imports this file. It answers as the host's service does where the page depends on it: the status never waits on a prompt and a list may; a store that cannot be used
@@ -83,6 +83,25 @@ export function refusal(type: string, code: string, status: number, detail: stri
 
 const abortError = (): Error => new DOMException('The operation was aborted.', 'AbortError');
 
+type Declarations = NonNullable<WireDeclarations>;
+
+const field = (name: string, secret: boolean, over: Partial<Declarations['types'][number]['fields'][number]> = {}): Declarations['types'][number]['fields'][number] => ({ name, secret, required: true, format: 'text', multiline: false, maxBytes: 4096, ...over });
+const NO_TYPES: Declarations = { reason: '', maxLabelBytes: 256, types: [] };
+
+/** What the plugins of the world let a person enter, when the world says nothing: a bearer token, a username and password, and a certificate with its key (fields that take several lines). */
+const DECLARED: Readonly<Record<string, Declarations>> = {
+  atlas: {
+    reason: '',
+    maxLabelBytes: 256,
+    types: [
+      { id: 'core.bearer/v1', fields: [field('token', true, { format: 'bearer-token' })] },
+      { id: 'core.basic/v1', fields: [field('username', false, { maxBytes: 256 }), field('password', true)] },
+      { id: 'core.x509/v1', fields: [field('certificate', false, { format: 'pem-certificate', multiline: true }), field('key', true, { format: 'pem-private-key', multiline: true })] },
+    ],
+  },
+  borealis: { reason: '', maxLabelBytes: 256, types: [{ id: 'core.opaque/v1', fields: [field('value', true)] }] },
+};
+
 export type World = {
   readonly status: WireStatus;
   readonly plugins: readonly CredentialPlugin[];
@@ -92,9 +111,20 @@ export type World = {
   readonly bindings: Readonly<Record<string, readonly WireBinding[]>>;
   /** The connections, by plugin, whose record of bindings is damaged: a list for one of them says so. */
   readonly damaged?: Readonly<Record<string, readonly string[]>> | undefined;
+  /** What each plugin lets a person enter; absent, the twin's own table. A plugin that is not running declares nothing: the host says it is not loaded. */
+  readonly declarations?: Readonly<Record<string, Declarations>> | undefined;
 };
 
-export type Call = { readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove'; readonly plugin?: string | undefined; readonly connection?: string | undefined; readonly id?: string | undefined };
+export type Call = {
+  readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'create' | 'replace' | 'rename';
+  readonly plugin?: string | undefined;
+  readonly connection?: string | undefined;
+  readonly id?: string | undefined;
+  /** What a person sent to the host, kept here for a test to read: the page keeps none of it. */
+  readonly type?: string | undefined;
+  readonly label?: string | undefined;
+  readonly material?: Readonly<Record<string, string>> | undefined;
+};
 
 export type Twin = {
   readonly client: CredentialsClient;
@@ -220,6 +250,31 @@ export function createTwin(initial: World): Twin {
       serve({ name: 'remove', plugin, id }, new AbortController().signal, () => {
         world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).filter((credential) => credential.id !== id) } };
         notify({ kind: 'changed', plugin, credential: id, change: 'deleted' });
+      }),
+    // What the plugin lets a person enter: its types, and nothing while it is not running (the host says it is not loaded).
+    declarations: async (plugin, signal) =>
+      serve({ name: 'declarations', plugin }, signal, () => {
+        const running = world.plugins.some((candidate) => candidate.id === plugin && candidate.running);
+        return running ? (world.declarations?.[plugin] ?? DECLARED[plugin] ?? NO_TYPES) : { ...NO_TYPES, reason: 'not-loaded' };
+      }),
+    // The host keeps what a person entered, checks it against the type as a new credential's, and tells the windows.
+    create: async (plugin, request) =>
+      serve({ name: 'create', plugin, type: request.type, label: request.label, material: request.material }, new AbortController().signal, () => {
+        const id = `cr-entered-${String(calls.filter((call) => call.name === 'create').length)}`;
+        const now = new Date().toISOString();
+        world = { ...world, credentials: { ...world.credentials, [plugin]: [...(world.credentials[plugin] ?? []), stored({ id, label: request.label, type: request.type, created: now, updated: now })] } };
+        notify({ kind: 'changed', plugin, credential: id, change: 'created' });
+      }),
+    replace: async (plugin, id, material) =>
+      serve({ name: 'replace', plugin, id, material }, new AbortController().signal, () => {
+        const now = new Date().toISOString();
+        world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).map((credential) => (credential.id === id ? { ...credential, revision: credential.revision + 1, updated: now, status: 'ready' } : credential)) } };
+        notify({ kind: 'changed', plugin, credential: id, change: 'replaced' });
+      }),
+    rename: async (plugin, id, label) =>
+      serve({ name: 'rename', plugin, id, label }, new AbortController().signal, () => {
+        world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).map((credential) => (credential.id === id ? { ...credential, label } : credential)) } };
+        notify({ kind: 'changed', plugin, credential: id, change: 'renamed' });
       }),
     onEvent: (listener) => {
       events.add(listener);

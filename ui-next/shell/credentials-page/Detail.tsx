@@ -1,17 +1,18 @@
-import { useState } from 'react';
-import { EmptyState, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Status, compactAge, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
+import { useEffect, useRef, useState } from 'react';
+import { Button, EmptyState, InspectorPanel, KeyValue, ListRows, MiddleEllipsis, MissingValue, Notice, SectionCard, Stack, Status, compactAge, useAge, type KeyValueRow, type ListRow, type PageHeaderState } from '@omniviewdev/kit';
 import { capWords } from './core/leases';
 import { stampOf } from './core/text';
 import type { Face, Row } from './core/types';
-import { DELETE, MISSING, PAGE } from './core/words';
+import { DELETE, ENTRY, MISSING, PAGE } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { DeleteDialog } from './DeleteDialog';
+import type { EntryMode } from './EntrySheet';
 import { tileOf } from './look';
 import type { CredentialsStore } from './store';
 
 // The detail of the credential on screen, as the quick-view panel of the window's other pages: its glyph, name and state at the top, its facts, and under them the sections of what it is: where its lease stands, which credentials it reads (the inputs of an
 // issued credential), and what uses it (the connections bound to it, and the issued credentials that read it). Metadata only, whatever the credential is: the host's service answers none of what a credential holds, and nothing here asks for it. Nothing here
-// changes a credential but the Delete of its header, which asks first (`DeleteDialog`).
+// changes a credential but its actions: Replace values and Rename (the form of `EntrySheet`) and Delete (which asks first: `DeleteDialog`).
 
 const statusOf = (face: Face): PageHeaderState => (face.role === 'progress' ? { role: 'progress', label: face.word } : { role: face.role, label: face.word });
 
@@ -138,12 +139,15 @@ function UsedBy({ row, select }: { readonly row: Row; readonly select: (key: str
   );
 }
 
-type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'remove' | 'retry' | 'select'> };
+type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'remove' | 'retry' | 'select'>; readonly onEntry: (mode: EntryMode) => void };
 
 /** A record the host can delete: a credential it can read, and one it cannot (it has an id and nothing more). A binding whose credential is gone, a damaged record of bindings and a plugin's problem are not credentials. */
 const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credential' || row.form === 'unreadable' || row.form === 'damaged');
 
-export function Detail({ row, store }: DetailProps) {
+/** A credential that was entered, which a person may replace the values of and rename; one a plugin issues holds no material and is not renamed here. */
+const editable = (row: Row): boolean => row.form === 'credential' && row.kind === 'stored';
+
+export function Detail({ row, store, onEntry }: DetailProps) {
   // The deletion a person is asked to confirm: the key of the row it is on (choosing another puts the dialog away), whether the host is deleting, and why it could not, in words.
   const [asked, setAsked] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
@@ -152,6 +156,22 @@ export function Detail({ row, store }: DetailProps) {
     setAsked(undefined);
     setFailure(undefined);
   };
+
+  // Choosing a credential from the detail's own lists (an input, an issued credential that reads this one) replaces the detail, and the control that was chosen goes with it: the focus moves to the detail, which has a name, so that a keyboard user is not left on nothing.
+  const detailRef = useRef<HTMLElement>(null);
+  const followed = useRef(false);
+  const follow = (key: string): void => {
+    followed.current = true;
+    store.select(key);
+  };
+
+  const shown = row?.key;
+  useEffect(() => {
+    if (followed.current) {
+      followed.current = false;
+      detailRef.current?.focus();
+    }
+  }, [shown]);
 
   const confirm = (target: Row): void => {
     setPending(true);
@@ -167,7 +187,7 @@ export function Detail({ row, store }: DetailProps) {
   };
 
   return (
-    <aside className={styles.detail} aria-label="Credential details" data-cu-part="detail">
+    <aside ref={detailRef} tabIndex={-1} className={styles.detail} aria-label="Credential details" data-cu-part="detail">
       {row === undefined ? (
         <EmptyState compact icon="key-round" title={PAGE.select.title} hint={PAGE.select.hint} />
       ) : (
@@ -184,22 +204,51 @@ export function Detail({ row, store }: DetailProps) {
                   store.retry(row.plugin);
                 },
               }
-              : deletable(row)
-                ? {
-                  label: DELETE.confirm,
-                  onSelect: () => {
-                    setAsked(row.key);
-                  },
-                }
-                : undefined
+              : undefined
           }
           onClose={store.dismiss}
         >
+          {editable(row) || deletable(row) ? (
+            <Stack direction="row" data-cu-part="actions">
+              {editable(row) ? (
+                <Button
+                  size="compact"
+                  onClick={() => {
+                    onEntry({ kind: 'replace', row });
+                  }}
+                >
+                  {ENTRY.replace.title}
+                </Button>
+              ) : null}
+              {editable(row) ? (
+                <Button
+                  size="compact"
+                  onClick={() => {
+                    onEntry({ kind: 'rename', row });
+                  }}
+                >
+                  {ENTRY.rename.title}
+                </Button>
+              ) : null}
+              {deletable(row) ? (
+                <Button
+                  size="compact"
+                  tone="danger"
+                  onClick={() => {
+                    setAsked(row.key);
+                  }}
+                >
+                  {DELETE.confirm}
+                </Button>
+              ) : null}
+            </Stack>
+          ) : null}
           <Facts row={row} />
           {row.attention && row.note !== '' ? <Notice tone={row.face.role === 'error' ? 'error' : 'warning'}>{row.note}</Notice> : null}
+          {row.failure !== undefined && row.note !== row.failure.line ? <Notice tone="info">{row.failure.line}</Notice> : null}
           <Lease row={row} />
-          <Inputs row={row} select={store.select} />
-          <UsedBy row={row} select={store.select} />
+          <Inputs row={row} select={follow} />
+          <UsedBy row={row} select={follow} />
         </InspectorPanel>
       )}
       {row !== undefined && asked === row.key ? (

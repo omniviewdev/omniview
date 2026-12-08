@@ -4,7 +4,7 @@ import { ListPage, type ListFilterDefinition, type PageMemory } from '../../page
 import { filters, searchTextOf } from './catalog';
 import { stampOf } from './core/text';
 import type { Row } from './core/types';
-import { PAGE } from './core/words';
+import { ENTRY, PAGE } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { tileOf } from './look';
 import { sourceOf } from './source';
@@ -162,16 +162,26 @@ const DEFINITION: ListFilterDefinition<Row> = {
 /** The page's own key for the list's saved filters: the host's page memory keeps them for the tab. */
 const OWNER = JSON.stringify(['host', 'credentials']);
 
-type ListProps = { readonly snapshot: CredentialsSnapshot; readonly store: CredentialsStore; readonly memory: PageMemory | undefined };
+type ListProps = {
+  readonly snapshot: CredentialsSnapshot;
+  readonly store: CredentialsStore;
+  readonly memory: PageMemory | undefined;
+  /** The header's command: a new credential. */
+  readonly onNew: () => void;
+  /** Why a new credential cannot be made now; absent when it can. */
+  readonly newReason: string | undefined;
+};
 
-export function CredentialsList({ snapshot, store, memory }: ListProps) {
+export function CredentialsList({ snapshot, store, memory, onNew, newReason }: ListProps) {
   const source = useMemo(() => sourceOf(snapshot, store), [snapshot, store]);
+  // The header's one filled command, which says why where it cannot be used now.
+  const definition = useMemo<ListFilterDefinition<Row>>(() => ({ ...DEFINITION, commands: { primary: { id: 'new-credential', label: ENTRY.create.title, icon: 'plus', onSelect: onNew, disabledReason: newReason } } }), [onNew, newReason]);
   const choice = useMemo<Choice>(() => ({ selected: snapshot.selected?.key, select: store.select, retry: store.retry }), [snapshot.selected?.key, store]);
   return (
     <ChoiceContext value={choice}>
       <ListPage<Row>
         kind="filter-list"
-        definition={DEFINITION}
+        definition={definition}
         source={source}
         memory={memory}
         ownerKey={OWNER}

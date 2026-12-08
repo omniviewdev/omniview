@@ -1,6 +1,7 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
 import type { ConnectionsState, ConnectionsStore } from '../../plugins/host/connections';
 import { faceOf } from '../../plugins/host/connections/words';
+import { declaredOf, type Declared } from './core/entry';
 import { failureOf } from './core/errors';
 import { bodyOf, type Body } from './core/body';
 import { panelOf, rowsOfAll } from './core/model';
@@ -71,6 +72,8 @@ export type CredentialsSnapshot = {
   readonly problems: readonly PluginProblem[];
   /** How many plugins declare the credential capability. */
   readonly plugins: number;
+  /** The plugins that can be asked to keep a credential: running, and read without a problem. */
+  readonly offering: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   /** Every row, in the order the list opens in: filtering and sorting are the list's. */
   readonly rows: readonly Row[];
   /** The row the detail shows: the one the person chose while it is there, else the first row, and none once the person closed the detail. */
@@ -90,6 +93,14 @@ export type CredentialsStore = {
   readonly reset: () => Promise<void>;
   /** A person confirmed the deletion of a credential (the page asks only through its dialog). Resolves with `undefined` once the host removed it, and with one line of why not otherwise; never rejects. The plugin's credentials and bindings are read again at once. */
   readonly remove: (plugin: string, id: string) => Promise<string | undefined>;
+  /** What the plugin lets a person enter: its types, with their fields. `undefined` when the host could not say; it never rejects. */
+  readonly declared: (plugin: string) => Promise<Declared | undefined>;
+  /** A person confirmed a new credential (the page asks only through its form). Resolves with `undefined` once the host kept it, and with one line of why not otherwise; never rejects. What was sent is kept nowhere. */
+  readonly create: (plugin: string, type: string, label: string, material: Readonly<Record<string, string>>) => Promise<string | undefined>;
+  /** A person confirmed the replacement of everything a stored credential holds: the same answer as `create`. */
+  readonly replace: (plugin: string, id: string, material: Readonly<Record<string, string>>) => Promise<string | undefined>;
+  /** A person gave a credential another label: the same answer as `create`. */
+  readonly rename: (plugin: string, id: string, label: string) => Promise<string | undefined>;
   /** The person chose a credential to see. */
   readonly select: (key: string) => void;
   /** The person closed the detail: nothing is shown until another credential is chosen. */
@@ -567,6 +578,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       stale,
       problems: plugins.flatMap((plugin) => (plugin.problem === undefined ? [] : [{ plugin: plugin.id, pluginName: plugin.name, problem: plugin.problem }])),
       plugins: plugins.length,
+      offering: plugins.filter((plugin) => plugin.running && plugin.problem === undefined).map((plugin) => ({ id: plugin.id, name: plugin.name })),
       rows,
       selected: selectedKey === null ? undefined : rows.find((row) => row.key === selectedKey) ?? rows[0],
     };
@@ -583,6 +595,19 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     person = true;
     wants = { ...wants, credentials: new Set([...wants.credentials, plugin]), bindings: new Set([...wants.bindings, plugin]) };
     void drain();
+  };
+
+  /** A change a person confirmed: `undefined` once the host made it (and the plugin is read again), else one line of why not. It never rejects, and keeps nothing of what it sent. */
+  const written = async (send: () => Promise<void>, plugin: string): Promise<string | undefined> => {
+    try {
+      await send();
+    } catch (error) {
+      const failure = failureOf(parseAppError(error));
+      return failure.kind === 'cancelled' ? undefined : failure.text;
+    }
+
+    readAgain(plugin);
+    return undefined;
   };
 
   return {
@@ -623,17 +648,17 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       await Promise.all([over, states]);
     },
     retry: readAgain,
-    remove: async (plugin, id) => {
+    declared: async (plugin) => {
       try {
-        await client.remove(plugin, id);
-      } catch (error) {
-        const failure = failureOf(parseAppError(error));
-        return failure.kind === 'cancelled' ? undefined : failure.text;
+        return declaredOf(await client.declarations(plugin, new AbortController().signal));
+      } catch {
+        return undefined;
       }
-
-      readAgain(plugin);
-      return undefined;
     },
+    create: async (plugin, type, label, material) => written(async () => client.create(plugin, { type, label, material }), plugin),
+    replace: async (plugin, id, material) => written(async () => client.replace(plugin, id, material), plugin),
+    rename: async (plugin, id, label) => written(async () => client.rename(plugin, id, label), plugin),
+    remove: async (plugin, id) => written(async () => client.remove(plugin, id), plugin),
     cancel: () => {
       if (!listening || !reading) {
         return;
