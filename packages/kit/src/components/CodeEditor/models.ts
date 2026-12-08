@@ -86,7 +86,7 @@ export function createModels(updateSchemas: (language: EditorLanguage, schemas: 
   const workspaces = new Map<EditorScope, Map<string, ModelEntry>>();
   const dirty = new Set<EditorLanguage>();
   const pending = new Set<ModelEntry>();
-  const applied: Record<EditorLanguage, SchemaAssociation[]> = { yaml: [], json: [] };
+  const applied: Record<EditorLanguage, SchemaAssociation[]> = { yaml: [], json: [], text: [] };
   let id = 0;
   let scheduled = false;
 
@@ -126,7 +126,7 @@ export function createModels(updateSchemas: (language: EditorLanguage, schemas: 
     dirty.clear();
     // Apply settings before the first real model can activate a language worker.
     for (const entry of pending) {
-      editor.setModelLanguage(entry.model, entry.language);
+      editor.setModelLanguage(entry.model, entry.language === 'text' ? 'plaintext' : entry.language);
     }
 
     pending.clear();
@@ -187,7 +187,8 @@ export function createModels(updateSchemas: (language: EditorLanguage, schemas: 
       configure(nextLanguage: EditorLanguage, nextSchema?: EditorSchema) {
         const oldSchema = schemaOf(entry);
         const oldLanguage = entry.language;
-        const schema = localSchema(nextSchema);
+        // Plain text has no schema to check it against: one that is given is not applied, and the part says so, as it does for a schema it cannot use.
+        const schema = nextLanguage === 'text' ? undefined : localSchema(nextSchema);
         owner.schema = schema;
         const newSchema = schemaOf(entry);
         if (oldLanguage !== nextLanguage) {

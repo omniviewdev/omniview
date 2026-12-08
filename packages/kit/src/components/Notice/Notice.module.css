@@ -59,6 +59,13 @@
     font-weight: 600;
   }
 
+  /* The rest of the message, held back behind a button until it is opened: a block under the message, in the secondary ink. */
+  .details {
+    display: block;
+    margin-block-start: var(--ov-spacing-4);
+    color: var(--ov-fg-secondary);
+  }
+
   .actions {
     display: flex;
     flex: 0 1 auto;

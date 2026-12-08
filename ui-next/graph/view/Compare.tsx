@@ -20,6 +20,21 @@ export function CompareToggle({ model, state }: { readonly model: GraphModel; re
   );
 }
 
+/** What a comparison compares, in one line with the rest behind "More", over the graph: the person can close it, and it stays closed in this tab. It is a note and not a banner, so it takes no more than a line of the pane's height. */
+export function CompareNote({ model, state }: { readonly model: GraphModel; readonly state: GraphSnapshot }) {
+  if (state.ui.compareNoteDismissed) {
+    return null;
+  }
+
+  return (
+    <div className={styles.banners}>
+      <Notice details={{ label: COMPARE.note.more, text: COMPARE.note.details }} dismiss={{ label: COMPARE.note.dismiss, onDismiss: model.dismissCompareNote }}>
+        {COMPARE.note.message}
+      </Notice>
+    </div>
+  );
+}
+
 /** What the comparison found, as the toolbar counts it: only what the reads let it say, and only once they are read. */
 export function CompareCounts({ state }: { readonly state: GraphSnapshot }) {
   const { view } = state.compare;

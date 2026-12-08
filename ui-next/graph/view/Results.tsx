@@ -1,0 +1,110 @@
+import { DataTable, Link, MissingValue, Text, tip, type DataTableColumn, type DataTableSort } from '@omniviewdev/kit';
+import { useState } from 'react';
+import type { Cell, Envelope, EnvelopeEnd } from '../core/envelope';
+import { cellText, isNumeric, linkOf, placeOf, rowsOf, sentenceOf, sortKeyOf, tipOf, type LinkContext, type Reading, type ResultRow } from '../core/results';
+import { CELL, STATEMENT } from '../words';
+
+// The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a link to it (the Explore view, at the instant the answer is as of), a label recorded by name only says so,
+// a value that is not there is the dash that is named for what is missing, and a value this version cannot show says that. Nothing is drawn as empty that is not.
+
+/** A resource at an end of a relationship, as the sentence names it: its kind and its name, and where it is, muted. */
+function End({ end, read }: { readonly end: EnvelopeEnd; readonly read: Reading }) {
+  const place = placeOf(end.scope);
+  return (
+    <>
+      {CELL.resource(read.kindName(end.kind), end.name)}
+      {place === '' ? null : (
+        <>
+          {' '}
+          <Text as="span" tone="muted">
+            {CELL.place(place)}
+          </Text>
+        </>
+      )}
+    </>
+  );
+}
+
+type CellProps = { readonly cell: Cell | undefined; readonly type: string; readonly read: Reading; readonly link: LinkContext };
+
+function CellView({ cell, type, read, link }: CellProps) {
+  if (cell === undefined) {
+    return <MissingValue name={CELL.none} />;
+  }
+
+  if (cell.tag === 'null') {
+    return <MissingValue name={type === 'label' ? CELL.noLabel : CELL.none} />;
+  }
+
+  if (cell.tag === 'withheld') {
+    return (
+      <Text as="span" tone="muted">
+        {CELL.withheld}
+      </Text>
+    );
+  }
+
+  if (cell.tag === 'node') {
+    const target = linkOf(cell.node, link);
+    return (
+      <Text as="span" {...tip(tipOf(cell, read))}>
+        {target === undefined ? (
+          cell.node.name
+        ) : (
+          <Link to={target} label={cellText(cell, read)}>
+            {cell.node.name}
+          </Link>
+        )}{' '}
+        <Text as="span" tone="muted">
+          {CELL.kindAt(read.kindName(cell.node.kind), placeOf(cell.node.scope))}
+        </Text>
+      </Text>
+    );
+  }
+
+  if (cell.tag === 'edge') {
+    const { from, words, to } = sentenceOf(cell.edge);
+    return (
+      <Text as="span" {...tip(tipOf(cell, read))}>
+        <End end={from} read={read} /> {words} <End end={to} read={read} />
+      </Text>
+    );
+  }
+
+  return <>{cellText(cell, read)}</>;
+}
+
+type ResultsProps = { readonly envelope: Envelope; readonly read: Reading; readonly link: LinkContext };
+
+export function Results({ envelope, read, link }: ResultsProps) {
+  // The sort is of the answer it was chosen in: another answer is in the order the statement gave it.
+  const [held, setHeld] = useState<{ readonly envelope: Envelope; readonly sort: DataTableSort } | undefined>();
+  const sort = held?.envelope === envelope ? held.sort : undefined;
+  const columns = envelope.columns.map((column, index): DataTableColumn<ResultRow> => {
+    const numeric = isNumeric(envelope, index);
+    return {
+      id: `c${String(index)}`,
+      header: column.name,
+      fit: index === 0 ? 'id' : 'flex',
+      align: numeric ? 'end' : 'start',
+      cell: (row) => <CellView cell={row.cells[index]} type={column.type} read={read} link={link} />,
+      text: (row) => cellText(row.cells[index] ?? { tag: 'null' }, read),
+      sortKey: (row) => sortKeyOf(row.cells[index] ?? { tag: 'null' }, numeric, read),
+      sortKind: numeric ? 'number' : 'text',
+    };
+  });
+
+  return (
+    <DataTable
+      label={STATEMENT.table}
+      rows={rowsOf(envelope)}
+      getRowKey={(row) => row.key}
+      columns={columns}
+      sort={sort}
+      onSortChange={(next) => {
+        setHeld({ envelope, sort: next });
+      }}
+      rowsAreImmutable
+    />
+  );
+}

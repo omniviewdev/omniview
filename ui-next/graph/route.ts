@@ -11,7 +11,7 @@ import { pageTitle } from './words';
 //   resource            the resource the graph is centred on, as the host's canonical address key (`HostRecord.addressKey`: a JSON tuple, `["omniview.address.v1", provider, authority, type, [[dimension, value]…], id]`)
 //   at                  the instant the graph is shown as of: decimal microseconds since the epoch. Absent: now, and following it
 //   depth               how many steps around the resource, from 1 to 5. Absent: the person's setting
-//   view                which view of the page: absent for Explore (the neighbourhood of a resource at a time), or `history` (the versions of the resource)
+//   view                which view of the page: absent for Explore (the neighbourhood of a resource at a time), `history` (the versions of the resource) or `advanced` (statements over what was recorded)
 //   compare             the other end of a comparison of the neighbourhood between two times (Explore only): an instant or `live`. `at` is then the earlier end, and it must be given with it
 //
 // A parameter the page cannot read is ignored, and the page says so (`ignored`): a link that names a time it cannot read must not open on now without a word. The page keeps what it shows in the route (the model writes it back with `replace` and
@@ -40,8 +40,8 @@ export type GraphRequest = {
   readonly view: GraphPageView;
 };
 
-/** The views of the page: Explore, the neighbourhood of a resource at a time (the default), and History, the versions of one resource. */
-export type GraphPageView = 'explore' | 'history';
+/** The views of the page: Explore, the neighbourhood of a resource at a time (the default), History, the versions of one resource, and Advanced, statements over what was recorded. */
+export type GraphPageView = 'explore' | 'history' | 'advanced';
 
 /** The parameters that were present and could not be read. */
 export type IgnoredParam = 'resource' | 'at' | 'depth' | 'view' | 'compare';
@@ -121,7 +121,7 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
   }
 
   const viewText = textOf(params.view);
-  const view = viewText === '' || viewText === 'explore' ? 'explore' : viewText === 'history' ? 'history' : undefined;
+  const view = viewText === '' || viewText === 'explore' ? 'explore' : viewText === 'history' || viewText === 'advanced' ? viewText : undefined;
   if (viewText !== '' && view === undefined) {
     ignored.push('view');
   }
@@ -132,9 +132,14 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
     ignored.push('compare');
   }
 
+  // A statement reads as of one time: a link that says Advanced and a comparison is read without the comparison, and says so.
+  if (view === 'advanced' && compareAt !== undefined) {
+    ignored.push('compare');
+  }
+
   // A comparison has two ends, the earlier first: a link that names only the later one says so, and one that names them the wrong way round is read the right way round.
   let from = at;
-  let to = compareAt;
+  let to = view === 'advanced' ? undefined : compareAt;
   if (to !== undefined && from === undefined) {
     ignored.push('compare');
     to = undefined;
@@ -145,8 +150,8 @@ export function requestOf(params: Params): { readonly request: GraphRequest; rea
   return { request: { plugin: textOf(params.plugin), connection: textOf(params.connection), resource, at: from, depth, compare: to, view: view ?? 'explore' }, ignored };
 }
 
-/** The parameters that say a request: only what is set, so the same request is one route. */
-export function paramsOf(request: GraphRequest): Record<string, Json> {
+/** The parameters that say a request: only what is set, so the same request is one route. Every one is text. */
+export function paramsOf(request: GraphRequest): Record<string, string> {
   return {
     ...(request.plugin === '' ? {} : { plugin: request.plugin }),
     ...(request.connection === '' ? {} : { connection: request.connection }),

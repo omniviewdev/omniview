@@ -46,6 +46,13 @@ describe('what a route asks for', () => {
     });
   });
 
+  it('has a default for every field a route can set, so that a request made from it (a plugin showing a resource) never lacks one and writes nothing the person did not choose', () => {
+    const all = requestOf({ plugin: 'acme', connection: 'north', resource: key, at: '1764931338000000', depth: '3', compare: 'live', view: 'history' }).request;
+    expect(Object.keys(NO_REQUEST).sort()).toEqual(Object.keys(all).sort());
+    expect(Object.keys(requestOf({}).request).sort()).toEqual(Object.keys(NO_REQUEST).sort());
+    expect(paramsOf(NO_REQUEST)).toEqual({});
+  });
+
   it('reads a depth that is a number as well as text, from 1 to 5', () => {
     expect(requestOf({ depth: 5 }).request.depth).toBe(5);
     expect(requestOf({ depth: '1' }).request.depth).toBe(1);

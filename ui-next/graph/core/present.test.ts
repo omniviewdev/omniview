@@ -2,9 +2,9 @@ import type { TimeBand } from '@omniviewdev/kit';
 import type { GraphHistoryCoverage, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
-import { address, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, opened, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
+import { address, changePage, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
 import { MAX_NODES } from './model';
-import { bannersOf, canvasLabelOf, canvasOf, failureRows, finderNotesOf, foundWordsOf, inspectorNotice, olderDetailsLine, presetOptionsOf, problemLine, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
+import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, failureRows, finderNotesOf, foundWordsOf, inspectorNotice, olderDetailsLine, presetOptionsOf, problemLine, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
 import type { FinderMore, FinderResults, Found } from './types';
 
 // What the page says in each of its states, over a model that is driven into the state.
@@ -551,5 +551,76 @@ describe('what is said when the history did not read every gap of a range', () =
     cut.host.calls.changes[0]?.resolve(scanned(changes(['1699999000000000'])));
     await settle();
     expect(bannersOf(cut.model.getSnapshot(), say).map((banner) => banner.id)).toContain('changes-scan');
+  });
+});
+
+describe('the banners of a comparison', () => {
+  const FROM = '1699990000000000';
+  const TO = '1699999000000000';
+  const BASE = paramsOf({ ...REQUEST, at: FROM, compare: TO });
+  const PAIR = [node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)];
+  const JOINED = [edge(0, 1)];
+  const UNOBSERVED = { partial: true, unobserved: [{ environment: 'env', type: 'sprockets', scope: '' }], unobservedTotal: 1 } as const;
+  const BEFORE_START = { beforeHistoryStart: true, historyStart: '5000' } as const;
+  const AFTER_A_GAP = changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '1699994000000000', CHECKOUT)]);
+
+  type Read = { readonly then?: ReturnType<typeof neighbourhood>; readonly now?: ReturnType<typeof neighbourhood>; readonly changes?: ReturnType<typeof changePage>; readonly params?: Record<string, string> };
+
+  /** The page on a comparison of two times, answered with what the test gives. */
+  async function compared(read: Read = {}) {
+    const made = await opened({ params: { ...BASE, ...read.params } });
+    made.host.calls.neighbourhood[0]?.resolve(read.then ?? neighbourhood(PAIR, JOINED));
+    made.host.calls.neighbourhood[1]?.resolve(read.now ?? neighbourhood(PAIR, JOINED));
+    made.host.calls.changes.filter((call) => call.request.from === FROM).at(-1)?.resolve(read.changes ?? changePage());
+    await settle();
+    return made;
+  }
+
+  const idsOf = (made: Awaited<ReturnType<typeof compared>>) => compareBannersOf(made.model.getSnapshot(), say).map((banner) => banner.id);
+  const toneOf = (made: Awaited<ReturnType<typeof compared>>) => compareBannersOf(made.model.getSnapshot(), say).map((banner) => banner.tone);
+
+  it('are none for a complete comparison, and say what is compared in a note of its own that is not one of them', async () => {
+    expect(idsOf(await compared())).toEqual([]);
+  });
+
+  it('say one piece of information at a time, the one that matters most to how the marks are read, and the next when the one before it no longer holds', async () => {
+    // Everything that is information at once: the link named a number of steps that could not be read, resources are drawn with no mark, a time is before the history starts, a change has no time of its own, and the graph goes on beyond its steps.
+    const everything: Read = {
+      params: { depth: '12' },
+      then: neighbourhood(PAIR, JOINED, BEFORE_START, ['depth']),
+      now: neighbourhood([PAIR[0] ?? node('widgets', 'w1', 0), node('sprockets', 's2', 1)], JOINED, UNOBSERVED),
+      changes: AFTER_A_GAP,
+    };
+    const all = await compared(everything);
+    expect(idsOf(all)).toEqual(['ignored']);
+
+    // Without the link's words: what is drawn with no mark, because what it is was not observed, is unknown and not absent.
+    expect(idsOf(await compared({ ...everything, params: {} }))).toEqual(['compare-unknown']);
+    // Without that: a time nothing is known of.
+    expect(idsOf(await compared({ ...everything, params: {}, now: neighbourhood(PAIR, JOINED) }))).toEqual(['compare-before-start']);
+    // Without that: a change that has no time of its own.
+    expect(idsOf(await compared({ ...everything, params: {}, then: neighbourhood(PAIR, JOINED, {}, ['depth']), now: neighbourhood(PAIR, JOINED) }))).toEqual(['compare-undated']);
+    // Without that: the graph goes on beyond the steps that were asked for.
+    expect(idsOf(await compared({ ...everything, params: {}, then: neighbourhood(PAIR, JOINED, {}, ['depth']), now: neighbourhood(PAIR, JOINED), changes: changePage() }))).toEqual(['more-steps']);
+  });
+
+  it('say every warning, whatever information is said beside them, and the warnings first', async () => {
+    const made = await compared({ params: { depth: '12' }, then: neighbourhood(PAIR, JOINED, {}, ['nodes', 'depth']), now: neighbourhood([PAIR[0] ?? node('widgets', 'w1', 0), node('sprockets', 's2', 1)], JOINED, UNOBSERVED) });
+    made.host.calls.coverage.at(-1)?.reject(new Error('boom'));
+    await settle();
+
+    expect(idsOf(made)).toEqual(['truncated', 'compare-coverage-failed', 'ignored']);
+    expect(toneOf(made)).toEqual(['warning', 'warning', 'info']);
+    // At most one is information, whatever the number of warnings.
+    expect(toneOf(made).filter((tone) => tone === 'info')).toHaveLength(1);
+  });
+
+  it('say a gap in the window as a warning that holds the sentence about changes with no time of their own, and not as information a second time', async () => {
+    const made = await compared({ changes: AFTER_A_GAP });
+    made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699993000000000', to: '1699994000000000' }] }]));
+    await settle();
+
+    expect(idsOf(made)).toEqual(['compare-gaps']);
+    expect(compareBannersOf(made.model.getSnapshot(), say)[0]?.message).toMatch(/was not observed\. What changed in it is unknown, not absent\. A change that was found after a gap has no time of its own/u);
   });
 });

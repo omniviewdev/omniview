@@ -13,6 +13,8 @@ import type {
 import { isCancelledError, parseAppError } from '@omniviewdev/runtime/ui/v1';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { NO_REQUEST, requestOf } from '../../graph/route';
+import type { Params } from '../../shell/core/tabs/types';
 import type { RecordedState } from '../../shell/settings/model/recordedConnections';
 import { historyHostsOf, useHistory, type HistorySource } from './historyHost';
 
@@ -374,6 +376,16 @@ describe('showing a resource in the Graph page', () => {
     const route = window.open.mock.calls[0]?.[0];
     expect(route?.contribution).toBe('graph');
     expect(route?.params).toEqual({ plugin: PLUGIN, connection: NORTH, resource: JSON.stringify(['omniview.address.v1', PLUGIN, 'saved-authority', 'widgets', [['bay', 'one']], 'w1']), at: '1700000000000000' });
+  });
+
+  it('opens the page on the page’s own default request with what the handle chose, so that a field the page adds to its request needs nothing here', () => {
+    const window = made();
+    must(window.handle()).show({ reference: reference(), at: '1700000000000000' });
+
+    // Read back as a link is read, the route is the default request and nothing else but the connection, the resource and the instant.
+    const { request, ignored } = requestOf(window.open.mock.calls[0]?.[0].params as Params);
+    expect(ignored).toEqual([]);
+    expect(request).toStrictEqual({ ...NO_REQUEST, plugin: PLUGIN, connection: NORTH, resource: { ...reference().address, scope: [{ dimension: 'bay', value: 'one' }] }, at: '1700000000000000' });
   });
 
   it('names no instant for now, whatever the request carries beside the resource', () => {

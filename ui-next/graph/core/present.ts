@@ -68,7 +68,7 @@ export function whereAt(bands: readonly TimeBand[] | undefined, at: string | und
 // ---- Banners ----
 
 /** What a banner's button does on the graph: the view maps each to the model. */
-export type BannerAction = 'live' | 'retry-graph' | 'retry-changes' | 'retry-coverage' | 'fewer-steps' | 'more-steps' | 'start-of-history' | 'exit-compare';
+export type BannerAction = 'live' | 'retry-graph' | 'retry-changes' | 'retry-coverage' | 'fewer-steps' | 'more-steps' | 'start-of-history';
 
 /** What a banner's button does over the list of versions. */
 export type HistoryBannerAction = 'retry-history' | 'retry-gaps';
@@ -83,8 +83,8 @@ export type Banner<Action extends string = BannerAction> = {
 
 const historyStartOf = (state: GraphSnapshot): string => (state.access.kind === 'ready' ? state.access.historyStart : '');
 
-/** The link that was followed names what the page could not read: it says so, in either view. */
-const ignoredBanners = (state: GraphSnapshot): Array<Banner<never>> =>
+/** The link that was followed names what the page could not read: it says so, in every view. */
+export const ignoredBanners = (state: GraphSnapshot): Array<Banner<never>> =>
   state.ignored.length === 0 ? [] : [{ id: 'ignored', tone: 'info', title: undefined, message: BANNER.ignored(state.ignored.map(ignoredWord)), actions: [] }];
 
 /** What the page tells the person about what is drawn, in the order it matters: the link, the time, what the last read could not do, what was not observed, what was left out. */
@@ -190,52 +190,60 @@ export function historyBannersOf(state: GraphSnapshot): ReadonlyArray<Banner<His
 }
 
 /**
- * What the page tells the person about a comparison of the graph at two times: the link, what is compared (the limit of the read of the changes, said in full wherever the comparison is shown, with the way out), and then what the reads could not do or did
- * not see: a time before the history starts, a read that failed, the changes that were left out, a bound that cut a neighbourhood, a stretch of the window in which nothing was observed, and the resources that are drawn without a mark because what they are
- * was not observed at one of the times.
+ * What the page tells the person about a comparison of the graph at two times, besides the note that says what is compared (a line of its own that the person can close, not a banner). Warnings are banners and every one is said: a bound that cut a neighbourhood, the
+ * changes that were left out, a stretch of the window in which nothing was observed, a read that failed. Information is said by one banner at a time, the one that matters most to how the marks on the graph are read, in this order: the link that named what the page could
+ * not read; resources drawn without a mark because what they are was not observed (unknown, not absent); a time before the history starts, which nothing is known of; changes with no time of their own; and last that the graph goes on beyond the steps that were asked
+ * for. The others wait while a banner above them is said: the list of the changes and the axis hold what they say, and each is said when the ones before it no longer hold.
  */
 export function compareBannersOf(state: GraphSnapshot, say: Say): readonly Banner[] {
-  const banners: Banner[] = ignoredBanners(state);
   const { compare, axis, depth } = state;
-  banners.push({ id: 'compare-limit', tone: 'info', title: COMPARE.limit.title, message: COMPARE.limit.message, actions: [{ id: 'exit-compare', label: COMPARE.exit }] });
+  const warnings: Banner[] = [];
+  const information: Banner[] = ignoredBanners(state);
   if (compare.view.kind === 'ready') {
     const { data } = compare.view;
-    const start = historyStartOf(state);
-    if ((data.beforeStart.a || data.beforeStart.b) && start !== '') {
-      banners.push({ id: 'compare-before-start', tone: 'info', title: BANNER.beforeStartTitle(say.moment(start)), message: COMPARE.beforeStart, actions: [{ id: 'start-of-history', label: AXIS.startOfHistory }] });
-    }
-
     const causes = [...new Set([...data.truncation.a, ...data.truncation.b])];
-    if (causes.length > 0 && causes.every((cause) => cause === 'depth')) {
-      banners.push({ id: 'more-steps', tone: 'info', title: BANNER.moreStepsTitle(depth), message: BANNER.moreStepsMessage, actions: depth < MAX_DEPTH ? [{ id: 'more-steps', label: BANNER.moreSteps(depth + 1) }] : [] });
-    } else if (causes.length > 0) {
-      banners.push({ id: 'truncated', tone: 'warning', title: BANNER.truncatedTitle(data.read.nodes.length), message: `${causes.map((cause) => causeWord(cause, depth)).join(' ')} ${BANNER.truncatedMessage}`.trim(), actions: depth > 1 ? [{ id: 'fewer-steps', label: BANNER.fewerSteps(depth - 1) }] : [] });
+    const stepsOnly = causes.length > 0 && causes.every((cause) => cause === 'depth');
+    const gaps = compare.gaps?.length ?? 0;
+    if (causes.length > 0 && !stepsOnly) {
+      warnings.push({ id: 'truncated', tone: 'warning', title: BANNER.truncatedTitle(data.read.nodes.length), message: `${causes.map((cause) => causeWord(cause, depth)).join(' ')} ${BANNER.truncatedMessage}`.trim(), actions: depth > 1 ? [{ id: 'fewer-steps', label: BANNER.fewerSteps(depth - 1) }] : [] });
     }
 
     if (data.changesCut) {
-      banners.push({ id: 'changes-cut', tone: 'warning', title: undefined, message: COMPARE.changesCut, actions: [] });
+      warnings.push({ id: 'changes-cut', tone: 'warning', title: undefined, message: COMPARE.changesCut, actions: [] });
     }
 
-    if (compare.gaps !== undefined && compare.gaps.length > 0) {
-      banners.push({ id: 'compare-gaps', tone: 'warning', title: undefined, message: data.undated ? `${COMPARE.gaps(compare.gaps.length)} ${COMPARE.undated}` : COMPARE.gaps(compare.gaps.length), actions: [] });
-    } else if (data.undated) {
-      banners.push({ id: 'compare-undated', tone: 'info', title: undefined, message: COMPARE.undated, actions: [] });
+    if (gaps > 0) {
+      warnings.push({ id: 'compare-gaps', tone: 'warning', title: undefined, message: data.undated ? `${COMPARE.gaps(gaps)} ${COMPARE.undated}` : COMPARE.gaps(gaps), actions: [] });
     }
 
     if (data.counts.unknown > 0) {
-      banners.push({ id: 'compare-unknown', tone: 'info', title: undefined, message: COMPARE.unknown(data.counts.unknown), actions: [] });
+      information.push({ id: 'compare-unknown', tone: 'info', title: undefined, message: COMPARE.unknown(data.counts.unknown), actions: [] });
+    }
+
+    const start = historyStartOf(state);
+    if ((data.beforeStart.a || data.beforeStart.b) && start !== '') {
+      information.push({ id: 'compare-before-start', tone: 'info', title: BANNER.beforeStartTitle(say.moment(start)), message: COMPARE.beforeStart, actions: [{ id: 'start-of-history', label: AXIS.startOfHistory }] });
+    }
+
+    // The gaps' own sentence says it too, so a change with no time of its own is said here only when no gap is.
+    if (data.undated && gaps === 0) {
+      information.push({ id: 'compare-undated', tone: 'info', title: undefined, message: COMPARE.undated, actions: [] });
+    }
+
+    if (stepsOnly) {
+      information.push({ id: 'more-steps', tone: 'info', title: BANNER.moreStepsTitle(depth), message: BANNER.moreStepsMessage, actions: depth < MAX_DEPTH ? [{ id: 'more-steps', label: BANNER.moreSteps(depth + 1) }] : [] });
     }
   }
 
   if (axis.coverage === 'failed') {
-    banners.push({ id: 'compare-coverage-failed', tone: 'warning', title: undefined, message: COMPARE.coverageFailed, actions: [{ id: 'retry-coverage', label: BANNER.retry }] });
+    warnings.push({ id: 'compare-coverage-failed', tone: 'warning', title: undefined, message: COMPARE.coverageFailed, actions: [{ id: 'retry-coverage', label: BANNER.retry }] });
   }
 
   if (compare.view.kind === 'ready' && state.graph.kind === 'ready' && state.graph.stale !== undefined) {
-    banners.push({ id: 'stale', tone: 'warning', title: BANNER.staleTitle, message: `${BANNER.staleMessage(say.ago(state.graph.data.readAt))} ${problemLine(state.graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] });
+    warnings.push({ id: 'stale', tone: 'warning', title: BANNER.staleTitle, message: `${BANNER.staleMessage(say.ago(state.graph.data.readAt))} ${problemLine(state.graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] });
   }
 
-  return banners;
+  return [...warnings, ...information.slice(0, 1)];
 }
 
 /** The host's own sentence for a problem, or its title when it gave none. */

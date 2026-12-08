@@ -10,10 +10,16 @@ const CATALOG = { provider: 'acme', revision: 'r1', coverage: { kind: 'complete'
 describe('the names of the kinds', () => {
   it('are the types the plugin’s catalog names, by the name it gives them, and the type’s own token when it gives none', async () => {
     const catalog = vi.fn(() => cancellable(Promise.resolve(CATALOG), () => undefined));
-    const names = await createKindsPort({ catalog })('acme', 'north');
+    const { names } = await createKindsPort({ catalog })('acme', 'north');
 
     expect([...names]).toEqual([['widgets', 'Widget'], ['bare', 'bare']]);
     expect(catalog).toHaveBeenCalledWith('acme', { connection: 'north' });
+  });
+
+  it('come with the provider that serves them, which the address of a resource names', async () => {
+    const { provider } = await createKindsPort({ catalog: () => cancellable(Promise.resolve(CATALOG), () => undefined) })('acme', 'north');
+
+    expect(provider).toBe('acme');
   });
 
   it('end the call in flight when the read is cancelled', () => {

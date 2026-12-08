@@ -1,22 +1,29 @@
-import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type TimeSpan } from '@omniviewdev/kit';
-import type { GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
+import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type CodeEditorMarker, type TimeSpan } from '@omniviewdev/kit';
+import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryStatementRequest, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v1';
 import type { PageMemory } from '../../page';
 import type { ConnectionsStore, HostConnection } from '../../plugins/host/connections';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { Json, Params } from '../../shell/core/tabs/types';
 import { addressKeyOf, MAX_DEPTH, paramsOf, requestOf, sameRequest, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
-import { relationshipWord } from '../words';
+import { relationshipWord, STATEMENT } from '../words';
 import { changeRowsOf, compareOf, gapsIn, type ChangeRows, type CompareData, type CompareRead } from './compare';
 import { defaultSelection, detailOf, rowsOf, spansOf, type Entry, type HistoryRows, type VersionDetail } from './history';
+import { normalised } from './diagnostic';
 import { detailsOf, goneOf, inspectEdge, inspectNode, type Details, type EdgeInspector, type NodeInspector } from './inspector';
+import { carriersFrom, CARRIERS_STATEMENT, type Carrier } from './carriers';
+import { joinsFrom, JOINS_STATEMENT, type Join } from './joins';
 import { cancellable, createLane, type Cancellable } from './lane';
 import { problemOf, type Problem } from './problem';
 import { sceneOf, type Scene } from './scene';
+import { answerOf, failureOf, type Sent, type StatementView } from './statement';
 import type { ZoneMode } from './time';
+import { isStrings } from './wire';
 import type {
   Access,
+  AdvancedState,
   AxisView,
+  CatalogView,
   Choice,
   CompareDetail,
   CompareState,
@@ -73,6 +80,13 @@ export const CHANGES_PAGE = 1_000;
 export const CHANGES_PAGES = 4;
 /** The depth the page uses when neither the route nor the history says one. */
 const FALLBACK_DEPTH = 2;
+/** The most rows a statement is asked for: the host's own default, which the table is made for. */
+export const STATEMENT_ROWS = 1_000;
+/** How long typing in the editor rests before the tab's memory holds what was typed. */
+export const REMEMBER_MS = 500;
+/** The longest statement the host reads, in bytes. */
+const STATEMENT_BYTES = 16 * 1024;
+const NO_MARKERS: readonly CodeEditorMarker[] = Object.freeze([]);
 
 export type GraphSnapshot = {
   readonly request: GraphRequest;
@@ -102,6 +116,8 @@ export type GraphSnapshot = {
   readonly history: HistoryView;
   /** What the comparison of the graph at two times is, while the route names two: its reads, the list of changes, and what is selected in it. */
   readonly compare: CompareState;
+  /** What the Advanced view is: the statement, what came of running it, and what the history holds. */
+  readonly advanced: AdvancedState;
 };
 
 export type GraphModelDeps = {
@@ -149,6 +165,8 @@ export type GraphModel = {
   readonly setCompare: (on: boolean) => void;
   /** Moves the two times of the comparison: the earlier, and the later (`live` for now). */
   readonly setWindow: (from: string, to: string) => void;
+  /** Closes the note that says what a comparison compares, for good in this tab. */
+  readonly dismissCompareNote: () => void;
   /** Chooses, on the graph, what a row of the list of changes stands for. */
   readonly selectChange: (id: string) => void;
   readonly toggleKind: (type: string) => void;
@@ -163,19 +181,25 @@ export type GraphModel = {
   readonly setFinderRemoved: (on: boolean) => void;
   /** Asks for the next page of what the finder found: its matches are added to the list. */
   readonly findMore: () => void;
-  /** Asks again for what failed: `access`, `graph`, `coverage`, `changes`, `details` or `finder`, and the versions the History view reads (`history`) and the gaps among them (`gaps`). */
-  readonly retry: (what: 'access' | 'graph' | 'coverage' | 'changes' | 'details' | 'finder' | 'history' | 'gaps') => void;
+  /** The statement in the editor changed. What a refusal pointed at no longer describes it, so the next snapshot has no markers. */
+  readonly setStatement: (text: string) => void;
+  /** Chooses the time a statement reads as of: the time the page shows (now when it shows now), or now. */
+  readonly setStatementAt: (at: UiState['statementAt']) => void;
+  /** Runs the statement in the editor over what the connection records, and ends the run before it. An empty statement is not sent. */
+  readonly runStatement: () => void;
+  /** Ends the run in flight: nothing is delivered for it, and the page says it was cancelled. */
+  readonly cancelStatement: () => void;
+  /** Asks again for what failed: `access`, `graph`, `coverage`, `changes`, `details` or `finder`, the versions the History view reads (`history`) and the gaps among them (`gaps`), and what the Advanced view lists (`catalog`). */
+  readonly retry: (what: 'access' | 'graph' | 'coverage' | 'changes' | 'details' | 'finder' | 'history' | 'gaps' | 'catalog') => void;
   /** Turns recording on for the connection the page is about, and reads again. */
   readonly turnOn: () => Promise<void>;
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined });
-
-const isStrings = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === 'string');
+const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, compareNoteDismissed: false, statementAt: 'shown' });
 
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
-function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection } {
+function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly statement: string } {
   const memory = typeof held === 'object' && held !== null ? (held as Record<string, unknown>) : {};
   const selection = memory.selection;
   const kept = typeof selection === 'object' && selection !== null ? (selection as Record<string, unknown>) : undefined;
@@ -190,8 +214,11 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       preset: isRangePresetValue(memory.preset) ? memory.preset : DEFAULT_UI.preset,
       finderType: typeof memory.finderType === 'string' ? memory.finderType : undefined,
       finderRemoved: typeof memory.finderRemoved === 'boolean' ? memory.finderRemoved : undefined,
+      compareNoteDismissed: memory.compareNoteDismissed === true,
+      statementAt: memory.statementAt === 'live' ? 'live' : 'shown',
     },
     selection: (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string' ? { kind: kept.kind, id: kept.id } : undefined,
+    statement: typeof memory.statement === 'string' ? memory.statement : '',
   };
 }
 
@@ -321,10 +348,24 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   // Counters that make a read ask again for what is otherwise the same: a refresh while following live, and a retry of a failure.
   let refreshes = 0;
-  const retries = { access: 0, graph: 0, coverage: 0, changes: 0, details: 0, finder: 0, history: 0, gaps: 0 };
+  const retries = { access: 0, graph: 0, coverage: 0, changes: 0, details: 0, finder: 0, history: 0, gaps: 0, catalog: 0 };
   /** What the last graph read was for, apart from refreshes: a read for the same base that is asked again keeps drawing the last answer while it runs. */
   let graphBase = '';
   let tick = 0;
+  /** The statement in the editor: the page's own while the person types, and the tab's memory holds it when typing rests. */
+  let statementText = remembered.statement;
+  /** What the last run sent, what came of it, and how many runs there were: the key of the one in flight. */
+  let statementSent: Sent | undefined;
+  let statementView: StatementView = { kind: 'idle' };
+  let statementRuns = 0;
+  let catalog: CatalogView = { kind: 'idle' };
+  /** How the kinds of the connection are joined, as the history says it: what the examples are made from. None until it says, and when it never does. */
+  let joins: readonly Join[] = [];
+  /** Which kinds of the connection carry which label keys, as the history says it: what the example of a label is made from. None until it says, and when it never does. */
+  let carriers: readonly Carrier[] = [];
+  /** The provider that serves the kinds of the connection: what the address of a resource of an answer names. */
+  let kindProvider = '';
+  let rememberRest: (() => void) | undefined;
 
   // ---- Lanes ----
   const infoLane = createLane((asked: { readonly pluginID: string; readonly connection: string }) => history.info({ pluginID: asked.pluginID, route: { connection: asked.connection } }));
@@ -339,8 +380,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const gapsLane = createLane((asked: Parameters<HistoryPort['coverage']>[0]) => history.coverage(asked));
   const compareLane = createLane((asked: CompareAsk) => readCompare(history, asked, CHANGES_PAGES));
   const compareDetailLane = createLane((asked: { readonly at: GraphHistoryRequest; readonly newest: GraphHistoryRequest | undefined }) => versionsRead(history, asked.at, asked.newest));
+  const statementLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
+  const catalogLane = createLane((asked: GraphHistoryCatalogRequest) => history.catalog(asked));
+  const joinsLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
+  const carriersLane = createLane((asked: GraphHistoryStatementRequest) => history.statement(asked));
   /** Every lane, to end them all. */
-  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, compareLane, compareDetailLane];
+  const lanes: ReadonlyArray<{ readonly stop: () => void }> = [infoLane, kindsLane, graphLane, coverageLane, changesLane, detailsLane, findLane, goneLane, historyLane, gapsLane, compareLane, compareDetailLane, statementLane, catalogLane, joinsLane, carriersLane];
   let findRest: (() => void) | undefined;
 
   // ---- Derived ----
@@ -512,6 +557,23 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return { view: compareView, rows, gaps, selectedRowId, detail: compareDetail };
   };
 
+  /** What the Advanced view is. A refusal's markers are the ones of the text that was refused: once the text is another they are none, and while it is the same they are the same array, so the editor does not draw them again. */
+  const advancedNow = (): AdvancedState => {
+    const changed = statementSent !== undefined && normalised(statementText) !== statementSent.text;
+    return {
+      text: statementText,
+      sent: statementSent,
+      view: statementView,
+      markers: statementView.kind === 'refused' && !changed ? statementView.markers : NO_MARKERS,
+      changed,
+      at: ui.statementAt === 'live' ? '' : (request.at ?? ''),
+      catalog,
+      joins,
+      carriers,
+      provider: kindProvider,
+    };
+  };
+
   const build = (): GraphSnapshot => {
     const view = setupFor();
     const access = accessOf(view);
@@ -555,6 +617,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       centreGone: gone,
       history: historyOf(access),
       compare: compareStateNow(),
+      advanced: advancedNow(),
       finder: finderOf(access),
       ui,
       now: nowInstant,
@@ -570,7 +633,22 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   };
 
   const remember = (): void => {
-    memory.write({ ...ui, selection });
+    memory.write({ ...ui, statement: statementText, selection });
+  };
+
+  /** Typing writes into the tab's memory when it rests, and what is typed last is written when the page goes. */
+  const rememberSoon = (): void => {
+    rememberRest?.();
+    rememberRest = timers.after(REMEMBER_MS, () => {
+      rememberRest = undefined;
+      remember();
+    });
+  };
+
+  const rememberNow = (): void => {
+    rememberRest?.();
+    rememberRest = undefined;
+    remember();
   };
 
   // ---- Reads ----
@@ -615,7 +693,50 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
     kindsLane.start(key, { plugin: request.plugin, connection: request.connection }, (outcome) => {
       // The names are for reading: a catalog that cannot be read leaves each type under its own token, and nothing else is lost.
-      kindNames = outcome.ok ? outcome.answer : new Map();
+      kindNames = outcome.ok ? outcome.answer.names : new Map();
+      kindProvider = outcome.ok ? outcome.answer.provider : '';
+      emit();
+    });
+  };
+
+  const syncCatalog = (access: Access): void => {
+    if (request.view !== 'advanced' || access.kind !== 'ready') {
+      catalogLane.stop();
+      joinsLane.stop();
+      carriersLane.stop();
+      return;
+    }
+
+    const key = JSON.stringify([request.plugin, request.connection, retries.catalog, refreshes]);
+    if (catalogLane.key() === key) {
+      return;
+    }
+
+    // A first answer is waited for; a later one leaves the last list in place until it comes, and a later one that fails leaves it in place and says so.
+    if (catalog.kind !== 'ready') {
+      catalog = { kind: 'loading' };
+    }
+
+    catalogLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } } }, (outcome) => {
+      if (outcome.ok) {
+        catalog = { kind: 'ready', catalog: outcome.answer, stale: undefined };
+      } else {
+        const problem = problemOf(outcome.error);
+        catalog = catalog.kind === 'ready' ? { ...catalog, stale: problem } : { kind: 'failed', problem };
+      }
+
+      emit();
+    });
+
+    // How the kinds are joined makes the examples and nothing else: a read that fails leaves what was read before, and none at all leaves the examples that need no join.
+    joinsLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } }, text: JOINS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
+      joins = outcome.ok ? joinsFrom(outcome.answer) : joins;
+      emit();
+    });
+
+    // Which kinds carry which label keys makes the example of a label and nothing else: a read that fails leaves what was read before, and none at all leaves the examples without it.
+    carriersLane.start(key, { target: { pluginID: request.plugin, route: { connection: request.connection } }, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
+      carriers = outcome.ok ? carriersFrom(outcome.answer) : carriers;
       emit();
     });
   };
@@ -993,6 +1114,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     syncHistory(access);
     syncCompareDetail(access);
     syncFinder(access);
+    syncCatalog(access);
   }
 
   /** Forgets what was read for a connection when the page is about another: nothing of one connection is drawn in another. */
@@ -1030,6 +1152,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     finderAuto = false;
     selection = undefined;
     turningOn = { busy: false, failed: false };
+    statementSent = undefined;
+    statementView = { kind: 'idle' };
+    catalog = { kind: 'idle' };
+    joins = [];
+    carriers = [];
+    kindProvider = '';
   };
 
   /** Makes `next` what the page shows, and tells the route when the person did it. */
@@ -1117,6 +1245,12 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
           lane.stop();
         }
 
+        // A statement that was running is ended with the page, and says so when the page comes back.
+        if (statementView.kind === 'running') {
+          statementView = { kind: 'cancelled' };
+        }
+
+        rememberNow();
         findRest?.();
         findRest = undefined;
       };
@@ -1185,7 +1319,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         selection = undefined;
       }
 
-      move({ ...request, view: next, ...(picked === undefined ? {} : { resource: picked }) }, 'push');
+      // A statement reads as of one time: leaving a comparison for it keeps the later end, as turning the comparison off does.
+      const single = next === 'advanced' && request.compare !== undefined ? { at: request.compare === 'live' ? undefined : request.compare, compare: undefined } : {};
+      move({ ...request, view: next, ...(picked === undefined ? {} : { resource: picked }), ...single }, 'push');
     },
     selectVersion: (id) => {
       historySelected = id ?? null;
@@ -1221,6 +1357,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       nowMs = clock.now();
       // A later end at or after now is the live end: the comparison then follows it.
       move({ ...request, at: from, compare: (parseInstant(to) ?? 0n) >= (parseInstant(instantNow()) ?? 0n) ? 'live' : to }, 'replace');
+    },
+    dismissCompareNote: () => {
+      press((held) => ({ ...held, compareNoteDismissed: true }));
     },
     selectChange: (id) => {
       const target = compareStateNow().rows?.targets.get(id);
@@ -1297,6 +1436,55 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       finderRound = { pages: 0, gained: 0 };
       finderCursor = finderNext;
       sync();
+      emit();
+    },
+    setStatement: (text) => {
+      if (text === statementText) {
+        return;
+      }
+
+      statementText = text;
+      rememberSoon();
+      emit();
+    },
+    setStatementAt: (at) => {
+      press((held) => ({ ...held, statementAt: at }));
+    },
+    runStatement: () => {
+      const access = accessOf(setupFor());
+      const text = normalised(statementText);
+      if (access.kind !== 'ready' || request.view !== 'advanced' || text.trim() === '') {
+        return;
+      }
+
+      const sent: Sent = { text, at: ui.statementAt === 'live' ? '' : (request.at ?? '') };
+      statementSent = sent;
+      rememberNow();
+      const bytes = new TextEncoder().encode(text).length;
+      if (bytes > STATEMENT_BYTES) {
+        statementLane.stop();
+        statementView = { kind: 'failed', problem: { kind: 'other', title: STATEMENT.tooLong.title, detail: STATEMENT.tooLong.detail(Math.ceil(bytes / 1024)), requestId: undefined } };
+        emit();
+        return;
+      }
+
+      statementRuns += 1;
+      statementView = { kind: 'running' };
+      const started = clock.tick();
+      statementLane.start(String(statementRuns), { target: { pluginID: request.plugin, route: { connection: request.connection } }, text, at: sent.at, explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
+        const now = accessOf(setupFor());
+        statementView = outcome.ok ? answerOf(outcome.answer, sent, Math.max(0, Math.round(clock.tick() - started))) : failureOf(problemOf(outcome.error), sent, now.kind === 'ready' ? now.historyStart : '');
+        emit();
+      });
+      emit();
+    },
+    cancelStatement: () => {
+      if (statementView.kind !== 'running') {
+        return;
+      }
+
+      statementLane.stop();
+      statementView = { kind: 'cancelled' };
       emit();
     },
     retry: (what) => {

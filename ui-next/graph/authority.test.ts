@@ -51,6 +51,8 @@ function history() {
       finds.push(request);
       return deferred<GraphHistoryMatches>();
     },
+    statement: () => deferred(),
+    catalog: () => deferred(),
   };
   return { port, info, neighbourhoods, versionReads, finds };
 }

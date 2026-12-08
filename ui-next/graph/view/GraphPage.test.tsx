@@ -705,13 +705,40 @@ describe('the Graph page: the comparison of two times', () => {
     await comparing();
 
     expect(screen.getByRole('switch', { name: 'Compare two times', checked: true })).toBeDefined();
-    expect(screen.getByText('What is compared')).toBeDefined();
-    expect(screen.getByText(/^Only what is around the centre at the earlier time or at the later one is compared\. A resource that was joined to it only for a while between them is not here/u)).toBeDefined();
+    expect(screen.getByText('Only what is around the centre at the earlier time or at the later one is compared.')).toBeDefined();
     expect(screen.getByRole('listbox', { name: /^Changes between/u })).toBeDefined();
     expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(2);
     for (const count of ['1 added', '1 removed', '1 changed']) {
       expect(screen.getByText(count)).toBeDefined();
     }
+  });
+
+  it('says what is compared in a line of its own, with the rest behind More, and closes the note for good when it is dismissed', async () => {
+    await comparing();
+    const user = userEvent.setup();
+
+    // One line: the rest is held back, and nothing of it is read until it is asked for.
+    expect(screen.queryByText(/A resource that was joined to it only for a while between them is not here/u)).toBeNull();
+    expect(screen.queryByText('What is compared')).toBeNull();
+    await act(async () => {
+      await user.click(screen.getByRole('button', { name: 'More' }));
+    });
+    expect(screen.getByText(/A resource that was joined to it only for a while between them is not here, and a change to it is not listed\./u)).toBeDefined();
+
+    await act(async () => {
+      await user.click(screen.getByRole('button', { name: 'Dismiss this note' }));
+    });
+    expect(screen.queryByText('Only what is around the centre at the earlier time or at the later one is compared.')).toBeNull();
+
+    // It does not come back when the comparison is turned off and on again.
+    await act(async () => {
+      await user.click(screen.getByRole('switch', { name: 'Compare two times' }));
+    });
+    await act(async () => {
+      await user.click(screen.getByRole('switch', { name: 'Compare two times' }));
+    });
+    expect(screen.getByRole('switch', { name: 'Compare two times', checked: true })).toBeDefined();
+    expect(screen.queryByText('Only what is around the centre at the earlier time or at the later one is compared.')).toBeNull();
   });
 
   it('says no change was found, and not that nothing changed, when part of what it compares was not observed; and that nothing changed only when all of it was', async () => {

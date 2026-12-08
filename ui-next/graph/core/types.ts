@@ -1,5 +1,7 @@
-import type { RangePresetValue, TimeBand, TimeBucket, TimeSpan } from '@omniviewdev/kit';
+import type { CodeEditorMarker, RangePresetValue, TimeBand, TimeBucket, TimeSpan } from '@omniviewdev/kit';
 import type {
+  GraphHistoryCatalog,
+  GraphHistoryCatalogRequest,
   GraphHistoryChanges,
   GraphHistoryChangesRequest,
   GraphHistoryCoverage,
@@ -14,15 +16,20 @@ import type {
   GraphHistoryNodeState,
   GraphHistoryRecording,
   GraphHistoryRequest,
+  GraphHistoryStatementRequest,
+  GraphHistoryStatementResult,
   GraphHistoryVersion,
   GraphHistoryVersions,
   ResourceAddress,
 } from '@omniviewdev/runtime/models';
+import type { Carrier } from './carriers';
 import type { ChangeRows, CompareData } from './compare';
 import type { HistoryRows, VersionDetail } from './history';
 import type { Details, Gone, When } from './inspector';
+import type { Join } from './joins';
 import type { Cancellable } from './lane';
 import type { Problem } from './problem';
+import type { Sent, StatementView } from './statement';
 import type { ZoneMode } from './time';
 
 // The vocabulary of the Graph page's model: what it asks of the host (ports), and what it tells the view (the snapshot). Everything here is plain data or a function; the model that makes the snapshots is `model.ts`.
@@ -38,6 +45,10 @@ export type HistoryPort = {
   readonly history: (request: GraphHistoryRequest) => Cancellable<GraphHistoryVersions>;
   /** The resources of one kind whose names begin with a prefix, as of a time (now when none is given), a page at a time. */
   readonly find: (request: GraphHistoryFindRequest) => Cancellable<GraphHistoryMatches>;
+  /** One read-only statement, run over what the connection records. */
+  readonly statement: (request: GraphHistoryStatementRequest) => Cancellable<GraphHistoryStatementResult>;
+  /** What the history of the connection holds: its kinds, relationships and label keys, with how many of each. */
+  readonly catalog: (request: GraphHistoryCatalogRequest) => Cancellable<GraphHistoryCatalog>;
 };
 
 /**
@@ -46,8 +57,10 @@ export type HistoryPort = {
  */
 export type Found = { readonly address: ResourceAddress; readonly addressKey: string; readonly state: GraphHistoryNodeState; readonly removed: When | undefined };
 
-/** What the page asks of a connection's plugin besides the history: the names of its kinds, from its catalog, by the type token the history names them with. */
-export type KindsPort = (plugin: string, connection: string) => Cancellable<ReadonlyMap<string, string>>;
+/** What the page asks of a connection's plugin besides the history: the names of its kinds, from its catalog, by the type token the history names them with, and the provider that serves them (what the address of a resource names). */
+export type Kinds = { readonly provider: string; readonly names: ReadonlyMap<string, string> };
+
+export type KindsPort = (plugin: string, connection: string) => Cancellable<Kinds>;
 
 /** Timers the model runs on, so that a test chooses when they fire. Each answers the function that cancels it. */
 export type Timers = {
@@ -249,6 +262,40 @@ export type UiState = {
   readonly finderType: string | undefined;
   /** The person's choice of whether the finder includes the resources that were removed; `undefined` leaves it to the page (on while a name is typed). */
   readonly finderRemoved: boolean | undefined;
+  /** The person closed the note that says what a comparison compares: it does not come back in this tab. */
+  readonly compareNoteDismissed: boolean;
+  /** The time a statement reads as of: the time the page shows (`shown`; now when it shows now), or now (`live`). */
+  readonly statementAt: 'shown' | 'live';
+};
+
+/** What the Advanced view reads of the history besides the statement: what it holds, with how many of each. */
+export type CatalogView =
+  | { readonly kind: 'idle' }
+  | { readonly kind: 'loading' }
+  /** `stale`: it was read again and that failed, and what is listed is the list read before. */
+  | { readonly kind: 'ready'; readonly catalog: GraphHistoryCatalog; readonly stale: Problem | undefined }
+  | { readonly kind: 'failed'; readonly problem: Problem };
+
+/** What the Advanced view is: the statement in the editor, what came of running it, and what the history holds. */
+export type AdvancedState = {
+  /** The text in the editor. */
+  readonly text: string;
+  /** What the last run sent. Nothing before the first. */
+  readonly sent: Sent | undefined;
+  readonly view: StatementView;
+  /** Where the refusal points in the text, while the text is the one that was refused: the first edit clears them. */
+  readonly markers: readonly CodeEditorMarker[];
+  /** The text in the editor is not the text of the last run. */
+  readonly changed: boolean;
+  /** The time a run now reads as of; empty for now. */
+  readonly at: string;
+  readonly catalog: CatalogView;
+  /** How the kinds are joined, which the examples are made from; none until the history says, and when it never does. */
+  readonly joins: readonly Join[];
+  /** Which kinds carry which label keys, which the example of a label is made from; none until the history says, and when it never does. */
+  readonly carriers: readonly Carrier[];
+  /** The provider of the connection's kinds, which the address of a resource of an answer names; empty while it is not known. */
+  readonly provider: string;
 };
 
 export type InspectorView = { readonly selection: Selection; readonly details: Details | undefined };

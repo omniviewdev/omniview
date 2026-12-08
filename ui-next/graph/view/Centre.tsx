@@ -3,8 +3,9 @@ import { useId } from 'react';
 import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
 import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, TOOLBAR } from '../words';
+import { AdvancedPanel } from './AdvancedCentre';
 import { Banners } from './Banners';
-import { CompareToggle, RangeAxis } from './Compare';
+import { CompareNote, CompareToggle, RangeAxis } from './Compare';
 import { HistoryPanel } from './HistoryCentre';
 import styles from './Page.module.css';
 import { AccessScreen } from './States';
@@ -194,9 +195,6 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
       case 'start-of-history':
         model.setInstant(state.access.kind === 'ready' ? state.access.historyStart : 'live');
         break;
-      case 'exit-compare':
-        model.setCompare(false);
-        break;
     }
   };
 
@@ -205,6 +203,7 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
       <div className={styles.toolbar}>
         <Toolbar model={model} state={state} />
       </div>
+      {comparing ? <CompareNote model={model} state={state} /> : null}
       <Banners banners={banners} run={run} />
       <div className={styles.canvas}>
         <Canvas model={model} state={state} say={say} plan={plan} time={time} />
@@ -227,6 +226,20 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
   );
 }
 
+/** The panel of the view that is shown, and the name of the landmark it is. */
+const LANDMARKS = { explore: LANDMARK.canvas, history: LANDMARK.versions, advanced: LANDMARK.advanced } as const;
+
+function Panel(props: CentreProps) {
+  switch (props.state.request.view) {
+    case 'history':
+      return <HistoryPanel model={props.model} state={props.state} timeZone={props.timeZone} />;
+    case 'advanced':
+      return <AdvancedPanel model={props.model} state={props.state} say={props.say} />;
+    case 'explore':
+      return <ExplorePanel {...props} />;
+  }
+}
+
 export function Centre(props: CentreProps) {
   const tabs = useId();
   const { model, state } = props;
@@ -240,12 +253,12 @@ export function Centre(props: CentreProps) {
 
   const { view } = state.request;
   return (
-    <section className={styles.centre} aria-label={view === 'history' ? LANDMARK.versions : LANDMARK.canvas}>
+    <section className={styles.centre} aria-label={LANDMARKS[view]}>
       <div className={styles.views}>
         <ViewTabs id={tabs} model={model} state={state} />
       </div>
       <TabPanel id={tabs} selected={view} data-graph-panel="">
-        {view === 'history' ? <HistoryPanel model={model} state={state} timeZone={props.timeZone} /> : <ExplorePanel {...props} />}
+        <Panel {...props} />
       </TabPanel>
     </section>
   );

@@ -1,4 +1,6 @@
 import type {
+  GraphHistoryCatalog,
+  GraphHistoryCatalogRequest,
   GraphHistoryChanges,
   GraphHistoryChangesRequest,
   GraphHistoryCoverage,
@@ -17,6 +19,8 @@ import type {
   GraphHistoryRecording,
   GraphHistoryRequest,
   GraphHistoryResource,
+  GraphHistoryStatementRequest,
+  GraphHistoryStatementResult,
   GraphHistoryTruncation,
   GraphHistoryVersion,
   GraphHistoryVersions,
@@ -28,8 +32,10 @@ import type { HostConnection } from '../plugins/host/connections';
 import type { RecordedState } from '../shell/settings/model/recordedConnections';
 import type { Json } from '../shell/core/tabs/types';
 import { createGraphModel, type GraphModel, type GraphModelDeps } from './core/model';
+import { CARRIERS_STATEMENT } from './core/carriers';
+import { JOINS_STATEMENT } from './core/joins';
 import { instantFromMillis } from '@omniviewdev/kit';
-import type { Cancellable } from './core/lane';
+import { cancellable, type Cancellable } from './core/lane';
 import type { HistoryPort, KindsPort } from './core/types';
 import { addressKeyOf, paramsOf, type GraphRequest } from './route';
 
@@ -190,12 +196,23 @@ export function fakeHistory() {
     coverage: [] as Array<Call<GraphHistoryCoverageRequest, GraphHistoryCoverageResult>>,
     history: [] as Array<Call<GraphHistoryRequest, GraphHistoryVersions>>,
     find: [] as Array<Call<GraphHistoryFindRequest, GraphHistoryMatches>>,
+    /** The statements a person ran. */
+    statement: [] as Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>,
+    /** The statement the page makes itself, to read how the kinds are joined (`JOINS_STATEMENT`): kept apart, so that the runs of a person are the same whether the list of what is recorded was read or not. */
+    joins: [] as Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>,
+    /** The same, for which kinds carry which label keys (`CARRIERS_STATEMENT`). */
+    carriers: [] as Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>,
+    catalog: [] as Array<Call<GraphHistoryCatalogRequest, GraphHistoryCatalog>>,
   };
   const make = <Request, Answer>(list: Array<Call<Request, Answer>>) => (request: Request): Cancellable<Answer> => {
     const call = Object.assign(deferred<Answer>(), { request });
     list.push(call);
     return call;
   };
+
+  const runs = make(calls.statement);
+  const joins = make(calls.joins);
+  const carriers = make(calls.carriers);
 
   const port: HistoryPort = {
     info: make(calls.info),
@@ -204,17 +221,62 @@ export function fakeHistory() {
     coverage: make(calls.coverage),
     history: make(calls.history),
     find: make(calls.find),
+    statement: (request) => (request.text === JOINS_STATEMENT ? joins(request) : request.text === CARRIERS_STATEMENT ? carriers(request) : runs(request)),
+    catalog: make(calls.catalog),
   };
   return { port, calls };
 }
 
+/** An instant of the wire, as the history writes one in an answer to a statement. */
+export const WIRE_TIME = '2026-11-17T03:00:00.000000Z';
+
+/** A resource of the graph of an answer to a statement. One with no `valid_from` is one that only a relationship names. */
+export const wireNode = (kind: string, name: string, scope = 'region=checkout', recorded = true) => ({
+  id: `${kind}/${name}`,
+  ref: { env: 'e1', kind, scope, name },
+  ...(recorded ? { valid_from: '2026-11-17T02:14:00.000000Z' } : {}),
+  labels: {},
+  withheld_labels: [],
+  attrs: {},
+});
+
+/** The meta of an answer to a statement: read now, nothing cut, nothing left out. */
+export const wireMeta = (over: Record<string, unknown> = {}) => ({ as_of: WIRE_TIME, live: true, complete: true, truncated: [], cuts: [], limit_reached: false, partial: false, unobserved: [], unobserved_total: 0, budgets: { max_rows: 1000 }, notices: [], ...over });
+
+/** The answer to a statement, as the host passes it on: columns of `[name, type]`, rows of cells, the graph the cells name, and what the meta says. */
+export function answerRows(columns: ReadonlyArray<readonly [string, string]>, rows: ReadonlyArray<readonly unknown[]>, over: { readonly graph?: { readonly nodes: readonly unknown[]; readonly edges: readonly unknown[] }; readonly meta?: Record<string, unknown> } = {}): GraphHistoryStatementResult {
+  return {
+    envelopeVersion: 1,
+    envelope: { version: 1, columns: columns.map(([name, type]) => ({ name, type })), rows, graph: over.graph ?? { nodes: [], edges: [] }, meta: wireMeta(over.meta) },
+    diagnostic: null,
+  };
+}
+
+/** A statement the host refused, and what it says is wrong with it and where. */
+export const refusal = (message: string, line: number, column: number): GraphHistoryStatementResult => ({ envelopeVersion: 0, envelope: null, diagnostic: { message, line, column } });
+
+/** What the history of the connection holds: the kinds, relationships and label keys of the invented widgets. */
+export const catalogOf = (over: Partial<GraphHistoryCatalog> = {}): GraphHistoryCatalog => ({
+  types: [{ name: 'widgets', count: 12 }, { name: 'sprockets', count: 3 }],
+  relationships: [{ name: 'owns', count: 9 }, { name: 'runs_on', count: 2 }],
+  labelKeys: [{ name: 'app', count: 10 }],
+  coverage: COMPLETE,
+  truncation: { truncated: false, causes: [] },
+  ...over,
+});
+
 /** The plugin's catalog, answering nothing until the test says: each call is kept, in order. */
-export function fakeKinds() {
+export function fakeKinds(provider = PLUGIN) {
   const calls: Array<Deferred<ReadonlyMap<string, string>> & { readonly plugin: string; readonly connection: string }> = [];
   const port: KindsPort = (plugin, connection) => {
     const call = Object.assign(deferred<ReadonlyMap<string, string>>(), { plugin, connection });
     calls.push(call);
-    return call;
+    return cancellable(
+      Promise.resolve(call).then((names) => ({ provider, names })),
+      () => {
+        call.cancel();
+      },
+    );
   };
 
   return { port, calls };

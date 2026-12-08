@@ -13,7 +13,7 @@ import type {
   ResourceReference,
 } from '@omniviewdev/runtime/ui/v1';
 import { useSyncExternalStore } from 'react';
-import { GRAPH_PAGE, paramsOf } from '../../graph/route';
+import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import { isRecorded, type RecordedState } from '../../shell/settings/model/recordedConnections';
 
@@ -162,7 +162,8 @@ function handleFor(plugin: string, connection: string, reads: GraphHistoryReads,
         return { ok: false, reason: 'The request does not name a resource.' };
       }
 
-      return open(paramsOf({ plugin, connection, resource: request.reference.address, at: typeof request.at === 'string' && request.at !== '' ? request.at : undefined, depth: undefined, compare: undefined, view: 'explore' }));
+      // What the page opens on is its own default request, with what this handle chose: a field the page adds to its request is defaulted there, and not here.
+      return open(paramsOf({ ...NO_REQUEST, plugin, connection, resource: request.reference.address, at: typeof request.at === 'string' && request.at !== '' ? request.at : undefined }));
     },
   });
 }

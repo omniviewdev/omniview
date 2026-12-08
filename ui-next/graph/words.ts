@@ -24,6 +24,8 @@ export const LANDMARK = {
   toolbar: 'Graph view',
   versions: 'Versions of the resource',
   version: 'Version details',
+  advanced: 'Statements over the history',
+  catalogue: 'What is recorded',
 } as const;
 
 export const CONNECTION = {
@@ -126,6 +128,7 @@ export const VIEWS = {
   label: 'Views of the graph',
   explore: 'Explore',
   history: 'History',
+  advanced: 'Advanced',
 } as const;
 
 export const HISTORY = {
@@ -223,7 +226,6 @@ export const COMPARE = {
   endNow: 'Later time: now',
   /** What a mark says of the resource it is on, in a word. */
   mark: { added: 'Added', removed: 'Removed', changed: 'Changed' },
-  exit: 'Exit compare',
   beforeStart: 'A time before the history starts is a time nothing is known of: what is at the other time only is not marked as added or removed.',
   counts: {
     added: (count: number): string => `${String(count)} added`,
@@ -231,8 +233,13 @@ export const COMPARE = {
     changed: (count: number): string => `${String(count)} changed`,
   },
   legend: { added: 'Added: not there at the earlier time', removed: 'Removed: not there at the later time', changed: 'Changed between the two times' },
-  /** What every comparison says of what it compares, where it is shown: the limit of the read of the changes. */
-  limit: { title: 'What is compared', message: 'Only what is around the centre at the earlier time or at the later one is compared. A resource that was joined to it only for a while between them is not here, and a change to it is not listed.' },
+  /** What every comparison says of what it compares, once, in a line of its own where it is shown: the limit of the read of the changes, with the rest behind a button. The person can close it for good. */
+  note: {
+    message: 'Only what is around the centre at the earlier time or at the later one is compared.',
+    more: 'More',
+    details: 'A resource that was joined to it only for a while between them is not here, and a change to it is not listed.',
+    dismiss: 'Dismiss this note',
+  },
   changesCut: 'The history gave the first changes of this window and not all of them, so a resource drawn without a mark may have changed.',
   undated: 'A change that was found after a gap has no time of its own: its row says between which moments it happened.',
   gaps: (count: number): string => `${plural(count, 'stretch', 'stretches')} of this window ${count === 1 ? 'was' : 'were'} not observed. What changed in ${count === 1 ? 'it' : 'them'} is unknown, not absent.`,
@@ -583,3 +590,148 @@ export const stateWords = {
 
 /** The name of an identity dimension as a label: `region` is `Region`. */
 export const dimensionLabel = (dimension: string): string => `${dimension.charAt(0).toUpperCase()}${dimension.slice(1)}`;
+
+// ---- The Advanced view ----
+
+/** The statement a person runs over what was recorded, and what came of it. A statement only reads. */
+export const STATEMENT = {
+  landmark: 'Statement',
+  editor: 'Write a statement',
+  results: 'Result of the statement',
+  table: 'Rows of the answer',
+  footer: 'Statement result',
+  footerEnd: 'Statement read',
+  run: 'Run',
+  cancel: 'Cancel',
+  readOnly: 'Read-only',
+  readOnlyTip: 'A statement only reads. Nothing run here changes what was recorded.',
+  emptyReason: 'Write a statement to run it.',
+  nothingRunning: 'No statement is running.',
+  at: {
+    label: 'Time to read',
+    now: 'Reads as of now',
+    live: 'Now',
+    shown: (moment: string): string => `As of ${moment}`,
+  },
+  idle: { icon: 'code', title: 'Ask the history a question', hint: 'Write a statement over what was recorded, or start from an example, and run it with the button or with Command or Control and Enter. A statement only reads: it can’t change anything.' },
+  running: 'Running the statement…',
+  cancelled: { icon: 'circle-minus', title: 'The statement was cancelled', hint: 'Nothing was read.', again: 'Run again' },
+  denied: { icon: 'lock', title: 'This window can’t run statements', hint: 'Running a statement is not allowed in this window. The other views of the page still work.' },
+  failed: { title: 'The statement couldn’t be run', retry: 'Run again', whatValue: 'Running the statement' },
+  unreadable: { icon: 'triangle-alert', title: 'The answer can’t be shown', hint: 'The history answered, but not in a form Omniview can read, so none of it is drawn. Nothing is known about what it held.' },
+  version: (version: number): { readonly icon: 'triangle-alert'; readonly title: string; readonly hint: string } => ({
+    icon: 'triangle-alert',
+    title: 'The answer is in a form this version doesn’t know',
+    hint: `The history answered in form ${String(version)}, which this version of Omniview can’t read, so none of it is drawn. Update Omniview so that it and the history agree.`,
+  }),
+  beforeStart: (start: string): { readonly icon: 'clock'; readonly title: string; readonly hint: string; readonly action: string } => ({
+    icon: 'clock',
+    title: 'No history for this time',
+    hint: `History starts on ${start}. The statement was asked to read an earlier time, so there is nothing to read.`,
+    action: 'Read now',
+  }),
+  refused: {
+    title: 'The statement was refused',
+    place: (line: number, column: number): string => `Line ${String(line)}, character ${String(column)}.`,
+    placeLine: (line: number): string => `Line ${String(line)}.`,
+  },
+  tooLong: { title: 'The statement is too long', detail: (kib: number): string => `A statement is at most 16 KiB. This one is ${String(kib)} KiB.` },
+  changed: 'The statement was changed after it ran. What follows is the answer to the statement as it was.',
+  noRows: { icon: 'list-filter', title: 'No rows', complete: 'The statement ran, and nothing matched.', incomplete: 'Nothing was found in what could be read. The answer is not complete, so something may match.' },
+  footerRows: (count: number): { readonly value: string; readonly label: string } => ({ value: String(count), label: count === 1 ? 'row' : 'rows' }),
+  complete: 'Complete: nothing left out',
+  cutShort: 'Some are left out',
+  partialShort: 'Part of it was not observed',
+  limitShort: 'Held back by the statement’s own limit',
+  unsure: 'Not known to be complete',
+  asOf: (moment: string): string => `As of ${moment}`,
+  readNow: (moment: string): string => `Now, ${moment}`,
+  timeUnknown: 'The time it read is not known',
+  note: {
+    cutTitle: 'Some of the answer is left out',
+    partialTitle: 'Part of what was read was not observed',
+    partial: (kinds: readonly string[], others: boolean): string => `${kinds.join(', ')}${others ? ' and others' : ''} ${kinds.length === 1 && !others ? 'was' : 'were'} not observed for part of the time the statement reads, so rows may be missing: that is unknown, not absent.`,
+    partialUnnamed: 'Some of what the statement reads was not observed for part of the time it reads, so rows may be missing: that is unknown, not absent.',
+    limitTitle: 'The statement’s own limit applies',
+    limit: 'The statement says LIMIT, and it held back more rows. Raise it or take it away to see them.',
+    instantTitle: 'The time shown was not applied',
+    ignored: (moment: string): string => `This statement reads the state now, so it doesn’t take the time shown, ${moment}.`,
+    overridden: (moment: string): string => `The statement says AS OF ${moment}, which takes the place of the time shown.`,
+    /** A label of the statement is the name this page gives a kind, and the history names the kind by its token: `tokens` are written as a statement writes them. */
+    kindTitle: 'The history names kinds by their tokens',
+    kind: (name: string, tokens: readonly string[], others: boolean): string =>
+      tokens.length === 1 && !others
+        ? `The statement says “${name}”, which is how this page names a kind. A statement names it by its token, ${tokens.join('')}.`
+        : `The statement says “${name}”, which is how this page names more than one kind. A statement names one by its token: ${tokens.join(', ')}${others ? ' and others' : ''}.`,
+    use: (token: string): string => `Use ${token}`,
+  },
+  // The history names the bound that stopped a read, and a step on the way to the answer has bounds of its own: an answer short of its own limit on rows was cut by one of those, and is not said to have reached a limit it did not.
+  cut: (cause: string, answer: { readonly rows: number; readonly limit: number }): string => {
+    switch (cause) {
+      case 'rows':
+        return answer.rows >= answer.limit ? `The answer reached its limit of ${plural(answer.limit, 'row', 'rows')}, and more exist.` : 'A step of the statement stopped at its limit on rows, and more qualified, so rows that match may be missing. Narrow the statement to read them.';
+      case 'nodes':
+        return 'The statement reads more resources than one read holds.';
+      case 'edges':
+        return 'More relationships exist than one read holds.';
+      case 'fan_out':
+        return 'A resource has more connections than are followed.';
+      case 'depth':
+        return 'The statement follows connections only so far, and there are more beyond.';
+      case 'scan':
+        return 'The read stopped at its time limit before it had looked through everything.';
+      default:
+        return 'The read was cut by a limit.';
+    }
+  },
+} as const;
+
+/** What a cell of the answer says when it is not a value of its own. */
+export const CELL = {
+  none: 'No value',
+  noLabel: 'No such label',
+  withheld: 'Recorded by name only',
+  withheldTip: 'The resource carries this label, and the history doesn’t record its value.',
+  unknown: 'A value this version can’t show',
+  yes: 'true',
+  no: 'false',
+  notRecorded: 'Referred to by a relationship, and not recorded at this time',
+  relationship: (from: string, words: string, to: string): string => `${from} ${words} ${to}`,
+  path: (names: readonly string[]): string => names.join(' → '),
+  list: (items: readonly string[]): string => `[${items.join(', ')}]`,
+  map: (entries: ReadonlyArray<readonly [string, string]>): string => `{${entries.map(([key, value]) => `${key}: ${value}`).join(', ')}}`,
+  /** A resource by its kind and its name: what a sentence calls it. */
+  resource: (kind: string, name: string): string => `${kind} ${name}`,
+  /** Where a resource is, after its name: the values of its scope, in brackets, which the cell of a resource and a sentence that holds two say alike. */
+  place: (place: string): string => `(${place})`,
+  /** What the cell of a resource says after its name, muted: its kind, and where it is. */
+  kindAt: (kind: string, place: string): string => (place === '' ? kind : `${kind} (${place})`),
+  /** The whole address of a resource, as the tip of its cell says it, a line each. */
+  address: {
+    kind: (token: string): string => `Kind: ${token}`,
+    place: (dimension: string, value: string): string => `${dimensionLabel(dimension)}: ${value}`,
+  },
+} as const;
+
+/** What the history holds, as the pane beside the statement lists it. */
+export const CATALOGUE = {
+  loading: 'Reading what is recorded…',
+  failed: { title: 'What is recorded couldn’t be read', retry: 'Try again' },
+  stale: 'What is recorded couldn’t be read again. This is the list that was read before.',
+  note: 'Counts are for now.',
+  examples: 'Examples',
+  kinds: 'Kinds',
+  relationships: 'Relationships',
+  labelKeys: 'Label keys',
+  none: 'Nothing of this kind is recorded yet.',
+  cut: (shown: number): string => `The list holds the first ${String(shown)}: more are recorded.`,
+  partial: 'Part of what is recorded was not observed, so a count may be low: that is unknown, not absent.',
+  notRecorded: (words: readonly string[]): string => `Not recorded yet: ${words.join(', ')}.`,
+  example: {
+    some: { title: 'Some resources', detail: 'Any 25, with a link to each' },
+    list: (kind: string): { readonly title: string; readonly detail: string } => ({ title: `List ${kind}`, detail: 'Name and place' }),
+    joined: (kind: string): { readonly title: string; readonly detail: string } => ({ title: `What ${kind} is joined to`, detail: 'Each relationship, and what is at its other end' }),
+    relationship: (word: string): { readonly title: string; readonly detail: string } => ({ title: `Resources joined by “${word}”`, detail: 'The two ends of each' }),
+    label: (kind: string, key: string): { readonly title: string; readonly detail: string } => ({ title: `${kind} with the label “${key}”`, detail: 'Name, place and value' }),
+  },
+} as const;

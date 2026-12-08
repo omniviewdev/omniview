@@ -245,6 +245,16 @@ export type CodeEditorInitialFold = {
     readonly endLineNumber: number;
 };
 
+// @public
+export type CodeEditorMarker = {
+    readonly startLineNumber: number;
+    readonly startColumn: number;
+    readonly endLineNumber?: number | undefined;
+    readonly endColumn?: number | undefined;
+    readonly severity: 'error' | 'warning' | 'info';
+    readonly message: string;
+};
+
 // @public (undocumented)
 export type CodeEditorPresentation = {
     readonly value: string;
@@ -275,6 +285,9 @@ export type CodeEditorProps = {
     readonly presentation?: CodeEditorPresentation | undefined;
     readonly autoFocus?: boolean | undefined;
     readonly onDismiss?: (() => void) | undefined;
+    readonly markers?: readonly CodeEditorMarker[] | undefined;
+    readonly onRun?: (() => void) | undefined;
+    readonly wrap?: boolean | undefined;
 };
 
 // @public
@@ -722,8 +735,8 @@ export type DisclosureProps = {
     readonly children?: ReactNode;
 } & ExpandState & DataAttributes;
 
-// @public (undocumented)
-export type EditorLanguage = 'yaml' | 'json';
+// @public
+export type EditorLanguage = 'yaml' | 'json' | 'text';
 
 // @public (undocumented)
 export type EditorSchema = Readonly<Record<string, unknown>>;
@@ -2196,6 +2209,18 @@ export type MissingValueProps = {
 // @public
 export function Notice(input: NoticeProps): JSX.Element;
 
+// @public
+export type NoticeDetails = {
+    readonly text: string;
+    readonly label: string;
+} & ExpandState;
+
+// @public
+export type NoticeDismiss = {
+    readonly label: string;
+    readonly onDismiss: () => void;
+};
+
 // @public (undocumented)
 export type NoticeProps = {
     readonly tone?: NoticeTone | undefined;
@@ -2203,6 +2228,8 @@ export type NoticeProps = {
     readonly children: string;
     readonly live?: 'alert' | 'status' | undefined;
     readonly actions?: ReactNode;
+    readonly details?: NoticeDetails | undefined;
+    readonly dismiss?: NoticeDismiss | undefined;
 } & DataAttributes;
 
 // @public
