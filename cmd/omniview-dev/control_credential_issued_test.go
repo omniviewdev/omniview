@@ -226,8 +226,12 @@ func issuedAnswers() map[string]any {
 	values := map[string]string{"role": "view", "namespace": "team-a"}
 	made := recipe("issue-0123", "fixture token", devcontrol.CredentialLease{State: "idle"})
 	made.Issued.Issuer, made.Issued.IssuerParameters = "typed", values
+	made.Issued.Inputs = map[string]string{"vault": "TOKEN001"}
 	typed := recipe("issue-typed", "a typed one", devcontrol.CredentialLease{State: "active", Expires: &expires})
 	typed.Issued.Issuer, typed.Issued.IssuerParameters = "typed", values
+	// A credential that reads another, which is gone.
+	chained := recipe("issue-chained", "a chained one", devcontrol.CredentialLease{State: "needs-attention", Failure: "input-gone", Input: "vault"})
+	chained.Issued.Inputs = map[string]string{"vault": "TOKEN001"}
 	return map[string]any{
 		"credentials.issuers": []devcontrol.CredentialIssuer{
 			{Plugin: "fakevault", Issuer: "token", Produces: "core.bearer/v1", Serving: true, Reason: "", Parameters: []devcontrol.CredentialIssuerParameter{}},
@@ -236,7 +240,10 @@ func issuedAnswers() map[string]any {
 				Parameters: []devcontrol.CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Required: false, Format: ""}},
 			},
 			{Plugin: "oidc", Issuer: "sso", Produces: "core.bearer/v1", Serving: false, Reason: "asks-a-person"},
-			{Plugin: "vault", Issuer: "kv", Produces: "core.basic/v1", Serving: false, Reason: "needs-input"},
+			{
+				Plugin: "vault", Issuer: "kv", Produces: "core.basic/v1", Serving: true, Reason: "",
+				Inputs: []devcontrol.CredentialIssuerInput{{Name: "vault", Accepts: []string{"vault.token/v1", "core.bearer/v1"}}},
+			},
 			{Plugin: "cloud", Issuer: "role", Produces: "core.bearer/v1", Serving: false, Reason: "revokes"},
 		},
 		"credentials.candidates": []devcontrol.CredentialCandidate{
@@ -252,7 +259,7 @@ func issuedAnswers() map[string]any {
 			recipe("issue-active", "an active one", devcontrol.CredentialLease{State: "active", Expires: &expires}),
 			recipe("issue-parked", "a parked one", devcontrol.CredentialLease{State: "needs-attention"}),
 			recipe("issue-failing", "a failing one", devcontrol.CredentialLease{State: "issuing", Failure: "access-required"}),
-			typed,
+			typed, chained,
 			{ID: "BROKEN01", Plugin: "kubernetes", Label: "kept", Status: "damaged", Kind: ""},
 		},
 	}
@@ -281,10 +288,10 @@ func TestIssuedCredentialCommandsPrintTheAnswersOfTheService(t *testing.T) {
 		want  []string
 	}{
 		{[]string{"credentials", "issuers"}, "", []string{
-			"PLUGIN ISSUER PRODUCES SERVED PARAMETERS WHY NOT", "fakevault token core.bearer/v1 yes - -",
+			"PLUGIN ISSUER PRODUCES SERVED PARAMETERS WHY NOT INPUTS", "fakevault token core.bearer/v1 yes - - -",
 			"fakevault typed core.bearer/v1 yes role (required, format text), namespace -",
 			"oidc sso core.bearer/v1 no - asks-a-person: it may ask the user to sign in or to answer",
-			"vault kv core.basic/v1 no - needs-input: it takes other credentials as input",
+			"vault kv core.basic/v1 yes - - vault (vault.token/v1 or core.bearer/v1)",
 			"cloud role core.bearer/v1 no - revokes: its leases are revoked upstream",
 		}},
 		{[]string{"credentials", "candidates", "--issuer-plugin", "fakevault", "--issuer", "token"}, "", []string{
@@ -293,18 +300,19 @@ func TestIssuedCredentialCommandsPrintTheAnswersOfTheService(t *testing.T) {
 		}},
 		{append(issuedBase(), "--issuer-parameters-file", values), issuedParameters, []string{
 			"created issued credential issue-0123", "plugin: kubernetes", "issuer: fakevault/typed", "candidate: 2m-renewable", "max lease: 120 seconds",
-			"lease: idle", "issuer parameters:", "namespace = team-a", "role = view", "nothing is issued yet",
+			"lease: idle", "issuer parameters:", "namespace = team-a", "role = view", "inputs:", "vault = credential TOKEN001", "nothing is issued yet",
 		}},
 		{[]string{"credentials", "reset-recipe", "--plugin", "kubernetes", "--credential", "issue-0123"}, "", []string{
 			"reset: the host had stopped asking the issuer for credential issue-0123 of plugin kubernetes, and asks again now",
 		}},
 		{[]string{"credentials", "list", "--plugin", "kubernetes"}, "", []string{
-			"ID KIND TYPE LABEL STATUS ISSUER LEASE EXPIRES REVISION UPDATED PARAMETERS",
+			"ID KIND TYPE LABEL STATUS ISSUER LEASE EXPIRES REVISION UPDATED PARAMETERS INPUTS",
 			"STORED01 stored core.bearer/v1 kind reader ready - - - 3 2026-12-07T20:00:00Z -",
 			"issue-active issued core.bearer/v1 an active one ready fakevault/token active 2026-12-07T21:30:05Z - 2026-12-07T21:00:00Z -",
 			"issue-parked issued core.bearer/v1 a parked one needs-attention fakevault/token needs-attention - - 2026-12-07T21:00:00Z -",
 			"issue-failing issued core.bearer/v1 a failing one ready fakevault/token issuing (access-required) - - 2026-12-07T21:00:00Z -",
-			"issue-typed issued core.bearer/v1 a typed one ready fakevault/typed active 2026-12-07T21:30:05Z - 2026-12-07T21:00:00Z namespace=team-a, role=view",
+			"issue-typed issued core.bearer/v1 a typed one ready fakevault/typed active 2026-12-07T21:30:05Z - 2026-12-07T21:00:00Z namespace=team-a, role=view -",
+			"issue-chained issued core.bearer/v1 a chained one needs-attention fakevault/token needs-attention (input-gone: vault) - - 2026-12-07T21:00:00Z - vault=TOKEN001",
 			"BROKEN01 unknown kept damaged - - - 0",
 		}},
 	} {
@@ -407,7 +415,7 @@ func TestIssuedCredentialJSONOutputIsTheResponseEnvelope(t *testing.T) {
 	}
 	stdout, _, code = runCredentialCommand(t, root, "", "credentials", "list", "--plugin", "kubernetes", "--json")
 	var infos []devcontrol.CredentialInfo
-	if code != 0 || json.Unmarshal([]byte(stdout), &response) != nil || json.Unmarshal(response.Result, &infos) != nil || len(infos) != 6 {
+	if code != 0 || json.Unmarshal([]byte(stdout), &response) != nil || json.Unmarshal(response.Result, &infos) != nil || len(infos) != 7 {
 		t.Fatalf("a list is metadata in an envelope: exit %d, stdout %s", code, stdout)
 	}
 	for _, args := range [][]string{{"credentials", "issuers", "--json"}, {"credentials", "candidates", "--issuer-plugin", "fakevault", "--issuer", "token", "--json"}} {
@@ -558,6 +566,45 @@ func TestIssuedCredentialCommandHelp(t *testing.T) {
 				t.Errorf("%v: the help offers %q:\n%s", tt.args, missing, &out)
 			}
 		}
+	}
+}
+
+// The credentials that fill the inputs of an issuer come in as NAME=CREDENTIAL_ID, once for each input, and are sent as they are given; a
+// pair that is not one, and an input that is named twice, are refused before anything is sent, and a command that names none sends none.
+func TestTheInputsOfAnIssuerComeAsNameEqualsCredentialAndAreSentAsGiven(t *testing.T) {
+	command, err := parseControlCommandForTest(issuedBase("--input", "vault=TOKEN001", "--input", "audit=A=B"), strings.NewReader(issuedParameters), &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	params, ok := command.params.(devcontrol.CredentialCreateIssuedParams)
+	if !ok || !maps.Equal(params.Inputs, map[string]string{"vault": "TOKEN001", "audit": "A=B"}) {
+		t.Fatalf("wrong inputs: %+v", command.params)
+	}
+	if sent, _ := json.Marshal(params); !strings.Contains(string(sent), `"inputs":{"audit":"A=B","vault":"TOKEN001"}`) {
+		t.Fatalf("the inputs are not sent as they were given: %s", sent)
+	}
+
+	command, err = parseControlCommandForTest(issuedBase(), strings.NewReader(issuedParameters), &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sent, _ := json.Marshal(command.params); strings.Contains(string(sent), "inputs") {
+		t.Fatalf("a command that names no input sends one: %s", sent)
+	}
+
+	for name, extra := range map[string][]string{
+		"no equals sign":    {"--input", "vault"},
+		"no name":           {"--input", "=TOKEN001"},
+		"no credential":     {"--input", "vault="},
+		"an input twice":    {"--input", "vault=A", "--input", "vault=B"},
+		"one good, one bad": {"--input", "vault=A", "--input", "audit"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, refusal := parseControlCommandForTest(issuedBase(extra...), strings.NewReader(issuedParameters), &bytes.Buffer{})
+			if refusal == nil || !strings.Contains(refusal.Error(), "--input") {
+				t.Fatalf("the refusal is %v", refusal)
+			}
+		})
 	}
 }
 

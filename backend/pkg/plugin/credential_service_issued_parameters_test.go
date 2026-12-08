@@ -41,10 +41,14 @@ func TestTheParametersThatAnIssuerDeclaresAreListedInTheOrderInWhichItDeclaresTh
 	listed := f.service.ListCredentialIssuers()
 
 	require.Equal(t, []CredentialIssuer{
-		{Plugin: issuerOne, Issuer: "k8s", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone, Parameters: []CredentialIssuerParameter{}},
+		{
+			Plugin: issuerOne, Issuer: "k8s", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone, Parameters: []CredentialIssuerParameter{},
+			Inputs: []CredentialIssuerInput{},
+		},
 		{
 			Plugin: issuerTwo, Issuer: "typed", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone,
 			Parameters: []CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Required: false, Format: "text"}},
+			Inputs:     []CredentialIssuerInput{},
 		},
 	}, listed)
 	encoded, err := json.Marshal(listed)

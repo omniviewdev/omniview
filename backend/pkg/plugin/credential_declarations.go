@@ -50,7 +50,7 @@ func (pm *pluginManager) CredentialIssuers() []CredentialIssuer {
 			reason := unservedReason(declared)
 			issuers = append(issuers, CredentialIssuer{
 				Plugin: pluginID, Issuer: declared.ID, Produces: declared.Produces, Serving: reason == IssuerReasonNone, Reason: reason,
-				Parameters: declaredParameters(declared.Parameters),
+				Parameters: declaredParameters(declared.Parameters), Inputs: declaredInputs(declared.Requires),
 			})
 		}
 	}
@@ -71,6 +71,15 @@ func declaredParameters(fields []credential.Field) []CredentialIssuerParameter {
 		parameters = append(parameters, CredentialIssuerParameter{Name: field.Name, Required: field.Required, Format: field.Format})
 	}
 	return parameters
+}
+
+// declaredInputs is the inputs that an issuer declares, as the service lists them, in the order in which it declares them.
+func declaredInputs(slots []credential.Slot) []CredentialIssuerInput {
+	inputs := make([]CredentialIssuerInput, 0, len(slots))
+	for _, slot := range slots {
+		inputs = append(inputs, CredentialIssuerInput{Name: slot.Name, Accepts: append(make([]string, 0, len(slot.Accepts)), slot.Accepts...)})
+	}
+	return inputs
 }
 
 // enterableTypeDeclarations is the types that a user may enter a credential of for a plugin that pinned these declarations, in the

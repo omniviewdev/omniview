@@ -103,7 +103,7 @@ func issuedRequest(p devcontrol.CredentialCreateIssuedParams) plugin.CreateIssue
 	return plugin.CreateIssuedCredentialRequest{
 		IssuerPlugin: p.IssuerPlugin, Issuer: p.Issuer, Label: p.Label,
 		Parameters:       plugin.IssuedParameters{Candidate: p.Parameters.Candidate, MaxLeaseSeconds: p.Parameters.MaxLeaseSeconds},
-		IssuerParameters: p.IssuerParameters,
+		IssuerParameters: p.IssuerParameters, Inputs: p.Inputs,
 	}
 }
 

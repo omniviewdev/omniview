@@ -85,10 +85,19 @@ const issuerParametersHelp = "An issuer may declare typed parameters, which cred
 	"settings and no secret, and credentials list shows them. An issuer has them when it makes a lease and not when it renews one: what a\n" +
 	"renewal needs, it keeps in the lease. Only one of --parameters-file and --issuer-parameters-file can be - for standard input."
 
+// issuerInputsHelp is what the help of the command that makes an issued credential says of the inputs of an issuer.
+const issuerInputsHelp = "An issuer may declare inputs, which credentials issuers lists: credentials of its own plugin that the host reads for it when it asks for a\n" +
+	"lease, such as the login that a vault issuer signs in with. Give one with --input NAME=CREDENTIAL_ID for each input, where the ID is that of a\n" +
+	"credential that credentials list shows for the issuer's plugin (--issuer-plugin), which a person entered and whose type the input takes. The\n" +
+	"host gives the issuer a reference to each that works for that one call, and the issuer reads the material of the credential through it, as\n" +
+	"it must to sign in with it; it is never given the credential's ID or a handle that outlives the call. credentials list shows which\n" +
+	"credentials a credential reads, and deleting one that another reads withdraws the lease of the other and leaves it needing attention."
+
 // credentialFlags are the values of the flags of one credentials command.
 type credentialFlags struct {
 	plugin, credential, connection, slot, kind, label, apply, erase, materialFile string
 	issuerPlugin, issuer, parametersFile, issuerParametersFile                    string
+	inputs                                                                        []string
 	confirmed                                                                     bool
 }
 
@@ -142,7 +151,7 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 			"The issuer's plugin must be running, and the issuer one that credentials issuers lists as served."
 	case credentialsCreateIssued:
 		leaf.Short = "Make a credential that a plugin issues, for the connections of a plugin"
-		leaf.Long = leaf.Short + ".\n\n" + issuedParametersHelp + "\n" + issuerParametersHelp +
+		leaf.Long = leaf.Short + ".\n\n" + issuedParametersHelp + "\n" + issuerParametersHelp + "\n" + issuerInputsHelp +
 			"\nNothing is issued by it: it keeps a recipe, and the host asks the issuer for a lease " +
 			"when a connection that is bound to the credential starts, and renews the lease before it ends. --plugin is the plugin whose " +
 			"connections use the credential, which must be running and have a slot that takes the type that the issuer makes; --issuer-plugin and " +
@@ -221,6 +230,8 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 		flags.StringVar(&f.parametersFile, "parameters-file", "", "JSON object of the parameters: a file, or - for standard input")
 		flags.StringVar(&f.issuerParametersFile, "issuer-parameters-file", "",
 			"JSON object of the values of the typed parameters that the issuer declares, if it declares any: a file, or - for standard input")
+		flags.StringArrayVar(&f.inputs, "input", nil,
+			"NAME=CREDENTIAL_ID: the credential of the issuer's plugin that fills an input that the issuer declares; repeat it for each input")
 	case credentialsResetRecipe:
 		flags.StringVar(&f.credential, "credential", "", "ID of the issued credential")
 	}
@@ -362,9 +373,32 @@ func createIssuedCredentialParams(f *credentialFlags, in io.Reader) (any, error)
 	if err != nil {
 		return nil, err
 	}
+	inputs, err := readInputs(f.inputs)
+	if err != nil {
+		return nil, err
+	}
 	return devcontrol.CredentialCreateIssuedParams{
-		PluginID: f.plugin, IssuerPlugin: f.issuerPlugin, Issuer: f.issuer, Parameters: parameters, IssuerParameters: issuerParameters, Label: f.label,
+		PluginID: f.plugin, IssuerPlugin: f.issuerPlugin, Issuer: f.issuer, Parameters: parameters, IssuerParameters: issuerParameters, Inputs: inputs,
+		Label: f.label,
 	}, nil
+}
+
+// readInputs reads what --input names: the credential that fills each input of the issuer, as NAME=CREDENTIAL_ID. A pair that has no name
+// or no ID, and a name that is given twice, are refused here; whether the issuer declares the input, and takes the credential, is for the
+// credential service to say. An issuer that declares no input is given none: the map is empty, and is not sent.
+func readInputs(pairs []string) (map[string]string, error) {
+	inputs := make(map[string]string, len(pairs))
+	for _, pair := range pairs {
+		name, id, found := strings.Cut(pair, "=")
+		if !found || name == "" || id == "" {
+			return nil, controlUsage("--input takes NAME=CREDENTIAL_ID: the name of an input of the issuer and the ID of the credential that fills it")
+		}
+		if _, repeated := inputs[name]; repeated {
+			return nil, controlUsage("--input names an input more than once")
+		}
+		inputs[name] = id
+	}
+	return inputs, nil
 }
 
 // readIssuedParameters reads what an issuer is asked for: the candidate, and the longest lease as a whole number of seconds. What they may
@@ -690,18 +724,19 @@ func printCredentialList(out io.Writer, params any, infos []devcontrol.Credentia
 		return
 	}
 	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
-	fmt.Fprintln(table, "ID\tKIND\tTYPE\tLABEL\tSTATUS\tISSUER\tLEASE\tEXPIRES\tREVISION\tUPDATED\tPARAMETERS")
+	fmt.Fprintln(table, "ID\tKIND\tTYPE\tLABEL\tSTATUS\tISSUER\tLEASE\tEXPIRES\tREVISION\tUPDATED\tPARAMETERS\tINPUTS")
 	for _, info := range infos {
-		issuer, lease, expires, revision, parameters := "-", "-", "-", strconv.FormatUint(info.Revision, 10), "-"
+		issuer, lease, expires, revision, parameters, inputs := "-", "-", "-", strconv.FormatUint(info.Revision, 10), "-", "-"
 		if issued := info.Issued; issued != nil {
 			issuer = printable(issued.IssuerPlugin) + "/" + printable(issued.Issuer)
 			lease, revision, parameters = leaseState(issued.Lease), "-", issuerParameterValueWords(issued.IssuerParameters)
+			inputs = issuerParameterValueWords(issued.Inputs)
 			if issued.Lease.Expires != nil {
 				expires = issued.Lease.Expires.UTC().Format(time.RFC3339)
 			}
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", printable(info.ID), kindWords(info.Kind), printable(info.Type),
-			printable(info.Label), printable(info.Status), issuer, lease, expires, revision, info.Updated.UTC().Format(time.RFC3339), parameters)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", printable(info.ID), kindWords(info.Kind), printable(info.Type),
+			printable(info.Label), printable(info.Status), issuer, lease, expires, revision, info.Updated.UTC().Format(time.RFC3339), parameters, inputs)
 	}
 	_ = table.Flush()
 }
@@ -714,12 +749,16 @@ func kindWords(kind string) string {
 	return printable(kind)
 }
 
-// leaseState is the state of a lease in words, with how the last attempt to make or renew it failed when it did.
+// leaseState is the state of a lease in words, with how the last attempt to make or renew it failed when it did, and the input that the
+// wait is for when there is one: needs-attention (input-gone: vault) is a credential that the issuer reads, as the input vault, that is gone.
 func leaseState(lease devcontrol.CredentialLease) string {
 	if lease.Failure == "" {
 		return printable(lease.State)
 	}
-	return printable(lease.State) + " (" + printable(lease.Failure) + ")"
+	if lease.Input == "" {
+		return printable(lease.State) + " (" + printable(lease.Failure) + ")"
+	}
+	return printable(lease.State) + " (" + printable(lease.Failure) + ": " + printable(lease.Input) + ")"
 }
 
 func printCredential(out io.Writer, did string, info devcontrol.CredentialInfo) {
@@ -748,6 +787,12 @@ func printIssuedCredential(out io.Writer, did string, info devcontrol.Credential
 			fmt.Fprintf(out, "    %s = %s\n", printable(name), printable(issued.IssuerParameters[name]))
 		}
 	}
+	if len(issued.Inputs) > 0 {
+		fmt.Fprintln(out, "  inputs:")
+		for _, name := range slices.Sorted(maps.Keys(issued.Inputs)) {
+			fmt.Fprintf(out, "    %s = credential %s\n", printable(name), printable(issued.Inputs[name]))
+		}
+	}
 	if issued.Lease.State == "idle" {
 		fmt.Fprintln(out, "nothing is issued yet: the issuer is asked for a lease when a connection that is bound to the credential starts")
 	}
@@ -759,14 +804,14 @@ func printIssuers(out io.Writer, issuers []devcontrol.CredentialIssuer) {
 		return
 	}
 	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
-	fmt.Fprintln(table, "PLUGIN\tISSUER\tPRODUCES\tSERVED\tPARAMETERS\tWHY NOT")
+	fmt.Fprintln(table, "PLUGIN\tISSUER\tPRODUCES\tSERVED\tPARAMETERS\tWHY NOT\tINPUTS")
 	for _, issuer := range issuers {
 		served, why := "yes", "-"
 		if !issuer.Serving {
 			served, why = "no", issuerReasonWords(issuer.Reason)
 		}
-		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", printable(issuer.Plugin), printable(issuer.Issuer), printable(issuer.Produces), served,
-			issuerParameterWords(issuer.Parameters), why)
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", printable(issuer.Plugin), printable(issuer.Issuer), printable(issuer.Produces), served,
+			issuerParameterWords(issuer.Parameters), why, issuerInputWords(issuer.Inputs))
 	}
 	_ = table.Flush()
 }
@@ -792,6 +837,19 @@ func issuerParameterWords(parameters []devcontrol.CredentialIssuerParameter) str
 	return dash(strings.Join(words, ", "))
 }
 
+// issuerInputWords is the inputs that an issuer declares, as one cell of a table: each by name, with the types that it takes.
+func issuerInputWords(inputs []devcontrol.CredentialIssuerInput) string {
+	words := make([]string, 0, len(inputs))
+	for _, input := range inputs {
+		accepts := make([]string, 0, len(input.Accepts))
+		for _, accepted := range input.Accepts {
+			accepts = append(accepts, printable(accepted))
+		}
+		words = append(words, printable(input.Name)+" ("+strings.Join(accepts, " or ")+")")
+	}
+	return dash(strings.Join(words, ", "))
+}
+
 // issuerParameterValueWords is the values that an issued credential was made with, as one cell of a table: name=value, by name.
 func issuerParameterValueWords(values map[string]string) string {
 	pairs := make([]string, 0, len(values))
@@ -801,11 +859,9 @@ func issuerParameterValueWords(values map[string]string) string {
 	return dash(strings.Join(pairs, ", "))
 }
 
-// issuerReasonWords is why the host does not serve an issuer, in the words of the service's three reasons.
+// issuerReasonWords is why the host does not serve an issuer, in the words of the service's two reasons.
 func issuerReasonWords(reason string) string {
 	switch reason {
-	case "needs-input":
-		return "needs-input: it takes other credentials as input, which the host does not give it"
 	case "asks-a-person":
 		return "asks-a-person: it may ask the user to sign in or to answer, and the host has no surface for that"
 	case "revokes":

@@ -782,9 +782,9 @@ that token, as installing a plugin does.
 | `credentials replace` | `--plugin ID --credential ID --material-file FILE` | Replace its material; a connection that runs on it reads the replacement without a restart |
 | `credentials rename` | `--plugin ID --credential ID --label LABEL` | Give it another label |
 | `credentials delete` | `--plugin ID --credential ID` | Delete it; this does not revoke it at the service that issued it |
-| `credentials issuers` | none | The issuers that running plugins declare, the typed parameters that each declares, and whether the host serves each, and why not |
+| `credentials issuers` | none | The issuers that running plugins declare, the typed parameters and the inputs that each declares, and whether the host serves each, and why not |
 | `credentials candidates` | `--issuer-plugin ID --issuer NAME` | What an issuer offers to make a credential of; nothing is issued |
-| `credentials create-issued` | `--plugin ID --issuer-plugin ID --issuer NAME --label LABEL --parameters-file FILE [--issuer-parameters-file FILE]` | Keep a recipe of a credential that an issuer makes for the plugin's connections |
+| `credentials create-issued` | `--plugin ID --issuer-plugin ID --issuer NAME --label LABEL --parameters-file FILE [--issuer-parameters-file FILE] [--input NAME=ID]...` | Keep a recipe of a credential that an issuer makes for the plugin's connections |
 | `credentials reset-recipe` | `--plugin ID --credential ID` | Make the host ask the issuer again for a recipe that it stopped asking for |
 | `credentials bindings` | `--plugin ID [--connection ID]` | The bindings of the plugin, or of one connection; a binding whose credential is gone is shown as dangling |
 | `credentials bind` | `--plugin ID --connection ID --slot SLOT --credential ID --apply now\|next-start` | Bind a credential to a slot of a connection |
@@ -854,6 +854,38 @@ a lease that cannot be renewed is replaced by a new one, which is made with them
 printf '%s' '{"role":"view","namespace":"team-a"}' > "$VALUES"
 "$DEV" credentials create-issued --workspace W --plugin PLUGIN --issuer-plugin ISSUER_PLUGIN \
   --issuer ISSUER --label LABEL --parameters-file "$PARAMS" --issuer-parameters-file "$VALUES"
+```
+
+An issuer may also declare inputs: credentials of its own plugin that the host reads
+for it when it asks for a lease, such as the login that a Vault issuer signs in with.
+`credentials issuers` lists them under INPUTS, each with the types that it takes
+(`vault (vault.token/v1)`). `--input NAME=CREDENTIAL_ID` names the credential that
+fills an input, once for each input; the ID is that of a credential that `credentials
+list --plugin ISSUER_PLUGIN` shows, which a person entered (`credentials create` for the
+issuer's plugin, from a file or standard input as any material) and whose type the input
+takes. The credential service checks them and writes nothing when it refuses: an input
+that the issuer declares must be given, a name that it does not declare, a credential
+that is not there or is not one that was entered for the issuer's plugin, one of a type
+that the input does not take, and a chain that is too long are refused. The refusal exits
+2 and names the input, except `CREDENTIAL_ISSUER_INPUT_UNKNOWN`, which would echo what was
+typed (`CREDENTIAL_ISSUER_INPUT_MISSING`, `_CREDENTIAL_INVALID`, `_TYPE_INVALID`, `_DEPTH`).
+The recipe keeps the IDs, `create-issued` and `list` show them (INPUTS, `inputs:`), and
+the host reads each credential for the issuer with every lease that it asks for and with
+every renewal. It gives the issuer a reference to each that works for that one call, and
+the issuer reads the credential's material through it, as it has to in order to sign in
+with it; what it is never given is the credential's ID, a handle that outlives the call,
+or a way to watch or invalidate it. An issuer that was refused a credential tells the
+host so: a credential that the service rejects needs attention, and the recipe waits for
+a person to replace it. A credential that a recipe reads and that is deleted leaves the
+recipe waiting,
+which `list` shows as `needs-attention (input-gone: NAME)`, and a connection bound to it
+is told that no credential is configured; replacing the credential starts a recipe that
+the issuer had refused. To read another credential, make another recipe and bind the
+connection to it.
+
+```sh
+"$DEV" credentials create-issued --workspace W --plugin PLUGIN --issuer-plugin ISSUER_PLUGIN \
+  --issuer ISSUER --label LABEL --parameters-file "$PARAMS" --input vault=TOKEN_CREDENTIAL_ID
 ```
 
 **Material.** `create` and `replace` read the material, the text of each field of

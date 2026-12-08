@@ -144,7 +144,8 @@ type CredentialIssuedParameters struct {
 }
 
 // CredentialCreateIssuedParams is a credential that the issuer of one plugin makes for the connections of another: the issuer, what it is
-// asked for, the values of the typed parameters that it declares, and a label. Nothing is issued by it: the host asks the issuer for a lease
+// asked for, the values of the typed parameters that it declares, the credentials that fill the inputs that it declares (by the name of the
+// input, each the ID of a credential of the issuer's plugin), and a label. Nothing is issued by it: the host asks the issuer for a lease
 // when a connection that is bound to it starts. The values are settings and no secret, so they are plain text here, unlike material.
 type CredentialCreateIssuedParams struct {
 	PluginID         string                     `json:"pluginID"`
@@ -152,6 +153,7 @@ type CredentialCreateIssuedParams struct {
 	Issuer           string                     `json:"issuer"`
 	Parameters       CredentialIssuedParameters `json:"parameters"`
 	IssuerParameters map[string]string          `json:"issuerParameters,omitempty"`
+	Inputs           map[string]string          `json:"inputs,omitempty"`
 	Label            string                     `json:"label"`
 }
 
@@ -187,12 +189,13 @@ type CredentialInfo struct {
 }
 
 // CredentialIssuance is what an issued credential has beyond what every credential has: its issuer, what the issuer is asked for, the values
-// of the typed parameters that it was made with, and where its lease stands.
+// of the typed parameters that it was made with, the credentials that fill its inputs, and where its lease stands.
 type CredentialIssuance struct {
 	IssuerPlugin     string                     `json:"issuerPlugin"`
 	Issuer           string                     `json:"issuer"`
 	Parameters       CredentialIssuedParameters `json:"parameters"`
 	IssuerParameters map[string]string          `json:"issuerParameters"`
+	Inputs           map[string]string          `json:"inputs"`
 	Lease            CredentialLease            `json:"lease"`
 }
 
@@ -214,8 +217,15 @@ type CredentialIssuerParameter struct {
 	Format   string `json:"format"`
 }
 
+// CredentialIssuerInput is an input that an issuer declares, which a credential of the issuer is made with a credential for: one of the types
+// that Accepts lists.
+type CredentialIssuerInput struct {
+	Name    string   `json:"name"`
+	Accepts []string `json:"accepts"`
+}
+
 // CredentialIssuer is an issuer that a plugin that runs declares. Serving says whether the host serves it, and Reason why not when it does
-// not. Parameters are the typed parameters that it declares.
+// not. Parameters are the typed parameters that it declares, and Inputs the inputs.
 type CredentialIssuer struct {
 	Plugin     string                      `json:"plugin"`
 	Issuer     string                      `json:"issuer"`
@@ -223,6 +233,7 @@ type CredentialIssuer struct {
 	Serving    bool                        `json:"serving"`
 	Reason     string                      `json:"reason"`
 	Parameters []CredentialIssuerParameter `json:"parameters"`
+	Inputs     []CredentialIssuerInput     `json:"inputs"`
 }
 
 // CredentialPrivilegeTier orders the candidates of one issuer within the scale that the issuer names.

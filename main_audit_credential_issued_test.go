@@ -39,7 +39,7 @@ func TestTheGateRefusesToMakeOrResetAnIssuedCredentialByNameAndByIdAndRecordsNot
 		} {
 			body := `{"object":0,"method":0,"args":{"call-id":"c1",` + key +
 				`,"args":["plugin",{"issuerPlugin":"issuer","issuer":"k8s","parameters":{"candidate":"` + sentinel + `","maxLeaseSeconds":3600},` +
-				`"issuerParameters":{"role":"` + sentinel + `"},"label":"` + sentinel + `"}]}}`
+				`"issuerParameters":{"role":"` + sentinel + `"},"inputs":{"vault":"` + sentinel + `"},"label":"` + sentinel + `"}]}}`
 			verdict := policy.EvaluateRuntime(auditgate.RuntimeRequest{
 				Method: http.MethodPost, Path: "/wails/runtime", RawQuery: "", Header: header, Body: []byte(body),
 				ClientID: "test-client_1", CallIDPrefix: "s1/",
