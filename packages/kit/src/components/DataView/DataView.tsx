@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { PendingContext } from '../../shared/pending';
 import { CardGrid, type CardGridContent } from '../CardGrid';
 import { CollectionFooter, type CollectionFooterProps } from '../CollectionFooter';
 import { useSelectionHold } from '../CollectionFooter/selectionHold';
@@ -8,14 +9,14 @@ import type { FormAction } from '../FormActions';
 import { QuickFilters, type QuickFiltersProps } from '../QuickFilters';
 import { AppliedFilters, useHandOn, type DataViewApplied } from './applied';
 import styles from './DataView.module.css';
-import { CardsLoadingBody, EmptyBody, ErrorBody, LoadingBody } from './states';
+import { CardsLoadingBody, EmptyBody, ErrorBody } from './states';
 
 /**
  * What the body of the view shows (plan 1.4). The header, the strip, the toolbar and the footer stay in every state but one: a state changes the result
  * body, not the input frame around it (design 12 section 5). The exception is the failure that leaves no rows, which has no count to carry and draws no footer.
  *
  * - `ready`: the rows, or the cards.
- * - `loading`: the first load: a skeleton with the final column count (eight blocks for cards), after 250 ms.
+ * - `loading`: the first load: the table's own header and eight placeholder rows as tall as real rows (eight blocks for cards), after 250 ms. The table is the region in this state as in every other, so nothing moves when the rows arrive.
  * - `empty`: nothing to list: the table's header (cards have none) and one line, "No <label>", with its hint and the one action that leads out of it, when there is one.
  * - `no-match`: a search or a filter hid every item: the header, one line, "No <label> match", and the count says how many there were.
  * - `error`: a failure that left nothing to show: one notice in place of the body, with one Retry when `onRetry` is given. No footer: the mock draws none, and the pane keeps the 12 px a footer-less pane keeps at its bottom, unless the caller holds a selection, which keeps its footer (and so its count and Clear selection).
@@ -48,7 +49,7 @@ export type DataViewProps<TRow> = {
   readonly applied?: DataViewApplied | undefined;
   /** The footer: the collection's one count, and nothing else unless it has something ambient to say (the width note, the state of the data). Not drawn while `state` is a failure with no rows, nor while `hideFooter` is set, unless `footer.selection` holds rows. */
   readonly footer: CollectionFooterProps;
-  /** Withhold the footer while the collection cannot report a count. */
+  /** Withhold the footer while the collection cannot report a count. While it loads the footer is an empty lane, so the pane keeps its height. */
   readonly hideFooter?: boolean | undefined;
   /** What the body shows. Ready when absent. */
   readonly state?: DataViewState | undefined;
@@ -78,7 +79,7 @@ type TableOfProps<TRow> = {
 };
 
 /** The table with the view's name, taking each prop of the caller's explicitly (a part's props are closed: only its `data-*` pass on, to the table's region). */
-function TableOf<TRow>({ label, table, rows }: TableOfProps<TRow>) {
+function TableOf<TRow>({ label, table, rows, pending }: TableOfProps<TRow> & { readonly pending?: boolean | undefined }) {
   return (
     <DataTable<TRow>
       {...dataAttributes(table)}
@@ -94,6 +95,8 @@ function TableOf<TRow>({ label, table, rows }: TableOfProps<TRow>) {
       rowsAreImmutable={table.rowsAreImmutable}
       maxHeight={table.maxHeight}
       rowMenu={table.rowMenu}
+      pending={pending ?? table.pending}
+      rowGlyph={table.rowGlyph}
     />
   );
 }
@@ -135,11 +138,13 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
   const leave = useHandOn(root);
   const inForce = applied !== undefined && applied.items.length > 0 ? applied : undefined;
   const hasHeader = header != null || quickFilters !== undefined || toolbar != null || inForce !== undefined;
-  // The skeleton and the notice have no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state.
-  const region = table === undefined || state.kind === 'loading' || state.kind === 'error';
+  // The notice has no table to be the region, and the cards are no table: the body is the region and scrolls. A table is the region in every other state, loading included.
+  const region = table === undefined || state.kind === 'error';
   // A selection the caller still holds keeps the footer, in any state: it is where the selection is counted and cleared, and the failure notice is not a reason to leave it holding rows nobody can see.
   const holding = footer.selection !== undefined && footer.selection.count > 0;
-  const footless = (state.kind === 'error' || hideFooter === true) && !holding;
+  // A footer withheld because the collection cannot count yet is still a lane (without its count) while it loads, so the pane does not change height when the count arrives.
+  const pendingFooter = hideFooter === true && state.kind === 'loading';
+  const footless = (state.kind === 'error' || (hideFooter === true && !pendingFooter)) && !holding;
   // The footer leaves with the selection when the pane draws none, and takes its focused control with it, before it could hand the focus on: the pane does.
   const hold = useSelectionHold(root, holding, footer.selection?.onFocusLost, footless);
 
@@ -159,19 +164,19 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           )}
           {toolbar === undefined || toolbar === null ? null : (
             <div className={toolbarLayout === 'compact' ? styles.compactToolbar : styles.toolbar} data-ov-block="toolbar">
-              {toolbar}
+              <PendingContext value={state.kind === 'loading'}>{toolbar}</PendingContext>
             </div>
           )}
           {inForce === undefined ? null : <AppliedFilters items={inForce.items} onClear={inForce.onClear} clearLabel={inForce.clearLabel} leave={leave} />}
         </div>
       ) : null}
       <div className={styles.body} data-ov-part="body" role={region ? 'region' : undefined} aria-label={region ? label : undefined} tabIndex={region ? 0 : undefined}>
-        {state.kind === 'ready' ? (
-          table === undefined ? <CardsOf label={label} cards={cards} /> : <TableOf label={label} table={table} rows={table.rows} />
+        {/* The loading and the ready table are one element in one place, so the region, its focus and a sort button survive the arrival of the rows. */}
+        {table !== undefined && (state.kind === 'ready' || state.kind === 'loading') ? (
+          <TableOf label={label} table={table} rows={state.kind === 'loading' ? NO_ROWS : table.rows} pending={state.kind === 'loading' ? true : undefined} />
         ) : null}
-        {state.kind === 'loading' ? (
-          table === undefined ? <CardsLoadingBody label={label} /> : <LoadingBody label={label} columns={table.columns.length + (table.selection === undefined ? 0 : 1)} />
-        ) : null}
+        {table === undefined && state.kind === 'ready' ? <CardsOf label={label} cards={cards} /> : null}
+        {table === undefined && state.kind === 'loading' ? <CardsLoadingBody label={label} /> : null}
         {state.kind === 'error' ? <ErrorBody title={state.title ?? `Couldn't load ${label}`} message={state.message} onRetry={state.onRetry} action={state.action} /> : null}
         {state.kind === 'empty' || state.kind === 'no-match' ? (
           <CollectionEmpty label={label} state={state} table={table} />
@@ -184,7 +189,7 @@ export function DataView<TRow>({ label, header, quickFilters, toolbar, toolbarLa
           total={footer.total}
           noun={footer.noun}
           plural={footer.plural}
-          withoutCount={footer.withoutCount}
+          withoutCount={pendingFooter ? true : footer.withoutCount}
           selection={footer.selection}
           hiddenColumns={footer.hiddenColumns}
           status={footer.status}

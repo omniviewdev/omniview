@@ -91,7 +91,8 @@ function Editor({ field, text, applied, partial, onChange }: {
   );
 }
 
-function Collection({ initial = {}, narrow = false, partial = false }: {
+function Collection({ initial = {}, narrow = false, partial = false, loading = false }: {
+  readonly loading?: boolean;
   readonly initial?: Applied;
   readonly narrow?: boolean;
   readonly partial?: boolean;
@@ -147,7 +148,7 @@ function Collection({ initial = {}, narrow = false, partial = false }: {
           />
         )}
         table={{ rows, columns: COLUMNS, getRowKey: (item) => item.key }}
-        state={rows.length !== 0 ? { kind: 'ready' } : { kind: 'no-match', title: partial ? 'No matches among loaded items' : undefined }}
+        state={loading ? { kind: 'loading' } : rows.length !== 0 ? { kind: 'ready' } : { kind: 'no-match', title: partial ? 'No matches among loaded items' : undefined }}
         footer={{ shown: rows.length, total: partial ? { kind: 'unknown', loaded: ITEMS.length } : { kind: 'exact', value: ITEMS.length }, noun: 'item', plural: 'items' }}
       />
     </div>
@@ -162,3 +163,6 @@ export const NarrowApplied = () => <Collection initial={{ state: ['failed'], nod
 
 /** Preview both selected states. Open State for loaded counts or Node to enter an exact value. */
 export const LoadedOnly = () => <Collection initial={{ state: ['running', 'failed'] }} partial />;
+
+/** The collection is loading: the DataView tells the bar so. Filter and the pinned fields keep their place, unavailable and still Tab stops, and open nothing; the search beside it stays editable. */
+export const Pending = () => <Collection loading />;

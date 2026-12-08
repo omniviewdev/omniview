@@ -938,7 +938,8 @@ const EXAMPLE_MATRIX = [
 
 describe('ListFilterBar examples: the a11y matrix', () => {
   it('has one row for every example', () => {
-    expect(EXAMPLE_MATRIX.map(({ name }) => name).sort()).toEqual(Object.keys(examples).sort());
+    // Pending has no panel to open: its own test below drives it.
+    expect(EXAMPLE_MATRIX.map(({ name }) => name).sort()).toEqual(Object.keys(examples).filter((name) => name !== 'Pending').sort());
   });
 
   it.each(EXAMPLE_MATRIX)('$name: names filters and gives keyboard access to choices', async ({ name, lane, facets, state, applied, failed }) => {
@@ -974,4 +975,102 @@ it('keeps a selected loaded count when the draft narrows suggestions', () => {
   expect(editor.queryByRole('checkbox', { name: 'worker-02' })).toBeNull();
   const selected = editor.getByRole('checkbox', { name: 'worker-01', checked: true });
   expect(within(selected.closest('label')!.parentElement!).getByText('2 loaded')).toBeTruthy();
+});
+
+describe('a pending bar', () => {
+  const pendingBar = (pending: boolean) => (
+    <ListFilterBar
+      label="Search and filter items"
+      search={<SearchField label="Search items" value="" onValueChange={() => undefined} pending={pending} />}
+      fields={FIELDS}
+      pinned={PINS}
+      onPinnedChange={() => undefined}
+      renderEditor={() => <div>editor</div>}
+      onRemoveField={() => undefined}
+      onClear={() => undefined}
+      pending={pending}
+    />
+  );
+
+  it('keeps the Filter command and the pinned fields where they will be, unavailable and still Tab stops, and opens no panel', () => {
+    mockFacetLane(300);
+    render(pendingBar(true));
+    const add = screen.getByRole('button', { name: 'Add filter' });
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    expect(add.tabIndex).toBe(0);
+    fireEvent.click(add);
+    fireEvent.keyDown(add, { key: 'ArrowDown' });
+    const facet = screen.getAllByRole('button').find((button) => button.hasAttribute('data-ov-filter-field'))!;
+    expect(facet.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(facet);
+    fireEvent.keyDown(facet, { key: 'ArrowDown' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens its panel again once it is no longer pending', () => {
+    mockFacetLane(300);
+    const { rerender } = render(pendingBar(true));
+    rerender(pendingBar(false));
+    const add = screen.getByRole('button', { name: 'Add filter' });
+    expect(add.hasAttribute('aria-disabled')).toBe(false);
+    fireEvent.click(add);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});
+
+it('is pending inside a DataView that is loading, with no prop, and opens its panel once the rows are here', () => {
+  mockFacetLane(300);
+  const view = (state: 'loading' | 'ready') => (
+    <DataView
+      label="Items"
+      toolbar={<ListFilterBar label="Search and filter items" search={<SearchField label="Search items" value="" onValueChange={() => undefined} />} fields={FIELDS} pinned={PINS} onPinnedChange={() => undefined} renderEditor={() => <div>editor</div>} onRemoveField={() => undefined} onClear={() => undefined} />}
+      table={{ rows: [], getRowKey: () => '', columns: [] }}
+      footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
+      state={{ kind: state }}
+    />
+  );
+  const { rerender } = render(view('loading'));
+  const add = screen.getByRole('button', { name: 'Add filter' });
+  expect(add.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(add);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  rerender(view('ready'));
+  expect(screen.getByRole('button', { name: 'Add filter' })).toBe(add);
+  fireEvent.click(add);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+});
+
+it('dismisses an open panel when the collection starts loading, and removes or clears no filter while it does', () => {
+  mockFacetLane(300);
+  const onRemove = vi.fn();
+  const onClear = vi.fn();
+  const bar = (state: 'loading' | 'ready') => (
+    <DataView
+      label="Items"
+      toolbar={<ListFilterBar label="Search and filter items" search={<SearchField label="Search items" value="" onValueChange={() => undefined} />} fields={FIELDS.map((field) => field.id === 'state' ? { ...field, readSelection: () => ({ rules: [{ op: 'anyOf' as const, values: [{ label: 'Running' }] }] }) } : field)} pinned={PINS} onPinnedChange={() => undefined} renderEditor={() => <div>editor</div>} onRemoveField={onRemove} onClear={onClear} />}
+      table={{ rows: [], getRowKey: () => '', columns: [] }}
+      footer={{ shown: 0, total: { kind: 'exact', value: 0 }, noun: 'item', plural: 'items' }}
+      state={{ kind: state }}
+    />
+  );
+  const { rerender } = render(bar('ready'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add filter' }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  rerender(bar('loading'));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const facet = screen.getAllByRole('button').find((button) => button.getAttribute('data-ov-filter-field') === 'state')!;
+  fireEvent.keyDown(facet, { key: 'Delete' });
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+  expect(onRemove).not.toHaveBeenCalled();
+  expect(onClear).not.toHaveBeenCalled();
+  rerender(bar('ready'));
+  fireEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+  expect(onClear).toHaveBeenCalledOnce();
+});
+
+it('draws the Pending example with its filters unavailable and its search editable', () => {
+  mockFacetLane(300);
+  render(<examples.Pending />);
+  expect(screen.getByRole('button', { name: 'Add filter' }).getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('aria-busy')).toBe('true');
 });

@@ -101,6 +101,7 @@ export const entries = {
     guidance: [
       'Give label a target, such as “Search items.” The placeholder defaults to that label. Keep query state and any debounce in the caller.',
       'Use onValueChange for edits and clears. Enter calls onSubmit when supplied, so a deferred search can run now.',
+      'Inside a DataView the field is pending while the collection loads: it keeps its place and stays editable (focus and text work), with its edge drawn as unavailable and busy marked. What is typed is a draft: apply it when the rows arrive. Outside one, set pending yourself.',
       'Escape clears a nonempty query; empty Escape reaches the page. The pointer clear button restores input focus and adds no tab stop.',
       'Pass count for an in-content result such as “3 of 12”; pass an empty string to keep its lane reserved. For invalid queries, use invalid and put the explanation in the count lane.',
     ],
@@ -181,6 +182,7 @@ export const entries = {
     guidance: [
       'Give each field a stable ID and a readable label. Use a visual or a description when it helps people distinguish fields or choices.',
       'Own the search, selection and pins. Use the primary field for the most common question. Pinned and applied fields occupy the available row; the Filter button always opens the full catalog.',
+      'Inside a DataView the bar is pending while the collection loads (or set pending yourself): the Filter button and the pinned fields stay where they will be, unavailable and still Tab stops, open no panel, change and remove no filter, and an open panel is dismissed. The search beside it stays editable (see SearchField).',
       'Provide the editor for each field. Keep controls available for additional values while other fields are open. Clearing filters must not change scope or pin preferences.',
       'Return only selections the reader can still see. The preview distinguishes keys, conditions and exact values, including an empty string; do not decorate literals with quotes or expose withheld operands in a tooltip.',
     ],

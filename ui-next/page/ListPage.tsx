@@ -7,8 +7,9 @@ import type { ListFilterDefinition, ListFilterSource, ListPageDefinition, ListSo
 import { allowedKeyMode, FilterListToolbar, type ListFilterHintFault } from './FilterListToolbar';
 import { keepFilter, keepSearch, keptFilter, keptSearch } from './kept';
 import styles from './ListPage.module.css';
-import { clearListFilterMemory, compileListFilter, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
+import { clearListFilterMemory, compileListFilter, EMPTY_LIST_FILTER, listFilterValueLabel, matchListFilter, prepareListFilterMemory, restoreListFilterMemory, type AppliedListFilter, type ListFilterMemoryChange } from './listFilters';
 import type { PageMemory } from './memory';
+import type { OfferedAction } from './offered';
 import { refreshReason } from './refresh';
 import { useListSelection, type ListSelectionAction, type ListSelectionBatch, type ListSelectionOptions } from './selection';
 import { keepSort, keptSort, sortInForce } from './sort';
@@ -27,6 +28,11 @@ type ListMenus<TRow> = {
   readonly extendRowMenu?: ((row: TRow, own: readonly MenuItem[]) => readonly MenuItem[] | MenuSource) | undefined;
   /** What the host adds to the header's overflow menu, as `PageHeader` takes it. */
   readonly extendMenu?: PageHeaderProps['extendMenu'];
+  /**
+   * What the page offered on its rows the last time it was ready (the selection actions): while the rows load or are read again the table keeps the selection column it will have, so no header or cell moves when they arrive.
+   * The host gives it only while the rows load or are being read again, and only from what the page offered; a page that offered none draws no column.
+   */
+  readonly selectionHint?: readonly OfferedAction[] | undefined;
   /** Host-only: `data-*` of the table's region, for what marks a place on it (the overlay of the places plugins extend). */
   readonly tableData?: Readonly<Record<`data-${string}`, string | undefined>> | undefined;
   /** Host-only: the row a person activated (a click on it), for a page that shows it elsewhere, such as a detail beside the list. Rows are no Tab stop, so a page that gives this has a control in the row for the keyboard. */
@@ -120,6 +126,10 @@ type FilterListProps<TRow> = ListShellProps<TRow> & {
 export type ListPageProps<TRow> = LegacyListProps<TRow> | FilterListProps<TRow>;
 
 const NO_ITEMS: readonly MenuItem[] = [];
+const NO_SELECTED: ReadonlySet<string> = new Set();
+const PENDING_SCOPE = 'pending';
+const PENDING_PUBLICATION = { rows: [] as readonly never[], filtering: { contextKey: PENDING_SCOPE, received: 'none', enumeration: 'unknown', access: 'readable' } } as const;
+const NO_COMMIT = (): undefined => undefined;
 const NO_ROWS: readonly never[] = [];
 const NO_PINS: readonly string[] = [];
 type Footer = Pick<CollectionFooterProps, 'shown' | 'total' | 'status' | 'withoutCount'>;
@@ -241,6 +251,15 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
   const selectable = shell.selection !== undefined;
   const appliedFilter = useMemo(() => !selectable || clauses === undefined || clauses.length === 0 ? null : JSON.stringify(clauses), [selectable, clauses]);
   const plan = useMemo(() => query === undefined ? undefined : compileListFilter(definition, query), [definition, query]);
+  const pendingPlan = useMemo(() => compileListFilter(definition, EMPTY_LIST_FILTER), [definition]);
+  // The toolbar keeps one seat while the list loads and across a gap in which it has no scope (a source that opens again publishes another key when it has rows), so its focus and what was typed survive; a scope that
+  // changes with no gap is another list's, and takes a new seat.
+  const [toolbarSeat, setToolbarSeat] = useState<{ readonly scope: string | undefined; readonly n: number }>({ scope: undefined, n: 0 });
+  if (scope !== toolbarSeat.scope) {
+    setToolbarSeat({ scope, n: scope !== undefined && toolbarSeat.scope !== undefined ? toolbarSeat.n + 1 : toolbarSeat.n });
+  }
+
+  const toolbarKey = toolbarSeat.n;
   // Matching revalidates the accepted plan's key policy on each publication before reading rows.
   const match = useMemo(() => plan === undefined ? undefined : matchListFilter(publication, plan), [publication, plan]);
   const [hintFault, setHintFault] = useState<ListFilterHintFault<TRow>>();
@@ -405,7 +424,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       shown: match.rows.length,
       total: partial || match.unavailable ? { kind: 'unknown', loaded: rows.length } : { kind: 'exact', value: rows.length },
       // Rows kept beside a failure say `Load failed` (slice 1a, the states table of 1.4); the footer has no action to retry with, so Refresh is the retry, and uses the source's own when it has one.
-      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure === undefined ? undefined : { text: 'Load failed' },
+      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure !== undefined ? { text: 'Load failed' } : source.refreshing ? { text: 'Refreshing…', busy: true } : undefined,
     };
   }
 
@@ -438,9 +457,11 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
         : () => verifyAuthority(memory === undefined ? remembered : memory.read(), scope)}
       refreshAvailability={access === 'denied' ? 'denied' : refusal !== undefined ? 'blocked'
         : failure?.retry !== undefined || access === 'readable' || access === 'stale' ? 'allowed' : 'unavailable'}
-      toolbar={scope === undefined || query === undefined || plan === undefined || commit === undefined || keyRevoked || refusal !== undefined ? undefined : (
-        <FilterListToolbar key={scope} contextKey={scope} title={definition.title} catalog={catalog} publication={publication} applied={query} plan={plan} faultReason={faultReason}
-          onActiveHintFault={setHintFault} commit={commit} pinned={pinned} pin={pin} />
+      toolbar={refusal !== undefined || keyRevoked || (scope !== undefined && (query === undefined || plan === undefined || commit === undefined)) || (scope === undefined && state.kind !== 'loading') ? undefined : (
+        // One toolbar from the first frame: while the list loads it holds the lane with nothing to apply yet (the kit gives it its pending state from the view), and the same element, with its focus and draft, goes on when the rows arrive.
+        <FilterListToolbar key={toolbarKey} contextKey={scope ?? PENDING_SCOPE} title={definition.title} catalog={catalog} publication={scope === undefined ? PENDING_PUBLICATION : publication}
+          applied={query ?? EMPTY_LIST_FILTER} plan={plan ?? pendingPlan} faultReason={faultReason} pending={scope === undefined}
+          onActiveHintFault={setHintFault} commit={commit ?? NO_COMMIT} pinned={pinned} pin={pin} />
       )}
     />
   );
@@ -571,7 +592,7 @@ function ListLayout<TRow>({ definition, source, memory, opened, settled, scope, 
 
 function ListCollection<TRow>({
   definition, rows, actionRows, scope, selection: options, appliedText = '', appliedFilter = null, ready = false, settled = false, verifyFilter,
-  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, onRowActivate,
+  state, commands, operation, stale, sort, onSortChange, quickFilters, toolbar, footer, compact, extendRowMenu, extendMenu, tableData, onRowActivate, selectionHint,
 }: CollectionProps<TRow>) {
   const { getRowKey } = definition;
   const menuScope = actionRows === undefined ? undefined : scope;
@@ -623,8 +644,9 @@ function ListCollection<TRow>({
   const identityText = drawn ? definition.columns.find(column => column.fit === 'id')?.text : undefined;
   // The header's checkbox stays with the column, for rows that are on screen: held rows have no selection to read it from, and it reads as nothing selected.
   const allState = heldReason === undefined ? selected.all : rows.length === 0 ? undefined : false;
-  // The column is the table's: where the page shows no table (loading, a failure) there is none to keep, and the skeleton counts the columns it has.
-  const selection = drawn && state.kind !== 'loading' && state.kind !== 'error' ? {
+  const hinted = !drawn && selectionHint !== undefined && selectionHint.length !== 0 && state.kind !== 'error';
+  // The column is the table's: where the page shows no table (a failure) there is none to keep. While the rows load the table is drawn with its header, so the column is there.
+  const selection = drawn && state.kind !== 'error' ? {
     selected: selected.checked,
     label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? identityName(identityText, row) ?? definition.nouns.one}`,
     onToggle: (row: TRow) => {
@@ -642,6 +664,13 @@ function ListCollection<TRow>({
       },
     },
     disabledReason: heldReason ?? (ready ? undefined : 'Wait for the list to finish loading.'),
+  } : hinted ? {
+    // While the rows load, the table keeps the selection column the page offered when it was last ready (its checkboxes do nothing), so no header or cell moves when the rows arrive.
+    selected: NO_SELECTED,
+    label: (row: TRow) => `Select ${rowName(definition.rowLabel, row) ?? definition.nouns.one}`,
+    onToggle: () => undefined,
+    all: undefined,
+    disabledReason: 'Wait for the list to finish loading.',
   } : undefined;
   // What keeps an action from running, other than the page's own reasons: the plugin's say on the batch, which can change without a render of ours, so it is read through the plugin's subscription.
   const disabledOf = (action: ListSelectionAction<TRow>) => selectionReason ?? action.disabledReason
@@ -749,6 +778,7 @@ function ListCollection<TRow>({
         getRowKey,
         columns: definition.columns,
         lines: definition.lines,
+        rowGlyph: definition.rowGlyph,
         sort,
         onSortChange,
         rowsAreImmutable: true,

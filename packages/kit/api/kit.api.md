@@ -479,6 +479,7 @@ export type DataTableProps<TRow> = {
     readonly getRowKey: (row: TRow) => string;
     readonly columns: ReadonlyArray<DataTableColumn<TRow>>;
     readonly lines?: 1 | 2 | undefined;
+    readonly rowGlyph?: 20 | undefined;
     readonly sort?: DataTableSort | undefined;
     readonly onSortChange?: ((sort: DataTableSort) => void) | undefined;
     readonly selection?: DataTableSelection<TRow> | undefined;
@@ -486,6 +487,7 @@ export type DataTableProps<TRow> = {
     readonly rowsAreImmutable?: boolean | undefined;
     readonly maxHeight?: number | undefined;
     readonly rowMenu?: string | undefined;
+    readonly pending?: boolean | undefined;
     readonly groupStart?: ((row: TRow) => boolean) | undefined;
 } & DataAttributes;
 
@@ -1904,6 +1906,7 @@ export type ListFilterBarProps = {
     readonly onRemoveField: (id: string) => void;
     readonly onClear: () => void;
     readonly panelMessage?: string | undefined;
+    readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -2775,6 +2778,7 @@ export type SearchFieldProps = {
     readonly onSubmit?: (() => void) | undefined;
     readonly count?: string | undefined;
     readonly invalid?: boolean | undefined;
+    readonly pending?: boolean | undefined;
 } & DataAttributes;
 
 // @public
