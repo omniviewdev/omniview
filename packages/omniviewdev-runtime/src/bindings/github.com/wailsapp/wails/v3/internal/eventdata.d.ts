@@ -77,6 +77,7 @@ declare module "@wailsio/runtime" {
             "plugin/install_started": config$0.PluginMeta | null;
             "plugin/inventory_changed": plugin$0.InventoryChangedPayload;
             "plugin/process/log": pluginlog$0.LogEntry;
+            "plugin/rail_changed": void;
             "plugin/recovered": plugin$0.PluginErrorPayload;
             "plugin/state_change": plugin$0.StateChangePayload;
             "plugin/state_write_error": plugin$0.StateWriteErrorPayload;

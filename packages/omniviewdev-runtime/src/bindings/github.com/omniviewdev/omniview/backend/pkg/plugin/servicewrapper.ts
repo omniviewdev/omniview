@@ -15,6 +15,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Cr
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as rail$0 from "./rail/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as registry$0 from "./registry/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -95,6 +98,12 @@ export function GetPluginVersions(pluginID: string): $CancellablePromise<registr
     });
 }
 
+export function GetRailLayout(): $CancellablePromise<rail$0.Layout> {
+    return $Call.ByID(585578726).then(($result: any) => {
+        return $$createType12($result);
+    });
+}
+
 export function InstallDevPluginFromPath(path: string): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(1357029266, path).then(($result: any) => {
         return $$createType1($result);
@@ -103,19 +112,19 @@ export function InstallDevPluginFromPath(path: string): $CancellablePromise<type
 
 export function InstallFromPathPrompt(): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(2477486666).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
 export function InstallInDevMode(): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(976517756).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
 export function InstallMarketplaceRelease(pluginID: string, selection: $models.MarketplaceRelease): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(3277427195, pluginID, selection).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
@@ -125,37 +134,37 @@ export function InstallNewLocalPlugin(token: string): $CancellablePromise<void> 
 
 export function InstallPluginChannelVersion(pluginID: string, channel: string, version: string): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(827197809, pluginID, channel, version).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
 export function InstallPluginFromPath(path: string): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(1020548995, path).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
 export function InstallPluginVersion(pluginID: string, version: string): $CancellablePromise<config$0.PluginMeta | null> {
     return $Call.ByID(2004740384, pluginID, version).then(($result: any) => {
-        return $$createType12($result);
+        return $$createType13($result);
     });
 }
 
 export function ListAvailablePlugins(): $CancellablePromise<registry$0.AvailablePlugin[]> {
     return $Call.ByID(873697101).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType15($result);
     });
 }
 
 export function ListPluginMetas(): $CancellablePromise<config$0.PluginMeta[]> {
     return $Call.ByID(637134283).then(($result: any) => {
-        return $$createType15($result);
+        return $$createType16($result);
     });
 }
 
 export function ListPlugins(): $CancellablePromise<types$0.PluginInfo[]> {
     return $Call.ByID(550607756).then(($result: any) => {
-        return $$createType16($result);
+        return $$createType17($result);
     });
 }
 
@@ -165,9 +174,15 @@ export function LoadPlugin(id: string, opts: $models.LoadPluginOptions | null): 
     });
 }
 
+export function MoveRailEntry(id: string, before: string): $CancellablePromise<rail$0.Layout> {
+    return $Call.ByID(2031876003, id, before).then(($result: any) => {
+        return $$createType12($result);
+    });
+}
+
 export function PickNewLocalPlugin(dev: boolean): $CancellablePromise<$models.LocalPluginPreview | null> {
     return $Call.ByID(1199317127, dev).then(($result: any) => {
-        return $$createType18($result);
+        return $$createType19($result);
     });
 }
 
@@ -189,13 +204,19 @@ export function RetryFailedPlugin(id: string): $CancellablePromise<types$0.Plugi
 
 export function SearchPlugins(query: string, category: string, sort: string): $CancellablePromise<registry$0.AvailablePlugin[]> {
     return $Call.ByID(2783597264, query, category, sort).then(($result: any) => {
-        return $$createType14($result);
+        return $$createType15($result);
     });
 }
 
 export function SetPluginEnabled(id: string, enabled: boolean): $CancellablePromise<types$0.PluginInfo> {
     return $Call.ByID(2179374748, id, enabled).then(($result: any) => {
         return $$createType1($result);
+    });
+}
+
+export function SetRailEntryHidden(id: string, hidden: boolean): $CancellablePromise<rail$0.Layout> {
+    return $Call.ByID(3612068844, id, hidden).then(($result: any) => {
+        return $$createType12($result);
     });
 }
 
@@ -224,10 +245,11 @@ const $$createType8 = $Create.Array($$createType7);
 const $$createType9 = $models.PluginReleaseState.createFrom;
 const $$createType10 = registry$0.Review.createFrom;
 const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = $Create.Nullable($$createType6);
-const $$createType13 = registry$0.AvailablePlugin.createFrom;
-const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = $Create.Array($$createType6);
-const $$createType16 = $Create.Array($$createType1);
-const $$createType17 = $models.LocalPluginPreview.createFrom;
-const $$createType18 = $Create.Nullable($$createType17);
+const $$createType12 = rail$0.Layout.createFrom;
+const $$createType13 = $Create.Nullable($$createType6);
+const $$createType14 = registry$0.AvailablePlugin.createFrom;
+const $$createType15 = $Create.Array($$createType14);
+const $$createType16 = $Create.Array($$createType6);
+const $$createType17 = $Create.Array($$createType1);
+const $$createType18 = $models.LocalPluginPreview.createFrom;
+const $$createType19 = $Create.Nullable($$createType18);
