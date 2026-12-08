@@ -268,6 +268,15 @@ describe('GraphCanvas', () => {
     expect(screen.getByText('Nothing is connected yet')).toBeTruthy();
   });
 
+  it('is a glyph, a title and one action when it has no sentence', () => {
+    const onSelect = vi.fn();
+    render(<GraphCanvas state="empty" label="Graph" icon="history" title="History starts Dec 4" action={{ label: 'Go to start', onSelect }} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go to start' }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('History starts Dec 4')).toBeTruthy();
+  });
+
   it('takes no className or style, and passes data attributes through', () => {
     // @ts-expect-error the props are closed: there is no className
     render(<GraphCanvas {...ready()} className="x" />);

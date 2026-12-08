@@ -1,13 +1,14 @@
-import { Button, EmptyState, InspectorPanel, Notice, ResourceChip, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
+import { Badge, Button, EmptyState, InspectorPanel, Notice, ResourceChip, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
 import type { Details, EdgeInspector, NodeInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { inspectorNotice, typeDetailsOf, whenText, type Say } from '../core/present';
+import { inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
 import { dimensionLabel, INSPECTOR, LANDMARK, relationshipSense, relationshipTitle, relationshipWord } from '../words';
+import { Marks } from './Marks';
 import { RecordedFacts } from './RecordedFacts';
 import styles from './Page.module.css';
 
-// The details of what is selected: a resource (its identity, the labels and the details that were recorded at the time shown, and the relationships it has in the graph) or a relationship (its two ends, and since when). A resource that is gone says
-// when it was removed, and one whose kind was not observed says what is shown is the last known state. Reading the details is the model's; this draws what it holds.
+// The details of what is selected: a resource (its identity, the labels and the details that were recorded at the time shown, and the relationships it has in the graph) or a relationship (its two ends, and since when). A resource that is gone, last known or only referred to
+// says so with a mark and a status, and its sentence is the mark's tip. Reading the details is the model's; this draws what it holds. No sentence stands in it.
 
 type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say };
 
@@ -21,6 +22,7 @@ function DetailsState({ model, details }: { readonly model: GraphModel; readonly
       <Notice
         tone="error"
         title={INSPECTOR.failed}
+        description={INSPECTOR.failedWhy}
         actions={
           <Button
             size="row"
@@ -31,25 +33,28 @@ function DetailsState({ model, details }: { readonly model: GraphModel; readonly
             {INSPECTOR.retry}
           </Button>
         }
-      >
-        {INSPECTOR.failedWhy}
-      </Notice>
+      />
     );
   }
 
-  return details.kind === 'absent' ? <p className={styles.note}>{INSPECTOR.absent}</p> : null;
+  return details.kind === 'absent' ? <Marks marks={[{ icon: 'circle-dashed', ...INSPECTOR.marks.absent }]} /> : null;
 }
 
 function Relationships({ state, inspector }: { readonly state: GraphSnapshot; readonly inspector: NodeInspector }) {
   const unrecorded = state.access.kind === 'ready' ? state.access.recording.unrecordedRelationships : [];
+  if (inspector.relations.length === 0 && unrecorded.length === 0) {
+    return null;
+  }
+
   return (
     <div className={styles.block}>
-      <Text as="h3" variant="title">
-        {INSPECTOR.relationships}
-      </Text>
-      {inspector.relations.length === 0 ? (
-        <p className={styles.note}>{INSPECTOR.noRelationships}</p>
-      ) : (
+      <div className={styles.heading}>
+        <Text as="h3" variant="title">
+          {INSPECTOR.relationships}
+        </Text>
+        {unrecorded.length === 0 ? null : <Badge icon="eye-off" {...INSPECTOR.marks.unrecordedRelationships(unrecorded.map(relationshipTitle))} />}
+      </div>
+      {inspector.relations.length === 0 ? null : (
         <ul className={styles.relations}>
           {inspector.relations.map((relation) => (
             <li key={relation.id} className={styles.relation}>
@@ -61,7 +66,6 @@ function Relationships({ state, inspector }: { readonly state: GraphSnapshot; re
           ))}
         </ul>
       )}
-      {unrecorded.length === 0 ? null : <p className={styles.note}>{INSPECTOR.unrecorded(unrecorded.map(relationshipTitle))}</p>}
     </div>
   );
 }
@@ -76,7 +80,7 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
     ...address.scope.map((entry) => ({ label: dimensionLabel(entry.dimension), value: entry.value })),
     ...(ready === undefined ? [] : [{ label: INSPECTOR.began, value: whenText(ready.recorded.began, say, 'row') }]),
   ];
-  const notice = inspectorNotice({ unresolved: node.unresolved, unobserved: node.unobserved, removed: ready?.removed?.when }, say);
+  const mark = inspectorMark({ unresolved: node.unresolved, unobserved: node.unobserved, removed: ready?.removed?.when }, say);
   return (
     <InspectorPanel
       title={address.id}
@@ -84,13 +88,13 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
       meta={state.kindName(address.type)}
       status={node.unresolved ? { role: 'attention', label: INSPECTOR.notRecorded } : node.unobserved ? { role: 'attention', label: INSPECTOR.lastKnown } : node.state === 'live' ? { role: 'healthy', label: INSPECTOR.stateExists } : { role: 'stopped', label: node.state === 'historical' ? INSPECTOR.replaced : INSPECTOR.removedTitle }}
       rows={rows}
-      notice={notice}
       onClose={() => {
         model.select(undefined);
       }}
     >
+      {mark === undefined ? null : <Marks marks={[mark]} />}
       {node.unresolved ? null : <DetailsState model={model} details={details} />}
-      {ready?.scanCut === true ? <Notice tone="warning">{INSPECTOR.timesScan}</Notice> : null}
+      {ready?.scanCut === true ? <Marks marks={[{ icon: 'circle-half', tone: 'warning', ...INSPECTOR.marks.timesScan }]} /> : null}
       {ready === undefined ? null : <RecordedFacts recorded={ready.recorded} kindDetails={typeDetailsOf(state, address.type)} />}
       <Relationships state={state} inspector={inspector} />
     </InspectorPanel>
@@ -113,11 +117,12 @@ function EdgeDetails({ model, state, say, inspector }: Props & { readonly inspec
       meta={INSPECTOR.relationship}
       status={ended === undefined ? { role: 'healthy', label: INSPECTOR.stateExists } : { role: 'stopped', label: INSPECTOR.stateEnded }}
       rows={rows}
-      notice={ended === undefined ? undefined : { tone: 'info', message: INSPECTOR.edgeEnded(say.moment(ended)) }}
       onClose={() => {
         model.select(undefined);
       }}
-    />
+    >
+      {ended === undefined ? null : <Marks marks={[{ icon: 'circle-minus', ...INSPECTOR.marks.edgeEnded(say.moment(ended)) }]} />}
+    </InspectorPanel>
   );
 }
 
@@ -126,7 +131,7 @@ export function Inspector({ model, state, say }: Props) {
   return (
     <aside className={styles.details} aria-label={LANDMARK.inspector}>
       {inspector === undefined ? (
-        <EmptyState compact icon="target" title={INSPECTOR.empty.title} hint={INSPECTOR.empty.hint} />
+        <EmptyState compact icon={INSPECTOR.empty.icon} title={INSPECTOR.empty.title} />
       ) : inspector.kind === 'node' ? (
         <NodeDetails model={model} state={state} say={say} inspector={inspector} />
       ) : (

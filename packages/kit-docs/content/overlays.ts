@@ -22,6 +22,16 @@ export const entries = {
       'busy turns the glyph that starts the face for work under way, where motion is allowed; reduced motion stills it, and aria-busy is not set, because it tells a screen reader to wait for the button. A glyph that turns is drawn again every frame for as long as the work runs: leave busy off for work that is long and has its own progress. For a command that opens a menu use Menu, and for a read-only preview on hover use HoverCard.',
     ],
   },
+  Guide: {
+    category: 'Overlays',
+    summary: 'Guide is the one details popover of a surface: the small i at the end of its toolbar, and behind it the words the surface does not carry.',
+    guidance: [
+      'Put the explanation here and nowhere else on the surface: what each glyph and hatch means, what a limit is, what is not known and why. The surface itself carries names, numbers, times and labels of a few words, and a person who wants a sentence opens the guide. A surface has one guide; the tips and accessible names of its marks carry the rest.',
+      'Name it with label, a name and not a sentence ("About this view"): it names the button, the panel and the button’s tip. Fill it with GuideHeading (a heading of a few words), GuideRow (a mark and the sentence that says what it means) and GuideNote (a sentence with no mark).',
+      'A row’s mark is drawn, never read: it is hidden from assistive technology, because the sentence beside it says the same. Use an Icon, a drawn sample, or a Badge that is not a Tab stop (focusable={false}). The glyph in a row is the glyph the surface draws for that meaning, so a person finds the same mark on the page.',
+      'It is a Popover: the panel is a named dialog in the top layer, placed against the button, the focus moves into it, and Escape gives the focus back. It lines up with the end of its button by default and is 480 px wide.',
+    ],
+  },
   Menu: {
     category: 'Overlays',
     summary: 'MenuHost renders command dropdowns and context menus on demand from delegated triggers.',

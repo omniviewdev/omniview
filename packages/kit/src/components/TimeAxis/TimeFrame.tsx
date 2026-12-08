@@ -1,8 +1,9 @@
 import { useCallback, useId, useMemo, useState, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Badge } from '../Badge';
 import { Icon } from '../Icon';
 import { IconButton } from '../IconButton';
-import type { BusyRow, ListRow } from './describe';
+import type { BusyRow, ListRow, ReadoutMark } from './describe';
 import styles from './TimeAxis.module.css';
 import type { TimeSize } from './types';
 import { WORDS } from './words';
@@ -58,6 +59,11 @@ export type ReadoutView = {
   readonly title: string;
   readonly detail: string;
   readonly busy: boolean;
+  /** Following now: the readout leads with the live dot, which pulses; `liveDetail` is one sentence more for its tip. */
+  readonly live?: boolean | undefined;
+  readonly liveDetail?: string | undefined;
+  /** What else is known about the time, as marks after it: a time that was observed has none. */
+  readonly marks?: readonly ReadoutMark[] | undefined;
 };
 
 export type FrameProps = {
@@ -79,8 +85,6 @@ export type FrameProps = {
   readonly details: ReactNode;
   /** The strip and its handles. */
   readonly strip: ReactNode;
-  /** Under the strip: the key. */
-  readonly legend: ReactNode;
   /** The list, when it was asked for. */
   readonly list: ReactNode;
   /** The summary a handle is described by. */
@@ -92,10 +96,11 @@ export type FrameProps = {
 
 /**
  * The frame the time axis and the window share: the group that names the control, the controls row (steps, readout, the row's own
- * controls, the key button, the show-and-hide button), the strip, the key, the list on request, and the two texts for assistive technology
- * (the summary a handle is described by, and the polite live region that speaks after a commit).
+ * controls, the options button, the show-and-hide button), the strip, the list on request, and the two texts for assistive technology
+ * (the summary a handle is described by, and the polite live region that speaks after a commit). The strip carries no key: what its
+ * hatches and bars mean is the tip of each and the page's one details popover.
  */
-export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, collapsed, onCollapsedChange, start, readout, end, details, strip, legend, list, description, announcement, rest }: FrameProps) {
+export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, collapsed, onCollapsedChange, start, readout, end, details, strip, list, description, announcement, rest }: FrameProps) {
   const [open, setOpen] = useState(false);
   return (
     <div
@@ -115,6 +120,7 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
       <div className={styles.controls} data-ov-part="controls">
         {collapsed ? null : start}
         <span className={styles.readout} data-ov-part="readout">
+          {readout.live === true ? <Badge icon="dot" pulse tone="success" label={WORDS.followingNow} detail={readout.liveDetail} /> : null}
           <span className={styles.title}>{readout.title}</span>
           <span className={styles.detail}>
             {readout.busy ? (
@@ -126,13 +132,16 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
               readout.detail
             )}
           </span>
+          {(readout.marks ?? []).map((mark) => (
+            <Badge key={mark.label} icon={mark.icon} count={mark.count} tone={mark.tone} label={mark.label} detail={mark.detail} />
+          ))}
         </span>
         <span className={styles.end}>
           {collapsed ? null : end}
           {collapsed || details === undefined ? null : (
             <IconButton
-              icon="status-info"
-              label={WORDS.keyAndZone}
+              icon="sliders-horizontal"
+              label={WORDS.timeOptions}
               variant="ghost"
               pressed={open}
               onClick={() => {
@@ -160,7 +169,6 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
             </div>
           ) : null}
           {strip}
-          {legend}
           {list}
         </>
       )}

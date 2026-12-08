@@ -39,6 +39,30 @@ const ready = (props: Partial<ReadyProps> = {}): ReactElement => (
 /** The group of a row, by the sentence that names it. */
 const row = (name: string) => screen.getByRole('group', { name });
 
+/** What the guard of the host's surfaces (`ui-next/testing/prose.ts`) says of a text, in a few lines: a word is a run of letters, and a number, a time, a code in capitals and a part of a date are none. */
+const TIME = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun', 'am', 'pm', 'ago'];
+const wordsOf = (text: string): string[] =>
+  text
+    .split(/\s+/u)
+    .map((token) => token.replaceAll(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
+    .filter((token) => /\p{L}/u.test(token) && !/\p{N}/u.test(token) && !/^\p{Lu}{2,}$/u.test(token) && !TIME.includes(token.toLowerCase()));
+
+/** The text drawn on the page that is longer than a label of a few words: the text each element holds itself, outside the tips and what is hidden. */
+function sentencesOf(root: Element): string[] {
+  return [...root.querySelectorAll('*')].flatMap((element) => {
+    if (element.closest('[hidden], [role="tooltip"]') !== null) {
+      return [];
+    }
+
+    const own = [...element.childNodes]
+      .filter((child) => child.nodeType === Node.TEXT_NODE)
+      .map((child) => child.textContent ?? '')
+      .join(' ')
+      .trim();
+    return wordsOf(own).length > 4 ? [own] : [];
+  });
+}
+
 describe('DiffView ready', () => {
   it('names the two versions in a header, with their times in the zone it is given', () => {
     render(ready());
@@ -58,47 +82,69 @@ describe('DiffView ready', () => {
     expect([...container.querySelectorAll('[data-ov-part="row"] > [aria-hidden="true"]')].map((sign) => sign.textContent)).toEqual(['\u2260', '+', '\u2212']);
   });
 
-  it('puts the counts in the heading of each group, added first, and collapses a group from its heading', async () => {
+  it('puts the counts at the end of the heading of each group as a sign and a number, added first, and collapses a group from its heading', async () => {
     const user = userEvent.setup();
     render(ready());
-    expect(screen.getByRole('button', { name: /Recorded details/ }).textContent).toContain('1 changed');
-    const labels = screen.getByRole('button', { name: /Labels/ });
-    expect(labels.textContent).toContain('1 added \u00b7 1 removed');
+    expect(screen.getByRole('img', { name: '1 changed' }).textContent).toBe('\u22601');
+    expect(screen.getByRole('img', { name: '1 added' }).textContent).toBe('+1');
+    expect(screen.getByRole('img', { name: '1 removed' }).textContent).toBe('\u22121');
+    const labels = screen.getByRole('button', { name: 'Labels' });
+    expect(labels.textContent).toBe('Labels');
     await user.click(labels);
     expect(screen.queryByRole('group', { name: 'Added: debug, on.' })).toBeNull();
     await user.click(labels);
     expect(screen.getByRole('group', { name: 'Added: debug, on.' })).toBeDefined();
   });
 
-  it('counts what did not change, with names, and lists it with its values when asked', async () => {
+  it('counts what did not change in a chip, names them in its tip, and lists them with their values when the chip is pressed', async () => {
     const user = userEvent.setup();
-    const { container } = render(ready());
-    expect(container.querySelector('[data-ov-part="unchanged"]')?.textContent).toBe('3 unchanged: Status, Address, Image');
-    await user.click(screen.getByRole('checkbox', { name: 'Show unchanged' }));
+    render(ready());
+    const chip = screen.getByRole('button', { name: '3 unchanged' });
+    expect(chip.textContent).toBe('=3');
+    expect(chip.getAttribute('data-ov-tip')).toBe('3 unchanged: Status, Address, Image');
+    expect(chip.getAttribute('aria-expanded')).toBe('false');
+    await user.click(chip);
+    expect(chip.getAttribute('aria-expanded')).toBe('true');
     expect(row('Unchanged: Status, Running')).toBeDefined();
     expect(row('Unchanged: Image, app:1')).toBeDefined();
-    await user.click(screen.getByRole('checkbox', { name: 'Show unchanged' }));
+    await user.click(chip);
     expect(screen.queryByRole('group', { name: 'Unchanged: Status, Running' })).toBeNull();
+  });
+
+  it('draws the unchanged count as a count and no button when it has no facts to list', () => {
+    render(ready({ groups: [{ id: 'details', title: 'Recorded details', rows: [], unchanged: { count: 160 } }] }));
+    expect(screen.queryByRole('button', { name: '160 unchanged' })).toBeNull();
+    expect(screen.getByRole('img', { name: '160 unchanged' }).textContent).toBe('=160');
   });
 
   it('leaves the choice to a caller that keeps it', async () => {
     const user = userEvent.setup();
     const onShowUnchangedChange = vi.fn();
     render(ready({ showUnchanged: false, onShowUnchangedChange }));
-    await user.click(screen.getByRole('checkbox', { name: 'Show unchanged' }));
+    await user.click(screen.getByRole('button', { name: '3 unchanged' }));
     expect(onShowUnchangedChange).toHaveBeenCalledWith(true);
     expect(screen.queryByRole('group', { name: 'Unchanged: Status, Running' })).toBeNull();
   });
 
-  it('says there are no differences only when both versions were read in full and neither end is a time that was not observed', () => {
+  it('says there are no differences only when both versions were read in full and neither end is a time that was not observed, with a glyph and a title and no sentence', () => {
     const same: DiffGroup[] = [{ id: 'details', title: 'Recorded details', ...diffRecords({ a: 1 }, { a: 1 }) }];
     const { rerender } = render(ready({ groups: same }));
-    expect(screen.getByRole('status').textContent).toContain('No differences between these versions');
+    expect(screen.getByRole('status').textContent).toBe('No differences');
+    expect(screen.getByRole('status').getAttribute('data-ov-why')).toBe('same');
     rerender(ready({ groups: same, after: { ...B, state: 'not-observed' } }));
-    expect(screen.queryByText('No differences between these versions')).toBeNull();
-    expect(screen.getByRole('status').textContent).toContain('No differences were recorded.');
-    expect(screen.getByRole('status').textContent).toContain('unknown, not absent');
+    expect(screen.queryByText('No differences')).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('Changes unknown');
+    expect(screen.getByRole('status').getAttribute('data-ov-why')).toBe('not-observed');
+    expect(screen.getByRole('status').querySelector('[data-ov-glyph="eye-off"]')).not.toBeNull();
     expect(screen.getByRole('group', { name: 'Versions compared' }).textContent).toContain('Not observed');
+  });
+
+  it('keeps the unchanged facts one press away when nothing changed', async () => {
+    const user = userEvent.setup();
+    const same: DiffGroup[] = [{ id: 'details', title: 'Recorded details', ...diffRecords({ a: 1 }, { a: 1 }) }];
+    render(ready({ groups: same }));
+    await user.click(screen.getByRole('button', { name: '1 unchanged' }));
+    expect(row('Unchanged: a, 1')).toBeDefined();
   });
 
   it('writes a version that does not exist as removed, and does not repeat a word the label already has', () => {
@@ -113,36 +159,66 @@ describe('DiffView ready', () => {
     expect(within(ends).getByLabelText('No time')).toBeDefined();
   });
 
-  it('carries a note on a row, in the sentence and on screen, with the span and without a time', () => {
+  it('draws a time known only as a stretch as a tilde and the end of the stretch, with both ends in its name and its tip', () => {
+    render(ready({ before: { label: 'Version A', between: { from: at('2026-12-04T10:00:00Z'), to: at('2026-12-04T14:19:41Z') }, state: 'present' } }));
+    const ends = screen.getByRole('group', { name: 'Versions compared' });
+    const range = within(ends).getByRole('img', { name: 'Found after a gap, between Dec 4, 10:00:00 and Dec 4, 14:19:41.' });
+    expect(range.textContent).toBe('~ Dec 4, 14:19:41');
+    expect(range.getAttribute('data-ov-tip')).toBe('Found after a gap\nBetween Dec 4, 10:00:00 and Dec 4, 14:19:41');
+    expect(within(ends).queryByLabelText('No time')).toBeNull();
+  });
+
+  it('carries a note on a row as the tip of a tilde after the key, and in the sentence that names the row, and draws none of its words', () => {
     const note = 'Changed while the app was not observing (Dec 6, 22:40 to Dec 7, 08:50). When is unknown.';
     const rows: DiffRow[] = DETAILS.rows.map((each) => ({ ...each, note }));
     render(ready({ groups: [{ id: 'details', title: 'Recorded details', ...DETAILS, rows }] }));
-    expect(row(`Changed: Restarts, from 1 to 2. ${note}`).textContent).toContain('When is unknown.');
+    const named = row(`Changed: Restarts, from 1 to 2. ${note}`);
+    const mark = named.querySelector('[data-ov-part="note"]');
+    expect(mark?.textContent).toBe('~');
+    expect(mark?.getAttribute('data-ov-tip')).toBe(note);
+    expect(named.textContent).not.toContain('When is unknown');
   });
 
-  it('says that a value is not recorded and why, and never draws it as an empty or an equal one', () => {
+  it('says that a value is not recorded and why, as a glyph named by the reason, and never draws it as an empty or an equal one', () => {
     const rows: DiffRow[] = [
       { id: 'node', key: 'Node', status: 'changed', before: { kind: 'value', value: 'ip-10-0-3-17' }, after: { kind: 'unknown', reason: 'Not recorded for this kind' } },
-      { id: 'secret', key: 'Value', status: 'changed', before: { kind: 'unknown', reason: 'Recorded by name only' }, after: { kind: 'unknown', reason: 'Recorded by name only' } },
+      { id: 'secret', key: 'Value', status: 'changed', before: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' }, after: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' } },
     ];
     const { container } = render(ready({ groups: [{ id: 'details', title: 'Recorded details', rows, unchanged: { count: 0 } }] }));
     expect(row('Changed: Node, from ip-10-0-3-17 to Not recorded for this kind.')).toBeDefined();
-    expect(container.querySelectorAll('[data-ov-part="unknown"]')).toHaveLength(3);
+    const unknown = [...container.querySelectorAll('[data-ov-part="unknown"]')];
+    expect(unknown).toHaveLength(3);
+    expect(unknown.map((mark) => mark.textContent)).toEqual(['', '', '']);
+    expect(unknown.map((mark) => mark.querySelector('svg')?.getAttribute('data-ov-glyph'))).toEqual(['eye-off', 'lock', 'lock']);
+    expect(within(unknown[0] as HTMLElement).getByRole('img', { name: 'Not recorded for this kind' })).toBeDefined();
     expect(container.querySelectorAll('[data-ov-part="value"]')).toHaveLength(1);
   });
 
-  it('offers the rows a group left out, and says how many there are, or says it left them out when nothing can be asked', async () => {
+  it('offers the rows a group left out, and counts how many there are, or counts them without an offer when nothing can be asked', async () => {
     const user = userEvent.setup();
     const onShowOmitted = vi.fn();
     const many = diffRecords({}, Object.fromEntries(Array.from({ length: 52 }, (_, index) => [`k${String(index)}`, index])), { limit: 2 });
     const groups: DiffGroup[] = [{ id: 'labels', title: 'Labels', ...many }];
     const { rerender } = render(ready({ groups, onShowOmitted }));
-    expect(screen.getByRole('button', { name: /Labels/ }).textContent).toContain('52 added');
-    await user.click(screen.getByRole('button', { name: 'Show all 52 changed labels' }));
+    expect(screen.getByRole('img', { name: '52 added' }).textContent).toBe('+52');
+    const more = screen.getByRole('button', { name: 'Show all 52' });
+    expect(document.getElementById(more.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Show all 52 changed labels');
+    await user.click(more);
     expect(onShowOmitted).toHaveBeenCalledWith('labels');
     rerender(ready({ groups }));
     expect(screen.queryByRole('button', { name: /Show all/ })).toBeNull();
-    expect(document.querySelector('[data-ov-part="omitted"]')?.textContent).toBe('50 more changed not shown');
+    const left = within(document.querySelector('[data-ov-part="omitted"]')!).getByRole('img', { name: '50 more changed not shown' });
+    expect(left.textContent).toBe('+50');
+  });
+
+  it('carries no sentence on the page: every text it draws is a name, a value, a number, a time or a label of a few words', () => {
+    const note = 'Changed while the app was not observing (Dec 6, 22:40 to Dec 7, 08:50). When is unknown.';
+    const rows: DiffRow[] = [
+      ...DETAILS.rows.map((each) => ({ ...each, note })),
+      { id: 'secret', key: 'Value', status: 'changed', before: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' }, after: { kind: 'unknown', reason: 'Recorded by name only', glyph: 'lock' } },
+    ];
+    const { container } = render(ready({ before: { label: 'Version A', between: { from: at('2026-12-04T10:00:00Z'), to: at('2026-12-04T14:19:41Z') }, state: 'present' }, groups: [{ id: 'details', title: 'Recorded details', ...DETAILS, rows }, ...GROUPS.slice(1)] }));
+    expect(sentencesOf(container)).toEqual([]);
   });
 });
 
@@ -203,12 +279,13 @@ describe('DiffView values', () => {
     expect(within(item).getByRole('group', { name: 'Changed: ports. 1 added.' })).toBeDefined();
   });
 
-  it('writes a value past its limit cut, and says how many characters it left out', () => {
+  it('writes a value past its limit cut, and counts the characters it left out with a plus, naming them in its tip', () => {
     const long = 'x'.repeat(700);
     const { container } = render(ready({ groups: [{ id: 'spec', title: 'Spec', ...diffRecords({ big: 'a' }, { big: long }) }] }));
     const value = container.querySelectorAll('[data-ov-part="value"]')[1];
     expect(value?.textContent).toContain('x'.repeat(600));
-    expect(value?.textContent).toContain('\u2026 100 more characters');
+    expect(value?.textContent).toContain('\u2026 +100');
+    expect(value?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('100 more characters');
     expect(value?.textContent).not.toContain('x'.repeat(601));
   });
 
@@ -226,16 +303,18 @@ describe('DiffView states', () => {
     expect(screen.getByRole('group', { name: 'Versions compared' }).textContent).toContain('Dec 4, 14:19:41');
   });
 
-  it('fails as a whole, with an alert that says nothing is shown and a way to try again', async () => {
+  it('fails as a whole, with an alert that is a glyph, a title and a way to try again, and says what went wrong only when it is told', async () => {
     const user = userEvent.setup();
     const onRetry = vi.fn();
-    render(<DiffView state="failed" message="Version B could not be read." onRetry={onRetry} />);
+    const { rerender } = render(<DiffView state="failed" onRetry={onRetry} />);
     const alert = screen.getByRole('alert');
-    expect(alert.textContent).toContain('These versions couldn\u2019t be compared.');
-    expect(alert.textContent).toContain('Version B could not be read. Nothing is shown, because half a comparison would mislead.');
+    expect(alert.textContent).toBe('Couldn\u2019t compare versionsTry again');
+    expect(alert.querySelector('[data-ov-glyph="triangle-alert"]')).not.toBeNull();
     expect(screen.queryByRole('group', { name: 'Versions compared' })).toBeNull();
     await user.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+    rerender(<DiffView state="failed" message="Version B could not be read." onRetry={onRetry} />);
+    expect(screen.getByRole('alert').textContent).toContain('Version B could not be read.');
   });
 });
 

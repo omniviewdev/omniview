@@ -225,11 +225,15 @@ describe('TimeAxis: clamping and where a handle may rest', () => {
 });
 
 describe('TimeAxis: modes and states', () => {
-  it('follows now: the readout says live, next is off, and the first move away reads a time, never live', () => {
+  it('follows now: the readout is the live dot and the word, next is off, and the first move away reads a time, never live', () => {
     const onCommit = vi.fn();
-    render(<TimeAxis {...base({ value: 'live', note: 'updated 3 s ago', changeAt: () => undefined, onCommit })} />);
+    render(<TimeAxis {...base({ value: 'live', liveDetail: 'Updated 3 s ago.', changeAt: () => undefined, onCommit })} />);
     expect(screen.getByText('Live')).toBeTruthy();
-    expect(screen.getByText('Following now · updated 3 s ago')).toBeTruthy();
+    // The sentence is the tip and the description of the dot, and none is on the page.
+    const dot = screen.getByRole('img', { name: 'Following now' });
+    expect(dot.getAttribute('data-ov-tip')).toBe('Following now\nUpdated 3 s ago.');
+    expect(dot.getAttribute('data-ov-pulse')).toBe('true');
+    expect(Array.from(document.querySelector('[data-ov-part="readout"]')?.children ?? []).filter((part) => !part.hasAttribute('hidden')).map((part) => part.textContent)).toEqual(['', 'Live', '']);
     expect(screen.getByRole('button', { name: 'Next change' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Follow live' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(slider(), { key: 'ArrowLeft' });
@@ -253,7 +257,7 @@ describe('TimeAxis: modes and states', () => {
     expect(screen.getAllByRole('slider')).toHaveLength(2);
     expect(screen.getByRole('slider', { name: 'Time A' })).toBeTruthy();
     expect(screen.getByText('Compare')).toBeTruthy();
-    expect(screen.getByText(/1 gap between/)).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Gaps between: 1' })).toBeTruthy();
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Time B' }), { key: 'ArrowLeft' });
     tick(300);
     expect(onCommit.mock.calls).toEqual([['compareWith', text(TO - DAY - HOUR), { state: 'observed' }]]);
@@ -263,7 +267,8 @@ describe('TimeAxis: modes and states', () => {
     const onPress = vi.fn();
     render(<TimeAxis {...base({ disabled: { reason: 'History is off', action: { label: 'Turn on history', onPress } } })} />);
     expect(screen.queryByRole('slider')).toBeNull();
-    expect(screen.getByText('History is off')).toBeTruthy();
+    // The reason is the name and the tip of the dimmed strip, and the readout says nothing.
+    expect(screen.getByRole('img', { name: 'History is off' }).getAttribute('data-ov-tip')).toBe('History is off');
     fireEvent.click(screen.getByRole('button', { name: 'Turn on history' }));
     expect(onPress).toHaveBeenCalledOnce();
   });
@@ -272,8 +277,9 @@ describe('TimeAxis: modes and states', () => {
     const onRetry = vi.fn();
     const onCommit = vi.fn();
     render(<TimeAxis {...base({ bands: undefined, onRetry, onCommit })} />);
-    expect(screen.getByText('5 d ago · Coverage unknown')).toBeTruthy();
-    expect(screen.getByText('Which times were observed could not be read')).toBeTruthy();
+    expect(screen.getByText('5 d ago')).toBeTruthy();
+    expect(screen.getByRole('img', { name: 'Coverage unknown' })).toBeTruthy();
+    expect(screen.getByText('Not read')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(onRetry).toHaveBeenCalledOnce();
     fireEvent.keyDown(slider(), { key: 'ArrowRight' });
@@ -286,7 +292,7 @@ describe('TimeAxis: modes and states', () => {
     expect(screen.getByText('Reading…')).toBeTruthy();
     expect(container.querySelector('[role="group"]')?.getAttribute('aria-busy')).toBe('true');
     rerender(<TimeAxis {...base({ bands: undefined, loading: true })} />);
-    expect(screen.getByText('Reading coverage…', { selector: 'text' })).toBeTruthy();
+    expect(screen.getAllByText('Reading…', { selector: 'text' })).toHaveLength(1);
     expect(container.querySelector('[data-ov-state="loading"]')).toBeTruthy();
   });
 
@@ -301,7 +307,7 @@ describe('TimeAxis: modes and states', () => {
 
   it('says so, and draws no strip, for a range that is not a range', () => {
     render(<TimeAxis {...base({ range: { from: text(TO), to: text(FROM) } })} />);
-    expect(screen.getByText('The time range is not available.')).toBeTruthy();
+    expect(screen.getByText('Unavailable')).toBeTruthy();
     expect(screen.queryByRole('slider')).toBeNull();
   });
 });
@@ -330,12 +336,15 @@ describe('TimeAxis: the text of the strip', () => {
   it('shows the same facts as a list when asked, and takes the list away again', () => {
     render(<TimeAxis {...base({ density: [{ from: text(FROM + DAY), count: 12 }] })} />);
     expect(screen.queryByRole('table')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Show as a list' }));
+    const toggle = screen.getByRole('button', { name: 'Show as a list' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(toggle);
     const region = screen.getByRole('region', { name: 'The time axis as a list' });
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
     expect(within(region).getAllByRole('table')).toHaveLength(2);
     expect(within(region).getByText('closed')).toBeTruthy();
     expect(within(region).getByText('12')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Hide the list' }));
+    fireEvent.click(toggle);
     expect(screen.queryByRole('region', { name: 'The time axis as a list' })).toBeNull();
   });
 

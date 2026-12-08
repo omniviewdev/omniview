@@ -202,10 +202,11 @@ export type GraphCanvasReady = {
 
 /**
  * The part is in one of four states, and says so: the graph is being read (`loading`), has nothing to show (`empty`, said only when coverage is complete), could not be read (`failed`, which replaces the canvas), or is ready.
- * No state keeps the previous graph under it.
+ * No state keeps the previous graph under it. An empty or failed canvas is a glyph, a title and at most one action: the sentence of each (`hint`, `message`) is optional, and a surface that carries no prose leaves it out. `icon`
+ * picks the glyph of an empty canvas, so that two empty canvases are told apart by what they draw (the default is the graph's own), and `action` is the one way out of it ("Go to start").
  */
 export type GraphCanvasProps =
   | (GraphCanvasShared & { readonly state: 'loading' })
-  | (GraphCanvasShared & { readonly state: 'empty'; readonly title: string; readonly hint: string })
-  | (GraphCanvasShared & { readonly state: 'failed'; readonly title?: string | undefined; readonly message: string; readonly onRetry: () => void })
+  | (GraphCanvasShared & { readonly state: 'empty'; readonly title: string; readonly hint?: string | undefined; readonly icon?: IconName | undefined; readonly action?: { readonly label: string; readonly onSelect: () => void } | undefined })
+  | (GraphCanvasShared & { readonly state: 'failed'; readonly title?: string | undefined; readonly message?: string | undefined; readonly onRetry: () => void })
   | (GraphCanvasShared & GraphCanvasReady);

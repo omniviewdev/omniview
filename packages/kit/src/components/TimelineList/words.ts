@@ -1,6 +1,6 @@
-// The words of the two lists that are decisions, not layout: the sentences that keep a gap from being read as "nothing changed", the
-// footer's count, the states. Plain functions of state, so that a test pins each. The caller's words (a gap's reason, a headline, a chip)
-// are never rewritten here; only the part's own are.
+// The words of the two lists that are decisions, not layout: the labels a row draws, and the sentences that keep a gap from being read as "nothing changed",
+// which the list does not draw: they are a row's tip and its accessible name. The footer's count, the states. Plain functions of state, so that a test pins each. The
+// caller's words (a gap's reason, a headline, a chip) are never rewritten here; only the part's own are.
 import { grouped } from '../CollectionFooter/CollectionCount';
 import type { HistoryChangeKind, HistoryChip } from './types';
 
@@ -23,9 +23,15 @@ export const TIME_UNKNOWN = 'Time unknown';
 export const NOT_OBSERVED = 'Not observed';
 export const GAP_MEANING = 'Changes in this time are unknown, not absent.';
 export const START_MEANING = 'Nothing was recorded before this.';
+export const FOUND_AFTER_GAP = 'Found after a gap';
 export const LOADING_FOOTER = 'Reading\u2026';
 export const LOAD_MORE = 'Load more';
 export const RETRY = 'Try again';
+/** What the button that opens the cause of a failed read says. */
+export const DETAILS = 'Details';
+
+/** What the time column draws for a change whose time is not known: a tilde, for "somewhere about here". The span it lies in is the tip of the column and part of the row's name. */
+export const UNDATED_CLOCK = '~';
 
 const SENTENCE_END = /[.!?\u2026]$/;
 
@@ -43,9 +49,17 @@ export function joinSentences(...parts: ReadonlyArray<string | undefined>): stri
     .join(' ');
 }
 
-/** What the list of undated change says in its second line: found after a gap, and the span it must have happened in when that is known. */
-export function foundAfterGapLine(between: { readonly from: string; readonly to: string } | undefined): string {
-  return between === undefined ? 'Found after a gap. When it happened is unknown.' : `Found after a gap. It happened between ${between.from} and ${between.to}.`;
+/** Lines joined with a newline, the blank ones left out: what a tooltip shows, a line each. */
+export function joinLines(...parts: ReadonlyArray<string | undefined>): string {
+  return parts
+    .map((part) => part?.trim() ?? '')
+    .filter((part) => part !== '')
+    .join('\n');
+}
+
+/** The tip of the time column of a change found after a gap: that it was, and the span it must have happened in when that is known. */
+export function foundAfterGapTip(between: { readonly from: string; readonly to: string } | undefined): string {
+  return joinLines(FOUND_AFTER_GAP, between === undefined ? 'When it happened is unknown.' : `Between ${between.from} and ${between.to}`);
 }
 
 /** The same, for a screen reader's name of the row: `Found after a gap, between Dec 6, 22:40 and Dec 7, 08:50.` */
@@ -53,13 +67,24 @@ export function foundAfterGapName(between: { readonly from: string; readonly to:
   return between === undefined ? 'Found after a gap.' : `Found after a gap, between ${between.from} and ${between.to}.`;
 }
 
+/** The gap's title as a sentence reads it: `Not observed · 27 min`. The row draws only the duration (`gapLabel`). */
 export function gapTitle(duration: string | undefined): string {
   return duration === undefined ? NOT_OBSERVED : `${NOT_OBSERVED} \u00b7 ${duration}`;
 }
 
-/** The gap's second line: when, why (the caller's sentence) and what it means. */
+/** What a gap draws: how long, and nothing else: the hatch says that it was not observed. A span with no length draws the words. */
+export function gapLabel(duration: string | undefined): string {
+  return duration ?? NOT_OBSERVED;
+}
+
+/** The gap's second line as a sentence reads it: when, why (the caller's sentence) and what it means. It is the row's tip and part of its name, and the row does not draw it. */
 export function gapDetail(from: string, to: string, reason: string): string {
   return joinSentences(`${from} to ${to}.`, sentence(reason), GAP_MEANING);
+}
+
+/** The tip of a gap, a line each: that it was not observed and how long, from when to when, why, and what it means. */
+export function gapTip(span: { readonly from: string; readonly to: string } | undefined, duration: string | undefined, reason: string): string {
+  return joinLines(gapTitle(duration), span === undefined ? undefined : `${span.from} to ${span.to}`, sentence(reason), GAP_MEANING);
 }
 
 /** A gap read whole: `Not observed from Dec 4, 16:22 to Dec 4, 16:49, 27 min. The connection was lost. Changes in this time are unknown, not absent.` */
@@ -69,9 +94,14 @@ export function gapName(from: string, to: string, duration: string | undefined, 
 
 export const START_TITLE = 'History starts';
 
-/** The start row's second line: the caller's reason, then what it means. */
+/** The start row's second line as a sentence reads it: the caller's reason, then what it means. It is the row's tip and part of its name, and the row does not draw it. */
 export function startDetail(text: string | undefined): string {
   return joinSentences(sentence(text), START_MEANING);
+}
+
+/** The tip of the start row, a line each: when it starts, why, and what it means. */
+export function startTip(stamp: string | undefined, text: string | undefined): string {
+  return joinLines(stamp === undefined ? START_TITLE : `${START_TITLE} ${stamp}`, sentence(text), START_MEANING);
 }
 
 export function startName(stamp: string, text: string | undefined): string {
@@ -93,13 +123,16 @@ export function daySummary(changes: number, gaps: number, { noun, plural }: Noun
 }
 
 /**
- * The footer's count. A list that holds everything says `Showing 11 of 11 changes`; one that holds part says how many exist at least:
- * `Showing 500 of at least 1,204 changes`. It never says "of" a number that is a guess.
+ * The footer's count. A list that holds everything says `11 changes`; one that holds part says how many it shows and how many exist at least, with the plus of a lower bound:
+ * `500 of 1,204+ changes`. It never says "of" a number that is a guess without the plus that says so.
  */
 export function footerText(shown: number, atLeast: number | undefined, { noun, plural }: Nouns): string {
-  const total = atLeast === undefined ? shown : Math.max(atLeast, shown);
-  const named = `${grouped(total)} ${total === 1 ? noun : plural}`;
-  return `Showing ${grouped(shown)} of ${atLeast === undefined ? '' : 'at least '}${named}`;
+  if (atLeast === undefined) {
+    return `${grouped(shown)} ${shown === 1 ? noun : plural}`;
+  }
+
+  const total = Math.max(atLeast, shown);
+  return `${grouped(shown)} of ${grouped(total)}+ ${total === 1 ? noun : plural}`;
 }
 
 /** `Changes couldn’t be read.`: the plural noun, capitalised, and the fixed words. */

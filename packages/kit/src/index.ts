@@ -6,6 +6,7 @@
 // To add a part, add a directory `src/components/<Part>/` with an `index.ts` (its public exports); never edit this file.
 export * from './components/AccessChip';
 export * from './components/Avatar';
+export * from './components/Badge';
 export * from './components/Button';
 export * from './components/CardGrid';
 export * from './components/ChangeList';
@@ -28,6 +29,7 @@ export * from './components/FileButton';
 export * from './components/FilterList';
 export * from './components/FormActions';
 export * from './components/GraphCanvas';
+export * from './components/Guide';
 export * from './components/HistoryList';
 export * from './components/HoverCard';
 export * from './components/Icon';

@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,7 @@ import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../pl
 import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
+import { expectNoProse } from '../../testing/prose';
 import { address, changePage, changes, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
@@ -25,12 +26,15 @@ const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 const NOW_MS = 1_700_000_000_000;
 
+/** The text nodes on the page that match: a sentence that is only a tip or a description is a `hidden` span, and is not on the page. */
+const visible = (pattern: RegExp): HTMLElement[] => screen.queryAllByText(pattern).filter((element) => element.closest('[hidden]') === null);
+
 /** A window with one Graph tab on `params`, over fakes. */
-function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean } = {}) {
+function mount(options: { readonly params?: Record<string, string>; readonly settings?: boolean; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> } = {}) {
   const history = fakeHistory();
   const kinds = fakeKinds();
   const connections = fakeConnections();
-  const recorded = fakeRecorded();
+  const recorded = fakeRecorded(options.recorded);
   const timers = fakeTimers();
   const deps: GraphPageDeps = {
     history: history.port,
@@ -115,14 +119,16 @@ describe('the Graph page', () => {
     expect(within(regions[0]).getByRole('checkbox', { name: 'sprockets 2' })).toBeDefined();
   });
 
-  it('says history is off for the connection, in words, with the way to turn it on, and turns it on', async () => {
+  it('says history is off by a glyph, a title and the one way to turn it on, keeps the sentence off the page, and turns it on', async () => {
     const made = mount();
     await act(async () => {
       made.history.calls.info[0]?.resolve(off());
       await settle();
     });
 
-    expect(screen.getByText('History is off for North')).toBeDefined();
+    expect(screen.getByText('History is off')).toBeDefined();
+    expect(visible(/^Turn it on to record/u)).toHaveLength(0);
+    expect(document.querySelector('[data-ov-tip^="Turn it on to record"]')).not.toBeNull();
     expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Turn on history' }));
@@ -130,14 +136,13 @@ describe('the Graph page', () => {
     expect(made.recorded.written).toEqual([{ plugin: PLUGIN, connection: 'north', on: true }]);
   });
 
-  it('offers the page of Settings that holds what is recorded, where the window has one', async () => {
-    const made = mount();
+  it('offers the page of Settings that holds what is recorded as the one action of the screen that says nothing is recorded, where the window has one', async () => {
+    const made = mount({ params: {}, recorded: [] });
     await act(async () => {
-      made.history.calls.info[0]?.resolve(off());
       await settle();
     });
     await act(async () => {
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Choose what is recorded' }));
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Open settings' }));
     });
 
     expect(made.openSettings).toHaveBeenCalledWith('/settings?category=graphHistory');
@@ -150,8 +155,8 @@ describe('the Graph page', () => {
       await settle();
     });
 
-    expect(screen.getByText('Graph history couldn’t be read')).toBeDefined();
-    expect(screen.getAllByText('Too many reads are running.').length).toBeGreaterThan(0);
+    expect(screen.getByText('Read failed')).toBeDefined();
+    expect(screen.getByText('Read failed').closest('[data-ov-part="notice"]')?.getAttribute('data-ov-tip')).toBe('Too many reads are running.');
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     });
@@ -169,7 +174,10 @@ describe('the Graph page', () => {
       await settle();
     });
 
-    expect(screen.getAllByText('The read took longer than 5 s and was stopped.').length).toBeGreaterThan(0);
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Details' }));
+    });
+    expect(screen.getByText('The read took longer than 5 s and was stopped.')).toBeDefined();
     expect(screen.getByText('req_8f3a91c2')).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(screen.getAllByRole('button', { name: 'Try again' })[0] ?? document.body);
@@ -182,7 +190,9 @@ describe('the Graph page', () => {
     const made = mount({ params: { ...paramsOf(REQUEST), at } });
     await ready(made);
 
-    expect(screen.getByText(/^As it was at /u)).toBeDefined();
+    const past = document.querySelector('[data-ov-part="notice"]');
+    expect(past?.getAttribute('data-ov-tip')).toBe('This is a past state of the graph, not what is there now.');
+    expect(visible(/past state of the graph/u)).toHaveLength(0);
     expect(made.params().at).toBe(at);
     await act(async () => {
       await userEvent.setup().click(screen.getAllByRole('button', { name: 'Back to live' })[0] ?? document.body);
@@ -190,6 +200,29 @@ describe('the Graph page', () => {
 
     expect(made.params().at).toBeUndefined();
     expect(made.history.calls.neighbourhood.at(-1)?.request.at).toBe('');
+  });
+
+  it('draws a time nobody observed on the canvas itself: a warning with an eye-off glyph before the time, a hatched frame, and every resource drawn as last seen', async () => {
+    const at = '1699996400000000';
+    const made = mount({ params: { ...paramsOf(REQUEST), at } });
+    await ready(made);
+    const canvas = document.querySelector('[data-ov-part="graph-canvas"]');
+    const states = (): string[] => [...document.querySelectorAll('[data-ov-part="graph-canvas"] g[data-ov-state]')].map((node) => node.getAttribute('data-ov-state') ?? '');
+    expect(canvas?.getAttribute('data-ov-time')).toBe('past');
+    expect(states()).toContain('present');
+
+    await act(async () => {
+      made.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699995000000000', to: '1699997000000000' }] }]));
+      await settle();
+    });
+
+    const notice = document.querySelector('[data-ov-part="notice"]');
+    expect(notice?.getAttribute('data-ov-tone')).toBe('warning');
+    expect(notice?.querySelector('svg[data-ov-glyph="eye-off"]')).not.toBeNull();
+    expect(canvas?.getAttribute('data-ov-time')).toBe('gap');
+    expect(states().length).toBeGreaterThan(0);
+    expect(states().every((state) => state !== 'present')).toBe(true);
+    expect(states()).toContain('last-seen');
   });
 
   it('finds a resource by the start of its name within a kind, and centres on the one chosen: a new entry in the tab’s history', async () => {
@@ -209,19 +242,19 @@ describe('the Graph page', () => {
     expect(made.tabs.canBack()).toBe(true);
   });
 
-  it('says what the finder finds for the time shown, and how each match stands now when that time is a past one', async () => {
+  it('says nothing of what the finder finds, and marks how each match stands now when the time shown is a past one', async () => {
     await finding();
-    expect(screen.getByText(/^Finds the resources that exist now, by the start of their name\./u)).toBeDefined();
+    expect(screen.queryByText(/by the start of their name/u)).toBeNull();
     cleanup();
 
     const made = await finding({ at: '1699996400000000' });
-    expect(screen.getByText(/^Finds the resources that existed at the time shown, by the start of their name\./u)).toBeDefined();
+    expect(screen.queryByText(/by the start of their name/u)).toBeNull();
     await act(async () => {
       made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'old', CHECKOUT, 'removed'), match('widgets', 'kept', CHECKOUT)]));
       await settle();
     });
 
-    expect(screen.getByText('removed since')).toBeDefined();
+    expect(screen.getByRole('img', { name: 'Removed since' })).toBeDefined();
     expect(within(screen.getByRole('list', { name: 'Matching resources' })).getAllByRole('button')).toHaveLength(2);
   });
 
@@ -231,7 +264,8 @@ describe('the Graph page', () => {
       made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'aa', CHECKOUT)], 'c1', { partial: true, unobserved: [], unobservedTotal: 1 }));
       await settle();
     });
-    expect(screen.getByText(/^Part of this kind was not observed at this time/u)).toBeDefined();
+    expect(screen.getByRole('img', { name: 'Partly observed' }).getAttribute('data-ov-tip')).toContain('Part of this kind was not observed at this time');
+    expect(visible(/^Part of this kind/u)).toHaveLength(0);
 
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Show more' }));
@@ -254,8 +288,8 @@ describe('the Graph page', () => {
       await settle();
     });
 
-    expect(screen.queryByText('No resource of this kind matches.')).toBeNull();
-    expect(screen.getByText('Still looking… 1 page read, and the history has not looked through everything yet.')).toBeDefined();
+    expect(screen.queryByText('No matches')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Still looking' }).getAttribute('data-ov-tip')).toContain('1 page read, and the history has not looked through everything yet.');
     expect(made.history.calls.find.map((call) => call.request.cursor)).toEqual(['', 'c1']);
   });
 
@@ -268,9 +302,9 @@ describe('the Graph page', () => {
       });
     }
 
-    expect(screen.getByText(`The search read ${String(FIND_ROUND_PAGES)} pages and stopped before it had looked through all of them.`)).toBeDefined();
-    expect(screen.queryByText('No resource of this kind matches.')).toBeNull();
-    expect(screen.queryByText(/^Still looking/u)).toBeNull();
+    expect(screen.getByRole('img', { name: 'Cut short' }).getAttribute('data-ov-tip')).toContain(`The search read ${String(FIND_ROUND_PAGES)} pages and stopped before it had looked through all of them.`);
+    expect(screen.queryByText('No matches')).toBeNull();
+    expect(screen.queryByRole('img', { name: 'Still looking' })).toBeNull();
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Keep looking' }));
     });
@@ -286,18 +320,17 @@ describe('the Graph page', () => {
       await settle();
     });
 
-    expect(screen.getByText('No resource of this kind matches.')).toBeDefined();
+    expect(screen.getByText('No matches')).toBeDefined();
   });
 
-  it('says the time when nothing of the kind matched at the past time the page shows, and not that nothing matches', async () => {
+  it('says no match for a past time as it does for now, and not that nothing was found at it: the time is the banner’s', async () => {
     const made = await finding({ at: '1699990000000000' });
     await act(async () => {
       made.history.calls.find.at(-1)?.resolve(matches([]));
       await settle();
     });
 
-    expect(screen.getByText(/^No resource of this kind matched at .+\.$/u)).toBeDefined();
-    expect(screen.queryByText('No resource of this kind matches.')).toBeNull();
+    expect(screen.getByText('No matches')).toBeDefined();
   });
 
   it('offers to include the resources that were removed, on once a name is typed, and says what the finder finds for each choice', async () => {
@@ -305,7 +338,7 @@ describe('the Graph page', () => {
     const include = () => screen.getByRole('switch', { name: 'Include removed resources' });
 
     expect(include().getAttribute('aria-checked')).toBe('false');
-    expect(screen.getByText(/^Finds the resources that exist now, by the start of their name\. Turn on “Include removed resources” to find the ones that were removed too\./u)).toBeDefined();
+    expect(screen.queryByText(/by the start of their name/u)).toBeNull();
     await act(async () => {
       await userEvent.setup().type(screen.getByRole('searchbox', { name: 'Find by name' }), 'c');
     });
@@ -316,7 +349,7 @@ describe('the Graph page', () => {
 
     expect(include().getAttribute('aria-checked')).toBe('true');
     expect(made.history.calls.find.at(-1)?.request).toMatchObject({ prefix: 'c', includeRemoved: true });
-    expect(screen.getByText(/^Finds the resources that exist now and the ones that were removed, by the start of their name\. A resource removed before the history started is not found\./u)).toBeDefined();
+    expect(screen.queryByText(/by the start of their name/u)).toBeNull();
 
     await act(async () => {
       await userEvent.setup().click(include());
@@ -334,7 +367,8 @@ describe('the Graph page', () => {
     });
 
     const row = screen.getByRole('button', { name: /old-api/u });
-    expect(row.textContent).toMatch(/Removed .+/u);
+    expect(row.textContent).toMatch(/old-api.*checkout · .+/u);
+    expect(within(row).getByRole('img', { name: 'Removed' })).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(row);
     });
@@ -345,14 +379,13 @@ describe('the Graph page', () => {
       made.history.calls.neighbourhood.at(-1)?.resolve(neighbourhood([node('widgets', 'old-api', 0, 'removed', CHECKOUT)]));
       await settle();
     });
-    expect(screen.queryByText('This resource was removed')).toBeNull();
+    expect(screen.queryByRole('img', { name: /^Removed .+/u })).toBeNull();
     await act(async () => {
       made.history.calls.history.at(-1)?.resolve(versions([version('1699980000000000', removedAt, { endReason: 'removed' })]));
       await settle();
     });
 
-    expect(screen.getByText('This resource was removed')).toBeDefined();
-    expect(screen.getByText(/^It was removed .+\. What is drawn is what was recorded of it: it can’t be opened live\.$/u)).toBeDefined();
+    expect(screen.getByRole('img', { name: /^Removed .+/u }).getAttribute('data-ov-tip')).toMatch(/It was removed .+\. What is drawn is what was recorded of it: it can’t be opened live\./u);
   });
 
   it('names the tab for the resource it shows', () => {
@@ -360,15 +393,16 @@ describe('the Graph page', () => {
     expect(made.tabs.getSnapshot().tabs[made.tabId]?.face.title).toBe('Graph · w1');
   });
 
-  it('draws the inspector of a resource of the filters’ list: a kind with no resource of it left is a real zero, and an unrecorded relationship is said so', async () => {
+  it('draws the filters’ list: a kind with no resource of it left is a real zero, and an unrecorded relationship is a dimmed row with a crossed eye', async () => {
     const made = mount();
     await ready(made, READ, info({ recording: recording({ unrecordedRelationships: ['selects'] }) }));
 
-    expect(screen.getByRole('checkbox', { name: 'Selects Not recorded yet' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('checkbox', { name: /^Selects/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(within(screen.getByRole('checkbox', { name: /^Selects/u }).closest('label') as HTMLElement).getByRole('img', { name: 'Not recorded' })).toBeDefined();
     expect(screen.getByRole('checkbox', { name: 'owns 2' })).toBeDefined();
   });
 
-  it('draws a label whose value is not recorded by its key alone, with the sentence that says so, and never as no label', async () => {
+  it('draws a label whose value is not recorded by its key alone, behind a lock, and never as no label', async () => {
     const made = mount();
     await ready(made);
     await selectCentre();
@@ -379,11 +413,11 @@ describe('the Graph page', () => {
 
     const details = screen.getByRole('complementary', { name: 'Details' });
     expect(within(details).getByText('app.example/api-token')).toBeDefined();
-    expect(within(details).getByText('These labels are recorded by name only: their values are not kept.')).toBeDefined();
+    expect(within(details).getByRole('img', { name: 'Recorded by name only' }).getAttribute('data-ov-tip')).toContain('their values are not kept');
     expect(within(details).queryByText('No labels are recorded.')).toBeNull();
   });
 
-  it('says a sensitive kind is recorded by identity and relationships only, and draws no labels and no details for it', async () => {
+  it('marks a sensitive kind with a shield, and draws no labels and no details for it', async () => {
     const made = mount();
     await ready(made, READ, info({ recording: recording({ types: [{ type: 'widgets', state: 'recording', partial: false, details: 'sensitive' }, { type: 'sprockets', state: 'recording', partial: false, details: 'recorded' }] }) }));
     await selectCentre();
@@ -393,7 +427,7 @@ describe('the Graph page', () => {
     });
 
     const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(within(details).getByText('This kind of resource is sensitive: only its identity and its relationships are recorded, with no labels and no details.')).toBeDefined();
+    expect(within(details).getByRole('img', { name: 'Sensitive' }).getAttribute('data-ov-tip')).toContain('only its identity and its relationships are recorded');
     expect(within(details).queryByRole('heading', { name: 'Labels' })).toBeNull();
     expect(within(details).queryByRole('heading', { name: 'Recorded details' })).toBeNull();
   });
@@ -402,27 +436,29 @@ describe('the Graph page', () => {
     const made = mount({ params: { ...paramsOf(REQUEST), at: '1699999000000000' } });
     await ready(made, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT, true), node('sprockets', 's1', 1, 'removed', [], true)], [edge(0, 1)]));
 
-    const banner = screen.getByText('Only referred to at this time').closest('[role]');
-    expect(banner?.textContent).toContain('A relationship names this resource at this time, and the history holds no state of it');
+    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'Not recorded' }).getAttribute('data-ov-tip')).toContain('A relationship names this resource at this time, and the history holds no state of it');
     await selectCentre();
 
     const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(within(details).getByText('Not recorded at this time')).toBeDefined();
+    expect(within(details).getAllByRole('img', { name: 'Not recorded' }).length).toBeGreaterThan(0);
     expect(within(details).getByText('Not recorded')).toBeDefined();
     expect(within(details).queryByText('Reading what was recorded…')).toBeNull();
     expect(within(details).queryByRole('heading', { name: 'Labels' })).toBeNull();
     expect(made.history.calls.history).toHaveLength(0);
   });
 
-  it('says in “What is recorded” what is kept of the resources of each kind', async () => {
+  it('marks in “What is recorded” what is kept of the resources of each kind, by a glyph for each', async () => {
     const made = mount();
     await ready(made);
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'What is recorded' }));
     });
 
-    expect(screen.getByText('Labels and details')).toBeDefined();
-    expect(screen.getByText('Recorded as its resources are met · Labels, and details as of the last recorded change')).toBeDefined();
+    const kinds = within(screen.getByRole('list', { name: 'Kinds' }));
+    expect(kinds.getAllByRole('img', { name: 'Recording' })).toHaveLength(2);
+    expect(kinds.getByRole('img', { name: 'Partial' })).toBeDefined();
+    expect(kinds.getByRole('img', { name: 'Details as last changed' })).toBeDefined();
+    expect(kinds.getByRole('img', { name: 'Not recorded' })).toBeDefined();
   });
 });
 
@@ -438,11 +474,10 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
 
-    expect(screen.getByText('Nothing of North can be recorded yet')).toBeDefined();
-    expect(screen.getByText('Widget')).toBeDefined();
-    expect(screen.getByText('Not recorded: its resources can’t be listed by scope')).toBeDefined();
-    expect(screen.getByText('Not recorded: more kinds than are recorded for one connection')).toBeDefined();
     expect(screen.getByText('Nothing can be recorded')).toBeDefined();
+    expect(screen.getByText('Widget')).toBeDefined();
+    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getAllByRole('img', { name: 'Not recorded' })).toHaveLength(2);
+    expect(screen.getByText('Can’t record')).toBeDefined();
     expect(screen.queryByText('Not recording')).toBeNull();
   });
 
@@ -457,10 +492,10 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
 
-    expect(screen.getByText('Nothing of North can be recorded with its access')).toBeDefined();
+    expect(screen.getByText('No access to record')).toBeDefined();
     expect(screen.getByText('Widget')).toBeDefined();
-    expect(screen.getAllByText('Stopped: this connection can’t read it')).toHaveLength(2);
-    expect(screen.getByText('Nothing can be recorded with this connection’s access')).toBeDefined();
+    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getAllByRole('img', { name: 'No access' })).toHaveLength(2);
+    expect(screen.getByText('No access')).toBeDefined();
     expect(screen.queryByText('Recording')).toBeNull();
     expect(screen.queryByText('Nothing can be recorded')).toBeNull();
   });
@@ -471,7 +506,7 @@ describe('the Graph page while the host has not started to record', () => {
       some.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }, { type: 'gadgets', state: 'stopped', partial: false }] }) }));
       await settle();
     });
-    expect(screen.getByText('Recording 1 of 3 kinds')).toBeDefined();
+    expect(screen.getByText('Recording 1/3')).toBeDefined();
     expect(screen.queryByText('Recording')).toBeNull();
     cleanup();
 
@@ -489,7 +524,7 @@ describe('the Graph page while the host has not started to record', () => {
       starting.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'stopped', partial: false }] }) }));
       await settle();
     });
-    expect(screen.getByText('Starting to record')).toBeDefined();
+    expect(screen.getByText('Starting')).toBeDefined();
     expect(screen.queryByText('Recording')).toBeNull();
   });
 
@@ -504,8 +539,8 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
 
-    expect(screen.getByText('Nothing can be recorded with this connection’s access')).toBeDefined();
-    expect(screen.getByText('Listed in part: not read until the whole list is')).toBeDefined();
+    expect(screen.getByText('No access to record')).toBeDefined();
+    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getByRole('img', { name: 'Partial' })).toBeDefined();
     expect(screen.queryByText('Recording')).toBeNull();
     cleanup();
 
@@ -514,7 +549,7 @@ describe('the Graph page while the host has not started to record', () => {
       some.history.calls.info[0]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'incomplete', partial: false }] }) }));
       await settle();
     });
-    expect(screen.getByText('Recording 1 of 2 kinds')).toBeDefined();
+    expect(screen.getByText('Recording 1/2')).toBeDefined();
   });
 
   it('says in the pane that recording is starting, not that it is off, while the host has not named the environment', async () => {
@@ -524,7 +559,7 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
 
-    expect(screen.getByText('Starting to record')).toBeDefined();
+    expect(screen.getByText('Starting')).toBeDefined();
     expect(screen.queryByText('Not recording')).toBeNull();
   });
 
@@ -547,28 +582,26 @@ describe('the Graph page while the host has not started to record', () => {
 });
 
 describe('the Graph page: the axis and what was left out', () => {
-  it('draws the axis as off, with the reason, while no resource is chosen, and never as one that could not be read', async () => {
+  it('draws the axis as off while no resource is chosen, with the reason as the name and the tip of the dimmed strip and none on the page, and never as one that could not be read', async () => {
     const made = mount({ params: { plugin: PLUGIN, connection: 'north' } });
     await act(async () => {
       made.history.calls.info[0]?.resolve(info());
       await settle();
     });
 
-    expect(screen.getAllByText('Choose a resource to see when it changed').length).toBeGreaterThan(0);
+    const off = screen.getByRole('img', { name: 'Choose a resource to see when it changed' });
+    expect(off.getAttribute('data-ov-tip')).toBe('Choose a resource to see when it changed');
+    expect(screen.queryByText('Choose a resource to see when it changed')).toBeNull();
     expect(screen.queryByText(/could not be read/u)).toBeNull();
   });
 
-  it('offers one more step as an information banner when the graph stops at the steps asked for, and shows it', async () => {
+  it('marks that the graph goes on beyond the steps asked for by a plus, with no banner: the steps are the select’s to change', async () => {
     const made = mount();
     await ready(made, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], {}, ['depth']));
 
-    expect(screen.getByText('More beyond 2 steps')).toBeDefined();
+    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'More beyond' })).toBeDefined();
+    expect(document.querySelector('[data-ov-part="notice"]')).toBeNull();
     expect(screen.queryByText(/Some are left out/u)).toBeNull();
-    await act(async () => {
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Show 3 steps' }));
-    });
-
-    expect(made.params().depth).toBe('3');
   });
 });
 
@@ -594,8 +627,8 @@ describe('the Graph page: what the history could not date', () => {
     });
 
     const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(within(details).getByText(/^Some time between .+ and .+$/u)).toBeDefined();
-    expect(within(details).getByText(/^The history did not read every gap in what it observed for this answer/u)).toBeDefined();
+    expect(within(details).getByText(/^~ .+ – .+$/u)).toBeDefined();
+    expect(within(details).getByRole('img', { name: 'Times approximate' })).toBeDefined();
   });
 
   it('says a removed resource went some time between two moments when its last version ended after a gap', async () => {
@@ -611,7 +644,7 @@ describe('the Graph page: what the history could not date', () => {
       await settle();
     });
 
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByText(/It was removed some time between .+ and .+\./u)).toBeDefined();
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('img', { name: 'Removed' }).getAttribute('data-ov-tip')).toMatch(/It was removed some time between .+ and .+\./u);
   });
 
   it('lists a change found after a gap as found after a gap, time unknown, in the axis as a list', async () => {
@@ -636,7 +669,7 @@ describe('the Graph page: what the history could not date', () => {
       await settle();
     });
 
-    expect(screen.getByText(/^The history did not read every gap in what it observed for this range/u)).toBeDefined();
+    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'Times approximate' }).getAttribute('data-ov-tip')).toContain('The history did not read every gap in what it observed for this range');
   });
 });
 
@@ -659,33 +692,39 @@ describe('the Graph page: the History view', () => {
     return made;
   }
 
-  it('lists the versions of the resource, and says the current one in full: what changed from the one before it, a label held by name only as that', async () => {
+  it('lists the versions of the resource, and says the current one in full: what changed from the one before it, a label held by name only as a lock', async () => {
     await listed();
 
     expect(screen.getByRole('tab', { name: 'History', selected: true })).toBeDefined();
     expect(screen.getByRole('listbox', { name: /^Versions of .+ w1, newest first$/u })).toBeDefined();
     const pane = within(screen.getByRole('complementary', { name: 'Version details' }));
-    expect(pane.getByRole('heading', { name: 'Labels changed' })).toBeDefined();
+    expect(pane.getByRole('heading', { name: 'Changed' })).toBeDefined();
     expect(pane.getByText('Current version')).toBeDefined();
-    expect(pane.getAllByText('Recorded by name only').length).toBeGreaterThan(0);
-    expect(pane.getByText(/^A version does not hold the relationships of the resource/u)).toBeDefined();
+    expect(pane.getAllByRole('img', { name: /Recorded by name only/u }).length).toBeGreaterThan(0);
+    // What a version does not hold is the Guide's: it is not on the pane.
+    expect(visible(/does not hold the relationships/u)).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'About this page' }));
+    const guide = screen.getAllByRole('dialog', { hidden: true }).find((dialog) => dialog.getAttribute('aria-label') === 'About this page');
+    expect(guide?.textContent).toContain('A version does not hold the relationships of the resource');
   });
 
-  it('says the first version recorded has nothing before it to compare with, when it is chosen', async () => {
+  it('says the first version recorded has nothing before it to compare with, by a glyph and two words, when it is chosen', async () => {
     await listed();
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('option', { name: /First recorded/u }));
     });
 
     const pane = within(screen.getByRole('complementary', { name: 'Version details' }));
-    expect(pane.getByText('The first version recorded')).toBeDefined();
-    expect(pane.getByText('Earlier version')).toBeDefined();
+    expect(pane.getByText('First version')).toBeDefined();
+    expect(pane.getByText('First version').closest('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Nothing was recorded before it, so there is nothing to compare it with.');
+    expect(visible(/Nothing was recorded before it/u)).toHaveLength(0);
+    expect(pane.queryByRole('heading', { name: 'Details' })).toBeNull();
   });
 
   it('shows the graph at the time the version began, which leaves History for Explore at that time and writes it to the route', async () => {
     const made = await listed();
     await act(async () => {
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Show the graph at this time' }));
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Show graph' }));
     });
 
     expect(made.params()).toMatchObject({ at: '1699999000000000' });
@@ -735,7 +774,8 @@ describe('the Graph page: the History view', () => {
       await settle();
     });
 
-    expect(screen.getByText(/^The gaps in what was observed couldn’t be read/u)).toBeDefined();
+    expect(screen.getByText(/^The gaps in what was observed couldn’t be read/u).closest('[hidden]')).not.toBeNull();
+    expect(screen.getByText('Gaps not read')).toBeDefined();
     expect(screen.getByRole('listbox', { name: /^Versions of/u })).toBeDefined();
   });
 
@@ -746,6 +786,93 @@ describe('the Graph page: the History view', () => {
     });
 
     expect(made.history.calls.history[1]?.request).toMatchObject({ cursor: 'page-2' });
+  });
+});
+
+describe('the Graph page: no sentence in the History view', () => {
+  // The same limit as the rest of the page: at most four words in a text node and eight in a banner. A version is a time, a title of a word or two, and the facts that changed; what is not known is a hatch, a tilde, a glyph and a count, and its words are tips.
+  const noProse = (): void => {
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
+  };
+
+  async function inHistory(read: GraphHistoryVersions, coverage = coverageResult([])): Promise<Mounted> {
+    const made = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.history[0]?.resolve(read);
+      made.history.calls.coverage[0]?.resolve(coverage);
+      await settle();
+    });
+    return made;
+  }
+
+  const GAPPED = coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [{ from: '1699994000000000', to: '1699995000000000' }] }]);
+
+  it('says no sentence over the list with a gap, the current version, the first, a removal, and a version found after a gap', async () => {
+    const made = await inHistory(
+      versions([
+        version('1699999000000000', '', { labels: { app: 'checkout', tier: 'web' }, withheldLabels: ['owner'], attributes: { phase: 'Running', restarts: 2 } }),
+        version('1699997000000000', '1699999000000000', { fromGap: '1699996000000000', attributes: { phase: 'Pending', restarts: 1 } }),
+        version('1699990000000000', '1699993000000000', { endReason: 'removed', attributes: { phase: 'Pending' } }),
+      ]),
+      GAPPED,
+    );
+    noProse();
+    for (const name of [/Changed/u, /Replaced|Returned|First recorded/u, /Removed/u]) {
+      await act(async () => {
+        await userEvent.setup().click(screen.getAllByRole('option', { name })[0] ?? document.body);
+      });
+      noProse();
+    }
+
+    expect(made.params().view).toBe('history');
+  });
+
+  it('says no sentence when the versions could not be read, there are none, no resource is chosen, or what could not be read is the gaps', async () => {
+    const failed = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      failed.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      failed.history.calls.history[0]?.reject({ type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s and was stopped.' });
+      await settle();
+    });
+    noProse();
+    cleanup();
+
+    await inHistory(versions([]));
+    noProse();
+    cleanup();
+
+    const none = mount({ params: { plugin: PLUGIN, connection: 'north', view: 'history' } });
+    await act(async () => {
+      none.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    noProse();
+    cleanup();
+
+    const gaps = mount({ params: { ...paramsOf(REQUEST), view: 'history' } });
+    await act(async () => {
+      gaps.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      gaps.history.calls.history[0]?.resolve(scanned(versions([version('1699999000000000', '')])));
+      gaps.history.calls.coverage[0]?.reject(new Error('boom'));
+      await settle();
+    });
+    noProse();
+  });
+
+  it('marks a bound on the history’s work and gaps that were left out beside the name, and not as a sentence', async () => {
+    await inHistory(scanned(versions([version('1699999000000000', '')])));
+    expect(screen.getByRole('img', { name: 'Times approximate' }).getAttribute('data-ov-tip')).toContain('The history did not read every gap');
+    noProse();
   });
 });
 
@@ -772,11 +899,11 @@ describe('the Graph page: the comparison of two times', () => {
     return made;
   }
 
-  it('lists the changes between the two times beside the graph, counts what was added, removed and changed, and says what is compared where it shows them', async () => {
+  it('lists the changes between the two times beside the graph, counts what was added, removed and changed, and draws no note of what is compared', async () => {
     await comparing();
 
     expect(screen.getByRole('switch', { name: 'Compare two times', checked: true })).toBeDefined();
-    expect(screen.getByText('Only what is around the centre at the earlier time or at the later one is compared.')).toBeDefined();
+    expect(screen.queryByText('Only what is around the centre at the earlier time or at the later one is compared.')).toBeNull();
     expect(screen.getByRole('listbox', { name: /^Changes between/u })).toBeDefined();
     expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(2);
     for (const count of ['1 added', '1 removed', '1 changed']) {
@@ -784,50 +911,35 @@ describe('the Graph page: the comparison of two times', () => {
     }
   });
 
-  it('says what is compared in a line of its own, with the rest behind More, and closes the note for good when it is dismissed', async () => {
+  it('says what is compared in the details popover, and draws no note over the graph', async () => {
     await comparing();
-    const user = userEvent.setup();
 
-    // One line: the rest is held back, and nothing of it is read until it is asked for.
-    expect(screen.queryByText(/A resource that was joined to it only for a while between them is not here/u)).toBeNull();
-    expect(screen.queryByText('What is compared')).toBeNull();
-    await act(async () => {
-      await user.click(screen.getByRole('button', { name: 'More' }));
-    });
-    expect(screen.getByText(/A resource that was joined to it only for a while between them is not here, and a change to it is not listed\./u)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Dismiss this note' })).toBeNull();
+    expect(document.querySelector('[data-ov-part="notice"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'About this page' }));
 
-    await act(async () => {
-      await user.click(screen.getByRole('button', { name: 'Dismiss this note' }));
-    });
-    expect(screen.queryByText('Only what is around the centre at the earlier time or at the later one is compared.')).toBeNull();
-
-    // It does not come back when the comparison is turned off and on again.
-    await act(async () => {
-      await user.click(screen.getByRole('switch', { name: 'Compare two times' }));
-    });
-    await act(async () => {
-      await user.click(screen.getByRole('switch', { name: 'Compare two times' }));
-    });
-    expect(screen.getByRole('switch', { name: 'Compare two times', checked: true })).toBeDefined();
-    expect(screen.queryByText('Only what is around the centre at the earlier time or at the later one is compared.')).toBeNull();
+    // The popover is in the top layer, which the test environment draws as hidden: it is found by its label.
+    const dialog = screen.getAllByRole('dialog', { hidden: true }).find((candidate) => candidate.getAttribute('aria-label') === 'About this page');
+    expect(within(dialog!).getByText(/^A comparison reads what is around the centre at the earlier time and at the later one/u)).toBeDefined();
   });
 
   it('says no change was found, and not that nothing changed, when part of what it compares was not observed; and that nothing changed only when all of it was', async () => {
     const unobserved = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], { partial: true, unobserved: [{ environment: 'e', type: 'sprockets', scope: '' }], unobservedTotal: 1 });
     await comparing({ then: unobserved, changes: changePage() });
 
-    expect(screen.getByText('No change was found between these times')).toBeDefined();
-    expect(screen.queryByText('Nothing changed between these times')).toBeNull();
-    expect(screen.getByText(/^1 resource is drawn as last known, with no mark/u)).toBeDefined();
+    expect(screen.getByText('No change found')).toBeDefined();
+    expect(screen.queryByText('Nothing changed')).toBeNull();
+    expect(screen.getByRole('img', { name: 'Not known: 1' }).getAttribute('data-ov-tip')).toContain('1 resource is drawn as last known, with no mark');
 
     cleanup();
     const seen = await comparing({ then: THEN, now: THEN, changes: changePage() });
-    expect(screen.queryByText('Nothing changed between these times')).toBeNull();
+    expect(screen.queryByText('Nothing changed')).toBeNull();
     await act(async () => {
       seen.history.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
       await settle();
     });
-    expect(screen.getByText('Nothing changed between these times')).toBeDefined();
+    expect(screen.getByText('Nothing changed')).toBeDefined();
   });
 
   it('says how a resource that changed stands at the two times, by comparing the versions it had at each', async () => {
@@ -842,7 +954,7 @@ describe('the Graph page: the comparison of two times', () => {
     });
 
     const pane = within(screen.getByRole('complementary', { name: 'Details' }));
-    expect(pane.getByText('Changed between the two times.')).toBeDefined();
+    expect(pane.getAllByText('Changed').length).toBeGreaterThan(0);
     expect(pane.getByText('Earlier time')).toBeDefined();
     expect(pane.getByText('Later time')).toBeDefined();
     expect(pane.getByText('restarts')).toBeDefined();
@@ -857,5 +969,132 @@ describe('the Graph page: the comparison of two times', () => {
     expect(made.params().compare).toBeUndefined();
     expect(made.params()).toMatchObject({ at: B });
     expect(screen.queryByRole('listbox', { name: /^Changes between/u })).toBeNull();
+  });
+});
+
+describe('the Graph page: no sentence on a main surface', () => {
+  // At most four words in one text node, and eight in a banner (docs/ui-next/AGENTS.md): a sentence that finds its way back on to the page fails here, whatever state the page is in. The words are the tips, the names and the details popover, which are not read. The canvas
+  // keeps a live region that announces a node to a screen reader and is visually hidden: it is the canvas's own, and is not read.
+  const noProse = (): void => {
+    expectNoProse(document.body, { ignore: '[data-ov-part="graph-canvas"] [aria-live]' });
+  };
+
+  it('says no sentence for a graph read now: whole, cut and partly observed, with the details of a resource that holds every kind of mark', async () => {
+    const made = mount();
+    await ready(made, READ);
+    noProse();
+    await selectCentre();
+    await act(async () => {
+      made.history.calls.history[0]?.resolve(versions([version('1000000', '', { labels: { app: 'checkout' }, withheldLabels: ['owner'] })]));
+      await settle();
+    });
+    noProse();
+    await act(async () => {
+      await userEvent.setup().click(screen.getByRole('button', { name: 'What is recorded' }));
+    });
+    noProse();
+    cleanup();
+
+    const cut = mount();
+    await ready(cut, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ environment: 'e', type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['nodes', 'edges']));
+    noProse();
+  });
+
+  it('says no sentence for a past graph, one that is gone, one a relationship only names, and a time before the history starts', async () => {
+    const at = '1699996400000000';
+    const past = mount({ params: { ...paramsOf(REQUEST), at } });
+    await ready(past);
+    noProse();
+    cleanup();
+
+    const gone = mount({ params: { ...paramsOf(REQUEST), at } });
+    await ready(gone, neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)]));
+    await act(async () => {
+      gone.history.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed' })]));
+      await settle();
+    });
+    noProse();
+    cleanup();
+
+    const named = mount({ params: { ...paramsOf(REQUEST), at } });
+    await ready(named, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT, true)]));
+    await selectCentre();
+    noProse();
+    cleanup();
+
+    const before = mount({ params: { ...paramsOf(REQUEST), at } });
+    await ready(before, neighbourhood([], [], { beforeHistoryStart: true }));
+    noProse();
+  });
+
+  it('says no sentence in the finder: with its marks, its removed rows, a search that was cut, and nothing found', async () => {
+    const made = await finding({ at: '1699996400000000' });
+    await act(async () => {
+      made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'old', CHECKOUT, 'removed', { at: '1699990000000000' }), match('widgets', 'kept', CHECKOUT, 'live')], 'c1', { partial: true, beforeHistoryStart: true }, ['scan']));
+      await settle();
+    });
+    noProse();
+    cleanup();
+
+    const none = await finding();
+    await act(async () => {
+      none.history.calls.find.at(-1)?.resolve(matches([]));
+      await settle();
+    });
+    noProse();
+  });
+
+  it('says no sentence on any screen where there is no graph: history off, a failed read, not connected, starting, nothing that can be recorded, and a failed graph', async () => {
+    const off1 = mount();
+    await act(async () => {
+      off1.history.calls.info[0]?.resolve(off());
+      await settle();
+    });
+    noProse();
+    cleanup();
+
+    const failed = mount();
+    await act(async () => {
+      failed.history.calls.info[0]?.reject({ type: 'omniview:internal', title: 'Busy', status: 503, detail: 'Too many reads are running.', requestId: 'req_41' });
+      await settle();
+    });
+    noProse();
+    cleanup();
+
+    for (const answer of [info({ recording: recording({ connected: false }) }), info({ recording: recording({ environment: false }) }), info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'stopped', partial: false }, { type: 'sprockets', state: 'overLimit', partial: false }] }) })]) {
+      const screens = mount();
+      await act(async () => {
+        screens.history.calls.info[0]?.resolve(answer);
+        await settle();
+      });
+      noProse();
+      cleanup();
+    }
+
+    const graph = mount();
+    await act(async () => {
+      graph.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      graph.history.calls.neighbourhood[0]?.reject({ type: 'omniview:internal', title: 'Timed out', status: 504, detail: 'The read took longer than 5 s and was stopped.' });
+      await settle();
+    });
+    noProse();
+  });
+
+  it('says no sentence over a comparison: its counts, its marks and its list, whole and with what could not be seen', async () => {
+    const made = mount({ params: { ...paramsOf(REQUEST), at: '1699990000000000', compare: '1699999000000000' } });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.neighbourhood[0]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1)], [edge(0, 1)], { partial: true, unobserved: [{ environment: 'e', type: 'sprockets', scope: '' }], unobservedTotal: 1 }, ['depth']));
+      made.history.calls.neighbourhood[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's2', 1)], [edge(0, 1)]));
+      made.history.calls.changes.filter((call) => call.request.from === '1699990000000000').at(-1)?.resolve(changePage([nodeChange('modified', '1699995000000000', 'widgets', 'w1', '1699994000000000', CHECKOUT)]));
+      await settle();
+    });
+    noProse();
   });
 });

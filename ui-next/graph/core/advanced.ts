@@ -1,4 +1,4 @@
-import type { StatusSummaryItem } from '@omniviewdev/kit';
+import type { BadgeProps, StatusSummaryItem } from '@omniviewdev/kit';
 import type { GraphHistoryCatalog, GraphHistoryCatalogEntry } from '@omniviewdev/runtime/models';
 import { CATALOGUE, FAILURE, relationshipTitle, relationshipWord, STATEMENT, STATUS_LINE } from '../words';
 import type { Carrier } from './carriers';
@@ -9,12 +9,12 @@ import type { Say } from './present';
 import type { Problem } from './problem';
 
 // What the Advanced view says, as data the views draw: the examples and the lists of what is recorded for the pane beside the statement, what the page notes about an answer (cut, partial, a time that was not applied, a statement that changed after it
-// ran), the line under the result, and the facts of a failure. All pure, like `present.ts`: every state of the view is a case here and is tested here.
+// ran) as marks with a name and a sentence, the line under the result, and the facts of a failure. All pure, like `present.ts`: every state of the view is a case here and is tested here.
 
 // ---- What is recorded, and examples to start from ----
 
-/** A statement the person can start from: what it says, and the text of it. */
-export type Example = { readonly id: string; readonly title: string; readonly detail: string; readonly text: string };
+/** A statement the person can start from: its name, and the text of it. */
+export type Example = { readonly id: string; readonly title: string; readonly text: string };
 
 const mostOf = (entries: readonly GraphHistoryCatalogEntry[]): GraphHistoryCatalogEntry | undefined =>
   entries.reduce<GraphHistoryCatalogEntry | undefined>((best, entry) => (best === undefined || entry.count > best.count || (entry.count === best.count && entry.name < best.name) ? entry : best), undefined);
@@ -109,8 +109,8 @@ export type Catalogue = {
   readonly relationships: readonly CatalogueRow[];
   readonly labelKeys: readonly CatalogueRow[];
   readonly examples: readonly Example[];
-  /** What the lists leave out or may get wrong: a list that was cut, a population that was not observed, and the relationships that are not recorded. */
-  readonly notes: ReadonlyArray<{ readonly id: 'cut' | 'partial' | 'unrecorded'; readonly tone: 'info' | 'warning'; readonly message: string }>;
+  /** What the lists leave out or may get wrong, as marks: a list that was cut, a population that was not observed, and the relationships that are not recorded. `title` is the name of the mark, `message` its sentence, `count` the number it holds. */
+  readonly notes: ReadonlyArray<{ readonly id: 'cut' | 'partial' | 'unrecorded'; readonly tone: 'info' | 'warning'; readonly title: string; readonly message: string; readonly count?: number }>;
 };
 
 const byTitle = (a: CatalogueRow, b: CatalogueRow): number => a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
@@ -121,16 +121,17 @@ const rowOf = (entry: GraphHistoryCatalogEntry, title: string): CatalogueRow => 
 export function catalogueOf(catalog: GraphHistoryCatalog, joins: readonly Join[], carriers: readonly Carrier[], state: GraphSnapshot): Catalogue {
   const notes: Array<Catalogue['notes'][number]> = [];
   if (catalog.truncation.truncated) {
-    notes.push({ id: 'cut', tone: 'warning', message: CATALOGUE.cut(Math.max(catalog.types.length, catalog.relationships.length, catalog.labelKeys.length)) });
+    const shown = Math.max(catalog.types.length, catalog.relationships.length, catalog.labelKeys.length);
+    notes.push({ id: 'cut', tone: 'warning', title: CATALOGUE.marks.cut, message: CATALOGUE.cut(shown), count: shown });
   }
 
   if (catalog.coverage.partial) {
-    notes.push({ id: 'partial', tone: 'warning', message: CATALOGUE.partial });
+    notes.push({ id: 'partial', tone: 'warning', title: CATALOGUE.marks.partial, message: CATALOGUE.partial });
   }
 
   const unrecorded = state.access.kind === 'ready' ? (state.access.recording.unrecordedRelationships ?? []) : [];
   if (unrecorded.length > 0) {
-    notes.push({ id: 'unrecorded', tone: 'info', message: CATALOGUE.notRecorded(unrecorded.map(relationshipWord)) });
+    notes.push({ id: 'unrecorded', tone: 'info', title: CATALOGUE.marks.notRecorded, message: CATALOGUE.notRecorded(unrecorded.map(relationshipWord)), count: unrecorded.length });
   }
 
   return {
@@ -145,13 +146,13 @@ export function catalogueOf(catalog: GraphHistoryCatalog, joins: readonly Join[]
 // ---- What the page says of an answer ----
 
 /**
- * What the page notes about the answer, over it: a note is a sentence with a tone, and none is a word of the implementation. `offers` are what it offers to do about it: each is a statement to put in the editor in place of the one that is there,
+ * What the page notes about the answer, as a mark over it: a note has a tone, a `title` that is the name of its mark and a `message` that is its sentence (the tip), and none is a word of the implementation. `offers` are what it offers to do about it: each is a statement to put in the editor in place of the one that is there,
  * and none runs by itself.
  */
 export type StatementNote = {
   readonly id: 'changed' | 'cut' | 'partial' | 'limit' | 'instant' | `kind:${string}`;
   readonly tone: 'info' | 'warning';
-  readonly title: string | undefined;
+  readonly title: string;
   readonly message: string;
   readonly offers?: ReadonlyArray<{ readonly label: string; readonly text: string }>;
 };
@@ -187,7 +188,7 @@ export function statementNotesOf(state: GraphSnapshot, say: Say): readonly State
   const { view, sent, changed } = state.advanced;
   const notes: StatementNote[] = [];
   if (changed && view.kind !== 'idle' && view.kind !== 'running' && view.kind !== 'cancelled') {
-    notes.push({ id: 'changed', tone: 'info', title: undefined, message: STATEMENT.changed });
+    notes.push({ id: 'changed', tone: 'info', title: STATEMENT.marks.changed.label, message: STATEMENT.marks.changed.detail });
   }
 
   if (view.kind !== 'ready') {
@@ -229,7 +230,10 @@ export function statementNotesOf(state: GraphSnapshot, say: Say): readonly State
   return notes;
 }
 
-/** The line under the result: how many rows and whether the answer is whole, and the time it was read as of and how long the read took. */
+/**
+ * The line under the result, with no sentence: how many rows (`5+` when a limit cut them), a mark for what the answer leaves out or may get wrong (cut, partly observed, the statement's own limit) or, when it leaves out nothing, that it is complete or not known to be,
+ * then the time it was read as of, a mark when the time shown was not applied, and how long the read took. A mark is a glyph with a name, and its sentence is its tip.
+ */
 export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly start: readonly StatusSummaryItem[]; readonly end: readonly StatusSummaryItem[] } {
   const { view } = state.advanced;
   if (view.kind !== 'ready') {
@@ -237,23 +241,40 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly st
   }
 
   const { meta, rows } = view.envelope;
+  const notes = statementNotesOf(state, say);
+  const noted = (id: StatementNote['id']): StatementNote | undefined => notes.find((note) => note.id === id);
   const count = STATEMENT.footerRows(rows.length);
-  const start: StatusSummaryItem[] = [{ value: count.value, label: count.label }];
-  if (meta.cut.length > 0) {
-    start.push({ text: STATEMENT.cutShort, tone: 'warning' });
-  } else if (meta.partial || meta.unobserved.length > 0) {
-    start.push({ text: STATEMENT.partialShort, tone: 'warning' });
-  } else if (meta.limitReached) {
-    start.push({ text: STATEMENT.limitShort, tone: 'muted' });
-  } else if (meta.complete) {
-    start.push({ text: STATEMENT.complete, tone: 'muted' });
-  } else {
-    start.push({ text: STATEMENT.unsure, tone: 'warning' });
+  const marks: BadgeProps[] = [];
+  for (const [id, icon, tone] of [['cut', 'status-warning', 'warning'], ['partial', 'circle-half', 'warning'], ['limit', 'sliders-horizontal', undefined]] as const) {
+    const note = noted(id);
+    if (note !== undefined) {
+      marks.push({ icon, tone, label: note.title, detail: note.message });
+    }
   }
 
+  if (marks.length === 0) {
+    marks.push(meta.complete ? { icon: 'circle-check', ...STATEMENT.marks.complete } : { icon: 'circle-dashed', tone: 'warning', ...STATEMENT.marks.unsure });
+  }
+
+  const more = meta.cut.length > 0 || meta.limitReached;
+  const start: StatusSummaryItem[] = [{ value: more ? `${count.value}+` : count.value, label: count.label }, ...marks.map((badge): StatusSummaryItem => ({ badge }))];
   const asOf = meta.asOf === '' ? undefined : say.moment(meta.asOf);
-  const instant = meta.live ? (asOf === undefined ? STATEMENT.at.live : STATEMENT.readNow(asOf)) : asOf === undefined ? STATEMENT.timeUnknown : STATEMENT.asOf(asOf);
-  return { start, end: [{ text: instant, tone: 'muted' }, { text: STATUS_LINE.readIn(view.took), tone: 'muted' }] };
+  const end: StatusSummaryItem[] = [];
+  if (meta.live) {
+    end.push({ text: asOf === undefined ? STATEMENT.at.live : STATEMENT.readNow(asOf), tone: 'muted' });
+  } else if (asOf === undefined) {
+    end.push({ badge: { icon: 'circle-dashed', tone: 'warning', ...STATEMENT.marks.timeUnknown } });
+  } else {
+    end.push({ text: STATEMENT.asOf(asOf), tone: 'muted' });
+  }
+
+  const instant = noted('instant');
+  if (instant !== undefined) {
+    end.push({ badge: { icon: 'clock', label: instant.title, detail: instant.message } });
+  }
+
+  end.push({ text: STATUS_LINE.readIn(view.took), tone: 'muted' });
+  return { start, end };
 }
 
 /** What the person who reports a failed statement needs: what failed, why in the host's words, which connection, which request. */

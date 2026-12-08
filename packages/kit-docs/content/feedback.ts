@@ -63,6 +63,7 @@ export const entries = {
     summary: 'An inline message in a box tinted by its tone.',
     guidance: [
       'Pick tone for the status glyph and colors: info, success, warning, or error. Write the message as a string; an optional title leads it.',
+      'Pass icon to say what the notice is about with a glyph of its own in place of the tone’s (eye-off before the time of a view nobody observed): the tone still colours it, and the title or the description says it in words. Use the same glyph for the same meaning everywhere.',
       'Add live="alert" for a problem that appears after an action, or "status" for a result. Without live, the notice is plain content.',
       'Put at most two compact Buttons in actions, such as Retry.',
       'Keep the message to one sentence that stands alone, and put the rest in details (a label such as “More” and the text): the notice stays one line until the person opens it. Pass open and onOpenChange to own whether it is open.',

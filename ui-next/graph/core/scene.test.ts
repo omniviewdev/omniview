@@ -34,13 +34,16 @@ describe('a neighbourhood as a scene', () => {
     expect(lines).toEqual(['line-1 owns w1', 's-live owns s-far', 'w1 owns s-gone', 'w1 owns s-live', 'w1 owns s-replaced', 'w1 uses g1']);
   });
 
-  it('says where a resource is in its sublabel, and how a resource that is gone stands in its state', () => {
+  it('says where a resource is in its sublabel, and how a resource that is gone stands in its state and its name, never in a second line of words', () => {
     const by = Object.fromEntries(scene.nodes.map((candidate) => [candidate.label, candidate]));
     expect(by.w1).toMatchObject({ state: 'present', sublabel: 'checkout', stateLabel: undefined, live: true });
-    expect(by['s-gone']).toMatchObject({ state: 'removed', sublabel: 'removed since', stateLabel: 'No longer exists', live: false });
-    expect(by['s-replaced']).toMatchObject({ state: 'removed', sublabel: 'replaced since', live: false });
+    expect(by['s-gone']).toMatchObject({ state: 'removed', stateLabel: 'No longer exists', live: false });
+    expect(by['s-replaced']).toMatchObject({ state: 'removed', live: false });
     expect(by['s-replaced']?.stateLabel).toContain('another object');
     expect(by.g1?.sublabel).toBeUndefined();
+    for (const candidate of scene.nodes) {
+      expect(candidate.sublabel === undefined || /^[a-z0-9=,-]+$/i.test(candidate.sublabel), `${candidate.label}: ${candidate.sublabel ?? ''}`).toBe(true);
+    }
   });
 
   it('draws a relationship that has ended as removed, and one that is current as present', () => {
@@ -74,7 +77,7 @@ describe('a resource that was not observed', () => {
     const scene = sceneOf(read, options());
     const by = Object.fromEntries(scene.nodes.map((candidate) => [candidate.label, candidate]));
     expect(by.w1?.state).toBe('present');
-    expect(by['s-live']).toMatchObject({ state: 'last-seen', sublabel: 'not observed' });
+    expect(by['s-live']?.state).toBe('last-seen');
     expect(by['s-gone']?.state).toBe('last-seen');
     expect(by['s-gone']?.stateLabel).toContain('It has been removed since');
     expect(scene.edges.every((line) => line.state === 'last-seen')).toBe(true);
@@ -93,7 +96,7 @@ describe('a resource that only a relationship names', () => {
   const by = Object.fromEntries(scene.nodes.map((candidate) => [candidate.label, candidate]));
 
   it('is drawn as a resource that is referred to and not recorded, in the words of that and never as one that existed or was removed', () => {
-    expect(by['s-named']).toMatchObject({ state: 'unknown', sublabel: 'not recorded' });
+    expect(by['s-named']?.state).toBe('unknown');
     expect(by['s-named']?.stateLabel).toBe('Referred to by a relationship, and not recorded at this time. Nothing of that name exists now');
     expect(by['s-live']?.state).toBe('present');
   });

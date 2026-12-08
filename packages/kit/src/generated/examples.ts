@@ -3,6 +3,7 @@
 // To add examples, add `<Part>.examples.tsx` to the part directory; never edit this file or src/examples.ts.
 import * as accessChipModule from '../components/AccessChip/AccessChip.examples';
 import * as avatarModule from '../components/Avatar/Avatar.examples';
+import * as badgeModule from '../components/Badge/Badge.examples';
 import * as buttonModule from '../components/Button/Button.examples';
 import * as cardGridModule from '../components/CardGrid/CardGrid.examples';
 import * as changeListModule from '../components/ChangeList/ChangeList.examples';
@@ -26,6 +27,7 @@ import * as fileButtonModule from '../components/FileButton/FileButton.examples'
 import * as filterListModule from '../components/FilterList/FilterList.examples';
 import * as formActionsModule from '../components/FormActions/FormActions.examples';
 import * as graphCanvasModule from '../components/GraphCanvas/GraphCanvas.examples';
+import * as guideModule from '../components/Guide/Guide.examples';
 import * as historyListModule from '../components/HistoryList/HistoryList.examples';
 import * as hoverCardModule from '../components/HoverCard/HoverCard.examples';
 import * as iconModule from '../components/Icon/Icon.examples';
@@ -87,6 +89,7 @@ import * as workspaceToolbarModule from '../components/WorkspaceToolbar/Workspac
 export const partExamples = {
   AccessChip: accessChipModule,
   Avatar: avatarModule,
+  Badge: badgeModule,
   Button: buttonModule,
   CardGrid: cardGridModule,
   ChangeList: changeListModule,
@@ -110,6 +113,7 @@ export const partExamples = {
   FilterList: filterListModule,
   FormActions: formActionsModule,
   GraphCanvas: graphCanvasModule,
+  Guide: guideModule,
   HistoryList: historyListModule,
   HoverCard: hoverCardModule,
   Icon: iconModule,

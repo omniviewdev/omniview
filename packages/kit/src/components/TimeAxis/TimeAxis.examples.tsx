@@ -67,7 +67,7 @@ function WiredAxis({ start, compareStart, preset: first = 'all', zone: firstZone
         collapsed={collapsible === true ? collapsed : undefined}
         onCollapsedChange={collapsible === true ? setCollapsed : undefined}
         restIn={over('restIn', undefined)}
-        note={over('note', undefined)}
+        liveDetail={over('liveDetail', undefined)}
         changeAt={changeAt}
         followLive={over('followLive', undefined)}
         rangePreset={preset}
@@ -86,8 +86,8 @@ function WiredAxis({ start, compareStart, preset: first = 'all', zone: firstZone
   );
 }
 
-/** The handle sits on now and moves with it. The graph and the lists update as changes arrive; Follow live is pressed, and a click lets go. */
-export const FollowingNow = () => <WiredAxis start="live" set={{ note: 'updated 3 s ago' }} />;
+/** The handle sits on now and moves with it. The readout is the pulsing dot and the word Live; the dot's tip says how old what is shown may be. Follow live is pressed, and a click lets go. */
+export const FollowingNow = () => <WiredAxis start="live" set={{ liveDetail: 'Updated 3 s ago. Checks about every 30 s.' }} />;
 
 /** A past instant, committed. Drag the handle, press on the track, or use the keys: it is read when the pointer is released and after a short rest, never on every movement. */
 export const PastInstant = () => <WiredAxis start={local(12, 2, 14, 20, 7)} />;
@@ -117,7 +117,7 @@ export const Loading = () => <WiredAxis start="live" set={{ loading: true, bands
 export const HistoryIsOff = () => <WiredAxis start="live" set={{ disabled: { reason: 'History is off for this connection', action: { label: 'Turn on history', onPress: () => undefined } } }} />;
 
 /** One controls row and a short strip, for a tab: no key and no zone on the row, both behind the key button. */
-export const Compact = () => <WiredAxis start="live" set={{ size: 'compact', note: 'updated 3 s ago' }} />;
+export const Compact = () => <WiredAxis start="live" set={{ size: 'compact', liveDetail: 'Updated 3 s ago.' }} />;
 
 /** Under 480 px the presets become a select and the key a button; the strip never drops below 240 px. */
 export const Narrow = () => <WiredAxis start={local(12, 2, 14, 20, 7)} narrow />;
@@ -198,7 +198,6 @@ function WiredRange({ window: start, preset: first = 'all', controls = true, nar
         size={over('size', undefined)}
         busy={over('busy', undefined)}
         title={over('title', undefined)}
-        note={over('note', undefined)}
         changeAt={changeAt}
         rangePreset={controls ? preset : undefined}
         onZoneChange={controls ? setZone : undefined}
@@ -210,7 +209,7 @@ function WiredRange({ window: start, preset: first = 'all', controls = true, nar
 }
 
 /** TimeRange: a day brushed on the week. Two grips and a brush: time outside it is dimmed, and the brush can be dragged as a whole. */
-export const TimeRangeOneDay = () => <WiredRange window={{ from: local(12, 4), to: local(12, 5) }} preset="7d" set={{ note: '11 changes on the graph' }} />;
+export const TimeRangeOneDay = () => <WiredRange window={{ from: local(12, 4), to: local(12, 5) }} preset="7d" />;
 
 /** TimeRange: the whole life of a resource on a compact strip with no controls. The grips start at the ends and narrow the window from there. */
 export const TimeRangeWholeLife = () => (

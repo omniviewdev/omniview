@@ -115,6 +115,12 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* A thing that is gone: the name is struck and muted. The strike is the cue; the colour only quietens it. */
+  .row[data-ov-removed='true'] .title {
+    color: var(--ov-fg-muted);
+    text-decoration: line-through;
+  }
+
   /* The trailing value: muted, at the end of its track, clipped to it. */
   .meta {
     display: flex;

@@ -21,6 +21,8 @@ type ListRowCells = {
   readonly aside?: ReactNode;
   /** The plain-text tooltip of the whole row. */
   readonly tip?: string | undefined;
+  /** The thing the row names is gone: its title is struck and dimmed, so a list of what was and what is is told apart without a word. The caller still names why in `tip` or a `Badge` in `meta`. */
+  readonly removed?: boolean | undefined;
 };
 
 /** A row is text, or one control: a button (`onActivate`) or a link (`to`). Not both. */
@@ -147,7 +149,7 @@ function Item({ row }: { readonly row: ListRow }) {
   }
 
   return (
-    <li {...dataAttributes(tip(row.tip))} className={styles.row} data-ov-part="list-row">
+    <li {...dataAttributes(tip(row.tip))} className={styles.row} data-ov-part="list-row" data-ov-removed={row.removed === true ? 'true' : undefined}>
       {body}
       {drawn(row.aside) ? (
         <div className={styles.aside} data-ov-part="aside">

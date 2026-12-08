@@ -165,8 +165,6 @@ export type GraphModel = {
   readonly setCompare: (on: boolean) => void;
   /** Moves the two times of the comparison: the earlier, and the later (`live` for now). */
   readonly setWindow: (from: string, to: string) => void;
-  /** Closes the note that says what a comparison compares, for good in this tab. */
-  readonly dismissCompareNote: () => void;
   /** Chooses, on the graph, what a row of the list of changes stands for. */
   readonly selectChange: (id: string) => void;
   readonly toggleKind: (type: string) => void;
@@ -196,7 +194,7 @@ export type GraphModel = {
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, compareNoteDismissed: false, statementAt: 'shown' });
+const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, statementAt: 'shown' });
 
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
 function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly statement: string } {
@@ -214,7 +212,6 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       preset: isRangePresetValue(memory.preset) ? memory.preset : DEFAULT_UI.preset,
       finderType: typeof memory.finderType === 'string' ? memory.finderType : undefined,
       finderRemoved: typeof memory.finderRemoved === 'boolean' ? memory.finderRemoved : undefined,
-      compareNoteDismissed: memory.compareNoteDismissed === true,
       statementAt: memory.statementAt === 'live' ? 'live' : 'shown',
     },
     selection: (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string' ? { kind: kept.kind, id: kept.id } : undefined,
@@ -1385,9 +1382,6 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       nowMs = clock.now();
       // A later end at or after now is the live end: the comparison then follows it.
       move({ ...request, at: from, compare: (parseInstant(to) ?? 0n) >= (parseInstant(instantNow()) ?? 0n) ? 'live' : to }, 'replace');
-    },
-    dismissCompareNote: () => {
-      press((held) => ({ ...held, compareNoteDismissed: true }));
     },
     selectChange: (id) => {
       const target = compareStateNow().rows?.targets.get(id);

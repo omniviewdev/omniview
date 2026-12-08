@@ -33,15 +33,17 @@ export const CONNECTION = {
   placeholder: 'Choose a connection',
   recording: 'Recording',
   notRecording: 'Not recording',
-  starting: 'Starting to record',
-  recordingSome: (recorded: number, meant: number): string => `Recording ${recorded} of ${meant} kinds`,
-  unrecordable: 'Nothing can be recorded',
-  withoutAccess: 'Nothing can be recorded with this connection’s access',
+  starting: 'Starting',
+  /** How many of the kinds the host means to record are recorded: the numbers say it, and the details popover says what they count. */
+  recordingSome: (recorded: number, meant: number): string => `Recording ${String(recorded)}/${String(meant)}`,
+  unrecordable: 'Can’t record',
+  withoutAccess: 'No access',
   waiting: 'Recording when connected',
+  /** Why the chooser has nothing to choose: its description, not drawn. */
   none: 'No connection records history.',
 } as const;
 
-/** The label of the switch of the finder that includes the resources that were removed: the sentence that tells where to find it names it. */
+/** The label of the switch of the finder that includes the resources that were removed. */
 const INCLUDE_REMOVED = 'Include removed resources';
 
 export const FINDER = {
@@ -50,45 +52,45 @@ export const FINDER = {
   name: 'Find by name',
   results: 'Matching resources',
   reading: 'Reading…',
-  chooseKind: 'Choose a kind to find a resource of it by name.',
   includeRemoved: INCLUDE_REMOVED,
-  /** What the finder finds, said for the time the page shows and for whether it includes the resources that were removed: matched by the start of the name, byte for byte. With the removed ones in, a short name can take several reads, which the finder makes by itself and says. */
-  help: (past: boolean, removed: boolean): string => {
-    const stand = past ? 'existed at the time shown' : 'exist now';
-    const gone = past ? 'the ones that had been removed by then' : 'the ones that were removed';
-    return removed
-      ? `Finds the resources that ${stand} and ${gone}, by the start of their name. A resource removed before the history started is not found. With a short name the search can take several reads: it goes on by itself, and says when it stops.`
-      : `Finds the resources that ${stand}, by the start of their name. Turn on “${INCLUDE_REMOVED}” to find ${gone} too.`;
-  },
-  none: 'No resource of this kind matches.',
-  /** The same, while the page shows a past time: the resources that existed then are what the search looks through. */
-  noneAt: (moment: string): string => `No resource of this kind matched at ${moment}.`,
+  none: 'No matches',
   showMore: 'Show more',
   keepLooking: 'Keep looking',
-  limit: 'More resources match than are listed. Type more of the name to narrow the search.',
-  looking: (pages: number): string => `Still looking… ${plural(pages, 'page', 'pages')} read, and the history has not looked through everything yet.`,
-  scan: (pages: number): string => (pages > 1 ? `The search read ${plural(pages, 'page', 'pages')} and stopped before it had looked through all of them.` : 'The search stopped before it had looked through all of them.'),
-  partial: 'Part of this kind was not observed at this time, so a resource that exists may be missing from the list. That is unknown, not absent.',
-  beforeStart: (start: string): string => `History starts on ${start}. Nothing is known of earlier times, so no resource is found.`,
-  removedBeforeStart: (start: string): string => `History starts on ${start}. A resource that was removed before then is not found.`,
-  removedAt: (when: string): string => `Removed ${when}`,
-  /** How a resource that did not exist at the time that was read stands now, in a few words for its row. */
-  removedWord: (state: GraphHistoryNodeState): string => (state === 'live' ? 'removed, back now' : state === 'historical' ? 'removed, replaced' : 'removed'),
-  /** The same in a sentence for the tip of its row. */
-  removedTip: (state: GraphHistoryNodeState, when: string): string => `Removed ${when}. ${state === 'live' ? 'It exists now as the same object.' : state === 'historical' ? 'Its name holds another object now.' : 'It doesn’t exist now.'}`,
-  failed: 'The resources couldn’t be listed.',
-  moreFailed: 'The next resources couldn’t be listed.',
-  noKinds: 'No kind of this connection is recorded yet.',
+  failed: 'List failed',
+  moreFailed: 'Next page failed',
+  noKinds: 'No kinds recorded',
   retry: 'Try again',
-  partialKind: 'Recorded as its resources are met',
+  /** The marks over the list of what was found: the label is the name and the first line of the tip, the detail the sentence behind it. */
+  marks: {
+    beforeStart: (start: string): { readonly label: string; readonly detail: string } => ({ label: `History starts ${start}`, detail: 'Nothing is known of earlier times, so no resource is found.' }),
+    removedBeforeStart: (start: string): { readonly label: string; readonly detail: string } => ({ label: `History starts ${start}`, detail: 'A resource that was removed before then is not found.' }),
+    partial: { label: 'Partly observed', detail: 'Part of this kind was not observed at this time, so a resource that exists may be missing from the list. That is unknown, not absent.' },
+    limit: { label: 'Not all shown', detail: 'More resources match than are listed. Type more of the name to narrow the search.' },
+    looking: (pages: number): { readonly label: string; readonly detail: string } => ({ label: 'Still looking', detail: `${plural(pages, 'page', 'pages')} read, and the history has not looked through everything yet.` }),
+    scan: (pages: number): { readonly label: string; readonly detail: string } => ({
+      label: 'Cut short',
+      detail: pages > 1 ? `The search read ${plural(pages, 'page', 'pages')} and stopped before it had looked through all of them.` : 'The search stopped before it had looked through all of them.',
+    }),
+  },
+  /** The mark of a resource that did not exist at the time that was read, by how its name stands now: its name, and the sentence of the tip of its row. */
+  removedMark: (state: GraphHistoryNodeState, when: string): { readonly label: string; readonly detail: string } => ({
+    label: state === 'live' ? 'Removed, back now' : state === 'historical' ? 'Removed, replaced' : 'Removed',
+    detail: `Removed ${when}. ${state === 'live' ? 'It exists now as the same object.' : state === 'historical' ? 'Its name holds another object now.' : 'It doesn’t exist now.'}`,
+  }),
+  /** The mark of a resource that existed at the time that was read and has changed since. */
+  sinceMark: (state: GraphHistoryNodeState): { readonly label: string; readonly detail: string } => ({ label: state === 'historical' ? 'Replaced since' : 'Removed since', detail: stateWordsDetail(state) }),
 } as const;
 
+function stateWordsDetail(state: GraphHistoryNodeState): string {
+  return state === 'historical' ? 'Replaced since: the name is another object now' : 'No longer exists';
+}
+
 export const FILTERS = {
-  show: 'Show on the graph',
+  show: 'Filters',
   label: 'Filters',
   kinds: 'Kinds',
   relationships: 'Relationships',
-  notRecordedYet: 'Not recorded yet',
+  notRecorded: 'Not recorded',
   notRecordedReason: 'This kind of relationship is not recorded, so no line of it can be drawn.',
   showRemoved: 'Show removed resources',
 } as const;
@@ -127,6 +129,29 @@ export const detailsWord = (details: GraphHistoryDetails): string => {
   }
 };
 
+/** The same in a name for a mark: the glyph says the rest, and the sentence above is the tip. */
+export const typeStateLabel = (state: GraphHistoryTypeState): string => {
+  switch (state) {
+    case 'recording':
+      return 'Recording';
+    case 'starting':
+      return 'Starting';
+    case 'interrupted':
+      return 'Interrupted';
+    case 'stopped':
+      return 'No access';
+    case 'incomplete':
+      return 'Partial';
+    case 'noEnvironment':
+    case 'overLimit':
+    case 'unsupportedScope':
+      return 'Not recorded';
+  }
+};
+
+/** The name of the mark of what the host keeps of the resources of a kind: none for the common case, where labels and details are both kept. */
+export const detailsLabel = (details: GraphHistoryDetails): string | undefined => (details === 'recorded' ? undefined : details === 'undeclared' ? 'Details as last changed' : 'Sensitive');
+
 /** The views of the page: what each is called on the strip that chooses between them. */
 export const VIEWS = {
   label: 'Views of the graph',
@@ -136,20 +161,15 @@ export const VIEWS = {
 } as const;
 
 export const HISTORY = {
-  /** What the toolbar says the versions are of. */
-  of: (kind: string, name: string): string => `Versions of ${kind} ${name}`,
   list: (resource: string): string => `Versions of ${resource}, newest first`,
   compare: (resource: string): string => `Compare versions of ${resource}`,
-  chooseResource: { icon: 'history', title: 'Choose a resource', hint: 'Find a resource by name, or open one in the graph, and the versions of it that were recorded are listed here, newest first.' },
-  noVersions: { title: 'No versions were recorded', text: 'Omniview has no record of this resource. Its kind may not be recorded, or it was never seen while the connection was watched.' },
-  /** The headline of a row of the list, from what began the version and what changed in it. */
+  chooseResource: { icon: 'history', title: 'Choose a resource' },
+  noVersions: 'No versions',
+  /** The headline of a row of the list, from what began the version: what changed in it is the chips. */
   firstRecorded: 'First recorded',
-  returned: 'Back after it was removed',
-  recreated: 'Recreated as another object',
+  returned: 'Returned',
+  recreated: 'Replaced',
   changed: 'Changed',
-  changedLabels: 'Labels changed',
-  changedDetails: 'Details changed',
-  changedBoth: 'Labels and details changed',
   removed: 'Removed',
   noLongerListed: 'No longer listed',
   /** The chips of a row: what changed in a fact of the details, and in a label. */
@@ -167,7 +187,7 @@ export const HISTORY = {
   chipLabels: (count: number): string => `Labels ${String(count)}`,
   chipByName: (count: number): string => `By name only ${String(count)}`,
   chipDetails: (count: number): string => `Details ${String(count)}`,
-  /** Why nothing was observed, as a stretch of the list says it: the host knows only that the kind of the resource was not observed. */
+  /** Why nothing was observed, as the tip of a gap in the list says it: the host knows only that the kind of the resource was not observed. */
   gapReason: 'Omniview was not watching this kind of resource.',
   groupDetails: 'Details',
   groupLabels: 'Labels',
@@ -176,39 +196,37 @@ export const HISTORY = {
   thisVersion: 'This version',
   lastVersion: 'Last version',
   removedEnd: 'Removed',
-  /** An end of a comparison that was found after a gap has no time of its own: its label says so instead. */
-  foundAfterGap: (label: string): string => `${label}, found after a gap`,
   /** What stands in the place of the value of a label that the history holds by its key alone. */
   byNameOnly: 'Recorded by name only',
-  /** What the banners over the list say. */
-  moreFailed: 'More versions couldn’t be read',
-  scan: 'The history did not read every gap in what it observed for these versions, so a version drawn at a time may have been found after a gap.',
+  /** What the banner over the list says. */
+  moreFailed: 'Versions not read',
+  gapsFailedTitle: 'Gaps not read',
   gapsFailed: 'The gaps in what was observed couldn’t be read, so none is drawn in the list. That is unknown, not absent.',
-  gapsCut: 'More gaps exist than are drawn, so some are missing from the list.',
+  /** What the list could not say, as marks beside the name of the resource: a label, and the sentence as its tip. */
+  marks: {
+    scan: { label: 'Times approximate', detail: 'The history did not read every gap in what it observed for these versions, so a version drawn at a time may have been found after a gap.' },
+    gapsCut: { label: 'Gaps cut', detail: 'More gaps exist than are drawn, so some are missing from the list.' },
+  },
   /** The pane of one version. */
   pane: {
-    empty: { title: 'No version chosen', hint: 'Choose a version in the list to see what was recorded in it and what changed from the one before.' },
+    empty: 'No version chosen',
     began: 'Began',
     ended: 'Ended',
     removedAt: 'Removed',
-    current: 'Not ended: this is the current version.',
     endedBecause: 'Ended because',
     statusCurrent: 'Current version',
     statusEnded: 'Earlier version',
     statusRemoved: 'Removed',
-    undatedTitle: 'Time unknown',
+    /** The tip of the `~` after a fact whose change was found only after a gap. */
     undatedBegan: (from: string, to: string): string => `Omniview noticed this version only after a gap in what it watched. It began some time between ${from} and ${to}.`,
-    undatedRemoved: (from: string, to: string): string => `Omniview noticed the removal only after a gap in what it watched. It happened some time between ${from} and ${to}.`,
-    firstTitle: 'The first version recorded',
-    firstHint: 'Nothing was recorded before it, so there is nothing to compare it with.',
-    unread: 'The version before this one has not been read yet, so it can’t be compared.',
-    loadOlder: 'Load earlier versions',
-    sensitive: 'This kind of resource is sensitive: only its identity and its relationships are recorded, so there are no labels or details to compare.',
-    relationships: 'A version does not hold the relationships of the resource, so none is compared here. Show the graph at this time to see what it was joined to.',
-    showGraph: 'Show the graph at this time',
-    showGraphBeforeRemoval: 'Show the graph just before it was removed',
-    recordedTitle: 'Recorded in this version',
-    removedNothing: 'Nothing was recorded in a removal: the version before it is the last that holds anything.',
+    /** What stands where no comparison is drawn: a glyph with a name, and the sentence as its tip. */
+    marks: {
+      first: { label: 'First version', detail: 'Nothing was recorded before it, so there is nothing to compare it with.' },
+      sensitive: { label: 'Sensitive kind', detail: 'This kind of resource is sensitive: only its identity and its relationships are recorded, so there are no labels or details to compare.' },
+      unread: { label: 'Not read', detail: 'The version before this one has not been read yet, so it can’t be compared.' },
+    },
+    loadOlder: 'Load earlier',
+    showGraph: 'Show graph',
   },
 } as const;
 
@@ -230,6 +248,7 @@ export const COMPARE = {
   endNow: 'Later time: now',
   /** What a mark says of the resource it is on, in a word. */
   mark: { added: 'Added', removed: 'Removed', changed: 'Changed' },
+  /** The sentence of the mark that says a time is before the history starts. */
   beforeStart: 'A time before the history starts is a time nothing is known of: what is at the other time only is not marked as added or removed.',
   counts: {
     added: (count: number): string => `${String(count)} added`,
@@ -237,45 +256,48 @@ export const COMPARE = {
     changed: (count: number): string => `${String(count)} changed`,
   },
   legend: { added: 'Added: not there at the earlier time', removed: 'Removed: not there at the later time', changed: 'Changed between the two times' },
-  /** What every comparison says of what it compares, once, in a line of its own where it is shown: the limit of the read of the changes, with the rest behind a button. The person can close it for good. */
-  note: {
-    message: 'Only what is around the centre at the earlier time or at the later one is compared.',
-    more: 'More',
-    details: 'A resource that was joined to it only for a while between them is not here, and a change to it is not listed.',
-    dismiss: 'Dismiss this note',
+  /** The marks beside the counts of the changes: the label is the name and the first line of the tip. */
+  marks: {
+    changesCut: 'Changes partial',
+    gaps: 'Gaps in window',
+    unknown: 'Not known',
+    undated: 'Times unknown',
   },
   changesCut: 'The history gave the first changes of this window and not all of them, so a resource drawn without a mark may have changed.',
   undated: 'A change that was found after a gap has no time of its own: its row says between which moments it happened.',
   gaps: (count: number): string => `${plural(count, 'stretch', 'stretches')} of this window ${count === 1 ? 'was' : 'were'} not observed. What changed in ${count === 1 ? 'it' : 'them'} is unknown, not absent.`,
   unknown: (count: number): string =>
     `${plural(count, 'resource', 'resources')} ${count === 1 ? 'is' : 'are'} drawn as last known, with no mark: what ${count === 1 ? 'it is' : 'they are'} was not observed or not recorded at the earlier or at the later time, so whether ${count === 1 ? 'it was' : 'they were'} there is unknown.`,
+  coverageFailedTitle: 'Coverage not read',
   coverageFailed: 'What was observed in this window couldn’t be read, so no gap in it is listed. That is unknown, not absent.',
   failed: 'The comparison couldn’t be read',
-  empty: {
-    observed: { title: 'Nothing changed between these times', text: 'Everything around the centre was observed in the whole window, and nothing was added, removed or changed.' },
-    unknown: { title: 'No change was found between these times', text: 'That is not the same as nothing changed: see what was not observed, or not read, in the window.' },
-  },
+  /** The title of the list of changes when there are none: whether everything was seen is its glyph, and what that means is the details popover's. */
+  empty: { observed: 'Nothing changed', unknown: 'No change found' },
   pane: {
-    empty: { title: 'Nothing selected', hint: 'Choose a resource on the graph or a change in the list to see how it stands at the two times.' },
+    empty: { icon: 'target', title: 'Nothing selected' },
     added: 'Added: it was not there at the earlier time.',
     removed: 'Removed: it was not there at the later time.',
     changed: 'Changed between the two times.',
     unchanged: 'No change to it was found between the two times.',
+    unchangedLabel: 'No change',
     unknown: 'Not marked: what it is was not observed or not recorded at one of the two times, so whether it was there is unknown.',
     versionsFailed: 'The two versions couldn’t be read, so nothing is compared.',
     versionsMissing: 'It has no version at one of the two times, so there is nothing to compare.',
+    versionsMissingLabel: 'No version',
   },
 } as const;
 
 export const RECORDED = {
   title: 'What is recorded',
   kinds: 'Kinds',
-  partial: 'Recorded as its resources are met: what was never listed can’t be ruled out.',
   unrecorded: 'Relationships not recorded',
-  nothing: 'Nothing is recorded of this connection yet.',
+  nothing: 'Nothing recorded',
+  /** The mark of a kind that is recorded as its resources are met. */
+  partial: { label: 'Partial', detail: 'Recorded as its resources are met: what was never listed can’t be ruled out.' },
   /** What the section says of the older details of a kind: the labels and facts recorded of it before its plugin declared it sensitive. They stay readable in the history until a person removes them, which is why the section says so. */
   older: {
-    title: 'Older details',
+    /** The names of the mark of each state of them. */
+    label: { awaiting: 'Older details', removing: 'Removing', removed: 'Removed', kept: 'Kept' },
     /** Said where a time is not known: the history was written before Omniview kept a record of how it recorded the kind. */
     beforeUnknown: 'Omniview kept a record of it',
     awaiting: (kind: string): string => `Older details of ${kind} are still in the history. Choose in Settings, under Resource history, whether to remove them.`,
@@ -301,23 +323,22 @@ export const TOOLBAR = {
 export const AXIS = {
   label: 'Time axis',
   backToLive: 'Back to live',
-  startOfHistory: 'Go to start of history',
+  startOfHistory: 'Go to start',
   chooseResource: 'Choose a resource to see when it changed',
   preset24h: '24 h',
   preset7d: '7 d',
   presetAll: 'All',
   /** The button of all the history while it is younger than a week: it says how much that is. */
   presetAllSince: (span: string): string => `All · ${span}`,
-  /** What the axis says after "Following now" while the graph is read again on a timer: the read is as old as it says, and it is asked again about every half minute, because the host has no event for a recorded change yet. */
-  following: (ago: string, seconds: number): string => `updated ${ago} · checks about every ${String(seconds)} s`,
+  /** The tip of the live dot while the graph is read again on a timer: the read is as old as it says, and it is asked again about every half minute, because the host has no event for a recorded change yet. The axis draws the dot and the word Live and nothing more. */
+  followingTip: (ago: string, seconds: number): string => `Updated ${ago}. Checks about every ${String(seconds)} s.`,
 } as const;
 
 export const CANVAS = {
-  find: { title: 'Find a resource', hint: 'Choose a kind and search by name. The graph shows what the resource is connected to, now or at any time that was recorded.' },
-  noRecord: { title: 'No history of this resource', hint: 'Omniview has no record of it at this time. It may not have existed yet, or its kind may not have been recorded. Move the time, or go back to live.' },
-  noRecordNow: { title: 'No history of this resource', hint: 'Omniview has recorded nothing about it. Its kind may not be recorded, or it was never seen while the connection was watched.' },
-  beforeStart: (start: string): { readonly title: string; readonly hint: string } => ({ title: 'No history for this time', hint: `History starts on ${start}. Move the time forward to then or later.` }),
-  failed: 'Graph history couldn’t be read',
+  find: { icon: 'waypoints', title: 'Find a resource' },
+  noRecord: { icon: 'circle-dashed', title: 'Not recorded' },
+  beforeStart: (start: string): { readonly icon: 'history'; readonly title: string } => ({ icon: 'history', title: `History starts ${start}` }),
+  failed: 'Read failed',
   nodes: { noun: 'resource', plural: 'resources' },
   edges: { noun: 'relationship', plural: 'relationships' },
   key: 'Key',
@@ -339,39 +360,30 @@ export const CANVAS = {
 } as const;
 
 export const BANNER = {
+  ignoredTitle: 'Link partly read',
+  /** The description of the banner for a link that named what the page could not read. */
   ignored: (names: readonly string[]): string => `The link named ${names.join(' and ')} that Omniview couldn’t read, so ${names.length === 1 ? 'it was' : 'they were'} left out.`,
-  pastTitle: (moment: string): string => `As it was at ${moment}`,
-  pastMessage: 'This is a past state of the graph, not what is there now.',
-  goneTitle: 'This resource was removed',
-  goneMessage: (when: string): string => `It was removed ${when}. What is drawn is what was recorded of it: it can’t be opened live.`,
+  /** The description of the banner for a past time: its title is the time. */
+  pastDetail: 'This is a past state of the graph, not what is there now.',
+  /** The sentence behind the warning banner of a time inside a stretch nobody observed. */
+  gap: (lastKnown: string, from: string, to: string): string => `The last known state is shown, from ${lastKnown}. Nothing was observed from ${from} to ${to}, so what changed in between is not known.`,
+  /** The sentence behind the warning banner of a time before the history starts. */
+  beforeStart: (start: string): string => `History starts on ${start}. Nothing is known about earlier times.`,
+  staleTitle: 'Read failed',
+  staleDetail: (ago: string): string => `The latest read failed. The graph is as it was read ${ago}.`,
+  changesFailedTitle: 'Changes not read',
+  changesFailed: 'The changes in this range couldn’t be read. The bars are not drawn, because nothing is known about them.',
+  retry: 'Try again',
+  settings: 'Open settings',
+  /** The sentences of the marks that say what the page used to say in a banner. */
   goneUnknown: 'It no longer exists. What is drawn is what was recorded of it. When it was removed couldn’t be read.',
-  replacedTitle: 'This name holds another object now',
-  replacedMessage: 'The resource drawn here was replaced: its name is another object now. What is drawn is what was recorded of the earlier one.',
-  unresolvedTitle: 'Only referred to at this time',
-  unresolvedMessage: 'A relationship names this resource at this time, and the history holds no state of it: it was not listed yet, or never. What is drawn around it is what the relationships say.',
-  gapTitle: 'Nothing was watching at this time',
-  gapMessage: (lastKnown: string, from: string, to: string): string => `The last known state is shown, from ${lastKnown}. Nothing was observed from ${from} to ${to}, so what changed in between is not known.`,
-  beforeStartTitle: (start: string): string => `History starts on ${start}`,
-  beforeStartMessage: 'Nothing is known about earlier times.',
-  staleTitle: 'The latest read failed',
-  staleMessage: (ago: string): string => `The graph is as it was read ${ago}.`,
-  partialTitle: 'Part of this view was not observed.',
-  partialMessage: (kinds: readonly string[], others: boolean): string => {
+  goneKnown: (when: string): string => `It was removed ${when}. What is drawn is what was recorded of it: it can’t be opened live.`,
+  replaced: 'The resource drawn here was replaced: its name is another object now. What is drawn is what was recorded of the earlier one.',
+  unresolved: 'A relationship names this resource at this time, and the history holds no state of it: it was not listed yet, or never. What is drawn around it is what the relationships say.',
+  partial: (kinds: readonly string[], others: boolean): string => {
     const one = kinds.length === 1 && !others;
     return `${kinds.join(', ')}${others ? ' and others' : ''} ${one ? 'was' : 'were'} not observed at this time. ${one ? 'It is' : 'They are'} drawn as last seen and may have changed: unknown, not absent.`;
   },
-  truncatedTitle: (shown: number): string => `Showing ${plural(shown, 'resource', 'resources')}.`,
-  truncatedMessage: 'Some are left out. Show fewer steps, hide kinds or start from a more specific resource to see the rest.',
-  changesFailed: 'The changes in this range couldn’t be read. The bars are not drawn, because nothing is known about them.',
-  changesScan: 'The history did not read every gap in what it observed for this range, so a change drawn at a time may have happened earlier: it may have been found only after a gap.',
-  tooManyGaps: 'There are too many gaps in this range to draw them. Choose a shorter range.',
-  unitsCut: 'The graph holds more kinds and places than one read of what was observed can name, so the bands cover part of it.',
-  fewerSteps: (steps: number): string => `Show ${plural(steps, 'step', 'steps')}`,
-  moreStepsTitle: (steps: number): string => `More beyond ${plural(steps, 'step', 'steps')}`,
-  moreStepsMessage: 'Everything within these steps is shown. Some resources are connected further out.',
-  moreSteps: (steps: number): string => `Show ${plural(steps, 'step', 'steps')}`,
-  retry: 'Try again',
-  settings: 'Choose what is recorded',
 } as const;
 
 /** What a link parameter that could not be read was about, in a few words. */
@@ -399,125 +411,166 @@ export const causeWord = (cause: string, depth: number): string => {
 };
 
 export const STATUS_LINE = {
-  resources: (count: number): { readonly value: string; readonly label: string } => ({ value: String(count), label: count === 1 ? 'resource' : 'resources' }),
-  relationships: (count: number): { readonly value: string; readonly label: string } => ({ value: String(count), label: count === 1 ? 'relationship' : 'relationships' }),
-  shown: (shown: number, read: number): string => `${String(shown)} of ${String(read)} shown`,
-  stepsFrom: (steps: number, centre: string): string => `${plural(steps, 'step', 'steps')} from ${centre}`,
-  nothingJoined: 'Nothing is joined to it',
-  nothingJoinedThen: 'Nothing was joined to it at this time',
-  complete: (limit: number): string => `Nothing left out (limit ${String(limit)})`,
-  cut: (limit: number): string => `Some are left out (limit ${String(limit)} reached)`,
-  moreBeyond: (steps: number): string => `Complete to ${plural(steps, 'step', 'steps')}, more beyond`,
-  cutEdges: 'Some relationships are left out',
-  cutFanOut: 'Some connections are not followed',
-  cutRows: 'The read reached its limit',
-  cutScan: 'The read stopped at its time limit',
-  cutOther: 'Some are left out',
-  updated: (ago: string): string => `Updated ${ago}`,
-  refreshing: 'Updating…',
-  asOf: (moment: string): string => `As of ${moment}`,
+  resources: (count: number, atLeast = false): { readonly value: string; readonly label: string } => ({ value: `${String(count)}${atLeast ? '+' : ''}`, label: count === 1 ? 'resource' : 'resources' }),
+  relationships: (count: number, atLeast = false): { readonly value: string; readonly label: string } => ({ value: `${String(count)}${atLeast ? '+' : ''}`, label: count === 1 ? 'relationship' : 'relationships' }),
+  shown: (shown: number, read: number): { readonly value: string; readonly label: string } => ({ value: `${String(shown)}/${String(read)}`, label: 'shown' }),
   readIn: (ms: number): string => `Read in ${String(ms)} ms`,
-  noChanges: 'Observed, and no changes in this range',
-  nothingObserved: 'Nothing was observed in this range',
-  changesCut: 'The bars cover the earlier part of the range',
+  /** The marks of the line: the label is the name and the first line of the tip, the detail the sentence the line does not draw. */
+  marks: {
+    cut: (cause: string): { readonly label: string; readonly detail: string } => ({ label: 'Not all shown', detail: `${cause} Show fewer steps, hide kinds or start from a more specific resource to see the rest.` }),
+    moreBeyond: (steps: number): { readonly label: string; readonly detail: string } => ({ label: 'More beyond', detail: `Everything within ${plural(steps, 'step', 'steps')} is shown. Some resources are connected further out.` }),
+    partial: 'Partly observed',
+    beforeStart: (start: string): { readonly label: string; readonly detail: string } => ({ label: `History starts ${start}`, detail: 'Nothing is known about earlier times.' }),
+    unresolved: 'Not recorded',
+    replaced: 'Replaced',
+    gone: (when: string | undefined): string => (when === undefined ? 'Removed' : `Removed ${when}`),
+    noChanges: { label: 'No changes', detail: 'Observed, and no changes in this range.' },
+    nothingObserved: { label: 'Not observed', detail: 'Nothing was observed in this range.' },
+    changesCut: { label: 'Bars partial', detail: 'The bars cover the earlier part of the range.' },
+    changesScan: { label: 'Times approximate', detail: 'The history did not read every gap in what it observed for this range, so a change drawn at a time may have happened earlier: it may have been found only after a gap.' },
+    tooManyGaps: { label: 'Gaps not drawn', detail: 'There are too many gaps in this range to draw them. Choose a shorter range.' },
+    unitsCut: { label: 'Bands partial', detail: 'The graph holds more kinds and places than one read of what was observed can name, so the bands cover part of it.' },
+    old: (ago: string): { readonly label: string; readonly detail: string } => ({ label: `Updated ${ago}`, detail: 'The graph is checked again about every 30 s, and this one is older than that.' }),
+    updating: { label: 'Updating', detail: 'The graph is being read again.' },
+  },
 } as const;
 
 export const INSPECTOR = {
-  empty: { title: 'Nothing selected', hint: 'Select a resource or a relationship on the graph to see what was recorded about it.' },
+  empty: { icon: 'target', title: 'Nothing selected' },
   kind: 'Kind',
   name: 'Name',
   labels: 'Labels',
-  noLabels: 'No labels are recorded.',
-  withheldLabels: 'These labels are recorded by name only: their values are not kept.',
-  withheldList: 'Labels recorded by name only',
+  withheldList: 'Recorded by name only',
   recorded: 'Recorded details',
-  noDetails: 'No details are recorded for this resource.',
-  undeclaredDetails: 'The plugin does not say which details to follow, so these are the details as of the last recorded change.',
-  sensitive: 'This kind of resource is sensitive: only its identity and its relationships are recorded, with no labels and no details.',
   relationships: 'Relationships',
-  noRelationships: 'No relationships are drawn for this resource.',
-  unrecorded: (types: readonly string[]): string => `Relationships of these kinds are not recorded: ${types.join(', ')}.`,
-  loading: 'Reading what was recorded…',
-  failed: 'What was recorded about it couldn’t be read.',
+  loading: 'Reading…',
+  failed: 'Read failed',
+  /** The description of the notice of a read that failed: what failed, and what did not. */
   failedWhy: 'The read of its versions failed. The rest of what is drawn was read separately.',
-  absent: 'Omniview has no record of this resource at this time.',
-  moreDetails: (count: number): string => `${plural(count, 'more detail is', 'more details are')} recorded and not listed here.`,
   moreItems: (count: number): string => `and ${String(count)} more`,
   retry: 'Try again',
   close: 'Close details',
   began: 'Recorded since',
   /** A time the host noticed only after a gap in what it observed: it lies some time between the start of the gap and the moment the host noticed it. */
   between: (from: string, to: string): string => `some time between ${from} and ${to}`,
-  betweenValue: (from: string, to: string): string => `Some time between ${from} and ${to}`,
-  timesScan: 'The history did not read every gap in what it observed for this answer, so a time here may be when a change was found after a gap, not when it happened.',
+  betweenValue: (from: string, to: string): string => `~ ${from} – ${to}`,
   ended: 'Until',
-  removedTitle: 'Removed',
-  removedMessage: (moment: string): string => `This resource no longer exists. It was removed ${moment}.`,
-  lastSeenTitle: 'Last known state',
-  lastSeenMessage: 'This resource’s kind was not observed at this time. What is shown is the last state that was recorded.',
+  /** The marks of the details: the label is the name and the first line of the tip, the detail the sentence behind it. */
+  marks: {
+    absent: { label: 'Not recorded', detail: 'Omniview has no record of this resource at this time.' },
+    sensitive: { label: 'Sensitive', detail: 'This kind of resource is sensitive: only its identity and its relationships are recorded, with no labels and no details.' },
+    withheld: { label: 'Recorded by name only', detail: 'These labels are recorded by name only: their values are not kept.' },
+    undeclared: { label: 'Details as last changed', detail: 'The plugin does not say which details to follow, so these are the details as of the last recorded change.' },
+    moreDetails: (count: number): { readonly label: string; readonly detail: string } => ({ label: 'More details', detail: `${plural(count, 'more detail is', 'more details are')} recorded and not listed here.` }),
+    unrecordedRelationships: (types: readonly string[]): { readonly label: string; readonly detail: string } => ({ label: 'Not recorded', detail: `Relationships of these kinds are not recorded: ${types.join(', ')}.` }),
+    timesScan: { label: 'Times approximate', detail: 'The history did not read every gap in what it observed for this answer, so a time here may be when a change was found after a gap, not when it happened.' },
+    unresolved: { label: 'Not recorded', detail: 'A relationship names this resource at this time, but the history holds no state of it: it was not listed yet, or never. Its labels and details are not known.' },
+    lastSeen: { label: 'Last known', detail: 'This resource’s kind was not observed at this time. What is shown is the last state that was recorded.' },
+    removed: (moment: string): { readonly label: string; readonly detail: string } => ({ label: 'Removed', detail: `This resource no longer exists. It was removed ${moment}.` }),
+    edgeEnded: (moment: string): { readonly label: string; readonly detail: string } => ({ label: 'Ended', detail: `This relationship ended ${moment}.` }),
+  },
   notRecorded: 'Not recorded',
-  unresolvedTitle: 'Not recorded at this time',
-  unresolvedMessage: 'A relationship names this resource at this time, but the history holds no state of it: it was not listed yet, or never. Its labels and details are not known.',
   from: 'From',
   to: 'To',
   since: 'Since',
   until: 'Until',
   stateExists: 'Exists',
   stateEnded: 'Ended',
+  removedTitle: 'Removed',
   lastKnown: 'Last known',
   replaced: 'Replaced',
   relationship: 'Relationship',
   edgeTitle: (source: string, word: string, target: string): string => `${source} ${word} ${target}`,
-  edgeEnded: (moment: string): string => `This relationship ended ${moment}.`,
   endedChange: 'Ended by a change',
 } as const;
 
+/** The screens of a page that has no graph to draw because the history cannot be read for the connection: a glyph, a title and at most one action. The `detail` is the sentence the screen does not draw: its tip and its accessible description. */
 export const ACCESS = {
-  loading: 'Reading what is recorded…',
-  choose: { icon: 'network', title: 'Choose a connection', hint: 'History is recorded for these connections. Choose one to see how its resources and the relationships between them changed.' },
+  loading: 'Reading…',
+  choose: { icon: 'network', title: 'Choose a connection', detail: 'History is recorded for these connections. Choose one to see how its resources and the relationships between them changed.' },
   nothingRecorded: {
     icon: 'history',
-    title: 'History is off for every connection',
-    hint: 'Turn it on for a connection to record how its resources and their relationships change, so you can look back at them. History starts when you turn it on. Earlier changes can’t be recovered.',
-    action: 'Choose what is recorded',
+    title: 'History is off',
+    detail: 'Turn it on for a connection to record how its resources and their relationships change, so you can look back at them. History starts when you turn it on. Earlier changes can’t be recovered.',
+    action: 'Open settings',
   },
-  noneConnected: { icon: 'unplug', title: 'No connection that records history is connected', hint: 'Connect one to see how its resources and relationships changed. What was recorded before is read while the connection is connected.' },
-  unreadable: { icon: 'triangle-alert', title: 'The connections couldn’t be listed', hint: 'History is read for a connection of this window, and the list of them could not be read.' },
+  noneConnected: { icon: 'unplug', title: 'None connected', detail: 'Connect a connection that records history to see how its resources and relationships changed. What was recorded before is read while the connection is connected.' },
+  unreadable: { icon: 'triangle-alert', title: 'Connections not listed', detail: 'History is read for a connection of this window, and the list of them could not be read.' },
   off: {
     icon: 'history',
-    title: (name: string): string => `History is off for ${name}`,
-    hint: 'Turn it on to record how resources and their relationships change, so you can look back in time. History starts when you turn it on. Earlier changes can’t be recovered.',
+    title: 'History is off',
+    detail: 'Turn it on to record how resources and their relationships change, so you can look back in time. History starts when you turn it on. Earlier changes can’t be recovered. While history is on, Omniview keeps the watched kinds of this connection in memory for as long as the connection is open.',
     turnOn: 'Turn on history',
     turningOn: 'Turning on history',
-    choose: 'Choose what is recorded',
-    memoryTitle: 'Memory',
-    memory: 'While history is on, Omniview keeps the watched kinds of this connection in memory for as long as the connection is open.',
-    failedTitle: 'History couldn’t be turned on',
+    failedTitle: 'Not turned on',
     failed: 'The setting could not be saved. Try again, or choose what is recorded in Settings.',
   },
-  file: { icon: 'triangle-alert', title: 'History can’t be used on this computer', hint: 'The file that holds it couldn’t be opened. Nothing was changed. Omniview tries again each time it starts.' },
+  file: { icon: 'triangle-alert', title: 'History unavailable', detail: 'The file that holds it couldn’t be opened. Nothing was changed. Omniview tries again each time it starts.' },
   // graph-history: remove at publication
-  notInBuild: { icon: 'history', title: 'Resource history isn’t in this version of Omniview', hint: 'This version doesn’t include resource history, so there is nothing to show.' },
-  notConnected: {
-    icon: 'unplug',
-    title: (name: string): string => `${name} isn’t connected`,
-    hint: 'History is read while the connection is connected. Connect it to see how its resources changed.',
-  },
-  starting: { icon: 'clock', title: 'Nothing recorded yet', hint: 'History starts when the connection has finished its first read. Earlier changes can’t be shown. This page asks again every few seconds.' },
+  notInBuild: { icon: 'history', title: 'Not in this build', detail: 'This version doesn’t include resource history, so there is nothing to show.' },
+  notConnected: { icon: 'unplug', title: 'Not connected', detail: 'History is read while the connection is connected. Connect it to see how its resources changed.' },
+  starting: { icon: 'clock', title: 'Nothing recorded yet', detail: 'History starts when the connection has finished its first read. Earlier changes can’t be shown. This page asks again every few seconds.' },
   unrecordable: {
     icon: 'triangle-alert',
-    title: (name: string): string => `Nothing of ${name} can be recorded yet`,
-    hint: 'Recording is on, but the host can’t record any kind of this connection, so history can’t start. Each kind is listed with the reason. History starts when one of them can be recorded. This page asks again every few seconds.',
+    title: 'Nothing can be recorded',
+    detail: 'Recording is on, but the host can’t record any kind of this connection, so history can’t start. Each kind is listed with the reason. History starts when one of them can be recorded. This page asks again every few seconds.',
     kinds: 'Kinds of this connection',
   },
   withoutAccess: {
     icon: 'triangle-alert',
-    title: (name: string): string => `Nothing of ${name} can be recorded with its access`,
-    hint: 'Recording is on, but this connection can’t read any kind of its resources, so the host records nothing with it, and shows nothing that other connections to the same system recorded. Each kind is listed with its state. This page asks again every few seconds.',
+    title: 'No access to record',
+    detail: 'Recording is on, but this connection can’t read any kind of its resources, so the host records nothing with it, and shows nothing that other connections to the same system recorded. Each kind is listed with its state. This page asks again every few seconds.',
     kinds: 'Kinds of this connection',
   },
-  failed: { title: 'Graph history couldn’t be read', retry: 'Try again' },
+  failed: { title: 'Read failed', retry: 'Try again' },
   unnamed: 'This connection',
+} as const;
+
+/** The one details popover of the Graph page: the glyphs and hatches of every view, and what a limit is, in sentences, for the person who wants them. The surfaces carry none of these. */
+export const GUIDE = {
+  label: 'About this page',
+  time: 'Time',
+  graph: 'Graph',
+  versions: 'Versions',
+  recorded: 'What is recorded',
+  how: 'How it works',
+  statement: 'Statement',
+  cells: 'Cells',
+  rows: {
+    notObserved: 'Hatched time was not observed: what changed then is unknown, not absent.',
+    range: 'A time written with ~ is known only as a range: the change was found after a gap.',
+    start: 'History starts where the strip begins. Nothing is known of earlier times.',
+    startList: 'History starts at the end of the list. Nothing is known of earlier times.',
+    live: 'Live follows now and checks about every 30 s.',
+    old: 'A clock beside the counts: what is shown is older than the last check.',
+    removed: 'A dashed ring is a resource that was removed.',
+    lastSeen: 'A hatched ring with a clock was last seen before a gap.',
+    referred: 'A dotted ring is only referred to by a relationship: nothing of it is recorded.',
+    cut: '250+ means a limit cut the read: more exist than are shown.',
+    partial: 'A half circle is partly observed or recorded: what is missing is unknown, not absent.',
+    byName: 'A lock is a label recorded by name only: its value is not kept.',
+    sensitive: 'A shield is a sensitive kind: only identity and relationships are recorded.',
+    notRecorded: 'A crossed eye is not recorded: no line of it can be drawn.',
+    recording: 'Recording 3/5 counts the kinds the host records, of the kinds it means to.',
+    marks: 'On a comparison, + was added, − was removed and ≠ changed between the two times.',
+    replaced: 'Replaced: the name was recreated as another object.',
+    returned: 'Returned: the resource came back after it was removed.',
+    noVersions: 'No versions: the kind may not be recorded, or the resource was never seen while the connection was watched.',
+    complete: 'A check beside the rows: nothing was left out of the answer.',
+    limit: 'A sliders glyph: the statement’s own LIMIT held back more rows. Raise it or take it away to see them.',
+    outOfDate: 'A clock in the toolbar: the statement was changed after it ran, so what is shown is the answer to the earlier one.',
+    timeNotApplied: 'A clock beside the time: the time shown was not applied. The statement reads now, or says its own AS OF.',
+    dash: 'A dash is a value that is not there: no such label, or no value.',
+    unknownValue: 'A dotted circle is a value this version can’t show.',
+  },
+  notes: {
+    finder: 'The finder matches the start of a name at the time shown. Include removed resources to find those that were removed too; with a short name it can take several reads.',
+    compare: 'A comparison reads what is around the centre at the earlier time and at the later one. A resource joined to it only between them is not listed.',
+    memory: 'While history is on, Omniview keeps the watched kinds of a connection in memory for as long as it is open.',
+    relationships: 'A version does not hold the relationships of the resource. Show graph draws what it was joined to at that time.',
+    statement: 'A statement only reads: it can’t change anything. Run it with the button or with Command or Control and Enter. An example puts its statement in the editor in place of the one that is there.',
+    counts: 'The counts in the lists are of what is recorded now.',
+  },
 } as const;
 
 /** The details of a failed read, for a person who reports it. */
@@ -541,7 +594,7 @@ export const endReasonWord = (reason: GraphHistoryEndReason): string => {
     case 'removed':
       return 'Removed';
     case 'recreated':
-      return 'Recreated as another object';
+      return HISTORY.recreated;
     case 'absent':
       return 'No longer listed';
   }
@@ -581,8 +634,6 @@ export const relationshipSense = (type: string, direction: 'out' | 'up'): string
 // ---- States of a resource ----
 
 export const stateWords = {
-  /** The second line of a node that is not simply there. */
-  sublabel: (state: GraphHistoryNodeState, unobserved: boolean): string => (unobserved ? 'not observed' : state === 'historical' ? 'replaced since' : 'removed since'),
   /** What the list's State column and a screen reader say of a node. */
   label: (state: GraphHistoryNodeState, unobserved: boolean): string => {
     if (unobserved) {
@@ -593,7 +644,6 @@ export const stateWords = {
   },
   /** What a resource that only a relationship names says in the same two places: the history holds no state of it at the time shown, and its name stands now as it stands. */
   unresolved: {
-    sublabel: 'not recorded',
     label: (state: GraphHistoryNodeState): string => `Referred to by a relationship, and not recorded at this time. ${state === 'live' ? 'Something of that name exists now' : 'Nothing of that name exists now'}`,
   },
 } as const;
@@ -619,56 +669,57 @@ export const STATEMENT = {
   nothingRunning: 'No statement is running.',
   at: {
     label: 'Time to read',
-    now: 'Reads as of now',
     live: 'Now',
     shown: (moment: string): string => `As of ${moment}`,
   },
-  idle: { icon: 'code', title: 'Ask the history a question', hint: 'Write a statement over what was recorded, or start from an example, and run it with the button or with Command or Control and Enter. A statement only reads: it can’t change anything.' },
-  running: 'Running the statement…',
-  cancelled: { icon: 'circle-minus', title: 'The statement was cancelled', hint: 'Nothing was read.', again: 'Run again' },
-  denied: { icon: 'lock', title: 'This window can’t run statements', hint: 'Running a statement is not allowed in this window. The other views of the page still work.' },
-  failed: { title: 'The statement couldn’t be run', retry: 'Run again', whatValue: 'Running the statement' },
-  unreadable: { icon: 'triangle-alert', title: 'The answer can’t be shown', hint: 'The history answered, but not in a form Omniview can read, so none of it is drawn. Nothing is known about what it held.' },
-  version: (version: number): { readonly icon: 'triangle-alert'; readonly title: string; readonly hint: string } => ({
+  // The states of the result are a glyph and a title: the sentence of each is `detail`, the tip of the state and what a screen reader reads after its title.
+  idle: { icon: 'code', title: 'Run a statement', detail: 'Write a statement over what was recorded, or start from an example, and run it with the button or with Command or Control and Enter. A statement only reads: it can’t change anything.' },
+  running: 'Running…',
+  cancelled: { icon: 'circle-minus', title: 'Cancelled', detail: 'The statement was cancelled. Nothing was read.', again: 'Run again' },
+  denied: { icon: 'lock', title: 'Not allowed', detail: 'Running a statement is not allowed in this window. The other views of the page still work.' },
+  failed: { title: 'Run failed', retry: 'Run again', whatValue: 'Running the statement' },
+  unreadable: { icon: 'triangle-alert', title: 'Answer unreadable', detail: 'The history answered, but not in a form Omniview can read, so none of it is drawn. Nothing is known about what it held.' },
+  version: (version: number): { readonly icon: 'triangle-alert'; readonly title: string; readonly detail: string } => ({
     icon: 'triangle-alert',
-    title: 'The answer is in a form this version doesn’t know',
-    hint: `The history answered in form ${String(version)}, which this version of Omniview can’t read, so none of it is drawn. Update Omniview so that it and the history agree.`,
+    title: 'Unknown answer form',
+    detail: `The history answered in form ${String(version)}, which this version of Omniview can’t read, so none of it is drawn. Update Omniview so that it and the history agree.`,
   }),
-  beforeStart: (start: string): { readonly icon: 'clock'; readonly title: string; readonly hint: string; readonly action: string } => ({
-    icon: 'clock',
-    title: 'No history for this time',
-    hint: `History starts on ${start}. The statement was asked to read an earlier time, so there is nothing to read.`,
+  beforeStart: (start: string): { readonly icon: 'history'; readonly title: string; readonly detail: string; readonly action: string } => ({
+    icon: 'history',
+    title: `History starts ${start}`,
+    detail: 'The statement was asked to read an earlier time, so there is nothing to read.',
     action: 'Read now',
   }),
   refused: {
-    title: 'The statement was refused',
-    place: (line: number, column: number): string => `Line ${String(line)}, character ${String(column)}.`,
+    title: 'Refused',
+    place: (line: number, column: number): string => `Line ${String(line)}:${String(column)}.`,
     placeLine: (line: number): string => `Line ${String(line)}.`,
   },
   tooLong: { title: 'The statement is too long', detail: (kib: number): string => `A statement is at most 16 KiB. This one is ${String(kib)} KiB.` },
-  changed: 'The statement was changed after it ran. What follows is the answer to the statement as it was.',
   noRows: { icon: 'list-filter', title: 'No rows', complete: 'The statement ran, and nothing matched.', incomplete: 'Nothing was found in what could be read. The answer is not complete, so something may match.' },
   footerRows: (count: number): { readonly value: string; readonly label: string } => ({ value: String(count), label: count === 1 ? 'row' : 'rows' }),
-  complete: 'Complete: nothing left out',
-  cutShort: 'Some are left out',
-  partialShort: 'Part of it was not observed',
-  limitShort: 'Held back by the statement’s own limit',
-  unsure: 'Not known to be complete',
+  /** The marks of an answer that are not a note: a glyph with a name, and the sentence as its tip. */
+  marks: {
+    changed: { label: 'Out of date', detail: 'The statement was changed after it ran. What follows is the answer to the statement as it was.' },
+    complete: { label: 'Complete', detail: 'Nothing was left out.' },
+    unsure: { label: 'Not known complete', detail: 'It is not known whether the answer is complete.' },
+    timeUnknown: { label: 'Time unknown', detail: 'The time it read is not known.' },
+  },
   asOf: (moment: string): string => `As of ${moment}`,
   readNow: (moment: string): string => `Now, ${moment}`,
-  timeUnknown: 'The time it read is not known',
+  // What the page notes about an answer: `…Title` is the name of the mark, and the sentence its tip.
   note: {
-    cutTitle: 'Some of the answer is left out',
-    partialTitle: 'Part of what was read was not observed',
+    cutTitle: 'Cut',
+    partialTitle: 'Partly observed',
     partial: (kinds: readonly string[], others: boolean): string => `${kinds.join(', ')}${others ? ' and others' : ''} ${kinds.length === 1 && !others ? 'was' : 'were'} not observed for part of the time the statement reads, so rows may be missing: that is unknown, not absent.`,
     partialUnnamed: 'Some of what the statement reads was not observed for part of the time it reads, so rows may be missing: that is unknown, not absent.',
-    limitTitle: 'The statement’s own limit applies',
+    limitTitle: 'Limit',
     limit: 'The statement says LIMIT, and it held back more rows. Raise it or take it away to see them.',
-    instantTitle: 'The time shown was not applied',
+    instantTitle: 'Time not applied',
     ignored: (moment: string): string => `This statement reads the state now, so it doesn’t take the time shown, ${moment}.`,
     overridden: (moment: string): string => `The statement says AS OF ${moment}, which takes the place of the time shown.`,
     /** A label of the statement is the name this page gives a kind, and the history names the kind by its token: `tokens` are written as a statement writes them. */
-    kindTitle: 'The history names kinds by their tokens',
+    kindTitle: 'Kind token',
     kind: (name: string, tokens: readonly string[], others: boolean): string =>
       tokens.length === 1 && !others
         ? `The statement says “${name}”, which is how this page names a kind. A statement names it by its token, ${tokens.join('')}.`
@@ -701,8 +752,9 @@ export const CELL = {
   none: 'No value',
   noLabel: 'No such label',
   withheld: 'Recorded by name only',
-  withheldTip: 'The resource carries this label, and the history doesn’t record its value.',
   unknown: 'A value this version can’t show',
+  unknownMark: { label: 'Unknown value', detail: 'A value this version can’t show.' },
+  withheldMark: { label: 'By name only', detail: 'The resource carries this label, and the history doesn’t record its value.' },
   yes: 'true',
   no: 'false',
   notRecorded: 'Referred to by a relationship, and not recorded at this time',
@@ -725,23 +777,24 @@ export const CELL = {
 
 /** What the history holds, as the pane beside the statement lists it. */
 export const CATALOGUE = {
-  loading: 'Reading what is recorded…',
-  failed: { title: 'What is recorded couldn’t be read', retry: 'Try again' },
-  stale: 'What is recorded couldn’t be read again. This is the list that was read before.',
-  note: 'Counts are for now.',
+  loading: 'Reading…',
+  failed: { title: 'Not read', detail: 'What is recorded couldn’t be read.', retry: 'Try again' },
+  stale: { label: 'Out of date', detail: 'What is recorded couldn’t be read again. This is the list that was read before.' },
   examples: 'Examples',
   kinds: 'Kinds',
   relationships: 'Relationships',
   labelKeys: 'Label keys',
-  none: 'Nothing of this kind is recorded yet.',
+  none: 'None recorded',
   cut: (shown: number): string => `The list holds the first ${String(shown)}: more are recorded.`,
   partial: 'Part of what is recorded was not observed, so a count may be low: that is unknown, not absent.',
   notRecorded: (words: readonly string[]): string => `Not recorded yet: ${words.join(', ')}.`,
+  /** The names of the marks above the lists: the sentence of each is its tip. */
+  marks: { cut: 'Cut', partial: 'Partly observed', notRecorded: 'Not recorded' },
   example: {
-    some: { title: 'Some resources', detail: 'Any 25, with a link to each' },
-    list: (kind: string): { readonly title: string; readonly detail: string } => ({ title: `List ${kind}`, detail: 'Name and place' }),
-    joined: (kind: string): { readonly title: string; readonly detail: string } => ({ title: `What ${kind} is joined to`, detail: 'Each relationship, and what is at its other end' }),
-    relationship: (word: string): { readonly title: string; readonly detail: string } => ({ title: `Resources joined by “${word}”`, detail: 'The two ends of each' }),
-    label: (kind: string, key: string): { readonly title: string; readonly detail: string } => ({ title: `${kind} with the label “${key}”`, detail: 'Name, place and value' }),
+    some: { title: 'Some resources' },
+    list: (kind: string): { readonly title: string } => ({ title: `List ${kind}` }),
+    joined: (kind: string): { readonly title: string } => ({ title: `Joins of ${kind}` }),
+    relationship: (word: string): { readonly title: string } => ({ title: `Resources joined by “${word}”` }),
+    label: (kind: string, key: string): { readonly title: string } => ({ title: `${kind} label “${key}”` }),
   },
 } as const;

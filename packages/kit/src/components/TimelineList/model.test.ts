@@ -109,8 +109,8 @@ describe('grouping by day', () => {
     const broken: TimelineRow = { kind: 'change', id: 'b', at: 'yesterday', change: 'updated', subject: { type: 'Worker', name: 'w' } };
     const beyond: TimelineRow = { kind: 'change', id: 'c', at: '9223372036854775807', change: 'updated', subject: { type: 'Worker', name: 'w' } };
     expect(outline([update('a', '2026-12-05T09:00:00Z'), broken, beyond])).toEqual(['# Saturday, Dec 5 (3 changes)', 'a', 'b', 'c']);
-    expect(faceOf(broken, context)).toMatchObject({ clock: '?', dated: false });
-    expect(faceOf(beyond, context)).toMatchObject({ clock: '?', dated: false });
+    expect(faceOf(broken, context)).toMatchObject({ clock: '~', dated: false });
+    expect(faceOf(beyond, context)).toMatchObject({ clock: '~', dated: false });
   });
 
   it('draws the start of the history in its day without counting it', () => {
@@ -139,7 +139,7 @@ describe('what a change says', () => {
       kind: 'change',
       clock: '14:18:02',
       dated: true,
-      statement: undefined,
+      timeTip: undefined,
       headline: 'Deployment c1',
       name: 'Dec 4, 14:18:02. Updated. Deployment c1. Image 2.14.0 to 2.15.0. Labels 3.',
     });
@@ -174,24 +174,24 @@ describe('what a change says', () => {
     expect(words('relationship')).toContain('. Relationship. ');
   });
 
-  it('puts a change of unknown time at "?" and says first that its time is unknown', () => {
+  it('puts a change of unknown time at a tilde, keeps the span it must have happened in for the tip of the column, and says it first in the name', () => {
     const found = update('u1', undefined, {
       subject: { type: 'Worker', name: '\u2026-bz8lp' },
       between: { from: at('2026-12-06T22:40:00Z'), to: at('2026-12-07T08:50:00Z') },
       chips: [{ text: 'Restarts 1 \u2192 2' }],
     });
     expect(faceOf(found, context)).toMatchObject({
-      clock: '?',
+      clock: '~',
       dated: false,
-      statement: 'Found after a gap. It happened between Dec 6, 22:40 and Dec 7, 08:50.',
+      timeTip: 'Found after a gap\nBetween Dec 6, 22:40 and Dec 7, 08:50',
       name: 'Time unknown. Updated. Worker \u2026-bz8lp. Found after a gap, between Dec 6, 22:40 and Dec 7, 08:50. Restarts 1 to 2.',
     });
-    expect(faceOf(found, context).copy).toBe('Time unknown \u00b7 Updated \u00b7 Worker \u2026-bz8lp \u00b7 Found after a gap. It happened between Dec 6, 22:40 and Dec 7, 08:50. \u00b7 Restarts 1 \u2192 2');
+    expect(faceOf(found, context).copy).toBe('Time unknown \u00b7 Updated \u00b7 Worker \u2026-bz8lp \u00b7 Found after a gap, between Dec 6, 22:40 and Dec 7, 08:50. \u00b7 Restarts 1 \u2192 2');
   });
 
   it('never invents the span of a change found after a gap when it is not given', () => {
     const found = update('u1', undefined);
-    expect(faceOf(found, context)).toMatchObject({ statement: 'Found after a gap. When it happened is unknown.', name: expect.stringContaining('Found after a gap.') });
+    expect(faceOf(found, context)).toMatchObject({ timeTip: 'Found after a gap\nWhen it happened is unknown.', name: expect.stringContaining('Found after a gap.') });
   });
 
   it('writes the year of a time that is not in the reference year, and leaves it out of one that is', () => {
@@ -201,36 +201,38 @@ describe('what a change says', () => {
 });
 
 describe('what a gap says', () => {
-  it('reads whole: when, how long, why and what it means', () => {
+  it('draws how long it lasted and keeps when, why and what it means for the tip and the name', () => {
     const face = faceOf(gap('g', '2026-12-04T16:22:00Z', '2026-12-04T16:49:00Z'), context);
     expect(face).toMatchObject({
       kind: 'gap',
       clock: '16:22',
-      title: 'Not observed \u00b7 27 min',
-      detail: 'Dec 4, 16:22 to Dec 4, 16:49. The connection was lost. Changes in this time are unknown, not absent.',
+      title: '27 min',
+      tip: 'Not observed \u00b7 27 min\nDec 4, 16:22 to Dec 4, 16:49\nThe connection was lost.\nChanges in this time are unknown, not absent.',
       name: 'Not observed from Dec 4, 16:22 to Dec 4, 16:49, 27 min. The connection was lost. Changes in this time are unknown, not absent.',
     });
   });
 
-  it('always says that changes in the time are unknown, not absent, whatever the caller\u2019s reason', () => {
+  it('always says that changes in the time are unknown, not absent, whatever the caller\u2019s reason, in its name and in its tip', () => {
     for (const reason of ['', '   ', 'Omniview was closed', 'The connection was lost.', 'Why?']) {
-      expect(faceOf(gap('g', '2026-12-04T16:22:00Z', '2026-12-04T16:49:00Z', reason), context).name, reason).toContain('Changes in this time are unknown, not absent.');
+      const face = faceOf(gap('g', '2026-12-04T16:22:00Z', '2026-12-04T16:49:00Z', reason), context);
+      expect(face.name, reason).toContain('Changes in this time are unknown, not absent.');
+      expect(face.tip, reason).toContain('Changes in this time are unknown, not absent.');
     }
   });
 
   it('ends the caller\u2019s reason with a full stop when it has no mark of its own, and keeps the one it has', () => {
-    expect(faceOf(gap('g', '2026-12-04T16:22:00Z', '2026-12-04T16:49:00Z', 'Omniview was closed'), context)).toMatchObject({ detail: expect.stringContaining('Omniview was closed. Changes') });
-    expect(faceOf(gap('g', '2026-12-04T16:22:00Z', '2026-12-04T16:49:00Z', 'Why?'), context)).toMatchObject({ detail: expect.stringContaining('Why? Changes') });
+    expect(faceOf(gap('g', '2026-12-04T16:22:00Z', '2026-12-04T16:49:00Z', 'Omniview was closed'), context)).toMatchObject({ tip: expect.stringContaining('Omniview was closed.\nChanges') });
+    expect(faceOf(gap('g', '2026-12-04T16:22:00Z', '2026-12-04T16:49:00Z', 'Why?'), context)).toMatchObject({ tip: expect.stringContaining('Why?\nChanges') });
   });
 
   it('writes the ends of a short gap to the second, so that they never read alike', () => {
     const face = faceOf(gap('g', '2026-12-04T16:22:10Z', '2026-12-04T16:22:50Z'), context);
-    expect(face).toMatchObject({ title: 'Not observed \u00b7 40 s', detail: expect.stringContaining('Dec 4, 16:22:10 to Dec 4, 16:22:50.') });
+    expect(face).toMatchObject({ title: '40 s', tip: expect.stringContaining('Dec 4, 16:22:10 to Dec 4, 16:22:50') });
   });
 
   it('is still a gap when its ends are not instants: it says why and that changes in it are unknown', () => {
     const odd: HistoryGap = { kind: 'gap', id: 'g', span: { from: 'x', to: 'y' }, reason: 'The connection was lost.' };
-    expect(faceOf(odd, context)).toMatchObject({ clock: '?', title: 'Not observed', detail: 'The connection was lost. Changes in this time are unknown, not absent.' });
+    expect(faceOf(odd, context)).toMatchObject({ clock: '?', title: 'Not observed', tip: 'Not observed\nThe connection was lost.\nChanges in this time are unknown, not absent.' });
   });
 
   it('copies as one line', () => {
@@ -243,18 +245,18 @@ describe('what a gap says', () => {
 describe('what the start of the history says', () => {
   const start: TimelineRow = { kind: 'start', id: 's', at: at('2026-11-23T11:40:05Z'), text: 'Older history was removed to keep 14 days.' };
 
-  it('says where the history begins and that nothing was recorded before', () => {
+  it('draws where the history begins and keeps why and what it means for the tip and the name', () => {
     expect(faceOf(start, context)).toMatchObject({
       kind: 'start',
       clock: '11:40:05',
       title: 'History starts',
-      detail: 'Older history was removed to keep 14 days. Nothing was recorded before this.',
+      tip: 'History starts Nov 23, 11:40:05\nOlder history was removed to keep 14 days.\nNothing was recorded before this.',
       name: 'History starts Nov 23, 11:40:05. Older history was removed to keep 14 days. Nothing was recorded before this.',
     });
   });
 
   it('says it without a reason when the caller gives none', () => {
-    expect(faceOf({ kind: 'start', id: 's', at: at('2026-11-23T11:40:05Z') }, context)).toMatchObject({ detail: 'Nothing was recorded before this.' });
+    expect(faceOf({ kind: 'start', id: 's', at: at('2026-11-23T11:40:05Z') }, context)).toMatchObject({ tip: 'History starts Nov 23, 11:40:05\nNothing was recorded before this.' });
   });
 });
 
@@ -262,13 +264,13 @@ describe('the height of a row before it is measured', () => {
   /** The row entry of a one-row list: the header is the entry before it. */
   const entryOf = (row: TimelineRow) => buildTimeline([row], utc).entries[1];
 
-  it('is more for a row with more lines, and less when dense', () => {
+  it('is more for a row with more lines, and less when dense; a change found after a gap draws no line of its own', () => {
     const plain = entryOf(update('a', '2026-12-04T14:18:02Z'));
     const detailed = entryOf(update('b', '2026-12-04T14:18:02Z', { detail: 'More', chips: [{ text: 'x' }] }));
     const found = entryOf(update('c', undefined));
     expect(estimateSize(undefined, false)).toBe(28);
     expect(estimateSize(plain, false)).toBeLessThan(estimateSize(detailed, false));
-    expect(estimateSize(plain, false)).toBeLessThan(estimateSize(found, false));
+    expect(estimateSize(found, false)).toBe(estimateSize(plain, false));
     expect(estimateSize(detailed, true)).toBeLessThan(estimateSize(detailed, false));
   });
 

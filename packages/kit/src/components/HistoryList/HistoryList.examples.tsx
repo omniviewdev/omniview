@@ -76,8 +76,8 @@ function Stage({ children }: { readonly children: ReactNode }) {
 }
 
 /**
- * The versions of one thing, newest first, grouped by day. The three gaps are in their places and say what they are; the first version was found after the app
- * was closed, so it has no time, a dashed sign, and the span it must have happened in. Enter chooses a row, Space marks it as end A and then B of a comparison.
+ * The versions of one thing, newest first, grouped by day. The three gaps are hatched dividers in their places, each with how long it lasted and nothing else (hover one for when, why, and that changes in it are unknown, not absent); the first
+ * version was found after the app was closed, so it has a tilde in place of its time, a dashed sign, and the span it must have happened in in the tip. Enter chooses a row, Space marks it as end A and then B of a comparison.
  */
 export const Versions = () => {
   const [selected, setSelected] = useState<string | undefined>('v6');
@@ -110,7 +110,7 @@ export const CompareMarks = () => {
   );
 };
 
-/** A change found after a gap has no time: a question mark, a dashed sign, and the span it must have happened in. It sits at the gap, never at a time. */
+/** A change found after a gap has no time: a tilde, a dashed sign, and the span it must have happened in in the tip of the tilde and in the name of the row. It sits at the gap, never at a time. */
 export const FoundAfterGap = () => (
   <Stage>
     <HistoryList state="ready" aria-label="Versions of checkout-api-bz8lp" timeZone="UTC" rows={VERSIONS.slice(0, 4)} onSelect={noop} />
@@ -195,7 +195,14 @@ export const EmptyBeforeStart = () => (
   </Stage>
 );
 
-/** A read failed: one notice in the list's place, with what went wrong and a way to try again. Never an empty list, and the rows it replaces are gone. */
+/** A surface that carries no prose gives a title and an action and no sentence: the glyph says which empty it is, and the words of the sentence are the caller's tip. */
+export const EmptyWithoutText = () => (
+  <Stage>
+    <HistoryList state="empty" why="not-observed" aria-label="Versions of checkout-api-bz8lp" title="Not observed" action={{ label: 'Go to start', onSelect: noop }} />
+  </Stage>
+);
+
+/** A read failed: one notice in the list's place, with its title, what went wrong when the caller says it, and a way to try again. Never an empty list, and the rows it replaces are gone. */
 export const Failed = () => {
   const [failed, setFailed] = useState(true);
   return (

@@ -1,15 +1,15 @@
-import { MICROS, parseInstant, type RangePresetValue, type StatusSummaryItem, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
+import { MICROS, parseInstant, type BadgeProps, type IconName, type RangePresetValue, type StatusSummaryItem, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryDetails, GraphHistoryOlderDetails, GraphHistoryRecording, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
-import { MAX_DEPTH } from '../route';
-import { ACCESS, AXIS, BANNER, CANVAS, causeWord, COMPARE, detailsWord, FAILURE, FINDER, HISTORY, ignoredWord, INSPECTOR, RECORDED, STATUS_LINE, stateWords } from '../words';
-import { MAX_NODES, type GraphSnapshot } from './model';
+import { ACCESS, AXIS, BANNER, CANVAS, causeWord, COMPARE, detailsLabel, detailsWord, FAILURE, FINDER, HISTORY, ignoredWord, INSPECTOR, RECORDED, STATUS_LINE, typeStateLabel, typeStateWord } from '../words';
+import { FOLLOW_MS, type GraphSnapshot } from './model';
 import { agoLong, agoShort, momentText, spanText, type ZoneMode } from './time';
 import type { Problem } from './problem';
 import type { FinderResults, Found } from './types';
 import type { When } from './inspector';
 
-// What the page says about its state, as data the views draw: the banners over and under the canvas, what the canvas itself is (loading, empty and why, failed, ready), the status line, and what a time is in terms of what was observed. All pure: a
-// snapshot and the page's way of saying a time give the same plan every time, so every state of screen 06 is a case here and is tested here. No sentence is made in a view.
+// What the page says about its state, as data the views draw: the one banner over the canvas, what the canvas itself is (loading, empty and why, failed, ready), the status line, and what a time is in terms of what was observed. All pure: a
+// snapshot and the page's way of saying a time give the same plan every time, so every state of screen 06 is a case here and is tested here. No sentence is drawn from here: a state is a mark (a glyph or a count with a name, and a sentence that is its tip), and a banner holds a
+// time or a few words and the way out.
 
 /** The page's way of saying a time: the zone the person chose is behind it. */
 export type Say = {
@@ -68,16 +68,18 @@ export function whereAt(bands: readonly TimeBand[] | undefined, at: string | und
 // ---- Banners ----
 
 /** What a banner's button does on the graph: the view maps each to the model. */
-export type BannerAction = 'live' | 'retry-graph' | 'retry-changes' | 'retry-coverage' | 'fewer-steps' | 'more-steps' | 'start-of-history';
+export type BannerAction = 'live' | 'retry-graph' | 'retry-changes' | 'retry-coverage' | 'start-of-history';
 
 /** What a banner's button does over the list of versions. */
 export type HistoryBannerAction = 'retry-history' | 'retry-gaps';
 
+/** A banner is a time or a few words and the way out. `icon` is a glyph before it that says what the view is (`eye-off` for a time nobody observed); `description` is the sentence it does not draw: the tip of the banner and what a screen reader reads after the title. */
 export type Banner<Action extends string = BannerAction> = {
   readonly id: string;
   readonly tone: 'info' | 'warning' | 'error';
-  readonly title: string | undefined;
-  readonly message: string;
+  readonly icon?: IconName | undefined;
+  readonly title: string;
+  readonly description: string | undefined;
   readonly actions: ReadonlyArray<{ readonly id: Action; readonly label: string }>;
 };
 
@@ -85,165 +87,135 @@ const historyStartOf = (state: GraphSnapshot): string => (state.access.kind === 
 
 /** The link that was followed names what the page could not read: it says so, in every view. */
 export const ignoredBanners = (state: GraphSnapshot): Array<Banner<never>> =>
-  state.ignored.length === 0 ? [] : [{ id: 'ignored', tone: 'info', title: undefined, message: BANNER.ignored(state.ignored.map(ignoredWord)), actions: [] }];
+  state.ignored.length === 0 ? [] : [{ id: 'ignored', tone: 'info', title: BANNER.ignoredTitle, description: BANNER.ignored(state.ignored.map(ignoredWord)), actions: [] }];
 
-/** What the page tells the person about what is drawn, in the order it matters: the link, the time, what the last read could not do, what was not observed, what was left out. */
+/**
+ * The one banner of the Explore view, and never a second: a read that failed (the graph is older than it looks, or the bars are not drawn), else the past time with the way back to live, else the link that named what the page could not read. A past time that was not fully
+ * observed (nobody watched, it is before the history starts, or only part of it was observed) makes the view untrustworthy, so its banner takes the warning tone and a glyph before the time that says which (`eye-off`, `history`, `circle-half`: the glyphs of the axis's readout), and the
+ * canvas shows it too. What the page used to say in a banner besides these (a resource that is gone, a limit) is a mark in the status line (`statusLineOf`) or on the canvas, so that no banner stacks on another.
+ */
 export function bannersOf(state: GraphSnapshot, say: Say): readonly Banner[] {
-  const banners: Banner[] = ignoredBanners(state);
   const { graph, axis, request } = state;
-
-  const ready = graph.kind === 'ready' ? graph.data : undefined;
-  const where = whereAt(axis.bands, request.at);
-  if (request.at !== undefined) {
-    banners.push({ id: 'past', tone: 'info', title: BANNER.pastTitle(say.moment(request.at)), message: BANNER.pastMessage, actions: [{ id: 'live', label: AXIS.backToLive }] });
-  }
-
-  // The graph draws a resource that is gone dashed and says nothing of when it went: that is read apart, and said here once it is known. A name that holds another object now has no end of its own to say. A resource that a relationship only names
-  // has no state at the time shown, so nothing of it was removed or replaced: it is said to be only referred to.
-  const centre = state.scene === undefined ? undefined : state.scene.byId.get(state.scene.centreId);
-  if (centre?.unresolved === true) {
-    banners.push({ id: 'unresolved', tone: 'info', title: BANNER.unresolvedTitle, message: BANNER.unresolvedMessage, actions: [] });
-  } else if (centre?.state === 'historical') {
-    banners.push({ id: 'replaced', tone: 'info', title: BANNER.replacedTitle, message: BANNER.replacedMessage, actions: [] });
-  } else if (centre?.state === 'removed' && state.centreGone.kind !== 'loading') {
-    const gone = state.centreGone.kind === 'ready' ? state.centreGone.gone : undefined;
-    banners.push({ id: 'gone', tone: 'info', title: BANNER.goneTitle, message: gone === undefined ? BANNER.goneUnknown : BANNER.goneMessage(whenText(gone.when, say, 'sentence')), actions: [] });
-  }
-
-  if (where.state === 'not-observed') {
-    banners.push({ id: 'gap', tone: 'warning', title: BANNER.gapTitle, message: BANNER.gapMessage(say.moment(where.lastKnown), say.moment(where.span.from), say.moment(where.span.to)), actions: [] });
-  }
-
-  const start = historyStartOf(state);
-  if ((ready?.read.coverage.beforeHistoryStart === true || where.state === 'before-start') && start !== '') {
-    banners.push({ id: 'before-start', tone: 'info', title: BANNER.beforeStartTitle(say.moment(start)), message: BANNER.beforeStartMessage, actions: [{ id: 'start-of-history', label: AXIS.startOfHistory }] });
-  }
-
   if (graph.kind === 'ready' && graph.stale !== undefined) {
-    banners.push({ id: 'stale', tone: 'warning', title: BANNER.staleTitle, message: `${BANNER.staleMessage(say.ago(graph.data.readAt))} ${problemLine(graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] });
-  }
-
-  if (ready !== undefined && ready.read.coverage.partial && ready.read.coverage.unobserved.length > 0) {
-    const kinds = [...new Set(ready.read.coverage.unobserved.map((population) => state.kindName(population.type)))].sort();
-    banners.push({ id: 'partial', tone: 'warning', title: BANNER.partialTitle, message: BANNER.partialMessage(kinds, ready.read.coverage.unobservedTotal > ready.read.coverage.unobserved.length), actions: [] });
-  }
-
-  if (ready?.read.truncation.truncated === true) {
-    const { causes } = ready.read.truncation;
-    if (causes.length > 0 && causes.every((cause) => cause === 'depth')) {
-      // Nothing was left out by a limit: the graph stops at the steps that were asked for, and there is more beyond. That is information, with the way to see more, not a warning.
-      banners.push({ id: 'more-steps', tone: 'info', title: BANNER.moreStepsTitle(state.depth), message: BANNER.moreStepsMessage, actions: state.depth < MAX_DEPTH ? [{ id: 'more-steps', label: BANNER.moreSteps(state.depth + 1) }] : [] });
-    } else {
-      const shown = state.scene?.read.resources ?? ready.read.nodes.length;
-      banners.push({
-        id: 'truncated',
-        tone: 'warning',
-        title: BANNER.truncatedTitle(shown),
-        message: `${causes.map((cause) => causeWord(cause, state.depth)).join(' ')} ${BANNER.truncatedMessage}`.trim(),
-        actions: state.depth > 1 ? [{ id: 'fewer-steps', label: BANNER.fewerSteps(state.depth - 1) }] : [],
-      });
-    }
-  }
-
-  if (axis.changes === 'ready' && axis.changesScanCut) {
-    banners.push({ id: 'changes-scan', tone: 'warning', title: undefined, message: BANNER.changesScan, actions: [] });
+    return [{ id: 'stale', tone: 'warning', title: BANNER.staleTitle, description: `${BANNER.staleDetail(say.ago(graph.data.readAt))} ${problemLine(graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] }];
   }
 
   if (axis.changes === 'failed') {
-    banners.push({ id: 'changes-failed', tone: 'warning', title: undefined, message: BANNER.changesFailed, actions: [{ id: 'retry-changes', label: BANNER.retry }] });
+    return [{ id: 'changes-failed', tone: 'warning', title: BANNER.changesFailedTitle, description: BANNER.changesFailed, actions: [{ id: 'retry-changes', label: BANNER.retry }] }];
   }
 
-  if (axis.coverage === 'too-many-gaps') {
-    banners.push({ id: 'too-many-gaps', tone: 'info', title: undefined, message: BANNER.tooManyGaps, actions: [] });
+  if (request.at !== undefined) {
+    return [pastBanner(state, say, request.at)];
   }
 
-  if (axis.unitsCut && axis.coverage === 'ready') {
-    banners.push({ id: 'units-cut', tone: 'info', title: undefined, message: BANNER.unitsCut, actions: [] });
-  }
-
-  return banners;
+  return ignoredBanners(state);
 }
 
-/** What the page tells the person about the list of versions: the link, then what its reads could not do. A gap that could not be read is unknown, not absent, and the list does not draw it. */
-export function historyBannersOf(state: GraphSnapshot): ReadonlyArray<Banner<HistoryBannerAction>> {
-  const banners: Array<Banner<HistoryBannerAction>> = ignoredBanners(state);
-  const { versions, gaps } = state.history;
-  if (versions.kind === 'ready') {
-    if (versions.more.kind === 'failed') {
-      banners.push({ id: 'more-failed', tone: 'warning', title: HISTORY.moreFailed, message: problemLine(versions.more.problem), actions: [{ id: 'retry-history', label: BANNER.retry }] });
-    }
+/** The banner of a past time: what the bands say of it and what the read says (a read may say a kind was not observed while the bands say the time was), as a tone, a glyph and a sentence. */
+function pastBanner(state: GraphSnapshot, say: Say, at: string): Banner {
+  const { graph, axis } = state;
+  const where = whereAt(axis.bands, at);
+  const coverage = graph.kind === 'ready' ? graph.data.read.coverage : undefined;
+  const start = historyStartOf(state);
+  const open = { id: 'past', title: say.moment(at), actions: [{ id: 'live', label: AXIS.backToLive }] } as const;
+  if (where.state === 'not-observed') {
+    return { ...open, tone: 'warning', icon: 'eye-off', description: `${BANNER.pastDetail} ${BANNER.gap(say.moment(where.lastKnown), say.moment(where.span.from), say.moment(where.span.to))}` };
+  }
 
-    if (versions.scanCut) {
-      banners.push({ id: 'versions-scan', tone: 'warning', title: undefined, message: HISTORY.scan, actions: [] });
-    }
+  if ((where.state === 'before-start' || coverage?.beforeHistoryStart === true) && start !== '') {
+    return { ...open, tone: 'warning', icon: 'history', description: `${BANNER.pastDetail} ${BANNER.beforeStart(say.moment(start))}` };
+  }
+
+  if (where.state === 'partial' || (coverage?.partial === true && coverage.unobserved.length > 0)) {
+    const kinds = coverage === undefined ? [] : [...new Set(coverage.unobserved.map((population) => state.kindName(population.type)))].sort();
+    const said = kinds.length === 0 ? (where.state === 'partial' ? where.note : '') : BANNER.partial(kinds, coverage !== undefined && coverage.unobservedTotal > coverage.unobserved.length);
+    return { ...open, tone: 'warning', icon: 'circle-half', description: said === '' ? BANNER.pastDetail : `${BANNER.pastDetail} ${said}` };
+  }
+
+  return { ...open, tone: 'info', description: BANNER.pastDetail };
+}
+
+/** What the page tells the person about the list of versions: a read that failed, else the link. A gap that could not be read is unknown, not absent: the list does not draw it, and the failure is the one banner. */
+export function historyBannersOf(state: GraphSnapshot): ReadonlyArray<Banner<HistoryBannerAction>> {
+  const { versions, gaps } = state.history;
+  if (versions.kind === 'ready' && versions.more.kind === 'failed') {
+    return [{ id: 'more-failed', tone: 'warning', title: HISTORY.moreFailed, description: problemLine(versions.more.problem), actions: [{ id: 'retry-history', label: BANNER.retry }] }];
   }
 
   if (gaps.kind === 'failed') {
-    banners.push({ id: 'gaps-failed', tone: 'warning', title: undefined, message: HISTORY.gapsFailed, actions: [{ id: 'retry-gaps', label: BANNER.retry }] });
+    return [{ id: 'gaps-failed', tone: 'warning', title: HISTORY.gapsFailedTitle, description: HISTORY.gapsFailed, actions: [{ id: 'retry-gaps', label: BANNER.retry }] }];
+  }
+
+  return ignoredBanners(state);
+}
+
+/** What the list of versions could not say, as marks beside the name of the resource, never as a banner: a bound on the history's work (a version with no gap mark may still have been found after one), and gaps that were left out. */
+export function historyMarksOf(state: GraphSnapshot): readonly BadgeProps[] {
+  const { versions, gaps } = state.history;
+  const marks: BadgeProps[] = [];
+  if (versions.kind === 'ready' && versions.scanCut) {
+    marks.push({ icon: 'circle-half', tone: 'warning', ...HISTORY.marks.scan });
   }
 
   if (gaps.kind === 'ready' && gaps.cut) {
-    banners.push({ id: 'gaps-cut', tone: 'info', title: undefined, message: HISTORY.gapsCut, actions: [] });
+    marks.push({ icon: 'eye-off', tone: 'warning', count: gaps.spans.length, atLeast: true, ...HISTORY.marks.gapsCut });
   }
 
-  return banners;
+  return marks;
 }
 
-/**
- * What the page tells the person about a comparison of the graph at two times, besides the note that says what is compared (a line of its own that the person can close, not a banner). Warnings are banners and every one is said: a bound that cut a neighbourhood, the
- * changes that were left out, a stretch of the window in which nothing was observed, a read that failed. Information is said by one banner at a time, the one that matters most to how the marks on the graph are read, in this order: the link that named what the page could
- * not read; resources drawn without a mark because what they are was not observed (unknown, not absent); a time before the history starts, which nothing is known of; changes with no time of their own; and last that the graph goes on beyond the steps that were asked
- * for. The others wait while a banner above them is said: the list of the changes and the axis hold what they say, and each is said when the ones before it no longer hold.
- */
+/** The one banner over a comparison: a read that failed (the graph is older than it looks, or the gaps of the window are not known), else the link. The two times are the strip's, and the rest is a mark beside the counts of the changes. */
 export function compareBannersOf(state: GraphSnapshot, say: Say): readonly Banner[] {
-  const { compare, axis, depth } = state;
-  const warnings: Banner[] = [];
-  const information: Banner[] = ignoredBanners(state);
-  if (compare.view.kind === 'ready') {
-    const { data } = compare.view;
-    const causes = [...new Set([...data.truncation.a, ...data.truncation.b])];
-    const stepsOnly = causes.length > 0 && causes.every((cause) => cause === 'depth');
-    const gaps = compare.gaps?.length ?? 0;
-    if (causes.length > 0 && !stepsOnly) {
-      warnings.push({ id: 'truncated', tone: 'warning', title: BANNER.truncatedTitle(data.read.nodes.length), message: `${causes.map((cause) => causeWord(cause, depth)).join(' ')} ${BANNER.truncatedMessage}`.trim(), actions: depth > 1 ? [{ id: 'fewer-steps', label: BANNER.fewerSteps(depth - 1) }] : [] });
-    }
-
-    if (data.changesCut) {
-      warnings.push({ id: 'changes-cut', tone: 'warning', title: undefined, message: COMPARE.changesCut, actions: [] });
-    }
-
-    if (gaps > 0) {
-      warnings.push({ id: 'compare-gaps', tone: 'warning', title: undefined, message: data.undated ? `${COMPARE.gaps(gaps)} ${COMPARE.undated}` : COMPARE.gaps(gaps), actions: [] });
-    }
-
-    if (data.counts.unknown > 0) {
-      information.push({ id: 'compare-unknown', tone: 'info', title: undefined, message: COMPARE.unknown(data.counts.unknown), actions: [] });
-    }
-
-    const start = historyStartOf(state);
-    if ((data.beforeStart.a || data.beforeStart.b) && start !== '') {
-      information.push({ id: 'compare-before-start', tone: 'info', title: BANNER.beforeStartTitle(say.moment(start)), message: COMPARE.beforeStart, actions: [{ id: 'start-of-history', label: AXIS.startOfHistory }] });
-    }
-
-    // The gaps' own sentence says it too, so a change with no time of its own is said here only when no gap is.
-    if (data.undated && gaps === 0) {
-      information.push({ id: 'compare-undated', tone: 'info', title: undefined, message: COMPARE.undated, actions: [] });
-    }
-
-    if (stepsOnly) {
-      information.push({ id: 'more-steps', tone: 'info', title: BANNER.moreStepsTitle(depth), message: BANNER.moreStepsMessage, actions: depth < MAX_DEPTH ? [{ id: 'more-steps', label: BANNER.moreSteps(depth + 1) }] : [] });
-    }
+  const { compare, axis, graph } = state;
+  if (compare.view.kind === 'ready' && graph.kind === 'ready' && graph.stale !== undefined) {
+    return [{ id: 'stale', tone: 'warning', title: BANNER.staleTitle, description: `${BANNER.staleDetail(say.ago(graph.data.readAt))} ${problemLine(graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] }];
   }
 
   if (axis.coverage === 'failed') {
-    warnings.push({ id: 'compare-coverage-failed', tone: 'warning', title: undefined, message: COMPARE.coverageFailed, actions: [{ id: 'retry-coverage', label: BANNER.retry }] });
+    return [{ id: 'compare-coverage-failed', tone: 'warning', title: COMPARE.coverageFailedTitle, description: COMPARE.coverageFailed, actions: [{ id: 'retry-coverage', label: BANNER.retry }] }];
   }
 
-  if (compare.view.kind === 'ready' && state.graph.kind === 'ready' && state.graph.stale !== undefined) {
-    warnings.push({ id: 'stale', tone: 'warning', title: BANNER.staleTitle, message: `${BANNER.staleMessage(say.ago(state.graph.data.readAt))} ${problemLine(state.graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] });
+  return ignoredBanners(state);
+}
+
+/**
+ * What a comparison could not see or leaves out, as marks beside the counts of its changes (never as banners, and never as a note): a bound that cut a neighbourhood, the changes that were left out, the stretches of the window in which nothing was observed (a gap's count, and
+ * that a change found after one has no time of its own), the resources drawn without a mark because what they are was not observed (unknown, not absent), a time before the history starts, and that the graph goes on beyond the steps that were asked for.
+ */
+export function compareMarksOf(state: GraphSnapshot, say: Say): readonly BadgeProps[] {
+  const { compare, depth } = state;
+  if (compare.view.kind !== 'ready') {
+    return [];
   }
 
-  return [...warnings, ...information.slice(0, 1)];
+  const { data } = compare.view;
+  const marks: BadgeProps[] = [];
+  const causes = [...new Set([...data.truncation.a, ...data.truncation.b])];
+  if (causes.length > 0) {
+    marks.push(cutOf(causes, depth));
+  }
+
+  if (data.changesCut) {
+    marks.push({ icon: 'circle-half', tone: 'warning', label: COMPARE.marks.changesCut, detail: COMPARE.changesCut });
+  }
+
+  const gaps = compare.gaps?.length ?? 0;
+  if (gaps > 0) {
+    marks.push({ icon: 'eye-off', tone: 'warning', count: gaps, label: COMPARE.marks.gaps, detail: data.undated ? `${COMPARE.gaps(gaps)} ${COMPARE.undated}` : COMPARE.gaps(gaps) });
+  } else if (data.undated) {
+    marks.push({ icon: 'circle-dashed', label: COMPARE.marks.undated, detail: COMPARE.undated });
+  }
+
+  if (data.counts.unknown > 0) {
+    marks.push({ icon: 'circle-dashed', count: data.counts.unknown, label: COMPARE.marks.unknown, detail: COMPARE.unknown(data.counts.unknown) });
+  }
+
+  const start = historyStartOf(state);
+  if ((data.beforeStart.a || data.beforeStart.b) && start !== '') {
+    marks.push({ icon: 'history', label: STATUS_LINE.marks.beforeStart(say.moment(start)).label, detail: COMPARE.beforeStart });
+  }
+
+  return marks;
 }
 
 /** The host's own sentence for a problem, or its title when it gave none. */
@@ -253,15 +225,15 @@ export const problemLine = (problem: Problem): string => (problem.detail === '' 
 
 export type CanvasPlan =
   | { readonly kind: 'loading' }
-  | { readonly kind: 'empty'; readonly title: string; readonly hint: string }
-  | { readonly kind: 'failed'; readonly title: string; readonly message: string }
+  | { readonly kind: 'empty'; readonly icon: IconName; readonly title: string; readonly action: BannerAction | undefined }
+  | { readonly kind: 'failed'; readonly title: string }
   | { readonly kind: 'ready' };
 
-/** What the canvas is. A failed read is `failed`, never `empty`; the history having nothing of the resource is `empty` and says which empty it is. */
+/** What the canvas is. A failed read is `failed`, never `empty`; the history having nothing of the resource is `empty` and says which empty it is, by its glyph and its title, with at most one way out. */
 export function canvasOf(state: GraphSnapshot, say: Say): CanvasPlan {
   const { graph, request } = state;
   if (request.resource === undefined) {
-    return { kind: 'empty', title: CANVAS.find.title, hint: CANVAS.find.hint };
+    return { kind: 'empty', ...CANVAS.find, action: undefined };
   }
 
   switch (graph.kind) {
@@ -269,16 +241,16 @@ export function canvasOf(state: GraphSnapshot, say: Say): CanvasPlan {
     case 'loading':
       return { kind: 'loading' };
     case 'failed':
-      return { kind: 'failed', title: CANVAS.failed, message: problemLine(graph.problem) };
+      return { kind: 'failed', title: CANVAS.failed };
     case 'absent':
-      return request.at === undefined ? { kind: 'empty', ...CANVAS.noRecordNow } : { kind: 'empty', ...CANVAS.noRecord };
+      return { kind: 'empty', ...CANVAS.noRecord, action: request.at === undefined ? undefined : 'live' };
     case 'ready': {
       if (graph.data.read.nodes.length > 0) {
         return { kind: 'ready' };
       }
 
       const start = historyStartOf(state);
-      return graph.data.read.coverage.beforeHistoryStart && start !== '' ? { kind: 'empty', ...CANVAS.beforeStart(say.moment(start)) } : { kind: 'empty', ...CANVAS.noRecord };
+      return graph.data.read.coverage.beforeHistoryStart && start !== '' ? { kind: 'empty', ...CANVAS.beforeStart(say.moment(start)), action: 'start-of-history' } : { kind: 'empty', ...CANVAS.noRecord, action: request.at === undefined ? undefined : 'live' };
     }
   }
 }
@@ -299,61 +271,99 @@ export function canvasLabelOf(state: GraphSnapshot, say: Say): string {
 
 // ---- The status line ----
 
-/** What the status line says of a read that was cut: the cause, so that a graph that stops at the steps that were asked for is not called a limit, and a limit is named for what it is. */
-function statusCutOf(causes: readonly string[], depth: number): StatusSummaryItem {
+/** A read that was cut, as the status line says it: only a count that is a lower bound (`250+`) and a mark whose tip holds the cause. A graph that stops at the steps that were asked for is no limit, and is told apart. */
+const cutOf = (causes: readonly string[], depth: number): BadgeProps => {
   if (causes.length > 0 && causes.every((cause) => cause === 'depth')) {
-    return { text: STATUS_LINE.moreBeyond(depth), tone: 'muted' };
+    return { icon: 'plus', ...STATUS_LINE.marks.moreBeyond(depth) };
   }
 
-  if (causes.includes('nodes')) {
-    return { text: STATUS_LINE.cut(MAX_NODES), tone: 'warning' };
-  }
+  return { icon: 'status-warning', tone: 'warning', ...STATUS_LINE.marks.cut(causes.map((cause) => causeWord(cause, depth)).join(' ')) };
+};
 
-  const text = causes.includes('edges') ? STATUS_LINE.cutEdges : causes.includes('fanOut') ? STATUS_LINE.cutFanOut : causes.includes('rows') ? STATUS_LINE.cutRows : causes.includes('scan') ? STATUS_LINE.cutScan : STATUS_LINE.cutOther;
-  return { text, tone: 'warning' };
+/** Whether what is shown is older than the page has asked since: the graph that follows now is read again every `FOLLOW_MS`, and one that is older than two of them was not. */
+function isOld(now: string, readAt: string): boolean {
+  const [at, read] = [parseInstant(now), parseInstant(readAt)];
+  return at !== undefined && read !== undefined && at - read > BigInt(FOLLOW_MS) * 2000n;
 }
 
-/** The two groups of the status line under the axis: what is drawn and what was left out, and how fresh it is. */
-export function statusLineOf(state: GraphSnapshot, say: Say): { readonly start: readonly StatusSummaryItem[]; readonly end: readonly StatusSummaryItem[] } {
+/**
+ * The status line under the axis, in one line and with no sentence: what is drawn (the counts, `250+` when a limit cut them, `5/7` when the filters hide some), then a mark for each thing the person should know of what is drawn, in the order it matters: a resource
+ * that is gone, replaced or only referred to, a start of history, what was not observed, a limit, what the bars of the axis cover, and how old the read is. A mark is a glyph with a name, and its sentence is its tip; none is a banner, so none stacks on another.
+ */
+export function statusLineOf(state: GraphSnapshot, say: Say): readonly StatusSummaryItem[] {
   const { scene, graph, axis, request } = state;
-  const start: StatusSummaryItem[] = [];
-  const end: StatusSummaryItem[] = [];
   if (scene === undefined || graph.kind !== 'ready') {
-    return { start, end };
+    return [];
   }
 
-  const centre = scene.nodes.find((node) => node.id === scene.centreId)?.label ?? '';
-  const resources = STATUS_LINE.resources(scene.read.resources);
-  const relationships = STATUS_LINE.relationships(scene.read.relationships);
-  start.push({ value: resources.value, label: resources.label }, { value: relationships.value, label: relationships.label });
-  if (centre !== '') {
-    start.push({ text: STATUS_LINE.stepsFrom(state.depth, centre) });
-    if (scene.read.resources <= 1 && scene.read.relationships === 0) {
-      start.push({ text: request.at === undefined ? STATUS_LINE.nothingJoined : STATUS_LINE.nothingJoinedThen, tone: 'muted' });
-    }
-  }
-
+  const read = graph.data.read;
+  const { truncated, causes } = read.truncation;
+  const nodesCut = truncated && causes.includes('nodes');
+  const edgesCut = truncated && causes.includes('edges');
+  const resources = STATUS_LINE.resources(scene.read.resources, nodesCut);
+  const relationships = STATUS_LINE.relationships(scene.read.relationships, edgesCut);
+  const items: StatusSummaryItem[] = [
+    { value: resources.value, label: resources.label, tone: nodesCut ? 'warning' : undefined },
+    { value: relationships.value, label: relationships.label, tone: edgesCut ? 'warning' : undefined },
+  ];
   if (scene.shown.resources !== scene.read.resources) {
-    start.push({ text: STATUS_LINE.shown(scene.shown.resources, scene.read.resources), tone: 'warning' });
+    const shown = STATUS_LINE.shown(scene.shown.resources, scene.read.resources);
+    items.push({ value: shown.value, label: shown.label, tone: 'warning' });
+  }
+
+  const marks: BadgeProps[] = [];
+  // The graph draws a resource that is gone dashed and says nothing of when it went: that is read apart, and said here once it is known. A name that holds another object now has no end of its own to say. A resource that a relationship only names has no
+  // state at the time shown, so nothing of it was removed or replaced: it is said to be only referred to.
+  const centre = scene.byId.get(scene.centreId);
+  if (centre?.unresolved === true) {
+    marks.push({ icon: 'circle-dashed', label: STATUS_LINE.marks.unresolved, detail: BANNER.unresolved });
+  } else if (centre?.state === 'historical') {
+    marks.push({ icon: 'repeat', label: STATUS_LINE.marks.replaced, detail: BANNER.replaced });
+  } else if (centre?.state === 'removed' && state.centreGone.kind !== 'loading') {
+    const gone = state.centreGone.kind === 'ready' ? state.centreGone.gone : undefined;
+    marks.push({ icon: 'circle-minus', label: STATUS_LINE.marks.gone(gone === undefined ? undefined : whenText(gone.when, say, 'row')), detail: gone === undefined ? BANNER.goneUnknown : BANNER.goneKnown(whenText(gone.when, say, 'sentence')) });
+  }
+
+  const start = historyStartOf(state);
+  if ((read.coverage.beforeHistoryStart || whereAt(axis.bands, request.at).state === 'before-start') && start !== '') {
+    marks.push({ icon: 'history', ...STATUS_LINE.marks.beforeStart(say.moment(start)) });
+  }
+
+  if (read.coverage.partial && read.coverage.unobserved.length > 0) {
+    const kinds = [...new Set(read.coverage.unobserved.map((population) => state.kindName(population.type)))].sort();
+    marks.push({ icon: 'circle-half', tone: 'warning', label: STATUS_LINE.marks.partial, detail: BANNER.partial(kinds, read.coverage.unobservedTotal > read.coverage.unobserved.length) });
+  }
+
+  if (truncated) {
+    marks.push(cutOf(causes, state.depth));
   }
 
   if (axis.changes === 'ready' && axis.changeTimes.length === 0 && !axis.changesCut) {
     const nothing = axis.bands?.every((band) => band.kind === 'not-observed' || band.kind === 'before-start') === true;
-    start.push({ text: nothing ? STATUS_LINE.nothingObserved : STATUS_LINE.noChanges, tone: nothing ? 'warning' : 'muted' });
+    marks.push(nothing ? { icon: 'eye-off', tone: 'warning', ...STATUS_LINE.marks.nothingObserved } : { icon: 'circle-check', ...STATUS_LINE.marks.noChanges });
   } else if (axis.changes === 'ready' && axis.changesCut) {
-    start.push({ text: STATUS_LINE.changesCut, tone: 'muted' });
+    marks.push({ icon: 'circle-half', ...STATUS_LINE.marks.changesCut });
   }
 
-  const { truncated, causes } = graph.data.read.truncation;
-  end.push(truncated ? statusCutOf(causes, state.depth) : { text: STATUS_LINE.complete(MAX_NODES), tone: 'muted' });
-  if (request.at === undefined) {
-    end.push({ text: graph.refreshing ? STATUS_LINE.refreshing : STATUS_LINE.updated(say.agoShort(graph.data.readAt)), tone: 'muted' });
-  } else {
-    end.push({ text: STATUS_LINE.asOf(say.moment(request.at)), tone: 'muted' });
+  if (axis.changes === 'ready' && axis.changesScanCut) {
+    marks.push({ icon: 'circle-half', tone: 'warning', ...STATUS_LINE.marks.changesScan });
   }
 
-  end.push({ text: STATUS_LINE.readIn(graph.data.readMs), tone: 'muted' });
-  return { start, end };
+  if (axis.coverage === 'too-many-gaps') {
+    marks.push({ icon: 'eye-off', ...STATUS_LINE.marks.tooManyGaps });
+  }
+
+  if (axis.unitsCut && axis.coverage === 'ready') {
+    marks.push({ icon: 'circle-half', ...STATUS_LINE.marks.unitsCut });
+  }
+
+  if (graph.refreshing) {
+    marks.push({ icon: 'loader-circle', spin: true, tone: 'info', ...STATUS_LINE.marks.updating });
+  } else if (request.at === undefined && isOld(state.now, graph.data.readAt)) {
+    marks.push({ icon: 'clock', ...STATUS_LINE.marks.old(say.agoShort(graph.data.readAt)) });
+  }
+
+  return [...items, ...marks.map((badge): StatusSummaryItem => ({ badge }))];
 }
 
 // ---- What failed ----
@@ -387,21 +397,27 @@ export function presetOptionsOf(state: GraphSnapshot): ReadonlyArray<{ readonly 
 
 // ---- The left pane ----
 
-/** One kind of the connection, as the "What is recorded" section lists it: what the host does with it, and the line under it (that what is recorded of it can't be complete, and what is kept of its resources). */
+/** One kind of the connection, as the "What is recorded" section lists it: what the host does with it, that what is recorded of it can't be complete, what is kept of its resources, and what stands of the details it kept before. */
 export type RecordedRow = {
   readonly id: string;
   readonly label: string;
   readonly state: GraphHistoryTypeState;
   readonly partial: boolean;
   readonly details: GraphHistoryDetails | undefined;
-  readonly detail: string | undefined;
   /** What stands of the details the host recorded of the kind before its plugin declared it sensitive: absent when the host has nothing to say. */
   readonly older: GraphHistoryOlderDetails | undefined;
 };
 
-const detailLineOf = (partial: boolean, details: GraphHistoryDetails | undefined): string | undefined => {
-  const parts = [partial ? FINDER.partialKind : undefined, details === undefined ? undefined : detailsWord(details)].filter((part) => part !== undefined);
-  return parts.length === 0 ? undefined : parts.join(' · ');
+/** The mark of what the host does with a kind: a glyph and a name, and the sentence that says it as its tip. A kind that is recorded has a dot; every other state is a glyph that says it is not, or not yet. */
+const STATE_MARKS: Readonly<Record<GraphHistoryTypeState, Pick<BadgeProps, 'icon' | 'tone' | 'spin'>>> = {
+  recording: { icon: 'dot', tone: 'success' },
+  starting: { icon: 'loader-circle', tone: 'info', spin: true },
+  interrupted: { icon: 'status-warning', tone: 'warning' },
+  stopped: { icon: 'status-error', tone: 'error' },
+  incomplete: { icon: 'circle-half', tone: 'warning' },
+  noEnvironment: { icon: 'eye-off' },
+  overLimit: { icon: 'eye-off' },
+  unsupportedScope: { icon: 'eye-off' },
 };
 
 /** What the host records of the connection, kind by kind, and the relationships it does not record. Nothing when the history is not ready for the connection; when none of its kinds can be recorded, the kinds with the reason, which is all there is. */
@@ -414,7 +430,7 @@ export function recordedOf(state: GraphSnapshot): { readonly kinds: readonly Rec
   const { recording } = access;
   return {
     kinds: recording.types
-      .map((type) => ({ id: type.type, label: state.kindName(type.type), state: type.state, partial: type.partial, details: type.details, detail: detailLineOf(type.partial, type.details), older: type.olderDetails }))
+      .map((type) => ({ id: type.type, label: state.kindName(type.type), state: type.state, partial: type.partial, details: type.details, older: type.olderDetails }))
       .sort((a, b) => a.label.localeCompare(b.label)),
     unrecorded: recording.unrecordedRelationships,
   };
@@ -458,6 +474,43 @@ export function olderDetailsLine(row: Pick<RecordedRow, 'label' | 'older'>, say:
   }
 }
 
+/** The mark of the older details of a kind: a glyph for what stands of them (still in the history, being removed, removed, kept) and the sentence as its tip, or nothing when there are none. */
+export function olderDetailsMark(row: Pick<RecordedRow, 'label' | 'older'>, say: Say): BadgeProps | undefined {
+  const line = olderDetailsLine(row, say);
+  const state = row.older?.state;
+  if (line === undefined || state === undefined) {
+    return undefined;
+  }
+
+  const label = RECORDED.older.label[state];
+  switch (state) {
+    case 'awaiting':
+      return { icon: 'status-warning', tone: 'warning', label, detail: line };
+    case 'removing':
+      return { icon: 'loader-circle', spin: true, tone: 'info', label, detail: line };
+    case 'removed':
+      return { icon: 'status-success', tone: 'success', label, detail: line };
+    case 'kept':
+      return { icon: 'archive', label, detail: line };
+  }
+}
+
+/** The marks of one kind of what is recorded, in the order of what matters: what the host does with it, that it is recorded as its resources are met, what it keeps of the resources, and what stands of the older details. No sentence: each is a glyph with a name, and its sentence is its tip. */
+export function recordedMarksOf(row: RecordedRow, say: Say): readonly BadgeProps[] {
+  const marks: BadgeProps[] = [{ ...STATE_MARKS[row.state], label: typeStateLabel(row.state), detail: typeStateWord(row.state) }];
+  if (row.partial) {
+    marks.push({ icon: 'circle-half', ...RECORDED.partial });
+  }
+
+  const kept = row.details === undefined ? undefined : detailsLabel(row.details);
+  if (row.details !== undefined && kept !== undefined) {
+    marks.push({ icon: row.details === 'sensitive' ? 'shield' : 'circle-half', label: kept, detail: detailsWord(row.details) });
+  }
+
+  const older = olderDetailsMark(row, say);
+  return older === undefined ? marks : [...marks, older];
+}
+
 /** What the host keeps of the labels and the facts of the resources of a kind: nothing is said when the history is not ready for the connection, or the host does not follow the kind. */
 export function typeDetailsOf(state: GraphSnapshot, type: string): GraphHistoryDetails | undefined {
   return state.access.kind === 'ready' ? state.access.recording.types.find((entry) => entry.type === type)?.details : undefined;
@@ -466,7 +519,7 @@ export function typeDetailsOf(state: GraphSnapshot, type: string): GraphHistoryD
 /** The name the page gives the connection it is about. */
 export const connectionName = (state: GraphSnapshot): string => (state.connections.kind === 'ready' ? (state.connections.current?.name ?? ACCESS.unnamed) : ACCESS.unnamed);
 
-/** What decides the notice of the inspector: the history holds no state of the resource at the time shown (a relationship only names it), its population was not observed, or the resource was removed (when). */
+/** What decides the mark of the inspector: the history holds no state of the resource at the time shown (a relationship only names it), its population was not observed, or the resource was removed (when). */
 export type InspectorNoticeInput = { readonly unresolved: boolean; readonly unobserved: boolean; readonly removed: When | undefined };
 
 /** A time of the history as the page says it, in a row (`row`) or in a sentence: the moment, or, when the host noticed it only after a gap in what it observed, the stretch it lies in. */
@@ -479,18 +532,18 @@ export function whenText(when: When, say: Say, place: 'row' | 'sentence'): strin
   return place === 'row' ? INSPECTOR.betweenValue(from, to) : INSPECTOR.between(from, to);
 }
 
-/** The notice the inspector gives for a resource that is gone or last known. */
-export function inspectorNotice(input: InspectorNoticeInput, say: Say): { readonly tone: 'info' | 'warning'; readonly title: string; readonly message: string } | undefined {
+/** The mark the inspector gives for a resource that is gone, last known or only referred to: a glyph with a name, and its sentence as the tip. */
+export function inspectorMark(input: InspectorNoticeInput, say: Say): BadgeProps | undefined {
   if (input.unresolved) {
-    return { tone: 'info', title: INSPECTOR.unresolvedTitle, message: INSPECTOR.unresolvedMessage };
+    return { icon: 'circle-dashed', ...INSPECTOR.marks.unresolved };
   }
 
   if (input.unobserved) {
-    return { tone: 'warning', title: INSPECTOR.lastSeenTitle, message: INSPECTOR.lastSeenMessage };
+    return { icon: 'eye-off', tone: 'warning', ...INSPECTOR.marks.lastSeen };
   }
 
   if (input.removed !== undefined) {
-    return { tone: 'info', title: INSPECTOR.removedTitle, message: INSPECTOR.removedMessage(whenText(input.removed, say, 'sentence')) };
+    return { icon: 'circle-minus', ...INSPECTOR.marks.removed(whenText(input.removed, say, 'sentence')) };
   }
 
   return undefined;
@@ -511,45 +564,44 @@ export function sayOf(zone: ZoneMode, timeZone: string | undefined, now: string)
 
 // ---- The finder ----
 
-/** What the finder says of how far to trust its list: part of the kind that was not observed at the time read, a time before the history starts, and a page that the history's bound on its work ended, so that it may hold fewer matches than there are. */
-export type FinderNote = { readonly id: 'before-start' | 'partial' | 'scan'; readonly tone: 'info' | 'warning'; readonly message: string };
-
-/** What a match of the finder says besides its name: where it is, and how it stands compared with the time that was read. A resource that did not exist then says when it was removed, and one that existed then and does not now says it was removed since. */
-export function foundWordsOf(found: Found, place: string, say: Say): { readonly detail: string | undefined; readonly meta: string | undefined; readonly tip: string | undefined } {
+/** What a match of the finder says besides its name: whether its row is struck (it did not exist at the time that was read), the mark of how it stands now compared with that time, and the sentence of its row's tip. A resource that did not exist then says when it was removed (`time`), and one that existed then and does not now has the mark for it. */
+export function foundRowOf(found: Found, say: Say): { readonly removed: boolean; readonly mark: BadgeProps | undefined; readonly time: string | undefined; readonly tip: string | undefined } {
   if (found.removed !== undefined) {
-    const when = whenText(found.removed, say, 'sentence');
-    const removed = FINDER.removedAt(when);
-    return { detail: place === '' ? removed : `${place} · ${removed}`, meta: FINDER.removedWord(found.state), tip: FINDER.removedTip(found.state, when) };
+    const words = FINDER.removedMark(found.state, whenText(found.removed, say, 'sentence'));
+    const icon: IconName = found.state === 'live' ? 'undo' : found.state === 'historical' ? 'repeat' : 'circle-minus';
+    return { removed: true, mark: { icon, ...words }, time: whenText(found.removed, say, 'row'), tip: words.detail };
   }
 
-  return {
-    detail: place === '' ? undefined : place,
-    meta: found.state === 'live' ? undefined : stateWords.sublabel(found.state, false),
-    tip: found.state === 'live' ? undefined : stateWords.label(found.state, false),
-  };
+  if (found.state === 'live') {
+    return { removed: false, mark: undefined, time: undefined, tip: undefined };
+  }
+
+  const words = FINDER.sinceMark(found.state);
+  return { removed: false, mark: { icon: found.state === 'historical' ? 'repeat' : 'circle-minus', ...words }, time: undefined, tip: words.detail };
 }
 
-export function finderNotesOf(results: FinderResults, say: Say, at: string | undefined): readonly FinderNote[] {
+/** What the finder says of how far to trust its list, as marks over it: part of the kind that was not observed at the time read, a time before the history starts, and a page that the history's bound on its work ended, so that it may hold fewer matches than there are. */
+export function finderMarksOf(results: FinderResults, say: Say, at: string | undefined): readonly BadgeProps[] {
   if (results.kind !== 'ready') {
     return [];
   }
 
-  const notes: FinderNote[] = [];
+  const marks: BadgeProps[] = [];
   if (results.coverage.beforeHistoryStart) {
     // A find at a time before the history starts finds nothing at all. A find that includes the removed resources reaches back from any time, and says it leaves out the ones that were removed before the history started.
     const start = parseInstant(results.coverage.historyStart);
     const asked = at === undefined ? undefined : parseInstant(at);
     const before = start !== undefined && asked !== undefined && asked < start;
-    notes.push({ id: 'before-start', tone: 'info', message: (before ? FINDER.beforeStart : FINDER.removedBeforeStart)(say.moment(results.coverage.historyStart)) });
+    marks.push({ icon: 'history', ...(before ? FINDER.marks.beforeStart : FINDER.marks.removedBeforeStart)(say.moment(results.coverage.historyStart)) });
   }
 
   if (results.coverage.partial) {
-    notes.push({ id: 'partial', tone: 'warning', message: FINDER.partial });
+    marks.push({ icon: 'circle-half', tone: 'warning', ...FINDER.marks.partial });
   }
 
   if (results.scanCut && results.more.kind !== 'looking') {
-    notes.push({ id: 'scan', tone: 'warning', message: FINDER.scan(results.pages) });
+    marks.push({ icon: 'status-warning', tone: 'warning', ...FINDER.marks.scan(results.pages) });
   }
 
-  return notes;
+  return marks;
 }

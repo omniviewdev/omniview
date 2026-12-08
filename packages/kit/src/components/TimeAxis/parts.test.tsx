@@ -127,7 +127,7 @@ describe('the layers of a strip', () => {
         <CoverageTrack bands={undefined} />
       </TimeStrip>,
     );
-    expect(screen.getByText('Which times were observed could not be read')).toBeTruthy();
+    expect(screen.getByText('Not read')).toBeTruthy();
   });
 
   it('ChangeDensity draws any number of buckets as two paths, and adds up buckets narrower than two pixels', () => {

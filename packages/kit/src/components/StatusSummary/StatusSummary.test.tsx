@@ -176,6 +176,17 @@ describe('StatusSummary', () => {
   });
 });
 
+describe('a StatusSummary badge', () => {
+  it('draws a glyph or a count with a name in the order given, and no sentence of its own', () => {
+    const { container } = render(<StatusSummary label="Graph status" items={[{ value: '7', label: 'resources' }, { badge: { label: 'Not all shown', count: 250, atLeast: true, tone: 'warning', detail: 'More exist than are shown.' } }, { badge: { label: 'Updated 9 s ago', icon: 'clock' } }]} />);
+
+    const items = parts(container, 'item');
+    expect(items.map((item) => item.getAttribute('data-ov-kind'))).toEqual(['value', 'badge', 'badge']);
+    expect(screen.getByRole('img', { name: 'Not all shown: 250 or more' }).textContent).toBe('250+');
+    expect(screen.getByRole('img', { name: 'Updated 9 s ago' }).textContent).toBe('');
+  });
+});
+
 // The a11y matrix of the examples: what a user of assistive technology meets for each state a summary is shown in.
 type Row = {
   /** The name of the group. */

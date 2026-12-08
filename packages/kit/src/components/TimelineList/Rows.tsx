@@ -113,7 +113,7 @@ export function ChangeRow({ id, entry, row, face, index, size, selected, active,
       data-ov-first={entry.first ? '' : undefined}
       data-ov-last={entry.last ? '' : undefined}
     >
-      <span className={styles.time} data-ov-part="time">
+      <span {...dataAttributes(tip(face.timeTip))} className={styles.time} data-ov-part="time">
         {face.clock}
       </span>
       <span className={styles.rail} aria-hidden="true">
@@ -138,11 +138,6 @@ export function ChangeRow({ id, entry, row, face, index, size, selected, active,
             )}
           </span>
         </div>
-        {face.statement === undefined ? null : (
-          <div className={styles.sub} data-ov-part="statement">
-            {face.statement}
-          </div>
-        )}
         {dense || row.detail === undefined || row.detail === '' ? null : (
           <div className={styles.sub} data-ov-part="detail">
             {row.detail}
@@ -168,13 +163,13 @@ type GapProps = Place & {
 };
 
 /**
- * A stretch of time in which nothing was observed: hatched, with how long, from when to when, why and what it means. It can take the focus
- * and is read whole, so that it is never mistaken for a quiet time. It is an option that cannot be chosen: pressing Enter on it asks the caller
- * to move its time to the start of the gap.
+ * A stretch of time in which nobody observed: a hatched divider with how long it lasted, and nothing else on the page. Its tip says from when to when, why, and what it means (changes in it are unknown, not absent), and its accessible name says the
+ * same whole, so that it is never mistaken for a quiet time. It can take the focus. It is an option that cannot be chosen: pressing Enter on it asks the caller to move its time to the start of the gap.
  */
 export function GapRow({ id, entry, face, index, size, active, measure }: GapProps) {
   return (
     <div
+      {...dataAttributes(tip(face.tip))}
       ref={measure}
       id={id}
       role="option"
@@ -194,14 +189,11 @@ export function GapRow({ id, entry, face, index, size, active, measure }: GapPro
       </span>
       <span className={styles.rail} aria-hidden="true">
         <span className={styles.mark} data-ov-part="mark">
-          <Icon name="clock" size={12} />
+          <Icon name="eye-off" size={12} />
         </span>
       </span>
       <div className={styles.body} data-ov-part="body">
         <div className={styles.gapTitle}>{face.title}</div>
-        <div className={styles.gapDetail} data-ov-part="detail">
-          {face.detail}
-        </div>
       </div>
     </div>
   );
@@ -212,10 +204,11 @@ type StartProps = Place & {
   readonly face: StartFace;
 };
 
-/** The point where the history begins, at the oldest end: nothing before it was recorded, and it says so. It is an option that cannot be chosen. */
+/** The point where the history begins, at the oldest end: a start tick with its time, and nothing else on the page. Its tip says why it begins there and that nothing earlier was recorded, and so does its accessible name. It is an option that cannot be chosen. */
 export function StartRow({ id, entry, face, index, size, active, measure }: StartProps) {
   return (
     <div
+      {...dataAttributes(tip(face.tip))}
       ref={measure}
       id={id}
       role="option"
@@ -240,9 +233,6 @@ export function StartRow({ id, entry, face, index, size, active, measure }: Star
       </span>
       <div className={styles.body} data-ov-part="body">
         <div className={styles.gapTitle}>{face.title}</div>
-        <div className={styles.gapDetail} data-ov-part="detail">
-          {face.detail}
-        </div>
       </div>
     </div>
   );

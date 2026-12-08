@@ -1,35 +1,40 @@
-import { Button, Chip, CodeEditor, EmptyState, KeyValue, Notice, Select, Status, StatusSummary, WorkspaceToolbar } from '@omniviewdev/kit';
-import { useId, type ReactNode } from 'react';
-import { failureRowsOf, statementFooterOf, statementNotesOf } from '../core/advanced';
+import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, Select, Status, StatusSummary, WorkspaceToolbar } from '@omniviewdev/kit';
+import { useId } from 'react';
+import { failureRowsOf, statementFooterOf, statementNotesOf, type StatementNote } from '../core/advanced';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { connectionName, ignoredBanners, problemLine, type Say } from '../core/present';
+import { connectionName, ignoredBanners, type Say } from '../core/present';
 import type { StatementView } from '../core/statement';
-import { STATEMENT } from '../words';
+import { FAILURE, STATEMENT } from '../words';
 import { Banners } from './Banners';
+import { Marks } from './Marks';
 import styles from './Page.module.css';
+import { AdvancedGuide } from './PageGuide';
 import { Results } from './Results';
+import { Screen } from './States';
 
 // The Advanced view: a statement over what the history recorded, run on the person's word, and what came of it. The toolbar runs and cancels and says which time the statement reads as of; the editor takes the text (a refusal marks where the text is
-// wrong); the notes say what the answer leaves out; the result is the answer's table, or the state that is not one, each said in its own words (running, cancelled, denied, failed, refused, an answer this version cannot read, no history for the time,
-// no rows). The sentences are `present.ts`'s and `advanced.ts`'s; a choice is a call on the model.
+// wrong); the result is the answer's table, or the state that is not one (running, cancelled, denied, failed, refused, an answer this version cannot read, no history for the time, no rows), each a glyph and a title. What the answer leaves out is a mark under it, beside
+// the row count, and its sentence is the mark's tip. No sentence stands on the view: they are the tips of its marks and the rows of its Guide. A choice is a call on the model.
 
 type PanelProps = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say };
+type NotedProps = PanelProps & { readonly notes: readonly StatementNote[] };
 
-function Screen({ children }: { readonly children: ReactNode }) {
-  return <div className={styles.screen}>{children}</div>;
-}
-
-function Toolbar({ model, state, say }: PanelProps) {
+function Toolbar({ model, state, say, notes }: NotedProps) {
   const { advanced, request, ui } = state;
   const running = advanced.view.kind === 'running';
   const empty = advanced.text.trim() === '';
+  const changed = notes.find((note) => note.id === 'changed');
   return (
     <WorkspaceToolbar
       label={STATEMENT.landmark}
       end={
-        <Chip tone="neutral" icon="eye" tip={STATEMENT.readOnlyTip}>
-          {STATEMENT.readOnly}
-        </Chip>
+        <>
+          <Marks marks={changed === undefined ? [] : [{ icon: 'clock', tone: 'warning', label: changed.title, detail: changed.message }]} />
+          <Chip tone="neutral" icon="eye" tip={STATEMENT.readOnlyTip}>
+            {STATEMENT.readOnly}
+          </Chip>
+          <AdvancedGuide />
+        </>
       }
     >
       <Button variant="primary" icon="play" busy={running} disabledReason={empty ? STATEMENT.emptyReason : undefined} onClick={model.runStatement}>
@@ -39,7 +44,9 @@ function Toolbar({ model, state, say }: PanelProps) {
         {STATEMENT.cancel}
       </Button>
       {request.at === undefined ? (
-        <Chip tone="neutral">{STATEMENT.at.now}</Chip>
+        <Chip tone="neutral" icon="clock">
+          {STATEMENT.at.live}
+        </Chip>
       ) : (
         <Select
           label={STATEMENT.at.label}
@@ -57,19 +64,19 @@ function Toolbar({ model, state, say }: PanelProps) {
   );
 }
 
-/** The refusal of a statement in words: where it is wrong when the host says, and what is wrong with it. */
+/** Where a statement is wrong when the host says, and what is wrong with it: the host's own words, which are a diagnostic and not the page's. */
 function refusalLine(view: Extract<StatementView, { readonly kind: 'refused' }>): string {
   const place = view.line < 1 ? '' : view.column < 1 ? STATEMENT.refused.placeLine(view.line) : STATEMENT.refused.place(view.line, view.column);
   return place === '' ? view.message : `${place} ${view.message}`;
 }
 
-function Result({ model, state, say }: PanelProps) {
+function Result({ model, state, say, notes }: NotedProps) {
   const { view } = state.advanced;
   switch (view.kind) {
     case 'idle':
       return (
-        <Screen>
-          <EmptyState icon={STATEMENT.idle.icon} title={STATEMENT.idle.title} hint={STATEMENT.idle.hint} />
+        <Screen detail={STATEMENT.idle.detail}>
+          <EmptyState icon={STATEMENT.idle.icon} title={STATEMENT.idle.title} />
         </Screen>
       );
     case 'running':
@@ -80,14 +87,14 @@ function Result({ model, state, say }: PanelProps) {
       );
     case 'cancelled':
       return (
-        <Screen>
-          <EmptyState icon={STATEMENT.cancelled.icon} title={STATEMENT.cancelled.title} hint={STATEMENT.cancelled.hint} action={{ label: STATEMENT.cancelled.again, onSelect: model.runStatement }} />
+        <Screen detail={STATEMENT.cancelled.detail}>
+          <EmptyState icon={STATEMENT.cancelled.icon} title={STATEMENT.cancelled.title} action={{ label: STATEMENT.cancelled.again, onSelect: model.runStatement }} />
         </Screen>
       );
     case 'denied':
       return (
-        <Screen>
-          <EmptyState icon={STATEMENT.denied.icon} title={STATEMENT.denied.title} hint={STATEMENT.denied.hint} />
+        <Screen detail={STATEMENT.denied.detail}>
+          <EmptyState icon={STATEMENT.denied.icon} title={STATEMENT.denied.title} />
         </Screen>
       );
     case 'failed':
@@ -102,23 +109,23 @@ function Result({ model, state, say }: PanelProps) {
                 {STATEMENT.failed.retry}
               </Button>
             }
-          >
-            {problemLine(view.problem)}
-          </Notice>
-          <KeyValue rows={failureRowsOf(view.problem, connectionName(state)).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
+          />
+          <Disclosure title={FAILURE.title}>
+            <KeyValue rows={failureRowsOf(view.problem, connectionName(state)).map((row) => ({ label: row.label, value: row.value, mono: row.mono }))} />
+          </Disclosure>
         </Screen>
       );
     case 'unreadable':
       return (
-        <Screen>
-          <EmptyState icon={STATEMENT.unreadable.icon} title={STATEMENT.unreadable.title} hint={STATEMENT.unreadable.hint} />
+        <Screen detail={STATEMENT.unreadable.detail}>
+          <EmptyState icon={STATEMENT.unreadable.icon} title={STATEMENT.unreadable.title} />
         </Screen>
       );
     case 'version': {
       const words = STATEMENT.version(view.version);
       return (
-        <Screen>
-          <EmptyState icon={words.icon} title={words.title} hint={words.hint} />
+        <Screen detail={words.detail}>
+          <EmptyState icon={words.icon} title={words.title} />
         </Screen>
       );
     }
@@ -126,11 +133,10 @@ function Result({ model, state, say }: PanelProps) {
     case 'before-start': {
       const words = STATEMENT.beforeStart(say.moment(view.start));
       return (
-        <Screen>
+        <Screen detail={words.detail}>
           <EmptyState
             icon={words.icon}
             title={words.title}
-            hint={words.hint}
             action={{
               label: words.action,
               onSelect: () => {
@@ -154,9 +160,27 @@ function Result({ model, state, say }: PanelProps) {
     case 'ready': {
       const { envelope } = view;
       if (envelope.rows.length === 0) {
+        // The history names a kind by its token: when the statement says it as the page does, that is the one thing to offer, and its sentence is the tip.
+        const kind = notes.find((note) => note.id.startsWith('kind:'));
+        const said = [envelope.meta.complete ? STATEMENT.noRows.complete : STATEMENT.noRows.incomplete, kind?.message].filter((sentence) => sentence !== undefined).join(' ');
         return (
-          <Screen>
-            <EmptyState icon={STATEMENT.noRows.icon} title={STATEMENT.noRows.title} hint={envelope.meta.complete ? STATEMENT.noRows.complete : STATEMENT.noRows.incomplete} />
+          <Screen detail={said}>
+            <EmptyState icon={STATEMENT.noRows.icon} title={STATEMENT.noRows.title} />
+            {kind?.offers === undefined ? null : (
+              <div className={styles.actions}>
+                {kind.offers.map((offer) => (
+                  <Button
+                    key={offer.label}
+                    size="row"
+                    onClick={() => {
+                      model.setStatement(offer.text);
+                    }}
+                  >
+                    {offer.label}
+                  </Button>
+                ))}
+              </div>
+            )}
           </Screen>
         );
       }
@@ -176,38 +200,14 @@ export function AdvancedPanel({ model, state, say }: PanelProps) {
   return (
     <>
       <div className={styles.toolbar}>
-        <Toolbar model={model} state={state} say={say} />
+        <Toolbar model={model} state={state} say={say} notes={notes} />
       </div>
       <Banners banners={ignored} run={() => undefined} />
       <div className={styles.editor}>
         <CodeEditor uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`} language="text" accessibleLabel={STATEMENT.editor} value={advanced.text} onChange={model.setStatement} markers={advanced.markers} onRun={model.runStatement} wrap />
       </div>
-      {notes.length === 0 ? null : (
-        <div className={styles.banners}>
-          {notes.map((note) => (
-            <Notice
-              key={note.id}
-              tone={note.tone}
-              title={note.title}
-              actions={note.offers?.map((offer) => (
-                <Button
-                  key={offer.label}
-                  size="row"
-                  onClick={() => {
-                    model.setStatement(offer.text);
-                  }}
-                >
-                  {offer.label}
-                </Button>
-              ))}
-            >
-              {note.message}
-            </Notice>
-          ))}
-        </div>
-      )}
-      <div className={styles.results} role="region" aria-label={STATEMENT.results}>
-        <Result model={model} state={state} say={say} />
+      <div className={styles.results} role="region" aria-label={STATEMENT.results} data-graph-stale={notes.some((note) => note.id === 'changed') ? 'true' : undefined}>
+        <Result model={model} state={state} say={say} notes={notes} />
       </div>
       {footer.start.length === 0 ? null : (
         <div className={styles.status}>

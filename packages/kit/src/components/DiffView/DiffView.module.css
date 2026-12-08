@@ -222,12 +222,37 @@
     color: var(--ov-fg-muted);
   }
 
-  .note {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--ov-spacing-6);
+  /* A change whose time is not known: a tilde after the key, with the span in its tip. */
+  .range {
     color: var(--ov-fg-muted);
+    cursor: default;
+  }
+
+  /* What changed in a group: a sign and a number each, at the end of its heading. */
+  .counts {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding-inline-end: var(--ov-spacing-8);
+  }
+
+  .count {
     font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    cursor: default;
+  }
+
+  .count[data-ov-status='added'] {
+    color: var(--ov-success-fg);
+  }
+
+  .count[data-ov-status='removed'] {
+    color: var(--ov-error-fg);
+  }
+
+  .count[data-ov-status='changed'] {
+    color: var(--ov-warning-fg);
   }
 
   .nested {
@@ -239,17 +264,57 @@
     border-inline-start: 1px solid var(--ov-border-subtle);
   }
 
-  .caption {
-    padding-block: var(--ov-spacing-2);
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-    line-height: var(--ov-lh-16);
-  }
-
-  /* The unchanged facts, listed on request: muted rows, a key and its value, with no sign and no tint. */
+  /* The facts that did not change: a count that stands for them, which lists them when it is pressed (muted rows, a key and its value, with no sign and no tint). */
   .kept {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
+    gap: var(--ov-spacing-2);
+    min-width: 0;
+    padding-block: var(--ov-spacing-2);
+  }
+
+  .same {
+    display: inline-flex;
+    box-sizing: border-box;
+    flex: none;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    margin: 0;
+    padding: 0 var(--ov-spacing-6);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg-muted);
+    font-family: inherit;
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    cursor: default;
+  }
+
+  .same > b {
+    color: var(--ov-fg);
+    font-weight: 400;
+  }
+
+  button.same {
+    cursor: pointer;
+  }
+
+  button.same[aria-expanded='true'] {
+    background-color: var(--ov-bg-inline);
+  }
+
+  button.same:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 2px;
+  }
+
+  .keptList {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
     min-width: 0;
   }
 
@@ -266,10 +331,7 @@
     flex: none;
   }
 
-  .toggle {
-    padding-inline: var(--ov-spacing-4);
-  }
-
+  /* The state of a comparison that has nothing to compare or could not be read: an icon and a title. */
   .state {
     display: grid;
     min-height: 90px;

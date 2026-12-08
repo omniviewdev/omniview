@@ -1,16 +1,18 @@
-import { Button, Disclosure, Field, FilterList, ListRows, Notice, ResourceGlyph, SearchField, Select, Status, Text, Toggle, type FilterListGroup } from '@omniviewdev/kit';
+import { Badge, Button, Disclosure, Field, FilterList, ListRows, Notice, ResourceGlyph, SearchField, Select, Status, Text, Toggle, type FilterListGroup } from '@omniviewdev/kit';
 import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { finderNotesOf, foundWordsOf, olderDetailsLine, problemLine, recordedKinds, recordedOf, withoutAccess, type Say } from '../core/present';
+import { finderMarksOf, foundRowOf, problemLine, recordedKinds, recordedMarksOf, recordedOf, withoutAccess, type Say } from '../core/present';
 import { addressKeyOf } from '../route';
 import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, typeStateWord } from '../words';
 import { Catalogue } from './Catalogue';
 import { ChangesPane, CompareCounts } from './Compare';
+import { Marks } from './Marks';
 import styles from './Page.module.css';
 
-// The pane to find and filter: the connection, a resource by name within a kind, what the graph shows, and what is recorded. It draws what the model says; a choice is a call on the model.
+// The pane to find and filter: the connection, a resource by name within a kind, what the graph shows, and what is recorded. It draws what the model says; a choice is a call on the model. It carries no sentence: what the finder or a list cannot say is a mark with a name, and the
+// sentence of each mark is its tip.
 
 type PaneProps = { readonly model: GraphModel; readonly state: GraphSnapshot };
 
@@ -100,9 +102,9 @@ function More({ model, state }: PaneProps) {
     case 'end':
       return null;
     case 'limit':
-      return <p className={styles.note}>{FINDER.limit}</p>;
+      return <Marks marks={[{ icon: 'status-warning', tone: 'warning', count: results.found.length, atLeast: true, ...FINDER.marks.limit }]} />;
     case 'looking':
-      return <Status role="progress">{FINDER.looking(more.pages)}</Status>;
+      return <Marks marks={[{ icon: 'loader-circle', spin: true, tone: 'info', ...FINDER.marks.looking(more.pages) }]} />;
     case 'reading':
       return <Status role="progress">{FINDER.reading}</Status>;
     case 'failed':
@@ -110,6 +112,7 @@ function More({ model, state }: PaneProps) {
         <Notice
           tone="error"
           title={FINDER.moreFailed}
+          description={problemLine(more.problem)}
           actions={
             <Button
               size="row"
@@ -120,9 +123,7 @@ function More({ model, state }: PaneProps) {
               {FINDER.retry}
             </Button>
           }
-        >
-          {problemLine(more.problem)}
-        </Notice>
+        />
       );
     case 'available':
       return (
@@ -151,6 +152,7 @@ function Results({ model, state, say }: FinderProps) {
         <Notice
           tone="error"
           title={FINDER.failed}
+          description={problemLine(results.problem)}
           actions={
             <Button
               size="row"
@@ -161,33 +163,29 @@ function Results({ model, state, say }: FinderProps) {
               {FINDER.retry}
             </Button>
           }
-        >
-          {problemLine(results.problem)}
-        </Notice>
+        />
       );
     case 'ready':
       return (
         <>
-          {finderNotesOf(results, say, state.request.at).map((note) => (
-            <Notice key={note.id} tone={note.tone}>
-              {note.message}
-            </Notice>
-          ))}
+          <Marks marks={finderMarksOf(results, say, state.request.at)} />
           {results.found.length === 0 ? (
             results.more.kind === 'end' ? (
-              <p className={styles.note}>{state.request.at === undefined ? FINDER.none : FINDER.noneAt(say.moment(state.request.at))}</p>
+              <p className={styles.note}>{FINDER.none}</p>
             ) : null
           ) : (
             <ListRows
               label={FINDER.results}
               rows={results.found.map((found) => {
-                const words = foundWordsOf(found, placeOf(found.address), say);
+                const row = foundRowOf(found, say);
+                const detail = [placeOf(found.address), row.time].filter((part) => part !== undefined && part !== '').join(' · ');
                 return {
                   id: found.addressKey,
                   title: found.address.id,
-                  detail: words.detail,
-                  meta: words.meta,
-                  tip: words.tip,
+                  detail: detail === '' ? undefined : detail,
+                  meta: row.mark === undefined ? undefined : <Badge {...row.mark} focusable={false} />,
+                  tip: row.tip,
+                  removed: row.removed,
                   icon: <ResourceGlyph visual={resourceVisualKey(found.addressKey)} type={typeVisualKey(found.address.provider, found.address.type)} fallback="box" size={16} />,
                   selected: found.addressKey === centre,
                   onActivate: () => {
@@ -212,9 +210,7 @@ function Finder({ model, state, say }: FinderProps) {
       ) : (
         <>
           <Select label={FINDER.kind} value={finder.type ?? ''} options={finder.types.map((type) => ({ value: type.id, label: type.label }))} placeholder={FINDER.kindPlaceholder} width="fill" onValueChange={model.setFinderType} />
-          {finder.type === undefined ? (
-            <p className={styles.note}>{FINDER.chooseKind}</p>
-          ) : (
+          {finder.type === undefined ? null : (
             <>
               <div className={styles.field}>
                 <SearchField label={FINDER.name} value={finder.text} onValueChange={model.setFinderText} />
@@ -227,7 +223,6 @@ function Finder({ model, state, say }: FinderProps) {
           )}
         </>
       )}
-      <p className={styles.note}>{FINDER.help(state.request.at !== undefined, finder.includeRemoved)}</p>
     </section>
   );
 }
@@ -245,7 +240,7 @@ function Filters({ model, state }: PaneProps) {
       label: FILTERS.relationships,
       items: [
         ...scene.relationshipFacets.map((facet) => ({ id: facet.id, label: facet.label, checked: facet.checked, count: facet.count })),
-        ...access.recording.unrecordedRelationships.map((type) => ({ id: `unrecorded:${type}`, label: relationshipTitle(type), checked: false, note: FILTERS.notRecordedYet, disabledReason: FILTERS.notRecordedReason })),
+        ...access.recording.unrecordedRelationships.map((type) => ({ id: `unrecorded:${type}`, label: relationshipTitle(type), checked: false, mark: { icon: 'eye-off', label: FILTERS.notRecorded, detail: FILTERS.notRecordedReason } as const, disabledReason: FILTERS.notRecordedReason })),
       ],
     },
   ];
@@ -277,38 +272,20 @@ function Recorded({ state, say }: { readonly state: GraphSnapshot; readonly say:
     return null;
   }
 
-  const older = recorded.kinds.flatMap((kind) => {
-    const line = olderDetailsLine(kind, say);
-    return line === undefined ? [] : [{ id: kind.id, line }];
-  });
-
   return (
     <Disclosure title={RECORDED.title}>
       <div className={styles.section}>
         {recorded.kinds.length === 0 ? (
           <p className={styles.note}>{RECORDED.nothing}</p>
         ) : (
-          <ListRows label={RECORDED.kinds} rows={recorded.kinds.map((kind) => ({ id: kind.id, title: kind.label, detail: kind.detail, meta: typeStateWord(kind.state) }))} />
-        )}
-        {recorded.kinds.some((kind) => kind.partial) ? <p className={styles.note}>{RECORDED.partial}</p> : null}
-        {older.length === 0 ? null : (
-          <>
-            <Text as="h4" variant="title">
-              {RECORDED.older.title}
-            </Text>
-            {older.map(({ id, line }) => (
-              <p key={id} className={styles.note} data-graph-part="older-details">
-                {line}
-              </p>
-            ))}
-          </>
+          <ListRows label={RECORDED.kinds} rows={recorded.kinds.map((kind) => ({ id: kind.id, title: kind.label, tip: typeStateWord(kind.state), meta: <Marks marks={recordedMarksOf(kind, say)} focusable={false} /> }))} />
         )}
         {recorded.unrecorded.length === 0 ? null : (
           <>
             <Text as="h4" variant="title">
               {RECORDED.unrecorded}
             </Text>
-            <ListRows label={RECORDED.unrecorded} rows={recorded.unrecorded.map((type) => ({ id: type, title: relationshipTitle(type) }))} />
+            <ListRows label={RECORDED.unrecorded} rows={recorded.unrecorded.map((type) => ({ id: type, title: relationshipTitle(type), meta: <Badge icon="eye-off" label={FILTERS.notRecorded} detail={FILTERS.notRecordedReason} focusable={false} /> }))} />
           </>
         )}
       </div>
@@ -327,7 +304,7 @@ function Listing({ model, state, say, timeZone }: FinderProps & { readonly timeZ
     return (
       <div className={styles.changes}>
         <div className={styles.counts}>
-          <CompareCounts state={state} />
+          <CompareCounts state={state} say={say} />
         </div>
         <div className={styles.changesList}>
           <ChangesPane model={model} state={state} say={say} timeZone={timeZone} />

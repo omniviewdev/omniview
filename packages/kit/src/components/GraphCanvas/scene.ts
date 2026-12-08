@@ -77,6 +77,47 @@ function ringsOf(layout: GraphLayout, ringLabel: (step: number) => string, avoid
   });
 }
 
+/** The stops along a connection tried for its word, as shares of the way from its start: each side of the middle, nearest first, and never near an end, where the head and the node are. */
+const EDGE_WORD_STOPS = [0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74] as const;
+
+type Line = Pick<GraphSceneEdge, 'x1' | 'y1' | 'x2' | 'y2' | 'cx' | 'cy'>;
+
+/** The point a share of the way along a connection: along the straight line, or along the quadratic curve through its control point. */
+function pointAlong(line: Line, share: number): GraphPoint {
+  if (line.cx === undefined || line.cy === undefined) {
+    return { x: line.x1 + (line.x2 - line.x1) * share, y: line.y1 + (line.y2 - line.y1) * share };
+  }
+
+  const rest = 1 - share;
+  return { x: rest * rest * line.x1 + 2 * rest * share * line.cx + share * share * line.x2, y: rest * rest * line.y1 + 2 * rest * share * line.cy + share * share * line.y2 };
+}
+
+/**
+ * The place on a connection for its word: the middle (`middle`) when nothing is there, else the nearest stop along the line where nothing is, clear of the room of every node (body, name and pill), every slot and every word already placed; or none. A connection with no
+ * place has no word at rest, and is named while it is hovered, selected or focused, as a node with no room for its name is: the word is still its label, in the list and in what a screen reader hears.
+ */
+export function placeEdgeWord(line: Line, middle: GraphPoint, label: string, taken: readonly GraphRect[]): GraphPoint | undefined {
+  const clear = (at: GraphPoint): boolean => {
+    const box = wordBox(label, at);
+    return taken.every((other) => !overlaps(box, other, RING_WORD_GAP));
+  };
+
+  if (clear(middle)) {
+    return middle;
+  }
+
+  for (const share of EDGE_WORD_STOPS) {
+    const at = pointAlong(line, share);
+    // Rounded to a hundredth, as the layout rounds its positions.
+    const rounded = { x: Math.round(at.x * 100) / 100, y: Math.round(at.y * 100) / 100 };
+    if (clear(rounded)) {
+      return rounded;
+    }
+  }
+
+  return undefined;
+}
+
 export function kindOf(kinds: Readonly<Record<string, GraphKind>>, key: string): GraphKind {
   return kinds[key] ?? UNKNOWN_KIND;
 }
@@ -135,6 +176,7 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
       arrow: edge.state === 'unavailable' ? undefined : route.arrow,
       label: placed.label,
       labelAt: route.labelAt,
+      labelled: true,
       state: edge.state,
       mark: edge.mark,
       dimmed: edge.dimmed === true,
@@ -161,7 +203,26 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
     content = unite(content, slotBox);
   }
 
-  const rings = ringsOf(layout, ringLabel, slotBoxes);
+  // The words of the connections: each keeps to the middle of its line unless a name, a slot or another word is there, and then moves along the line, or is left out at rest.
+  const taken: GraphRect[] = [...layout.nodes.map((node) => node.box), ...slotBoxes];
+  const wordBoxes: GraphRect[] = [];
+  const placedEdges = edges.map((edge): GraphSceneEdge => {
+    if (edge.label === undefined || edge.label === '') {
+      return edge;
+    }
+
+    const at = placeEdgeWord(edge, edge.labelAt, edge.label, taken);
+    if (at === undefined) {
+      return { ...edge, labelled: false };
+    }
+
+    const box = wordBox(edge.label, at);
+    taken.push(box);
+    wordBoxes.push(box);
+    return at === edge.labelAt ? edge : { ...edge, labelAt: at };
+  });
+
+  const rings = ringsOf(layout, ringLabel, [...slotBoxes, ...wordBoxes]);
   for (const [index, ring] of rings.entries()) {
     if (ring.label !== '' && layout.rings[index]?.populated) {
       // The word of a ring that has nodes on it is drawn on its ellipse, centred on `labelAt`: it is part of what a fit shows, though the ellipse is not. The word of an empty ring is not: it would pull the picture of the nodes off the middle.
@@ -169,5 +230,5 @@ export function buildScene(model: GraphModel, layout: GraphLayout, kinds: Readon
     }
   }
 
-  return { nodes, edges, rings, slots: placedSlots, centreId: model.centre?.id, bounds, content };
+  return { nodes, edges: placedEdges, rings, slots: placedSlots, centreId: model.centre?.id, bounds, content };
 }
