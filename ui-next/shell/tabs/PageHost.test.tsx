@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { KeepAlive, TabRoute } from '../core/tabs';
 import { boot, cloudPage } from '../core/tabs/testing';
@@ -311,6 +311,120 @@ describe('the scroll offset of the region', () => {
       h.store.activate(ids[0]);
     });
     expect(offset).toEqual({ top: 80, left: 0 });
+  });
+});
+
+describe('a page whose one scroller shows several views (a view frame\'s tabs)', () => {
+  // The scroller is one element for every view, so what the host remembers of it must be told apart by view: the reset a page makes when its view changes is not to be undone by the restore of the
+  // view it left.
+  function Views() {
+    const [view, setView] = useState('a');
+    const body = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+      if (body.current) {
+        body.current.scrollTop = 0;
+      }
+    }, [view]);
+    return (
+      <>
+        <button type="button" onClick={() => {
+          setView('b'); 
+        }}>Other view</button>
+        <div ref={body} role="region" aria-label="Sections" data-ov-view={view}><p key={view}>{`view ${view}`}</p></div>
+      </>
+    );
+  }
+
+  it('opens another view at the start inside the restore window', async () => {
+    const h = boot({ home: false });
+    const [one, two] = h.openAll(['alpha', 'beta']);
+    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => (pageName(location.route) === 'alpha' ? <Views /> : <p>Other</p>)} empty={null} />);
+    await act(async () => {
+      h.store.activate(one ?? '');
+    });
+    const region = screen.getByRole('region', { name: 'Sections' });
+    region.scrollTop = 120;
+    fireEvent.scroll(region);
+    await act(async () => {
+      h.store.activate(two ?? '');
+    });
+    await act(async () => {
+      h.store.activate(one ?? '');
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Other view' }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(region.scrollTop).toBe(0);
+  });
+});
+
+describe('a page whose scroller cannot hold the offset when the page comes back', () => {
+  // The page is shown again before its content has its height (a revealed page renders at idle priority): the offset is clamped to the start, and is put back when the content is there.
+  type Observed = { readonly callback: () => void; readonly targets: Element[] };
+  const observers: Observed[] = [];
+
+  function Sections() {
+    return <div role="region" aria-label="Sections" data-testid="body"><div data-testid="content">content</div></div>;
+  }
+
+  afterEach(() => {
+    observers.length = 0;
+    vi.unstubAllGlobals();
+  });
+
+  it('puts the offset back once the content has grown, without a change of the page\'s elements', async () => {
+    vi.stubGlobal('ResizeObserver', class {
+      readonly record: Observed;
+      constructor(callback: () => void) {
+        this.record = { callback, targets: [] }; observers.push(this.record); 
+      }
+
+      observe(target: Element) {
+        this.record.targets.push(target); 
+      }
+
+      unobserve() { /* unused */ }
+      disconnect() {
+        this.record.targets.length = 0; 
+      }
+    });
+    const h = boot({ home: false });
+    const [one, two] = h.openAll(['alpha', 'beta']);
+    render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => (pageName(location.route) === 'alpha' ? <Sections /> : <p>Other</p>)} empty={null} />);
+    await act(async () => {
+      h.store.activate(one ?? '');
+    });
+    const body = screen.getByTestId('body');
+    let content = 1000;
+    let top = 0;
+    Object.defineProperties(body, {
+      clientHeight: { configurable: true, get: () => 100 },
+      scrollHeight: { configurable: true, get: () => content },
+      scrollTop: { configurable: true, get: () => top, set: (value: number) => {
+        top = Math.max(0, Math.min(value, content - 100)); 
+      } },
+    });
+    body.scrollTop = 120;
+    fireEvent.scroll(body);
+    await act(async () => {
+      h.store.activate(two ?? '');
+    });
+    top = 0;
+    content = 100;
+    await act(async () => {
+      h.store.activate(one ?? '');
+    });
+    expect(top).toBe(0);
+
+    content = 1000;
+    await act(async () => {
+      for (const observer of observers) {
+        observer.callback();
+      }
+    });
+    expect(top).toBe(120);
   });
 });
 

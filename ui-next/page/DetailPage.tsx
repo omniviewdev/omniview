@@ -18,8 +18,9 @@ import {
   type PageHeaderProps,
   type PageOperation,
   type TabsProps,
+  ViewFrame,
 } from '@omniviewdev/kit';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import styles from './DetailPage.module.css';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from './detailDefinition';
 import type { RouteParams } from './detailIdentity';
@@ -29,11 +30,16 @@ import type { PageMemory } from './memory';
 import { refreshReason } from './refresh';
 import { SectionBoundary } from './SectionBoundary';
 import { useRefreshFeedback } from './useRefreshFeedback';
+import { useScrollMemory } from './useScrollMemory';
 
 /** The host can add admitted choices to one detail strip. The owner keeps its own selection and panel. */
 export type OwnerDetailStrip = Pick<TabsProps, 'id' | 'label' | 'tabs' | 'selected' | 'onSelect'> & {
   readonly overview: Extract<DetailTabContent, { kind: 'overview' }> | undefined;
   readonly fill: boolean;
+  /** The name of the frame's scroll region (not the tablist's). */
+  readonly region: string;
+  /** The page header, as the frame's fixed chrome above the strip: the renderer draws it in the frame it builds. */
+  readonly header: ReactNode;
   readonly panel: (afterMainSections?: ReactNode) => ReactNode;
 };
 
@@ -194,9 +200,13 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const [chosen, setChosen] = useState(() => keptDetailTab(memory?.read(), definition.tabs));
   const [dismissed, setDismissed] = useState<string | undefined>(undefined);
   const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const [opened] = useState(() => memory?.read());
   const model = deriveDetailModel(definition, params, source, { tab: chosen });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
+  const regionLabel = `${definition.kind} content`;
+  const scroll = useScrollMemory({ root, memory, opened, label: regionLabel, settled: !waiting, availability: undefined });
   const fill = model.body.kind === 'tab' && model.body.content?.kind === 'custom' && model.body.content.fill === true;
 
   // A read that failed while the object stays on screen is said in the header's slot, where the page's other acknowledgements go, with the plugin's Retry; it moves nothing below it. It is put
@@ -238,29 +248,34 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
     },
   };
 
+  const header = (
+    <div className={styles.top} data-detail-part="header">
+      <PageHeader
+        title={model.heading}
+        tile={model.visual === undefined ? definition.tile : { ...definition.tile, visual: model.visual }}
+        state={model.state}
+        facts={model.facts}
+        commands={commands}
+        extendMenu={extendMenu}
+        operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
+      />
+    </div>
+  );
+
+  // The header and the strip are the frame's fixed chrome; the tab's panel is its one scroll region (or, for a tab that owns its scrolling, its whole body).
   return (
-    <>
-      <div className={styles.top} data-detail-part="header">
-        <PageHeader
-          title={model.heading}
-          tile={model.visual === undefined ? definition.tile : { ...definition.tile, visual: model.visual }}
-          state={model.state}
-          facts={model.facts}
-          commands={commands}
-          extendMenu={extendMenu}
-          operation={model.operation ?? feedback.operation ?? reported ?? operationFallback ?? null}
-        />
-      </div>
+    <div ref={root} className={styles.page} onScrollCapture={scroll.onScrollCapture} onPointerDownCapture={scroll.flush} onKeyDownCapture={scroll.flush}>
       {renderStrip ? renderStrip({
-        ...strip, fill, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
+        ...strip, header, fill, region: regionLabel, overview: model.body.kind === 'tab' && model.body.content?.kind === 'overview' ? model.body.content : undefined,
         panel: afterMainSections => <Body body={model.body} name={model.heading} afterMainSections={afterMainSections} notFoundAction={notFoundAction} />,
-      }) : <>
-        <Tabs {...strip} />
-        <TabPanel id={id} selected={model.selected} data-detail-tab-fill={fill ? '' : undefined}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
-      </>}
+      }) : (
+        <ViewFrame label={regionLabel} header={header} fill={fill} resetKey={model.selected} tabs={<Tabs {...strip} />}>
+          <TabPanel id={id} selected={model.selected}><Body body={model.body} name={model.heading} notFoundAction={notFoundAction} /></TabPanel>
+        </ViewFrame>
+      )}
       <span className={styles.live} role="status">
         {feedback.announcement}
       </span>
-    </>
+    </div>
   );
 }

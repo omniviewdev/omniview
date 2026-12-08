@@ -3266,6 +3266,19 @@ export type ValuePickerProps = {
 } & DataAttributes;
 
 // @public
+export function ViewFrame(input: ViewFrameProps): JSX.Element;
+
+// @public (undocumented)
+export type ViewFrameProps = {
+    readonly label: string;
+    readonly header?: ReactNode;
+    readonly fill?: boolean | undefined;
+    readonly tabs?: ReactNode;
+    readonly resetKey?: string | undefined;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
 export type VisualRef = {
     readonly visual?: string | undefined;
     readonly type?: string | undefined;

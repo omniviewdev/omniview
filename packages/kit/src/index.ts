@@ -79,6 +79,7 @@ export * from './components/Toggle';
 export * from './components/ToolHeader';
 export * from './components/TooltipHost';
 export * from './components/ValuePicker';
+export * from './components/ViewFrame';
 export * from './components/WorkspaceToolbar';
 export type * from './shared';
 export * from './theme';

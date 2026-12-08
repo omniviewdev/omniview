@@ -1,0 +1,98 @@
+@layer ov.components {
+  /* The frame of a large view: the chrome as tall as it is, then the one scroll region, which takes what is left. It fills its parent and shrinks inside it, so a
+     parent that is a flex column or a grid with a definite height needs nothing else. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    flex: 1 1 auto;
+    block-size: 100%;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
+
+  /* The chrome. Its edge is the last pixel of its own bottom air, drawn over it and out of the flow (a pseudo-element): transparent while the body is at its start, the subtle border colour while it is
+     scrolled, so that the chrome never changes size and the geometry of the page is the mock's. */
+  .chrome {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    /* 20 px at the end: the 12 px inset and the scrollbar's 8 px lane. */
+    padding-inline: var(--ov-spacing-12) var(--ov-spacing-20);
+  }
+
+  .chrome::after {
+    position: absolute;
+    inset-block-end: 0;
+    inset-inline: 0;
+    block-size: 1px;
+    content: '';
+    pointer-events: none;
+  }
+
+  .chrome[data-ov-scrolled]::after {
+    background-color: var(--ov-border-subtle);
+  }
+
+  /* The 12 px under a page header belong to the view that holds it (the header has no margin of its own); the frame's header row keeps them, so every view has the same rhythm. */
+  .header {
+    min-inline-size: 0;
+    padding-block-end: var(--ov-spacing-12);
+  }
+
+  .tabs {
+    min-inline-size: 0;
+  }
+
+  /* The one scroll region. The scrollbar is always on, so content never shifts when a tab is longer than the viewport. The shell draws its one scrollbar as an 8 px lane (`ui-next/global.css`), and the chrome reserves
+     the same 8 px at its inline end, so the chrome and the content end at the same edge. Both keep the 12 px inset the parent does not give.
+     The 12 px under the last line are inside it, for a scrolling body and a filling one alike: the pane gives its page no bottom inset (a data view's footer is its own). */
+  .body {
+    position: relative;
+    flex: 1 1 0;
+    box-sizing: border-box;
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding-block-end: var(--ov-spacing-12);
+    padding-inline: var(--ov-spacing-12);
+    overflow-x: auto;
+    overflow-y: scroll;
+    overscroll-behavior: contain;
+  }
+
+  .body:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* The first thing in a scrolling body, one pixel high and out of the flow: while it is in view the body is at its start. */
+  .sentinel {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-start: 0;
+    inline-size: 1px;
+    block-size: 1px;
+    pointer-events: none;
+  }
+
+  /* A body that owns no scrolling: its child fills it and decides what scrolls inside it. */
+  .body[data-ov-fill] {
+    padding-inline-end: var(--ov-spacing-20);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .body[data-ov-fill] > * {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-block-size: 0;
+    overflow: auto;
+  }
+
+  .body[data-ov-fill] > * > * {
+    flex-shrink: 0;
+  }
+}

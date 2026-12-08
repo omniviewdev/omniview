@@ -5,7 +5,7 @@ import { DetailPage, type DetailPageDefinition, type DetailSource, type DetailSt
 import type { ShellRegistration } from '../../shell';
 import { StaticShell, STATIC_RAIL, staticTabs } from '../../shell/testing';
 
-// The detail page with invented data, for the probe (detail-probe.mjs): the real `Shell` in its document layout around the real `DetailPage`, with the structure and the counts of the
+// The detail page with invented data, for the probe (detail-probe.mjs): the real `Shell` in its pane layout around the real `DetailPage`, with the structure and the counts of the
 // design mock's page-kit detail composition (the header with its four commands and four facts, five in-page tabs one with a count, the status line, a Details list of eight pairs in
 // two columns, two tables, a section with a count and an action, and an aside of labels). The words are neutral; the case is chosen by the URL: `?case=detail&state=loading|ready`.
 
@@ -137,7 +137,7 @@ const tabs = staticTabs([{ title: 'orders-api · Item', icon: 'layers', path: ['
 const registration: ShellRegistration = {
   plugin: { name: 'Acme' },
   rail: STATIC_RAIL,
-  layout: 'document',
+  layout: 'frame',
   sidebar: { label: 'Acme resources', title: 'Resources', nodes: [{ id: 'group', label: 'Group', icon: 'layers', children: [{ id: 'entry', label: 'Items', icon: 'box' }] }], open: ['group'], current: 'entry', accent: 'blue' },
   scope: [
     { label: 'Connection', icon: 'server', text: 'north' },

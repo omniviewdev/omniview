@@ -77,6 +77,7 @@ import * as toggleModule from '../components/Toggle/Toggle.examples';
 import * as toolHeaderModule from '../components/ToolHeader/ToolHeader.examples';
 import * as tooltipHostModule from '../components/TooltipHost/TooltipHost.examples';
 import * as valuePickerModule from '../components/ValuePicker/ValuePicker.examples';
+import * as viewFrameModule from '../components/ViewFrame/ViewFrame.examples';
 import * as workspaceToolbarModule from '../components/WorkspaceToolbar/WorkspaceToolbar.examples';
 
 /** The examples of every part, keyed by the part's public name and sorted by it. */
@@ -157,5 +158,6 @@ export const partExamples = {
   ToolHeader: toolHeaderModule,
   TooltipHost: tooltipHostModule,
   ValuePicker: valuePickerModule,
+  ViewFrame: viewFrameModule,
   WorkspaceToolbar: workspaceToolbarModule,
 };

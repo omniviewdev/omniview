@@ -85,6 +85,16 @@ export const entries = {
       'Pass null for an idle operation slot and a record to present progress or an outcome. The slot does not add a row; below 1000 px an active inline operation takes the space of the facts and the reason, while state stays visible.',
     ],
   },
+  ViewFrame: {
+    category: 'Layout',
+    summary: 'ViewFrame gives a large view fixed chrome (header and tabs) over one scroll region, so only the active content scrolls.',
+    guidance: [
+      'Put the title, actions and tabs in header and tabs, and the active section in children. Never nest a second scroller around a section. Give the region its own label, not the tablist’s.',
+      'Set fill when the section scrolls itself (a virtualized table, an editor, a log); the frame then adds no scrollbar. Pass resetKey (the selected tab) so a tab opens at its start.',
+      'The frame fills its parent, which needs a definite height (a pane). The frame owns its 12 px inline inset and the scrollbar’s 8 px lane, so the parent adds no inline inset (the host’s frame layout).',
+      'While the body is scrolled a 1 px rule shows at the chrome’s bottom edge; the chrome never changes size.',
+    ],
+  },
   SectionCard: {
     category: 'Layout',
     summary: 'SectionCard gives a page section a heading lane and an optional inset body, without adding a filled container.',

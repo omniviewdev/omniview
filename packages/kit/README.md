@@ -56,6 +56,30 @@ Use `menuTrigger(menu, record.id, 'context')` on a keyboard-reachable element fo
 
 The **Menu** section of `/?screen=parts` demonstrates toolbar overflow, grouped launch targets, nested commands, tab context actions, checked settings, and a virtualized 20,000-record table.
 
+## Large views: one scroll region
+
+A view that can be longer than the window (a detail page with tabs, a settings page, a plugin's page of sections) has **fixed chrome** and **one scroll region**. The chrome is the title, the actions, the tabs and any toolbar; it never scrolls away and its layout does not change when the tab changes or the content grows. The scroll region is the active tab's content. Never let the page scroll the chrome with it, and never nest a second scroller around a section.
+
+Build it with `ViewFrame`, not with your own CSS: the min-height chain, the bottom inset, the scrollbar lane (on platforms with classic scrollbars) and the edge under the chrome are the part's.
+
+```tsx
+<ViewFrame
+  label="Item content"
+  header={<PageHeader title={name} commands={commands} />}
+  tabs={<Tabs id={id} label="Item sections" tabs={tabs} selected={selected} onSelect={select} />}
+  resetKey={selected}
+>
+  <TabPanel id={id} selected={selected}>{section}</TabPanel>
+</ViewFrame>
+```
+
+- `label` names the scroll region; give it a name of its own, not the tablist's. With no tabs the region is a Tab stop, so the keyboard scrolls it; with tabs the tab panel is the stop.
+- A section that is a virtualized table, an editor or a log owns its scrolling: set `fill`, and the frame adds no scrollbar of its own.
+- A collection page (rows, quick filters, toolbar, footer) is `DataView`, which already keeps its chrome fixed and scrolls the table.
+- The frame fills its parent and owns its 12 px inline inset and the scrollbar's 8 px lane (the shell's one slim scrollbar, always on): the chrome reserves the same lane as the body, so their content ends at the same edge. In the host, a page whose root is a frame declares `layout: 'frame'` (the host adds no padding around it); a page that does not is a `document` and scrolls whole, or a `pane` that owns its scrolling.
+- `resetKey` names the selected tab. The frame keeps one offset for each: a tab it has not shown opens at its start, and one it has shown opens where it was left, so a tab never opens at the offset of the one before it. It is also written on the region as `data-ov-view`, so a host that remembers offsets keeps one for each tab.
+- While the body is scrolled a 1 px rule shows at the chrome's bottom edge. It is drawn over the chrome's own air, so nothing changes size or moves.
+
 ## Commands
 
 ```sh

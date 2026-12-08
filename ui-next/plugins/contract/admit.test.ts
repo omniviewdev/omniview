@@ -520,7 +520,7 @@ describe('admit: the custom page and the landing (a minor addition to version 1)
     ['a custom page without a title', customPage({ title: ' ' }), 'pages.landing.title is not a non-empty string'],
     ['a custom page without a glyph', customPage({ icon: undefined }), 'pages.landing.icon is not a glyph name'],
     ['a custom page without a body', customPage({ Body: undefined }), 'pages.landing.Body is not a component'],
-    ['a custom page whose layout is not one the shell has', customPage({ layout: 'grid' }), 'pages.landing.layout is neither "document" nor "pane"'],
+    ['a custom page whose layout is not one the shell has', customPage({ layout: 'grid' }), 'pages.landing.layout is none of "document", "pane" and "frame"'],
     ['a custom page whose subject is empty', customPage({ subject: '' }), 'pages.landing.subject is not a non-empty string'],
     ['a custom page whose subject is not the name of a parameter', customPage({ subject: 7 }), 'pages.landing.subject is not a non-empty string'],
   ])('refuses %s, in the words of its own member', (_name, landing, expected) => {

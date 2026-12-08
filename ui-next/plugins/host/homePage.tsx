@@ -143,4 +143,4 @@ function HomePage({ plugins, connections, openPlugin }: HostPageProps) {
 }
 
 /** The Home page, registered with the window's host pages (`PluginHost.tsx`). */
-export const homePage: HostPageDefinition = { id: HOME_PAGE_ID, title: 'Home', icon: 'house', singleton: false, layout: 'document', Page: HomePage };
+export const homePage: HostPageDefinition = { id: HOME_PAGE_ID, title: 'Home', icon: 'house', singleton: false, layout: 'frame', Page: HomePage };
