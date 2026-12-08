@@ -93,6 +93,8 @@ for consent unless its confirm override is false. The relay never passes on the 
 a plugin's own tool to an agent; a development tool is the exception, because its answer is
 the developer's own build output and compiler messages (with the paths of the checkout), which
 an agent needs to fix a build.
+The user's per-plugin switch (Settings, AI Tools) holds for these tools too: a plugin switched off for agents is neither listed by `omniview_dev_plugins` nor acted
+on or read by the other development tools, which answer that the user has switched it off.
 
 Plugins may declare access to selected resource types exported by another installed
 plugin. The host checks both manifests and routes each call through the owning plugin;

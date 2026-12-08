@@ -72,6 +72,7 @@ func TestTheToolsAreOfferedOnlyWhileAPluginIsLinkedForDevelopment(t *testing.T) 
 	assert.Empty(t, tools.Tools(), "a person who develops no plugin is offered no development tool")
 
 	host.set(func(h *fakeHost) { h.plugins["p"] = devPlugin("p", "Plugin", "resource") })
+	service.List() // the host's events make the service read the host again (Changed); a read of the list does it at once, and the tools are answered from what it holds
 	byName := toolsByName(tools)
 	assert.Equal(t, 1, heard, "the relay is told to ask again")
 	require.Len(t, byName, 7)

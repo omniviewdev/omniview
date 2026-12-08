@@ -162,6 +162,11 @@ func New(o Options) *Relay {
 	r.borrowedConnections = o.BorrowedConnections
 	r.hostTools = o.HostTools
 	r.names = o.Names
+	for _, family := range r.hostTools {
+		if gated, ok := family.(PluginGated); ok {
+			gated.SetPluginGate(r.pluginReachable)
+		}
+	}
 	r.lifecycleCtx, r.lifecycleCancel = context.WithCancel(context.Background())
 	r.authority.SetAudit(func(event AuditEvent) {
 		r.log.Infow(context.Background(), "MCP invocation audit", "event", event)

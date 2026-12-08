@@ -14,13 +14,15 @@ const maxNesting = 4
 // summary is one line that says why something failed: the host's title of the
 // failure and the first line of its cause. The host's errors say themselves as
 // JSON (an AppError's text, and the detail of one that wraps another), which
-// no reader should see.
+// no reader should see; they come with a prefix too (`plugin lifecycle reload:
+// {...}`), the host's way of saying where, which is not why.
 func summary(text string) string {
 	title := ""
 	line := firstLine(text)
 	for range maxNesting {
 		var app apperror.AppError
-		if !strings.HasPrefix(line, "{") || json.Unmarshal([]byte(line), &app) != nil {
+		start := strings.IndexByte(line, '{')
+		if start < 0 || json.NewDecoder(strings.NewReader(line[start:])).Decode(&app) != nil || app.Title == "" {
 			break
 		}
 		if title == "" {

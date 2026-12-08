@@ -23,10 +23,18 @@ type fakeFamily struct {
 	offered  bool
 	listener func()
 	writes   int
+	gate     func(pluginID string) bool
 }
 
 func (f *fakeFamily) ID() string   { return "omniview" }
 func (f *fakeFamily) Name() string { return "Omniview" }
+
+// SetPluginGate is what the relay gives a family whose tools name plugins.
+func (f *fakeFamily) SetPluginGate(allowed func(pluginID string) bool) {
+	f.mu.Lock()
+	f.gate = allowed
+	f.mu.Unlock()
+}
 
 func (f *fakeFamily) Tools() []sdktools.Tool {
 	f.mu.Lock()
@@ -160,4 +168,24 @@ func TestAPluginCannotTakeAHostToolsName(t *testing.T) {
 	require.JSONEq(t, `{"said":"mine"}`, text, "the host's tool answers, not the plugin's")
 	require.Empty(t, h.tools.calls, "the plugin's tool of the same name is never called")
 	require.NotContains(t, toolNames(t, session), "omniview_other", "the family's ID is its policy switch's key: a plugin that bears it shares none of it")
+}
+
+// The user's per-plugin switch holds for what a host family's tools reach: the relay gives the family its rule, and the rule follows the switch.
+func TestTheRelayGivesAHostFamilyTheUsersSwitchesForPlugins(t *testing.T) {
+	family := &fakeFamily{offered: true}
+	h := hostHarness(t, family, map[string]tools.PluginTools{})
+	h.relay.resync()
+
+	family.mu.Lock()
+	gate := family.gate
+	family.mu.Unlock()
+	require.NotNil(t, gate, "a family that names plugins is given the rule")
+	require.True(t, gate("acme"), "a plugin with no switch is reachable")
+
+	require.NoError(t, h.service.SetPluginEnabled("acme", false))
+	require.False(t, gate("acme"), "a plugin the user switched off is not")
+	require.True(t, gate("other"))
+
+	require.NoError(t, h.service.SetPluginEnabled("acme", true))
+	require.True(t, gate("acme"))
 }

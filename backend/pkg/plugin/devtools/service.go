@@ -388,9 +388,12 @@ func (s *Service) run(ctx context.Context, id string, action Action, do func(con
 	err = do(actionCtx, id)
 	cancel()
 
+	// A failure is said of a plugin that no dev server runs: while one runs its state is the authority on the plugin, and a failure kept for later would say a
+	// plugin failed that the developer fixed, once something other than this service stops the dev server.
+	leftRunning := err != nil && s.dev.GetDevServerState(id).Mode == devserver.DevServerModeManaged
 	s.mu.Lock()
 	delete(s.busy, id)
-	if err != nil && action != ActionStop {
+	if err != nil && action != ActionStop && !leftRunning {
 		s.failures[id] = summary(err.Error())
 	}
 	s.mu.Unlock()
@@ -400,6 +403,19 @@ func (s *Service) run(ctx context.Context, id string, action Action, do func(con
 		return Plugin{}, errors.Join(err, getErr)
 	}
 	return after, err
+}
+
+// anyLinked says whether a plugin is linked for development, from the snapshot the service holds: it asks the host's lists once, and the host's events keep the
+// snapshot current (the subscribers are told when the set of plugins changes), so a reader that asks often, as the agent tools do each time the relay's tools
+// change, costs the host nothing.
+func (s *Service) anyLinked() bool {
+	s.mu.Lock()
+	revision, count := s.last.Revision, len(s.last.Plugins)
+	s.mu.Unlock()
+	if revision == 0 {
+		return len(s.List().Plugins) > 0
+	}
+	return count > 0
 }
 
 // unavailable says why a plugin does not offer an action now; empty when it does.

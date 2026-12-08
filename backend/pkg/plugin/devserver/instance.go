@@ -67,6 +67,9 @@ type DevServerInstance struct {
 	// publishMu orders the publication of problems: each publication reads the
 	// list current when it runs, so the last one told is the latest.
 	publishMu sync.Mutex
+	// emitMu orders the telling of log lines with their numbers: a line is numbered and told under it, so that the writers of one plugin's output (the dev
+	// server's two streams, the build) cannot tell line 11 before line 10.
+	emitMu sync.Mutex
 
 	// Sub-components
 	logBuffer *LogRingBuffer
@@ -117,6 +120,7 @@ func NewDevServerInstance(
 		problems:          make(map[string][]Problem),
 		viteProblems:      newViteProblems(devPath),
 		publishMu:         sync.Mutex{},
+		emitMu:            sync.Mutex{},
 		logBuffer:         NewLogRingBuffer(DefaultLogBufferSize),
 		vite:              nil, // created by Start
 		goWatcher:         nil, // created by Start
@@ -415,6 +419,9 @@ func (inst *DevServerInstance) appendLog(entry LogEntry) {
 		entry.Timestamp = time.Now().Format(time.RFC3339Nano)
 	}
 
+	// The line is numbered and told under one lock of its own, so that lines are told in the order they are numbered: a reader that follows the numbers reads a
+	// line told early as a gap, and the same line told again as a repeat.
+	inst.emitMu.Lock()
 	inst.mu.Lock()
 	inst.seq++
 	entry.Seq = inst.seq
@@ -426,6 +433,7 @@ func (inst *DevServerInstance) appendLog(entry LogEntry) {
 	inst.mu.Unlock()
 
 	inst.onLogs(inst.pluginID, []LogEntry{entry})
+	inst.emitMu.Unlock()
 	if viteChanged {
 		inst.publishProblems()
 	}

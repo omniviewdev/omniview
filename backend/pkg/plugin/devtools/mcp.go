@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"sync"
 
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/devserver"
 	sdktypes "github.com/omniviewdev/plugin-sdk/pkg/types"
@@ -30,10 +31,35 @@ const (
 // Tools is the service as a family of host tools for the MCP relay.
 type Tools struct {
 	service *Service
+
+	mu sync.Mutex
+	// allowed is the relay's rule for the plugins an agent may reach (SetPluginGate); nil until it is given: every plugin.
+	allowed func(pluginID string) bool
 }
 
 // MCPTools returns the service's family of host tools.
-func (s *Service) MCPTools() *Tools { return &Tools{service: s} }
+func (s *Service) MCPTools() *Tools { return &Tools{service: s, mu: sync.Mutex{}, allowed: nil} }
+
+// SetPluginGate gives the family the relay's rule for the plugins an agent may reach: the user's per-plugin switches (Settings, AI Tools). A tool lists only
+// those plugins and refuses to act on any other.
+func (t *Tools) SetPluginGate(allowed func(pluginID string) bool) {
+	t.mu.Lock()
+	t.allowed = allowed
+	t.mu.Unlock()
+}
+
+// reachable says whether an agent may reach a plugin: every plugin until the relay gives its rule.
+func (t *Tools) reachable(pluginID string) bool {
+	t.mu.Lock()
+	allowed := t.allowed
+	t.mu.Unlock()
+	return allowed == nil || allowed(pluginID)
+}
+
+// switchedOff is the answer of a tool asked about a plugin the user keeps from agents.
+func switchedOff(pluginID string) *sdktools.Result {
+	return sdktools.ErrorResult("Cannot reach %s: the user has switched this plugin off for agents.", pluginID)
+}
 
 // ID names the family.
 func (t *Tools) ID() string { return FamilyID }
@@ -47,7 +73,7 @@ func (t *Tools) Subscribe(changed func()) func() { return t.service.Subscribe(ch
 // Tools are the family's tools: none while no plugin is linked for
 // development, so an agent of a person who develops no plugin is offered none.
 func (t *Tools) Tools() []sdktools.Tool {
-	if len(t.service.List().Plugins) == 0 {
+	if !t.service.anyLinked() {
 		return nil
 	}
 	return []sdktools.Tool{
@@ -150,7 +176,15 @@ func decode(arguments json.RawMessage) (pluginRequest, error) {
 }
 
 func (t *Tools) list(*sdktypes.PluginContext, json.RawMessage) (*sdktools.Result, error) {
-	return sdktools.JSONResult(t.service.List())
+	snapshot := t.service.List()
+	plugins := make([]Plugin, 0, len(snapshot.Plugins))
+	for _, plugin := range snapshot.Plugins {
+		if t.reachable(plugin.ID) {
+			plugins = append(plugins, plugin)
+		}
+	}
+	snapshot.Plugins, snapshot.Worst = plugins, order(plugins)
+	return sdktools.JSONResult(snapshot)
 }
 
 // actionResult is the answer of an action: whether it did what it was asked,
@@ -169,6 +203,9 @@ func (t *Tools) action(action Action) handler {
 		request, err := decode(arguments)
 		if err != nil {
 			return sdktools.ErrorResult("%s", err.Error()), nil
+		}
+		if !t.reachable(request.PluginID) {
+			return switchedOff(request.PluginID), nil
 		}
 		current, err := t.service.Get(request.PluginID)
 		if err != nil {
@@ -190,6 +227,9 @@ func (t *Tools) logs(_ *sdktypes.PluginContext, arguments json.RawMessage) (*sdk
 	request, err := decode(arguments)
 	if err != nil {
 		return sdktools.ErrorResult("%s", err.Error()), nil
+	}
+	if !t.reachable(request.PluginID) {
+		return switchedOff(request.PluginID), nil
 	}
 	limit := min(max(request.Limit, 0), maxToolLogLines)
 	if limit == 0 {
@@ -218,6 +258,9 @@ func (t *Tools) problems(_ *sdktypes.PluginContext, arguments json.RawMessage) (
 	request, err := decode(arguments)
 	if err != nil {
 		return sdktools.ErrorResult("%s", err.Error()), nil
+	}
+	if !t.reachable(request.PluginID) {
+		return switchedOff(request.PluginID), nil
 	}
 	plugin, err := t.service.Get(request.PluginID)
 	if err != nil {

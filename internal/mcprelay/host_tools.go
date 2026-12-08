@@ -34,6 +34,19 @@ type HostTools interface {
 	Subscribe(changed func()) func()
 }
 
+// PluginGated is a family whose tools list or act on the host's plugins (a development tool names the plugin it builds). The relay gives it, once, its rule
+// for them: the user's per-plugin switches (Settings, AI Tools), so that a plugin the user keeps from agents is neither listed nor acted on by a host tool.
+type PluginGated interface {
+	SetPluginGate(allowed func(pluginID string) bool)
+}
+
+// pluginReachable says whether the user's switch for a plugin lets an agent reach it.
+func (r *Relay) pluginReachable(pluginID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.cfg.PluginOn(pluginID)
+}
+
 // hostCall runs one tool of a host family: the family's handler, behind the
 // check of its arguments against the tool's input schema.
 type hostCall struct {

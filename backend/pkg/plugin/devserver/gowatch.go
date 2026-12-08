@@ -797,6 +797,19 @@ func buildFailureProblems(devPath, errOutput string, runErr error) []Problem {
 	return []Problem{unlocatedProblem(logSourceGoBuild, message)}
 }
 
+// failureWords is what a failure of the build outside the compiler says: the host's title of it and its detail when it is an error of the host (their text is
+// JSON, which no problem should show), else the error's own text.
+func failureWords(err error) string {
+	var app *apperror.AppError
+	if !errors.As(err, &app) {
+		return err.Error()
+	}
+	if app.Detail == "" {
+		return app.Title
+	}
+	return app.Title + ": " + app.Detail
+}
+
 // reportBuildProblems replaces the build's problems with what the build that
 // just ended found: the compiler's problems, one problem for a failure after
 // the compile (installing or attesting the binary), none for a success. A
@@ -813,7 +826,7 @@ func (gw *goWatcherProcess) reportBuildProblems(result error) {
 	case errors.As(result, &compile):
 		gw.reportProblems(gw.pluginID, compile.problems)
 	default:
-		gw.reportProblems(gw.pluginID, []Problem{unlocatedProblem(logSourceGoBuild, result.Error())})
+		gw.reportProblems(gw.pluginID, []Problem{unlocatedProblem(logSourceGoBuild, failureWords(result))})
 	}
 }
 
