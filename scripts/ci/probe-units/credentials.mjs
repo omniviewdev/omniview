@@ -26,7 +26,7 @@ export const units = [
     name: 'Probe that the Credentials page probe sees a page whose boxes and words are wrong',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['detail-wide', 'list-overflow', 'tall-row', 'state-hidden', 'off-centre', 'chatty', 'kind-cut', 'line-cut', 'id-wrap', 'chain-hidden'],
+    controls: ['detail-wide', 'list-overflow', 'tall-row', 'state-hidden', 'off-centre', 'chatty', 'kind-cut', 'line-cut', 'id-wrap', 'chain-hidden', 'refusal-hidden'],
     plants: 'page',
     seconds: 40,
   },

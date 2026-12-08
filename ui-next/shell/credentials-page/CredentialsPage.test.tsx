@@ -1032,3 +1032,27 @@ describe('what no plugin can put on the page', () => {
     });
   }
 });
+
+describe('a connection the host refused to start on a credential', () => {
+  const refused = FILLED_CONNECTIONS.map((entry) => (entry.key === 'review' ? connection('atlas', 'review', 'Review apps', 'failed', 'CREDENTIAL_AUDIENCE_MISMATCH') : entry));
+
+  it('says why under the credential\'s Used by, naming the connection, in the page\'s words for the host\'s code, and says the state the window gives it', async () => {
+    const { connections } = await drawn(filled(NOW), refused);
+    press('Show details of build token');
+    const detail = within(detailOf());
+    expect(detail.getByText('Not valid for this server. Use another credential, or point the connection at the server it was issued for.')).toBeInTheDocument();
+    expect(detail.getByText('Review apps', { selector: 'strong' })).toBeInTheDocument();
+    expect(detail.getByRole('list', { name: 'What uses this credential' })).toHaveTextContent('Review appsConnection failed');
+    // A connection that came back says nothing of the refusal.
+    act(() => {
+      connections.set(FILLED_CONNECTIONS);
+    });
+    expect(within(detailOf()).queryByText(/Not valid for this server/)).toBeNull();
+  });
+
+  it('says nothing for a connection that failed for a reason that is no refusal of its credential', async () => {
+    await drawn(filled(NOW), FILLED_CONNECTIONS.map((entry) => (entry.key === 'review' ? connection('atlas', 'review', 'Review apps', 'unauthorized', 'UNAUTHORIZED') : entry)));
+    press('Show details of build token');
+    expect(detailOf().querySelector('[data-cu-part="refusal"]')).toBeNull();
+  });
+});

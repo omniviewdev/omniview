@@ -32,6 +32,8 @@ export type HostConnection = {
   readonly reason: string | undefined;
   /** When the host found the started connection no longer answering (milliseconds since the epoch): present only while the host's list says so (`readinessSince`), never for a failed start. */
   readonly since?: number | undefined;
+  /** The host's code for the class of the failure, when it classified one (`CREDENTIAL_AUDIENCE_MISMATCH`): what a page words in its own terms where the one line above is not enough. Absent unless the state is a failure the host classified. Never drawn as it is. */
+  readonly code?: string | undefined;
   /** What this window is doing to it now (`connecting` while a start of this window runs, else the verb that holds it). Absent when it is doing nothing: while it is set, no other verb runs on the connection. */
   readonly busy?: ConnectionBusy | undefined;
 };

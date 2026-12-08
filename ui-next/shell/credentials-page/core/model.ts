@@ -3,7 +3,7 @@ import { offersReset } from './reset';
 import { BOUNDS, keyOf, plain } from './text';
 import type { BindingFacts, ConnectionNames, CredentialFacts, Face, InputUse, IssuedFacts, PluginFacts, ReadBy, Row, StorePanel, StoreStatus, UsedBy } from './types';
 import {
-  CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, STATUS_FACES, STATUS_NOTES, TYPE_WORDS, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL,
+  CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, REFUSALS, STATUS_FACES, STATUS_NOTES, TYPE_WORDS, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL,
 } from './words';
 
 // What the page draws, from what it holds: the store's state as a panel, and every credential of every credential-capable plugin as a row, with the connections that use it. Pure: the rows are a function of the facts and the window's connection
@@ -27,10 +27,10 @@ const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 function bindingUse(plugin: string, binding: BindingFacts, names: ConnectionNames): UsedBy {
   const found = names.find(plugin, binding.connection);
   if (found !== undefined) {
-    return { connection: binding.connection, slot: binding.slot, known: 'listed', name: found.name, face: found.face };
+    return { connection: binding.connection, slot: binding.slot, known: 'listed', name: found.name, face: found.face, refusal: found.code === undefined ? undefined : entryOf(REFUSALS, found.code) };
   }
 
-  return { connection: binding.connection, slot: binding.slot, known: names.loaded ? 'unlisted' : 'unread', name: names.loaded ? CONNECTION_UNLISTED : CONNECTION_UNREAD, face: undefined };
+  return { connection: binding.connection, slot: binding.slot, known: names.loaded ? 'unlisted' : 'unread', name: names.loaded ? CONNECTION_UNLISTED : CONNECTION_UNREAD, face: undefined, refusal: undefined };
 }
 
 /** By name as plain text (a machine's locale moves no row), then slot, then key. */

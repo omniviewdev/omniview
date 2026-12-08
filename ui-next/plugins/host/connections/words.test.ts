@@ -261,6 +261,23 @@ describe('stateOfReadiness', () => {
     expect(withError).toEqual(without);
     expect(withError.reason).toBeUndefined();
   });
+
+  // The host's sentences for a refusal of a credential are longer than a line that is safe to show, so the line falls back to the class's own: the code is what still says which refusal it was.
+  it('keeps the host\'s code for a failure it classified, and the class\'s sentence for a line that is too long', () => {
+    const refused = stateOfReadiness('FAILED', envelope({ type: 'omniview:credential/store-unavailable', status: 424, code: 'CREDENTIAL_AUDIENCE_MISMATCH', detail: `The credential was not sent. ${'It is not valid for the server. '.repeat(8)}` }));
+    expect(refused).toEqual({ state: 'failed', reason: FALLBACKS.failed, code: 'CREDENTIAL_AUDIENCE_MISMATCH' });
+    expect(stateOfReadiness('FAILED', envelope(UNAUTHORIZED))).toMatchObject({ state: 'unauthorized', code: 'UNAUTHORIZED' });
+  });
+
+  it('keeps no code for an error the host gave none for, for one that is not an identifier, and for a readiness that is not FAILED', () => {
+    expect(stateOfReadiness('FAILED', envelope({}))).not.toHaveProperty('code');
+    expect(stateOfReadiness('FAILED')).not.toHaveProperty('code');
+    for (const code of ['lowercase', 'WITH SPACE', 'X'.repeat(65), '1_LEADING_DIGIT', 'CODE\nLINE', '<img>']) {
+      expect(stateOfReadiness('FAILED', envelope({ code }))).not.toHaveProperty('code');
+    }
+
+    expect(stateOfReadiness('CONNECTED', envelope({ code: 'CREDENTIAL_AUDIENCE_MISMATCH' }))).not.toHaveProperty('code');
+  });
 });
 
 describe('failureOf', () => {

@@ -5,6 +5,7 @@
 //   ?scene=filled     the world the page is drawn over: none (no plugin offers credentials), empty, locked, nokeychain, damaged, filled (entered and issued credentials, bindings, a dangling and a damaged entry, each lease state)
 //   ?now=<ms>         the instant the world's leases are told from (default: now)
 //   ?hold=credentials:atlas   a call the service keeps until `window.__twin.release()`: `<call>` or `<call>:<plugin>`
+//   ?refused=review   the connection of that key failed to start because the host refused its credential: the service lists it FAILED with the host's error (`readinessError`), as the host does
 //   #/host/credentials   the address of the page: the window opens it as it opens any link (the palette's command "Credentials" is the other way, and the one a person uses)
 //   #/host/blank         another page, to take the Credentials page off the screen
 //
@@ -13,6 +14,7 @@
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
 import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
+import type { AppError } from '@omniviewdev/runtime/ui/v1';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useLayoutEffect, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -56,11 +58,25 @@ const store = new PluginStore(loader, 5, async () => true);
 
 const READINESS: Readonly<Record<string, string>> = { connected: 'CONNECTED', connecting: 'PENDING', disconnected: 'DISCONNECTED' };
 
+/** The host's refusal of a credential at a start, as its list gives it: the class, its code and its own sentence, which is longer than the connection store keeps of it. */
+const REFUSAL: AppError = {
+  type: 'omniview:credential/store-unavailable',
+  title: 'Credential unavailable',
+  status: 424,
+  code: 'CREDENTIAL_AUDIENCE_MISMATCH',
+  detail: 'The credential issued for this connection is not valid for the server the connection now points at. Use another credential, or point the connection at the server it was issued for, then connect again.',
+};
+const refused = params.get('refused');
+
 /** What the host lists of the connections of every plugin that has any. */
 function listed(): Record<string, StateRecord[]> {
   const byPlugin: Record<string, StateRecord[]> = {};
   for (const entry of FILLED_CONNECTIONS) {
-    byPlugin[entry.plugin] = [...(byPlugin[entry.plugin] ?? []), { connection: { id: entry.key, name: entry.name }, readiness: READINESS[entry.state] ?? 'FAILED' }];
+    const refusal = entry.key === refused;
+    byPlugin[entry.plugin] = [
+      ...(byPlugin[entry.plugin] ?? []),
+      { connection: { id: entry.key, name: entry.name }, readiness: refusal ? 'FAILED' : (READINESS[entry.state] ?? 'FAILED'), ...(refusal ? { readinessError: REFUSAL } : {}) },
+    ];
   }
 
   return byPlugin;

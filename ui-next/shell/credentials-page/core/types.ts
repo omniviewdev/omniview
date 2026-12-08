@@ -140,8 +140,8 @@ export type PluginFacts = {
 // ---------------------------------------------------------------------------------------------------------------------------
 // What the page draws.
 
-/** A connection as the window knows it, by plugin and key: the name a person reads and where it stands. The key is never drawn. */
-export type ConnectionName = { readonly name: string; readonly face: Face };
+/** A connection as the window knows it, by plugin and key: the name a person reads and where it stands, and the host's code for why its start failed when it classified one (`HostConnection.code`). The key is never drawn. */
+export type ConnectionName = { readonly name: string; readonly face: Face; readonly code?: string | undefined };
 export type ConnectionNames = {
   /** The window has read its connections at least once: before that, no name is known, which is not the same as a connection that is gone. */
   readonly loaded: boolean;
@@ -155,6 +155,8 @@ export type UsedBy = {
   readonly known: 'listed' | 'unlisted' | 'unread';
   readonly name: string;
   readonly face: Face | undefined;
+  /** Why the host refused to start the connection on this credential, in the page's words, when it said so by a code the page has words for. */
+  readonly refusal: FailureWords | undefined;
 };
 
 /** A credential that an issued credential reads, as the page can say it: `listed` (the issuer's plugin lists it: its label, state and row), `missing` (that plugin's list was read and the credential is not in it) or `unread` (that list was not read, so nothing is known of it). */
