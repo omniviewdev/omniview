@@ -96,17 +96,18 @@ var _ credentialClient = (*credential.PluginClient)(nil)
 
 // credentialOffer is what the host offers a plugin: the material and the host callback, which the SDK requires of both
 // peers before it binds, the slots, whose sources the host attaches before it starts a connection, and the issuers, whose leases
-// the host asks for, and the two extensions that the host implements: the target that a consumer reports of where it sends the credential
-// it is served, which refines the slots, and the audience that an issuer names for a lease it makes, which refines the issuers (the pin,
-// credential_pin.go). A role is agreed only when the plugin advertises it as well, and a plugin advertises the issuers only when it
-// declares one; an extension is agreed only with a plugin that advertises it, which the SDK does only for a role that the plugin declares.
-// No prompt is offered because the host has no surface to present one, and none of the other extensions that SDK v0.31.0 added is
-// offered (the parameters of an issuer, operation inputs and the AWS credential type): a plugin whose declarations need parameters or
-// the AWS type is not described to the host, as before.
+// the host asks for, and the four extensions that the host implements: the target that a consumer reports of where it sends the credential
+// it is served, which refines the slots, the audience that an issuer names for a lease it makes, which refines the issuers (the pin,
+// credential_pin.go), the typed parameters that an issuer takes, which the host keeps in the recipe and gives the issuer with every issue
+// (credential_issued.go), and the AWS credential type, which a plugin may declare, accept in a slot or issue, and whose schema the host
+// holds (credential_schema.go). A role is agreed only when the plugin advertises it as well, and a plugin advertises the issuers only when
+// it declares one; an extension is agreed only with a plugin that advertises it, which the SDK does only for a role that the plugin
+// declares. No prompt is offered because the host has no surface to present one, and neither are the inputs of the revocation of a
+// lease, which SDK v0.31.0 added with the others: the host revokes nothing.
 func credentialOffer() []protocol.Feature {
 	return []protocol.Feature{
 		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers,
-		protocol.FeatureTarget, protocol.FeatureAudience,
+		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials,
 	}
 }
 

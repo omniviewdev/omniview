@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -21,8 +22,9 @@ import (
 )
 
 // The fake issuer of the issued credential tests: a real process (the test binary) that serves the credential capability through the
-// SDK, as a plugin built on it does, and declares one issuer of a bearer token whose leases end of themselves (ttl-bound). What it
-// makes is decided by the candidate that the host asks for, as a stateless issuer decides it by its key:
+// SDK, as a plugin built on it does, and declares two issuers of a bearer token whose leases end of themselves (ttl-bound): k8s, which
+// takes no parameter, and typed, which takes a role (required) and a namespace, as the SDK holds both peers to. What either makes is
+// decided by the candidate that the host asks for, as a stateless issuer decides it by its key:
 //
 //	ttl<N>s       a lease of N seconds, which cannot be renewed
 //	renew<N>s     a lease of N seconds, which can be renewed: a renewal makes a new token, and counts the generation of its state
@@ -33,10 +35,13 @@ import (
 //	short         a lease of half a second, which the host refuses
 //	overlong      a lease of two days, which the SDK refuses
 //
+// and, for the typed issuer, by its role: the role credentialIssuerRefusedRole is refused, as an issuer refuses a combination of values
+// that it cannot accept (credential.ErrInvalidParameters).
+//
 // Its token is "fake.", the key, ".", and the operation ID of the attempt that made it, so that the test knows what a plugin that was
 // served it reads without the issuer ever writing a token down. The issuer writes one line for each call it receives to the file that
-// the test names (credentialIssuerLogEnv): the call, the key, whether it was silent, the cap it was given, and the operation ID. Never
-// a token, a handle or the state.
+// the test names (credentialIssuerLogEnv): the call, the key, whether it was silent, the cap it was given, and the operation ID, and
+// for an issue that was given parameters, them (params, as a URL query: a value may have spaces). Never a token, a handle or the state.
 
 const (
 	// credentialIssuerEnv is set for the process of the fake issuer, which does nothing when it is not.
@@ -51,6 +56,9 @@ const (
 	// credentialIssuerPluginID is the plugin of the fake issuer, and credentialIssuerName its issuer.
 	credentialIssuerPluginID = "credissuer"
 	credentialIssuerName     = "k8s"
+	// credentialIssuerTyped is the issuer of the plugin that takes parameters, and credentialIssuerRefusedRole the role that it refuses.
+	credentialIssuerTyped       = "typed"
+	credentialIssuerRefusedRole = "refused-role"
 )
 
 // fakeIssuerCandidates are the candidates that the fake issuer offers.
@@ -90,9 +98,17 @@ func serveFakeIssuer(t *testing.T, id string) {
 		Issuers: []credential.Issuer{{
 			ID: credentialIssuerName, Produces: credential.TypeBearer, Revocation: credential.TTLBound,
 			Discover: issuer.discover, Issue: issuer.issue, Renew: issuer.renew,
+		}, {
+			ID: credentialIssuerTyped, Produces: credential.TypeBearer, Revocation: credential.TTLBound,
+			Parameters: fakeIssuerParameters(), Discover: issuer.discover, Issue: issuer.issue, Renew: issuer.renew,
 		}},
 	}))
 	plugin.Serve()
+}
+
+// fakeIssuerParameters are the parameters that the typed issuer declares.
+func fakeIssuerParameters() []credential.Field {
+	return []credential.Field{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Format: "text"}}
 }
 
 func (f *fakeIssuer) discover(context.Context) ([]credential.Candidate, error) {
@@ -121,8 +137,24 @@ func (f *fakeIssuer) recordf(format string, args ...any) {
 }
 
 func (f *fakeIssuer) issue(ctx context.Context, in credential.IssueRequest) (credential.IssueResult, error) {
-	f.recordf("issue key=%s silent=%t max_ttl=%d op=%s", in.CandidateKey, in.Silent, int64(in.MaxTTL/time.Second), in.OperationID)
+	f.recordf("issue key=%s silent=%t max_ttl=%d op=%s%s", in.CandidateKey, in.Silent, int64(in.MaxTTL/time.Second), in.OperationID,
+		recordedParameters(in.Parameters))
+	if in.Parameters["role"] == credentialIssuerRefusedRole {
+		return nil, credential.ErrInvalidParameters
+	}
 	return f.make(ctx, in.CandidateKey, in.OperationID, 1)
+}
+
+// recordedParameters is the text that an issue is recorded with for the parameters it was given: none, for none.
+func recordedParameters(parameters map[string]string) string {
+	if len(parameters) == 0 {
+		return ""
+	}
+	values := url.Values{}
+	for name, value := range parameters {
+		values.Set(name, value)
+	}
+	return " params=" + values.Encode()
 }
 
 func (f *fakeIssuer) renew(ctx context.Context, op credential.LeaseOperation) (credential.IssueResult, error) {
@@ -285,6 +317,25 @@ func (ic *issuedChain) recipe(candidate string) credentialhost.CredentialID {
 	})
 	require.NoError(ic.t, err)
 	return id
+}
+
+// typedRecipe makes a recipe of the typed issuer, with the values for its parameters, and returns its ID.
+func (ic *issuedChain) typedRecipe(candidate string, parameters map[string]string) credentialhost.CredentialID {
+	ic.t.Helper()
+	id, err := ic.pm.IssuedCredentials().Create(ic.t.Context(), credentialPluginID, NewIssuedCredential{
+		IssuerPlugin: credentialIssuerPluginID, Issuer: credentialIssuerTyped, Candidate: candidate, Label: "the typed " + candidate,
+		Parameters: parameters, MaxTTL: 0,
+	})
+	require.NoError(ic.t, err)
+	return id
+}
+
+// leaseState says where the lease of the recipe stands, as a person is told it.
+func (ic *issuedChain) leaseState(id credentialhost.CredentialID) IssuedLease {
+	ic.t.Helper()
+	info, err := ic.pm.IssuedCredentials().Info(ic.t.Context(), credentialPluginID, id)
+	require.NoError(ic.t, err)
+	return ic.pm.IssuedCredentials().LeaseOf(info)
 }
 
 // ref is the reference of the api source that the host attached for the connection when it last started it: what the consumer's SDK

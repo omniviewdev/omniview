@@ -296,6 +296,8 @@ func TestTheLimitsTheHostCopiesAreTheSDKs(t *testing.T) {
 		"MaxLabelBytes":     maxStoredLabelBytes,
 		"MaxTypeIDBytes":    maxStoredTypeBytes,
 		"MaxIDBytes":        maxStoredNameBytes,
+		"MaxParameters":     maxIssuerParameters,
+		"MaxParameterBytes": maxIssuerParameterBytes,
 	} {
 		text, ok := wire[name]
 		require.True(t, ok, "the SDK has no constant %s: the limit that the host copies is gone", name)

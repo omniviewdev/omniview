@@ -21,7 +21,7 @@ import (
 //
 // The codes, by the class that the type says:
 //
-//	omniview:validation (422)                      the credential, the label, a field, a binding, an issuer, a candidate, a cap of leases, an argument or a reset that was not asked for by name is not valid
+//	omniview:validation (422)                      the credential, the label, a field, a binding, an issuer, a candidate, a parameter of an issuer, a cap of leases, an argument or a reset that was not asked for by name is not valid
 //	omniview:resource/not-found (404)              the plugin has no such credential
 //	omniview:plugin/not-loaded (404)               the plugin is not running with credential support (stopped, or its version declares none), or the plugin that issues a credential does not run
 //	omniview:resource/forbidden (403)              the plugin that issues a credential needs access that the host cannot give it
@@ -189,6 +189,15 @@ func issuedReasonWords() map[IssuedReason]credentialText {
 		IssuedReasonMaxTTL: invalidWords("CREDENTIAL_LEASE_CAP_INVALID", "Lease cap not valid",
 			fmt.Sprintf("The longest lease must be 0, for the default, or from %d to %d seconds. Enter another number of seconds.",
 				credentialhost.MinLeaseTTL/time.Second, credentialhost.MaxLeaseTTL/time.Second), ""),
+		IssuedReasonParameterUnknown: invalidWords("CREDENTIAL_ISSUER_PARAMETER_UNKNOWN", "Parameter not defined",
+			"A value was given for a parameter that the issuer does not take. Give values only for the parameters that the issuer lists.",
+			""),
+		IssuedReasonParameterMissing: invalidWords("CREDENTIAL_ISSUER_PARAMETER_MISSING", "Parameter required",
+			"The issuer needs a value for a parameter that was not given. Enter a value for each parameter that the issuer requires.",
+			`The parameter %q is required. Enter a value for it.`),
+		IssuedReasonParameterInvalid: invalidWords("CREDENTIAL_ISSUER_PARAMETER_INVALID", "Parameter not valid",
+			fmt.Sprintf("A parameter's value must be 1 to %d bytes of printable text on one line. Enter another value.", maxIssuerParameterBytes),
+			fmt.Sprintf(`The value of %%q must be 1 to %d bytes of printable text on one line. Enter another value.`, maxIssuerParameterBytes)),
 	}
 }
 
@@ -319,7 +328,7 @@ func frontendErrorFor(err error, keychain bool) error {
 		}
 	case errors.As(err, &issued):
 		if text, ok := issuedReasonWords()[issued.Reason]; ok {
-			return credentialAppError(err, text, "")
+			return credentialAppError(err, text, issued.Parameter)
 		}
 	case errors.Is(err, ErrCredentialNotFound):
 		return credentialAppError(err, otherWords("CREDENTIAL_NOT_FOUND"), "")

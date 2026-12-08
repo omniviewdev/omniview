@@ -13,6 +13,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/internal/credentialstore"
 	"github.com/omniviewdev/omniview/internal/keycustody"
+	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
 // serviceChain is the credential service over a manager that has a real store on a temp root, a key custody, and a plugin that runs
@@ -185,6 +186,50 @@ func TestAUserCarriesACredentialFromEntryToARunningConnectionThroughTheService(t
 		CredentialChangeCreated, CredentialChangeReplaced, CredentialChangeRenamed, CredentialChangeCreated, CredentialChangeDeleted,
 	}, kinds(c.told(EventCredentialChanged)))
 	require.Empty(t, c.told(EventCredentialStoreStatusChanged), "the store was usable throughout")
+}
+
+// A plugin whose slot accepts the AWS credential type is shown its declarations by its own SDK, because the host offers the type: the
+// service lists the type with the schema that the host copies of the SDK's, a user enters a credential of it, binds it to the slot, and
+// the connection that the plugin runs is served it. The material of the key is in no refusal and in no event.
+func TestAUserEntersAndBindsACredentialOfTheAWSTypeThatAPluginsSlotAcceptsThroughTheService(t *testing.T) {
+	const secret = "aws-secret-canary-8e52"
+	c := newServiceChain(t)
+	ctx := t.Context()
+	plugin := credentialPluginID
+
+	declared := c.svc.GetCredentialDeclarations(plugin)
+	require.Equal(t, DeclarationsKnown, declared.Reason, "the plugin names the type in its slot, and was not refused")
+	aws := declaredType(t, declared, credential.TypeAWSCredentials)
+	var fields []string
+	for _, field := range aws.Fields {
+		fields = append(fields, fmt.Sprintf("%s secret=%t required=%t %s", field.Name, field.Secret, field.Required, field.Format))
+	}
+	require.Equal(t, []string{
+		"access_key_id secret=false required=true aws-access-key-id",
+		"secret_access_key secret=true required=true aws-secret-access-key",
+		"session_token secret=true required=false aws-session-token",
+	}, fields)
+
+	_, err := c.svc.CreateCredential(ctx, plugin, CreateCredentialRequest{
+		Type: credential.TypeAWSCredentials, Label: "AWS keys", Material: materialOf(t, map[string]string{"access_key_id": secret}),
+	})
+	refusal := asAppError(t, err)
+	require.Equal(t, "CREDENTIAL_FIELD_MISSING", refusal.Code)
+	require.Equal(t, "secret_access_key", refusal.Instance)
+	require.NotContains(t, refusal.Error(), secret)
+
+	created, err := c.svc.CreateCredential(ctx, plugin, CreateCredentialRequest{
+		Type: credential.TypeAWSCredentials, Label: "AWS keys",
+		Material: materialOf(t, map[string]string{"access_key_id": "AKIAEXAMPLE", "secret_access_key": secret}),
+	})
+	require.NoError(t, err)
+	require.Equal(t, credential.TypeAWSCredentials, created.Type)
+	result, err := c.svc.SetCredentialBinding(ctx, plugin, "conn-1", api, string(created.ID), BindingApplyModeNextStart)
+	require.NoError(t, err)
+	require.Equal(t, BindingResultNextStart, result.Result, "the slot accepts the type")
+	require.NoError(t, c.start("conn-1"))
+	require.Equal(t, "ok:1:"+digestOf(""), c.check("conn-1"), "and the plugin is served the lease, which the SDK took as one of the type")
+	require.NotContains(t, fmt.Sprint(c.told(EventCredentialChanged), c.told(EventCredentialBindingChanged)), secret)
 }
 
 // The refusals of the API reach the user as typed errors with the code of the refusal, and refuse before they change anything.

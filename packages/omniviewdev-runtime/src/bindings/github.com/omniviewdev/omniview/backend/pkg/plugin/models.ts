@@ -1158,7 +1158,8 @@ export class IssuedCredentialReset {
 }
 
 /**
- * IssuedFailure is how the last attempt to make or renew a lease failed, as a fixed word and nothing of what the issuer said.
+ * IssuedFailure is how the last attempt to make or renew a lease failed, or why the host stopped asking the issuer, as a fixed word and
+ * nothing of what the issuer said.
  */
 export enum IssuedFailure {
     /**
@@ -1188,6 +1189,24 @@ export enum IssuedFailure {
      * tries again after a wait.
      */
     IssuedFailureNotConfigured = "not-configured",
+
+    /**
+     * IssuedFailureSignIn: the host stopped asking the issuer, which needs a person. A reset makes it ask again.
+     */
+    IssuedFailureSignIn = "sign-in",
+
+    /**
+     * IssuedFailureRefused: the host stopped asking the issuer, which refused what it was asked, or what it made, for good: values of
+     * the recipe that it does not take, or a lease that the SDK refused. A reset makes the host ask again, and it is refused again
+     * unless the issuer changed.
+     */
+    IssuedFailureRefused = "refused",
+
+    /**
+     * IssuedFailureRejected: the host stopped asking the issuer, because the target rejected a lease and then its replacement. A reset
+     * makes it ask again.
+     */
+    IssuedFailureRejected = "rejected",
 };
 
 /**
@@ -1203,7 +1222,7 @@ export class IssuedLease {
     "expires"?: string | null;
 
     /**
-     * Failure is how the last attempt to make or renew a lease failed, while the host keeps trying.
+     * Failure is how the last attempt to make or renew a lease failed, while the host keeps trying, and why it stopped when it did.
      */
     "failure": IssuedFailure;
 

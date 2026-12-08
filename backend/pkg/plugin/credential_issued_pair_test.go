@@ -476,10 +476,13 @@ func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) 
 	issuer, ok := requireBoundCredential(t, ic.pm, credentialIssuerPluginID).client.(*credential.PluginClient)
 	require.True(t, ok, "the issuer's client is the SDK's")
 
-	require.Equal(t, []protocol.Feature{protocol.FeatureAudience, protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial},
-		agree(issuer), "a plugin that declares an issuer agrees the feature, and the audience that it may name")
-	require.Equal(t, []protocol.Feature{protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeatureSlots, protocol.FeatureTarget},
-		agree(ic.sdk), "and one that declares none does not, and agrees the target that a consumer reports")
+	require.Equal(t, []protocol.Feature{
+		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial,
+		protocol.FeatureParameters,
+	}, agree(issuer), "a plugin that declares an issuer agrees the feature, the audience that it may name and the parameters that it takes")
+	require.Equal(t, []protocol.Feature{
+		protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeatureSlots, protocol.FeatureTarget,
+	}, agree(ic.sdk), "and one that declares none does not, and agrees the target that a consumer reports")
 
 	_, err := ic.pm.IssuedCredentials().Create(t.Context(), credentialPluginID, NewIssuedCredential{
 		IssuerPlugin: credentialPluginID, Issuer: credentialIssuerName, Candidate: "ttl60s", Label: "the consumer is no issuer",

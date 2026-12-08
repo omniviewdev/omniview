@@ -811,7 +811,10 @@ refused what it was asked, or the target rejected a lease and then its
 replacement: the host stops asking until `reset-recipe` makes it ask again) or
 `issuer-unavailable` (the issuer's plugin is not running). EXPIRES is when the
 lease that is served ends, and how the last attempt failed is shown beside the
-state. `delete` deletes a recipe and does not revoke what the issuer made, which
+state; beside `needs-attention` it is why the host stopped asking: `sign-in` (the
+issuer needed a person), `refused` (the issuer refused what it was asked, or what
+it made, for good) or `rejected` (the target rejected a lease and then its
+replacement). `delete` deletes a recipe and does not revoke what the issuer made, which
 ends of itself; `replace` and `rename` answer `CREDENTIAL_NOT_FOUND` for one.
 
 The parameters are one JSON object of text values, from the file named by
@@ -1088,6 +1091,9 @@ writes its certificate to.
     | `fail-sign-in-required` | `needs-attention`, and STATUS `needs-attention` |
     | `fail-refused` | `needs-attention`, and STATUS `needs-attention` |
     | `fixed` | `active`; 40 seconds after the first start, the endpoint was presented another token ID (`tok-1d74b7c697a22da6`, then `tok-ca8a712814fcddc2`) |
+
+    The host says why it parked a recipe since: LEASE reads `needs-attention (sign-in)` for
+    `fail-sign-in-required` and `needs-attention (refused)` for `fail-refused`. Not run again.
 
 10. **Run.** Two refusals: a cap of `1` exits 2 with `CREDENTIAL_LEASE_CAP_INVALID`,
     and a candidate that the issuer does not offer exits 2 with
