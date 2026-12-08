@@ -198,6 +198,7 @@ Each entry is a requirement on slices 1a.2 to 1a.10 with its guard. The IDs `MNR
 | MNR-T15 | Pinned columns stay sticky in fixed-height rows; focus survives a row leaving the window (T-11, T-13) | port the #79 regression and the focus tests; G-new a11y matrix row | 1a.3 |
 | MNR-T16 | The table never reads shell contexts inside rows, and consumes `useResources` and no layer below it (T-09, T-23, T-24, T-25) | lint (plan 1a.2: no `ResourceClient`, no `Call` outside `ui-next/k8s/`); G-new shell-update render test | 1a.2, 1a.7 |
 | MNR-T17 | A table that is loading keeps its header, its selection column and its row height (a `lead` column makes rows as tall as the glyph tile), draws eight placeholder rows, mounts no windowed row and no virtualizer item, reveals them after 250 ms (at once under reduced motion) with a finite animation, and draws none over rows it has | `DataTable.test.tsx` "loading"; `DataView.test.tsx` "loading"; `ListPage.filters.test.tsx` | view-loading |
+| MNR-T18 | A table given the key of its list keeps one column plan while it is drawn: it opens on the widths the rows of the list had last time (numbers only, 48 lists) or on the declared floors, never on the rows that arrive; the scroll region keeps its scrollbar gutter; a list page may declare its selection column ahead of its data (`ListPageV1.selection`). The sampled fit (T-30, `TableFit`) is unchanged: its measure is kept for the next visit | `useTableFit.test.tsx` "a plan held for a list"; `DataTable.test.tsx` "loading"; `PluginHost.selectionDeclared.test.tsx`; header columns 0 px in `status/view-loading-columns.md` | view-loading |
 
 ### 1.6 What does not carry over (OBSOLETE)
 
@@ -1045,6 +1046,7 @@ One entry per requirement, grouped by area. "Rows" names the register rows that 
 | MNR-T15 | Pinned columns stay sticky in fixed rows; focus survives a row leaving the window | T-11, T-13 | 1a.3 |
 | MNR-T16 | Rows never read shell contexts; the table consumes `useResources` and nothing below it | T-09, T-23..T-25 | 1a.2, 1a.7 |
 | MNR-T17 | A loading table keeps its header, selection column and row height; eight placeholder rows after 250 ms; none over rows it has | T-14 (no infinite animation), T-34 | view-loading |
+| MNR-T18 | A table with its list's key keeps one column plan: no header column moves when rows arrive; the list's selection column may be declared ahead of its data | T-30 | view-loading |
 
 ### 11.2 Data layer
 
