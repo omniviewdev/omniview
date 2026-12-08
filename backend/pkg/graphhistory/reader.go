@@ -23,8 +23,13 @@ const (
 	DefaultChangeEntries = 200
 	// MaxChangeEntries is the most entries one page of changes holds, nodes and links together.
 	MaxChangeEntries = 1000
-	// MaxCursorBytes is the longest cursor.
-	MaxCursorBytes = 1024
+	// DefaultFindResults is the page size of a find that leaves Limit at zero.
+	DefaultFindResults = 50
+	// MaxFindResults is the most resources one page of a find holds.
+	MaxFindResults = 250
+	// MaxCursorBytes is the longest cursor. It is long enough to hold the longest scope key and the longest name of a
+	// resource, which a find continues from, with room for what an implementation adds.
+	MaxCursorBytes = 2*MaxNameBytes + 128
 	// MaxUnobserved is the most populations a [Coverage] lists as not observed.
 	MaxUnobserved = 100
 	// MaxCoverageGaps is the most gaps one population of a coverage result lists.
@@ -64,6 +69,9 @@ type Reader interface {
 	History(ctx context.Context, query HistoryQuery) (HistoryResult, error)
 	// Neighbourhood returns the resources around one resource, in both directions, as of an instant or now.
 	Neighbourhood(ctx context.Context, query NeighbourhoodQuery) (NeighbourhoodResult, error)
+	// Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope key
+	// and name, a page at a time. See [FindQuery].
+	Find(ctx context.Context, query FindQuery) (FindResult, error)
 	// Changes returns what changed in a window among one resource and its neighbours, as slim entries. See
 	// [ChangesQuery] for what the neighbours are, in time.
 	Changes(ctx context.Context, query ChangesQuery) (ChangesResult, error)
@@ -113,7 +121,8 @@ const (
 	CauseFanOut Cause = "fanOut"
 	// CauseRows means the cap on rows or entries of the page was reached.
 	CauseRows Cause = "rows"
-	// CauseScan means the bound on the work of the read ended it before the answer was complete.
+	// CauseScan means the bound on the work of the read ended it before the answer was complete: a find did not examine every
+	// resource of its scope, or a history or changes read did not read all the gaps of observation of its entries.
 	CauseScan Cause = "scan"
 )
 
@@ -173,10 +182,19 @@ type HistoryResult struct {
 
 // Version is one state of a resource, over the interval in which it was current.
 type Version struct {
-	// From is the instant the version began.
+	// From is the instant the version began, as the history noticed it.
 	From Instant `json:"from"`
+	// FromGap is set when the history noticed the version only at the first complete listing after a period in which its
+	// population was not observed: the version began some time after FromGap, the last instant the population was observed
+	// before that period, and no later than From. It is empty when the history saw the version begin, and for a version noticed
+	// at the first listing of its population, which ends no gap. A result whose truncation names [CauseScan] may leave it empty
+	// for a version that was found after a gap, because the history reads the gaps of the populations of a page within a bound.
+	FromGap Instant `json:"fromGap"`
 	// To is the instant it ended, empty while it is current.
 	To Instant `json:"to"`
+	// ToGap says of To what FromGap says of From: the version ended some time after ToGap and no later than To. It is empty
+	// while the version is current, and when the history saw it end.
+	ToGap Instant `json:"toGap"`
 	// Incarnation is the plugin's identifier of the object, empty when none was given.
 	Incarnation string `json:"incarnation"`
 	// Labels are the labels of the version whose values the history holds. A label with an empty value is one of them, and no
@@ -227,7 +245,7 @@ type NeighbourhoodQuery struct {
 	Allow []Population `json:"allow"`
 }
 
-// NodeState says how a resource of a neighbourhood stands now, compared with the instant that was read.
+// NodeState says how a resource of a neighbourhood or of a find stands now, compared with the instant that was read.
 type NodeState string
 
 // The states of a node.
@@ -276,6 +294,60 @@ type NeighbourhoodResult struct {
 	// among the nodes.
 	Nodes      []Node     `json:"nodes"`
 	Links      []Link     `json:"links"`
+	Coverage   Coverage   `json:"coverage"`
+	Truncation Truncation `json:"truncation"`
+}
+
+// FindQuery asks which resources of one type have a name that begins with a prefix.
+//
+// The scope of the read is the resources of one type of one environment. Scope narrows it to one scope key, and when it is
+// empty the read covers every scope of the type that Allow admits, as an empty scope does in a [Population]. No whole
+// environment is a scope: no implementation can answer for one exactly. A name matches when it begins with Prefix, byte for
+// byte: there is no wildcard and no folding of case, every character stands for itself, and an empty Prefix matches every
+// name, which lists the type. A type, or a scope, that Allow leaves out is [ErrNotFound], as a root it leaves out is: the
+// host never asks that.
+//
+// The read is as of At, or now when At is empty, and a match is a resource that exists then: one that was removed before At,
+// or began after it, is not found. A match says how it stands now (see [Match.State]), so that a read as of an instant before
+// a resource was removed finds it, and says that it is gone.
+//
+// Matches come in ascending order of scope key and then name, byte for byte, a page at a time. A cursor holds no state of the
+// history: it names where the order was left, so that following Next until it is empty returns every match once. A read of the
+// state now is not a snapshot: a resource that is added or removed between two pages is found or missed according to where it
+// sorts, and none is returned twice.
+type FindQuery struct {
+	Environment Environment `json:"environment"`
+	// Type is the resource type token of the plugin's catalog. It is required.
+	Type string `json:"type"`
+	// Scope is a scope key. The empty scope means every scope of the type that Allow admits.
+	Scope string `json:"scope"`
+	// Prefix is what a name begins with, at most MaxNameBytes bytes of valid text: see [ValidText].
+	Prefix string `json:"prefix"`
+	// At is the instant to read, and now when empty.
+	At Instant `json:"at"`
+	// Limit is the page size: DefaultFindResults when zero, at most MaxFindResults.
+	Limit int `json:"limit"`
+	// Cursor continues a result: the Next of the page before it. It is opaque to the host.
+	Cursor string `json:"cursor"`
+	// Allow is what the caller may read. A resource outside it does not exist for the read.
+	Allow []Population `json:"allow"`
+}
+
+// Match is one resource of a find.
+type Match struct {
+	Ref Ref `json:"ref"`
+	// State says how the resource stands now, compared with the instant that was read, as it does for a node of a
+	// neighbourhood. A resource found now is live.
+	State NodeState `json:"state"`
+}
+
+// FindResult is a page of the resources a find matched, in ascending order of scope key and then name, byte for byte. Its
+// truncation names CauseRows when the page limit cut the answer, and CauseScan when the bound on the work of the read did.
+type FindResult struct {
+	Matches []Match `json:"matches"`
+	// Next is the cursor of the next page, empty when this is the last. A page may hold fewer matches than its limit, or
+	// none, and still have a Next, when the bound on the work of the read ended it: an empty page is not the end of the list.
+	Next       string     `json:"next"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
 }
@@ -334,7 +406,9 @@ const (
 type NodeChange struct {
 	Kind ChangeKind `json:"kind"`
 	At   Instant    `json:"at"`
-	Ref  Ref        `json:"ref"`
+	// AtGap says of At what [Version.FromGap] says of From: the change happened some time after AtGap and no later than At.
+	AtGap Instant `json:"atGap"`
+	Ref   Ref     `json:"ref"`
 	// Incarnation is the plugin's identifier of the object after the change, and before it for a removal.
 	Incarnation string `json:"incarnation"`
 }
@@ -343,7 +417,9 @@ type NodeChange struct {
 type LinkChange struct {
 	Kind ChangeKind `json:"kind"`
 	At   Instant    `json:"at"`
-	Link Link       `json:"link"`
+	// AtGap is as [NodeChange.AtGap] is, for the population of the resource that holds the link: its Source.
+	AtGap Instant `json:"atGap"`
+	Link  Link    `json:"link"`
 }
 
 // ChangesResult is a page of changes in order of time.

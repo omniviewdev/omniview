@@ -155,10 +155,20 @@ type GraphHistoryNeighbourhoodRequest struct {
 // GraphHistoryResource names a recorded resource the way the host names every resource, for one of the caller's
 // connections. A resource of the history carries the current authority of its connection, so a view can open it live
 // when it still exists.
+//
+// The service names every resource it returns this way, and adds the key of its address to each.
 type GraphHistoryResource struct {
 	PluginID  string                       `json:"pluginID"`
 	Route     resourcev2.AccessRoute       `json:"route"`
 	Reference resourcev2.ResourceReference `json:"reference"`
+	// AddressKey is the host's canonical key of the address of the resource, the value a live record of the same resource
+	// carries as its address key. A window draws the visual the host assigns to this very resource from it
+	// (`resourceVisualKey`), and compares resources by it; it never builds one. It is computed from the address that the
+	// resource has now, with the current authority of its connection, for a resource that no longer exists as for one that
+	// does: the host keeps no visual for a resource that is gone, so a window that asks for it is answered with the default
+	// of its type, and a view that opens it live may find nothing. Whether to open it is for the view to decide, from the
+	// state the answer gave.
+	AddressKey string `json:"addressKey"`
 }
 
 // GraphHistoryNode is one resource of a neighbourhood.
@@ -194,6 +204,49 @@ type GraphHistoryNeighbourhood struct {
 	Truncation graphhistory.Truncation `json:"truncation"`
 }
 
+// GraphHistoryFindRequest asks which resources of one type have a name that begins with a prefix, as of an instant or now.
+//
+// The read is of one type of one connection, within one scope or within every scope the caller may read. It finds the
+// resources that exist at the instant, and only those: one that was removed before it, or began after it, is not found, and
+// each match says whether it still exists now. Something that no longer exists is found as of an instant at which it did.
+type GraphHistoryFindRequest struct {
+	// Target names the connection. A connection is required, and a resource is not allowed.
+	Target GraphHistoryTarget `json:"target"`
+	// Type is the resource type token of the plugin's catalog. It is required.
+	Type string `json:"type"`
+	// Scope is the identity dimensions of the resources, as their addresses have them. Empty means every scope of the type
+	// that the caller may read.
+	Scope []resourcev2.ScopeEntry `json:"scope"`
+	// Prefix is what the name of a resource begins with, byte for byte: no wildcard and no folding of case. Empty lists the
+	// type. At most 512 bytes.
+	Prefix string `json:"prefix"`
+	// At is the instant to read, and now when empty.
+	At graphhistory.Instant `json:"at"`
+	// Limit is the page size: 50 when zero, at most 250.
+	Limit int `json:"limit"`
+	// Cursor continues a result: the next of the page before it.
+	Cursor string `json:"cursor"`
+}
+
+// GraphHistoryMatch is one resource of a find.
+type GraphHistoryMatch struct {
+	Resource GraphHistoryResource `json:"resource"`
+	// State says whether the resource exists now, compared with the instant that was read. A view offers a live link only to a
+	// resource that is live.
+	State graphhistory.NodeState `json:"state"`
+}
+
+// GraphHistoryMatches is a page of the resources a find matched, in ascending order of scope and then name, byte for byte.
+// Its truncation names rows when the page limit cut the answer, and scan when the bound on the work of the read did.
+type GraphHistoryMatches struct {
+	Matches []GraphHistoryMatch `json:"matches"`
+	// Next is the cursor of the next page, empty when this is the last. A page may hold fewer matches than its limit, or
+	// none, and still have one, when the bound on the work of the read ended it: an empty page is not the end of the list.
+	Next       string                  `json:"next"`
+	Coverage   graphhistory.Coverage   `json:"coverage"`
+	Truncation graphhistory.Truncation `json:"truncation"`
+}
+
 // GraphHistoryChangesRequest asks what changed among one resource and its neighbours in a window.
 //
 // The scope is the resource of the target and the resources around it, as a neighbourhood has them. In time, it is the
@@ -221,20 +274,27 @@ type GraphHistoryChangesRequest struct {
 
 // GraphHistoryNodeChange is a change of one resource, without its labels and attributes.
 type GraphHistoryNodeChange struct {
-	Kind     graphhistory.ChangeKind `json:"kind"`
-	At       graphhistory.Instant    `json:"at"`
-	Resource GraphHistoryResource    `json:"resource"`
+	Kind graphhistory.ChangeKind `json:"kind"`
+	At   graphhistory.Instant    `json:"at"`
+	// AtGap is the start of the gap in which the change lies, and empty when it was seen as it happened: see
+	// [graphhistory.NodeChange.AtGap].
+	AtGap    graphhistory.Instant `json:"atGap"`
+	Resource GraphHistoryResource `json:"resource"`
 }
 
 // GraphHistoryEdgeChange is a change of one relationship. Like [GraphHistoryEdge], it reads from Source to Target in the
 // sense Type has.
 type GraphHistoryEdgeChange struct {
-	Kind   graphhistory.ChangeKind `json:"kind"`
-	At     graphhistory.Instant    `json:"at"`
-	Source GraphHistoryResource    `json:"source"`
-	Target GraphHistoryResource    `json:"target"`
-	Type   string                  `json:"type"`
-	Label  string                  `json:"label"`
+	Kind graphhistory.ChangeKind `json:"kind"`
+	At   graphhistory.Instant    `json:"at"`
+	// AtGap is the start of the gap in which the change lies, and empty when it was seen as it happened: see
+	// [graphhistory.NodeChange.AtGap]. It is the gap of the resource that holds the relationship in the history, which is
+	// Source or Target according to the sense of the relationship.
+	AtGap  graphhistory.Instant `json:"atGap"`
+	Source GraphHistoryResource `json:"source"`
+	Target GraphHistoryResource `json:"target"`
+	Type   string               `json:"type"`
+	Label  string               `json:"label"`
 }
 
 // GraphHistoryChanges is a page of changes in order of time.

@@ -30,6 +30,10 @@ func (u unavailable) Neighbourhood(context.Context, NeighbourhoodQuery) (Neighbo
 	return NeighbourhoodResult{}, u.err()
 }
 
+func (u unavailable) Find(context.Context, FindQuery) (FindResult, error) {
+	return FindResult{}, u.err()
+}
+
 func (u unavailable) Changes(context.Context, ChangesQuery) (ChangesResult, error) {
 	return ChangesResult{}, u.err()
 }

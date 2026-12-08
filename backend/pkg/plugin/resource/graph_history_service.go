@@ -11,6 +11,7 @@ import (
 	"github.com/omniviewdev/omniview/backend/pkg/apperror"
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
 	"github.com/omniviewdev/omniview/backend/pkg/invocation"
+	"github.com/omniviewdev/omniview/backend/pkg/plugin/resource/registry"
 	"github.com/omniviewdev/omniview/backend/pkg/plugin/telemetryutil"
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	resourcev2 "github.com/omniviewdev/plugin-sdk/pkg/resource/v2"
@@ -66,8 +67,9 @@ type GraphHistorySettings interface {
 }
 
 // GraphHistoryService reads the history of the resources of the host's connections: the versions of one resource, the
-// resources around it as of an instant, what changed in a window, and since when each population was observed. It is
-// the only way a window reaches the history, and it records nothing: the ingest of the host does.
+// resources around it as of an instant, the resources of a type whose names begin with a prefix, what changed in a window,
+// and since when each population was observed. It is the only way a window reaches the history, and it records nothing:
+// the ingest of the host does.
 //
 // Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the
 // route's current catalog, the history is asked for the populations the caller may read now, and every resource that
@@ -289,7 +291,8 @@ func scopeEntries(scope []resourcev2.ScopeEntry) []graphhistory.ScopeEntry {
 
 // resourceOf names a resource the history returned in the caller's terms, and admits it again, once for a call. The
 // history was asked for what the caller may read, and it is not trusted to have kept to it: a resource that cannot be
-// named for the caller, or that the boundary refuses, fails the whole call and is never shown.
+// named for the caller, or that the boundary refuses, fails the whole call and is never shown. The key of its address
+// is the host's own, the one a live record of the resource carries.
 func (s *GraphHistoryService) resourceOf(ctx context.Context, call *graphHistoryCall, ref graphhistory.Ref) (GraphHistoryResource, error) {
 	if known, ok := call.located[ref]; ok {
 		return known, nil
@@ -305,7 +308,11 @@ func (s *GraphHistoryService) resourceOf(ctx context.Context, call *graphHistory
 	if _, err := s.admitReference(ctx, call.operation, location.PluginID, location.Route, location.Reference); err != nil {
 		return GraphHistoryResource{}, err
 	}
-	resource := GraphHistoryResource(location)
+	addressKey, err := registry.CanonicalAddressKey(location.Reference.Address)
+	if err != nil {
+		return GraphHistoryResource{}, err
+	}
+	resource := GraphHistoryResource{PluginID: location.PluginID, Route: location.Route, Reference: location.Reference, AddressKey: addressKey}
 	call.located[ref] = resource
 	return resource, nil
 }

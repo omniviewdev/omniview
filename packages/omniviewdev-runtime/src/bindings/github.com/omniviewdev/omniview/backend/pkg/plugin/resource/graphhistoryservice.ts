@@ -3,8 +3,9 @@
 
 /**
  * GraphHistoryService reads the history of the resources of the host's connections: the versions of one resource, the
- * resources around it as of an instant, what changed in a window, and since when each population was observed. It is
- * the only way a window reaches the history, and it records nothing: the ingest of the host does.
+ * resources around it as of an instant, the resources of a type whose names begin with a prefix, what changed in a window,
+ * and since when each population was observed. It is the only way a window reaches the history, and it records nothing:
+ * the ingest of the host does.
  * 
  * Every call is admitted as a resource read is: the target is admitted by the host's boundary and checked against the
  * route's current catalog, the history is asked for the populations the caller may read now, and every resource that
@@ -67,13 +68,26 @@ export function Coverage(request: $models.GraphHistoryCoverageRequest): $Cancell
 }
 
 /**
+ * Find returns the resources of one type whose names begin with a prefix, as of an instant or now, in order of scope and
+ * name, a page at a time. The caller must be able to read the type, and the scope when one is named: what it cannot read is
+ * not found, as a resource that was never recorded is not. A resource found as of an instant says whether it still exists
+ * now. Every resource of the answer is admitted again for the caller before it is returned, and the answer is held to what
+ * was asked: a resource of another type or scope, or whose name does not begin with the prefix, fails the whole call.
+ */
+export function Find(request: $models.GraphHistoryFindRequest): $CancellablePromise<$models.GraphHistoryMatches> {
+    return $Call.ByID(547288827, request).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
  * History returns the versions of one resource, newest first, a page at a time. A resource that was never recorded, and
  * one the caller may not read, are answered alike. A label whose value the host withholds is a key of the version's
  * WithheldLabels, and never of its Labels: a version says that the label exists and that its value is not recorded.
  */
 export function History(request: $models.GraphHistoryRequest): $CancellablePromise<graphhistory$0.HistoryResult> {
     return $Call.ByID(183067576, request).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -84,7 +98,7 @@ export function History(request: $models.GraphHistoryRequest): $CancellablePromi
  */
 export function Info(request: $models.GraphHistoryInfoRequest): $CancellablePromise<$models.GraphHistoryInfo> {
     return $Call.ByID(1506179548, request).then(($result: any) => {
-        return $$createType4($result);
+        return $$createType5($result);
     });
 }
 
@@ -94,7 +108,7 @@ export function Info(request: $models.GraphHistoryInfoRequest): $CancellableProm
  */
 export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest): $CancellablePromise<$models.GraphHistoryNeighbourhood> {
     return $Call.ByID(391794985, request).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -108,7 +122,7 @@ export function Neighbourhood(request: $models.GraphHistoryNeighbourhoodRequest)
  */
 export function Statement(request: $models.GraphHistoryStatementRequest): $CancellablePromise<$models.GraphHistoryStatementResult> {
     return $Call.ByID(4063364541, request).then(($result: any) => {
-        return $$createType6($result);
+        return $$createType7($result);
     });
 }
 
@@ -116,7 +130,8 @@ export function Statement(request: $models.GraphHistoryStatementRequest): $Cance
 const $$createType0 = graphhistory$0.CatalogResult.createFrom;
 const $$createType1 = $models.GraphHistoryChanges.createFrom;
 const $$createType2 = graphhistory$0.CoverageResult.createFrom;
-const $$createType3 = graphhistory$0.HistoryResult.createFrom;
-const $$createType4 = $models.GraphHistoryInfo.createFrom;
-const $$createType5 = $models.GraphHistoryNeighbourhood.createFrom;
-const $$createType6 = $models.GraphHistoryStatementResult.createFrom;
+const $$createType3 = $models.GraphHistoryMatches.createFrom;
+const $$createType4 = graphhistory$0.HistoryResult.createFrom;
+const $$createType5 = $models.GraphHistoryInfo.createFrom;
+const $$createType6 = $models.GraphHistoryNeighbourhood.createFrom;
+const $$createType7 = $models.GraphHistoryStatementResult.createFrom;

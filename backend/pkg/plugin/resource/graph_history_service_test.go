@@ -30,6 +30,7 @@ type historyBackend struct {
 	info          func() (graphhistory.Info, error)
 	history       func(graphhistory.HistoryQuery) (graphhistory.HistoryResult, error)
 	neighbourhood func(graphhistory.NeighbourhoodQuery) (graphhistory.NeighbourhoodResult, error)
+	find          func(graphhistory.FindQuery) (graphhistory.FindResult, error)
 	changes       func(graphhistory.ChangesQuery) (graphhistory.ChangesResult, error)
 	coverage      func(graphhistory.CoverageQuery) (graphhistory.CoverageResult, error)
 	statement     func(graphhistory.StatementQuery) (graphhistory.StatementResult, error)
@@ -81,6 +82,19 @@ func (b *historyBackend) Neighbourhood(_ context.Context, query graphhistory.Nei
 		return b.Backend.Neighbourhood(context.Background(), query)
 	}
 	return b.neighbourhood(query)
+}
+
+func (b *historyBackend) Find(ctx context.Context, query graphhistory.FindQuery) (graphhistory.FindResult, error) {
+	b.count()
+	if b.entered != nil {
+		b.entered <- struct{}{}
+		<-ctx.Done()
+		return graphhistory.FindResult{}, ctx.Err()
+	}
+	if b.find == nil {
+		return b.Backend.Find(context.Background(), query)
+	}
+	return b.find(query)
 }
 
 func (b *historyBackend) Changes(_ context.Context, query graphhistory.ChangesQuery) (graphhistory.ChangesResult, error) {

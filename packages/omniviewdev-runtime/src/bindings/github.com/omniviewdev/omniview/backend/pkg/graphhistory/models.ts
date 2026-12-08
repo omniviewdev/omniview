@@ -145,7 +145,8 @@ export enum Cause {
     CauseRows = "rows",
 
     /**
-     * CauseScan means the bound on the work of the read ended it before the answer was complete.
+     * CauseScan means the bound on the work of the read ended it before the answer was complete: a find did not examine every
+     * resource of its scope, or a history or changes read did not read all the gaps of observation of its entries.
      */
     CauseScan = "scan",
 };
@@ -477,7 +478,7 @@ export class HistoryResult {
 export type Instant = string;
 
 /**
- * NodeState says how a resource of a neighbourhood stands now, compared with the instant that was read.
+ * NodeState says how a resource of a neighbourhood or of a find stands now, compared with the instant that was read.
  */
 export enum NodeState {
     /**
@@ -602,8 +603,9 @@ export enum Reason {
     $zero = "",
 
     /**
-     * The reasons that belong to a running host. One more reason exists only while the history is not built into every
-     * host; it is declared with the registry that needs it.
+     * The reasons. They are declared together, in one block of one file: the binding generator orders the members of an enum by
+     * where they are declared, and it reads the files of a package in no fixed order, so members spread over several files
+     * come out in a different order from one run to the next.
      *
      * ReasonOff means recording is off for the connection a call is about: the person has not turned it on.
      */
@@ -756,14 +758,29 @@ export class Usage {
  */
 export class Version {
     /**
-     * From is the instant the version began.
+     * From is the instant the version began, as the history noticed it.
      */
     "from": Instant;
+
+    /**
+     * FromGap is set when the history noticed the version only at the first complete listing after a period in which its
+     * population was not observed: the version began some time after FromGap, the last instant the population was observed
+     * before that period, and no later than From. It is empty when the history saw the version begin, and for a version noticed
+     * at the first listing of its population, which ends no gap. A result whose truncation names [CauseScan] may leave it empty
+     * for a version that was found after a gap, because the history reads the gaps of the populations of a page within a bound.
+     */
+    "fromGap": Instant;
 
     /**
      * To is the instant it ended, empty while it is current.
      */
     "to": Instant;
+
+    /**
+     * ToGap says of To what FromGap says of From: the version ended some time after ToGap and no later than To. It is empty
+     * while the version is current, and when the history saw it end.
+     */
+    "toGap": Instant;
 
     /**
      * Incarnation is the plugin's identifier of the object, empty when none was given.
@@ -818,8 +835,14 @@ export class Version {
         if (!("from" in $$source)) {
             this["from"] = "";
         }
+        if (!("fromGap" in $$source)) {
+            this["fromGap"] = "";
+        }
         if (!("to" in $$source)) {
             this["to"] = "";
+        }
+        if (!("toGap" in $$source)) {
+            this["toGap"] = "";
         }
         if (!("incarnation" in $$source)) {
             this["incarnation"] = "";
@@ -853,14 +876,14 @@ export class Version {
      * Creates a new Version instance from a string or object.
      */
     static createFrom($$source: any = {}): Version {
-        const $$createField3_0 = $$createType13;
-        const $$createField4_0 = $$createType14;
+        const $$createField5_0 = $$createType13;
+        const $$createField6_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("labels" in $$parsedSource) {
-            $$parsedSource["labels"] = $$createField3_0($$parsedSource["labels"]);
+            $$parsedSource["labels"] = $$createField5_0($$parsedSource["labels"]);
         }
         if ("withheldLabels" in $$parsedSource) {
-            $$parsedSource["withheldLabels"] = $$createField4_0($$parsedSource["withheldLabels"]);
+            $$parsedSource["withheldLabels"] = $$createField6_0($$parsedSource["withheldLabels"]);
         }
         return new Version($$parsedSource as Partial<Version>);
     }

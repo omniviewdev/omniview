@@ -3,14 +3,10 @@ package graphhistory
 import "sync"
 
 // This file holds what exists only while the graph history is not part of every build of the host: the registration
-// a build that includes one makes, the backend a build without one gets, and the reason that backend gives. To remove
-// it, delete this file and its test, replace the one call of Open in main.go with the call that opens the
-// implementation, and delete every other declaration that carries the comment "graph-history: remove at
-// publication".
-
-// graph-history: remove at publication
-// ReasonNotInBuild means this build of the host does not include a graph history.
-const ReasonNotInBuild Reason = "notInBuild"
+// a build that includes one makes, and the backend a build without one gets. The reason that backend gives,
+// ReasonNotInBuild, is declared with the other reasons in info.go. To remove it, delete this file and its test, replace the
+// one call of Open in main.go with the call that opens the implementation, and delete every other declaration that carries
+// the comment "graph-history: remove at publication", ReasonNotInBuild among them.
 
 // graph-history: remove at publication
 // Opener opens the graph history that a build includes.
