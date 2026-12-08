@@ -1,0 +1,45 @@
+@layer ov.shell {
+  /* Two numbers and a dot between them: what compacting needs and what the disk has free. Figures are tabular; the number is the plain text colour and its word is muted. */
+  .numbers {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  .numbers b {
+    color: var(--ov-fg);
+    font-weight: 400;
+  }
+
+  .free {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+  }
+
+  /* Less free than compacting may need: the number is in the error role, with its mark. */
+  .numbers[data-ov-state='short'] .free,
+  .numbers[data-ov-state='short'] .free b {
+    color: var(--ov-error-fg);
+  }
+
+  /* Not known: the question mark is muted, as a value that is not there and not a number that is zero. */
+  .numbers[data-ov-state='unknown'] b {
+    color: var(--ov-fg-muted);
+  }
+
+  /* Said by assistive technology and never drawn: the result of a compaction. */
+  .hidden {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

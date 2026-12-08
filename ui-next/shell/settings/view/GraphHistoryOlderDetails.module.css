@@ -1,16 +1,44 @@
 @layer ov.shell {
-  /* Each choice is a button with what it does beside it; in a narrow page the words go under the button. */
-  .choices {
-    display: grid;
-    grid-template-columns: max-content minmax(0, 1fr);
-    gap: var(--ov-spacing-8) var(--ov-spacing-12);
+  /* The section's title and what goes with it: the mark that the list is out of date. */
+  .lane {
+    display: flex;
     align-items: center;
-    padding-inline: var(--ov-spacing-8);
+    gap: var(--ov-spacing-8);
+    min-block-size: var(--ov-lh-16);
   }
 
-  @container settings-content (max-width: 520px) {
-    .choices {
-      grid-template-columns: minmax(0, 1fr);
-    }
+  /* One group for each connection: its name and plugin, then its rows. */
+  .groups,
+  .rows {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .groups {
+    gap: var(--ov-spacing-12);
+  }
+
+  .rows {
+    gap: var(--ov-spacing-4);
+  }
+
+  .group {
+    display: grid;
+    gap: var(--ov-spacing-4);
+    min-inline-size: 0;
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-inline-size: 0;
+  }
+
+  /* A list that could not be refreshed is dimmed: what it shows may be out of date. */
+  .groups[data-ov-stale='true'] {
+    opacity: 0.6;
   }
 }

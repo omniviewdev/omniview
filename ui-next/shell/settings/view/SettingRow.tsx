@@ -193,6 +193,8 @@ type SettingRowProps = {
   readonly rollback?: boolean;
   readonly disabledReason?: string | undefined;
   readonly unavailableOption?: UnavailableOption | undefined;
+  /** Where the setting's help stands: a line under its title (default), or a tip behind an info mark, so that the row carries no sentence. */
+  readonly helpAs?: 'line' | 'tip' | undefined;
 };
 
 /** Use the kit Field's native label association, including the chosen member of a compound control. */
@@ -202,7 +204,7 @@ export function focusSetting(row: HTMLElement): void {
   (target ?? row).focus({ preventScroll: true });
 }
 
-export function SettingRow({ form, session, id, concise, rollback, disabledReason, unavailableOption }: SettingRowProps) {
+export function SettingRow({ form, session, id, concise, rollback, disabledReason, unavailableOption, helpAs = 'line' }: SettingRowProps) {
   const field = useSyncExternalStore(form.subscribe, () => form.field(id));
   const notes = useSyncExternalStore(session.elsewhere.subscribe, session.elsewhere.getSnapshot);
   const row = useRef<HTMLDivElement>(null);
@@ -249,12 +251,14 @@ export function SettingRow({ form, session, id, concise, rollback, disabledReaso
 
   const drafted = field.dirty || field.secret?.changed === true;
   const note = drafted && Object.hasOwn(notes, id) ? (field.secret === undefined ? elsewhereNote(notes[id]) : SECRET_ELSEWHERE) : undefined;
+  const help = !concise && field.help !== '' ? field.help : undefined;
   return (
     <div ref={row} className={styles.row} tabIndex={-1} data-settings-row={id} data-settings-concise={concise ? true : undefined}>
       <Field
         layout="row"
         label={field.label}
-        help={!concise && field.help !== '' ? field.help : undefined}
+        help={helpAs === 'line' ? help : undefined}
+        info={helpAs === 'tip' ? help : undefined}
         readOnly={field.readonly}
         disabledReason={blocked}
         message={saveError !== '' ? { kind: 'error', text: saveError } : laneOf(concise && field.message?.kind === 'saved' ? undefined : field.message, note)}
