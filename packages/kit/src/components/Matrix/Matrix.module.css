@@ -77,7 +77,8 @@
 
   /* Upright names: the heading is a column of its two pieces, centred on one axis, the glyph at the bottom over the marks and the text above it, 8 px apart. Only the text is turned, by its writing mode and by a half turn, so that it
      reads from the bottom up and ends over its marks; it stays text, and the glyph stays upright and in the middle of the text's line, not on its baseline. The length of the text is its inline size, which in this writing mode is
-     the height: 96 px at most, cut at its end. */
+     the height: 96 px at most. A name that is longer is cut by the kit's middle cut, which fills the 96 px: its start gives way with an ellipsis and its end stays whole, so that names that begin alike are told apart. A link around
+     it is a block, so that it is as long as the name's box and the cut has that length to cut to. */
   .table[data-ov-vertical='true'] .heading {
     display: inline-flex;
     flex-direction: column-reverse;
@@ -89,9 +90,12 @@
   .table[data-ov-vertical='true'] .headingText {
     max-inline-size: 96px;
     overflow: hidden;
-    text-overflow: ellipsis;
     transform: rotate(180deg);
     writing-mode: vertical-rl;
+  }
+
+  .table[data-ov-vertical='true'] .headingText > [data-ov-part='link'] {
+    display: block;
   }
 
   /* A row: as high as a row of a list at the density in force, with a hairline under it and the hover of a row. The hover is a layer over each cell's own fill, so that the sticky name keeps its opaque surface. */

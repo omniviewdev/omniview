@@ -133,7 +133,7 @@ export const entries = {
       'Give the matrix a label for what it relates and a corner that names the rows. Rows and columns are headers with stable ids, and cell is called with the two ids for every pair on every render, so keep it cheap and free of effects.',
       'A mark has a label in words, which is its accessible name and its tip, a glyph and a short text for the eye, and a tone for a state. A state is never colour alone: choose glyphs that differ. Return null for no relation and the cell is a dash.',
       'Return an array for several marks in one cell: three are drawn and the rest are counted, and their words are the tip of the count.',
-      'A header may be a link (to) and may have a glyph (visual). A column name longer than twelve characters turns every column name upright. The matrix is as wide as its content and scrolls in its region, which is a Tab stop, with the row names kept in view. It is for tens of rows and columns; use DataTable for a collection.',
+      'A header may be a link (to) and may have a glyph (visual). A column name longer than twelve characters turns every column name upright; an upright name that does not fit is cut in its middle, so that its end, which tells names that begin alike apart, stays whole, and the whole name is its tip. The matrix is as wide as its content and scrolls in its region, which is a Tab stop, with the row names kept in view. It is for tens of rows and columns; use DataTable for a collection.',
     ],
   },
   PathTree: {
