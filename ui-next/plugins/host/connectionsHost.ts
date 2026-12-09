@@ -1,5 +1,5 @@
 import type { ConnectionOpenOptionsV1, ConnectionOpenResultV1, ConnectionV1, ConnectionsHostV1, ConnectionsViewV1 } from '../contract/v1';
-import { faceOf, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from './connections';
+import { faceOf, isCredentialRefusal, type ConnectionsState, type ConnectionsStore, type ConnectionVerbs, type HostConnection, type HostConnections } from './connections';
 
 // What a custom page asks of the window about its plugin's connections (KL2, KL4; `ConnectionsHostV1`): the window's own store, words and actions (`connections/`), for ONE plugin, handed over as one external store and the functions that open, start, check, stop, remove and rename (LH3b) a connection and read
 // the list again. There is no second store: the view is the window's list of connections cut to the plugin, so what a landing draws is what Home and the scope lane draw, in the same words, at the same moment. `ctx.panel` is made
@@ -36,7 +36,7 @@ function toldOf(connection: HostConnection): ConnectionV1 {
   }
 
   const { role, word } = faceOf(connection.state);
-  const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, sourceName: connection.sourceName, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: connection.state, word, role, reason: connection.reason, busy: connection.busy });
+  const made: ConnectionV1 = Object.freeze({ key: connection.key, name: connection.name, sourceName: connection.sourceName, description: connection.detail, labels: connection.labels ?? NO_LABELS, state: connection.state, word, role, reason: connection.reason, ...(isCredentialRefusal(connection.code) ? { credentialRefused: true as const } : {}), busy: connection.busy });
   told.set(connection, made);
   return made;
 }
@@ -68,7 +68,7 @@ function viewOf(store: ConnectionsStore, plugin: string): () => ConnectionsViewV
   };
 }
 
-function handleOf({ store, actions }: HostConnections, verbs: ConnectionVerbs, plugin: string): ConnectionsHostV1 {
+function handleOf({ store, actions }: HostConnections, verbs: ConnectionVerbs, openCredentials: (() => void) | undefined, plugin: string): ConnectionsHostV1 {
   const view = viewOf(store, plugin);
   return Object.freeze({
     // Called for a change of the window's list, whoever's it is; the listener hears of this plugin's alone.
@@ -90,6 +90,7 @@ function handleOf({ store, actions }: HostConnections, verbs: ConnectionVerbs, p
     disconnect: async (key: string) => verbs.disconnect(plugin, key),
     remove: async (key: string) => verbs.remove(plugin, key),
     rename: async (key: string, name: string) => verbs.rename(plugin, key, name),
+    ...(openCredentials === undefined ? {} : { openCredentials }),
     refresh: async () => verbs.refresh(plugin),
   });
 }
@@ -110,9 +111,9 @@ const NONE: ConnectionsHostV1 = Object.freeze({
 });
 
 /**
- * What `context.connections` is for each plugin: one handle for each plugin, made on the first ask and given again as it was. `undefined` connections (a window with no connection API) give every plugin the handle that reads none.
+ * What `context.connections` is for each plugin: one handle for each plugin, made on the first ask and given again as it was. `undefined` connections (a window with no connection API) give every plugin the handle that reads none. `openCredentials` is what the handle's member of that name does; a window that has no Credentials page leaves it out, and no handle has the member.
  */
-export function connectionsHostsOf(connections: HostConnections | undefined, verbs: ConnectionVerbs | undefined): (plugin: string) => ConnectionsHostV1 {
+export function connectionsHostsOf(connections: HostConnections | undefined, verbs: ConnectionVerbs | undefined, openCredentials?: () => void): (plugin: string) => ConnectionsHostV1 {
   const made = new Map<string, ConnectionsHostV1>();
   return (plugin) => {
     const known = made.get(plugin);
@@ -120,7 +121,7 @@ export function connectionsHostsOf(connections: HostConnections | undefined, ver
       return known;
     }
 
-    const handle = connections === undefined || verbs === undefined ? NONE : handleOf(connections, verbs, plugin);
+    const handle = connections === undefined || verbs === undefined ? NONE : handleOf(connections, verbs, openCredentials, plugin);
     made.set(plugin, handle);
     return handle;
   };

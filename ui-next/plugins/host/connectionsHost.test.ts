@@ -129,6 +129,27 @@ describe('open and the verbs', () => {
     expect(verbs.rename).toHaveBeenLastCalledWith('acme', 'west-9', 'West end');
   });
 
+  it('tells a connection the host refused on its credential as failed, with the host\'s words and the flag that a page offers the Credentials page by, and no other', () => {
+    const refused = connection('acme', 'west-4', 'west', 'failed', { reason: 'Its credential is not valid for this server.', code: 'CREDENTIAL_AUDIENCE_MISMATCH' });
+    const signIn = connection('acme', 'south-2', 'south', 'unauthorized', { reason: 'The connection needs you to sign in.', code: 'UNAUTHORIZED' });
+    const [west, south] = connectionsHostsOf(hostConnections(connectionStore([refused, signIn])), fakeVerbs())('acme').getSnapshot().connections;
+
+    expect(west).toMatchObject({ state: 'failed', word: 'Connection failed', credentialRefused: true });
+    expect(south).not.toHaveProperty('credentialRefused');
+    expect(mount().handle.getSnapshot().connections[0]).not.toHaveProperty('credentialRefused');
+  });
+
+  it('opens the Credentials page for a plugin\'s page when the window has one, and has no member for it when it has not', () => {
+    const open = vi.fn<() => void>();
+    const store = connectionStore([north]);
+    const handle = connectionsHostsOf(hostConnections(store), fakeVerbs(), open)('acme');
+
+    handle.openCredentials?.();
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(mount().handle).not.toHaveProperty('openCredentials');
+  });
+
   it('refuses every verb in words in a window with no connection data, and reads no connection', async () => {
     const handle = connectionsHostsOf(undefined, undefined)('acme');
     const refused = { ok: false, reason: 'This window has no connections.' };

@@ -476,7 +476,7 @@ maintainers:
 # At least one capability is required.
 capabilities:
   - resource    # Manages connections and resources (Kubernetes, AWS, etc.)
-  - ui          # Has a frontend UI
+  - ui          # Has a frontend UI (a plugin that lists capabilities without `ui` has no rail entry: it has nothing to open)
   - exec        # Provides terminal/exec functionality
   - networker   # Provides port-forwarding/networking
   - log         # Provides log streaming
@@ -497,6 +497,7 @@ For `exec` sessions, the host owns terminal tab state. When a provider supplies 
 - A web address names no icon: the host loads nothing a manifest points at off the machine.
 - Ship the file in the package: copy it to the same path in the packaging step (the Makefile's `package` target of the reference plugins does `cp assets/icon.svg .package/assets/`). A linked plugin is read from its source tree, so the file only has to exist there.
 - Draw a mark that reads at 16 and 24 px on a dark and a light surface. An SVG must be self-contained: the host serves it in a sandbox, so scripts and external references do not run.
+- Draw the mark on a transparent background. The rail draws the icon of the plugin that is open as a white silhouette of its opaque pixels on the accent fill, so a mark that sits on an opaque tile (a dark rounded square, say) is drawn as a white square.
 - The window gets the address `/_/plugins/<id>/icon?v=<digest>` in `PluginInfo.iconUrl`; the digest changes with the file, so a new icon replaces the old one without a restart of the window.
 
 #### Shells inside resources
