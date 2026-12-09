@@ -1,9 +1,10 @@
-import { Activity, Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Activity, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { keepScroll, keptScroll } from '../../page/kept';
 import type { Location, TabId, TabsStore } from '../core/tabs';
 import { useTabs } from './context';
 import { useActiveId, useLocation, useMountedIds } from './hooks';
 import styles from './PageHost.module.css';
+import { PAGE_HOLD_MS, SettleContext } from './settle';
 import { tabDomId } from './words';
 
 /** What a host is asked to draw: the tab, and where it is. The page is drawn again when its key changes (`PageHostProps.pageKey`: by default the tab's place, so a new route is a new page) or the tab is reloaded, never for a title. */
@@ -153,22 +154,82 @@ function useDocumentScroll(store: TabsStore, id: TabId, location: Location | und
   return root;
 }
 
-/** Visibility belongs to the slot, not its page. Switching ordinary tabs doesn't call the page renderer again. */
-function PageContent({ id, location, renderPage, pageKey }: PageTab & Pick<Slot, 'renderPage' | 'pageKey'>) {
-  const tab = { id, location };
-  return <Fragment key={`${pageKey?.(tab) ?? location.key}|${String(location.generation)}`}>{renderPage(tab)}</Fragment>;
+/**
+ * One page the slot draws, in an element of its own that the slot keys by the page's key: a page that was waiting is shown by changing this element's `data-page-layer`, and so it is neither drawn again nor moved.
+ * `held`: the page the tab left, still on screen. `staged`: the page the tab moved to, drawn but not shown (its effects run, so it loads), hidden from the eye, the keyboard and assistive technology. `shown`: the page on screen when nothing waits.
+ * A page that waits is given what it tells the host that it settled with; the page that is held is given none.
+ */
+function Layer({ layer, id, location, renderPage, release }: PageTab & Pick<Slot, 'renderPage'> & { readonly layer: 'held' | 'staged' | 'shown'; readonly release: () => void }) {
+  const staged = layer === 'staged';
+  return (
+    <div className={styles.layer} data-page-layer={layer} inert={staged} aria-hidden={staged ? true : undefined}>
+      <SettleContext value={layer === 'held' ? null : release}>{renderPage({ id, location })}</SettleContext>
+    </div>
+  );
 }
 
-/** One mounted page. It reads its own tab's location, so a route change in another tab does not render it. */
+/** The page a tab keeps on screen while the one it moved to loads: where it was, and the key it was drawn under. */
+type Held = { readonly key: string; readonly location: Location };
+
+/** The page of the slot as the last render saw it, and the one that is held (`PAGE_HOLD_MS`). */
+type Track = { readonly key: string; readonly location: Location; readonly held: Held | null };
+
+/**
+ * What the slot tracks after a render. A tab on screen that moves to another page keeps the page it had (`held`), unless the page it had was an extension view, which is drawn from its own lease and is not held, or the page it moves to is one. A page that moves again
+ * is the page that waits, and the held page stays. A tab that is not on screen holds nothing. A tab that moves back to the held page holds nothing: that page is the page again. The same key with another location is the same page, given its new location.
+ */
+function follow(track: Track, now: { readonly key: string; readonly location: Location }, holding: boolean): Track {
+  let held = holding ? track.held : null;
+  if (track.key !== now.key) {
+    held = holding && track.location.route.kind !== 'extension-view' ? (held ?? { key: track.key, location: track.location }) : null;
+  }
+
+  if (held?.key === now.key) {
+    held = null;
+  }
+
+  return held === track.held && track.key === now.key && track.location === now.location ? track : { ...now, held };
+}
+
+/** Visibility belongs to the slot, not its page. Switching ordinary tabs doesn't call the page renderer again. */
 function PageSlot({ id, visible, layout, renderPage, pageKey }: Slot) {
   const store = useTabs();
   const location = useLocation(store, id);
-  const root = useDocumentScroll(store, id, location, visible, layout);
-  const [memory] = useState(() => new Map<string, Remembered>());
+  const key = location === undefined ? undefined : `${pageKey?.({ id, location }) ?? location.key}|${String(location.generation)}`;
   const ordinary = location?.route.kind !== 'extension-view';
+  const [track, setTrack] = useState<Track | null>(() => (location === undefined || key === undefined ? null : { key, location, held: null }));
+  // The slot says what it draws in the render that moves the tab, so the old page is never taken off in a commit of its own: the new page is drawn beside it in the same one (state from a render, `useState`'s own pattern).
+  let tracked = track;
+  if (location !== undefined && key !== undefined) {
+    tracked = track === null ? { key, location, held: null } : follow(track, { key, location }, visible && ordinary);
+    if (tracked !== track) {
+      setTrack(tracked);
+    }
+  }
+
+  const held = tracked?.held ?? null;
+  const release = useCallback(() => {
+    setTrack((before) => (before?.held ? { ...before, held: null } : before));
+  }, []);
+  const holding = held !== null;
+  // One deadline for the hold, from the first move: a page the tab moves to meanwhile replaces the one that waits, and never makes the page that is held stay longer than `PAGE_HOLD_MS`.
+  useEffect(() => {
+    if (!holding) {
+      return undefined;
+    }
+
+    const timer = setTimeout(release, PAGE_HOLD_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [holding, release]);
+
+  // The offset of the region is the offset of the page on screen: the old page does not jump to the top while it is held.
+  const root = useDocumentScroll(store, id, held?.location ?? location, visible, layout);
+  const [memory] = useState(() => new Map<string, Remembered>());
   useScrollRestore(root, memory, visible && ordinary);
   // Activity keeps hidden DOM and state. A mounted peer must actually unmount when its tab is no longer in front.
-  if (location === undefined || (location.route.kind === 'extension-view' && !visible)) {
+  if (location === undefined || key === undefined || (location.route.kind === 'extension-view' && !visible)) {
     return null;
   }
 
@@ -182,13 +243,15 @@ function PageSlot({ id, visible, layout, renderPage, pageKey }: Slot) {
         data-layout={layout}
         data-page-slot=""
         data-tab-id={id}
+        data-holding={holding ? '' : undefined}
         onScrollCapture={(event) => {
           if (ordinary && event.target instanceof Element && event.target !== event.currentTarget) {
             remember(event.currentTarget, event.target, memory);
           }
         }}
       >
-        <PageContent id={id} location={location} renderPage={renderPage} pageKey={pageKey} />
+        {held === null ? null : <Layer key={held.key} layer="held" id={id} location={held.location} renderPage={renderPage} release={release} />}
+        <Layer key={key} layer={holding ? 'staged' : 'shown'} id={id} location={location} renderPage={renderPage} release={release} />
       </div>
     </Activity>
   );

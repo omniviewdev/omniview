@@ -32,6 +32,11 @@ type TreeProps = {
    * Absent: nobody listens.
    */
   readonly onOpenChange?: ((open: readonly string[]) => void) | undefined;
+  /**
+   * The pointer rests on an entry or leaves it (a mouse or a pen, never a touch), or the focus arrives at it or leaves it: the entry's id, and `on` or `off`. An entry that may be chosen soon, told before it is: the host may get its page ready. It says nothing of
+   * groups, keeps no state and starts no timer here, and a hover draws nothing: the host does the timing. Absent: nobody listens.
+   */
+  readonly onIntent?: ((id: string, phase: 'on' | 'off') => void) | undefined;
 };
 
 type RowProps = {
@@ -53,6 +58,7 @@ type RowProps = {
   readonly onToggle: (id: string) => void;
   readonly onFocusRow: (id: string) => void;
   readonly onChoose: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
+  readonly onIntent: ((id: string, phase: 'on' | 'off') => void) | undefined;
 };
 
 /**
@@ -102,8 +108,10 @@ function StatusBadge({ role, label }: ShellRowStatus) {
 }
 
 // A row is named by its text, the label, the count and the badge's label (WCAG 2.5.3: the name contains the visible text), and so a screen reader hears "Label 89", for an approximate count "Label about 89", and for a badge "Label 89 Needs sign-in".
-function Row({ id, label, icon, visual, count, status, tone, level, position, setSize, expandable, expanded, selected, isStop, auxiliary, onToggle, onFocusRow, onChoose }: RowProps) {
+function Row({ id, label, icon, visual, count, status, tone, level, position, setSize, expandable, expanded, selected, isStop, auxiliary, onToggle, onFocusRow, onChoose, onIntent }: RowProps) {
   const text = count === undefined ? undefined : countText(count);
+  // Intent is told for an entry, never for a group (a group opens no page), and by what the pointer and the focus do: nothing is kept here, so resting on a row draws nothing and renders nothing.
+  const intent = expandable ? undefined : onIntent;
   return (
     <li
       role="treeitem"
@@ -120,6 +128,20 @@ function Row({ id, label, icon, visual, count, status, tone, level, position, se
       aria-selected={selected}
       onFocus={() => {
         onFocusRow(id);
+        intent?.(id, 'on');
+      }}
+      onBlur={intent === undefined ? undefined : () => {
+        intent(id, 'off');
+      }}
+      onPointerEnter={intent === undefined ? undefined : (event) => {
+        if (event.pointerType !== 'touch') {
+          intent(id, 'on');
+        }
+      }}
+      onPointerLeave={intent === undefined ? undefined : (event) => {
+        if (event.pointerType !== 'touch') {
+          intent(id, 'off');
+        }
       }}
       onMouseDown={auxiliary ? (event) => {
         if (dispositionOf(event, { platform: platformOf(navigator) }) === 'background') {
@@ -174,7 +196,7 @@ const NO_GROUPS: ReadonlySet<string> = new Set();
  * Choosing an entry (a click, Enter or Space) tells the host which one; the tree does not move the current entry itself: the host registers the page
  * it opened, and that entry becomes current. Kit part it should become: Tree.
  */
-export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange }: TreeProps) {
+export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent }: TreeProps) {
   const [state, setState] = useState<TreeState>(() => {
     const recalled = memory?.recall(memoryKey);
     return { open: recalled?.open ?? revealed(nodes, open ?? [], current), stop: undefined, seeded: recalled?.seeded ?? NO_GROUPS };
@@ -278,6 +300,7 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
           onToggle={onToggle}
           onFocusRow={onFocusRow}
           onChoose={onChoose}
+          onIntent={onIntent}
         />
       ))}
     </ul>

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { VisualSourceProvider } from '@omniviewdev/kit';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTreeMemory } from './core/tree';
@@ -469,5 +469,78 @@ describe('a group that says it starts open (`expanded`, KL7)', () => {
 
     expect(screen.getByRole('treeitem', { name: 'Deepest' })).toBeInTheDocument();
     expect(screen.getByRole('treeitem', { name: 'Level 1' })).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
+describe('the intent of an entry (a pointer that rests, a focus): told to the host, never drawn', () => {
+  const nodes = [group('things', 'Things', [entry('a', 'Alpha', 1), entry('b', 'Beta', 2)]), group('more', 'More', [entry('c', 'Gamma', 3)])];
+
+  it('tells it when the pointer enters an entry and when it leaves, for a mouse and a pen, and never for a touch', () => {
+    const onIntent = vi.fn();
+    renderTree(nodes, { onIntent });
+    const alpha = screen.getByRole('treeitem', { name: 'Alpha 1' });
+
+    fireEvent.pointerEnter(alpha, { pointerType: 'mouse' });
+    fireEvent.pointerLeave(alpha, { pointerType: 'mouse' });
+    fireEvent.pointerEnter(alpha, { pointerType: 'pen' });
+    fireEvent.pointerLeave(alpha, { pointerType: 'pen' });
+    fireEvent.pointerEnter(alpha, { pointerType: 'touch' });
+    fireEvent.pointerLeave(alpha, { pointerType: 'touch' });
+
+    expect(onIntent.mock.calls).toEqual([['a', 'on'], ['a', 'off'], ['a', 'on'], ['a', 'off']]);
+  });
+
+  it('tells it when an entry gets the focus and loses it', () => {
+    const onIntent = vi.fn();
+    renderTree(nodes, { onIntent });
+
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Beta 2' }).focus();
+    });
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Alpha 1' }).focus();
+    });
+
+    expect(onIntent.mock.calls).toEqual([['b', 'on'], ['b', 'off'], ['a', 'on']]);
+  });
+
+  it('is told of entries and not of groups: a group opens or closes, it opens no page', () => {
+    const onIntent = vi.fn();
+    renderTree(nodes, { onIntent });
+    const things = screen.getByRole('treeitem', { name: 'Things' });
+
+    fireEvent.pointerEnter(things, { pointerType: 'mouse' });
+    act(() => {
+      things.focus();
+    });
+
+    expect(onIntent).not.toHaveBeenCalled();
+  });
+
+  it('is not a change of the tree: the tree draws nothing again when the pointer rests on an entry', () => {
+    const onIntent = vi.fn();
+    const { container } = renderTree(nodes, { onIntent });
+    const before = container.innerHTML;
+    const alpha = screen.getByRole('treeitem', { name: 'Alpha 1' });
+    const watch = new MutationObserver(() => undefined);
+    watch.observe(container, { attributes: true, childList: true, subtree: true, characterData: true });
+
+    fireEvent.pointerEnter(alpha, { pointerType: 'mouse' });
+    fireEvent.pointerLeave(alpha, { pointerType: 'mouse' });
+
+    expect(watch.takeRecords()).toEqual([]);
+    watch.disconnect();
+    expect(container.innerHTML).toBe(before);
+    expect(onIntent).toHaveBeenCalledTimes(2);
+  });
+
+  it('is a tree like any other when its host does not listen', () => {
+    renderTree(nodes);
+    const alpha = screen.getByRole('treeitem', { name: 'Alpha 1' });
+
+    expect(() => {
+      fireEvent.pointerEnter(alpha, { pointerType: 'mouse' });
+      fireEvent.pointerLeave(alpha, { pointerType: 'mouse' });
+    }).not.toThrow();
   });
 });
