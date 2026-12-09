@@ -296,7 +296,7 @@ func (b *credentialBinds) bindTimeout() time.Duration {
 // under the gate of their writes, so that what the manager holds of the plugin's bindings goes with them (CredentialRecords.erase).
 func (pm *pluginManager) SetCredentialRecords(records *CredentialRecords) {
 	b := &pm.credentialBinds
-	b.stored = newStoredCredentials(records, pm.pinnedCredentialDeclarations)
+	b.stored = newStoredCredentials(records, pm.credentialTypes)
 	b.issued = newIssuedCredentials(records, b.processOf, func() credentialhost.LeaseSource { return b.source })
 	b.source = &credentialRouter{stored: b.stored, issued: b.issued.Cache(), pins: b}
 	b.stored.replaced = b.issued.parentReplaced
@@ -317,12 +317,23 @@ func (b *credentialBinds) processOf(pluginID string) (credentialProcess, bool) {
 	return process, bound
 }
 
+// slotTakes says whether the slot that a use was made through (Requester.Slot) takes a lease of the type, by the declarations that the
+// plugin's current bind pinned: a plugin that has none takes nothing.
+func (b *credentialBinds) slotTakes(who credentialhost.Requester, typeID string) bool {
+	process, bound := b.processOf(who.Plugin)
+	return bound && slotAccepts(process.declarations, who.Slot, typeID)
+}
+
 // credentialsErased is what the manager does when the credential records erase a plugin's records (CredentialRecords.erase): it
-// drops what it holds of the plugin's bindings, and the lease cache forgets the plugin's recipes and the recipes that name it as
-// their issuer, which the records erased with them.
+// drops what it holds of the plugin's bindings, and what this run remembers of the plugin's grants that a target rejected, and the lease
+// cache forgets the entries that the plugin had as the consumer of a recipe and the recipes that name it as their issuer, which the
+// records erased. The credentials that the plugin's bindings named are the host's and stay.
 func (pm *pluginManager) credentialsErased(pluginID string) {
 	b := &pm.credentialBinds
 	b.drop(pluginID)
+	if b.stored != nil {
+		b.stored.forgetGrants(pluginID)
+	}
 	if issued := b.issued; issued != nil {
 		issued.forgetPlugin(pluginID)
 	}
@@ -467,10 +478,14 @@ func (pm *pluginManager) retireCredential(id string) bool {
 }
 
 // endCredential ends a bind that has left the holder: the steps of retireCredential after the first, whoever ended it, the
-// host or the plugin.
+// host or the plugin. What this run remembers of the plugin's grants that a target rejected ends with the bind: what the plugin reads next
+// it reads through the references of a bind that is new (StoredCredentials.forgetGrants).
 func (pm *pluginManager) endCredential(id string, process credentialProcess) {
 	process.client.Fence()
 	process.credentials.Close()
+	if stored := pm.credentialBinds.stored; stored != nil {
+		stored.forgetGrants(id)
+	}
 	pm.credentialBinds.stopping.Add(1)
 	go func() {
 		defer pm.credentialBinds.stopping.Done()

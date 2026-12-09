@@ -260,90 +260,98 @@ func slotDeclared(inventory credential.Inventory, slot string) bool {
 	return slices.ContainsFunc(inventory.Slots, func(declared credential.Slot) bool { return declared.Name == slot })
 }
 
-// credentialTypesOf is the type of each credential that the view's plugin has, as the metadata of its record says: one read of
-// the store, with no secret. The recipes of the credentials that plugins issue (credential_issued.go) are among them, with the type
-// that their issuer produces, and are told again as the second answer, for the check of their issuer. A record that is not in a
-// layout that this host reads is left out, so that it can be bound to nothing. A record that fails authentication does not fail
-// the read: it is left out as well, and its id is in the third answer, so that what is bound to it is told from what is bound to a
-// credential that is gone.
-func credentialTypesOf(ctx context.Context, view *OwnerRecords) (
-	map[credentialhost.CredentialID]string, map[credentialhost.CredentialID]issuedMeta, map[credentialhost.CredentialID]struct{}, error,
-) {
-	summaries, err := view.ListWithDamaged(ctx, credentialstore.KindCredential)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	typesOf := make(map[credentialhost.CredentialID]string, len(summaries))
-	recipes := make(map[credentialhost.CredentialID]issuedMeta)
-	damaged := make(map[credentialhost.CredentialID]struct{})
-	for _, summary := range summaries {
-		id := credentialhost.CredentialID(summary.ID)
-		if summary.Damaged {
-			damaged[id] = struct{}{}
-			continue
-		}
-		if meta, ok := decodeStoredMeta(summary.Kind, summary.Meta); ok {
-			typesOf[id] = meta.typeID
-		} else if recipe, issued := decodeIssuedMeta(summary.Kind, summary.Meta); issued {
-			typesOf[id], recipes[id] = recipe.typeID, recipe
-		}
-	}
-	return typesOf, recipes, damaged, nil
+// credentialFinding says what the host found when it read the record under a credential's id.
+type credentialFinding uint8
+
+const (
+	// credentialGone: there is no such credential: no record is held under the id, or the one that is is not one that this host reads (it
+	// is in another layout, is not a credential, or is a recipe whose secret cannot be read), so that it can be bound to nothing.
+	credentialGone credentialFinding = iota
+	// credentialStored: a credential that a person entered.
+	credentialStored
+	// credentialRecipe: the recipe of a credential that a plugin issues (credential_issued.go).
+	credentialRecipe
+	// credentialDamaged: the record is there and fails authentication, so that nothing is known of it but its id.
+	credentialDamaged
+)
+
+// hostCredential is what the host's record of a credential says of it, from its metadata (and, for a recipe, its secret, which holds
+// the names of its inputs): what a binding, and the input of a recipe, are checked against. It holds no material.
+type hostCredential struct {
+	finding credentialFinding
+	typeID  string
+	// recipe is what the record of a recipe says, and is zero for any other finding.
+	recipe issuedMeta
 }
 
-// bindingsAdmitted says whether every credential that a set binds is one that the plugin has, of a type that its slot takes, by
-// what the store says now, and, for a recipe, whose issuer still declares what it was made for, the names of its inputs included (the
-// record of a recipe that has inputs is read whole for them). A credential that is gone and one
-// that was never the plugin's (the door does not tell them apart) are a no: the start that asked is refused, and is not started on
-// the set that was attached before. A credential that is the plugin's and fails authentication is not a no, and is told apart: the
-// error is credentialstore.ErrRecordDamaged, for the start to be refused as one whose credential is damaged. A recipe whose issuer
-// plugin is not running is not a no either: the error is ErrCredentialIssuerNotBound, for the start to be refused as one whose
-// issuer is unavailable, which a no of another credential of the set takes the place of. A store that cannot be read says nothing
-// of the credentials: the error that it answered with comes back, for the start to be refused as one that cannot read it.
-func (pm *pluginManager) bindingsAdmitted(
-	ctx context.Context, stored *StoredCredentials, pluginID string, inventory credential.Inventory,
-	desired map[string]credentialhost.CredentialID,
-) (bool, error) {
-	view, err := stored.records.OwnerView(ctx, pluginID)
-	if err != nil {
-		return false, err
+// credentialAt reads the host's record of the credential under the id, and says what it is: one read of the store, by id. The material
+// that the read decrypts is wiped at once and never leaves it. A store that cannot be read is the error that it answered with: the
+// credential's own state is no failure.
+func credentialAt(ctx context.Context, view *OwnerRecords, id credentialhost.CredentialID) (hostCredential, error) {
+	var none issuedMeta
+	gone := hostCredential{finding: credentialGone, typeID: "", recipe: none}
+	record, err := view.Get(ctx, string(id))
+	switch {
+	case errors.Is(err, credentialstore.ErrNotFound), errors.Is(err, credentialstore.ErrInvalid):
+		return gone, nil
+	case errors.Is(err, credentialstore.ErrRecordDamaged):
+		return hostCredential{finding: credentialDamaged, typeID: "", recipe: none}, nil
+	case err != nil:
+		return gone, err
 	}
-	typesOf, recipes, damaged, err := credentialTypesOf(ctx, view)
+	defer record.Wipe()
+	if meta, ok := decodeStoredMeta(record.Kind, record.Meta); ok {
+		return hostCredential{finding: credentialStored, typeID: meta.typeID, recipe: none}, nil
+	}
+	recipe, issued := decodeIssuedMeta(record.Kind, record.Meta)
+	if !issued {
+		return gone, nil
+	}
+	var readable bool
+	if recipe.parameters, recipe.inputs, readable = decodeIssuedSecret(record.Secret(), recipe.parameterCount, recipe.inputCount); !readable {
+		return gone, nil
+	}
+	return hostCredential{finding: credentialRecipe, typeID: recipe.typeID, recipe: recipe}, nil
+}
+
+// bindingsAdmitted says whether every credential that a set binds is one that the host has, of a type that its slot takes, by what the
+// store says now, and, for a recipe, whose issuer still declares what it was made for, the names of its inputs included. A credential that
+// is gone is a no: the start that asked is refused, and is not started on the set that was attached before. A credential that fails
+// authentication is not a no, and is told apart: the error is credentialstore.ErrRecordDamaged, for the start to be refused as one whose
+// credential is damaged. A recipe whose issuer plugin is not running is not a no either: the error is ErrCredentialIssuerNotBound, for
+// the start to be refused as one whose issuer is unavailable, which a no of another credential of the set takes the place of. A store
+// that cannot be read says nothing of the credentials: the error that it answered with comes back, for the start to be refused as one
+// that cannot read it. Only the credentials that the set names are read (at most maxCredentialSources, one read each), and no other: the
+// host holds the credentials of every plugin, and a start reads none that is not its own.
+func (pm *pluginManager) bindingsAdmitted(
+	ctx context.Context, stored *StoredCredentials, inventory credential.Inventory, desired map[string]credentialhost.CredentialID,
+) (bool, error) {
+	view, err := stored.records.HostView(ctx)
 	if err != nil {
 		return false, err
 	}
 	admitted, issuerDown := true, false
 	for slot, id := range desired {
-		if _, isDamaged := damaged[id]; isDamaged {
+		found, readErr := credentialAt(ctx, view, id)
+		switch {
+		case readErr != nil:
+			return false, readErr
+		case found.finding == credentialDamaged:
 			return false, credentialstore.ErrRecordDamaged
-		}
-		typeID, found := typesOf[id]
-		if !found || !slotAccepts(inventory, slot, typeID) {
+		case found.finding == credentialGone || !slotAccepts(inventory, slot, found.typeID):
 			admitted = false
 			continue
+		case found.finding == credentialStored:
+			continue
 		}
-		if recipe, issued := recipes[id]; issued {
-			switch process, bound := pm.credentialBinds.processOf(recipe.issuerPlugin); {
-			case !bound:
-				issuerDown = true
-			default:
-				declared, declares := issuerDeclared(process.declarations, recipe.issuer)
-				if !declares || !recipeServed(declared, recipe) {
-					admitted = false
-					continue
-				}
-				if recipe.inputCount == 0 {
-					continue
-				}
-				// Only the number of the inputs is in the listing: an issuer that renamed an input and kept their number serves no
-				// recipe that names the old one, which every lease would be refused for, so that the start is refused as well.
-				declaring, readErr := pm.IssuedCredentials().declaresRecipe(ctx, view, id, declared)
-				if readErr != nil {
-					return false, readErr
-				}
-				if !declaring {
-					admitted = false
-				}
+		switch process, bound := pm.credentialBinds.processOf(found.recipe.issuerPlugin); {
+		case !bound:
+			issuerDown = true
+		default:
+			// The issuer renamed an input and kept their number: it serves no recipe that names the old one, which every lease would be
+			// refused for, so that the start is refused as well.
+			if declared, declares := issuerDeclared(process.declarations, found.recipe.issuer); !declares || !recipeServed(declared, found.recipe) {
+				admitted = false
 			}
 		}
 	}
@@ -752,7 +760,7 @@ func (pm *pluginManager) loadBindingRecords(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	summaries, err := view.ListWithDamaged(ctx, credentialstore.KindBinding)
+	summaries, err := view.ListWithDamaged(ctx)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -791,7 +799,7 @@ func listBindings(ctx context.Context, view *OwnerRecords, pluginID, connectionI
 	ids := []string{bindingRecordID(pluginID, connectionID)}
 	var listed []CredentialBinding
 	if connectionID == "" {
-		summaries, err := view.ListWithDamaged(ctx, credentialstore.KindBinding)
+		summaries, err := view.ListWithDamaged(ctx)
 		if err != nil {
 			return nil, err
 		}

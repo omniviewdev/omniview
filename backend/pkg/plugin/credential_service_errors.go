@@ -121,6 +121,9 @@ func storedReasonWordsFor(keychain bool) map[StoredReason]credentialText {
 		StoredReasonOwedListUnreadable: storeWords("CREDENTIAL_ERASURE_LIST_UNREADABLE",
 			"Omniview cannot read the list of credentials that are still to be erased after plugin uninstalls, so no "+
 				"plugin's credentials can be read or saved until it can. "+resetWays(keychain)),
+		StoredReasonLegacyRecords: storeWords("CREDENTIAL_STORE_LEGACY_RECORDS",
+			"The credential store holds credentials that an earlier version of Omniview kept for one plugin each, which this version does not "+
+				"read. Reset the credential store to start again: "+resetThenEnter(keychain)),
 		StoredReasonRecordUnreadable: credentialText{
 			kind: apperror.TypeCredentialStoreUnavailable, status: http.StatusFailedDependency, code: "CREDENTIAL_RECORD_UNREADABLE",
 			title:  "Credential unreadable",
@@ -160,6 +163,15 @@ func updateOrReset(keychain bool) string {
 		return "Update Omniview, or reset the credential store, which " + resetErases + " so that you can enter them again."
 	}
 	return "Update Omniview, or reset the credential store, which " + resetErases + resetWithoutKeychain
+}
+
+// resetThenEnter is the end of a sentence that tells a person to reset the credential store: what the reset erases, and what comes after
+// it, which is to enter credentials again where the installation has a keychain to keep them in and nothing where it has none.
+func resetThenEnter(keychain bool) string {
+	if keychain {
+		return "it " + resetErases + ", and you can then enter them again."
+	}
+	return "it " + resetErases + resetWithoutKeychain
 }
 
 // bindingReasonWords is the words of every reason of a CredentialBindingError, one row for each BindingReason there is.

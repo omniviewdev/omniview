@@ -126,6 +126,7 @@ func TestEveryReasonIsToldWithItsOwnCodeAndASentence(t *testing.T) {
 	mayNameTheReset := map[string]bool{
 		"CREDENTIAL_KEY_MISSING": true, "CREDENTIAL_KEYCHAIN_MISMATCH": true, "CREDENTIAL_STORE_DAMAGED": true,
 		"CREDENTIAL_STORE_UNSUPPORTED_VERSION": true, "CREDENTIAL_ERASURE_OWED": true, "CREDENTIAL_ERASURE_LIST_UNREADABLE": true,
+		"CREDENTIAL_STORE_LEGACY_RECORDS": true,
 	}
 	codes := map[string]string{}
 	remember := func(code, reason string) {
@@ -219,6 +220,16 @@ type scriptedManager struct {
 
 func (m *scriptedManager) StoredCredentials() *StoredCredentials { return nil }
 
+func (m *scriptedManager) IssuedCredentials() *IssuedCredentials { return nil }
+
+func (m *scriptedManager) CredentialBindings(context.Context, string, string) ([]CredentialBinding, error) {
+	return nil, nil
+}
+
+func (m *scriptedManager) CheckCredentialBinding(context.Context, string, string, credentialhost.CredentialID) error {
+	return nil
+}
+
 func (m *scriptedManager) SetCredentialBinding(
 	context.Context, string, string, string, credentialhost.CredentialID, BindingApply,
 ) (BindingOutcome, error) {
@@ -274,6 +285,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 				manager := &scriptedManager{outcome: row.outcome, err: row.err}
 				events := &testRecordingEmitter{}
 				service := NewCredentialService(manager, events, nil)
+				service.grants = allGrants{}
 				var result CredentialBindingResult
 				var err error
 				change := BindingChangeSet
@@ -306,6 +318,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 
 	manager := &scriptedManager{outcome: BindingOutcome{Applied: BindingRestarted, Restart: restart}}
 	service := NewCredentialService(manager, &testRecordingEmitter{}, nil)
+	service.grants = allGrants{}
 	result, err := service.SetCredentialBinding(t.Context(), "plugin", "conn", "api", "cred", BindingApplyModeNow)
 	require.NoError(t, err)
 	require.Equal(t, BindingResultRestarted, result.Result)
@@ -320,7 +333,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 // A choice of when a binding applies that is not one of the two is refused before the manager is asked.
 func TestAChoiceOfWhenABindingAppliesThatIsNotOneOfTheTwoIsRefused(t *testing.T) {
 	manager := &scriptedManager{}
-	service := NewCredentialService(manager, &testRecordingEmitter{}, nil)
+	service := NewCredentialService(manager, &testRecordingEmitter{}, &answeringApprover{answer: nil})
 	for _, apply := range []BindingApplyMode{"", "later", "NOW"} {
 		_, err := service.SetCredentialBinding(t.Context(), "plugin", "conn", "api", "cred", apply)
 		require.Equal(t, "CREDENTIAL_BINDING_APPLY_INVALID", asAppError(t, err).Code)
@@ -369,7 +382,7 @@ func TestTheTypesThatHoldMaterialPrintNoneOfIt(t *testing.T) {
 // already told, and that gets to be told later, says nothing new. It is told to nobody, and it does not replace what was told.
 func TestAStatusThatWasReadBeforeOneThatWasToldIsNeverToldAfterIt(t *testing.T) {
 	events := &testRecordingEmitter{}
-	service := NewCredentialService(&scriptedManager{}, events, nil)
+	service := NewCredentialService(&scriptedManager{}, events, &answeringApprover{answer: nil})
 	usable := CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone}
 	locked := CredentialStoreStatus{Usable: false, Reason: StoredReasonCustodyLocked, Recovery: StoreRecoveryRetry}
 
@@ -385,13 +398,17 @@ func TestAStatusThatWasReadBeforeOneThatWasToldIsNeverToldAfterIt(t *testing.T) 
 	require.Equal(t, []any{usable}, events.getEvents()[1].data, "a later read is told as any change is")
 }
 
-// stateStore is a store that answers only the state that it is in, which is all that a read of the status asks of it.
+// stateStore is a store that answers the state that it is in, and holds no record, which is all that a read of the status asks of it.
 type stateStore struct {
 	recordStore
 	state credentialstore.State
 }
 
 func (s stateStore) State() credentialstore.State { return s.state }
+
+func (s stateStore) ListWithDamaged(context.Context, string, credentialstore.Kind) ([]credentialstore.Summary, error) {
+	return nil, nil
+}
 
 // The reads of the status are numbered in the order in which the store was looked at, which no caller can change: a read that waits for
 // the records waits behind the one that has them, and gets the number after it, whatever else is under way.

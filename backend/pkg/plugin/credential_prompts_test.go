@@ -182,9 +182,9 @@ func TestEveryReadThatIsMadeForAPluginNeverLetsTheKeychainPrompt(t *testing.T) {
 func TestWhatAPersonAsksOfTheCredentialsMayPrompt(t *testing.T) {
 	f, id, notes := promptedFixture(t)
 
-	_, err := f.stored.List(context.Background(), storedPluginA)
+	_, err := f.stored.List(context.Background())
 	require.NoError(t, err)
-	_, err = f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("another-secret"))
+	_, err = f.stored.Replace(context.Background(), id, tokenMaterial("another-secret"))
 	require.NoError(t, err)
 
 	notes.require(t, true, true)

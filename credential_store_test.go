@@ -252,7 +252,7 @@ func plantRecords(
 	store, err := credentialstore.Open(context.Background(), root, custody, time.Now)
 	require.NoError(t, err)
 	for _, id := range pluginIDs {
-		record := credentialstore.Record{ID: id + "-record", Owner: id, Kind: credentialstore.KindCredential}.
+		record := credentialstore.Record{ID: id + "-record", Owner: id, Kind: credentialstore.KindBinding}.
 			WithSecret([]byte(id + "-secret"))
 		require.NoError(t, store.Put(context.Background(), record))
 	}
@@ -561,7 +561,7 @@ func TestTheWiringMainPerformsErasesAndOwesThroughARealManager(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(root.ResolvePath(""), "credentials.owed"))
 
 	// The key goes: the uninstall of a plugin that has records completes, and the erasure is on the list.
-	require.NoError(t, store.Put(context.Background(), credentialstore.Record{ID: "again", Owner: "flux", Kind: credentialstore.KindCredential}.WithSecret([]byte("again-secret"))))
+	require.NoError(t, store.Put(context.Background(), credentialstore.Record{ID: "again", Owner: "flux", Kind: credentialstore.KindBinding}.WithSecret([]byte("again-secret"))))
 	putKeyBack := removeKey(t, root)
 	_, err = manager.InstallPluginFromPath(pluginArchive(t, "flux"))
 	require.NoError(t, err)
@@ -611,7 +611,7 @@ func TestTheRecordsTheWiringReturnsSettleWhatAnUninstallOwedBeforeTheFirstAccess
 	view, err = door.OwnerView(ctx, "flux")
 
 	require.NoError(t, err, "the store can be read, and the first access erases first")
-	summaries, err := view.List(ctx, "")
+	summaries, err := view.List(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, summaries, "none of what the old plugin left is the new one's")
 	_, err = view.Get(ctx, "flux-record")

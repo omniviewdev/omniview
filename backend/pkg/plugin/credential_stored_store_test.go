@@ -25,40 +25,42 @@ import (
 // the ways that it can not, an erasure that an uninstall owed, a list of those that cannot be relied on, an uninstall, a store
 // whose writes are held up or fail, and the changes of one credential made at once.
 
-func TestCredentialsRevisionsAndTheNeedsAttentionStatusSurviveARestartAndNeverGoBackwards(t *testing.T) {
+func TestCredentialsRevisionsSurviveARestartAndNeverGoBackwardsAndARejectionDoesNot(t *testing.T) {
 	f := newStoredFixture(t, storedPluginA)
 	ctx := context.Background()
 	id := f.createToken(storedPluginA, "secret-one")
-	_, err := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two"))
+	_, err := f.stored.Replace(ctx, id, tokenMaterial("secret-two"))
 	require.NoError(t, err)
-	_, err = f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-three"))
+	_, err = f.stored.Replace(ctx, id, tokenMaterial("secret-three"))
 	require.NoError(t, err)
 	lease, err := f.lease(storedPluginA, id)
 	require.NoError(t, err)
 	require.NoError(t, f.stored.Reject(ctx, who(storedPluginA), id, lease.Handle, lease.Revision))
 	f.stored.Release(lease)
 	gone := f.createToken(storedPluginA, "secret-gone")
-	require.NoError(t, f.stored.Delete(ctx, storedPluginA, gone))
+	require.NoError(t, f.stored.Delete(ctx, gone))
 	before := f.info(storedPluginA, id)
-	require.EqualValues(t, 4, before.Revision, "made at 1, replaced twice and then marked")
-	require.Equal(t, CredentialNeedsAttention, before.Status)
+	require.EqualValues(t, 3, before.Revision, "made at 1, replaced twice, and a rejection writes no revision")
+	require.Equal(t, CredentialReady, before.Status)
+	require.True(t, f.stored.Rejected(storedPluginA, id))
 
 	// The host starts again over the same files: a new store, new records, nothing in memory.
 	f.start()
 
 	after := f.info(storedPluginA, id)
 	require.Equal(t, before, after, "what a restart keeps is everything that was listed, the times included")
-	_, err = f.lease(storedPluginA, id)
-	require.ErrorIs(t, err, credentialhost.ErrSignInRequired, "the status survived")
-	next, err := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-four"))
+	require.False(t, f.stored.Rejected(storedPluginA, id), "a rejection is the grant's and this run's: a restart ends it")
+	_, text := f.leased(storedPluginA, id, "token")
+	require.Equal(t, "secret-three", text)
+	next, err := f.stored.Replace(ctx, id, tokenMaterial("secret-four"))
 	require.NoError(t, err)
-	require.EqualValues(t, 5, next, "and the revision goes on from where it was")
+	require.EqualValues(t, 4, next, "and the revision goes on from where it was")
 	revision, text := f.leased(storedPluginA, id, "token")
-	require.EqualValues(t, 5, revision)
+	require.EqualValues(t, 4, revision)
 	require.Equal(t, "secret-four", text)
 
 	f.start()
-	require.EqualValues(t, 5, f.info(storedPluginA, id).Revision)
+	require.EqualValues(t, 4, f.info(storedPluginA, id).Revision)
 	_, err = f.lease(storedPluginA, gone)
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "a credential that was deleted stays deleted")
 	fresh := f.createToken(storedPluginA, "secret-fresh")
@@ -98,14 +100,14 @@ func requireEveryOperationAnswers(t *testing.T, f *storedFixture, id credentialh
 		require.ErrorIs(t, rejectErr, leaseAnswer)
 	}
 
-	_, err := f.stored.List(ctx, storedPluginA)
+	_, err := f.stored.List(ctx)
 	require.Equal(t, reason, unavailableOf(t, err))
-	_, err = f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "l", Material: tokenMaterial("t")})
+	_, err = f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: "l", Material: tokenMaterial("t")})
 	require.Equal(t, reason, unavailableOf(t, err))
-	_, err = f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("t"))
+	_, err = f.stored.Replace(ctx, id, tokenMaterial("t"))
 	require.Equal(t, reason, unavailableOf(t, err))
-	require.Equal(t, reason, unavailableOf(t, f.stored.Rename(ctx, storedPluginA, id, "renamed")))
-	require.Equal(t, reason, unavailableOf(t, f.stored.Delete(ctx, storedPluginA, id)))
+	require.Equal(t, reason, unavailableOf(t, f.stored.Rename(ctx, id, "renamed")))
+	require.Equal(t, reason, unavailableOf(t, f.stored.Delete(ctx, id)))
 }
 
 func TestEachWayTheStoreCannotBeReadIsAnsweredAsDecidedAndTheCredentialsSurviveIt(t *testing.T) {
@@ -178,56 +180,8 @@ func TestACustodyThatIsLockedIsASignInTheUserCanEndAndOneThatLaterIsLockedIsTheS
 	defer expire()
 	_, err = f.stored.Lease(expired, who(storedPluginA), id)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
-	require.ErrorIs(t, f.stored.Delete(ended, storedPluginA, id), context.Canceled, "and so is the API's")
+	require.ErrorIs(t, f.stored.Delete(ended, id), context.Canceled, "and so is the API's")
 	f.flaky.fail(nil)
-}
-
-func TestAnUninstallThatLeftAnErasureOwedRefusesTheNewInstallationTheOldRecordsAndTheSettlementErasesThem(t *testing.T) {
-	f := newStoredFixture(t, storedPluginA, storedPluginB)
-	ctx := context.Background()
-	id := f.createToken(storedPluginA, "secret-of-a")
-	other := f.createToken(storedPluginB, "secret-of-b")
-	keyBack := func() func() keycustody.Custody {
-		_, restore := unreadableStoreRows()[1].damage(t, f.cf) // The key is missing.
-		return restore
-	}()
-	f.start()
-	require.Equal(t, credentialstore.LockedKeyMissing, f.store.State())
-
-	// Plugin A is uninstalled, and the store cannot be read: the uninstall completes, and its erasure is owed.
-	require.NoError(t, f.records.OnPluginUninstalled(ctx, storedPluginA))
-	require.Equal(t, []string{storedPluginA}, owedOnDisk(t, f.svc.Root()))
-
-	// The same plugin ID is installed again. What the one before it left is not its to read, and it is told what it is told of a
-	// credential that is not there; it can make none, and the API says why. Another plugin is refused as the store is.
-	_, err := f.lease(storedPluginA, id)
-	require.ErrorIs(t, err, credentialhost.ErrNotConfigured)
-	_, ok := f.stored.Current(ctx, who(storedPluginA), id)
-	require.False(t, ok)
-	_, _, err = f.stored.Subscribe(ctx, who(storedPluginA), id, func(credential.Replacement) {})
-	require.ErrorIs(t, err, credentialhost.ErrNotConfigured)
-	require.NoError(t, f.stored.Reject(ctx, who(storedPluginA), id, []byte("a-handle-0123456789"), 1))
-	_, err = f.stored.List(ctx, storedPluginA)
-	require.Equal(t, StoredReasonErasureOwed, unavailableOf(t, err))
-	_, err = f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "l", Material: tokenMaterial("t")})
-	require.Equal(t, StoredReasonErasureOwed, unavailableOf(t, err))
-	require.Equal(t, StoredReasonErasureOwed, unavailableOf(t, f.stored.Delete(ctx, storedPluginA, id)))
-	_, err = f.lease(storedPluginB, other)
-	require.ErrorIs(t, err, errStoredInternal, "a plugin that is not owed anything is refused as the store is")
-
-	// The key is put back and the host starts: the erasure is settled before anyone reads the plugin's records.
-	f.custody = keyBack()
-	f.start()
-	_, err = f.lease(storedPluginA, id)
-	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "the record is gone")
-	require.Empty(t, owedOnDisk(t, f.svc.Root()), "and nothing is owed")
-	infos, err := f.stored.List(ctx, storedPluginA)
-	require.NoError(t, err)
-	require.Empty(t, infos)
-	_, text := f.leased(storedPluginB, other, "token")
-	require.Equal(t, "secret-of-b", text, "the other plugin's credential was not touched")
-	fresh := f.createToken(storedPluginA, "secret-new")
-	require.NotEqual(t, id, fresh)
 }
 
 func TestAListOfOwedErasuresThatCannotBeReliedOnRefusesEveryPluginAndEndsWhenItIsRemoved(t *testing.T) {
@@ -246,9 +200,9 @@ func TestAListOfOwedErasuresThatCannotBeReliedOnRefusesEveryPluginAndEndsWhenItI
 		require.ErrorIs(t, err, errStoredInternal, "what is owed is not known, and not known is not nothing")
 		_, ok := f.stored.Current(ctx, who(c.plugin), c.id)
 		require.False(t, ok)
-		_, err = f.stored.List(ctx, c.plugin)
+		_, err = f.stored.List(ctx)
 		require.Equal(t, StoredReasonOwedListUnreadable, unavailableOf(t, err))
-		_, err = f.stored.Replace(ctx, c.plugin, c.id, tokenMaterial("t"))
+		_, err = f.stored.Replace(ctx, c.id, tokenMaterial("t"))
 		require.Equal(t, StoredReasonOwedListUnreadable, unavailableOf(t, err))
 	}
 
@@ -259,31 +213,26 @@ func TestAListOfOwedErasuresThatCannotBeReliedOnRefusesEveryPluginAndEndsWhenItI
 	require.Equal(t, "secret-of-b", text)
 }
 
-func TestAnUninstallErasesThePluginsCredentialsAndALaterLeaseWithTheOldIdIsNotConfigured(t *testing.T) {
+func TestAnUninstallLeavesTheHostsCredentialsAndALaterLeaseWithTheOldIdIsServedAsBefore(t *testing.T) {
 	cf := newCredentialStoreFixtureFor(t, uninstalledPlugin)
 	f := storedOver(t, cf, uninstalledPlugin, keptPlugin)
 	cf.pm.AddUninstallObserver(f.records)
 	ctx := context.Background()
 	id := f.createToken(uninstalledPlugin, "secret-of-flux")
 	kept := f.createToken(keptPlugin, "secret-of-other")
-	f.create(uninstalledPlugin, loginOf(uninstalledPlugin), "a second", material(map[string]string{"user": "u", "secret": "s"}))
 
 	_, err := cf.pm.UninstallPlugin(uninstalledPlugin)
 	require.NoError(t, err)
 
-	_, err = f.lease(uninstalledPlugin, id)
-	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "the old id is nothing")
-	_, ok := f.stored.Current(ctx, who(uninstalledPlugin), id)
-	require.False(t, ok)
-	infos, err := f.stored.List(ctx, uninstalledPlugin)
+	infos, err := f.stored.List(ctx)
 	require.NoError(t, err)
-	require.Empty(t, infos, "every credential of the plugin was erased")
+	require.Len(t, infos, 2, "a credential is the host's: the plugin that declared its type going leaves it")
 	_, text := f.leased(keptPlugin, kept, "token")
-	require.Equal(t, "secret-of-other", text, "and no other plugin's")
+	require.Equal(t, "secret-of-other", text)
+	_, ok := f.stored.Current(ctx, who(keptPlugin), id)
+	require.True(t, ok, "and what a source serves is decided above it, by the binding and the grant")
 	require.Empty(t, owedOnDisk(t, f.svc.Root()))
-	require.Empty(t, filesHolding(t, f.svc.Root(), "secret-of-flux"))
-	_, err = f.stored.Replace(ctx, uninstalledPlugin, id, tokenMaterial("t"))
-	require.ErrorIs(t, err, ErrCredentialNotFound)
+	require.NoError(t, f.stored.Delete(ctx, id), "and a credential whose type nobody declares can be deleted")
 }
 
 // hookedStore is a store with the hooks of a test in front of its reads and its writes, which can hold one up, change what it
@@ -455,7 +404,7 @@ func TestNoNotificationPrecedesTheWriteItReportsAndNoReaderWaitsForAWriter(t *te
 	})
 
 	replaced := writer(func() (uint64, error) {
-		return f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("secret-two"))
+		return f.stored.Replace(context.Background(), id, tokenMaterial("secret-two"))
 	})
 	receive(t, entered, "the writer is inside the store's write")
 
@@ -504,7 +453,7 @@ func TestAChangeThatTheStoreHasAndNobodyWasToldOfIsTheSnapshotAndIsNotToldAgain(
 		return err
 	})
 	replaced := writer(func() (uint64, error) {
-		return f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("secret-two"))
+		return f.stored.Replace(context.Background(), id, tokenMaterial("secret-two"))
 	})
 	receive(t, made, "the store has the write")
 
@@ -515,7 +464,7 @@ func TestAChangeThatTheStoreHasAndNobodyWasToldOfIsTheSnapshotAndIsNotToldAgain(
 	require.NoError(t, receive(t, replaced, "the writer").err)
 	nothingToldYet(t, told, "what the snapshot said is not a change")
 	store.hooks(nil, nil)
-	_, err := f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("secret-three"))
+	_, err := f.stored.Replace(context.Background(), id, tokenMaterial("secret-three"))
 	require.NoError(t, err)
 	require.Equal(t, credential.Replacement{Revision: 3, Status: credential.StatusActive}, receive(t, told, "the change"), "the next change is")
 	nothingToldYet(t, told, "once")
@@ -548,7 +497,7 @@ func TestASubscriptionThatAChangeOvertakesBeforeItRegistersReadsAgainAndLeavesNo
 	}()
 	receive(t, read, "the subscription has read the credential")
 
-	_, err := f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("secret-two"))
+	_, err := f.stored.Replace(context.Background(), id, tokenMaterial("secret-two"))
 	require.NoError(t, err)
 	close(proceed)
 
@@ -559,7 +508,7 @@ func TestASubscriptionThatAChangeOvertakesBeforeItRegistersReadsAgainAndLeavesNo
 		"what it is told is the credential as it is when it registers, which is not what it read first")
 	nothingToldYet(t, told, "the change is in the snapshot")
 	store.hooks(nil, nil)
-	_, err = f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("secret-three"))
+	_, err = f.stored.Replace(context.Background(), id, tokenMaterial("secret-three"))
 	require.NoError(t, err)
 	require.Equal(t, credential.Replacement{Revision: 3, Status: credential.StatusActive}, receive(t, told, "the change"))
 }
@@ -570,28 +519,22 @@ func TestAWriteThatFailsTellsNobodyAndChangesNothing(t *testing.T) {
 	id := f.createToken(storedPluginA, "secret-one")
 	store := f.hooked()
 	_, told, _ := f.watch(storedPluginA, id)
-	lease, err := f.lease(storedPluginA, id)
-	require.NoError(t, err)
-	handle := append([]byte(nil), lease.Handle...)
-	f.stored.Release(lease)
 	store.hooks(nil, func(credentialstore.Record, func() error) error { return credentialstore.ErrIO }) // Not made.
 
-	_, replaceErr := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two"))
-	renameErr := f.stored.Rename(ctx, storedPluginA, id, "renamed")
-	rejectErr := f.stored.Reject(ctx, who(storedPluginA), id, handle, 1)
-	_, createErr := f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "l", Material: tokenMaterial("t")})
+	_, replaceErr := f.stored.Replace(ctx, id, tokenMaterial("secret-two"))
+	renameErr := f.stored.Rename(ctx, id, "renamed")
+	_, createErr := f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: "l", Material: tokenMaterial("t")})
 
 	for _, err := range []error{replaceErr, renameErr, createErr} {
 		require.Equal(t, StoredReasonIO, unavailableOf(t, err))
 	}
-	require.ErrorIs(t, rejectErr, errStoredInternal)
 	nothingToldYet(t, told, "no write was made")
 	store.hooks(nil, nil)
 	info := f.info(storedPluginA, id)
 	require.EqualValues(t, 1, info.Revision)
 	require.Equal(t, CredentialReady, info.Status)
 	require.Equal(t, "a token", info.Label)
-	infos, err := f.stored.List(ctx, storedPluginA)
+	infos, err := f.stored.List(ctx)
 	require.NoError(t, err)
 	require.Len(t, infos, 1, "and no credential was made")
 	_, text := f.leased(storedPluginA, id, "token")
@@ -613,22 +556,22 @@ func TestAWriteThatWasMadeButAnsweredAnIOFailureIsToldWhenTheStoreIsReadAndHasIt
 		return credentialstore.ErrIO // The write is in the store, and the caller was told that it failed.
 	})
 
-	next, err := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two"))
+	next, err := f.stored.Replace(ctx, id, tokenMaterial("secret-two"))
 
 	require.NoError(t, err, "the store has it, so that it is made")
 	require.EqualValues(t, 2, next)
 	require.Equal(t, credential.Replacement{Revision: 2, Status: credential.StatusActive}, receive(t, told, "the change"))
-	made, err := f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "created", Material: tokenMaterial("secret-new")})
+	made, err := f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: "created", Material: tokenMaterial("secret-new")})
 	require.NoError(t, err)
 	require.Equal(t, "created", f.info(storedPluginA, made).Label)
-	require.NoError(t, f.stored.Rename(ctx, storedPluginA, id, "renamed"))
+	require.NoError(t, f.stored.Rename(ctx, id, "renamed"))
 	require.Equal(t, "renamed", f.info(storedPluginA, id).Label)
 	lease, err := f.lease(storedPluginA, id)
 	require.NoError(t, err)
 	require.NoError(t, f.stored.Reject(ctx, who(storedPluginA), id, lease.Handle, 2))
 	f.stored.Release(lease)
 	require.Equal(t, credential.Replacement{Revision: 3, Status: credential.StatusNeedsInteraction}, receive(t, told, "the change"))
-	require.EqualValues(t, 4, puts.Load(), "each write was made once")
+	require.EqualValues(t, 3, puts.Load(), "each write was made once, and the rejection wrote nothing")
 }
 
 func TestAWriteThatFailedAndCannotBeReadBackIsAFailureAndTheNextChangeTellsEveryoneAgain(t *testing.T) {
@@ -652,14 +595,14 @@ func TestAWriteThatFailedAndCannotBeReadBackIsAFailureAndTheNextChangeTellsEvery
 	})
 
 	// The write is made, and it is not known: the caller is told that it failed and nobody is told of it.
-	_, err := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two"))
+	_, err := f.stored.Replace(ctx, id, tokenMaterial("secret-two"))
 	require.Equal(t, StoredReasonIO, unavailableOf(t, err))
 	nothingToldYet(t, told, "what is not known to be made is not told")
 	store.hooks(nil, nil)
 	require.EqualValues(t, 2, f.info(storedPluginA, id).Revision, "the store has it all the same")
 
 	// A watcher that was not told is told of the next change, which has a revision that is greater than any it was told of.
-	next, err := f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-three"))
+	next, err := f.stored.Replace(ctx, id, tokenMaterial("secret-three"))
 	require.NoError(t, err)
 	require.EqualValues(t, 3, next)
 	require.Equal(t, credential.Replacement{Revision: 3, Status: credential.StatusActive}, receive(t, told, "the change"))
@@ -706,11 +649,11 @@ func TestAWriterWaitsForTheGateAndStopsWaitingWhenItsContextEndsWithoutHavingTou
 		return next()
 	})
 	first := writer(func() (uint64, error) {
-		return f.stored.Replace(context.Background(), storedPluginA, id, tokenMaterial("secret-two"))
+		return f.stored.Replace(context.Background(), id, tokenMaterial("secret-two"))
 	})
 	receive(t, entered, "the first writer is inside the store's write, and holds the gate")
 	ctx, cancel := context.WithCancel(context.Background())
-	second := writer(func() (uint64, error) { return f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-never")) })
+	second := writer(func() (uint64, error) { return f.stored.Replace(ctx, id, tokenMaterial("secret-never")) })
 	waitsForTheGate(t, "(*StoredCredentials).Replace")
 
 	cancel()
@@ -740,7 +683,7 @@ func TestARejectionOfALeaseThatAReplacementOvertookWhileItWaitedIsDroppedAndDoes
 		<-release
 		return next()
 	})
-	replaced := writer(func() (uint64, error) { return f.stored.Replace(ctx, storedPluginA, id, tokenMaterial("secret-two")) })
+	replaced := writer(func() (uint64, error) { return f.stored.Replace(ctx, id, tokenMaterial("secret-two")) })
 	receive(t, entered, "the replacement is inside the store's write, and holds the gate")
 	rejected := make(chan error, 1)
 	go func() { rejected <- f.stored.Reject(ctx, who(storedPluginA), id, handle, 1) }()
@@ -779,7 +722,7 @@ type raceRun struct {
 func (r *raceRun) write(t *testing.T, f *storedFixture, id credentialhost.CredentialID, w, n int) {
 	for i := range n {
 		text := fmt.Sprintf("m-%d-%d", w+1, i)
-		revision, err := f.stored.Replace(t.Context(), storedPluginA, id, tokenMaterial(text))
+		revision, err := f.stored.Replace(t.Context(), id, tokenMaterial(text))
 		if err != nil {
 			t.Error("a replacement failed:", err) // The goroutine ends; require is for the goroutine of the test.
 			return

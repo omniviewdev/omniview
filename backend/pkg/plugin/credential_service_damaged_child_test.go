@@ -119,8 +119,9 @@ func TestAUserGetsOutOfADamagedCredentialThroughTheService(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// A plugin's report that a target rejected a credential is told to the windows, which read the list again, and the credential is
-// listed as needing attention until its material is replaced; a report of a credential that needs attention already is told to nobody.
+// A plugin's report that a target rejected a credential is told to the windows as a change of where its lease stands, and the credential is
+// listed as needing attention for that plugin until its material is replaced; a report of a credential that needs attention already is told
+// to nobody.
 func TestAPluginsRejectionOfACredentialIsToldToTheWindowsAndListsTheCredentialAsNeedingAttention(t *testing.T) {
 	c := newServiceChain(t)
 	ctx := t.Context()
@@ -133,19 +134,19 @@ func TestAPluginsRejectionOfACredentialIsToldToTheWindowsAndListsTheCredentialAs
 	require.NoError(t, err)
 	handle, revision := bytes.Clone(lease.Handle), lease.Revision
 	stored.Release(lease)
-	before := len(c.told(EventCredentialChanged))
+	before := len(c.told(EventCredentialLeaseChanged))
 
 	require.NoError(t, stored.Reject(ctx, who, created.ID, handle, revision))
 
-	told := c.told(EventCredentialChanged)
+	told := c.told(EventCredentialLeaseChanged)
 	require.Len(t, told, before+1)
-	require.Equal(t, CredentialChangedPayload{PluginID: plugin, CredentialID: created.ID, Change: CredentialChangeNeedsAttention}, told[before])
+	require.Equal(t, CredentialLeaseChangedPayload{PluginID: plugin, CredentialID: created.ID}, told[before])
 	listed, err := c.svc.ListCredentials(ctx, plugin)
 	require.NoError(t, err)
 	require.Equal(t, CredentialNeedsAttention, listed[0].Status)
 
 	require.NoError(t, stored.Reject(ctx, who, created.ID, handle, revision), "a rejection of a credential that needs attention already is dropped")
-	require.Len(t, c.told(EventCredentialChanged), before+1, "and is told to nobody")
+	require.Len(t, c.told(EventCredentialLeaseChanged), before+1, "and is told to nobody")
 	replaced, err := c.svc.ReplaceCredentialMaterial(ctx, plugin, string(created.ID), materialOf(t, map[string]string{"token": "secret-2"}))
 	require.NoError(t, err)
 	require.Equal(t, CredentialReady, replaced.Status, "a replacement of the material makes it ready again")

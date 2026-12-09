@@ -105,7 +105,8 @@ func TestTheCredentialOfAnInputThatIsDeletedWithdrawsTheLeaseAtOnceAndParksTheRe
 	chained := chainedRecipe()
 	chained.MaxTTL = MaxLeaseTTL
 	rig.recipes.add(rig.who.Plugin, rig.id, chained)
-	// A recipe of the same plugin whose issuer is another plugin's, and whose input has the same ID: the credential is that plugin's.
+	// A recipe of the same plugin whose issuer is another plugin's, and which reads the same credential: a credential is the host's, and
+	// its deletion reaches every recipe that reads it.
 	otherID := CredentialID("issue-other")
 	elsewhere := chained
 	elsewhere.Issuer.Plugin = "another-issuer"
@@ -118,12 +119,11 @@ func TestTheCredentialOfAnInputThatIsDeletedWithdrawsTheLeaseAtOnceAndParksTheRe
 	rig.cache.Release(second)
 	require.Equal(t, []credential.ReplacementStatus{credential.StatusActive}, statuses(watching.told()))
 
-	rig.cache.InputGone("another-credential-owner", inputsCredential)
-	rig.cache.InputGone(inputsIssuerPlugin, "another-credential")
+	rig.cache.InputGone("another-credential")
 	_, stillServed := rig.current()
-	require.True(t, stillServed, "a credential that is not this recipe's input, or is another plugin's, does not touch the lease")
+	require.True(t, stillServed, "a credential that is not this recipe's input does not touch the lease")
 
-	rig.cache.InputGone(inputsIssuerPlugin, inputsCredential)
+	rig.cache.InputGone(inputsCredential)
 
 	require.Equal(t, []credential.ReplacementStatus{credential.StatusUnbound}, statuses(watching.told()),
 		"the plugin that watches the lease is told at once that it is unbound")
@@ -136,11 +136,12 @@ func TestTheCredentialOfAnInputThatIsDeletedWithdrawsTheLeaseAtOnceAndParksTheRe
 	require.Equal(t, "vault", state.Input)
 	require.False(t, state.Served)
 	retired := rig.issuer.retiredLeases()
-	require.Len(t, retired, 1, "the lease that was served is retired")
+	require.Len(t, retired, 2, "the leases that were served are retired")
 	require.True(t, retired[0].served)
+	require.True(t, retired[1].served)
 	_, err = rig.cache.Lease(t.Context(), rig.who, otherID)
-	require.NoError(t, err, "the other recipe, whose issuer is another plugin, is left as it is")
-	require.Equal(t, ParkNone, rig.cache.State(rig.who.Plugin, otherID).Parked)
+	require.ErrorIs(t, err, ErrNotConfigured, "the other recipe reads the same credential, and is parked as well")
+	require.Equal(t, ParkInputGone, rig.cache.State(rig.who.Plugin, otherID).Parked)
 	require.Equal(t, 2, rig.issuer.callCount(), "and nothing was issued again")
 }
 
@@ -155,7 +156,7 @@ func TestAnAttemptThatIsUnderWayWhenTheCredentialOfItsInputIsDeletedLandsOnAPark
 	}()
 	awaitSignal(t, parked.entered, "the attempt reached the backend")
 
-	rig.cache.InputGone(inputsIssuerPlugin, inputsCredential)
+	rig.cache.InputGone(inputsCredential)
 	parked.open()
 
 	require.ErrorIs(t, awaitErr(t, done), ErrNotConfigured, "the caller that waited is told that the credential is not configured")
@@ -183,7 +184,7 @@ func TestTheCredentialOfAnInputThatIsDeletedTakesThePlaceOfWhateverParkedTheEntr
 			require.ErrorIs(t, err, ErrSignInRequired)
 			require.Equal(t, tc.parked, rig.state().Parked)
 
-			rig.cache.InputGone(inputsIssuerPlugin, inputsCredential)
+			rig.cache.InputGone(inputsCredential)
 
 			state := rig.state()
 			require.Equal(t, ParkInputGone, state.Parked, "the deleted credential is what the recipe waits for now")
@@ -203,12 +204,11 @@ func TestAReplacementOfTheCredentialOfAnInputResetsTheRecipesThatTheIssuerRefuse
 	require.ErrorIs(t, err, ErrSignInRequired)
 	require.Equal(t, ParkRefused, rig.state().Parked)
 
-	rig.cache.InputReplaced("another-credential-owner", inputsCredential)
-	rig.cache.InputReplaced(inputsIssuerPlugin, "another-credential")
+	rig.cache.InputReplaced("another-credential")
 	rig.settle()
 	require.Equal(t, 1, rig.issuer.callCount(), "a replacement of a credential that is not its input does nothing")
 
-	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.cache.InputReplaced(inputsCredential)
 	rig.settle()
 
 	require.Equal(t, 2, rig.issuer.callCount(), "the issuer is asked again, once")
@@ -217,7 +217,7 @@ func TestAReplacementOfTheCredentialOfAnInputResetsTheRecipesThatTheIssuerRefuse
 	require.Equal(t, "tok-1", token(served))
 	rig.cache.Release(served)
 
-	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.cache.InputReplaced(inputsCredential)
 	rig.settle()
 	require.Equal(t, 2, rig.issuer.callCount(), "a lease that is served is not made again for a replacement")
 }
@@ -236,7 +236,7 @@ func TestAReplacementOfTheCredentialOfAnInputLeavesTheEntriesThatNeedAPersonOrAr
 			_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
 			require.Error(t, err)
 
-			rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+			rig.cache.InputReplaced(inputsCredential)
 			rig.settle()
 
 			require.Equal(t, 1, rig.issuer.callCount())
@@ -247,7 +247,7 @@ func TestAReplacementOfTheCredentialOfAnInputLeavesTheEntriesThatNeedAPersonOrAr
 	rig.issuer.script(issuerStep{err: &InputError{Slot: "other", Failure: InputSignIn}})
 	_, err := rig.cache.Lease(t.Context(), rig.who, rig.id)
 	require.ErrorIs(t, err, ErrSignInRequired)
-	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.cache.InputReplaced(inputsCredential)
 	rig.settle()
 	require.Equal(t, 1, rig.issuer.callCount(), "one that backs off for another input finds the replacement of this one at its next attempt")
 }
@@ -317,7 +317,7 @@ func TestTheReplacementOfTheInputThatNeedsASignInStartsTheExpiredEntryAtOnceAndT
 	rig, watching := expiredOnSignIn(t)
 	calls := rig.issuer.callCount()
 
-	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.cache.InputReplaced(inputsCredential)
 	rig.settle() // No time passes: the attempt is the replacement's, and not the backoff's.
 
 	require.Equal(t, calls+1, rig.issuer.callCount(), "the issuer is asked once")
@@ -342,7 +342,7 @@ func TestTheReplacementOfTheInputThatNeedsASignInStartsTheEntryWhoseLeaseIsStill
 	rig.issuer.failWith(nil)
 	calls := rig.issuer.callCount()
 
-	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.cache.InputReplaced(inputsCredential)
 	rig.settle()
 
 	require.Equal(t, calls+1, rig.issuer.callCount())
@@ -356,8 +356,7 @@ func TestTheReplacementOfACredentialThatNothingWaitsForStartsNoAttempt(t *testin
 	rig, _ := expiredOnSignIn(t)
 	calls := rig.issuer.callCount()
 
-	rig.cache.InputReplaced(inputsIssuerPlugin, "another-credential")
-	rig.cache.InputReplaced(rig.who.Plugin, inputsCredential)
+	rig.cache.InputReplaced("another-credential")
 	rig.settle()
 
 	require.Equal(t, calls, rig.issuer.callCount(), "an entry waits for the credential that its input names, of its issuer's plugin")
@@ -367,7 +366,7 @@ func TestTheReplacementOfACredentialThatNothingWaitsForStartsNoAttempt(t *testin
 	healthy.cache.Release(held)
 	calls = healthy.issuer.callCount()
 
-	healthy.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	healthy.cache.InputReplaced(inputsCredential)
 	healthy.settle()
 
 	require.Equal(t, calls, healthy.issuer.callCount(), "and an entry that waits for nothing is not asked again")
@@ -381,7 +380,7 @@ func TestTheReplacementOfAnInputThatFailedAnAttemptForAnotherReasonLeavesTheBack
 	require.ErrorIs(t, err, ErrUnavailable)
 	require.Equal(t, 1, rig.issuer.callCount())
 
-	rig.cache.InputReplaced(inputsIssuerPlugin, inputsCredential)
+	rig.cache.InputReplaced(inputsCredential)
 	rig.settle()
 
 	require.Equal(t, 1, rig.issuer.callCount(), "the failure was not the input's: the attempt is made when its backoff ends")

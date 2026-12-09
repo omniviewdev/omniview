@@ -20,15 +20,20 @@ import (
 // incompleteScenario is a plugin with a credential that a subscriber watches, over a store that has each change it is given and
 // answers it with ErrCommitIncomplete until finished is called.
 type incompleteScenario struct {
-	*lateScenario
-	told <-chan credential.Replacement
+	t     *testing.T
+	f     *storedFixture
+	store *hookedStore
+	id    credentialhost.CredentialID
+	told  <-chan credential.Replacement
 	// made is the credential that Create made.
 	made credentialhost.CredentialID
 }
 
 func newIncompleteScenario(t *testing.T) *incompleteScenario {
 	t.Helper()
-	s := &incompleteScenario{lateScenario: newLateScenario(t)}
+	f := newStoredFixture(t, storedPluginA)
+	id := f.createToken(storedPluginA, "secret-one")
+	s := &incompleteScenario{t: t, f: f, store: f.hooked(), id: id}
 	_, s.told, _ = s.f.watch(storedPluginA, s.id)
 	owes := func(next func() error) error {
 		if err := next(); err != nil {
@@ -82,7 +87,7 @@ func TestAChangeTheStoreMadeAndDidNotFinishIsMadeOnceForWatchersAndLeasesAndTheC
 		{
 			name: "Create",
 			change: func(s *incompleteScenario) error {
-				id, err := s.f.stored.Create(ctx, storedPluginA, NewCredential{Type: tokenOf(storedPluginA), Label: "made", Material: tokenMaterial("secret-made")})
+				id, err := s.f.stored.Create(ctx, NewCredential{Type: tokenOf(storedPluginA), Label: "made", Material: tokenMaterial("secret-made")})
 				require.NotEmpty(s.t, id, "the id of what was made comes with the error")
 				s.made = id
 				return err
@@ -97,7 +102,7 @@ func TestAChangeTheStoreMadeAndDidNotFinishIsMadeOnceForWatchersAndLeasesAndTheC
 		{
 			name: "Replace",
 			change: func(s *incompleteScenario) error {
-				revision, err := s.f.stored.Replace(ctx, storedPluginA, s.id, tokenMaterial("secret-two"))
+				revision, err := s.f.stored.Replace(ctx, s.id, tokenMaterial("secret-two"))
 				require.EqualValues(s.t, 2, revision, "the revision that was written comes with the error")
 				return err
 			},
@@ -108,7 +113,7 @@ func TestAChangeTheStoreMadeAndDidNotFinishIsMadeOnceForWatchersAndLeasesAndTheC
 				require.Equal(s.t, "secret-two", text)
 			},
 			repeat: func(s *incompleteScenario) error {
-				revision, err := s.f.stored.Replace(ctx, storedPluginA, s.id, tokenMaterial("secret-three"))
+				revision, err := s.f.stored.Replace(ctx, s.id, tokenMaterial("secret-three"))
 				require.EqualValues(s.t, 3, revision, "another change has a revision that is higher")
 				return err
 			},
@@ -116,43 +121,26 @@ func TestAChangeTheStoreMadeAndDidNotFinishIsMadeOnceForWatchersAndLeasesAndTheC
 		},
 		{
 			name:   "Rename",
-			change: func(s *incompleteScenario) error { return s.f.stored.Rename(ctx, storedPluginA, s.id, "renamed") },
+			change: func(s *incompleteScenario) error { return s.f.stored.Rename(ctx, s.id, "renamed") },
 			agrees: func(s *incompleteScenario) {
 				info := s.f.info(storedPluginA, s.id)
 				require.Equal(s.t, "renamed", info.Label)
 				require.EqualValues(s.t, 1, info.Revision, "a rename leaves the revision")
 			},
-			repeat: func(s *incompleteScenario) error { return s.f.stored.Rename(ctx, storedPluginA, s.id, "renamed") },
-		},
-		{
-			name: "Reject",
-			change: func(s *incompleteScenario) error {
-				return s.f.stored.Reject(ctx, who(storedPluginA), s.id, s.handle, 1)
-			},
-			told: new(credential.Replacement{Revision: 2, Status: credential.StatusNeedsInteraction}),
-			agrees: func(s *incompleteScenario) {
-				_, err := s.f.lease(storedPluginA, s.id)
-				require.ErrorIs(s.t, err, credentialhost.ErrSignInRequired)
-				info := s.f.info(storedPluginA, s.id)
-				require.Equal(s.t, CredentialNeedsAttention, info.Status)
-				require.EqualValues(s.t, 2, info.Revision)
-			},
-			repeat: func(s *incompleteScenario) error {
-				return s.f.stored.Reject(ctx, who(storedPluginA), s.id, s.handle, 1)
-			},
+			repeat: func(s *incompleteScenario) error { return s.f.stored.Rename(ctx, s.id, "renamed") },
 		},
 		{
 			name:   "Delete",
-			change: func(s *incompleteScenario) error { return s.f.stored.Delete(ctx, storedPluginA, s.id) },
+			change: func(s *incompleteScenario) error { return s.f.stored.Delete(ctx, s.id) },
 			told:   new(credential.Replacement{Revision: 2, Status: credential.StatusUnbound}),
 			agrees: func(s *incompleteScenario) {
 				_, err := s.f.lease(storedPluginA, s.id)
 				require.ErrorIs(s.t, err, credentialhost.ErrNotConfigured)
-				infos, err := s.f.stored.List(ctx, storedPluginA)
+				infos, err := s.f.stored.List(ctx)
 				require.NoError(s.t, err)
 				require.Empty(s.t, infos)
 			},
-			repeat: func(s *incompleteScenario) error { return s.f.stored.Delete(ctx, storedPluginA, s.id) },
+			repeat: func(s *incompleteScenario) error { return s.f.stored.Delete(ctx, s.id) },
 			answer: ErrCredentialNotFound,
 		},
 	} {
@@ -190,10 +178,12 @@ func TestAChangeTheStoreMadeAndDidNotFinishIsMadeOnceForWatchersAndLeasesAndTheC
 }
 
 func TestAChangeTheStoreMadeAndDidNotFinishIsMadeEvenWhenTheStoreCannotBeReadAfterIt(t *testing.T) {
-	s := newLateScenario(t)
-	_, told, _ := s.f.watch(storedPluginA, s.id)
+	f := newStoredFixture(t, storedPluginA)
+	id := f.createToken(storedPluginA, "secret-one")
+	store := f.hooked()
+	_, told, _ := f.watch(storedPluginA, id)
 	var written atomic.Bool
-	s.store.hooks(func(_ string, next func() (credentialstore.Record, error)) (credentialstore.Record, error) {
+	store.hooks(func(_ string, next func() (credentialstore.Record, error)) (credentialstore.Record, error) {
 		if written.Load() {
 			return credentialstore.Record{}, credentialstore.ErrIO // The store cannot be read after the change.
 		}
@@ -206,7 +196,7 @@ func TestAChangeTheStoreMadeAndDidNotFinishIsMadeEvenWhenTheStoreCannotBeReadAft
 		return credentialstore.ErrCommitIncomplete
 	})
 
-	revision, err := s.f.stored.Replace(t.Context(), storedPluginA, s.id, tokenMaterial("secret-two"))
+	revision, err := f.stored.Replace(t.Context(), id, tokenMaterial("secret-two"))
 
 	select {
 	case got := <-told:
@@ -217,8 +207,8 @@ func TestAChangeTheStoreMadeAndDidNotFinishIsMadeEvenWhenTheStoreCannotBeReadAft
 	nothingToldYet(t, told, "the change is told once")
 	require.ErrorIs(t, err, ErrCredentialCommitIncomplete, "nothing needs to be read to know that the store has it")
 	require.EqualValues(t, 2, revision)
-	s.store.hooks(nil, nil)
-	revision, text := s.f.leased(storedPluginA, s.id, "token")
+	store.hooks(nil, nil)
+	revision, text := f.leased(storedPluginA, id, "token")
 	require.EqualValues(t, 2, revision)
 	require.Equal(t, "secret-two", text)
 }

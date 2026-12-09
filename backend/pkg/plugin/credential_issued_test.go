@@ -215,7 +215,7 @@ func (f *issuedFixture) create(in NewIssuedCredential) credentialhost.Credential
 
 func (f *issuedFixture) recipesOf(plugin string) []credentialhost.CredentialID {
 	f.t.Helper()
-	infos, err := f.issued.List(f.t.Context(), plugin)
+	infos, err := f.issued.List(f.t.Context())
 	require.NoError(f.t, err)
 	var ids []credentialhost.CredentialID
 	for _, info := range infos {
@@ -234,22 +234,22 @@ func TestARecipeIsMadeListedAndDeletedThroughTheOneDoorAndItsRecordIsInALayoutOf
 
 	require.True(t, strings.HasPrefix(string(id), issuedIDPrefix))
 	require.True(t, isIssuedID(id))
-	info, err := f.issued.Info(t.Context(), issuedConsumer, id)
+	info, err := f.issued.Info(t.Context(), id)
 	require.NoError(t, err)
 	require.Equal(t, IssuedCredentialInfo{
-		ID: id, Plugin: issuedConsumer, IssuerPlugin: issuerOne, Issuer: "k8s", Candidate: "ttl60s", Type: credential.TypeBearer,
+		ID: id, IssuerPlugin: issuerOne, Issuer: "k8s", Candidate: "ttl60s", Type: credential.TypeBearer,
 		Label: "the fake", MaxTTL: 90 * time.Minute, Created: time.Date(2030, 1, 2, 3, 4, 5, 6, time.UTC), Updated: info.Updated,
 	}, info, "the type is the issuer's, which the caller did not choose")
-	listed, err := f.issued.List(t.Context(), issuedConsumer)
+	listed, err := f.issued.List(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, []IssuedCredentialInfo{info}, listed)
 
 	// What an older host does with the record: its decoder reads one layout, and says no to this one, so that it lists the record as
 	// unreadable, where a record of a kind that it does not know would fail the store as a whole. The decoders here are the ones that
 	// the host has today, unchanged.
-	view, err := f.records.OwnerView(t.Context(), issuedConsumer)
+	view, err := f.records.HostView(t.Context())
 	require.NoError(t, err)
-	summaries, err := view.ListWithDamaged(t.Context(), credentialstore.KindCredential)
+	summaries, err := view.ListWithDamaged(t.Context())
 	require.NoError(t, err, "the store reads, with the record in it")
 	require.Len(t, summaries, 1)
 	require.False(t, summaries[0].Damaged, "the record is not a damaged one")
@@ -265,27 +265,27 @@ func TestARecipeIsMadeListedAndDeletedThroughTheOneDoorAndItsRecordIsInALayoutOf
 	require.Equal(t, credentialstore.Ready, f.store.State())
 
 	// This host does not list it as unreadable: a recipe is not a credential that was entered.
-	entered, err := f.stored.List(t.Context(), issuedConsumer)
+	entered, err := f.stored.List(t.Context())
 	require.NoError(t, err)
 	require.Empty(t, entered)
 	f.createToken(issuedConsumer, "entered-secret")
-	entered, err = f.stored.List(t.Context(), issuedConsumer)
+	entered, err = f.stored.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, entered, 1)
 	require.Equal(t, CredentialReady, entered[0].Status, "and the credentials that were entered are listed as they were")
 	require.Equal(t, []credentialhost.CredentialID{id}, f.recipesOf(issuedConsumer), "which does not list them")
 
-	// A plugin reaches its own recipes and no other's.
-	_, err = f.issued.Info(t.Context(), issuedOther, id)
-	require.ErrorIs(t, err, ErrCredentialNotFound)
-	require.Empty(t, f.recipesOf(issuedOther))
-	require.ErrorIs(t, f.issued.Delete(t.Context(), issuedOther, id), ErrCredentialNotFound)
-	_, err = f.issued.Info(t.Context(), issuedConsumer, f.createToken(issuedConsumer, "another"))
+	// A recipe is the host's and no plugin's: whichever plugin asks, it is the same recipe.
+	made, err := f.issued.Info(t.Context(), id)
+	require.NoError(t, err)
+	require.Equal(t, id, made.ID)
+	require.Equal(t, []credentialhost.CredentialID{id}, f.recipesOf(issuedOther))
+	_, err = f.issued.Info(t.Context(), f.createToken(issuedConsumer, "another"))
 	require.ErrorIs(t, err, ErrCredentialNotFound, "a credential that was entered is not a recipe")
 
-	require.NoError(t, f.issued.Delete(t.Context(), issuedConsumer, id))
+	require.NoError(t, f.issued.Delete(t.Context(), id))
 	require.Empty(t, f.recipesOf(issuedConsumer))
-	require.ErrorIs(t, f.issued.Delete(t.Context(), issuedConsumer, id), ErrCredentialNotFound)
+	require.ErrorIs(t, f.issued.Delete(t.Context(), id), ErrCredentialNotFound)
 }
 
 // A recipe is refused, with a fixed reason and nothing written, when what the plugins declare does not admit it.
@@ -488,8 +488,6 @@ func TestTheRouterServesARecipeThroughTheLeaseCacheAndAnEnteredCredentialThrough
 	}
 	_, err = router.Lease(t.Context(), asker, "issue-NOSUCHRECIPE")
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "a recipe that is not there is a credential that is required")
-	_, err = router.Lease(t.Context(), who(issuedOther), id)
-	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "and so is another plugin's")
 }
 
 // retiringBackend is the backend of a lease cache that makes a lease of an hour of any recipe, and counts the leases that it is told are
@@ -664,8 +662,9 @@ func TestACallToAnIssuerPluginThatPanicsIsToldAsAFailureThatMayEndAndLoggedWithA
 	}
 }
 
-// The uninstall of the issuer erases the recipes that name it, whoever owns them, with the records that it owned itself, and no other.
-func TestTheUninstallOfAnIssuerErasesTheRecipesThatNameItWhoeverOwnsThemAndNoOthers(t *testing.T) {
+// The uninstall of the issuer erases the recipes that name it, whichever plugin they were made for, with the records that it owned itself, and
+// no other.
+func TestTheUninstallOfAnIssuerErasesTheRecipesThatNameItAndNoOthers(t *testing.T) {
 	f := newIssuedFixture(t)
 	f.bindProcess(issuerTwo, f.issuerProcess("k8s", credential.TypeBearer))
 	f.client.issue = func(credential.IssueRequest) (credential.IssueResult, error) {
@@ -685,17 +684,17 @@ func TestTheUninstallOfAnIssuerErasesTheRecipesThatNameItWhoeverOwnsThemAndNoOth
 	require.NoError(t, f.records.OnPluginUninstalled(t.Context(), issuerOne))
 
 	require.Equal(t, []credentialhost.CredentialID{kept}, f.recipesOf(issuedConsumer), "what names the plugin is erased, and what names another is not")
-	require.Empty(t, f.recipesOf(issuedOther), "whoever owned it")
+	require.Equal(t, []credentialhost.CredentialID{kept}, f.recipesOf(issuedOther), "whichever plugin it was made for")
 	_, ok := f.issued.Cache().Current(t.Context(), who(issuedConsumer), named)
 	require.False(t, ok, "and what the cache served of it is forgotten")
 	_, err = f.issued.Cache().Lease(t.Context(), who(issuedConsumer), named)
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "so that nothing is served for a recipe that is gone")
 	_, err = f.issued.Cache().Lease(t.Context(), who(issuedOther), foreign)
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured)
-	infos, err := f.stored.List(t.Context(), issuedConsumer)
+	infos, err := f.stored.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, infos, 1)
-	require.Equal(t, entered, infos[0].ID, "the credentials that were entered are the owner's, and stay")
+	require.Equal(t, entered, infos[0].ID, "the credentials that were entered are the host's, and stay")
 }
 
 // When the store cannot be read, the erasure of the recipes that name the issuer is owed with the erasure of its own records, and is
@@ -728,16 +727,15 @@ func TestARecipeOfAPluginThatWasUninstalledWhileTheStoreCouldNotBeReadIsNotInher
 			require.Empty(t, f.recipesOf(issuedConsumer))
 		},
 		"a read of the recipe": func(t *testing.T, f *issuedFixture, old credentialhost.CredentialID) {
-			_, err := f.issued.Info(t.Context(), issuedConsumer, old)
+			_, err := f.issued.Info(t.Context(), old)
 			require.ErrorIs(t, err, ErrCredentialNotFound)
 		},
 		"the check of what a connection may be bound to": func(t *testing.T, f *issuedFixture, old credentialhost.CredentialID) {
-			view, err := f.records.OwnerView(t.Context(), issuedConsumer)
+			host, err := f.records.HostView(t.Context())
 			require.NoError(t, err)
-			typesOf, recipes, _, err := credentialTypesOf(t.Context(), view)
+			found, err := credentialAt(t.Context(), host, old)
 			require.NoError(t, err)
-			require.NotContains(t, typesOf, old)
-			require.Empty(t, recipes)
+			require.Equal(t, credentialGone, found.finding)
 		},
 		"a recipe that is made for the plugin that is installed": func(t *testing.T, f *issuedFixture, _ credentialhost.CredentialID) {
 			fresh := f.create(goodRecipe())
@@ -762,8 +760,8 @@ func TestARecipeOfAPluginThatWasUninstalledWhileTheStoreCouldNotBeReadIsNotInher
 			require.Empty(t, f.client.asked(), "nothing was asked of the plugin that is installed under the ID, for a recipe of the old one")
 			require.Empty(t, owedOnDisk(t, f.svc.Root()), "the erasure was made")
 			require.NotContains(t, f.recipesOf(issuedConsumer), old)
-			require.Empty(t, f.recipesOf(issuedOther), "the recipes that name the plugin are gone, whoever owned them")
-			_, err = f.issued.Info(t.Context(), issuedOther, foreign)
+			require.NotContains(t, f.recipesOf(issuedOther), foreign, "the recipes that name the plugin are gone, whichever plugin they were made for")
+			_, err = f.issued.Info(t.Context(), foreign)
 			require.ErrorIs(t, err, ErrCredentialNotFound)
 		})
 	}
@@ -796,7 +794,7 @@ func TestARecipeThatWasReadBeforeAnotherCallerMadeTheErasureOwedForItsIssuerIsRe
 	}, nil)
 	answer := make(chan error, 1)
 	go func() {
-		_, err := f.issued.Info(t.Context(), issuedConsumer, old)
+		_, err := f.issued.Info(t.Context(), old)
 		answer <- err
 	}()
 	receive(t, read, "the reader has read the recipe")
@@ -807,8 +805,8 @@ func TestARecipeThatWasReadBeforeAnotherCallerMadeTheErasureOwedForItsIssuerIsRe
 	require.ErrorIs(t, receive(t, answer, "the reader"), ErrCredentialNotFound)
 }
 
-// The recipes of a plugin that is uninstalled go with its records.
-func TestTheUninstallOfThePluginThatHasRecipesErasesThemAndTheCacheForgetsWhatItServed(t *testing.T) {
+// A recipe is the host's: the uninstall of the plugin that it was made for leaves it, and has the cache forget what it served that plugin.
+func TestTheUninstallOfAConsumerLeavesItsRecipesAndTheCacheForgetsWhatItServedIt(t *testing.T) {
 	f := newIssuedFixture(t)
 	f.client.issue = func(credential.IssueRequest) (credential.IssueResult, error) {
 		return credential.Issued(credential.Material{"token": []byte("tok")}, credential.Until(time.Now().Add(time.Hour))), nil
@@ -825,10 +823,10 @@ func TestTheUninstallOfThePluginThatHasRecipesErasesThemAndTheCacheForgetsWhatIt
 
 	require.NoError(t, f.records.OnPluginUninstalled(t.Context(), issuedConsumer))
 
-	require.Empty(t, f.recipesOf(issuedConsumer))
-	require.Equal(t, credential.StatusUnbound, (<-watched).Status, "what watched the recipe is told that it is gone")
-	_, err = f.issued.Cache().Lease(t.Context(), who(issuedConsumer), id)
-	require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "and a plugin installed under the ID inherits nothing")
+	require.Equal(t, []credentialhost.CredentialID{id}, f.recipesOf(issuedConsumer), "the recipe stays")
+	require.Equal(t, credential.StatusUnbound, (<-watched).Status, "what watched the lease of the plugin is told that it is gone")
+	_, ok := f.issued.Cache().Current(t.Context(), who(issuedConsumer), id)
+	require.False(t, ok, "and the cache holds nothing of what it served the plugin")
 }
 
 // Deleting a recipe makes the cache forget it.
@@ -842,7 +840,7 @@ func TestADeletedRecipeIsForgottenByTheCache(t *testing.T) {
 	require.NoError(t, err)
 	defer f.issued.Cache().Release(lease)
 
-	require.NoError(t, f.issued.Delete(t.Context(), issuedConsumer, id))
+	require.NoError(t, f.issued.Delete(t.Context(), id))
 
 	_, ok := f.issued.Cache().Current(t.Context(), who(issuedConsumer), id)
 	require.False(t, ok)
@@ -948,7 +946,7 @@ func TestAStartIsRefusedForARecipeOfAnIssuerThatWasUninstalledWhileTheStoreCould
 	f := newBindingFixture(t)
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
 	f.install(issuerOne, declared)
-	view, err := f.records.OwnerView(t.Context(), bindingPluginA)
+	view, err := f.records.HostView(t.Context())
 	require.NoError(t, err)
 	id := credentialhost.CredentialID(issuedIDPrefix + "ARECIPEOFTHEISSUERTHATWENT")
 	require.NoError(t, f.pm.IssuedCredentials().write(t.Context(), view, id, issuedMeta{

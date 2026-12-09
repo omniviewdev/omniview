@@ -101,15 +101,15 @@ func (h *rollbackHost) requireBlockedByTheMarker(archive string) {
 	assert.Equal(t, "Plugin archive replacement requires recovery", appErr.Title, "the ID cannot be installed")
 }
 
-// requireInstalledAfterRecovery recovers the installation by hand and installs the plugin again, and requires that it is served
-// nothing of the credential and that nothing of it is left under the state root.
+// requireInstalledAfterRecovery recovers the installation by hand and installs the plugin again, and requires that nothing is bound for
+// it and that nothing of its record is left under the state root.
 func (h *rollbackHost) requireInstalledAfterRecovery(archive string, id credentialhost.CredentialID, owed []string) {
 	t := h.t
 	t.Helper()
 	h.recoverByHand()
 	_, err := h.pm.InstallPluginFromPath(archive)
 	require.NoError(t, err, "the plugin is installed again")
-	h.requireServedNothing(id)
+	h.requireServedNothing()
 	h.requireNothingOf(id, owed)
 }
 
@@ -149,7 +149,7 @@ func TestAHostThatDiesDuringAFirstInstallationHasItsPluginsRecordsErasedByTheNex
 
 			killed := h.installingUntilKilled(archive)
 			receive(t, stage.entered, "the plugin is loading, with its bind in place")
-			id := h.mustEnter("secret-" + rollbackSentinel)
+			id := h.mustOwn("secret-" + rollbackSentinel)
 			stage.let()
 			require.True(t, receive(t, killed, "the installation"), "the host must have died at the point")
 
@@ -188,7 +188,7 @@ func TestAHostThatDiesWhileARealPluginLoadsHasItsRecordsErasedByTheNextStart(t *
 
 	killed := h.installingUntilKilled(archive)
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")
-	id := h.mustEnter("secret-" + rollbackSentinel)
+	id := h.mustOwn("secret-" + rollbackSentinel)
 	stage.let()
 	require.True(t, receive(t, killed, "the installation"), "the host must have died after the plugin loaded")
 	// The process dies with the host. The old manager is let go of first, so that it does not recover what is no longer its own.
@@ -218,7 +218,7 @@ func TestAHostThatDiesWhileAnErasureIsRecordedLeavesItOwedByTheNextStart(t *test
 			stage := h.holdLoad("start", errors.New("the plugin refuses to start"))
 			killed := h.installingUntilKilled(archive)
 			receive(t, stage.entered, "the plugin is loading, with its bind in place")
-			id := h.mustEnter("secret-" + rollbackSentinel)
+			id := h.mustOwn("secret-" + rollbackSentinel)
 			custody, restore := row.damage(t, h.f)
 			h.records.custody = custody.Kind()
 			h.reopening(custody)
@@ -231,7 +231,7 @@ func TestAHostThatDiesWhileAnErasureIsRecordedLeavesItOwedByTheNextStart(t *test
 			h.requireBlockedByTheMarker(archive)
 			assert.Equal(t, []string{credentialPluginID}, owedOnDisk(t, h.root()), "the start owes the erasure, whatever the host had done of it")
 			assert.Equal(t, []string{credentialStoreFile}, filesHolding(t, h.root(), string(id)), "and the records are as they were")
-			_, err := h.pm.StoredCredentials().List(t.Context(), credentialPluginID)
+			_, err := h.pm.CredentialBindings(t.Context(), credentialPluginID, "")
 			require.Equal(t, StoredReasonErasureOwed, unavailableOf(t, err), "nothing hands them to anyone")
 
 			custody = restore()
@@ -275,7 +275,7 @@ func TestTheStartKeepsTheRecordsOfAPluginWhoseInstallationMayHaveCommitted(t *te
 			stage := h.holdLoad("start", nil)
 			killed := h.installingUntilKilled(archive)
 			receive(t, stage.entered, "the plugin is loading, with its bind in place")
-			id := h.mustEnter("secret-" + rollbackSentinel)
+			id := h.mustOwn("secret-" + rollbackSentinel)
 			stage.let()
 			require.True(t, receive(t, killed, "the installation"), "the host must have died after the plugin loaded")
 			row.arrange(h)
@@ -300,7 +300,7 @@ func TestTheStartKeepsTheRecordsOfAPluginWhoseUpdateTheHostDiedIn(t *testing.T) 
 			h.useFake()
 			_, err := h.pm.InstallPluginFromPath(h.archive("1.0.0"))
 			require.NoError(t, err)
-			id := h.mustEnter("secret-" + rollbackSentinel)
+			id := h.mustOwn("secret-" + rollbackSentinel)
 			stage := h.holdLoad("start", nil)
 
 			killed := h.installingUntilKilled(h.archive("1.1.0"))
@@ -338,7 +338,7 @@ func TestTheStartOwesWhatItCannotEraseForAnInstallationTheHostDiedIn(t *testing.
 	stage := h.holdLoad("start", nil)
 	killed := h.installingUntilKilled(archive)
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")
-	id := h.mustEnter("secret-" + rollbackSentinel)
+	id := h.mustOwn("secret-" + rollbackSentinel)
 	stage.let()
 	require.True(t, receive(t, killed, "the installation"))
 	h.f.custody.fail(keycustody.ErrLocked)
@@ -360,7 +360,7 @@ func TestTheStartSaysWhatItCanNeitherEraseNorOweForAnInstallationTheHostDiedIn(t
 	stage := h.holdLoad("start", nil)
 	killed := h.installingUntilKilled(archive)
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")
-	id := h.mustEnter("secret-" + rollbackSentinel)
+	id := h.mustOwn("secret-" + rollbackSentinel)
 	stage.let()
 	require.True(t, receive(t, killed, "the installation"))
 	h.storeUnavailable(credentialstore.ErrIO)

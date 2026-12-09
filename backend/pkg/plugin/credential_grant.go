@@ -38,11 +38,11 @@ import (
 // a pair that the person did not allow is not put again for a while (ErrCredentialGrantRefusedRecently). Both are refusals that put no
 // question and write nothing.
 //
-// Today. A credential is the plugin's own: the records that a plugin can name are its own (OwnerView), and a person entered each one for
-// the plugin that is bound to it or reads it as an issuer's input. Every pair that a call can name has its grant already, so nobody is
-// asked and the service does what it did before this file (ownerWall). The question is asked from the day that a credential is the
-// host's and a plugin may be bound to one that was entered for another; the service's grants then stand on the records above, and that is
-// the one thing that changes.
+// Where the grants are looked up. A credential is the host's, and any plugin whose slot takes its type may be bound to one that was entered
+// through another's page, so that every first grant of a pair is a person's to give, and is asked for before it is written: the service
+// reads the plugin's bindings and the recipes whose issuer it is (recordedGrants), and puts a question for a pair that neither names. That a
+// bind or a recipe would be admitted is checked first (Manager.CheckCredentialBinding, IssuedCredentials.CheckInputs), so that a person is
+// asked only for what the host would write: a binding of a slot that does not take the credential's type is refused with no question.
 
 var (
 	// ErrCredentialGrantDenied: the person was asked, and did not allow the plugin to read the credential. Nothing was written.
@@ -103,13 +103,30 @@ type credentialGrants interface {
 	recorded(ctx context.Context, pluginID string, id credentialhost.CredentialID) (bool, error)
 }
 
-// ownerWall is the grants of today: a credential that a plugin can name is its own, which a person entered for it, so that every pair that
-// a call can name is granted and no question is put. It ends with the wall: when credentials are host-owned, a pair is granted by the
-// binding or the recipe that names it, and this is replaced by that lookup.
-type ownerWall struct{}
+// recordedGrants is the grants that the host's records hold: a pair of a credential and a plugin has one when the plugin has a binding that
+// names the credential, or is the issuer of a recipe that reads the credential as an input. The records are read at each call, so that a
+// grant ends with the record that made it, and a lookup that fails is the failure of the call.
+type recordedGrants struct{ manager Manager }
 
-func (ownerWall) recorded(context.Context, string, credentialhost.CredentialID) (bool, error) {
-	return true, nil
+func (g recordedGrants) recorded(ctx context.Context, pluginID string, id credentialhost.CredentialID) (bool, error) {
+	bindings, err := g.manager.CredentialBindings(ctx, pluginID, "")
+	if err != nil {
+		return false, err
+	}
+	if slices.ContainsFunc(bindings, func(binding CredentialBinding) bool { return binding.Credential == id }) {
+		return true, nil
+	}
+	issued := g.manager.IssuedCredentials()
+	if issued == nil {
+		return false, nil
+	}
+	recipes, err := issued.List(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(recipes, func(recipe IssuedCredentialInfo) bool {
+		return recipe.IssuerPlugin == pluginID && slices.Contains(slices.Collect(maps.Values(recipe.Inputs)), id)
+	}), nil
 }
 
 // granted makes sure that a person let the plugin read the credential, before anything is written that lets it. It answers nil for a
@@ -158,7 +175,7 @@ func (s *CredentialService) grantedInputs(ctx context.Context, issuerPlugin stri
 func (s *CredentialService) grantRequest(
 	ctx context.Context, pluginID string, id credentialhost.CredentialID, purpose GrantPurpose,
 ) (GrantRequest, error) {
-	held, err := s.heldBy(ctx, pluginID)
+	held, err := s.credentialsByID(ctx, pluginID)
 	if err != nil {
 		return GrantRequest{}, err
 	}

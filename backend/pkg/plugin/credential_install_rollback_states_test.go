@@ -44,15 +44,15 @@ func owedRollbackLogs(sink *logtest.RecordingSink, pluginID string) []string {
 	return classes
 }
 
-// failedFirstInstall installs the plugin with its load held, has a credential entered, runs what the test arranges to happen
-// while the plugin loads, and lets the load fail; it returns the credential and what the install answered.
+// failedFirstInstall installs the plugin with its load held, has a credential entered and bound, runs what the test arranges to happen
+// while the plugin loads, and lets the load fail; it returns the record of the binding and what the install answered.
 func (h *rollbackHost) failedFirstInstall(archive string, meanwhile func()) (credentialhost.CredentialID, error) {
 	t := h.t
 	t.Helper()
 	stage := h.holdLoad("start", errors.New("the plugin refuses to start"))
 	installed := h.installing(archive)
 	receive(t, stage.entered, "the plugin is loading, with its bind in place")
-	id := h.mustEnter("secret-" + rollbackSentinel)
+	id := h.mustOwn("secret-" + rollbackSentinel)
 	if meanwhile != nil {
 		meanwhile()
 	}
@@ -62,16 +62,24 @@ func (h *rollbackHost) failedFirstInstall(archive string, meanwhile func()) (cre
 	return id, err
 }
 
+// someCredential is a credential that was entered, which a binding can name.
+func (h *rollbackHost) someCredential() credentialhost.CredentialID {
+	h.t.Helper()
+	for _, id := range h.entered {
+		return id
+	}
+	require.FailNow(h.t, "no credential was entered")
+	return ""
+}
+
 // requireRefused requires that the door to the plugin's records refuses with the reason, as it does while an erasure is owed and
 // cannot be settled.
 func (h *rollbackHost) requireRefused(reason StoredReason) {
 	t := h.t
 	t.Helper()
-	_, err := h.pm.StoredCredentials().List(t.Context(), credentialPluginID)
+	_, err := h.pm.CredentialBindings(t.Context(), credentialPluginID, "")
 	require.Equal(t, reason, unavailableOf(t, err), "no one is handed the records until the erasure is settled")
-	_, err = h.pm.StoredCredentials().Create(t.Context(), credentialPluginID, NewCredential{
-		Type: tokenOf(credentialPluginID), Label: "a token", Material: tokenMaterial("secret-" + rollbackSentinel),
-	})
+	_, err = h.pm.SetCredentialBinding(t.Context(), credentialPluginID, "late", api, h.someCredential(), BindingApplyAtNextStart)
 	require.Error(t, err)
 	if reason != "" {
 		require.Equal(t, reason, unavailableOf(t, err))
@@ -105,8 +113,6 @@ func TestARollbackOverAStoreThatOnlyAPersonCanOpenOwesTheErasureAndTheNextInstal
 			// The plugin is installed again, which the unreadable store does not stop, and is handed nothing of what it left.
 			_, err := h.pm.InstallPluginFromPath(archive)
 			require.NoError(t, err)
-			_, err = h.pm.StoredCredentials().Lease(t.Context(), who(credentialPluginID), id)
-			require.ErrorIs(t, err, credentialhost.ErrNotConfigured, "the plugin is told that the credential is not there")
 			h.requireRefused(StoredReasonErasureOwed)
 			assert.Equal(t, []string{credentialPluginID}, owedOnDisk(t, h.root()), "and the erasure stays owed")
 
@@ -114,7 +120,7 @@ func TestARollbackOverAStoreThatOnlyAPersonCanOpenOwesTheErasureAndTheNextInstal
 			custody := restore()
 			h.records.custody = custody.Kind()
 			h.reopening(custody)
-			h.requireServedNothing(id)
+			h.requireServedNothing()
 			h.requireNothingOf(id, nil)
 		})
 	}
@@ -173,7 +179,7 @@ func TestARollbackThatCannotEraseOwesTheErasureAndTheNextInstallationSettlesItFi
 			// Nothing hands the records to anyone while the cause stands, which a context that ended is not: it is the
 			// installation's, and the store is as it was, so that the first access settles.
 			if row.reason != "" {
-				_, err := h.pm.StoredCredentials().List(t.Context(), credentialPluginID)
+				_, err := h.pm.CredentialBindings(t.Context(), credentialPluginID, "")
 				require.Error(t, err)
 				require.Equal(t, row.reason, unavailableOf(t, err))
 				assert.Equal(t, []string{credentialPluginID}, owedOnDisk(t, h.root()))
@@ -184,7 +190,7 @@ func TestARollbackThatCannotEraseOwesTheErasureAndTheNextInstallationSettlesItFi
 			delete(h.pm.managers, rollbackProbe)
 			_, err := h.pm.InstallPluginFromPath(archive)
 			require.NoError(t, err, "the plugin is installed again")
-			h.requireServedNothing(id)
+			h.requireServedNothing()
 			h.requireNothingOf(id, nil)
 		})
 	}
@@ -291,8 +297,8 @@ func TestARollbackThatCanNeitherEraseNorOweEndsAsOneThatRequiresRecoveryAndKeeps
 			require.Error(t, loadErr, "or loaded")
 			_, uninstallErr := h.pm.UninstallPlugin(credentialPluginID)
 			require.Error(t, uninstallErr, "or uninstalled over the proof")
-			_, err = h.enter("secret-" + rollbackSentinel)
-			require.Error(t, err, "and nothing can be written for it")
+			_, err = h.pm.SetCredentialBinding(t.Context(), credentialPluginID, "late", api, h.someCredential(), BindingApplyAtNextStart)
+			require.Error(t, err, "and nothing can be bound for it")
 		})
 	}
 }
@@ -321,50 +327,6 @@ func TestARollbackWhoseObserverCannotOweItsErasureRequiresRecovery(t *testing.T)
 	assert.Equal(t, lifecycle.PhaseFailed, record.Phase)
 }
 
-// lateWriteOf is the write of that name of the stored credentials, as a user's call of it, over the credential that the plugin
-// has when the write is made.
-func (h *rollbackHost) lateWriteOf(name string, id credentialhost.CredentialID, handle []byte) lateWrite {
-	ctx := h.t.Context()
-	stored := h.pm.StoredCredentials()
-	late := NewCredential{Type: tokenOf(credentialPluginID), Label: "late", Material: tokenMaterial("late-" + rollbackSentinel)}
-	switch name {
-	case "Create":
-		return lateWrite{name, "put", func() error { _, err := stored.Create(ctx, credentialPluginID, late); return err }, ErrCredentialPluginNotBound}
-	case "Replace":
-		return lateWrite{name, "put", func() error { _, err := stored.Replace(ctx, credentialPluginID, id, late.Material); return err }, ErrCredentialNotFound}
-	case "Rename":
-		return lateWrite{name, "put", func() error { return stored.Rename(ctx, credentialPluginID, id, late.Label) }, ErrCredentialNotFound}
-	case "Reject":
-		return lateWrite{name, "put", func() error { return stored.Reject(ctx, who(credentialPluginID), id, handle, 1) }, nil}
-	default:
-		return lateWrite{name, "delete", func() error { return stored.Delete(ctx, credentialPluginID, id) }, ErrCredentialNotFound}
-	}
-}
-
-// loadWithACredential holds the load of the first installation, has a credential entered, and takes the handle of its lease, so
-// that every write of the stored credentials can be made over it. The load then fails when it is let go on, or, when commitFails
-// is set, succeeds and has the write of the inventory fail, so that the plugin runs and is bound until the rollback stops it. It
-// returns what the install answers, to be received.
-func (h *rollbackHost) loadWithACredential(archive string, commitFails bool) (*loadStage, <-chan error, credentialhost.CredentialID, []byte) {
-	t := h.t
-	t.Helper()
-	var stage *loadStage
-	if commitFails {
-		h.failCommit()
-		stage = h.holdLoad("start", nil)
-	} else {
-		stage = h.holdLoad("start", errors.New("the plugin refuses to start"))
-	}
-	installed := h.installing(archive)
-	receive(t, stage.entered, "the plugin is loading, with its bind in place")
-	id := h.mustEnter("secret-" + rollbackSentinel)
-	lease, err := h.pm.StoredCredentials().Lease(t.Context(), who(credentialPluginID), id)
-	require.NoError(t, err)
-	handle := bytes.Clone(lease.Handle)
-	h.pm.StoredCredentials().Release(lease)
-	return stage, installed, id, handle
-}
-
 // rollbackKind is one of the two ways a first installation is rolled back with a bind in place: the plugin's start fails, which
 // ends its process and retires its bind before the rollback begins, or the inventory cannot be written, which leaves the plugin
 // running and bound until the rollback stops it.
@@ -375,63 +337,4 @@ type rollbackKind struct {
 
 func rollbackKinds() []rollbackKind {
 	return []rollbackKind{{"the plugin refuses to start", false}, {"the inventory cannot be written", true}}
-}
-
-// A write that is under way when the installation rolls back is finished first, and what it wrote is erased with the rest.
-func TestAWriteThatIsUnderWayWhenARollbackErasesLandsFirstAndIsErasedWithTheRest(t *testing.T) {
-	for _, kind := range rollbackKinds() {
-		for _, name := range lateWriteNames() {
-			t.Run(kind.name+"/"+name, func(t *testing.T) {
-				h := newRollbackHost(t)
-				h.useFake()
-				stage, installed, id, handle := h.loadWithACredential(h.archive("1.0.0"), kind.commitFails)
-				write := h.lateWriteOf(name, id, handle)
-				parked := h.holding().parkWrite(t, write.call)
-				written := writer(func() (struct{}, error) { return struct{}{}, write.run() })
-				receive(t, parked.entered, "the write is inside the store's call, and holds the gate")
-
-				stage.let()
-				waited := waitsAtTheGate(t, "(*CredentialRecords).OnPluginUninstalled", func() bool { return len(installed) > 0 })
-				parked.release()
-
-				require.NoError(t, receive(t, written, "the write").err, "the write that was under way is finished, and not refused")
-				require.Error(t, receive(t, installed, "the installation"), "and the installation is rolled back")
-				h.requireRolledBack()
-				h.requireNothingOf(id, nil)
-				require.True(t, waited, "the erase waited for the write that was under way")
-			})
-		}
-	}
-}
-
-// A write that comes while the rollback erases waits for it, and finds the plugin not bound, or its records gone.
-func TestAWriteThatComesWhileARollbackErasesWaitsForItAndFindsThePluginNotBoundOrItsRecordsGone(t *testing.T) {
-	for _, kind := range rollbackKinds() {
-		for _, name := range lateWriteNames() {
-			t.Run(kind.name+"/"+name, func(t *testing.T) {
-				h := newRollbackHost(t)
-				h.useFake()
-				parked := h.holding().parkErase(t)
-				stage, installed, id, handle := h.loadWithACredential(h.archive("1.0.0"), kind.commitFails)
-				write := h.lateWriteOf(name, id, handle)
-
-				stage.let()
-				receive(t, parked.entered, "the rollback is inside the store's erase, and holds the gate")
-				written := writer(func() (struct{}, error) { return struct{}{}, write.run() })
-				waited := waitsAtTheGate(t, "(*StoredCredentials)."+name, func() bool { return len(written) > 0 })
-				parked.release()
-
-				answer := receive(t, written, "the write").err
-				if write.after == nil {
-					require.NoError(t, answer)
-				} else {
-					require.ErrorIs(t, answer, write.after, "the write is refused with a typed error, and writes nothing")
-				}
-				require.Error(t, receive(t, installed, "the installation"))
-				h.requireRolledBack()
-				h.requireNothingOf(id, nil)
-				require.True(t, waited, "the write waited for the erase that was under way")
-			})
-		}
-	}
 }

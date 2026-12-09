@@ -140,6 +140,8 @@ func (c *CredentialRecords) reset(ctx context.Context, forget func()) (credentia
 		c.unfinished = store
 	}
 	if result.Begun {
+		// What the store held is gone, or going: it is looked at again at its next use (legacyLocked).
+		c.legacyClean = false
 		forget()
 		c.forgetBindingOwners(err == nil)
 	}

@@ -17,7 +17,7 @@ import (
 // plainOf is PlainFields, and requires that it answers.
 func (f *storedFixture) plainOf(plugin string, id credentialhost.CredentialID) map[string]string {
 	f.t.Helper()
-	plain, err := f.stored.PlainFields(context.Background(), plugin, id)
+	plain, err := f.stored.PlainFields(context.Background(), id)
 	require.NoError(f.t, err)
 	return plain
 }
@@ -84,24 +84,17 @@ func TestStoredPlainFieldsAreWhatTheTypeDeclaresNowAndNotWhatItDeclaredWhenTheCr
 	require.Equal(t, "user", later.Types[1].Fields[0].Name)
 	require.Equal(t, map[string]string{"note": "on call"}, f.plainOf(storedPluginA, id))
 
-	// The type goes: nothing declares what is plain.
-	f.pin(storedPluginA, credential.Inventory{})
-	require.Empty(t, f.plainOf(storedPluginA, id))
-
-	// A plugin that has no bind cannot say which fields are no secret, and nothing is read for it.
+	// The type goes, with the plugin that declared it: nothing says which fields are plain, and the form has nothing to start from.
 	f.unbind(storedPluginA)
-	_, err := f.stored.PlainFields(context.Background(), storedPluginA, id)
-	require.ErrorIs(t, err, ErrCredentialPluginNotBound)
+	_, err := f.stored.PlainFields(context.Background(), id)
+	require.Equal(t, invalidBy(StoredReasonType, ""), err)
 }
 
-func TestStoredPlainFieldsAreOfTheOwnersCredentialsThatExist(t *testing.T) {
-	f := newStoredFixture(t, storedPluginA, storedPluginB)
+func TestStoredPlainFieldsAreOfCredentialsThatExist(t *testing.T) {
+	f := newStoredFixture(t, storedPluginA)
 	id := f.create(storedPluginA, loginOf(storedPluginA), "a login", material(map[string]string{"user": "ada", "secret": storedSentinel}))
 
-	_, err := f.stored.PlainFields(context.Background(), storedPluginB, id)
-	require.ErrorIs(t, err, ErrCredentialNotFound, "another plugin's credential is not found")
-
-	require.NoError(t, f.stored.Delete(context.Background(), storedPluginA, id))
-	_, err = f.stored.PlainFields(context.Background(), storedPluginA, id)
+	require.NoError(t, f.stored.Delete(context.Background(), id))
+	_, err := f.stored.PlainFields(context.Background(), id)
 	require.ErrorIs(t, err, ErrCredentialNotFound, "a credential that was deleted is not found")
 }

@@ -150,6 +150,10 @@ type Manager interface {
 	) (BindingOutcome, error)
 	ClearCredentialBinding(ctx context.Context, pluginID, connectionID, slot string, apply BindingApply) (BindingOutcome, error)
 	CredentialBindings(ctx context.Context, pluginID, connectionID string) ([]CredentialBinding, error)
+	// CheckCredentialBinding says whether a binding of the plugin's slot to the host's credential would be admitted now, as
+	// SetCredentialBinding admits it, and changes nothing: the credential service asks it before it puts a grant to a person, so that nobody
+	// is asked for a binding that the host would refuse (credential_binding.go).
+	CheckCredentialBinding(ctx context.Context, pluginID, slot string, id credentialhost.CredentialID) error
 	// CredentialDeclarations is what the plugin's bind pinned of the credential types that a user enters for it and of the slots of its
 	// connections, as a form needs them: the credential service reads it (credential_declarations.go), and it is not a Wails method.
 	CredentialDeclarations(pluginID string) CredentialDeclarations

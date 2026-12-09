@@ -30,7 +30,7 @@ func TestAStartThatFailsForWantOfACredentialThatCannotBeServedIsToldAsSuchAndNot
 		"an input that was deleted": func(ic *issuedChain) credentialhost.CredentialID {
 			session := ic.session("good-session")
 			id := ic.chainedRecipe(session)
-			require.NoError(t, ic.pm.StoredCredentials().Delete(t.Context(), credentialIssuerPluginID, session))
+			require.NoError(t, ic.pm.StoredCredentials().Delete(t.Context(), session))
 			return id
 		},
 	}
@@ -77,7 +77,7 @@ func TestAWatchThatTheLeaseSourceRefusesIsNotedAndWhatWasNotedIsForgottenAtTheNe
 	router, isRouter := b.source.(*credentialRouter)
 	require.True(t, isRouter, "the bind's lease source is the router")
 
-	require.NoError(t, f.pm.StoredCredentials().Delete(t.Context(), bindingPluginA, id))
+	require.NoError(t, f.pm.StoredCredentials().Delete(t.Context(), id))
 	_, _, err := router.Subscribe(t.Context(), who, id, func(credential.Replacement) {})
 	require.ErrorIs(t, err, credentialhost.ErrNotConfigured)
 	require.True(t, f.pm.TakeUnusableCredential(bindingPluginA, connection), "the refused watch was noted")
