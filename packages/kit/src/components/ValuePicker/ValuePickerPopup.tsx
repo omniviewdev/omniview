@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { isTyping, typeahead, type Typed } from '../../shared/typeahead';
 import { useVirtualRows, type VirtualRow } from '../../table/useVirtualRows';
 import { heightOf, useMeasure } from '../DataTable/useMeasure';
+import type { FacetVisual } from '../FacetLabel';
 import { Icon } from '../Icon';
 import { MARGIN, placeMenu, type MenuPlacement } from '../Menu/placement';
 import { OptionRow } from './OptionRow';
@@ -26,7 +28,12 @@ const NO_VALUES: readonly string[] = [];
 type RowKey = string | typeof ALL | typeof USE_QUERY | typeof REMOVE;
 
 type Selection =
-  | { readonly kind: 'single'; readonly onChoose: (value: string) => void }
+  | {
+    readonly kind: 'single';
+    /** The value that is chosen, or the empty text for none: the row it names is the one the list opens on, and the one that is ticked. */
+    readonly value: string;
+    readonly onChoose: (value: string) => void;
+  }
   | {
     readonly kind: 'multiple';
     readonly value: readonly string[];
@@ -37,11 +44,15 @@ type Selection =
     readonly onUseQuery?: ((query: string) => void) | undefined;
   };
 
-export type PickerPopupOption = ValuePickerOption & { readonly countLabel?: string | undefined };
+export type PickerPopupOption = ValuePickerOption & {
+  readonly countLabel?: string | undefined;
+  /** What stands before the label: a registered glyph in a hue, or the identity's own image (`FacetLabel`). */
+  readonly visual?: FacetVisual | undefined;
+};
 export type PickerDismissal = 'escape' | 'tab' | 'outside' | 'anchor-moved';
 
 /** Why an option cannot be chosen: its reason, when it has one. An empty reason is no reason, as everywhere in the kit. */
-function reasonOf(option: ValuePickerOption | undefined): string | undefined {
+export function reasonOf(option: ValuePickerOption | undefined): string | undefined {
   const reason = option?.disabledReason;
   return reason === undefined || reason.trim() === '' ? undefined : reason;
 }
@@ -94,6 +105,8 @@ export function ValuePickerPopup({
   /** Where the pointer was last seen over the list: a move to that same place is the engine's, not the pointer's. */
   const seen = useRef<{ readonly x: number; readonly y: number } | null>(null);
   const dismissed = useRef(false);
+  /** What was typed to move to an option, in a list of one choice. */
+  const typed = useRef<Typed | undefined>(undefined);
   const [localQuery, setLocalQuery] = useState('');
   const [placement, setPlacement] = useState<Placed>();
   const [announcement, setAnnouncement] = useState<{ readonly value: readonly string[]; readonly text: string }>();
@@ -106,7 +119,9 @@ export function ValuePickerPopup({
   ), [options, needle, controlled]);
   const lines = useMemo(() => options.some((option) => option.description !== undefined || reasonOf(option) !== undefined) ? 2 : 1, [options]);
   const value = selection.kind === 'multiple' ? selection.value : NO_VALUES;
-  const chosen = useMemo(() => new Set(value), [value]);
+  // A list of one choice has the one chosen value, or none (a value no option has is none; an option may have the empty string); a list of several has what the caller holds.
+  const only = selection.kind === 'single' && options.some((option) => option.value === selection.value) ? selection.value : undefined;
+  const chosen = useMemo(() => new Set(only === undefined ? value : [only]), [value, only]);
   const allOption = selection.kind === 'multiple' ? selection.allOption : undefined;
   // In a controlled search only matching values (and pinned choices) stay. Any and Remove are commands, not suggestions.
   const all = allOption !== undefined && (needle === '' || (!controlled && allOption.toLowerCase().includes(needle))) ? allOption : undefined;
@@ -136,7 +151,7 @@ export function ValuePickerPopup({
     : visible.find((option) => reasonOf(option) === undefined)?.value
       ?? visible[0]?.value ?? (useQuery !== undefined ? USE_QUERY : remove ? REMOVE : null);
   const [highlight, setHighlight] = useState<RowKey | null>(() =>
-    value.length > 0 ? visible.find((option) => chosen.has(option.value))?.value ?? firstEnabled : firstEnabled,
+    chosen.size > 0 ? visible.find((option) => chosen.has(option.value))?.value ?? firstEnabled : firstEnabled,
   );
   const [highlightQuery, setHighlightQuery] = useState(query);
   const optionIndex = typeof highlight === 'string' ? visible.findIndex((option) => option.value === highlight) : -1;
@@ -365,6 +380,22 @@ export function ValuePickerPopup({
       return;
     }
 
+    // Typing in a list of one choice moves to the option that starts with it, as a select does, and chooses nothing: Enter or Space chooses. Shift only makes a capital.
+    if (selection.kind === 'single') {
+      const now = Date.now();
+      if (isTyping(event, typed.current, now)) {
+        event.preventDefault();
+        const found = typeahead(typed.current, key, now, visible.map((option) => option.label), (index) => reasonOf(visible[index]) !== undefined, current);
+        typed.current = found.typed;
+        const next = visible[found.index];
+        if (next !== undefined) {
+          setHighlight(next.value);
+        }
+
+        return;
+      }
+    }
+
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
       return;
     }
@@ -373,12 +404,15 @@ export function ValuePickerPopup({
     const typing = searchable && (controlled || query !== '');
     if (key === 'ArrowDown' || key === 'ArrowUp') {
       event.preventDefault();
+      // A key that moves the active row ends what was typed, as the typing of a select starts again after an arrow: a Space after it chooses the row, and does not go on with the words.
+      typed.current = undefined;
       if (count > 0) {
         const next = key === 'ArrowDown' ? (current + 1) % count : (current < 0 ? count - 1 : (current - 1 + count) % count);
         setHighlight(keyAt(next) ?? null);
       }
     } else if ((key === 'Home' || key === 'End') && !typing) {
       event.preventDefault();
+      typed.current = undefined;
       if (count > 0) {
         setHighlight(keyAt(key === 'Home' ? 0 : count - 1) ?? null);
       }
@@ -431,10 +465,12 @@ export function ValuePickerPopup({
         size={count}
         label={label}
         description={option?.description}
+        visual={option?.visual}
         reason={reasonOf(option)}
         countLabel={key === ALL && selection.kind === 'multiple' ? selection.allCount : option?.countLabel}
         checkable={selection.kind === 'multiple' && key !== USE_QUERY && key !== REMOVE}
-        selected={selection.kind === 'single' ? index === current : key === ALL ? value.length === 0 : typeof key === 'string' && chosen.has(key)}
+        single={selection.kind === 'single'}
+        selected={key === ALL ? value.length === 0 : typeof key === 'string' && chosen.has(key)}
         active={index === current}
         clip={withinLane}
       />

@@ -74,6 +74,20 @@ describe('InspectorPanel', () => {
     expect(glyph(container)).toBe('layers');
   });
 
+  it('draws the owner’s own lead in the place of the icon, as decoration, and it wins over the icon and the visual', () => {
+    const { container, rerender } = render(<InspectorPanel title="orders-api" onClose={noop} icon="clock" visual={{ visual: 'res:orders-api', fallback: 'server' }} lead={<img data-testid="mark" alt="" src="/_/plugins/atlas/icon" />} />);
+    const place = container.querySelector('[data-ov-part="icon"]');
+    expect(place?.getAttribute('aria-hidden')).toBe('true');
+    expect(within(place as HTMLElement).getByTestId('mark')).toBeDefined();
+    expect(container.querySelectorAll('[data-ov-part="icon"]')).toHaveLength(1);
+    expect(container.querySelector('svg[data-ov-glyph="clock"], svg[data-ov-glyph="server"]')).toBeNull();
+    expect(container.querySelector('[data-ov-part="header"]')?.getAttribute('data-ov-icon')).toBe('true');
+
+    // No lead: the icon is where it was.
+    rerender(<InspectorPanel title="orders-api" onClose={noop} icon="clock" />);
+    expect(container.querySelector('[data-ov-part="icon"] svg')?.getAttribute('data-ov-glyph')).toBe('clock');
+  });
+
   it('lays the owner’s own parts out in the body under the facts and the notice, and watches them as it watches the facts', () => {
     const watched: Element[] = [];
     vi.stubGlobal(

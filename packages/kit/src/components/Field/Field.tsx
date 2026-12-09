@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Badge } from '../Badge';
+import type { IconName } from '../Icon';
 import { FieldContext, type FieldContextValue } from '../FormControl/fieldContext';
 import { FieldLane } from './FieldLane';
 import { pick, type FieldMessage } from './message';
@@ -33,6 +34,11 @@ export type FieldProps = {
    * label says what the field is and the explanation is for the person who looks for it. Where the sentence must stay in view, use `help`.
    */
   readonly info?: string | undefined;
+  /**
+   * What the field holds, said by a glyph and not by a word: a `lock` for a secret. It stands after the label as a `Badge` named `label` ("Secret"), with `detail` as the second line of its tip, and the control is described by both, so nothing of it is
+   * drawn as text. The glyph is not a Tab stop: the control's description carries it, and a form of such fields keeps one stop to a field. Besides `info`, which says what the field is for.
+   */
+  readonly mark?: { readonly icon: IconName; readonly label: string; readonly detail?: string | undefined } | undefined;
   /** The one message of the lane (design S127): the model's message of the field. */
   readonly message?: FieldMessage | undefined;
   /** The field can say something about its value (it validates, needs a restart or is checked): the 16 px lane stays under the control (in a row, under the description) in every state. */
@@ -64,6 +70,7 @@ export type FieldProps = {
       readonly trailing?: undefined;
       readonly help?: undefined;
       readonly info?: undefined;
+      readonly mark?: undefined;
       readonly message?: undefined;
       readonly lane?: undefined;
       readonly onRetry?: undefined;
@@ -79,7 +86,7 @@ export type FieldProps = {
  * line, centred, 24 px high at least. The field holds no value and decides
  * nothing: the model says the message, the control says the value. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  */
-export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, info, message, lane, onRetry, disabledReason, readOnly, ...rest }: FieldProps) {
+export function Field({ label, children, required, aside, layout = 'aligned', trailing, help, info, mark, message, lane, onRetry, disabledReason, readOnly, ...rest }: FieldProps) {
   const base = useId();
   const reason = disabledReason === undefined || disabledReason.trim() === '' ? undefined : disabledReason;
   // A line has no lane: its control describes the reason itself, and nothing of the field is reserved.
@@ -89,10 +96,12 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
   const reserved = lane === true || shown !== undefined;
   const helpId = `${base}-help`;
   const infoId = `${base}-info`;
+  const markId = `${base}-mark`;
   const laneId = `${base}-lane`;
   const note = info?.trim();
   const noted = note !== undefined && note !== '';
-  const describedBy = [help === undefined || help === '' ? undefined : helpId, noted ? infoId : undefined, reserved ? laneId : undefined].filter((id) => id !== undefined).join(' ');
+  const marked = mark !== undefined && mark.label.trim() !== '';
+  const describedBy = [help === undefined || help === '' ? undefined : helpId, noted ? infoId : undefined, marked ? markId : undefined, reserved ? laneId : undefined].filter((id) => id !== undefined).join(' ');
   const context: FieldContextValue = {
     controlId: `${base}-control`,
     labelId: `${base}-label`,
@@ -126,14 +135,22 @@ export function Field({ label, children, required, aside, layout = 'aligned', tr
       )}
     </label>
   );
-  // With a note the label and its mark are one lane, so that the mark stands beside the label and outside it: a label that held the mark would take its name into the control's.
-  const heading = noted ? (
+  // With a note or a mark the label and its marks are one lane, so that a mark stands beside the label and outside it: a label that held the mark would take its name into the control's.
+  const heading = noted || marked ? (
     <div className={styles.title} data-ov-part="title">
       {title}
-      <Badge icon="info" label={`About ${label}`} detail={note} />
-      <span id={infoId} hidden>
-        {note}
-      </span>
+      {noted ? <Badge icon="info" label={`About ${label}`} detail={note} /> : null}
+      {marked ? <Badge icon={mark.icon} label={mark.label} detail={mark.detail} focusable={false} /> : null}
+      {noted ? (
+        <span id={infoId} hidden>
+          {note}
+        </span>
+      ) : null}
+      {marked ? (
+        <span id={markId} hidden>
+          {mark.detail === undefined || mark.detail.trim() === '' ? mark.label : `${mark.label}. ${mark.detail}`}
+        </span>
+      ) : null}
     </div>
   ) : (
     title

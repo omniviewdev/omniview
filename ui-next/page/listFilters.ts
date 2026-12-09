@@ -111,6 +111,7 @@ function isFacetVisual(value: unknown): value is FacetVisual {
     return false;
   }
 
+  // A plugin's filter carries no `image`: the host draws a plugin's mark by the rail's own rule (the image the host serves for it), and an image that a plugin named would be drawn as a plugin's mark, its own or another's.
   if (Object.hasOwn(value, 'icon')) {
     const tinted = Object.hasOwn(value, 'tone');
     return hasDataMembers(value, tinted ? ['icon', 'tone'] : ['icon']) &&

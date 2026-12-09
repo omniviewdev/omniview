@@ -54,6 +54,11 @@ export type InspectorPanelProps = {
    * The thing's own glyph as the window's visual store has it, in the same 20 px place: drawn in place of `icon`'s plain tile and following the store when it changes. Until the store has one it draws the reference's `fallback`, else `icon`, else the generic box.
    */
   readonly visual?: VisualRef | undefined;
+  /**
+   * The owner's own mark in the same 20 px place, for a visual the kit has no part for (a plugin's icon, an avatar): it wins over `icon` and `visual`. It is decoration, hidden from assistive technology like the icon, so it carries no
+   * text the title does not say.
+   */
+  readonly lead?: ReactNode;
   /** A muted line under the title, after the status: what the thing is, in a few words (an identifier). */
   readonly meta?: string | undefined;
   /** The state of the thing, first in the line under the title: the platform's own word, and the role that chooses its glyph. */
@@ -133,10 +138,12 @@ function factRows(rows: readonly InspectorPanelRow[], onCopy: InspectorPanelProp
  *
  * `Sheet` is the modal dialog and this is the drawer of the mock's `.sheet`: the two stay apart. Props are closed: no `className`, no `style`; `data-*` passes through to the root.
  */
-export function InspectorPanel({ title, onClose, icon, visual, meta, status, stateMark, rows, notice, primary, menu, onCopy, children, ...rest }: InspectorPanelProps) {
+export function InspectorPanel({ title, onClose, icon, visual, lead, meta, status, stateMark, rows, notice, primary, menu, onCopy, children, ...rest }: InspectorPanelProps) {
   const titleId = useId();
   const hasMeta = meta !== undefined && meta !== '';
   const hasMark = stateMark !== undefined && stateMark !== null && stateMark !== false;
+  // A lead that draws nothing (absent, null, false) is no lead: the icon, or the visual, is drawn.
+  const led = lead !== undefined && lead !== null && lead !== false;
   const body = useRef<HTMLDivElement>(null);
   const [scrolls, setScrolls] = useState(false);
 
@@ -170,8 +177,12 @@ export function InspectorPanel({ title, onClose, icon, visual, meta, status, sta
 
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="inspector-panel">
-      <div className={styles.header} data-ov-part="header" data-ov-icon={icon === undefined && visual === undefined ? undefined : 'true'}>
-        {visual === undefined ? (
+      <div className={styles.header} data-ov-part="header" data-ov-icon={icon === undefined && visual === undefined && !led ? undefined : 'true'}>
+        {led ? (
+          <span className={styles.lead} data-ov-part="icon" aria-hidden="true">
+            {lead}
+          </span>
+        ) : visual === undefined ? (
           icon === undefined ? null : (
             <KindTile icon={icon} data-ov-part="icon" />
           )

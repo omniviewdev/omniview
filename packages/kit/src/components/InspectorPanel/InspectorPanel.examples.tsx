@@ -1,4 +1,4 @@
-import { InspectorPanel, ResourceChip, TagList, useMenu } from '@omniviewdev/kit';
+import { InspectorPanel, PluginIcon, ResourceChip, TagList, useMenu } from '@omniviewdev/kit';
 import type { ReactNode } from 'react';
 import styles from './InspectorPanel.examples.module.css';
 
@@ -125,6 +125,13 @@ export const WithVisual = () => (
       rows={[{ label: 'Region', value: 'checkout' }]}
       onClose={noop}
     />
+  </Region>
+);
+
+/** The owner's own mark in the icon's place (`lead`): here the icon of a plugin, which draws the plugin's own image and falls back to a glyph. It is decoration, and it wins over `icon` and `visual`. */
+export const WithLead = () => (
+  <Region>
+    <InspectorPanel title="checkout-7f9c" lead={<PluginIcon fallback="package" tone="teal" size={20} tint />} meta="Deployment · north-1" status={{ role: 'running', label: 'Running' }} rows={[{ label: 'Region', value: 'checkout' }]} onClose={noop} />
   </Region>
 );
 

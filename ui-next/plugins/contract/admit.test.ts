@@ -356,6 +356,12 @@ describe('admit: the filter list', () => {
       kind: 'choice', id: 'site', label: 'Site', read: field.read,
       options: [{ value: 'east', label: 'East', visual: { role: 'running', queued: true } }],
     }] } },
+    // The host draws a plugin's mark, by the rail's own rule: an image named in a filter would be drawn as a plugin's mark, the plugin's own or another's.
+    { filters: { fields: [{ ...field, visual: { icon: 'server', image: '/_/plugins/acme/icon?v=1' } }], primary: 'node' } },
+    { filters: { fields: [{
+      kind: 'choice', id: 'site', label: 'Site', read: field.read,
+      options: [{ value: 'east', label: 'East', visual: { icon: 'server', image: '/_/plugins/other/icon?v=1' } }],
+    }] } },
   ])('refuses the whole bundle if a filter list has an invalid catalog', (patch) => {
     const value = contribution({ pages: { widgets: page(), filtered: filtered(patch) } });
     expect(problemsOf(value)).toEqual([expect.stringContaining('pages.filtered.definition.filters')]);

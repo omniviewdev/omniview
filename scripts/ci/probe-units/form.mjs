@@ -18,6 +18,8 @@ export const units = [
 // shrinks with its content, a description that is not clamped, a message that moves the row, a cut description with no tooltip, a title of the wrong weight, an unavailable row whose title is not muted, a Reset without
 // its ring. A control passes (exit 0) when its assertion sees the fault; with that assertion removed
   // (ASSERTION_OFF=says) nothing at all is left (exit 1, NOT DETECTED), and a fault that trips another assertion is INVALID (exit 2). Chromium at 1440 x 900, the section of the fault only.
+  // The negative controls of RichSelect, the select whose options carry marks, in the same way: one that is no Tab stop, a closed one that takes no typing, and an open list of one choice that takes none (each trips its own assertion
+  // of the richselect section, which presses real keys in WebKit and Chromium).
   {
     id: 'form-controls',
     name: 'Probe that the form probe sees a form that is wrong',
@@ -26,8 +28,9 @@ export const units = [
     controls: [
       'face-height', 'mono-font', 'lane-offset', 'track-width', 'stepper-pad', 'label-for', 'switch-pressable', 'step-tab-stop', 'select-unblocked', 'secret-attribute', 'area-enter', 'area-size', 'area-grows', 'area-paste', 'area-undo', 'area-refuse', 'secret-area-attribute', 'secret-ax-leak', 'secret-copyable', 'secret-refuse', 'secret-transpose',
       'row-glyph-gutter', 'row-slot-held', 'row-clamp', 'row-message-moves', 'row-tip-missing', 'row-title-weight', 'row-unavailable-title', 'row-reset-ring',
+      'rich-tab-stop', 'rich-closed-typing', 'rich-open-typing',
     ],
     plants: 'page',
-    seconds: 70,
+    seconds: 95,
   },
 ];

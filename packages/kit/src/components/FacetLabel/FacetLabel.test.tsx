@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it } from 'vitest';
 import { FacetLabel } from './FacetLabel';
 
@@ -19,4 +19,24 @@ it('does not give an affirmative boolean a success glyph', () => {
   const { container } = render(<FacetLabel visual={{ role: 'healthy' }}>Yes</FacetLabel>);
   expect(container.textContent).toBe('Yes');
   expect(container.querySelector('svg')).toBeNull();
+});
+
+it('draws the image an identity has in place of its glyph, and the glyph again where the image cannot be drawn', () => {
+  const { container } = render(<FacetLabel visual={{ icon: 'puzzle', tone: 'teal', image: '/_/plugins/atlas/icon?v=1' }}>Atlas</FacetLabel>);
+  const image = container.querySelector('img');
+  expect(image?.getAttribute('src')).toBe('/_/plugins/atlas/icon?v=1');
+  expect(container.querySelector('svg')).toBeNull();
+  expect(container.textContent).toBe('Atlas');
+  if (image !== null) {
+    fireEvent.error(image);
+  }
+
+  expect(container.querySelector('img')).toBeNull();
+  expect(container.querySelector('svg[data-ov-glyph="puzzle"]')).not.toBeNull();
+});
+
+it.each(['https://example.com/icon.png', '//example.com/icon.png', 'data:image/png;base64,AAAA', 'icon.png', ''])('never draws %j: an image is a path on the window’s own origin, and the glyph stands in', (image) => {
+  const { container } = render(<FacetLabel visual={{ icon: 'puzzle', image }}>Atlas</FacetLabel>);
+  expect(container.querySelector('img')).toBeNull();
+  expect(container.querySelector('svg[data-ov-glyph="puzzle"]')).not.toBeNull();
 });

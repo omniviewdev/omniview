@@ -693,6 +693,26 @@ describe('ListFilterBar previews', () => {
     expect(exactStatus.querySelector('[data-ov-glyph="clock"]')).not.toBeNull();
   });
 
+  it('draws the image an applied value has, in the chip and in its card, and follows the source when it says another image', () => {
+    let image = '/_/plugins/atlas/icon?v=1';
+    const field: ListFilterBarField = {
+      id: 'plugin',
+      label: 'Plugin',
+      readSelection: () => ({ rules: [{ op: 'anyOf', values: [{ label: 'Atlas', visual: { icon: 'puzzle', tone: 'teal', image } }] }] }),
+    };
+    const sourceOf = (element: HTMLElement) => within(element).getByText('Atlas').closest('[data-ov-part="facet-label"]')?.querySelector('img')?.getAttribute('src');
+    render(previewFixture([field]));
+    const button = trigger('plugin');
+    expect(sourceOf(button)).toBe('/_/plugins/atlas/icon?v=1');
+    expect(button.querySelector('svg[data-ov-glyph="puzzle"]')).toBeNull();
+
+    // The source now says another image: the card reads it fresh, and the chip is brought up to date with the card.
+    image = '/_/plugins/atlas/icon?v=2';
+    focusForPreview(button);
+    expect(sourceOf(screen.getByRole('dialog', { name: 'Plugin details' }))).toBe('/_/plugins/atlas/icon?v=2');
+    expect(sourceOf(trigger('plugin'))).toBe('/_/plugins/atlas/icon?v=2');
+  });
+
   it('keeps each key and condition together and opens the editor on Down from a focused preview', () => {
     render(previewFixture([{
       id: 'labels',

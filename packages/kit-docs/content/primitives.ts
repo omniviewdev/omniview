@@ -56,6 +56,7 @@ export const entries = {
     guidance: [
       'Keep the full label as text. Give a field an identity glyph and an optional kit tone; use a semantic status role for a choice that denotes a state.',
       'Reuse the same visual in the table, filter picker and selection preview. The glyph is decorative and color is never the only indication.',
+      'A visual may carry an image, a path on the window’s own origin, in place of the glyph; the glyph stands in when the image cannot be drawn. Use it for a facet known by its own mark, such as a plugin.',
       'Omit visual when no glyph adds meaning. Put interaction and an accessible name on the enclosing control, not on the label.',
     ],
   },

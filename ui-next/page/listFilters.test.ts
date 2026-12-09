@@ -129,6 +129,13 @@ describe('list filter catalog', () => {
     ['a queued flag on a non-progress role', { visual: { role: 'running', queued: false } }],
     ['a non-boolean queued flag', { visual: { role: 'progress', queued: 'yes' } }],
     ['an extra visual member', { visual: { icon: 'box', style: { color: 'red' } } }],
+    // A plugin's filter carries no image: the host draws a plugin's mark by the rail's own rule, and an image a plugin named would be drawn as a plugin's mark, its own or another's.
+    ['an image of the plugin\'s own icon route', { visual: { icon: 'box', image: '/_/plugins/atlas/icon?v=1' } }],
+    ['an image of another plugin\'s icon route', { visual: { icon: 'box', image: '/_/plugins/borealis/icon?v=1' } }],
+    ['an image path of the window', { visual: { icon: 'box', image: '/index.html' } }],
+    ['an image with a tone', { visual: { icon: 'box', tone: 'teal', image: '/_/plugins/atlas/icon?v=1' } }],
+    ['an image that is no text', { visual: { icon: 'box', image: 42 } }],
+    ['an image on a status role', { visual: { role: 'error', image: '/_/plugins/atlas/icon' } }],
     ['an extra declaration member', { style: { color: 'red' } }],
     ['an HTML object instead of a text description', { description: { __html: '<b>description</b>' } }],
     ['a description callback', { description: () => 'Filter by site.' }],

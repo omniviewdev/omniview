@@ -72,6 +72,7 @@ export * from './components/Readout';
 export * from './components/ResourceCard';
 export * from './components/ResourceChip';
 export * from './components/ResourceGlyph';
+export * from './components/RichSelect';
 export * from './components/RovingGroup';
 export * from './components/SearchField';
 export * from './components/SecretInput';

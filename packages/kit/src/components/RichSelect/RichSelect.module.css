@@ -1,0 +1,61 @@
+/* The rich select: the face of a field (the `Select`'s: the shared face of the form controls) laid out as a button that says what is chosen, with the mark of the option before its words and the arrow of a select at its end. The list is
+   the value picker's popup, which has its own stylesheet. Like the `Select`'s, the face keeps 28 px at its end for the arrow (the mock's `--int-select-arrow-area`). */
+@layer ov.components {
+  .root {
+    position: relative;
+    display: block;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .trigger {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the mock's select insets: 9 px at the start and the 28 px arrow area at the end (`--int-select-arrow-area`): outside the spacing scale */
+    padding-inline: 9px 28px;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .trigger[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  /* What is chosen, cut where it is long. The mark and the words are one line of the select. */
+  .value {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .placeholder {
+    color: var(--ov-fg-muted);
+  }
+
+  .trigger[aria-disabled='true'] .placeholder {
+    color: var(--ov-fg-disabled);
+  }
+
+  .chevron {
+    --_arrow: var(--ov-icon);
+
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-end: 9px;
+    display: inline-flex;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+
+  /* The glyph's own stroke is pinned to the chevron role; the arrow of a select takes the icon role, as the mock's does. */
+  .chevron > svg path[data-ov-stroke='chevron'] {
+    stroke: var(--_arrow);
+  }
+
+  .trigger[aria-disabled='true'] .chevron {
+    --_arrow: var(--ov-icon-disabled);
+  }
+}

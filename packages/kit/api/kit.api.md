@@ -936,7 +936,9 @@ export type FacetLabelProps = {
 // Warning: (ae-forgotten-export) The symbol "StatusIndicator" needs to be exported by the entry point index.d.ts
 //
 // @public
-export type FacetVisual = Pick<KindTileProps, 'icon' | 'tone'> | StatusIndicator;
+export type FacetVisual = (Pick<KindTileProps, 'icon' | 'tone'> & {
+    readonly image?: string | undefined;
+}) | StatusIndicator;
 
 // @public
 export function Field(input: FieldProps): JSX.Element;
@@ -977,6 +979,11 @@ export type FieldProps = {
     readonly aside?: string | undefined;
     readonly help?: string | undefined;
     readonly info?: string | undefined;
+    readonly mark?: {
+        readonly icon: IconName;
+        readonly label: string;
+        readonly detail?: string | undefined;
+    } | undefined;
     readonly message?: FieldMessage | undefined;
     readonly lane?: boolean | undefined;
     readonly onRetry?: (() => void) | undefined;
@@ -993,6 +1000,7 @@ export type FieldProps = {
     readonly trailing?: undefined;
     readonly help?: undefined;
     readonly info?: undefined;
+    readonly mark?: undefined;
     readonly message?: undefined;
     readonly lane?: undefined;
     readonly onRetry?: undefined;
@@ -1851,6 +1859,7 @@ export type InspectorPanelProps = {
     readonly onClose?: (() => void) | undefined;
     readonly icon?: IconName | undefined;
     readonly visual?: VisualRef | undefined;
+    readonly lead?: ReactNode;
     readonly meta?: string | undefined;
     readonly status?: PageHeaderState | undefined;
     readonly stateMark?: ReactNode;
@@ -3109,6 +3118,30 @@ export type ResourceGlyphProps = {
     readonly size?: KindTileSize | undefined;
     readonly label?: string | undefined;
     readonly badge?: ResourceGlyphBadge | undefined;
+} & DataAttributes;
+
+// @public
+export function RichSelect(input: RichSelectProps): JSX.Element;
+
+// @public (undocumented)
+export type RichSelectOption = {
+    readonly value: string;
+    readonly label: string;
+    readonly visual?: FacetVisual | undefined;
+    readonly description?: string | undefined;
+    readonly disabledReason?: string | undefined;
+};
+
+// @public (undocumented)
+export type RichSelectProps = {
+    readonly value: string;
+    readonly onValueChange: (value: string) => void;
+    readonly options: readonly RichSelectOption[];
+    readonly placeholder?: string | undefined;
+    readonly label?: string | undefined;
+    readonly invalid?: boolean | undefined;
+    readonly readOnly?: boolean | undefined;
+    readonly disabledReason?: string | undefined;
 } & DataAttributes;
 
 // @public

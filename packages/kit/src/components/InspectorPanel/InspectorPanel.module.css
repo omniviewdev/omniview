@@ -45,6 +45,16 @@
     grid-row: 1;
   }
 
+  /* The owner's own mark: the 20 px square the icon's tile is, so the title and the meta line stand where they do with an icon. */
+  .lead {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+  }
+
   .header > [data-ov-part='close'] {
     grid-column: -2 / -1;
     grid-row: 1;
