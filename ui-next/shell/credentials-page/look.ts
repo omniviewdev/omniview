@@ -1,4 +1,4 @@
-import type { IconName, KindTileTone } from '@omniviewdev/kit';
+import type { FacetVisual, IconName, KindTileTone } from '@omniviewdev/kit';
 import type { Panel } from './core/body';
 import type { Row } from './core/types';
 import { entryOf } from './core/words';
@@ -16,9 +16,16 @@ const TYPE_TILES: Readonly<Record<string, Tile>> = {
   'core.ssh-cert/v1': { icon: 'square-terminal', tone: 'teal' },
   'core.oauth-token-set/v1': { icon: 'globe', tone: 'pink' },
   'core.opaque/v1': { icon: 'scroll-text', tone: 'neutral' },
+  'core.aws-credentials/v1': { icon: 'server', tone: 'orange' },
 };
 
 const OTHER: Tile = { icon: 'key-round', tone: 'neutral' };
+
+/** The tile of a type, by its id: the type's glyph in its hue, and the plain key for a type the SDK does not define. */
+export const typeTileOf = (type: string): Tile => entryOf(TYPE_TILES, type) ?? OTHER;
+
+/** What a picker's option or a facet draws for a tile: its glyph, in its hue. */
+export const tileVisual = (tile: Tile): FacetVisual => ({ icon: tile.icon, tone: tile.tone });
 
 /** What a row that is not a credential is: a record nothing is known of, an entry with no credential, a plugin that could not be read. */
 const FORM_TILES: Readonly<Record<Exclude<Row['form'], 'credential'>, Tile>> = {
@@ -30,7 +37,7 @@ const FORM_TILES: Readonly<Record<Exclude<Row['form'], 'credential'>, Tile>> = {
 };
 
 export function tileOf(row: Pick<Row, 'form' | 'type'>): Tile {
-  return row.form === 'credential' ? entryOf(TYPE_TILES, row.type) ?? OTHER : FORM_TILES[row.form];
+  return row.form === 'credential' ? typeTileOf(row.type) : FORM_TILES[row.form];
 }
 
 /** The glyph of a panel: the keychain's own states have their own, a store that only a person ends is a warning sign, and the rest follow what they are about. */

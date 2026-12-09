@@ -1,9 +1,10 @@
 import { failureNeedsPerson, failureWords, leaseNeedsAttention, leaseWords } from './leases';
 import { offersReset } from './reset';
 import { BOUNDS, keyOf, plain } from './text';
+import { typeTitle } from './titles';
 import type { BindingFacts, ConnectionNames, CredentialFacts, Face, InputUse, IssuedFacts, PluginFacts, ReadBy, Row, StorePanel, StoreStatus, UsedBy } from './types';
 import {
-  CANNOT_AUTHENTICATE, CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, REFUSALS, STATUS_FACES, STATUS_NOTES, TARGET_MISMATCH, TYPE_WORDS, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL, USED_LEASE,
+  CANNOT_AUTHENTICATE, CONNECTION_UNLISTED, CONNECTION_UNREAD, DAMAGED_LABEL, entryOf, KIND_WORDS, MISSING, NO_KEYCHAIN_BUILD, PROBLEM, RECORD, REASONS, REFUSALS, STATUS_FACES, STATUS_NOTES, TARGET_MISMATCH, UNKNOWN_REASON, UNNAMED_CREDENTIAL, UNREADABLE_LABEL, USED_LEASE,
 } from './words';
 
 // What the page draws, from what it holds: the store's state as a panel, and every credential of every credential-capable plugin as a row, with the connections that use it. Pure: the rows are a function of the facts and the window's connection
@@ -194,7 +195,7 @@ function credentialRow(plugin: PluginFacts, credential: CredentialFacts, usedBy:
     form: 'credential',
     label: labelOf(credential),
     type: credential.type,
-    typeWord: entryOf(TYPE_WORDS, credential.type) ?? '',
+    typeWord: typeTitle(credential.type),
     kind: credential.kind,
     kindWord: KIND_WORDS[credential.kind],
     face: faceOf(credential),

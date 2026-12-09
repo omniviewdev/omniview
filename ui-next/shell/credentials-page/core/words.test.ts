@@ -45,8 +45,8 @@ describe('the host\'s codes', () => {
 });
 
 describe('the words that are the page\'s own', () => {
-  it('words the seven canonical types the SDK has, by their ids, and no other', () => {
-    expect(Object.keys(TYPE_WORDS).sort()).toEqual(['core.basic/v1', 'core.bearer/v1', 'core.oauth-token-set/v1', 'core.opaque/v1', 'core.ssh-cert/v1', 'core.ssh-key/v1', 'core.x509/v1']);
+  it('words the eight canonical types the SDK has, by their ids, and no other', () => {
+    expect(Object.keys(TYPE_WORDS).sort()).toEqual(['core.aws-credentials/v1', 'core.basic/v1', 'core.bearer/v1', 'core.oauth-token-set/v1', 'core.opaque/v1', 'core.ssh-cert/v1', 'core.ssh-key/v1', 'core.x509/v1']);
   });
 
   it('says each state of the store in a title and one short line, which names no action the page does not have', () => {

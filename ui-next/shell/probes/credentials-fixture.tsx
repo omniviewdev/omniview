@@ -13,7 +13,7 @@
 // and `window.__scene`.
 import '@omniviewdev/kit/styles.css';
 import '../../global.css';
-import { MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
+import { type IconName, MenuHost, ThemeProvider, TooltipHost } from '@omniviewdev/kit';
 import type { AppError } from '@omniviewdev/runtime/ui/v1';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useLayoutEffect, type ReactNode } from 'react';
@@ -29,6 +29,7 @@ import { acme, listedPlugin } from '../../plugins/testing';
 import { createQueryClient } from '../../queryClient';
 import { createCredentialsPage } from '../credentials-page/CredentialsPage';
 import { createTwin, FILLED_CONNECTIONS, withLease, worlds, type Call } from '../credentials-page/testing';
+import type { ShellAccent } from '../registration';
 
 const params = new URLSearchParams(window.location.search);
 const SCENE = params.get('scene') ?? 'filled';
@@ -48,10 +49,20 @@ if (held !== null) {
 // ---------------------------------------------------------------------------------------------------------------------------
 // The window: its plugin store over the plugins of the world (interfaces that load at once), and its connections over a fake host. A plugin that lists its capabilities and not `ui` has no interface and no entry in the rail (`describePlugins`), so these list it.
 
+// What each plugin's rail entry draws, as the plugin contributes it: a glyph and a hue, and for one the image the host serves (the probe writes it beside the build): the page draws each plugin by the same mark.
+const MARKS: Readonly<Record<string, { readonly icon: IconName; readonly accent: ShellAccent; readonly iconUrl?: string }>> = {
+  atlas: { icon: 'rocket', accent: 'teal', iconUrl: '/shell/probes/atlas-icon.svg' },
+  borealis: { icon: 'package', accent: 'blue' },
+  cirrus: { icon: 'gauge', accent: 'orange' },
+  'delta-vault': { icon: 'lock', accent: 'purple' },
+};
 // The entries are shaped as the real host sends them: the manifest's list in `metadata.capabilities`, and at the top level the set the running process detected, which never holds `ui`.
-const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => listedPlugin(plugin.id, ['ui', 'credential'], { metadata: { name: plugin.name, version: '1.0.0', capabilities: ['ui', 'credential'] } }));
+const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => {
+  const iconUrl = MARKS[plugin.id]?.iconUrl;
+  return listedPlugin(plugin.id, ['ui', 'credential'], { metadata: { name: plugin.name, version: '1.0.0', capabilities: ['ui', 'credential'] }, ...(iconUrl === undefined ? {} : { iconUrl }) });
+});
 const loader: LoaderDeps = {
-  importBundle: async (id) => ({ contributionV1: acme({ plugin: { name: id }, rail: { icon: 'box' } }) }),
+  importBundle: async (id) => ({ contributionV1: acme({ plugin: { name: id, accent: MARKS[id]?.accent ?? 'blue' }, rail: { icon: MARKS[id]?.icon ?? 'box' } }) }),
   clearBundle: () => undefined,
   log: () => undefined,
 };

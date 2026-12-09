@@ -1,12 +1,13 @@
 import { Button, Chip, IconButton, IdentityCell, KindTile, MissingValue, Status, compactAge, tip, useAge, type DataTableColumn } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { ListPage, type ListFilterDefinition, type PageMemory } from '../../page';
-import { filters, searchTextOf } from './catalog';
+import { filtersOf, pluginChoicesOf, searchTextOf } from './catalog';
 import { stampOf } from './core/text';
 import type { Row } from './core/types';
 import { ENTRY, ISSUED, PAGE, SLOTS } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { tileOf } from './look';
+import { PluginMarkIcon, useMark, useMarks } from './marks';
 import { sourceOf } from './source';
 import type { CredentialsSnapshot, CredentialsStore } from './store';
 
@@ -36,12 +37,23 @@ export function Clipped({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** What is said under the name: the type of a credential, and the id of a record that has no name. */
-const detailOf = (row: Row): string | undefined => (row.form === 'credential' ? (row.typeWord !== '' ? row.typeWord : row.type !== '' ? row.type : undefined) : row.id === '' ? undefined : row.id);
+/** What is said under the name: the type of a credential by its title, and the id of a record that has no name. */
+const detailOf = (row: Row): string | undefined => (row.form === 'credential' ? (row.typeWord !== '' ? row.typeWord : undefined) : row.id === '' ? undefined : row.id);
 
 function NameCell({ row }: { readonly row: Row }) {
   const tile = tileOf(row);
   return <IdentityCell lead={<KindTile icon={tile.icon} tone={tile.tone} size={16} />} name={row.label} detail={detailOf(row)} />;
+}
+
+/** The plugin: the mark the rail draws for it (its own image, else its glyph in its hue) before its name, which is cut where it is long. */
+function PluginCell({ row }: { readonly row: Row }) {
+  const mark = useMark(row.plugin);
+  return (
+    <span className={styles.plugin}>
+      <PluginMarkIcon mark={mark} size={20} data-cu-part="plugin-mark" />
+      <Clipped>{row.pluginName}</Clipped>
+    </span>
+  );
 }
 
 function KindCell({ row }: { readonly row: Row }) {
@@ -137,7 +149,7 @@ function DetailsCell({ row }: { readonly row: Row }) {
 /** The columns, made once: the table renders a cell again only when its row changes. The name takes the room the others leave and is cut last. */
 const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   { id: 'name', header: 'Name', fit: 'id', width: 220, lead: 24, text: (row) => row.label, sortKey: (row) => row.label.toLowerCase(), cell: (row) => <NameCell row={row} /> },
-  { id: 'plugin', header: 'Plugin', fit: 'fixed', width: 124, sortKey: (row) => row.pluginName.toLowerCase(), cell: (row) => <Clipped>{row.pluginName}</Clipped> },
+  { id: 'plugin', header: 'Plugin', fit: 'fixed', width: 152, text: (row) => row.pluginName, sortKey: (row) => row.pluginName.toLowerCase(), cell: (row) => <PluginCell row={row} /> },
   { id: 'kind', header: 'Kind', fit: 'fixed', width: 92, sortKey: (row) => row.kindWord, cell: (row) => <KindCell row={row} /> },
   { id: 'state', header: 'State', fit: 'fixed', width: 160, sortKey: (row) => row.face.word, cell: (row) => <StateCell row={row} /> },
   { id: 'used', header: 'Used by', fit: 'flex', width: 130, sortKey: (row) => row.usedBy.length + row.readBy.length, sortKind: 'number', cell: (row) => <UsedByCell row={row} /> },
@@ -145,7 +157,8 @@ const COLUMNS: ReadonlyArray<DataTableColumn<Row>> = [
   { id: 'details', header: 'Details', hideHeader: true, fit: 'fixed', width: 36, cell: (row) => <DetailsCell row={row} /> },
 ];
 
-const DEFINITION: ListFilterDefinition<Row> = {
+/** The page's definition but its filters, which are made of the plugins the rows are of (`filtersOf`). */
+const DEFINITION: Omit<ListFilterDefinition<Row>, 'filters'> = {
   title: PAGE.title,
   nouns: { one: 'Credential', other: 'Credentials' },
   tile: { icon: 'key-round', tone: 'orange' },
@@ -154,7 +167,6 @@ const DEFINITION: ListFilterDefinition<Row> = {
   lines: 2,
   getRowKey: (row) => row.key,
   searchText: searchTextOf,
-  filters,
   // The list says its own state (the countdowns, the times, the footer): a refresh that ended well is not acknowledged in the header.
   refreshNotice: 'none',
 };
@@ -177,10 +189,14 @@ type ListProps = {
 
 export function CredentialsList({ snapshot, store, memory, onNew, newReason, onIssued, onConnections }: ListProps) {
   const source = useMemo(() => sourceOf(snapshot, store), [snapshot, store]);
+  const marks = useMarks();
+  // The Plugin filter offers the plugins the rows are of, each with its mark: the catalog is made of them, and is the same one while they are the same.
+  const filters = filtersOf(pluginChoicesOf(snapshot.rows, marks));
   // The header's one filled command, which says why where it cannot be used now, and the one that shows the connections' side.
   const definition = useMemo<ListFilterDefinition<Row>>(
     () => ({
       ...DEFINITION,
+      filters,
       commands: {
         primary: { id: 'new-credential', label: ENTRY.create.title, icon: 'plus', onSelect: onNew, disabledReason: newReason },
         secondary: [
@@ -189,7 +205,7 @@ export function CredentialsList({ snapshot, store, memory, onNew, newReason, onI
         ],
       },
     }),
-    [onNew, newReason, onIssued, onConnections],
+    [filters, onNew, newReason, onIssued, onConnections],
   );
   const choice = useMemo<Choice>(() => ({ selected: snapshot.selected?.key, select: store.select, retry: store.retry }), [snapshot.selected?.key, store]);
   return (

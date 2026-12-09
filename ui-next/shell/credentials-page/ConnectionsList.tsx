@@ -1,10 +1,11 @@
 import { IconButton, IdentityCell, KindTile, MissingValue, Status, type DataTableColumn } from '@omniviewdev/kit';
 import { createContext, useContext, useMemo } from 'react';
 import { ListPage, type ListFilterDefinition, type PageMemory } from '../../page';
-import { slotFilters, slotSearchTextOf } from './catalog';
+import { pluginChoicesOf, slotFiltersOf, slotSearchTextOf } from './catalog';
 import type { SlotRow } from './core/slots';
 import { SLOTS } from './core/words';
 import { Clipped } from './CredentialsList';
+import { useMarks } from './marks';
 import { slotSourceOf } from './source';
 import type { CredentialsSnapshot, CredentialsStore } from './store';
 
@@ -55,7 +56,8 @@ const COLUMNS: ReadonlyArray<DataTableColumn<SlotRow>> = [
   { id: 'details', header: 'Details', hideHeader: true, fit: 'fixed', width: 36, cell: (row) => <DetailsCell row={row} /> },
 ];
 
-const DEFINITION: ListFilterDefinition<SlotRow> = {
+/** The page's definition but its filters, which are made of the plugins the rows are of (`slotFiltersOf`). */
+const DEFINITION: Omit<ListFilterDefinition<SlotRow>, 'filters'> = {
   title: SLOTS.title,
   nouns: SLOTS.nouns,
   tile: { icon: 'plug', tone: 'blue' },
@@ -64,7 +66,6 @@ const DEFINITION: ListFilterDefinition<SlotRow> = {
   lines: 2,
   getRowKey: (row) => row.key,
   searchText: slotSearchTextOf,
-  filters: slotFilters,
   refreshNotice: 'none',
 };
 
@@ -86,7 +87,10 @@ type ListProps = {
 
 export function ConnectionsList({ snapshot, store, memory, rows, declared, selected, onSelect, onCredentials }: ListProps) {
   const source = useMemo(() => slotSourceOf(snapshot, rows, declared, store), [snapshot, rows, declared, store]);
-  const definition = useMemo<ListFilterDefinition<SlotRow>>(() => ({ ...DEFINITION, commands: { secondary: [{ id: 'credentials', label: SLOTS.leave, icon: 'key-round', onSelect: onCredentials }] } }), [onCredentials]);
+  const marks = useMarks();
+  // The Plugin filter offers the plugins the slots are of, each with its mark, as the credentials' does.
+  const filters = slotFiltersOf(pluginChoicesOf(rows, marks));
+  const definition = useMemo<ListFilterDefinition<SlotRow>>(() => ({ ...DEFINITION, filters, commands: { secondary: [{ id: 'credentials', label: SLOTS.leave, icon: 'key-round', onSelect: onCredentials }] } }), [filters, onCredentials]);
   const choice = useMemo<Choice>(() => ({ selected, select: onSelect }), [selected, onSelect]);
   return (
     <ChoiceContext value={choice}>
