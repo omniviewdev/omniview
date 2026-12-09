@@ -164,6 +164,14 @@ export const ENTRY = Object.freeze({
   unread: 'Couldn\'t read what this plugin lets you enter. Close this and try again.',
   nothing: 'This plugin declares no credential to enter, or it is not running.',
   noType: 'Choose a type.',
+  /** Why the form's one command is off, the first thing to do, in the order the form is drawn: the plugin, the type, the name, then each field. */
+  reason: {
+    plugin: 'Choose a plugin.',
+    name: 'Name it.',
+    nameLong: 'The name is too long.',
+    field: (name: string): string => `Enter ${name}.`,
+    long: (name: string): string => `${name} is too long.`,
+  },
   noPlugin: 'No plugin that keeps credentials is running.',
   unusable: 'The credential store cannot be used now.',
 });
@@ -177,16 +185,14 @@ export const BIND = Object.freeze({
   bind: { title: 'Bind credential', confirm: 'Bind' },
   change: { title: 'Change credential', confirm: 'Change' },
   clear: { title: 'Clear credential', confirm: 'Clear' },
-  /** Binding a credential onto a slot that holds another one replaces it: the button says so. */
-  replace: { confirm: 'Replace' },
-  /** The host counts a bind of the credential a slot holds already as an approval of the server its connection reports now (`credential_binding.go`): the one answer to a connection refused for a target that changed. */
-  approve: { confirm: 'Approve', line: 'Approves the server this connection reports now.' },
+  /** The host counts a bind of the credential a slot holds already as an approval of the server its connection reports now (`credential_binding.go`): the one answer to a connection refused for a target that changed. The button keeps its name; the line says it. */
+  approve: { line: 'Approves the server this connection reports now.' },
   same: { line: 'Already bound to this credential.', off: 'It is bound to this credential already.' },
-  /** What the chosen slot holds now, said before anything is changed. */
-  now: {
-    credential: (name: string): string => `Now: ${name}. Binding replaces it.`,
-    gone: 'Now: a credential that is gone. Binding replaces it.',
-    unreadable: 'Now: a credential Omniview cannot read. Binding replaces it.',
+  /** What a bind of the chosen slot replaces, said beside the button. */
+  replaces: {
+    credential: (name: string): string => `Replaces ${name}`,
+    gone: 'Replaces a credential that is gone',
+    unreadable: 'Replaces a credential Omniview can\'t read',
   },
   /** A slot that is bound to another credential than the sheet showed: another window changed it. Nothing is changed over it. */
   moved: { line: 'Changed meanwhile.', now: (name: string): string => `Now: ${name}.`, none: 'Nothing is bound now.', off: 'The slot changed meanwhile.' },

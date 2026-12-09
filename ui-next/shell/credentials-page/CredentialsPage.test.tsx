@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { Activity, type ReactElement } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HostConnection, HostConnections } from '../../plugins/host/connections';
-import type { HostPageProps } from '../../plugins/host/hostPages';
+import type { HostPageDefinition, HostPageProps } from '../../plugins/host/hostPages';
+import { pageMemoryOf } from '../../plugins/host/pageMemory';
 import type { TabsStore } from '../../shell';
 import { makeNotices, manualClock as noticesClock, type Fixture } from '../core/notices/testing';
 import { NoticesProvider } from '../notices/context';
@@ -48,6 +49,7 @@ afterAll(teardown);
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
+  tabs = stubTabs();
 });
 
 afterEach(() => {
@@ -56,7 +58,31 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const tabs = { getSnapshot: () => ({}), selectors: { tab: () => undefined }, setPageState: vi.fn() } as unknown as TabsStore;
+/** The tab's memory as the page keeps it (`pageMemoryOf`), held by the stub: what the page writes is what it reads and what it follows. A new one for each test. */
+function stubTabs(): TabsStore {
+  let pageState: unknown;
+  const listeners = new Set<() => void>();
+  return {
+    getSnapshot: () => ({}),
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    selectors: { tab: () => ({ pageState }) },
+    setPageState: (_tab: string, value: unknown) => {
+      pageState = value;
+      for (const listener of listeners) {
+        listener();
+      }
+
+      return true;
+    },
+  } as unknown as TabsStore;
+}
+
+let tabs: TabsStore = stubTabs();
 const plugins = { getSnapshot: () => [], subscribe: () => () => undefined } as unknown as PluginSource;
 
 type PluginSource = HostPageProps['plugins'];
@@ -74,7 +100,7 @@ async function flush(): Promise<void> {
   });
 }
 
-type Drawn = { readonly twin: Twin; readonly clock: ManualClock; readonly view: RenderResult; readonly connections: FakeConnections; readonly notices: Fixture };
+type Drawn = { readonly twin: Twin; readonly clock: ManualClock; readonly view: RenderResult; readonly connections: FakeConnections; readonly notices: Fixture; readonly page: HostPageDefinition };
 
 async function drawn(world: World = filled(NOW), listed = FILLED_CONNECTIONS, wrap: (page: ReactElement) => ReactElement = (page) => page, ready = true): Promise<Drawn> {
   const twin = createTwin(world);
@@ -96,7 +122,7 @@ async function drawn(world: World = filled(NOW), listed = FILLED_CONNECTIONS, wr
     await flush();
   }
 
-  return { twin, clock: timers, view, connections, notices };
+  return { twin, clock: timers, view, connections, notices, page };
 }
 
 /** What the window told in short, as the shell's notices hold it: the severity, the title and the second line of each toast. */
@@ -1215,8 +1241,11 @@ describe('entering a credential', () => {
   const sheetOf = (title: string): HTMLElement => screen.getByRole('dialog', { name: title });
   const boxOf = (sheet: HTMLElement, name: RegExp): HTMLElement => within(sheet).getByLabelText(name);
   const writes = (twin: Twin, name: string) => twin.calls.filter((call) => call.name === name);
-  const openNew = async (): Promise<HTMLElement> => {
+  /** The sheet of a new credential, with the plugin chosen: none is chosen for the person, and nothing is read until it is. */
+  const openNew = async (plugin = 'atlas'): Promise<HTMLElement> => {
     press('New credential');
+    await flush();
+    fireEvent.change(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }), { target: { value: plugin } });
     await flush();
     return sheetOf('New credential');
   };
@@ -1254,14 +1283,47 @@ describe('entering a credential', () => {
     expect(document.body.innerHTML).not.toContain(SECRET);
   });
 
-  it('says what is missing in short lines before it sends anything, and sends nothing', async () => {
+  it('asks for the plugin first: none is chosen for the person, nothing is read for it, and Create says what to do', async () => {
+    const { twin } = await drawn();
+    press('New credential');
+    await flush();
+    const sheet = sheetOf('New credential');
+    expect(within(sheet).getByRole('combobox', { name: /^Plugin/ })).toHaveValue('');
+    expect(sheet).not.toHaveTextContent('Reading what this plugin lets you enter');
+    expect(within(sheet).queryByRole('combobox', { name: /^Type/ })).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a plugin.');
+    expect(twin.calls.filter((call) => call.name === 'declarations')).toEqual([]);
+    fireEvent.change(within(sheet).getByRole('combobox', { name: /^Plugin/ }), { target: { value: 'atlas' } });
+    await flush();
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas']);
+    expect(within(sheetOf('New credential')).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a type.');
+  });
+
+  it('chooses the plugin for the person when only one is offered, and reads what it declares at once', async () => {
+    const { twin } = await drawn({ ...filled(NOW), plugins: filled(NOW).plugins.filter((plugin) => plugin.id === 'atlas') });
+    press('New credential');
+    await flush();
+    const sheet = sheetOf('New credential');
+    expect(within(sheet).queryByRole('combobox', { name: /^Plugin/ })).toBeNull();
+    expect(within(sheet).getByRole('combobox', { name: /^Type/ })).toBeInTheDocument();
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas']);
+  });
+
+  it('says what is missing beside the command that is off, one thing at a time in the order the form is drawn, and sends nothing', async () => {
     const { twin } = await drawn();
     const sheet = await openNew();
+    const create = () => within(sheet).getByRole('button', { name: 'Create' });
+    expect(create()).toHaveAttribute('aria-disabled', 'true');
+    expect(create()).toHaveAccessibleDescription('Choose a type.');
     typeOf(sheet, 'core.bearer/v1');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-    expect(within(sheet).getByText('Required. Name it.')).toBeInTheDocument();
-    expect(within(sheet).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(create()).toHaveAccessibleDescription('Name it.');
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'staging token' } });
+    expect(create()).toHaveAccessibleDescription('Enter token.');
+    fireEvent.click(create());
     expect(writes(twin, 'create')).toEqual([]);
+    fireEvent.change(boxOf(sheet, /^token/), { target: { value: SECRET } });
+    expect(create()).not.toHaveAttribute('aria-disabled', 'true');
   });
 
   it('says why when the host refuses, keeps the name and what is not secret, forgets the secret, and creates when the person types it again', async () => {
@@ -1286,7 +1348,7 @@ describe('entering a credential', () => {
     twin.fail('create', 'atlas', undefined);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(within(refused).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter password.');
     expect(writes(twin, 'create')).toHaveLength(1);
     fireEvent.change(boxOf(refused, /^password/), { target: { value: SECRET } });
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
@@ -1308,7 +1370,7 @@ describe('entering a credential', () => {
     expect(boxOf(sheetOf('Replace values'), /^token/)).toHaveValue('');
     twin.fail('replace', 'atlas', undefined);
     fireEvent.click(within(sheetOf('Replace values')).getByRole('button', { name: 'Replace' }));
-    expect(within(sheetOf('Replace values')).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(within(sheetOf('Replace values')).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter token.');
     expect(writes(twin, 'replace')).toHaveLength(1);
   });
 
@@ -1322,7 +1384,7 @@ describe('entering a credential', () => {
     typeOf(sheet, 'vendor.b/v1');
     expect(boxOf(sheet, /^token/)).toHaveValue('');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-    expect(within(sheet).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter token.');
     expect(writes(twin, 'create')).toEqual([]);
   });
 
@@ -1335,7 +1397,7 @@ describe('entering a credential', () => {
       const sheet = await openNew();
       typeOf(sheet, 'vendor.odd/v1');
       fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-      expect(within(sheet).getByText('Required. Enter a value.')).toBeInTheDocument();
+      expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Name it.');
       expect(writes(twin, 'create')).toEqual([]);
       fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'odd one' } });
       fireEvent.change(boxOf(sheet, new RegExp(`^${name}`)), { target: { value: SECRET } });
@@ -1372,7 +1434,7 @@ describe('entering a credential', () => {
     const sheet = sheetOf('Replace values');
     expect(sheet).toHaveTextContent('Replaces everything it holds. Enter every required field again');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
-    expect(within(sheet).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter token.');
     expect(writes(twin, 'replace')).toEqual([]);
     fireEvent.change(boxOf(sheet, /^token/), { target: { value: SECRET } });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
@@ -1480,7 +1542,7 @@ describe('entering a credential', () => {
     expect(within(sheet).getByText(/^Paste refused/)).toBeInTheDocument();
     expect(within(sheet).getByText('0 lines, 0 of 40 bytes')).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-    expect(within(sheet).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(/^(Name it|Enter key)\./);
     expect(writes(twin, 'create')).toEqual([]);
   });
 
@@ -1514,7 +1576,7 @@ describe('entering a credential', () => {
     twin.fail('create', 'atlas', undefined);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
     await flush();
-    expect(within(refused).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(within(refused).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter private_key.');
     expect(writes(twin, 'create')).toHaveLength(1);
     paste(boxOf(refused, /^private_key/), KEY);
     fireEvent.click(within(refused).getByRole('button', { name: 'Create' }));
@@ -1545,7 +1607,7 @@ describe('entering a credential', () => {
     fireEvent.keyDown(boxOf(sheet, name), { key: 'Escape' });
     expect(boxOf(sheet, name)).toHaveValue('');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
-    expect(within(sheet).getByText('Required. Enter a value.')).toBeInTheDocument();
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription(/^Enter /);
     expect(writes(twin, 'create')).toEqual([]);
   });
 
@@ -1557,7 +1619,7 @@ describe('entering a credential', () => {
     const sheet = sheetOf('Replace values');
     expect(sheet).toHaveTextContent('Replaces everything it holds. Enter every required field again');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
-    expect(within(sheet).getAllByText('Required. Enter a value.')).toHaveLength(2);
+    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription(/^Enter /);
     expect(writes(twin, 'replace')).toEqual([]);
     fireEvent.change(boxOf(sheet, /^certificate_chain/), { target: { value: CHAIN } });
     paste(boxOf(sheet, /^private_key/), KEY);
@@ -1705,7 +1767,7 @@ describe('binding a credential to a slot of a connection', () => {
     choose(sheet, /^Connection/, 'Production');
     expect(within(sheet).getByRole('radio', { name: 'At next start' })).toBeChecked();
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Now' }));
-    await confirm(sheet, 'Replace');
+    await confirm(sheet, 'Bind');
     expect(asked(twin, 'bind')).toMatchObject([{ connection: 'production', apply: 'now' }]);
     expect(told(notices)).toEqual(['success Restarted: dev-login replaced ci-token. The connection restarted.']);
   });
@@ -1716,7 +1778,7 @@ describe('binding a credential to a slot of a connection', () => {
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Production');
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Now' }));
-    await confirm(sheet, 'Replace');
+    await confirm(sheet, 'Bind');
     expect(told(notices)).toEqual(['warning Saved, but it didn\'t start: Approved for another server. dev-login replaced ci-token.']);
   });
 
@@ -1725,7 +1787,7 @@ describe('binding a credential to a slot of a connection', () => {
     twin.fail('bind', 'atlas', refusal('omniview:validation', 'CREDENTIAL_BINDING_TYPE_MISMATCH', 422, 'The slot does not take a credential of this type.'));
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Staging');
-    await confirm(sheet, 'Replace');
+    await confirm(sheet, 'Bind');
     expect(refusedIn(sheet)).toHaveTextContent('Couldn\'t bind The slot does not take a credential of this type.');
     expect(sheetOf('Bind credential')).toBe(sheet);
     expect(told(notices)).toEqual([]);
@@ -1738,7 +1800,7 @@ describe('binding a credential to a slot of a connection', () => {
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Staging');
     twin.set({ status: unusable('custody-locked', 'retry') });
-    await confirm(sheet, 'Replace');
+    await confirm(sheet, 'Bind');
     expect(panelOf()).toHaveTextContent('Keychain lockedUnlock it, then try again.Try again');
     expect(panelOf()).not.toHaveTextContent('Couldn\'t bind');
   });
@@ -1807,27 +1869,27 @@ describe('binding a credential to a slot of a connection', () => {
   const holds = (sheet: HTMLElement): string | null => sheet.querySelector('[data-cu-part="holds"]')?.textContent ?? null;
   const movedOf = (sheet: HTMLElement): string | null => sheet.querySelector('[data-cu-part="moved"]')?.textContent ?? null;
 
-  it('says what the chosen slot holds before it replaces it, and the button says Replace: a slot that is bound is taken off its credential, which the person is told, and so is a binding whose credential cannot be read: every slot that holds something is replaced, and the notice and the button say the same', async () => {
+  it('says what a bind replaces beside its button, which keeps its one name: a slot that is bound is taken off its credential, which the person is told, and so is a binding whose credential cannot be read', async () => {
     await drawn();
     const sheet = await openBind('dev-login');
     expect(holds(sheet)).toBeNull();
     choose(sheet, /^Connection/, 'Production');
-    expect(holds(sheet)).toBe('Now: ci-token. Binding replaces it.');
-    expect(within(sheet).getByRole('button', { name: 'Replace' })).not.toHaveAttribute('aria-disabled', 'true');
-    expect(within(sheet).queryByRole('button', { name: 'Bind' })).toBeNull();
+    expect(holds(sheet)).toBe('Replaces ci-token');
+    expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).queryByRole('button', { name: 'Replace' })).toBeNull();
     choose(sheet, /^Connection/, 'Review apps');
-    expect(holds(sheet)).toBe('Now: build token. Binding replaces it.');
+    expect(holds(sheet)).toBe('Replaces build token');
     choose(sheet, /^Connection/, 'Sandbox');
-    expect(holds(sheet)).toBe('Now: a credential Omniview cannot read. Binding replaces it.');
-    expect(within(sheet).getByRole('button', { name: 'Replace' })).not.toHaveAttribute('aria-disabled', 'true');
-    expect(within(sheet).queryByRole('button', { name: 'Bind' })).toBeNull();
+    expect(holds(sheet)).toBe('Replaces a credential Omniview can\'t read');
+    expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).queryByRole('button', { name: 'Replace' })).toBeNull();
   });
 
   it('names both credentials when the bind that replaced one is done, and the host is asked once with the credential the person chose', async () => {
     const { twin, notices } = await drawn();
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Staging');
-    await confirm(sheet, 'Replace');
+    await confirm(sheet, 'Bind');
     expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'staging', slot: 'api', credential: 'cr-dev-login', apply: 'next-start' }]);
     expect(told(notices)).toEqual(['success Replaced: dev-login replaces ci-token from its next start.']);
     press('Show details of dev-login');
@@ -1856,18 +1918,18 @@ describe('binding a credential to a slot of a connection', () => {
     expect(asked(twin, 'bind')).toEqual([]);
   });
 
-  it('approves what the host refused a connection for, which is binding the credential it uses again (the host counts that as the approval): Approve, from the bind and from the change, and the host is asked once each', async () => {
+  it('approves what the host refused a connection for, which is binding the credential it uses again (the host counts that as the approval): the line beside the button says it, from the bind and from the change, and the host is asked once each', async () => {
     const { twin } = await drawn(filled(NOW), targetChanged);
     const sheet = await openBind('ci-token');
     choose(sheet, /^Connection/, 'Production');
     choose(sheet, /^Slot/, 'api');
-    expect(holds(sheet)).toBe('Already bound to this credential. Approves the server this connection reports now.');
-    expect(within(sheet).queryByRole('button', { name: 'Bind' })).toBeNull();
-    await confirm(sheet, 'Approve');
+    expect(holds(sheet)).toBe('Approves the server this connection reports now.');
+    expect(within(sheet).queryByRole('button', { name: 'Approve' })).toBeNull();
+    await confirm(sheet, 'Bind');
     expect(asked(twin, 'bind')).toMatchObject([{ connection: 'production', slot: 'api', credential: 'cr-ci-token' }]);
     const change = await openUse('ci-token', 'Change Production, slot api', 'Change credential');
     expect(within(change).getByText('Approves the server this connection reports now.')).toBeInTheDocument();
-    await confirm(change, 'Approve');
+    await confirm(change, 'Change');
     expect(asked(twin, 'bind')).toHaveLength(2);
     expect(asked(twin, 'bind')[1]).toMatchObject({ connection: 'production', slot: 'api', credential: 'cr-ci-token' });
   });
@@ -1895,7 +1957,7 @@ describe('binding a credential to a slot of a connection', () => {
     const sheet = await openBind('dev-login');
     choose(sheet, /^Connection/, 'Staging');
     twin.hold('bind');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Bind' }));
     await flush();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
     expect(sheetOf('Bind credential')).toBe(sheet);
@@ -1992,10 +2054,10 @@ describe('binding a credential to a slot of a connection', () => {
       const { twin, clock: timers, notices } = await drawn();
       const sheet = await openBind('dev-login');
       choose(sheet, /^Connection/, 'Production');
-      expect(holds(sheet)).toBe('Now: ci-token. Binding replaces it.');
+      expect(holds(sheet)).toBe('Replaces ci-token');
       await otherWindow(timers, async () => twin.client.bind('atlas', 'production', 'api', 'cr-active', 'next-start'));
-      expect(holds(sheet)).toBe('Now: deploy token. Binding replaces it.');
-      await confirm(sheet, 'Replace');
+      expect(holds(sheet)).toBe('Replaces deploy token');
+      await confirm(sheet, 'Bind');
       expect(told(notices)).toEqual(['success Replaced: dev-login replaces deploy token from its next start.']);
     });
   });
@@ -2030,6 +2092,34 @@ describe('the slots of each connection', () => {
     press('Credentials');
     expect(tableOf()).toBeInTheDocument();
     expect(labels()).toHaveLength(16);
+  });
+
+  it('is taken back to the credentials by the page\'s own entry, the rail\'s key or the palette\'s command, which tell the page through the tab\'s memory since the tab does not move: what the list keeps there stays', async () => {
+    const { page } = await openSlots();
+    expect(slotsTable()).toBeInTheDocument();
+    const memory = pageMemoryOf(tabs, 't1');
+    // The list keeps its own things in the same memory (its search, its filters): a side written beside them leaves them.
+    memory.write({ ...(memory.read() as Record<string, unknown>), search: 'kept' });
+    act(() => {
+      page.opened?.(tabs, 't1');
+    });
+    expect(tableOf()).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Connections' })).toBeNull();
+    expect(memory.read()).toMatchObject({ view: 'credentials', search: 'kept' });
+    // Pressed on the credentials, the key changes nothing: nothing is written.
+    const before = memory.read();
+    act(() => {
+      page.opened?.(tabs, 't1');
+    });
+    expect(memory.read()).toBe(before);
+    // The header's command goes to the connections again, and the key brings the page back each time.
+    press('Connections');
+    await flush();
+    expect(slotsTable()).toBeInTheDocument();
+    act(() => {
+      page.opened?.(tabs, 't1');
+    });
+    expect(tableOf()).toBeInTheDocument();
   });
 
   it('lists every slot of every connection by name, what is bound to it and nothing for what is not, and draws no connection\'s key anywhere', async () => {

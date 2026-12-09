@@ -64,7 +64,7 @@ export const units = [
     name: 'Probe that the Credentials page probe sees a rail entry that is misplaced, mis-sized, unnamed, unmarked, out of the Tab order or dead',
     script: 'ui-next/shell/probes/credentials-probe.mjs',
     env: { FONT_DELAY_MS: '40' },
-    controls: ['rail-floating', 'rail-narrow', 'rail-no-tip', 'rail-no-current', 'rail-no-stop', 'rail-dead'],
+    controls: ['rail-floating', 'rail-narrow', 'rail-no-tip', 'rail-no-current', 'rail-no-stop', 'rail-dead', 'rail-stays'],
     plants: 'page',
     seconds: 40,
   },

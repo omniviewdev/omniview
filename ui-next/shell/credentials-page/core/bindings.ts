@@ -103,17 +103,17 @@ export function boundTo(rows: readonly Row[], plugin: string, connection: string
   return undefined;
 }
 
-/** What a slot holds, in the words of the sheet that is about to take it off: the credential by name, and by what it is where it is gone or cannot be read. */
-export function heldWords(row: Row): string {
+/** What a bind of a slot replaces, in the words said beside its button: the credential by name, and by what it is where it is gone or cannot be read. */
+export function replacesWords(row: Row): string {
   switch (row.form) {
     case 'credential':
-      return BIND.now.credential(row.label);
+      return BIND.replaces.credential(row.label);
     case 'missing':
-      return BIND.now.gone;
+      return BIND.replaces.gone;
     case 'unreadable':
     case 'damaged':
     case 'record':
     case 'problem':
-      return BIND.now.unreadable;
+      return BIND.replaces.unreadable;
   }
 }

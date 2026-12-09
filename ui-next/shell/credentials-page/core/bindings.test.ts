@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boundTo, credentialsFor, heldWords, outcomeOf, slotsFor } from './bindings';
+import { boundTo, credentialsFor, outcomeOf, replacesWords, slotsFor } from './bindings';
 import { rowsOf } from './model';
 import { bindingsOf, credentialsOf } from './read';
 import type { ConnectionNames, PluginFacts } from './types';
@@ -168,10 +168,10 @@ describe('boundTo: what a slot of a connection is bound to now, from the rows th
     expect(boundTo(moved, 'atlas', 'production', 'api')?.row.id).toBe('b');
   });
 
-  it('says what a slot holds in the words of the sheet that is about to take it off: the credential by name, and by what it is where it is gone or cannot be read', () => {
-    expect(heldWords(boundTo(rows, 'atlas', 'production', 'api')!.row)).toBe('Now: ci-token. Binding replaces it.');
-    expect(heldWords(boundTo(rows, 'atlas', 'staging', 'api')!.row)).toBe('Now: a credential that is gone. Binding replaces it.');
-    expect(heldWords(boundTo(rows, 'atlas', 'production', 'deploy')!.row)).toBe('Now: a credential Omniview cannot read. Binding replaces it.');
+  it('says what a bind replaces in the words beside its button: the credential by name, and by what it is where it is gone or cannot be read', () => {
+    expect(replacesWords(boundTo(rows, 'atlas', 'production', 'api')!.row)).toBe('Replaces ci-token');
+    expect(replacesWords(boundTo(rows, 'atlas', 'staging', 'api')!.row)).toBe('Replaces a credential that is gone');
+    expect(replacesWords(boundTo(rows, 'atlas', 'production', 'deploy')!.row)).toBe('Replaces a credential Omniview can\'t read');
   });
 });
 

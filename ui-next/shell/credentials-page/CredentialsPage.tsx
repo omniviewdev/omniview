@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ConnectionsState } from '../../plugins/host/connections';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { pageMemoryOf } from '../../plugins/host/pageMemory';
+import { isPlainObject } from '../core/tabs/json';
 import { useMaybeNotices } from '../notices/context';
 import { BindSheet, type BindMode } from './BindSheet';
 import type { CredentialsClient } from './core/types';
@@ -37,6 +38,15 @@ export type CredentialsPageDeps = {
 const NONE: ConnectionsState = { loaded: true, failed: false, connections: [] };
 const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NONE, refresh: async () => undefined };
 
+/** The two sides of the same facts: the credentials, and the slots of each connection. */
+type View = 'credentials' | 'connections';
+
+/** The side a tab's memory says the page is on: the credentials, unless the person went to the connections. */
+const viewOf = (kept: unknown): View => (isPlainObject(kept) && kept.view === 'connections' ? 'connections' : 'credentials');
+
+/** The tab's memory with the side set; every other member of it (the list's own: its search, its filters, its scroll) is kept. */
+const withView = (kept: unknown, view: View): Record<string, unknown> => ({ ...(isPlainObject(kept) ? kept : {}), view });
+
 function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps & { readonly deps: CredentialsPageDeps }) {
   // How a change the host made ended is said in a short confirmation, a toast of the window's own: the sheet closes and the list and the header stay as they were. The window's notices are one object for as long as the window lives, and the store is made once with them.
   const notices = useMaybeNotices();
@@ -56,8 +66,8 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
   const [entry, setEntry] = useState<EntryMode | undefined>(undefined);
   const [binding, setBinding] = useState<BindMode | undefined>(undefined);
   const [issuing, setIssuing] = useState(false);
-  // The two sides of the same facts: the credentials, and the slots of each connection. The page opens on the credentials.
-  const [side, setSide] = useState<'credentials' | 'connections'>('credentials');
+  // Which side the page is on is kept in the tab's memory, with what else the lists keep there, so that the page's own entry (the rail's key) can take it back to the credentials: the page opens on the credentials.
+  const side = useSyncExternalStore(tabs.subscribe, () => viewOf(memory.read()));
   const declarations = useSlotDeclarations(store, snapshot.offering, side === 'connections');
   const { body } = snapshot;
   // The dialog is open while the person is asked, and only where a reset may be made (a state that only a reset ends, or a reset that failed), and while the reset runs, whatever the host says of the store meanwhile: it goes when the reset ended (the main area
@@ -77,11 +87,11 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
   const newReason = snapshot.status?.usable === false ? ENTRY.unusable : snapshot.offering.length === 0 ? ENTRY.noPlugin : undefined;
 
   const showCredentials = useCallback((): void => {
-    setSide('credentials');
-  }, []);
+    memory.write(withView(memory.read(), 'credentials'));
+  }, [memory]);
   const showConnections = useCallback((): void => {
-    setSide('connections');
-  }, []);
+    memory.write(withView(memory.read(), 'connections'));
+  }, [memory]);
 
   return (
     <div className={styles.page} data-cu-page="" data-cu-body={body.kind}>
@@ -151,6 +161,13 @@ export function createCredentialsPage(deps: CredentialsPageDeps): HostPageDefini
     layout: 'split',
     // The rail's bottom group (CU7): the page is one click from every window.
     rail: { order: 0 },
+    // The key that names the page, pressed while the page is on its Connections side, is the page's front again.
+    opened: (tabs, tab) => {
+      const memory = pageMemoryOf(tabs, tab);
+      if (viewOf(memory.read()) !== 'credentials') {
+        memory.write(withView(memory.read(), 'credentials'));
+      }
+    },
     Page: (props) => <CredentialsPageView {...props} deps={deps} />,
   };
 }

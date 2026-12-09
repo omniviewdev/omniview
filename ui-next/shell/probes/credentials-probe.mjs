@@ -43,7 +43,7 @@
 //                               key-shown        the covered field of a key holds the key's text, not bullets                                    -> scene.multiline
 //                               key-narrow       the sheet that enters a key is 440 px wide, not 640                                             -> scene.multiline
 //                               now-silent       the warning that Now restarts the connection is not drawn                                       -> scene.bind
-//                               holds-silent     the sheet does not say what the chosen slot holds, which a bind replaces                        -> scene.bind
+//                               holds-silent     the sheet does not say, beside its button, what a bind replaces                                  -> scene.bind
 //                               moved-silent     the sheet does not say that another window changed the slot it was opened on                   -> scene.bind
 //                               now-open         Now is offered for a connection that does not run                                               -> scene.bind
 //                               result-covers    a result takes the main area again: the list is not drawn once a change ended                    -> confirm.stays
@@ -59,6 +59,7 @@
 //                               rail-no-current  the bottom group's cell is not marked current while the page is on screen                       -> rail.current
 //                               rail-no-stop     the bottom group's cell is not a Tab stop                                                      -> rail.keys
 //                               rail-dead        the bottom group's cell does nothing when it is pressed                                        -> rail.open
+//                               rail-stays       the bottom group's cell does nothing while the page is on its Connections side                 -> rail.back
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -77,7 +78,7 @@
 //   scene.chain       the chain, in the filled store: an issued credential shows the credential it reads (its name and state, the input it fills), a credential shows the issued credentials that read it, and a failure of an input names it and says what helps; no word says Unknown
 //   scene.refusal     a connection the host refused to start on a credential: the credential's detail says why, in one notice inside the detail that names the connection and holds the page's words for the host's code
 //   scene.delete      Delete in the detail of a credential asks first, in a dialog that names it and is inside the window; one nothing uses is confirmed in one press, one that connections use asks for its name before Delete works; Cancel asks the host nothing, and the confirmed deletion reaches the host once and takes the credential off the list
-//   scene.entry       the forms that enter a credential, replace what one holds and rename it: each opens in a sheet inside the window; the new credential's lists every declared type (one with fields of several lines too), draws a secret field masked and the others as text, never has the secret anywhere in the page, and sends the host the material once; replacing says every required field is entered again; renaming starts from the credential's own name
+//   scene.entry       the forms that enter a credential, replace what one holds and rename it: each opens in a sheet inside the window; the sheet of a new credential chooses no plugin for the person (Create is off saying so, and nothing is read for a plugin that is not chosen), then lists every declared type (one with fields of several lines too), draws a secret field masked and the others as text, never has the secret anywhere in the page, and sends the host the material once; replacing says every required field is entered again; renaming starts from the credential's own name
 //   scene.multiline   a key and a certificate, which have fields of several lines: the sheet is the 640 px one and inside the window; a field of several lines fills the sheet and shows six lines and the size line under it; a key pasted with the keys (the engine's own paste) is covered (the field holds bullets and line breaks, never the key, which is in no field or markup of the page), the size line says its lines and bytes against the host's 65,536, and Create sends the host what was pasted (LF line endings), once; a certificate chain is a text area that keeps what is typed; Escape in the covered field empties it and the form with it, and leaves the sheet open; a paste past the limit is refused whole, with its words, and nothing goes in
 //   scene.bind        a credential bound to a slot of a connection, one that replaces another, and a slot cleared: the sheet is inside the window, offers the connections of the plugin by name (no key of one anywhere in the page) and only the slots that take the credential's type; a slot that holds a credential is said before it is replaced ("Now: ci-token. Binding replaces it.") and the button says Replace; it applies at the next start, and Now is off for a connection that does not run and on for one that does, where choosing it says in a warning that it restarts the connection; the host is asked once with what was chosen; a Change that another window made stale says so, is off, and asks the host nothing; each change ends as a short confirmation, a toast of the window's notices (bound, replaced with both names, saved but not started with why, cleared), while the list, the detail and the header stay (confirm.stays, confirm.toast); a binding whose credential is gone is cleared from the line of its connection, and leaves the list
 //   scene.connections the connections' side (the header's Connections command): the slots of each connection by name, with what is bound to each and a state (Not bound where nothing is, Missing, Damaged), the page's title and a command back to the credentials, a 360 px detail of the first slot, no key of a connection in the markup; choosing a credential for a slot nothing is bound to opens the sheet that binds (the connection and the slot read, only what the slot takes offered), asks the host once, says it in a short confirmation while the side stays on screen, and the slot is bound
@@ -91,6 +92,7 @@
 //   rail.tip          the entry is named by a tip that opens at once
 //   rail.keys         Tab from the plugins' tab stop reaches the entry (it is a Tab stop of its own, one), and Shift+Tab goes back to the plugins
 //   rail.open         from another page the entry opens the Credentials page in the tab, and pressed again it opens no second tab; the pointer over the entry fills it with the hover fill, and the keyboard focus draws the ring
+//   rail.back         the same key, pressed while the page is on its Connections side, takes the page back to the credentials (the tab does not move, so the page is told through its memory)
 //   a11y.axe          axe-core finds no violation in the page, in every scene, nor with the sheet that binds a credential open, with the confirmation that it is bound, on the connections' side, and with the sheet that makes an issued credential open
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
@@ -342,7 +344,10 @@ Object.assign(CONTROLS, {
   'rail-no-tip': { section: 'rail', scenes: ['filled'], named: 'rail.tip', allowed: ['rail.tip'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).removeAttribute('data-ov-tip'), FOOTER_CELL) },
   'rail-no-current': { section: 'rail', scenes: ['filled'], named: 'rail.current', allowed: ['rail.current'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).removeAttribute('aria-current'), FOOTER_CELL) },
   'rail-no-stop': { section: 'rail', scenes: ['filled'], named: 'rail.keys', allowed: ['rail.keys'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).setAttribute('tabindex', '-1'), FOOTER_CELL) },
-  'rail-dead': { section: 'rail', scenes: ['filled'], named: 'rail.open', allowed: ['rail.open'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).addEventListener('click', (event) => event.stopImmediatePropagation(), true), FOOTER_CELL) },
+  // A rail entry that does nothing opens no tab, and it cannot take the page back to the credentials from the Connections side either: `rail.open` is what it is named for and `rail.back` follows from the same fault.
+  'rail-dead': { section: 'rail', scenes: ['filled'], named: 'rail.open', allowed: ['rail.open', 'rail.back'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).addEventListener('click', (event) => event.stopImmediatePropagation(), true), FOOTER_CELL) },
+  // The key that names the page takes it back to the credentials from the Connections side: one that does nothing there leaves the person on the side they went to.
+  'rail-stays': { section: 'rail', scenes: ['filled'], named: 'rail.back', allowed: ['rail.back'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).addEventListener('click', (event) => { if (document.querySelector('[role="region"][aria-label="Connections"]') !== null) event.stopImmediatePropagation(); }, true), FOOTER_CELL) },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -1138,6 +1143,15 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
     await page.getByRole('button', { name: 'New credential' }).click();
     if (!(await arrives())) fail('scene.entry', 'the sheet is not open after New credential was pressed');
     else {
+      // No plugin is chosen for the person, nothing is read for it, and Create says what to do first.
+      const reasonOf = async (locator) => locator.evaluate((button) => ({ off: button.getAttribute('aria-disabled') === 'true', reason: (button.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => (document.getElementById(id)?.textContent ?? '').trim()).join(' ').trim() }));
+      const first = { plugin: await sheet.getByLabel(/^Plugin/).inputValue().catch(() => null), ...(await reasonOf(sheet.getByRole('button', { name: 'Create' }))), reading: ((await read())?.text ?? '').includes('Reading what this plugin') };
+      if (first.plugin !== '' || !first.off || first.reason !== 'Choose a plugin.' || first.reading) fail('scene.entry', `the sheet of a new credential opens with the plugin "${first.plugin}" and Create ${first.off ? 'off' : 'on'} saying "${first.reason}", ${first.reading ? 'reading' : 'not reading'} what a plugin declares (wanted no plugin chosen, Create off saying "Choose a plugin.", and nothing read)`);
+      await shot('entry-plugin');
+      await sheet.getByLabel(/^Plugin/).selectOption('atlas');
+      await sleep(300);
+      const second = await reasonOf(sheet.getByRole('button', { name: 'Create' }));
+      if (!second.off || second.reason !== 'Choose a type.') fail('scene.entry', `with the plugin chosen Create is ${second.off ? 'off' : 'on'} saying "${second.reason}" (wanted off, saying "Choose a type.")`);
       await sheet.locator('select:has(option[value="core.basic/v1"])').selectOption('core.basic/v1');
       await sheet.getByLabel(/^Name/).fill('staging login');
       await sheet.getByLabel(/^username/).fill('deploy');
@@ -1268,6 +1282,8 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
   const open = async (type, name) => {
     await page.getByRole('button', { name: 'New credential' }).click();
     if (!(await arrives())) return false;
+    await sheet.getByLabel(/^Plugin/).selectOption('atlas');
+    await sleep(300);
     await sheet.locator('select:has(option[value="core.basic/v1"])').selectOption(type);
     await sheet.getByLabel(/^Name/).fill(name);
     return true;
@@ -1331,9 +1347,10 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
       const emptied = await read();
       const key = emptied?.areas.find((area) => area.label.startsWith('private_key'));
       if (emptied === null || key === undefined || key.length !== 0 || key.size?.words !== '0 lines, 0 of 65,536 bytes') fail('scene.multiline', `after Escape in the covered field the sheet is ${emptied === null ? 'gone' : 'open'} and the field says ${JSON.stringify(key?.size?.words)} holding ${key?.length} characters (wanted the sheet open and the field empty: 0 lines, 0 of 65,536 bytes)`);
-      await sheet.getByRole('button', { name: 'Create' }).click();
+      // Create is off while the key is missing, so a press sends nothing, and the form says what to do beside the command.
+      await sheet.getByRole('button', { name: 'Create' }).evaluate((button) => { button.click(); });
       await sleep(250);
-      if ((await creates()).length !== 1 || !(await sheet.getByText('Required. Enter a value.').count())) fail('scene.multiline', 'Create sent the certificate without its key after Escape emptied the field (wanted nothing sent, and the key asked for)');
+      if ((await creates()).length !== 1 || (await sheet.getByRole('button', { name: 'Create' }).getAttribute('aria-disabled')) !== 'true') fail('scene.multiline', 'Create sent the certificate without its key after Escape emptied the field, or was not off (wanted nothing sent, and Create off until the key is entered)');
       // 70,000 bytes pass the host's 65,536: refused whole, with its words, and nothing goes in.
       await pasteWithKeys(page, sheet.getByLabel(/^private_key/), 'A'.repeat(70_000));
       await sleep(400);
@@ -1477,16 +1494,16 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
       if (!listed) fail('scene.bind', 'after the bind the detail of ci-token does not say that Review apps uses it (wanted it)');
     }
 
-    // B: dev-login onto a slot that holds ci-token: the sheet says what the slot holds, its button says Replace, and the panel names both credentials.
+    // B: dev-login onto a slot that holds ci-token: the sheet says what a bind replaces beside its button, which keeps its one name, Bind, and the confirmation names both credentials.
     if (!(await detailButton('dev-login', 'Bind'))) fail('scene.bind', 'the sheet is not open after Bind was pressed in the detail of dev-login');
     else {
       await sheet.getByLabel(/^Connection/).selectOption({ label: 'Staging' });
       await sleep(150);
       const view = await read();
-      const holding = 'Now: ci-token. Binding replaces it.';
-      if (view === null || view.holds === null || view.holds.text !== holding || view.holds.h < 16 || view.confirm !== 'Replace' || view.confirmOff) fail('scene.bind', `the slot says ${JSON.stringify(view?.holds)} and the button is "${view?.confirm}" ${view?.confirmOff ? 'off' : 'on'} (wanted "${holding}" drawn, and Replace on: a bind that takes a slot off its credential says so)`);
+      const holding = 'Replaces ci-token';
+      if (view === null || view.holds === null || view.holds.text !== holding || view.holds.h < 12 || view.confirm !== 'Bind' || view.confirmOff) fail('scene.bind', `the sheet says ${JSON.stringify(view?.holds)} beside its button, which is "${view?.confirm}" ${view?.confirmOff ? 'off' : 'on'} (wanted "${holding}" drawn, and Bind on: a bind that takes a slot off its credential says so, and the button keeps its one name)`);
       await shot('bind-replace');
-      if (!(await tried(sheet.getByRole('button', { name: 'Replace', exact: true })))) fail('scene.bind', 'Replace could not be pressed');
+      if (!(await tried(sheet.getByRole('button', { name: 'Bind', exact: true })))) fail('scene.bind', 'Bind could not be pressed, for the slot that holds ci-token');
       else {
         await ended(page, fail, 'after Replace', ['Replaced', 'dev-login replaces ci-token from its next start.'], true);
         const sent = await asked(page, 'bind');
@@ -1536,7 +1553,7 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
       const warning = 'Stops the connection and starts it again on this credential.';
       if (view === null || view.warning === null || view.warning.text !== warning || view.warning.h < 16 || view.radios.find((radio) => radio.label.startsWith('Now'))?.chosen !== true) fail('scene.bind', `after Now was chosen the warning is ${JSON.stringify(view?.warning)} and Apply is ${JSON.stringify(view?.radios)} (wanted the warning "${warning}" drawn, and Now chosen)`);
       await shot('bind-now');
-      if (!(await tried(sheet.getByRole('button', { name: 'Replace', exact: true })))) fail('scene.bind', 'Replace could not be pressed, for Now');
+      if (!(await tried(sheet.getByRole('button', { name: 'Bind', exact: true })))) fail('scene.bind', 'Bind could not be pressed, for Now');
       else {
         await ended(page, fail, 'after Replace with Now', ['Saved, but it didn\'t start', 'Approved for another server. dev-login replaced deploy token.'], true);
         const sent = await asked(page, 'bind');
@@ -2150,6 +2167,18 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
     await sleep(300);
     const again = await page.evaluate(RAIL_READ);
     if (count(again.tabs) !== 1 || !again.onScreen) fail('rail.open', `choosing it again left ${count(again.tabs)} Credentials tabs in ${JSON.stringify(again.tabs)} (wanted one)`);
+
+    // The page's own key from the Connections side: the tab does not move, so the page is told through its memory, and is at its front again.
+    await page.locator('[data-cu-page]').getByRole('button', { name: 'Connections', exact: true }).click({ timeout: 3000 }).catch(() => undefined);
+    await page.waitForSelector('[role="region"][aria-label="Connections"]', { timeout: 4000 }).catch(() => undefined);
+    const sides = async () => page.evaluate(() => ({ credentials: document.querySelector('[role="region"][aria-label="Credentials"]') !== null, connections: document.querySelector('[role="region"][aria-label="Connections"]') !== null }));
+    const onConnections = await sides();
+    await shot('rail-connections');
+    await cell.click();
+    await sleep(500);
+    const atFront = await sides();
+    if (!onConnections.connections || onConnections.credentials || !atFront.credentials || atFront.connections) fail('rail.back', `on the Connections side the page showed ${JSON.stringify(onConnections)} and after the entry was pressed ${JSON.stringify(atFront)} (wanted the connections, then the credentials: the entry takes the page back to its front)`);
+    await shot('rail-back');
     await page.mouse.move(700, 450);
     await sleep(200);
     await shot('rail-active');
