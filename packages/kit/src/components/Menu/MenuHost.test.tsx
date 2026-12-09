@@ -330,6 +330,34 @@ describe('delegated MenuHost', () => {
     expect(panel().querySelector('[data-ov-menu-footer]')?.lastElementChild?.textContent ?? '').not.toContain('Change visibility');
   });
 
+  it('draws the count of an entry in the count box of the kit, in the place of its metadata, and says it in the description', () => {
+    render(
+      <MenuHost
+        menus={{
+          root: [
+            { kind: 'radio', id: 'source', label: 'Source', value: 'all', onChange: () => undefined, options: [
+              { id: 'all', label: 'All', count: 9 },
+              { id: 'inline', label: 'Inline', count: 0 },
+              { id: 'pod', label: 'Pod', count: 1204, metadata: 'Set by the platform' },
+              { id: 'file', label: 'File' },
+            ] },
+          ],
+        }}
+      >
+        <button {...menuTrigger('root')}>Open</button>
+      </MenuHost>,
+    );
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Open' }), { key: 'ArrowDown' });
+    const boxOf = (name: string) => screen.getByRole('menuitemradio', { name }).querySelector('[data-ov-menu-metadata] [data-ov-part="count-box"]');
+    expect(boxOf('All')?.textContent).toBe('9');
+    expect(boxOf('Inline')?.textContent).toBe('0');
+    expect(boxOf('Pod')?.textContent).toBe('1,204');
+    expect(boxOf('File')).toBeNull();
+    expect(screen.getByRole('menuitemradio', { name: 'All' }).getAttribute('aria-description')).toBe('9');
+    expect(screen.getByRole('menuitemradio', { name: 'Pod' }).getAttribute('aria-description')).toBe('Set by the platform; 1,204');
+    expect(screen.getByRole('menuitemradio', { name: 'File' }).hasAttribute('aria-description')).toBe(false);
+  });
+
   it('subscribes after showing the initial rows and resizes without replacing the focused button', () => {
     metrics().mockImplementation(function measure(this: Element) {
       return new DOMRect(0, 0, 200, 40 * this.querySelectorAll('[role="menuitem"]').length);

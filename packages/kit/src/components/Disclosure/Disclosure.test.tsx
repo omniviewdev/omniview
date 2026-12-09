@@ -75,6 +75,18 @@ describe('Disclosure', () => {
     expect(trigger.querySelector('[data-ov-part="meta"]')).toBeNull();
   });
 
+  it('draws a count in the count box of the kit inside the trigger, after the title and before the meta, and prints zero', () => {
+    const { rerender } = render(<Disclosure title="Rules" count={2} meta="AND" />);
+    const trigger = screen.getByRole('button');
+    const box = trigger.querySelector('[data-ov-part="count-box"]');
+    expect(box?.textContent).toBe('2');
+    expect(box?.nextElementSibling).toBe(trigger.querySelector('[data-ov-part="meta"]'));
+    rerender(<Disclosure title="Rules" count={0} />);
+    expect(trigger.querySelector('[data-ov-part="count-box"]')?.textContent).toBe('0');
+    rerender(<Disclosure title="Rules" />);
+    expect(trigger.querySelector('[data-ov-part="count-box"]')).toBeNull();
+  });
+
   it('renders every example with a trigger, in no more than the roles it says', () => {
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);

@@ -1525,6 +1525,19 @@ describe('PagedPicker: the facets', () => {
     expect(facetOptions('Group').map((value) => value.getAttribute('aria-selected'))).toEqual(['false', 'false', 'false']);
   });
 
+  it('draws the count of a value in the count box of the kit, at the end of its row, and no box for a value with no count', async () => {
+    const { facets } = await withFacets({ dimensions: DIMENSIONS });
+    fireEvent.click(button('Group'));
+    expect(facetOptions('Group').map((value) => value.querySelector('[data-ov-part="count-box"]')?.textContent)).toEqual(['12', '8', '5']);
+    for (const value of facetOptions('Group')) {
+      expect(value.lastElementChild?.contains(value.querySelector('[data-ov-part="count-box"]'))).toBe(true);
+    }
+
+    fireEvent.click(button('More values'));
+    await answer(facets[0], { values: [{ value: 'alpha', count: 12 }, { value: 'delta' }], next: undefined });
+    expect(facetOptions('Group').map((value) => value.querySelector('[data-ov-part="count-box"]')?.textContent)).toEqual(['12', undefined]);
+  });
+
   it('narrows the search by the values it is given, at once, and says what is chosen on its button', async () => {
     const { pending } = await withFacets();
     fireEvent.click(button('Group'));

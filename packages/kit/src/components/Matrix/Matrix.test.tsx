@@ -155,6 +155,31 @@ describe('Matrix headers', () => {
     expect(screen.getByRole('rowheader', { name: 'api' }).querySelector('[data-ov-glyph="server"]')).not.toBeNull();
     expect(screen.getByRole('rowheader', { name: 'worker' }).querySelector('svg')).toBeNull();
   });
+
+  it('draws a column name as its glyph and its text, two pieces of the heading, the glyph first, level or upright', () => {
+    const columns: readonly MatrixHeader[] = [{ id: 'config', label: 'config', visual: { fallback: 'server' } }, { id: 'tls', label: 'tls' }];
+    const { rerender } = render(matrix({ columns }));
+    const pieces = () => [...screen.getByRole('columnheader', { name: 'config' }).querySelectorAll('[data-ov-part="heading"] > *')].map((piece) => piece.getAttribute('data-ov-part'));
+    expect(pieces()).toEqual(['glyph', 'heading-text']);
+    expect(screen.getByRole('columnheader', { name: 'config' }).querySelector('[data-ov-part="heading-text"]')?.textContent).toBe('config');
+    expect(screen.getByRole('columnheader', { name: 'tls' }).querySelector('[data-ov-part="heading"] > [data-ov-part="heading-text"]')?.textContent).toBe('tls');
+    expect(screen.getByRole('columnheader', { name: 'tls' }).querySelector('[data-ov-part="glyph"]')).toBeNull();
+    rerender(matrix({ columns: [{ id: 'config', label: 'config', visual: { fallback: 'server' } }, { id: 'long', label: 'database-credentials' }] }));
+    expect(grid().getAttribute('data-ov-vertical')).toBe('true');
+    expect(pieces()).toEqual(['glyph', 'heading-text']);
+  });
+
+  it('keeps a link in the text of a heading, so that the glyph is no part of the link', () => {
+    const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}`, onOpen: vi.fn() };
+    render(
+      <LinkProvider handler={handler}>
+        {matrix({ columns: [{ id: 'config', label: 'config', to: { page: 'sources' }, visual: { fallback: 'server' } }] })}
+      </LinkProvider>,
+    );
+    const heading = screen.getByRole('columnheader', { name: 'config' }).querySelector('[data-ov-part="heading"]');
+    expect(heading?.querySelector('[data-ov-part="heading-text"] > a')?.textContent).toBe('config');
+    expect(heading?.querySelector('[data-ov-part="glyph"] a')).toBeNull();
+  });
 });
 
 describe('Matrix props', () => {
@@ -213,8 +238,23 @@ describe('the Matrix stylesheet', () => {
     expect(declarationsOf(css, '.corner').position).toBe('sticky');
   });
 
-  it('turns an upright column name by writing mode, so that its text stays text', () => {
-    expect(declarationsOf(css, '.table[data-ov-vertical=\'true\'] .heading')).toMatchObject({ 'writing-mode': 'vertical-rl', transform: 'rotate(180deg)' });
+  it('turns an upright column name by writing mode, so that its text stays text, and turns nothing else: the glyph stays upright on the same axis as the text', () => {
+    expect(declarationsOf(css, '.table[data-ov-vertical=\'true\'] .headingText')).toMatchObject({ 'writing-mode': 'vertical-rl', transform: 'rotate(180deg)' });
+    const glyphRules = cssRules(css).filter(({ selector }) => /\.glyph(?![A-Za-z])/u.test(selector));
+    const headingRules = cssRules(css).filter(({ selector }) => /\.heading(?![A-Za-z])/u.test(selector));
+    expect(glyphRules.length).toBeGreaterThan(0);
+    expect(headingRules.length).toBeGreaterThan(0);
+    expect(glyphRules.every(({ declarations }) => declarations.transform === undefined)).toBe(true);
+    expect(headingRules.every(({ declarations }) => declarations['writing-mode'] === undefined && declarations.transform === undefined)).toBe(true);
+  });
+
+  it('stacks an upright heading as a column that centres the glyph and the text on one axis, the glyph at the bottom over the marks, the text above it with room between them', () => {
+    expect(declarationsOf(css, '.table[data-ov-vertical=\'true\'] .heading')).toMatchObject({ display: 'inline-flex', 'flex-direction': 'column-reverse', 'align-items': 'center', gap: 'var(--ov-spacing-8)' });
+  });
+
+  it('gives the columns room: a head and a cell are 8 px and 4 px from their edges, so that a column of one mark and one glyph are the same 32 px wide', () => {
+    expect(declarationsOf(css, '.column')['padding-inline']).toBe('var(--ov-spacing-8)');
+    expect(declarationsOf(css, '.cell')['padding-inline']).toBe('var(--ov-spacing-4)');
   });
 
   it('centres a mark in its column, keeps a row as high as a row of a list, and hovers it as a list does, over the fill of its cells', () => {
