@@ -1272,8 +1272,8 @@ describe('a part that holds a value the page keeps only while it is asked for', 
       </span>,
     );
     const clip = document.querySelector('[data-ov-clip]');
-    cut(clip as Element);
-    hover(clip as Element, 1000);
+    cut(clip!);
+    hover(clip!, 1000);
     expect(isOpen()).toBe(false);
     expect(host().textContent).toBe('');
   });
@@ -1287,8 +1287,8 @@ describe('a part that holds a value the page keeps only while it is asked for', 
       </span>,
     );
     const clip = document.querySelector('[data-ov-clip]');
-    cut(clip as Element);
-    hover(clip as Element, 1000);
+    cut(clip!);
+    hover(clip!, 1000);
     expect(isOpen()).toBe(false);
     expect(host().textContent).toBe('');
   });
@@ -1300,8 +1300,8 @@ describe('a part that holds a value the page keeps only while it is asked for', 
       </span>,
     );
     const clip = document.querySelector('[data-ov-clip]');
-    cut(clip as Element);
-    hover(clip as Element);
+    cut(clip!);
+    hover(clip!);
     expect(isOpen()).toBe(true);
     expect(host().textContent).toBe('API token');
   });
@@ -1322,17 +1322,17 @@ describe('a part that holds a value the page keeps only while it is asked for', 
         <SensitiveValue label="DB_PASSWORD" size={32} reveal={async () => SECRET} resetKey="v1" />
       </span>,
     );
-    fireEvent.click(document.querySelector('button[aria-label="Reveal DB_PASSWORD"]') as Element);
+    fireEvent.click(document.querySelector('button[aria-label="Reveal DB_PASSWORD"]')!);
     await flush();
     await flush();
     await flush();
     const field = document.querySelector('[data-ov-part="value"]');
     expect(field?.textContent).toBe(SECRET);
-    cut(document.querySelector('[data-ov-clip]') as Element);
-    hover(field as Element);
+    cut(document.querySelector('[data-ov-clip]')!);
+    hover(field!);
     expect(isOpen()).toBe(false);
     expect(host().textContent).toBe('');
-    fireEvent.click(document.querySelector('button[aria-label="Hide DB_PASSWORD"]') as Element);
+    fireEvent.click(document.querySelector('button[aria-label="Hide DB_PASSWORD"]')!);
     await flush();
     expect(document.documentElement.outerHTML.split(SECRET).length - 1).toBe(0);
   });
