@@ -30,6 +30,9 @@ import (
 // What it cannot do, and nothing in Go can: Wails writes the arguments of every call that it binds to its own log at the debug
 // level, as the page sent them, before this type sees them (docs/development-audit-gateway.md, "What is not covered"). The host
 // never sets the level of that log (main.go leaves application.Options.LogLevel and Logger alone), and a test fails when it does.
+// That log writes the result of a call as well as its arguments, so the guard has a second reason (B-34): a value that must not outlive the
+// press that asked for it, such as the key of a Secret that the page reveals through callAction (packages/omniviewdev-runtime/src/ui/callAction.ts),
+// is in the result of the binding call that carries it, though no type of this file holds it.
 type CredentialMaterial struct {
 	protectedValue
 	values map[string]string

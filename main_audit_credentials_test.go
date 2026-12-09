@@ -153,7 +153,10 @@ func TestTheCredentialEventsAreClassifiedExactly(t *testing.T) {
 // it begins as: it has to be a variable that one application.Options literal defines, whose literal sets neither Logger nor LogLevel,
 // and that nothing in the function that hands it on sets the logger or the level of, replaces whole, takes the address of (but to
 // hand it to a function that the test reads in the same way) or calls a method of. A host that builds its options another way fails
-// the test, to be given a rule that says what it does.
+// the test, to be given a rule that says what it does. The line of that log is written for the result of a call too, and not only for its
+// arguments: the value that callAction (B-34, packages/omniviewdev-runtime/src/ui/callAction.ts) answers for a revealed Secret key would be in it,
+// so this test also guards the promise that such a value is held by the component that asked for it and by nothing else. Check the line again
+// (pkg/application/messageprocessor_call.go, "Binding call complete") whenever the Wails version changes.
 func TestTheOptionsHandedToWailsSetNeitherLoggerNorLogLevel(t *testing.T) {
 	fset := token.NewFileSet()
 	files := map[string]*ast.File{}
