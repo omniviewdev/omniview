@@ -1,4 +1,4 @@
-import { Badge, Button, Disclosure, EmptyState, ListRows, MissingValue, Status, type BadgeProps } from '@omniviewdev/kit';
+import { Badge, Button, Count, Disclosure, EmptyState, ListRows, MissingValue, Status, type BadgeProps } from '@omniviewdev/kit';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { catalogueOf, type Catalogue as Pane, type CatalogueRow } from '../core/advanced';
 import { problemLine } from '../core/present';
@@ -9,7 +9,7 @@ import { Screen } from './States';
 // The pane beside the statement: what the history holds now, as lists a person looks a name up in, and statements to start from. Choosing an example puts its statement in the editor in place of the one that is there; the lists are read, not chosen from. A list that
 // was cut, a population that was not observed, the relationships that are not recorded and a read that could not be repeated are each a mark above the lists, and a read that failed is a glyph and a title. No sentence stands in the pane: they are the tips.
 
-const rowsOf = (rows: readonly CatalogueRow[]) => rows.map((row) => ({ id: row.id, title: row.title, detail: row.detail, meta: String(row.count) }));
+const rowsOf = (rows: readonly CatalogueRow[]) => rows.map((row) => ({ id: row.id, title: row.title, detail: row.detail, meta: <Count value={row.count} /> }));
 
 /** What a note of the lists is drawn as: a glyph, its name, and the number it holds; its sentence is the tip. */
 function markOf(note: Pane['notes'][number]): BadgeProps {
@@ -25,7 +25,7 @@ function markOf(note: Pane['notes'][number]): BadgeProps {
 
 function Section({ title, rows, open }: { readonly title: string; readonly rows: readonly CatalogueRow[]; readonly open: boolean }) {
   return (
-    <Disclosure title={title} meta={String(rows.length)} defaultOpen={open}>
+    <Disclosure title={title} count={rows.length} defaultOpen={open}>
       <div className={styles.section}>{rows.length === 0 ? <MissingValue name={CATALOGUE.none} /> : <ListRows label={title} rows={rowsOf(rows)} />}</div>
     </Disclosure>
   );

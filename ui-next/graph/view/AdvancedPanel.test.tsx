@@ -291,6 +291,8 @@ describe('what is recorded, beside the statement', () => {
     expect(pane.queryByText('Counts are for now.')).toBeNull();
     expect(within(pane.getByRole('list', { name: 'Kinds' })).getAllByRole('listitem').map((row) => row.textContent)).toEqual([expect.stringContaining('Sprocket'), expect.stringContaining('Widget')]);
     expect(within(pane.getByRole('list', { name: 'Kinds' })).getAllByRole('listitem')[1]?.textContent).toContain('12');
+    expect(within(pane.getByRole('list', { name: 'Kinds' })).getAllByRole('listitem')[1]?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent('12');
+    expect(pane.getByRole('button', { name: /^Kinds/u }).querySelector('[data-ov-part="count-box"]')).toHaveTextContent('2');
   });
 
   it('puts an example in the editor in place of what is there, and the statement can then be run', async () => {

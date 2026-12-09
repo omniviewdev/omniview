@@ -570,6 +570,10 @@ describe('the filter list through the real toolbar and table', () => {
     expect(any).toHaveAccessibleDescription('5 loaded');
     expect(failed).toHaveAccessibleDescription('Stopped due to a problem. 2 loaded');
     expect(pending).toHaveAccessibleDescription('Waiting to start. 2 loaded');
+    const countOf = (control: HTMLElement) => control.closest('[data-ov-part="filter-option"]')?.querySelector('[data-ov-part="option-count"] [data-ov-part="count-box"]');
+    expect(countOf(any)).toHaveTextContent('5');
+    expect(countOf(failed)).toHaveTextContent('2');
+    expect(countOf(pending)).toHaveTextContent('2');
     expect(failed.closest('label')?.querySelector('[data-ov-glyph="status-error"]')).toBeVisible();
   });
 

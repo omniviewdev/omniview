@@ -111,7 +111,7 @@ function Inputs({ row, select }: { readonly row: Row; readonly select: (key: str
 
   const rows: readonly ListRow[] = row.inputs.map((input, index) => lineOf(`${String(index)}:${input.name}`, input.known === 'missing' ? MISSING.label : input.label, input.face, `Input ${input.name}`, input.key, select));
   return (
-    <SectionCard title="Inputs" level={3} pad meta={String(row.inputs.length)} data-cu-part="inputs">
+    <SectionCard title="Inputs" level={3} pad count={row.inputs.length} data-cu-part="inputs">
       <ListRows label="Credentials this credential reads" rows={rows} />
     </SectionCard>
   );
@@ -165,7 +165,7 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
   const refused = row.usedBy.flatMap((use) => (use.refusal === undefined ? [] : [{ use, words: use.refusal }]));
   return (
     <>
-      <SectionCard title="Used by" level={3} pad meta={rows.length === 0 ? undefined : String(rows.length)} data-cu-part="used-by">
+      <SectionCard title="Used by" level={3} pad count={rows.length === 0 ? undefined : rows.length} data-cu-part="used-by">
         {rows.length === 0 ? <MissingValue name="No connection" /> : <ListRows label="What uses this credential" rows={rows} />}
       </SectionCard>
       {refused.map(({ use, words }, index) => (
