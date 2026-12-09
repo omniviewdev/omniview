@@ -329,8 +329,8 @@ export const AXIS = {
   presetAll: 'All',
   /** The button of all the history while it is younger than a week: it says how much that is. */
   presetAllSince: (span: string): string => `All · ${span}`,
-  /** The tip of the live dot while the graph is read again on a timer: the read is as old as it says, and it is asked again about every half minute, because the host has no event for a recorded change yet. The axis draws the dot and the word Live and nothing more. */
-  followingTip: (ago: string, seconds: number): string => `Updated ${ago}. Checks about every ${String(seconds)} s.`,
+  /** The tip of the live dot while the page follows now and the host tells it when the history changes: what is drawn is as of the moment it says. The axis draws the dot and the word Live and nothing more. */
+  followingTip: (moment: string): string => `Updated ${moment}.`,
 } as const;
 
 export const CANVAS = {
@@ -371,7 +371,7 @@ export const BANNER = {
   /** The sentence behind the warning banner of a time before the history starts. */
   beforeStart: (start: string): string => `History starts on ${start}. Nothing is known about earlier times.`,
   staleTitle: 'Read failed',
-  staleDetail: (ago: string): string => `The latest read failed. The graph is as it was read ${ago}.`,
+  staleDetail: (moment: string): string => `The latest read failed. The graph is as it was at ${moment}.`,
   changesFailedTitle: 'Changes not read',
   changesFailed: 'The changes in this range couldn’t be read. The bars are not drawn, because nothing is known about them.',
   retry: 'Try again',
@@ -431,7 +431,6 @@ export const STATUS_LINE = {
     changesScan: { label: 'Times approximate', detail: 'The history did not read every gap in what it observed for this range, so a change drawn at a time may have happened earlier: it may have been found only after a gap.' },
     tooManyGaps: { label: 'Gaps not drawn', detail: 'There are too many gaps in this range to draw them. Choose a shorter range.' },
     unitsCut: { label: 'Bands partial', detail: 'The graph holds more kinds and places than one read of what was observed can name, so the bands cover part of it.' },
-    old: (ago: string): { readonly label: string; readonly detail: string } => ({ label: `Updated ${ago}`, detail: 'The graph is checked again about every 30 s, and this one is older than that.' }),
     updating: { label: 'Updating', detail: 'The graph is being read again.' },
   },
 } as const;
@@ -510,18 +509,18 @@ export const ACCESS = {
   // graph-history: remove at publication
   notInBuild: { icon: 'history', title: 'Not in this build', detail: 'This version doesn’t include resource history, so there is nothing to show.' },
   notConnected: { icon: 'unplug', title: 'Not connected', detail: 'History is read while the connection is connected. Connect it to see how its resources changed.' },
-  starting: { icon: 'clock', title: 'Nothing recorded yet', detail: 'History starts when the connection has finished its first read. Earlier changes can’t be shown. This page asks again every few seconds.' },
-  clearing: { icon: 'loader-circle', title: 'Clearing', detail: 'A person chose to clear this history. Nothing is read from it until the host has deleted what was recorded, a little at a time. Then recording goes on. This page asks again every few seconds.' },
+  starting: { icon: 'clock', title: 'Nothing recorded yet', detail: 'History starts when the connection has finished its first read. Earlier changes can’t be shown. This page reads again when the host says what it records has changed.' },
+  clearing: { icon: 'loader-circle', title: 'Clearing', detail: 'A person chose to clear this history. Nothing is read from it until the host has deleted what was recorded, a little at a time. Then recording goes on. This page reads again when the host says what it records has changed.' },
   unrecordable: {
     icon: 'triangle-alert',
     title: 'Nothing can be recorded',
-    detail: 'Recording is on, but the host can’t record any kind of this connection, so history can’t start. Each kind is listed with the reason. History starts when one of them can be recorded. This page asks again every few seconds.',
+    detail: 'Recording is on, but the host can’t record any kind of this connection, so history can’t start. Each kind is listed with the reason. History starts when one of them can be recorded. This page reads again when the host says what it records has changed.',
     kinds: 'Kinds of this connection',
   },
   withoutAccess: {
     icon: 'triangle-alert',
     title: 'No access to record',
-    detail: 'Recording is on, but this connection can’t read any kind of its resources, so the host records nothing with it, and shows nothing that other connections to the same system recorded. Each kind is listed with its state. This page asks again every few seconds.',
+    detail: 'Recording is on, but this connection can’t read any kind of its resources, so the host records nothing with it, and shows nothing that other connections to the same system recorded. Each kind is listed with its state. This page reads again when the host says what it records has changed.',
     kinds: 'Kinds of this connection',
   },
   failed: { title: 'Read failed', retry: 'Try again' },
@@ -543,8 +542,7 @@ export const GUIDE = {
     range: 'A time written with ~ is known only as a range: the change was found after a gap.',
     start: 'History starts where the strip begins. Nothing is known of earlier times.',
     startList: 'History starts at the end of the list. Nothing is known of earlier times.',
-    live: 'Live follows now and checks about every 30 s.',
-    old: 'A clock beside the counts: what is shown is older than the last check.',
+    live: 'Live follows now and updates when the history changes.',
     removed: 'A dashed ring is a resource that was removed.',
     lastSeen: 'A hatched ring with a clock was last seen before a gap, while other resources are seen live.',
     gapFrame: 'A hatched band round the graph is a time nobody observed, or before history starts: every resource is the last known state.',

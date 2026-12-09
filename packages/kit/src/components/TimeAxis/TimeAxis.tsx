@@ -68,7 +68,7 @@ export type TimeAxisProps = {
   readonly onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
   /** Where a handle may rest. Both places are allowed by default; the part reports where the handle is in `onCommit`. */
   readonly restIn?: TimeRestRules | undefined;
-  /** One sentence for the tip of the live dot while following now: how old what is shown may be (`Updated 3 s ago. Checks about every 30 s.`). The readout draws the dot and the word and no sentence. */
+  /** One sentence for the tip of the live dot while following now: the moment what is shown is as of (`Updated Dec 4, 14:20:07.`). The readout draws the dot and the word and no sentence. */
   readonly liveDetail?: string | undefined;
   /** The exact instant of the change before or after an instant, from what the caller already holds. Without it there are no step-by-change buttons and no Alt+arrow jumps. */
   readonly changeAt?: ((from: TimeInstant, direction: 'previous' | 'next') => TimeInstant | undefined) | undefined;

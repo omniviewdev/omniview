@@ -1,0 +1,457 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { Activity, createElement } from 'react';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
+import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
+import { createTabsStore, type TabsStore } from '../../shell';
+import { NOT_LIVE } from '../../shell/core/history/NotLive';
+import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
+import type { HostConnections } from '../../plugins/host/connections';
+import { createContributions, type PluginSource } from '../../plugins/host/contributions';
+import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../plugins/host/hostPages';
+import { Published } from '../../plugins/host/published';
+import { createFollowerDouble, type FollowerDouble } from '../../testing/followerDouble';
+import { expectNoProse } from '../../testing/prose';
+import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
+import { address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, neighbourhood, node, PLUGIN, REQUEST, settle, version, versions, type FakeHistory } from '../testing';
+import { createGraphPage, type GraphPageDeps } from './GraphPage';
+
+// The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
+
+const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
+const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
+const NOW_MS = 1_700_000_000_000;
+const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
+const TEN_MINUTES = 10 * 60 * 1000;
+/** An instant of the wire, in microseconds, `ms` after the clock of the page. */
+const instant = (ms: number): string => String((NOW_MS + ms) * 1000);
+
+// The canvas is measured, so that the view is fitted when the graph is first drawn: the size of a box in a window.
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 900 });
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 600 });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {
+        return undefined;
+      }
+
+      unobserve() {
+        return undefined;
+      }
+
+      disconnect() {
+        return undefined;
+      }
+    },
+  );
+});
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+/** The window's timers, as `index.ts` makes them. */
+const windowTimers: GraphPageDeps['timers'] = {
+  after: (ms, run) => {
+    const timer = setTimeout(run, ms);
+    return () => {
+      clearTimeout(timer);
+    };
+  },
+};
+
+type Mounted = {
+  readonly history: FakeHistory;
+  readonly follower: FollowerDouble;
+  readonly container: HTMLElement;
+  /** Shows or hides the tab, as the window does when another tab is chosen. */
+  readonly show: (mode: 'visible' | 'hidden') => void;
+};
+
+/** A window with one Graph tab on `params`, over fakes, in a tab that is shown or hidden. */
+function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
+  const history = fakeHistory();
+  const kinds = fakeKinds();
+  const connections = fakeConnections();
+  const recorded = fakeRecorded();
+  const follower = createFollowerDouble();
+  const deps: GraphPageDeps = {
+    history: history.port,
+    kinds: kinds.port,
+    recorded: () => recorded.source as unknown as RecordedStore,
+    clock: { now: () => NOW_MS, tick: () => 0 },
+    timers: windowTimers,
+    follower: follower.follower,
+    unavailable: () => undefined,
+  };
+  const page: HostPageDefinition = createGraphPage(deps);
+  registerHostPage(page);
+  const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
+  const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
+  tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params } }, { how: 'new' });
+  const tabId = tabs.getSnapshot().order[0] ?? '';
+  const body = (mode: 'visible' | 'hidden') => <Activity mode={mode}>{createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}</Activity>;
+  const view = render(body('visible'));
+  return {
+    history,
+    follower,
+    container: view.container,
+    show: (mode) => {
+      view.rerender(body(mode));
+    },
+  };
+}
+
+/** How many calls of each kind the host has had. */
+const counts = (made: Mounted): Record<string, number> => Object.fromEntries(Object.entries(made.history.calls).map(([name, list]) => [name, list.length]));
+
+/** The host says that something changed in the connection. */
+const tells = async (made: Mounted, flags: { readonly data?: boolean; readonly recording?: boolean } = { data: true }): Promise<void> => {
+  await act(async () => {
+    made.follower.signal(flags, TARGET);
+    await settle();
+  });
+};
+
+/** Lets `ms` of the clock pass, and what is made of them is settled. */
+const pass = async (ms: number): Promise<void> => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+/** The page on Explore, with the access, the neighbourhood, the changes of the axis and the coverage answered. */
+async function explored(params: Record<string, string> = paramsOf(REQUEST), read = READ): Promise<Mounted> {
+  const made = mount(params);
+  await act(async () => {
+    made.history.calls.info[0]?.resolve(info());
+    await settle();
+  });
+  await act(async () => {
+    made.history.calls.neighbourhood[0]?.resolve({ ...read, settled: instant(1_000) });
+    await settle();
+  });
+  await act(async () => {
+    made.history.calls.changes[0]?.resolve({ ...changePage(), settled: instant(1_000) });
+    made.history.calls.coverage[0]?.resolve(coverageResult([]));
+    await settle();
+  });
+  return made;
+}
+
+describe('the Graph page, told nothing', () => {
+  it('makes no call to the history in ten minutes of Explore, with a resource selected', async () => {
+    const made = await explored();
+    await act(async () => {
+      screen.getByRole('group', { name: /^Graph, / }).focus();
+      await settle();
+    });
+    const before = counts(made);
+
+    await pass(TEN_MINUTES);
+
+    expect(counts(made)).toEqual(before);
+    // It is not quiet because it is deaf: the host's word is what it reads on.
+    await tells(made);
+    expect(counts(made).neighbourhood).toBe(before.neighbourhood + 1);
+  });
+
+  it('makes no call in ten minutes of the History view', async () => {
+    const made = mount({ plugin: PLUGIN, connection: 'north', resource: addressKeyOf(address('widgets', 'w1', CHECKOUT)), view: 'history' });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.history[0]?.resolve({ ...versions([version('1000')]), settled: instant(1_000) });
+      made.history.calls.coverage[0]?.resolve(coverageResult([]));
+      await settle();
+    });
+    const before = counts(made);
+
+    await pass(TEN_MINUTES);
+
+    expect(counts(made)).toEqual(before);
+    await tells(made);
+    expect(counts(made).history).toBe(before.history + 1);
+  });
+
+  it('makes no call in ten minutes of the Advanced view', async () => {
+    const made = mount({ plugin: PLUGIN, connection: 'north', view: 'advanced' });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.catalog[0]?.resolve({ ...catalogOf(), settled: instant(1_000) });
+      await settle();
+    });
+    const before = counts(made);
+
+    await pass(TEN_MINUTES);
+
+    expect(counts(made)).toEqual(before);
+    await tells(made);
+    expect(counts(made).catalog).toBe(before.catalog + 1);
+  });
+
+  it('makes no call in ten minutes of a comparison that ends now', async () => {
+    const made = mount({ ...paramsOf(REQUEST), at: instant(-3_600_000), compare: 'live' });
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info());
+      await settle();
+    });
+    await act(async () => {
+      made.history.calls.neighbourhood[0]?.resolve({ ...READ, settled: instant(1_000) });
+      made.history.calls.neighbourhood[1]?.resolve({ ...READ, settled: instant(1_000) });
+      made.history.calls.changes.filter((call) => call.request.limit === 0).at(-1)?.resolve({ ...changePage(), settled: instant(1_000) });
+      await settle();
+    });
+    const before = counts(made);
+
+    await pass(TEN_MINUTES);
+
+    expect(counts(made)).toEqual(before);
+    await tells(made);
+    expect(counts(made).neighbourhood).toBe(before.neighbourhood + 2);
+  });
+
+  it('draws no mark that a quiet graph is old, however long it is quiet, and no mark that it is updating or not live', async () => {
+    const made = await explored();
+
+    await pass(TEN_MINUTES);
+
+    expect(screen.queryByRole('img', { name: /^Updating/ })).toBeNull();
+    expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
+    expectNoProse(made.container);
+  });
+});
+
+describe('the Graph page, told that the history changed', () => {
+  it('reads the graph again once for any number of signals that came while a read ran, and draws what the read says', async () => {
+    const made = await explored();
+    await tells(made);
+    const slow = made.history.calls.neighbourhood.at(-1);
+    expect(made.history.calls.neighbourhood).toHaveLength(2);
+
+    for (let signal = 0; signal < 30; signal += 1) {
+      await tells(made);
+    }
+
+    expect(made.history.calls.neighbourhood, 'one at a time').toHaveLength(2);
+    await act(async () => {
+      slow?.resolve({ ...neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]), settled: instant(5_000) });
+      await settle();
+    });
+    expect(made.history.calls.neighbourhood, 'and one more for all of them').toHaveLength(3);
+    expect(screen.getByRole('group', { name: /^Graph, 1 resource and 0 relationships/u })).toBeDefined();
+  });
+
+  it('reads nothing while the tab is hidden, whatever the host says, and once when it is shown again', async () => {
+    const made = await explored();
+    await act(async () => {
+      made.show('hidden');
+      await settle();
+    });
+    expect(made.follower.listening()).toEqual({ changes: 0, live: 0 });
+
+    const before = counts(made);
+    await tells(made);
+    await pass(TEN_MINUTES);
+    expect(counts(made), 'hidden: nothing').toEqual(before);
+
+    await act(async () => {
+      made.show('visible');
+      await settle();
+    });
+    expect(counts(made), 'shown: one read of each part, and of the changes once the graph has answered').toEqual({ ...before, info: before.info + 1, neighbourhood: before.neighbourhood + 1, coverage: before.coverage + 1 });
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...READ, settled: instant(5_000) });
+      await settle();
+    });
+    expect(counts(made).changes).toBe(before.changes + 1);
+  });
+
+  it('says that the page is not live, reads nothing then, and reads once when it is live again', async () => {
+    const made = await explored();
+    await act(async () => {
+      made.follower.live(false);
+      await settle();
+    });
+    await pass(10_000);
+    expect(screen.getByRole('img', { name: NOT_LIVE })).toBeDefined();
+
+    const before = counts(made);
+    await tells(made);
+    await pass(TEN_MINUTES);
+    expect(counts(made)).toEqual(before);
+
+    await act(async () => {
+      made.follower.live(true);
+      await settle();
+    });
+    expect(counts(made).neighbourhood).toBe(before.neighbourhood + 1);
+    expect(screen.queryByRole('img', { name: NOT_LIVE })).toBeNull();
+  });
+});
+
+// What a person sees of a page that updates: where each node is drawn, and the pan and zoom of the drawing. Each node is a group with its own translation, and the group above them holds the view.
+
+type Picture = { readonly places: Record<string, string>; readonly view: string };
+
+const pictureOf = (container: HTMLElement): Picture => {
+  const places: Record<string, string> = {};
+  for (const shape of container.querySelectorAll('svg g[data-ov-hue]')) {
+    places[shape.getAttribute('data-ov-id') ?? ''] = shape.getAttribute('transform') ?? '';
+  }
+
+  return { places, view: container.querySelector('svg g[data-ov-hue]')?.parentElement?.parentElement?.getAttribute('transform') ?? '' };
+};
+
+/** What a refresh did to the picture, counted: the nodes in both pictures that moved, the nodes that came, the nodes that left, and whether the view was fitted again. */
+const changeOf = (before: Picture, after: Picture): { readonly moved: number; readonly came: number; readonly left: number; readonly refits: number } => ({
+  moved: Object.keys(before.places).filter((id) => id in after.places && after.places[id] !== before.places[id]).length,
+  came: Object.keys(after.places).filter((id) => !(id in before.places)).length,
+  left: Object.keys(before.places).filter((id) => !(id in after.places)).length,
+  refits: before.view === after.view ? 0 : 1,
+});
+
+/** A resource on ring 0 and the sprockets of these numbers around it, each connected to it. */
+const around = (numbers: readonly number[]): GraphHistoryNeighbourhood => neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), ...numbers.map((number) => node('sprockets', `s${String(number)}`, 1))], numbers.map((_, index) => edge(0, index + 1)));
+const range = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, index) => from + index);
+
+/** The key the page gives a resource of the graph. */
+const resourceId = (type: string, id: string): string => resourceKeyOf(address(type, id));
+
+/** The host says the history changed, and the read for it answers with `read`, `after` ms on. */
+async function updated(made: Mounted, read: GraphHistoryNeighbourhood, after: number): Promise<void> {
+  await tells(made);
+  await act(async () => {
+    made.history.calls.neighbourhood.at(-1)?.resolve({ ...read, settled: instant(after) });
+    await settle();
+  });
+}
+
+describe('the Graph page, while it updates', () => {
+  it('moves no node that stays, fits the view again never, and draws what came and what left, in every refresh of a graph that grows and shrinks', async () => {
+    const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
+    const first = pictureOf(made.container);
+    expect(Object.keys(first.places)).toHaveLength(13);
+    expect(first.view).not.toBe('');
+
+    let before = first;
+    const rounds: Array<readonly number[]> = [range(0, 16), range(0, 24), range(4, 24), range(8, 20), range(0, 30), range(0, 12)];
+    for (const [round, numbers] of rounds.entries()) {
+      await updated(made, around(numbers), 2_000 + round * 1_000);
+      const after = pictureOf(made.container);
+      const change = changeOf(before, after);
+      expect(change.moved, `round ${String(round)}: nodes that stay and moved`).toBe(0);
+      expect(change.refits, `round ${String(round)}: refits of the view`).toBe(0);
+      expect(Object.keys(after.places), `round ${String(round)}`).toHaveLength(1 + numbers.length);
+      expect(change.came + change.left, `round ${String(round)}: something changed`).toBeGreaterThan(0);
+      before = after;
+    }
+  });
+
+  it('draws what a refresh brought without a node over another one, and keeps a node that comes back where it was', async () => {
+    const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
+    const first = pictureOf(made.container);
+    await updated(made, around(range(0, 8)), 2_000);
+    await updated(made, around(range(0, 12)), 3_000);
+
+    expect(pictureOf(made.container).places).toEqual(first.places);
+  });
+
+  it('keeps what is selected, and what is hovered, and the popover that is open, through a refresh', async () => {
+    const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
+    await act(async () => {
+      screen.getByRole('group', { name: /^Graph, / }).focus();
+      fireEvent.keyDown(screen.getByRole('group', { name: /^Graph, / }), { key: 'Enter' });
+      await settle();
+    });
+    expect(made.container.querySelector('svg g[data-ov-centre="true"]')?.getAttribute('data-ov-selected')).toBe('true');
+
+    const at = (id: string): { readonly clientX: number; readonly clientY: number } => {
+      const picture = pictureOf(made.container);
+      const own = /translate\(([^ ]+) ([^)]+)\)/.exec(picture.places[id] ?? '')!;
+      const outer = /translate\(([^ ]+) ([^)]+)\) scale\(([^)]+)\)/.exec(picture.view)!;
+      return { clientX: Number(outer[1]) + Number(outer[3]) * Number(own[1]), clientY: Number(outer[2]) + Number(outer[3]) * Number(own[2]) };
+    };
+
+    const raised = (): string[] => [...(made.container.querySelector('svg g[data-ov-hue]')?.parentElement?.parentElement?.lastElementChild?.querySelectorAll('g[data-ov-hue]') ?? [])].map((shape) => shape.getAttribute('data-ov-id') ?? '');
+    const hovered = resourceId('sprockets', 's5');
+    await act(async () => {
+      fireEvent.pointerMove(made.container.querySelector('[aria-roledescription="graph"]')!, { ...at(hovered), pointerId: 1, pointerType: 'mouse' });
+      await settle();
+    });
+    expect(raised()).toContain(hovered);
+
+    // The popover is in the top layer, which the test environment draws as hidden: it is found by its label, and it is the same element after the refresh, opened as it was.
+    const guide = (): HTMLElement | undefined => screen.getAllByRole('dialog', { hidden: true }).find((dialog) => dialog.getAttribute('aria-label') === 'About this page');
+    const trigger = (): HTMLElement => screen.getByRole('button', { name: 'About this page' });
+    await act(async () => {
+      fireEvent.click(trigger());
+      await settle();
+    });
+    const opened = guide();
+    const expanded = trigger().getAttribute('aria-expanded');
+    expect(opened).toBeDefined();
+    expect(expanded).toBe('true');
+
+    await updated(made, around(range(0, 20)), 2_000);
+
+    expect(made.container.querySelector('svg g[data-ov-centre="true"]')?.getAttribute('data-ov-selected'), 'what is selected stays selected').toBe('true');
+    expect(raised(), 'what is hovered stays hovered').toContain(hovered);
+    expect(guide(), 'the popover is the one that was opened').toBe(opened);
+    expect(trigger().getAttribute('aria-expanded'), 'and it is still open').toBe('true');
+  });
+
+  it('draws no mark that the graph is updated for a refresh that is over before it has lasted 400 ms, and draws it once, for at least 600 ms, for one that lasts longer', async () => {
+    const made = await explored(paramsOf(REQUEST), around(range(0, 6)));
+    let appeared = 0;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const added of record.addedNodes) {
+          if (added instanceof Element && (added.matches('[aria-label="Updating"]') || added.querySelector('[aria-label="Updating"]') !== null)) {
+            appeared += 1;
+          }
+        }
+      }
+    });
+    observer.observe(made.container, { childList: true, subtree: true });
+    const mark = () => made.container.querySelector('[aria-label="Updating"]');
+
+    // Quick: answered after 300 ms.
+    await tells(made);
+    await pass(300);
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 8)), settled: instant(2_000) });
+      await settle();
+    });
+    await pass(2_000);
+    expect(appeared, 'a quick refresh draws nothing').toBe(0);
+    expect(mark()).toBeNull();
+
+    // Slow: answered after 450 ms.
+    await tells(made);
+    await pass(450);
+    expect(mark(), 'drawn once it has lasted 400 ms').not.toBeNull();
+    await act(async () => {
+      made.history.calls.neighbourhood.at(-1)?.resolve({ ...around(range(0, 10)), settled: instant(3_000) });
+      await settle();
+    });
+    await pass(300);
+    expect(mark(), 'and stays after the read has ended, for at least 600 ms in all').not.toBeNull();
+    await pass(400);
+    expect(mark()).toBeNull();
+    expect(appeared, 'drawn once, and not blinking').toBe(1);
+    observer.disconnect();
+  });
+});

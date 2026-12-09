@@ -7,15 +7,15 @@ import { ProgressBar } from '../ProgressBar';
 import { buildRows, describeConnection, describeRow } from './describe';
 import type { GraphEngineFrame, GraphPoint, GraphRect, GraphSize } from './engine';
 import { EngineSurface } from './EngineSurface';
-import { LABELLED_NODE_LIMIT } from './geometry';
+import { LABELLED_NODE_LIMIT, overlaps } from './geometry';
 import styles from './GraphCanvas.module.css';
 import { GraphControls } from './GraphControls';
 import { GraphKey } from './GraphKey';
 import { GraphList } from './GraphList';
 import { GraphSceneView } from './GraphSceneView';
 import { buildHitIndex, type GraphTarget } from './hit';
-import { layoutGraph, type PlacedNode } from './layout';
-import { buildModel } from './model';
+import { layoutGraph, type GraphLayout, type PlacedNode } from './layout';
+import { buildModel, type GraphModel } from './model';
 import { neighboursOf, nodeInDirection, stepThrough, type GraphDirection } from './navigation';
 import { buildScene } from './scene';
 import type { GraphCanvasProps, GraphLegendEntry, GraphViewport } from './types';
@@ -41,6 +41,9 @@ const EDGE_LABEL_MIN_SCALE = 0.6;
 const SUBLABEL_MIN_SCALE = 0.75;
 /** Under this scale a large graph leaves out the glyphs in its nodes and the heads of its arrows. */
 const DETAIL_MIN_SCALE = 0.4;
+/** The fit tool is offered when the picture has drifted from a whole layout: when more than this many nodes, and more than a quarter of them, were put in place one at a time or have left since it was made. */
+const DRIFT_FLOOR = 12;
+const DRIFT_SHARE = 4;
 /** A read that is quick shows no placeholder: the shapes of a graph appear only after this long (ms). */
 const LOADING_SHAPES_DELAY = 250;
 /** A wheel has no end: the viewport is reported once it has been still this long (ms). */
@@ -158,7 +161,19 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const edgePlural = nouns.edge.plural;
   const words = useMemo(() => wordsFor({ node: { noun: nodeNoun, plural: nodePlural }, edge: { noun: edgeNoun, plural: edgePlural } }), [nodeNoun, nodePlural, edgeNoun, edgePlural]);
   const model = useMemo(() => buildModel(nodes, edges, centreId), [nodes, edges, centreId]);
-  const placed = useMemo(() => layoutGraph(model, layout, steps), [model, layout, steps]);
+  // The layout is made whole when the graph is first drawn, when its centre, layout, steps or `fit` key change, and when the person asks for it with the fit tool. Otherwise it is made from the layout before it (see `layoutGraph`): the nodes that stay keep their places, new ones
+  // go beside what they hang from, and the ones that left leave a gap, so that a graph that changes a little changes only a little.
+  const fitKey = `${model.centre?.id ?? ''}|${layout}|${fitCause ?? ''}`;
+  const layoutKey = `${fitKey}|${steps}`;
+  const [laid, setLaid] = useState<{ readonly model: GraphModel; readonly key: string; readonly layout: GraphLayout } | undefined>(undefined);
+  let placed: GraphLayout;
+  if (laid?.model === model && laid.key === layoutKey) {
+    placed = laid.layout;
+  } else {
+    placed = layoutGraph(model, layout, steps, laid?.key === layoutKey ? laid.layout : undefined);
+    setLaid({ model, key: layoutKey, layout: placed });
+  }
+
   const { icons, onImageError } = useNodeIcons(model, kinds);
   const scene = useMemo(() => buildScene(model, placed, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots), [model, placed, kinds, icons, ringLabels, slots]);
   const hit = useMemo(() => buildHitIndex(placed), [placed]);
@@ -194,11 +209,14 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const measured = size.width > 0 && size.height > 0;
   // A graph with more nodes than can be labelled draws no words, and is fitted whole.
   const crowded = model.nodes.length > LABELLED_NODE_LIMIT;
-  const fitKey = `${model.centre?.id ?? ''}|${layout}|${fitCause ?? ''}`;
+  // A rings layout stays as it is when the graph changes, and so does the view: it is fitted when the box first has a size, when `fitKey` changes and, while the person has not moved it, when the steps change, and not when nodes come or go. A layered layout is made whole each time,
+  // and the view is fitted again for it, while the person has not moved it, whenever its nodes change.
+  const stays = layout === 'rings';
   const nodeIds = useMemo(() => model.nodes.map((node) => node.id).join('\u0000'), [model]);
-  const [held, setHeld] = useState<{ readonly key: string; readonly nodes: string; readonly moved: boolean; readonly viewport: GraphViewport } | undefined>(undefined);
-  if (measured && (held?.key !== fitKey || (!held.moved && held.nodes !== nodeIds))) {
-    setHeld({ key: fitKey, nodes: nodeIds, moved: false, viewport: fitContent(scene.content, size, !crowded) });
+  const shape = stays ? String(steps) : nodeIds;
+  const [held, setHeld] = useState<{ readonly key: string; readonly shape: string; readonly moved: boolean; readonly viewport: GraphViewport } | undefined>(undefined);
+  if (measured && (held?.key !== fitKey || (!held.moved && held.shape !== shape))) {
+    setHeld({ key: fitKey, shape, moved: false, viewport: fitContent(scene.content, size, !crowded) });
   }
 
   const viewport = viewportProp ?? held?.viewport ?? IDENTITY;
@@ -208,6 +226,10 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   const edgeLabels = wordsDrawn(viewport.k);
   const sublabels = !crowded && viewport.k >= SUBLABEL_MIN_SCALE;
   const detail = !crowded || viewport.k >= DETAIL_MIN_SCALE;
+
+  // The fit tool is offered, drawn as the call to action, when part of the picture is out of the view or the picture has drifted from a whole layout. Nothing is ever tidied by itself: the person presses it.
+  const inView: GraphRect = { x0: -viewport.x / viewport.k, y0: -viewport.y / viewport.k, x1: (size.width - viewport.x) / viewport.k, y1: (size.height - viewport.y) / viewport.k };
+  const offered = stays && measured && (placed.drift > Math.max(DRIFT_FLOOR, placed.nodes.length / DRIFT_SHARE) || placed.nodes.some((node) => !overlaps(inView, node.box)));
 
   // Selection, focus and hover. The focus is the node the keyboard is on: the selected one, else the centre, until the person moves it. A connection can be focused too (`C`): it is one of the focused node's.
   const [focusState, setFocusState] = useState<string | undefined>(undefined);
@@ -290,7 +312,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   );
   const setView = (next: GraphViewport, done: boolean, moved = true) => {
     if (viewportProp === undefined) {
-      setHeld({ key: fitKey, nodes: nodeIds, moved, viewport: next });
+      setHeld({ key: fitKey, shape, moved, viewport: next });
     }
 
     if (done || viewportProp !== undefined) {
@@ -326,9 +348,14 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
   };
 
   const fit = () => {
-    if (measured) {
-      glide(fitContent(scene.content, size, false), false);
+    if (!measured) {
+      return;
     }
+
+    // The tool tidies as well as fits: the layout is made whole again, and the view shows all of it.
+    const whole = layoutGraph(model, layout, steps);
+    setLaid({ model, key: layoutKey, layout: whole });
+    glide(fitContent(buildScene(model, whole, kinds, icons, (step) => ringLabels?.[step] ?? WORDS.ring(step), slots).content, size, false), false);
   };
 
   const pointOf = (event: { readonly clientX: number; readonly clientY: number }): GraphPoint => {
@@ -776,6 +803,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
             zoomBy(1 / ZOOM_STEP);
           }}
           onFit={fit}
+          offered={offered}
           openElsewhere={openElsewhere}
           compact={compact}
         />
@@ -805,7 +833,7 @@ function ReadyBody({ canvas, label }: { readonly canvas: ReadyProps; readonly la
 }
 
 /**
- * A graph canvas: a node and a ring for each thing and its neighbours, a line for each connection, laid out the same way for the same input, with pan and zoom, a keyboard model, a text alternative
+ * A graph canvas: a node and a ring for each thing and its neighbours, a line for each connection, laid out the same way for the same input and kept where it is while it changes (see `layout` and `fit`), with pan and zoom, a keyboard model, a text alternative
  * (`view="list"`), a key, and room for the banners a host draws over it. It owns the picture and what the person does to it (viewport, focus, hover), and nothing else: the data, the selection (a node or a connection), the view
  * and what the things are called (`nouns`) are the caller's, and every change goes out as a callback. Time is not its business, but a canvas that shows the past looks like it (`time`).
  *

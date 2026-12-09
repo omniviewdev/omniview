@@ -32,4 +32,25 @@ describe('the examples of the graph canvas', () => {
     expect(Math.max(...Object.values(sizes))).toBeLessThan(400);
     expect(Object.values(sizes).reduce((sum, size) => sum + size, 0)).toBeLessThan(2500);
   });
+
+  it('GrowsInPlace adds and removes instances, and the ones that stay do not move', () => {
+    const { container } = render(<examples.GrowsInPlace />);
+    const places = (): Record<string, string | null> => Object.fromEntries([...container.querySelectorAll('svg g[data-ov-hue]')].map((shape) => [shape.getAttribute('data-ov-id') ?? '', shape.getAttribute('transform')]));
+    const before = places();
+    expect(before).not.toHaveProperty('i6');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add an instance' }));
+    const added = places();
+    expect(added).toHaveProperty('i6');
+    for (const [id, place] of Object.entries(before)) {
+      expect(added[id], id).toBe(place);
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove an instance' }));
+    const removed = places();
+    expect(removed).not.toHaveProperty('i0');
+    for (const [id, place] of Object.entries(removed)) {
+      expect(added[id], id).toBe(place);
+    }
+  });
 });

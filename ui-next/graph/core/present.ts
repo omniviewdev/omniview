@@ -1,7 +1,7 @@
 import { MICROS, parseInstant, type BadgeProps, type IconName, type RangePresetValue, type StatusSummaryItem, type TimeBand, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryDetails, GraphHistoryOlderDetails, GraphHistoryRecording, GraphHistoryTypeState } from '@omniviewdev/runtime/models';
 import { ACCESS, AXIS, BANNER, CANVAS, causeWord, COMPARE, detailsLabel, detailsWord, FAILURE, FINDER, HISTORY, ignoredWord, INSPECTOR, RECORDED, STATUS_LINE, typeStateLabel, typeStateWord } from '../words';
-import { FOLLOW_MS, type GraphSnapshot } from './model';
+import type { GraphSnapshot } from './model';
 import { agoLong, agoShort, momentText, spanText, type ZoneMode } from './time';
 import type { Problem } from './problem';
 import type { FinderResults, Found } from './types';
@@ -97,7 +97,7 @@ export const ignoredBanners = (state: GraphSnapshot): Array<Banner<never>> =>
 export function bannersOf(state: GraphSnapshot, say: Say): readonly Banner[] {
   const { graph, axis, request } = state;
   if (graph.kind === 'ready' && graph.stale !== undefined) {
-    return [{ id: 'stale', tone: 'warning', title: BANNER.staleTitle, description: `${BANNER.staleDetail(say.ago(graph.data.readAt))} ${problemLine(graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] }];
+    return [{ id: 'stale', tone: 'warning', title: BANNER.staleTitle, description: `${BANNER.staleDetail(say.moment(graph.data.settled === '' ? graph.data.readAt : graph.data.settled))} ${problemLine(graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] }];
   }
 
   if (axis.changes === 'failed') {
@@ -168,7 +168,7 @@ export function historyMarksOf(state: GraphSnapshot): readonly BadgeProps[] {
 export function compareBannersOf(state: GraphSnapshot, say: Say): readonly Banner[] {
   const { compare, axis, graph } = state;
   if (compare.view.kind === 'ready' && graph.kind === 'ready' && graph.stale !== undefined) {
-    return [{ id: 'stale', tone: 'warning', title: BANNER.staleTitle, description: `${BANNER.staleDetail(say.ago(graph.data.readAt))} ${problemLine(graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] }];
+    return [{ id: 'stale', tone: 'warning', title: BANNER.staleTitle, description: `${BANNER.staleDetail(say.moment(graph.data.settled === '' ? graph.data.readAt : graph.data.settled))} ${problemLine(graph.stale)}`.trim(), actions: [{ id: 'retry-graph', label: BANNER.retry }] }];
   }
 
   if (axis.coverage === 'failed') {
@@ -282,12 +282,6 @@ const cutOf = (causes: readonly string[], depth: number): BadgeProps => {
   return { icon: 'status-warning', tone: 'warning', ...STATUS_LINE.marks.cut(causes.map((cause) => causeWord(cause, depth)).join(' ')) };
 };
 
-/** Whether what is shown is older than the page has asked since: the graph that follows now is read again every `FOLLOW_MS`, and one that is older than two of them was not. */
-function isOld(now: string, readAt: string): boolean {
-  const [at, read] = [parseInstant(now), parseInstant(readAt)];
-  return at !== undefined && read !== undefined && at - read > BigInt(FOLLOW_MS) * 2000n;
-}
-
 /**
  * The status line under the axis, in one line and with no sentence: what is drawn (the counts, `250+` when a limit cut them, `5/7` when the filters hide some), then a mark for each thing the person should know of what is drawn, in the order it matters: a resource
  * that is gone, replaced or only referred to, a start of history, what was not observed, a limit, what the bars of the axis cover, and how old the read is. A mark is a glyph with a name, and its sentence is its tip; none is a banner, so none stacks on another.
@@ -359,10 +353,8 @@ export function statusLineOf(state: GraphSnapshot, say: Say): readonly StatusSum
     marks.push({ icon: 'circle-half', ...STATUS_LINE.marks.unitsCut });
   }
 
-  if (graph.refreshing) {
+  if (state.updating) {
     marks.push({ icon: 'loader-circle', spin: true, tone: 'info', ...STATUS_LINE.marks.updating });
-  } else if (request.at === undefined && isOld(state.now, graph.data.readAt)) {
-    marks.push({ icon: 'clock', ...STATUS_LINE.marks.old(say.agoShort(graph.data.readAt)) });
   }
 
   return [...items, ...marks.map((badge): StatusSummaryItem => ({ badge }))];

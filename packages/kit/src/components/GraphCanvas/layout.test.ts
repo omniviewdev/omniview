@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { chainGraph, generatedGraph, neighbourhoodGraph, statesGraph, type SampleGraph } from './exampleGraphs';
-import { pillOffset } from './geometry';
+import { chainGraph, generatedGraph, hubGraph as hub, neighbourhoodGraph, statesGraph, withoutNodes as without, type SampleGraph } from './exampleGraphs';
+import type { GraphRect } from './engine';
+import { bodyBox, labelRect, overlaps, pillOffset } from './geometry';
 import { buildHitIndex } from './hit';
-import { layoutGraph } from './layout';
+import { layoutGraph, type GraphLayout, type PlacedNode } from './layout';
 import { buildModel } from './model';
 import { neighboursOf, nodeInDirection, stepThrough } from './navigation';
 import { MAX_SCALE, fitViewport, toScreen, toWorld, wheelFactor, zoomAt } from './viewport';
@@ -154,5 +155,158 @@ describe('navigation', () => {
     const around = neighboursOf(model, layout, centre.id);
     expect(new Set(around).size).toBe(around.length);
     expect(around.length).toBeGreaterThan(0);
+  });
+});
+
+describe('a layout made from the one before it', () => {
+  const place = (graph: SampleGraph, seed?: GraphLayout, kind: GraphLayoutKind = 'rings'): GraphLayout => layoutGraph(buildModel(graph.nodes, graph.edges, 'c'), kind, 2, seed);
+
+  /** What a node draws of itself that takes room: its body, and its label when it draws one. */
+  const shapes = (node: PlacedNode): GraphRect[] => [bodyBox(node.x, node.y, node.centre, node.hidden), ...(node.labelled ? [labelRect(node.x, node.y, node.centre, node.side, node.label, node.sublabel)] : [])];
+
+  /** No body and no label of a node is over the body or the label of another. */
+  const apart = (layout: GraphLayout): void => {
+    for (const [index, a] of layout.nodes.entries()) {
+      for (const b of layout.nodes.slice(index + 1)) {
+        for (const one of shapes(a)) {
+          for (const other of shapes(b)) {
+            expect(overlaps(one, other), `${a.id} is over ${b.id}`).toBe(false);
+          }
+        }
+      }
+    }
+  };
+
+  /** Every node of `before` that is not in `gone` is where it was, with its label on the side it was. */
+  const stayed = (before: GraphLayout, after: GraphLayout, gone: readonly string[] = []): number => {
+    let count = 0;
+    for (const node of before.nodes) {
+      const now = after.byId.get(node.id);
+      if (gone.includes(node.id)) {
+        expect(now, `${node.id} left`).toBeUndefined();
+        continue;
+      }
+
+      expect(now === undefined ? undefined : [now.x, now.y, now.side, now.label, now.ring], `${node.id} stays`).toEqual([node.x, node.y, node.side, node.label, node.ring]);
+      count += 1;
+    }
+
+    return count;
+  };
+
+  const angleOf = (layout: GraphLayout, id: string): number => {
+    const ring = layout.rings.find((candidate) => candidate.step === 2);
+    const at = layout.byId.get(id);
+    return Math.atan2((at?.y ?? 0) / (ring?.ry ?? 1), (at?.x ?? 0) / (ring?.rx ?? 1));
+  };
+
+  it('is the layout it was made from when nothing changed, and counts no drift: a whole layout has none', () => {
+    const before = place(hub(6, 3));
+    const again = place(hub(6, 3), before);
+    expect(before.drift).toBe(0);
+    expect(again.nodes).toEqual(before.nodes);
+    expect(again.rings).toEqual(before.rings);
+    expect(again.drift).toBe(0);
+  });
+
+  it('keeps every node that stays exactly where it was, with its label on the side it was on, when nodes come, and puts each new one clear of all the others', () => {
+    const before = place(hub(6, 3));
+    const after = place(hub(7, 3, [[2, 5, 3]]), before);
+    expect(stayed(before, after)).toBe(before.nodes.length);
+    expect(after.nodes).toHaveLength(1 + 7 + 7 * 3 + 5);
+    apart(after);
+    expect(after.drift).toBe(4 + 5);
+  });
+
+  it('puts a leaf that comes beside the spoke it hangs from: on its ring, near the angle of the spoke', () => {
+    const before = place(hub(6, 3));
+    const after = place(hub(6, 3, [[2, 4, 3]]), before);
+    for (let leaf = 3; leaf < 7; leaf += 1) {
+      const apartBy = Math.abs(Math.atan2(Math.sin(angleOf(after, `s2l${String(leaf)}`) - angleOf(after, 's2')), Math.cos(angleOf(after, `s2l${String(leaf)}`) - angleOf(after, 's2'))));
+      expect(apartBy, `s2l${String(leaf)}`).toBeLessThan(Math.PI / 2);
+    }
+  });
+
+  it('leaves a gap where a node leaves, moves no other node, and counts the node that left as drift', () => {
+    const before = place(hub(6, 3));
+    const after = place(without(hub(6, 3), ['s1l1', 's3l0']), before);
+    expect(stayed(before, after, ['s1l1', 's3l0'])).toBe(before.nodes.length - 2);
+    expect(after.memory.has('s1l1')).toBe(true);
+    expect(after.drift).toBe(2);
+  });
+
+  it('puts a node that comes back where it was when the place is free, and no longer remembers it', () => {
+    const g = hub(6, 3);
+    const before = place(g);
+    const away = place(without(g, ['s2l1']), before);
+    const back = place(g, away);
+    expect(back.byId.get('s2l1')).toMatchObject({ x: before.byId.get('s2l1')?.x, y: before.byId.get('s2l1')?.y, side: before.byId.get('s2l1')?.side });
+    expect(back.memory.has('s2l1')).toBe(false);
+    expect(stayed(away, back, [])).toBe(away.nodes.length);
+    apart(back);
+  });
+
+  it('grows a ring outward beside the node a crowd comes to, and never puts one over another', () => {
+    const before = place(hub(1, 2));
+    const after = place(hub(1, 2, [[0, 40, 2]]), before);
+    expect(stayed(before, after)).toBe(before.nodes.length);
+    expect(after.nodes).toHaveLength(1 + 1 + 42);
+    apart(after);
+    for (const node of after.nodes) {
+      expect(Number.isFinite(node.x) && Number.isFinite(node.y)).toBe(true);
+    }
+  });
+
+  it('stays clear of every box and keeps every node that stays, through sixty rounds of nodes coming and going, and remembers no more than a few hundred places', () => {
+    const pool = hub(6, 12);
+    const spokes = new Set(pool.nodes.filter((node) => node.step < 2).map((node) => node.id));
+    const present = new Set(pool.nodes.map((node) => node.id));
+    let seedState = 7;
+    const next = (): number => {
+      seedState = (seedState * 1103515245 + 12345) % 2147483648;
+      return seedState / 2147483648;
+    };
+
+    let layout = place(pool);
+    const leaves = pool.nodes.filter((node) => !spokes.has(node.id)).map((node) => node.id);
+    for (let round = 0; round < 60; round += 1) {
+      for (let toggle = 0; toggle < 4; toggle += 1) {
+        const id = leaves[Math.floor(next() * leaves.length)] ?? '';
+        if (present.has(id)) {
+          present.delete(id);
+        } else {
+          present.add(id);
+        }
+      }
+
+      const graph = { nodes: pool.nodes.filter((node) => present.has(node.id)), edges: pool.edges.filter((edge) => present.has(edge.from) && present.has(edge.to)) };
+      const gone = layout.nodes.filter((node) => !present.has(node.id)).map((node) => node.id);
+      const after = place(graph, layout);
+      stayed(layout, after, gone);
+      apart(after);
+      expect(after.memory.size).toBeLessThanOrEqual(400);
+      layout = after;
+    }
+
+    expect(layout.drift).toBeGreaterThan(60);
+  });
+
+  it('is made whole when the layout it follows is about another centre, and when it is a layered layout', () => {
+    const g = hub(6, 3);
+    const seed = place(g);
+    const other = layoutGraph(buildModel(g.nodes, g.edges, 's0'), 'rings', 2, seed);
+    expect(other.nodes).toEqual(layoutGraph(buildModel(g.nodes, g.edges, 's0'), 'rings', 2).nodes);
+    const layers = layoutGraph(buildModel(g.nodes, g.edges, 'c'), 'layers', 2, seed);
+    expect(layers.nodes).toEqual(layoutGraph(buildModel(g.nodes, g.edges, 'c'), 'layers', 2).nodes);
+  });
+
+  it('puts a node whose room grew so that it overlaps another in place again, and leaves the rest where they were', () => {
+    const g = hub(4, 2);
+    const before = place(g);
+    const wider = { nodes: g.nodes.map((node) => (node.id === 's0l0' ? { ...node, label: 'a-label-that-is-much-longer-than-it-was', hiddenConnections: 7 } : node)), edges: g.edges };
+    const after = place(wider, before);
+    apart(after);
+    const moved = after.nodes.filter((node) => before.byId.get(node.id)?.x !== node.x || before.byId.get(node.id)?.y !== node.y).map((node) => node.id);
+    expect(moved.every((id) => id === 's0l0')).toBe(true);
   });
 });

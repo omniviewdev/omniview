@@ -5,7 +5,7 @@ import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../
 import { pageMemoryOf } from '../../plugins/host/pageMemory';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import { useLocation } from '../../shell/tabs/hooks';
-import { createGraphModel, TICK_MS, type GraphModel, type GraphSnapshot } from '../core/model';
+import { createGraphModel, type GraphModel, type GraphSnapshot } from '../core/model';
 import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
 import { GRAPH_PAGE, titleOf } from '../route';
@@ -15,7 +15,6 @@ import { Explorer } from './Explorer';
 import { ComparePane } from './Compare';
 import { Inspector } from './Inspector';
 import styles from './Page.module.css';
-import { useInstantNow } from './useInstantNow';
 import { VersionPane } from './VersionPane';
 
 // The Graph page: one model for each tab (`createGraphModel`), read with `useSyncExternalStore`, and three panes that draw what it says. Nothing here decides anything: the model keeps the request, reads, the states and the memory of the tab, and
@@ -30,8 +29,8 @@ export type GraphPageDeps = {
   readonly recorded: () => RecordedStore;
   readonly clock: { readonly now: () => number; readonly tick: () => number };
   readonly timers: Timers;
-  /** What tells the page that what the host records of its connection changed. Absent: a window whose page the host cannot tell. */
-  readonly follower?: GraphHistoryFollower | undefined;
+  /** What tells the page that what the host records of its connection, and what it holds of its history, changed: the window's follower of the host's signal. The page reads nothing by the clock. */
+  readonly follower: GraphHistoryFollower;
   /** Why the page is not offered, if it is not (`HostPageDefinition.unavailable`). */
   readonly unavailable: () => string | undefined;
 };
@@ -94,14 +93,13 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyPro
   }, [model, params]);
 
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
-  const now = useInstantNow(TICK_MS);
   const [timeZone] = useState(viewerZone);
-  const say = useMemo(() => sayOf(state.ui.zone, timeZone, now), [state.ui.zone, timeZone, now]);
+  const say = useMemo(() => sayOf(state.ui.zone, timeZone, state.now), [state.ui.zone, timeZone, state.now]);
   const three = state.access.kind === 'ready' && state.request.view !== 'advanced';
   return (
     <div className={styles.page} data-panes={three ? 'three' : 'two'}>
       <Explorer model={model} state={state} say={say} timeZone={timeZone} />
-      <Centre model={model} state={state} say={say} now={now} timeZone={timeZone} openSettings={openSettings} />
+      <Centre model={model} state={state} say={say} timeZone={timeZone} openSettings={openSettings} />
       {three ? <Details model={model} state={state} say={say} timeZone={timeZone} /> : null}
     </div>
   );

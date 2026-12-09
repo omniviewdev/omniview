@@ -54,7 +54,7 @@ export const WORDS: Omit<Words, 'more' | 'listResource' | 'listConnections' | 'l
   tools: 'Zoom and fit',
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
-  fit: 'Fit to window',
+  fit: 'Fit and tidy',
   centre: 'centre',
   selected: 'Selected',
   ring: (step) => `${String(step)} ${plural(step, 'step', 'steps')}`,

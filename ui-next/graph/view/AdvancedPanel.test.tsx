@@ -14,6 +14,7 @@ import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, requestOf } from '../route';
 import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, PLUGIN, recording, refusal, settle, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
+import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse } from '../../testing/prose';
 
 // The Advanced view of the page over a host whose every answer the test gives: what each state of a statement draws, what pressing a control does, and what the table makes of each kind of cell. The editor and the table are the kit's parts, tested in the
@@ -107,12 +108,14 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
   const connections = fakeConnections();
   const recorded = fakeRecorded();
   const timers = fakeTimers();
+  const follower = createFollowerDouble();
   const deps: GraphPageDeps = {
     history: history.port,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
+    follower: follower.follower,
     unavailable: () => undefined,
   };
   const page: HostPageDefinition = createGraphPage(deps);
@@ -132,7 +135,7 @@ function mount(params: Record<string, string> = { plugin: PLUGIN, connection: 'n
     return held === undefined || held.kind === 'extension-view' ? {} : held.params;
   };
 
-  return { history, kinds, timers, tabs, route };
+  return { history, kinds, timers, follower, tabs, route };
 }
 
 type Mounted = ReturnType<typeof mount>;

@@ -14,7 +14,7 @@ export type FollowerDouble = {
   readonly follower: GraphHistoryFollower;
   /** Tells the pages that follow `target`, and those that follow every connection, that the history changed: the flags a test names are set. A page that did not ask for data is not told of it. */
   readonly signal: (flags?: Partial<GraphHistorySignal>, target?: GraphHistoryFollowed) => void;
-  /** Says whether pages are told of changes: live until a test says otherwise. */
+  /** Says whether pages are told of changes: live until a test says otherwise. A page that is told again after it was not is told once, with every flag it asked for, as the follower does: what changed while it was not told is never told otherwise. */
   readonly live: (live: boolean) => void;
   /** How many pages follow, and how many watch liveness. */
   readonly listening: () => { readonly changes: number; readonly live: number };
@@ -54,9 +54,16 @@ export function createFollowerDouble(): FollowerDouble {
       }
     },
     live: (live) => {
+      const returned = live && !isLive;
       isLive = live;
       for (const entry of [...watching]) {
         entry.listener(live);
+      }
+
+      if (returned) {
+        for (const entry of [...following]) {
+          entry.listener({ data: entry.data, recording: true, record: true });
+        }
       }
     },
     listening: () => ({ changes: following.size, live: watching.size }),

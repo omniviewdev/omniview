@@ -94,8 +94,8 @@ export function ChangesPane({ model, state, say, timeZone }: Props) {
 }
 
 /** The strip that chooses the two times: the same coverage and change bars as the time axis, with two grips. */
-export function RangeAxis({ model, state, now, timeZone }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly now: string; readonly timeZone: string | undefined }) {
-  const { axis, request, graph, ui } = state;
+export function RangeAxis({ model, state, timeZone }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly timeZone: string | undefined }) {
+  const { axis, request, graph, ui, now } = state;
   const from = request.at ?? axis.range.from;
   const to = request.compare === undefined || request.compare === 'live' ? now : request.compare;
   return (

@@ -188,23 +188,31 @@ export function deferred<T>(): Deferred<T> {
 
 export type Call<Request, Answer> = Deferred<Answer> & { readonly request: Request };
 
+/** Each call to the host's graph history, in order, with what it asked and the means to answer it. */
+export type FakeHistoryCalls = {
+  readonly info: Array<Call<GraphHistoryInfoRequest, GraphHistoryInfo>>;
+  readonly neighbourhood: Array<Call<GraphHistoryNeighbourhoodRequest, GraphHistoryNeighbourhood>>;
+  readonly changes: Array<Call<GraphHistoryChangesRequest, GraphHistoryChanges>>;
+  readonly coverage: Array<Call<GraphHistoryCoverageRequest, GraphHistoryCoverageResult>>;
+  readonly history: Array<Call<GraphHistoryRequest, GraphHistoryVersions>>;
+  readonly find: Array<Call<GraphHistoryFindRequest, GraphHistoryMatches>>;
+  /** The statements a person ran. */
+  readonly statement: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
+  /** The statement the page makes itself, to read how the kinds are joined (`JOINS_STATEMENT`): kept apart, so that the runs of a person are the same whether the list of what is recorded was read or not. */
+  readonly joins: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
+  /** The same, for which kinds carry which label keys (`CARRIERS_STATEMENT`). */
+  readonly carriers: Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>;
+  readonly catalog: Array<Call<GraphHistoryCatalogRequest, GraphHistoryCatalog>>;
+};
+
+export type FakeHistory = {
+  readonly port: HistoryPort;
+  readonly calls: FakeHistoryCalls;
+};
+
 /** The host's graph history, answering nothing until the test says: each call is kept, in order, with what it asked. */
-export function fakeHistory() {
-  const calls = {
-    info: [] as Array<Call<GraphHistoryInfoRequest, GraphHistoryInfo>>,
-    neighbourhood: [] as Array<Call<GraphHistoryNeighbourhoodRequest, GraphHistoryNeighbourhood>>,
-    changes: [] as Array<Call<GraphHistoryChangesRequest, GraphHistoryChanges>>,
-    coverage: [] as Array<Call<GraphHistoryCoverageRequest, GraphHistoryCoverageResult>>,
-    history: [] as Array<Call<GraphHistoryRequest, GraphHistoryVersions>>,
-    find: [] as Array<Call<GraphHistoryFindRequest, GraphHistoryMatches>>,
-    /** The statements a person ran. */
-    statement: [] as Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>,
-    /** The statement the page makes itself, to read how the kinds are joined (`JOINS_STATEMENT`): kept apart, so that the runs of a person are the same whether the list of what is recorded was read or not. */
-    joins: [] as Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>,
-    /** The same, for which kinds carry which label keys (`CARRIERS_STATEMENT`). */
-    carriers: [] as Array<Call<GraphHistoryStatementRequest, GraphHistoryStatementResult>>,
-    catalog: [] as Array<Call<GraphHistoryCatalogRequest, GraphHistoryCatalog>>,
-  };
+export function fakeHistory(): FakeHistory {
+  const calls: FakeHistoryCalls = { info: [], neighbourhood: [], changes: [], coverage: [], history: [], find: [], statement: [], joins: [], carriers: [], catalog: [] };
   const make = <Request, Answer>(list: Array<Call<Request, Answer>>) => (request: Request): Cancellable<Answer> => {
     const call = Object.assign(deferred<Answer>(), { request });
     list.push(call);
@@ -283,46 +291,50 @@ export function fakeKinds(provider = PLUGIN) {
   return { port, calls };
 }
 
-/** Timers a test runs by hand. */
-export function fakeTimers() {
-  const every: Array<{ readonly ms: number; readonly run: () => void; live: boolean }> = [];
-  const after: Array<{ readonly ms: number; readonly run: () => void; live: boolean }> = [];
+/**
+ * Timers a test runs by hand, on a clock of their own that moves when the test says (`advance`): a timer waits for the time it asked for, and `advance` runs those that fall due, in the order of their time. `moved` is told how far the clock has moved before each one runs, so that
+ * the clocks that go with it (the model's) stand where they would.
+ */
+export function fakeTimers(moved: (elapsed: number) => void = () => undefined) {
+  let elapsed = 0;
+  const waiting: Array<{ readonly due: number; readonly run: () => void; live: boolean }> = [];
   return {
     timers: {
-      every: (ms: number, run: () => void) => {
-        const timer = { ms, run, live: true };
-        every.push(timer);
-        return () => {
-          timer.live = false;
-        };
-      },
       after: (ms: number, run: () => void) => {
-        const timer = { ms, run, live: true };
-        after.push(timer);
+        const timer = { due: elapsed + ms, run, live: true };
+        waiting.push(timer);
         return () => {
           timer.live = false;
         };
       },
     },
-    /** Runs every interval timer that is still live, once. */
-    tick: (times = 1) => {
-      for (let index = 0; index < times; index += 1) {
-        for (const timer of every) {
-          if (timer.live) {
-            timer.run();
-          }
+    /** Moves the clock on by `ms`, running every timer that falls due on the way, including one that a timer asks for. */
+    advance: (ms: number) => {
+      const until = elapsed + ms;
+      for (;;) {
+        const next = waiting.filter((timer) => timer.live && timer.due <= until).sort((a, b) => a.due - b.due)[0];
+        if (next === undefined) {
+          break;
         }
+
+        elapsed = Math.max(elapsed, next.due);
+        moved(elapsed);
+        next.live = false;
+        next.run();
       }
+
+      elapsed = until;
+      moved(elapsed);
     },
-    /** Runs the pending one-shot timers that are still live, once each. */
+    /** Runs the timers that are waiting, once each, whatever they wait for. */
     rest: () => {
-      for (const timer of after.splice(0)) {
-        if (timer.live) {
-          timer.run();
-        }
+      for (const timer of waiting.filter((held) => held.live)) {
+        timer.live = false;
+        timer.run();
       }
     },
-    live: () => every.filter((timer) => timer.live).length,
+    /** How many timers wait. */
+    pending: () => waiting.filter((timer) => timer.live).length,
   };
 }
 
@@ -396,18 +408,22 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly memory?: unknown; readonly nowMs?: number; readonly told?: boolean } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly memory?: unknown; readonly nowMs?: number } = {}) {
   const host = fakeHistory();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
   const recorded = fakeRecorded(options.recorded);
   const memory = fakeMemory(options.memory);
-  const timers = fakeTimers();
-  // A page that the host can tell of what it records is given the stand-in of the window's follower: the test says when the host says.
-  const follower = options.told === true ? createFollowerDouble() : undefined;
-  const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
   let now = options.nowMs ?? 1_700_000_000_000;
   let monotonic = 0;
+  const start = { now, monotonic };
+  const timers = fakeTimers((elapsed) => {
+    now = start.now + elapsed;
+    monotonic = start.monotonic + elapsed;
+  });
+  // The window's follower of the host's signal has a stand-in: the test says when the host says that something changed, and whether the page is told.
+  const follower = createFollowerDouble();
+  const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
   const deps: GraphModelDeps = {
     history: host.port,
     kinds: kinds.port,
@@ -419,7 +435,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     memory,
     clock: { now: () => now, tick: () => monotonic },
     timers: timers.timers,
-    ...(follower === undefined ? {} : { follower: follower.follower }),
+    follower: follower.follower,
   };
   const params = options.params ?? paramsOf(REQUEST);
   const model: GraphModel = createGraphModel(deps, params);
@@ -433,10 +449,8 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     timers,
     follower,
     routes,
-    advance: (ms: number) => {
-      now += ms;
-      monotonic += ms;
-    },
+    /** Moves the clocks on, and runs the timers that fall due on the way. */
+    advance: timers.advance,
     /** The instant now is, for the answers that carry one. */
     instant: () => instantFromMillis(now),
     attach: () => model.attach(),

@@ -86,8 +86,8 @@ function WiredAxis({ start, compareStart, preset: first = 'all', zone: firstZone
   );
 }
 
-/** The handle sits on now and moves with it. The readout is the pulsing dot and the word Live; the dot's tip says how old what is shown may be. Follow live is pressed, and a click lets go. */
-export const FollowingNow = () => <WiredAxis start="live" set={{ liveDetail: 'Updated 3 s ago. Checks about every 30 s.' }} />;
+/** The handle sits on now and moves with it. The readout is the pulsing dot and the word Live; the dot's tip says the moment what is shown is as of. Follow live is pressed, and a click lets go. */
+export const FollowingNow = () => <WiredAxis start="live" set={{ liveDetail: 'Updated Dec 4, 14:20:07.' }} />;
 
 /** A past instant, committed. Drag the handle, press on the track, or use the keys: it is read when the pointer is released and after a short rest, never on every movement. */
 export const PastInstant = () => <WiredAxis start={local(12, 2, 14, 20, 7)} />;
@@ -117,7 +117,7 @@ export const Loading = () => <WiredAxis start="live" set={{ loading: true, bands
 export const HistoryIsOff = () => <WiredAxis start="live" set={{ disabled: { reason: 'History is off for this connection', action: { label: 'Turn on history', onPress: () => undefined } } }} />;
 
 /** One controls row and a short strip, for a tab: no key and no zone on the row, both behind the key button. */
-export const Compact = () => <WiredAxis start="live" set={{ size: 'compact', liveDetail: 'Updated 3 s ago.' }} />;
+export const Compact = () => <WiredAxis start="live" set={{ size: 'compact', liveDetail: 'Updated Dec 4, 14:20:07.' }} />;
 
 /** Under 480 px the presets become a select and the key a button; the strip never drops below 240 px. */
 export const Narrow = () => <WiredAxis start={local(12, 2, 14, 20, 7)} narrow />;

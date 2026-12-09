@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, scanned, version, versions, world } from '../testing';
 import { addressKeyOf } from '../route';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
-import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FIND_ROUND_PAGES, FOLLOW_MS, HISTORY_PAGE, MAX_NODES, TICK_MS } from './model';
+import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FIND_ROUND_PAGES, HISTORY_PAGE, MAX_NODES } from './model';
 
 // Every transition of the Graph page's model, over a host whose each answer the test gives: the reads it starts and with what, what it draws while they run and after, and what a person's choice does to the route and to the memory of the tab.
 
@@ -15,6 +15,9 @@ const settle = async (): Promise<void> => {
 
 const CHECKOUT: ReadonlyArray<readonly [string, string]> = [['region', 'checkout']];
 const CENTRE = address('widgets', 'w1', CHECKOUT);
+/** What the host's signal names when it is about the connection the page shows, and ten minutes in milliseconds: the page must read nothing by the clock in all of that time. */
+const TARGET = { pluginID: PLUGIN, connectionID: 'north' };
+const TEN_MINUTES = 10 * 60 * 1000;
 const READ = neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT), node('sprockets', 's1', 1), node('sprockets', 's2', 1, 'removed')], [edge(0, 1), edge(0, 2)]);
 const NOT_FOUND = { type: 'omniview:resource/not-found', title: 'Not found', status: 404, detail: 'The host has no history of this resource.' };
 
@@ -87,13 +90,15 @@ describe('the access to a connection’s history', () => {
     expect(starting.host.calls.neighbourhood).toHaveLength(0);
   });
 
-  it('says the history is being cleared, and not that it is starting, while the host says a person chose to clear it, and asks again until it is open', async () => {
+  it('says the history is being cleared, and not that it is starting, while the host says a person chose to clear it, and asks again when the host says that what it records changed, until it is open', async () => {
     const made = await opened({}, info({ recording: recording({ environment: false, clearing: true, cleared: '1772366400000000' }) }));
     expect(made.model.getSnapshot().access.kind).toBe('clearing');
     expect(made.host.calls.neighbourhood).toHaveLength(0);
+    made.advance(TEN_MINUTES);
+    expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(1);
 
-    made.timers.tick(1);
-    expect(made.host.calls.info, 'it asks again every few seconds, as it does while a history starts').toHaveLength(2);
+    made.follower.signal({ recording: true }, TARGET);
+    expect(made.host.calls.info, 'the host says that what it records changed: the access is asked again').toHaveLength(2);
     made.host.calls.info[1]?.resolve(info());
     await settle();
 
@@ -101,18 +106,20 @@ describe('the access to a connection’s history', () => {
     expect(made.host.calls.neighbourhood).toHaveLength(1);
   });
 
-  it('asks again every few seconds while the history is starting, and reads the graph when it has started', async () => {
+  it('asks again when the host says that what it records changed while the history is starting, and reads the graph when it has started', async () => {
     const made = await opened({}, info({ recording: recording({ environment: false }) }));
-    made.timers.tick(1);
+    made.advance(TEN_MINUTES);
+    expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(1);
 
+    made.follower.signal({ recording: true }, TARGET);
     expect(made.host.calls.info).toHaveLength(2);
     made.host.calls.info[1]?.resolve(info());
     await settle();
 
     expect(made.model.getSnapshot().access.kind).toBe('ready');
     expect(made.host.calls.neighbourhood).toHaveLength(1);
-    // Once started, the ticks do not ask again.
-    made.timers.tick(1);
+    // Once started, nothing asks again until the host says so.
+    made.advance(TEN_MINUTES);
     expect(made.host.calls.info).toHaveLength(2);
   });
 
@@ -165,14 +172,14 @@ describe('the access to a connection’s history', () => {
     expect(readable.model.getSnapshot().access.kind).toBe('ready');
   });
 
-  it('asks for the access again on the tick that follows live, so that a page that was ready does not say Recording over what can no longer be read', async () => {
+  it('asks for the access again when the host says that what it records changed, so that a page that was ready does not say Recording over what can no longer be read, and never by the clock', async () => {
     const made = await opened();
     expect(made.model.getSnapshot().access.kind).toBe('ready');
     expect(made.host.calls.info).toHaveLength(1);
 
-    made.timers.tick(5);
+    made.advance(TEN_MINUTES);
     expect(made.host.calls.info).toHaveLength(1);
-    made.timers.tick(1);
+    made.follower.signal({ recording: true }, TARGET);
     expect(made.host.calls.info).toHaveLength(2);
     expect(made.model.getSnapshot().access.kind, 'the last answer stays until the new one comes').toBe('ready');
 
@@ -181,15 +188,17 @@ describe('the access to a connection’s history', () => {
     expect(made.model.getSnapshot().access.kind).toBe('unrecordable');
   });
 
-  it('is not absent while the host is not recording the kind of the resource: it asks again each tick, and reads the resource again when the kind is recording', async () => {
+  it('is not absent while the host is not recording the kind of the resource: it asks again when the host says what it records changed, and reads the resource again when the kind is recording', async () => {
     const listing = recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] });
     const made = await opened({}, info({ recording: listing }));
     made.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
     await settle();
     expect(made.model.getSnapshot().graph.kind, 'a kind that is being listed has no record that says nothing was recorded').toBe('failed');
 
-    made.timers.tick(1);
-    expect(made.host.calls.info, 'the access is asked again while the kind is being listed').toHaveLength(2);
+    made.advance(TEN_MINUTES);
+    expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(1);
+    made.follower.signal({ recording: true }, TARGET);
+    expect(made.host.calls.info, 'the access is asked again when the host says the kind changed').toHaveLength(2);
     made.host.calls.info[1]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
     await settle();
     expect(made.host.calls.neighbourhood, 'and the resource is read again once the kind is recording').toHaveLength(2);
@@ -198,11 +207,13 @@ describe('the access to a connection’s history', () => {
     expect(made.model.getSnapshot().graph.kind).toBe('ready');
   });
 
-  it('asks again while no kind can be recorded, and reads the graph when one can, and reads the names of the kinds it lists', async () => {
+  it('waits for the host to say that a kind can be recorded while none can, and reads the graph when one can, and reads the names of the kinds it lists', async () => {
     const made = await opened({}, info({ recording: recording({ environment: false, types: [{ type: 'widgets', state: 'unsupportedScope', partial: false }] }) }));
     expect(made.host.calls.info).toHaveLength(1);
     expect(made.kinds.calls).toHaveLength(1);
-    made.timers.tick(1);
+    made.advance(TEN_MINUTES);
+    expect(made.host.calls.info).toHaveLength(1);
+    made.follower.signal({ recording: true }, TARGET);
     expect(made.host.calls.info).toHaveLength(2);
     made.host.calls.info[1]?.resolve(info());
     await settle();
@@ -218,7 +229,7 @@ describe('the access to a connection’s history', () => {
     await settle();
 
     expect(made.model.getSnapshot().access).toMatchObject({ kind: 'failed', problem: { title: 'Resource history is busy', detail: 'Too many reads are running.' } });
-    made.timers.tick(20);
+    made.advance(TEN_MINUTES);
     expect(made.host.calls.info).toHaveLength(1);
 
     made.model.retry('access');
@@ -366,7 +377,7 @@ describe('the graph', () => {
     await settle();
 
     const { graph, scene } = made.model.getSnapshot();
-    expect(graph).toMatchObject({ kind: 'ready', refreshing: false, stale: undefined, data: { at: undefined, readMs: 41 } });
+    expect(graph).toMatchObject({ kind: 'ready', stale: undefined, data: { at: undefined, readMs: 41 } });
     expect(scene?.nodes).toHaveLength(3);
   });
 
@@ -399,7 +410,7 @@ describe('the graph', () => {
     await settle();
     expect(failed.model.getSnapshot().graph).toMatchObject({ kind: 'failed', problem: { kind: 'other' } });
     // Nothing asks again by itself, however long the page stays.
-    failed.timers.tick(20);
+    failed.advance(TEN_MINUTES);
     expect(failed.host.calls.neighbourhood).toHaveLength(1);
 
     failed.model.retry('graph');
@@ -413,127 +424,6 @@ describe('the graph', () => {
     expect(made.host.calls.neighbourhood).toHaveLength(0);
     expect(made.host.calls.changes).toHaveLength(0);
     expect(made.model.getSnapshot().graph).toEqual({ kind: 'idle' });
-  });
-});
-
-describe('following live', () => {
-  it('reads the graph again no sooner than every 30 seconds, drawing the last one until the new one comes', async () => {
-    expect(FOLLOW_MS / TICK_MS).toBe(6);
-    const made = await drawn();
-    made.timers.tick(5);
-    expect(made.host.calls.neighbourhood).toHaveLength(1);
-
-    made.timers.tick(1);
-    expect(made.host.calls.neighbourhood).toHaveLength(2);
-    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: true });
-    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
-
-    made.host.calls.neighbourhood[1]?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]));
-    await settle();
-    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: false });
-    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(1);
-  });
-
-  it('keeps what was drawn and says the last read failed, when a read again fails', async () => {
-    const made = await drawn();
-    made.timers.tick(6);
-    made.host.calls.neighbourhood[1]?.reject(new Error('boom'));
-    await settle();
-
-    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: false, stale: { kind: 'other' } });
-    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(3);
-  });
-
-  it('does not read again while a read is in flight, nor for a time in the past', async () => {
-    const live = await drawn();
-    live.timers.tick(6);
-    live.timers.tick(6);
-    expect(live.host.calls.neighbourhood).toHaveLength(2);
-
-    const past = await drawn({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), at: '1764931338000000' } });
-    past.timers.tick(12);
-    expect(past.host.calls.neighbourhood).toHaveLength(1);
-    expect(past.model.getSnapshot().following).toBe(false);
-    expect(live.model.getSnapshot().following).toBe(true);
-  });
-
-  it('runs no timer, and no read, once the page is hidden', async () => {
-    const made = await opened();
-    made.detach();
-
-    expect(made.timers.live()).toBe(0);
-    expect(made.host.calls.neighbourhood[0]?.cancelled()).toBe(true);
-  });
-
-  it('reads again when the page is shown again, drawing the last answer until the new one comes', async () => {
-    const made = await drawn();
-    made.detach();
-    made.attach();
-
-    expect(made.host.calls.neighbourhood).toHaveLength(2);
-    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: true });
-  });
-
-  it('draws nothing of a history that was cleared, the next time it asks, drops the answer of a read that was in flight, and reads the new history from nothing when it has started', async () => {
-    const made = await drawn();
-    made.timers.tick(FOLLOW_MS / TICK_MS);
-    expect(made.host.calls.neighbourhood).toHaveLength(2);
-
-    // The host is deleting the history: it names no environment, and says when the person chose.
-    made.host.calls.info[1]?.resolve(info({ recording: recording({ environment: false, cleared: '1772366400000000' }) }));
-    await settle();
-
-    expect(made.model.getSnapshot().access.kind).toBe('starting');
-    expect(made.model.getSnapshot().graph, 'no graph of what was deleted is drawn, and none is kept as out of date').toEqual({ kind: 'idle' });
-    expect(made.model.getSnapshot().scene).toBeUndefined();
-    expect(made.host.calls.neighbourhood[1]?.cancelled()).toBe(true);
-    made.host.calls.neighbourhood[1]?.resolve(READ);
-    await settle();
-    expect(made.model.getSnapshot().graph).toEqual({ kind: 'idle' });
-
-    // It asks again every few seconds while the history starts, and reads the graph from nothing when the host has finished: the marker is the same, so nothing more is dropped.
-    made.timers.tick(1);
-    made.host.calls.info.at(-1)?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
-    await settle();
-
-    expect(made.model.getSnapshot().access.kind).toBe('ready');
-    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'loading' });
-    expect(made.host.calls.neighbourhood.length).toBeGreaterThanOrEqual(3);
-    made.host.calls.neighbourhood.at(-1)?.resolve(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)]));
-    await settle();
-    expect(made.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: false });
-    expect(made.model.getSnapshot().scene?.nodes).toHaveLength(1);
-  });
-
-  it('drops what it drew of a history that was cleared and recorded again between two of its reads, which it never saw closed', async () => {
-    const made = await drawn();
-    made.timers.tick(FOLLOW_MS / TICK_MS);
-
-    made.host.calls.info[1]?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
-    await settle();
-
-    expect(made.model.getSnapshot().graph, 'the old graph is not kept while the new one is read: it is of what was deleted').toMatchObject({ kind: 'loading' });
-    expect(made.model.getSnapshot().scene).toBeUndefined();
-    expect(made.host.calls.neighbourhood[1]?.cancelled()).toBe(true);
-  });
-
-  it('keeps what it drew while the host says the same of the history, and does not take a clearing from before it first asked for one that happened since', async () => {
-    const kept = await drawn();
-    kept.timers.tick(FOLLOW_MS / TICK_MS);
-    kept.host.calls.info[1]?.resolve(info());
-    await settle();
-    expect(kept.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: true });
-    expect(kept.model.getSnapshot().scene?.nodes).toHaveLength(3);
-
-    // A page opened on a history that was cleared long ago has nothing of it drawn: the first answer is the one it compares the next with.
-    const late = await opened({}, info({ recording: recording({ cleared: '1772366400000000' }) }));
-    late.host.calls.neighbourhood[0]?.resolve(READ);
-    await settle();
-    late.timers.tick(FOLLOW_MS / TICK_MS);
-    late.host.calls.info[1]?.resolve(info({ recording: recording({ cleared: '1772366400000000' }) }));
-    await settle();
-    expect(late.model.getSnapshot().graph).toMatchObject({ kind: 'ready', refreshing: true });
-    expect(late.model.getSnapshot().scene?.nodes).toHaveLength(3);
   });
 });
 
@@ -1367,70 +1257,5 @@ describe('the comparison of two times', () => {
 
     expect(made.model.getSnapshot().selection).toEqual({ kind: 'node', id: resourceKeyOf(CENTRE) });
     expect(made.model.getSnapshot().compare.selectedRowId).toBe(row?.id);
-  });
-});
-
-describe('being told what the host records', () => {
-  it('follows what the host records of its connection while it is attached, and nothing of data, and stops when it is detached', async () => {
-    const made = await opened({ told: true });
-    const connection = made.model.getSnapshot().request.connection;
-
-    expect(made.follower?.followed()).toEqual([{ target: { pluginID: PLUGIN, connectionID: connection }, data: false }]);
-    made.detach();
-    expect(made.follower?.listening()).toEqual({ changes: 0, live: 0 });
-    made.attach();
-    expect(made.follower?.followed()).toHaveLength(1);
-  });
-
-  it('asks what the host records again when the host says that it changed, and not by the clock', async () => {
-    const made = await opened({ told: true });
-    const connection = made.model.getSnapshot().request.connection;
-    expect(made.host.calls.info).toHaveLength(1);
-
-    made.timers.tick(3 * (FOLLOW_MS / TICK_MS));
-    expect(made.host.calls.info, 'a page that is told asks nothing by the clock').toHaveLength(1);
-
-    made.follower?.signal({ data: true, record: true }, { pluginID: PLUGIN, connectionID: connection });
-    expect(made.host.calls.info, 'what the host says of data and of its record is none of what this asks').toHaveLength(1);
-    made.follower?.signal({ recording: true }, { pluginID: PLUGIN, connectionID: connection });
-    expect(made.host.calls.info).toHaveLength(2);
-    expect(made.host.calls.info[1]?.request).toEqual({ pluginID: PLUGIN, route: { connection } });
-  });
-
-  it('follows the connection the person chooses and no longer the one it showed', async () => {
-    const made = await opened({ told: true });
-    const before = made.model.getSnapshot().request.connection;
-
-    made.model.chooseConnection(PLUGIN, 'south');
-    expect(made.follower?.followed()).toEqual([{ target: { pluginID: PLUGIN, connectionID: 'south' }, data: false }]);
-    expect(before).not.toBe('south');
-    made.follower?.signal({ recording: true }, { pluginID: PLUGIN, connectionID: before });
-    expect(made.host.calls.info.filter((call) => call.request.route?.connection === before)).toHaveLength(1);
-  });
-
-  it('says that the page is not live until the host tells it that it is, and again when it stops being told', async () => {
-    const made = await opened({ told: true });
-    expect(made.model.getSnapshot().live, 'the follower tells a page that is told at once').toBe(true);
-
-    made.follower?.live(false);
-    expect(made.model.getSnapshot().live).toBe(false);
-    made.follower?.live(true);
-    expect(made.model.getSnapshot().live).toBe(true);
-
-    made.detach();
-    expect(made.model.getSnapshot().live, 'a page that follows nothing has nothing to be not live of').toBe(true);
-  });
-
-  it('is live when nothing tells it and nothing needs to: a page that asks by the clock', async () => {
-    const made = await opened({});
-    expect(made.model.getSnapshot().live).toBe(true);
-  });
-
-  it('asks again each tick while the kind is starting when the host cannot tell it, as it did', async () => {
-    const made = await opened({}, info({ recording: recording({ environment: false }) }));
-    const asked = made.host.calls.info.length;
-
-    made.timers.tick(1);
-    expect(made.host.calls.info.length).toBe(asked + 1);
   });
 });

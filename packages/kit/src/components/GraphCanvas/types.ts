@@ -168,11 +168,17 @@ export type GraphCanvasReady = {
   readonly selectedEdgeId?: string | undefined;
   /** Pills that say a node has no connections on one side. */
   readonly slots?: readonly GraphSlot[] | undefined;
-  /** How the nodes are placed. Default `rings`. The same input always gives the same positions. */
+  /**
+   * How the nodes are placed. Default `rings`. A graph drawn for the first time gets the same positions for the same input. A `rings` graph that then changes keeps what it has: the nodes that stay keep their places, new ones go beside the node they hang from, and nodes that left leave a gap; it is
+   * laid out whole again when its centre, layout, steps or `fit` key change, and when the person presses the fit tool (which tidies as well as fits). A `layers` graph is laid out whole each time.
+   */
   readonly layout?: GraphLayoutKind | undefined;
   /** How many steps around the centre the graph shows: that many dotted rings are drawn (0 draws none). Default 2. */
   readonly steps?: number | undefined;
-  /** What makes the graph fit again. The part fits the graph to its box when it first has a size, when the centre or this key changes, and when the nodes change while the person has not moved the graph (a fit by the tool counts as not moved). A caller that changes what the graph shows without changing its centre (the time, the steps) changes the key. */
+  /**
+   * What makes the graph fit again, and lay out whole again. The part fits the graph to its box when it first has a size, when the centre or this key changes, and, while the person has not moved it, when the steps change (a fit by the tool counts as not moved). A `rings` graph is not fitted again
+   * when its nodes come or go; a `layers` graph is, while the person has not moved it. A caller that changes what the graph shows without changing its centre (the time) and wants a new picture changes the key.
+   */
   readonly fit?: string | undefined;
   /** The label of each ring, by step, in the caller's words. Without one the ring says "1 step", "2 steps". */
   readonly ringLabels?: Readonly<Record<number, string>> | undefined;

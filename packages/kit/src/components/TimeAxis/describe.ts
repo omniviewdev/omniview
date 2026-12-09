@@ -120,7 +120,7 @@ export function pastReadout(context: TextContext, instant: bigint, coverage: Tim
   return { title: namedInstantText(context, instant), detail: agoFrom(context, instant), marks: mark === undefined ? [] : [mark] };
 }
 
-/** Following now: the live dot and the word, and the caller's sentence for the tip of the dot (`Updated 3 s ago. Checks about every 30 s.`). */
+/** Following now: the live dot and the word, and the caller's sentence for the tip of the dot (`Updated Dec 4, 14:20:07.`). */
 export function liveReadout(detail: string | undefined): Readout {
   return { title: WORDS.live, detail: '', live: true, liveDetail: detail };
 }
