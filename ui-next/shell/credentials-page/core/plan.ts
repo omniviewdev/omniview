@@ -75,5 +75,5 @@ export function nextLeaseEnd(plugins: readonly PluginFacts[], now: number): numb
   return ahead.length === 0 ? undefined : Math.min(...ahead);
 }
 
-/** The plugins that hold a lease that ended by `now`, once each, in the order the page holds them. */
-export const endedLeases = (plugins: readonly PluginFacts[], now: number): readonly string[] => plugins.filter((plugin) => endsOf(plugin).some((end) => end <= now)).map(({ id }) => id);
+/** The plugins that hold a lease that ended after `since` (by default, ever) and by `now`, once each, in the order the page holds them. */
+export const endedLeases = (plugins: readonly PluginFacts[], now: number, since = Number.NEGATIVE_INFINITY): readonly string[] => plugins.filter((plugin) => endsOf(plugin).some((end) => end > since && end <= now)).map(({ id }) => id);

@@ -236,6 +236,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   /** The timer that asks the host again when the nearest lease the page shows ends, and the instant it was set for (`watchEnd`). */
   let stopEnd: (() => void) | undefined;
   let endAt: number | undefined;
+  /** The instant the end timer last fired: the lease ends up to it were read for. */
+  let handled: number | undefined;
   let revision = 0;
   let cached: { readonly revision: number; readonly value: CredentialsSnapshot } | undefined;
   let named: { readonly state: ConnectionsState; readonly names: ConnectionNames } | undefined;
@@ -268,18 +270,25 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     });
   };
 
+  const unwatchEnd = (): void => {
+    stopEnd?.();
+    stopEnd = undefined;
+    endAt = undefined;
+  };
+
   /**
    * Asks the host again when the nearest lease the page shows ends. What the page holds of a lease is true until the instant the host said it is served until: at that instant the host has made another or ended it, and the page has heard so from its event, unless
-   * that event did not reach it. One timer is held, for the nearest end after now, and it is set again after each read; an end that has passed is not set for again, so a lease the host still says is served after its end is read once, and not in a loop.
+   * that event did not reach it. One timer is held, for the nearest end after the instant the last timer fired (the instant the page first looked, before the first), and it is set again after each read, a failed one too: a lease that ended while another plugin was read is read for
+   * as well, and an end that was read for is not set for again, so a lease the host still says is served after its end is read once, and not in a loop. A person who gave up waiting (`cancel`) stops it until the next read.
    */
   const watchEnd = (): void => {
-    const at = listening ? nextLeaseEnd(plugins, now()) : undefined;
+    handled ??= now();
+    const at = listening ? nextLeaseEnd(plugins, handled) : undefined;
     if (at === endAt) {
       return;
     }
 
-    stopEnd?.();
-    stopEnd = undefined;
+    unwatchEnd();
     endAt = at;
     if (at === undefined) {
       return;
@@ -288,7 +297,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     stopEnd = schedule(() => {
       stopEnd = undefined;
       endAt = undefined;
-      const ended = endedLeases(plugins, now());
+      const ended = endedLeases(plugins, now(), handled);
+      handled = now();
       if (ended.length === 0) {
         watchEnd();
         return;
@@ -400,6 +410,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
             wants = { ...wants, status: true };
           }
 
+          watchEnd();
           changed();
         }
 
@@ -662,9 +673,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     stopTimer = undefined;
     stopWaiting?.();
     stopWaiting = undefined;
-    stopEnd?.();
-    stopEnd = undefined;
-    endAt = undefined;
+    unwatchEnd();
+    handled = undefined;
     controller?.abort();
     controller = undefined;
     running = -1;
@@ -935,6 +945,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       person = false;
       wants = NOTHING;
       controller?.abort();
+      unwatchEnd();
     },
     reset: async () => {
       // Only for a state that only a reset ends or a reset that failed, and one at a time.

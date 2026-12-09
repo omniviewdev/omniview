@@ -4,7 +4,7 @@ import type { IssuerFacts } from './core/issuers';
 import type { ChangeOutcome } from './core/types';
 import type { CredentialsSnapshot } from './store';
 import { COALESCE_MS, createCredentialsStore, END_SLACK_MS, WAIT_MS, type CredentialsStore, type Shown } from './store';
-import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, manualClock, refusal, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // What the Credentials page holds and when it reads: the store over the in-memory service, with the page's two waits on a clock the test drives. It reads when it is shown, when a person asks and when the host says something changed; one call is
 // pending at a time; it listens to nothing while nobody listens to it; and a read that waits on the keychain can be given up.
@@ -452,6 +452,57 @@ describe('a lease that ends', () => {
     const before = twin.calls.length;
     await turns();
     expect(twin.calls).toHaveLength(before);
+  });
+
+  it('reads the plugin whose lease ended while another plugin was being read, which no timer was set for', async () => {
+    const base = filled(NOW);
+    const world: World = { ...base, credentials: { ...base.credentials, borealis: [issued({ id: 'cr-borealis', label: 'borealis recipe', lease: { state: 'active', expires: new Date(NOW + 7 * MINUTE + 5_000).toISOString() }, inputs: {} })] } };
+    const { twin, clock, store, show, move } = clocked(world);
+    show();
+    await idle(store);
+    const before = twin.calls.length;
+    twin.hold('credentials', 'atlas');
+    twin.set(withLease(twin.world(), 'atlas', 'cr-renewing', { state: 'active', expires: at(19) }));
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await turns();
+    // Borealis's lease ends while Atlas's list is still being read.
+    move(NOW + 7 * MINUTE + 10_000);
+    twin.release();
+    await idle(store);
+    expect(clock.delays()).toEqual([END_SLACK_MS]);
+    clock.fire(END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['credentials:atlas', 'credentials:borealis']);
+  });
+
+  it('keeps the timer for the next end when the read that an end asked for fails, and does not set it for the end it read for', async () => {
+    const { twin, clock, store, show, move } = clocked();
+    show();
+    await idle(store);
+    twin.fail('credentials', 'atlas', new Error('the host did not answer'));
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(clock.delays()).toEqual([35 * MINUTE]);
+  });
+
+  it('leaves no timer for an end when a person stops waiting for a read, so that nothing is read after the stop', async () => {
+    const { twin, clock, store, show } = clocked();
+    show();
+    await idle(store);
+    expect(clock.delays()).toEqual([7 * MINUTE + END_SLACK_MS]);
+    twin.hold('credentials', 'atlas');
+    void store.refresh();
+    await turns();
+    clock.fire(WAIT_MS);
+    store.cancel();
+    await turns();
+    expect(twin.pending()).toBe(0);
+    expect(clock.pending()).toBe(0);
   });
 
   it('moves the instant when a read says a lease ends later, and holds one timer', async () => {
