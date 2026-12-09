@@ -722,6 +722,28 @@ func TestGraphHistoryTakingAndLettingGoOfAnInterestWaitForNoSlot(t *testing.T) {
 	assert.Len(t, fixture.service.slots, cap(fixture.service.slots))
 }
 
+// The Settings window follows the recording and the record of every connection, so it asks with no connection. Wails decodes the arguments of a call
+// into the request before the service is asked, and a route is decoded as a route of the host, which has a connection: a request that carries
+// `route: { connection: "" }` is refused there, as an invalid request, and the window's call answers 422 and no interest is taken. The request that
+// names none leaves the target out, which is what the follower of the runtime sends (graph-history-changes.production.test.ts holds its shape).
+func TestGraphHistoryTheSettingsWindowAsksToFollowEveryConnectionWithNoTarget(t *testing.T) {
+	fixture := newHistoryFixture(t, fixtureOptions{})
+	rig := newSignalRig(t)
+	fixture.service.ingest = rig.ingest
+
+	var request GraphHistorySubscribeRequest
+	require.NoError(t, json.Unmarshal([]byte(`{"data":false,"load":"7b3f6d0e-8a5f-4c2e-9d57-1f1c0c0b9a11","replaces":""}`), &request),
+		"the arguments of the call decode into the request that the service takes")
+	id, err := fixture.service.Subscribe(context.Background(), request)
+	require.NoError(t, err, "a window that follows every connection is admitted with no target")
+	require.NotEmpty(t, id)
+	assert.EqualValues(t, 1, rig.ingest.signals.listening.Load())
+
+	var refused GraphHistorySubscribeRequest
+	err = json.Unmarshal([]byte(`{"target":{"pluginID":"","route":{"connection":""}},"data":false,"load":"7b3f6d0e-8a5f-4c2e-9d57-1f1c0c0b9a11","replaces":""}`), &refused)
+	require.Error(t, err, "an empty route is refused when the arguments are decoded, before the service is asked: a request must leave the target out")
+}
+
 // Whether a change of one connection is told at once must not depend on whether another connection changed in the interval before: a window that
 // follows north could otherwise read the activity of south from the time a signal of its own takes.
 func TestGraphHistorySignalsAnotherConnectionsActivityDoesNotMoveTheSignal(t *testing.T) {

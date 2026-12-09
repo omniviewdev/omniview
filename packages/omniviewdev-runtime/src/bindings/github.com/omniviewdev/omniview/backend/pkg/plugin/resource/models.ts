@@ -2811,7 +2811,9 @@ export class GraphHistoryStatementResult {
 export class GraphHistorySubscribeRequest {
     /**
      * Target names the connection whose changes the window wants to hear of. It names none for a window that follows the recording and the
-     * record of every connection, as the settings of the history do: such a window never hears data.
+     * record of every connection, as the settings of the history do: such a window never hears data, and its request leaves the target out. A
+     * route is decoded as a route of the host, which has a connection, so `route: { connection: "" }` is refused as an invalid request before the
+     * call is made, as it is for [GraphHistoryInfoRequest].
      */
     "target": GraphHistoryTarget;
 
