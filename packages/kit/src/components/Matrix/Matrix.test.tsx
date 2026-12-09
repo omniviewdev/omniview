@@ -134,6 +134,33 @@ describe('Matrix headers', () => {
     expect(screen.getByRole('columnheader', { name: 'database-credentials' }).querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('database-credentials');
   });
 
+  it('cuts an upright column name in its middle, so that the end of a name that begins like its sibling stays whole, and says the name whole, once', () => {
+    render(matrix({ columns: [{ id: 'templates', label: 'nightly-report-templates' }, { id: 'datasets', label: 'nightly-report-datasets' }] }));
+    const drawn = (name: string) => screen.getByRole('columnheader', { name }).querySelector('[data-ov-part="heading-text"] [data-ov-shape="split"]');
+    const halves = (name: string) => [...(drawn(name)?.querySelectorAll('[data-ov-text]') ?? [])].map((half) => half.getAttribute('data-ov-text') ?? '');
+    const [startOfTemplates, endOfTemplates] = halves('nightly-report-templates');
+    const [startOfDatasets, endOfDatasets] = halves('nightly-report-datasets');
+    expect(`${startOfTemplates}${endOfTemplates}`).toBe('nightly-report-templates');
+    expect(`${startOfDatasets}${endOfDatasets}`).toBe('nightly-report-datasets');
+    expect(endOfTemplates).not.toBe(endOfDatasets);
+    expect(endOfTemplates?.length).toBeGreaterThanOrEqual(6);
+    expect(drawn('nightly-report-templates')?.getAttribute('data-ov-full')).toBe('nightly-report-templates');
+    expect(screen.getByRole('columnheader', { name: 'nightly-report-templates' }).querySelector('[data-ov-part="heading-text"]')?.textContent).toBe('nightly-report-templates');
+  });
+
+  it('keeps a short name in an upright matrix whole and level in its line, and cuts a linked one in the middle inside its link', () => {
+    const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}`, onOpen: vi.fn() };
+    render(
+      <LinkProvider handler={handler}>
+        {matrix({ columns: [{ id: 'queue', label: 'queue' }, { id: 'templates', label: 'nightly-report-templates', to: { page: 'sources' } }] })}
+      </LinkProvider>,
+    );
+    expect(screen.getByRole('columnheader', { name: 'queue' }).querySelector('[data-ov-part="heading-text"] > [data-ov-shape="plain"]')?.textContent).toBe('queue');
+    const link = screen.getByRole('link', { name: 'nightly-report-templates' });
+    expect(link.closest('[data-ov-part="heading-text"]')).not.toBeNull();
+    expect(link.querySelector('[data-ov-shape="split"]')?.getAttribute('data-ov-full')).toBe('nightly-report-templates');
+  });
+
   it('makes a header a link to where it goes, and leaves one with no destination as text', () => {
     const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`, onOpen: vi.fn() };
     render(

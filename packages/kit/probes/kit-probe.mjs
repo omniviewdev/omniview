@@ -959,7 +959,18 @@ async function containerPartsV2(page, where) {
         cells: [...table.querySelectorAll('tbody td')].map((td) => ({ cell: rect(td), content: td.firstElementChild === null ? null : rect(td.firstElementChild) })),
         headings: head.slice(1).map((th) => {
           const piece = (part) => (th.querySelector(`[data-ov-part="${part}"]`) === null ? null : rect(th.querySelector(`[data-ov-part="${part}"]`)));
-          return { cell: rect(th), heading: piece('heading'), glyph: piece('glyph'), text: piece('heading-text') };
+          // The middle cut of the name, when the kit drew the name with it: the root, its two halves (the start gives way, the end stays) and whether the start is cut.
+          const root = th.querySelector('[data-ov-part="heading-text"] [data-ov-clip]');
+          const [start, end] = root === null ? [] : [...root.querySelectorAll('[data-ov-text]')];
+          const cut = root === null ? null : {
+            shape: root.getAttribute('data-ov-shape'),
+            full: root.getAttribute('data-ov-full'),
+            root: rect(root),
+            scrolls: root.scrollHeight > root.clientHeight + 1,
+            start: start === undefined ? null : { box: rect(start), text: start.getAttribute('data-ov-text'), cut: start.scrollHeight > start.clientHeight + 1, overflow: getComputedStyle(start).textOverflow },
+            end: end === undefined ? null : { box: rect(end), text: end.getAttribute('data-ov-text') },
+          };
+          return { cell: rect(th), label: th.textContent, heading: piece('heading'), glyph: piece('glyph'), text: piece('heading-text'), link: piece('link'), cut };
         }),
       };
     });
@@ -1059,7 +1070,7 @@ async function containerPartsV2(page, where) {
     for (const row of matrix.rows) if (!near(row.height, 24, 0.5)) fail(where, `${matrix.example}: a row is ${row.height} px high, expected 24`);
     for (const { cell, content } of matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
     if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
-    if (matrix.upright) for (const { cell, heading, glyph, text } of matrix.headings) {
+    if (matrix.upright) for (const { cell, label, heading, glyph, text, link, cut } of matrix.headings) {
       if (heading === null || text === null) continue;
       if (!(text.height > text.width)) fail(where, `${matrix.example}: an upright column name is ${text.width} x ${text.height}`);
       if (text.height > 97) fail(where, `${matrix.example}: an upright column name is ${text.height} px high, past its 96`);
@@ -1069,6 +1080,29 @@ async function containerPartsV2(page, where) {
         if (!near(glyph.top - text.bottom, 8, 1)) fail(where, `${matrix.example}: the glyph is ${glyph.top - text.bottom} px under the text, expected 8`);
         if (!near(glyph.bottom, cell.bottom - 4, 1.5)) fail(where, `${matrix.example}: the glyph ends at ${glyph.bottom}, its cell's padding at ${cell.bottom - 4}`);
       } else if (!near(text.bottom, cell.bottom - 4, 1.5)) fail(where, `${matrix.example}: an upright column name ends at ${text.bottom}, its cell's padding at ${cell.bottom - 4}`);
+      // The name is cut in the middle, not at its end: the end of a long name is drawn whole (inside the box that is shown), after the start, which gives way with an ellipsis. A link is as long as its name's box and no longer.
+      if (cut === null) fail(where, `${matrix.example}: the upright name ${label} is not drawn with the middle cut: a name that is too long would lose its end`);
+      else if (cut.shape === 'split') {
+        const at = `${matrix.example}: ${label}`;
+        if (cut.full !== label) fail(where, `${at}: the cut says ${cut.full} as the whole name`);
+        if (cut.start === null || cut.end === null) fail(where, `${at}: the cut has no start or no end`);
+        else {
+          if (!label.endsWith(cut.end.text) || Array.from(cut.end.text).length < 6) fail(where, `${at}: the end that stays is "${cut.end.text}", expected the last six characters or more`);
+          if (cut.end.box.top < cut.root.top - 0.5 || cut.end.box.bottom > cut.root.bottom + 0.5 || cut.end.box.top < text.top - 0.5 || cut.end.box.bottom > text.bottom + 0.5) fail(where, `${at}: the end (${cut.end.box.top} to ${cut.end.box.bottom}) is cut off, the name's box is ${text.top} to ${text.bottom}`);
+          if (cut.end.box.bottom > cut.start.box.top + 0.75) fail(where, `${at}: the end is not above the start: the name does not read from the bottom up, start first`);
+          if (cut.scrolls) {
+            if (!cut.start.cut || cut.start.overflow !== 'ellipsis') fail(where, `${at}: the name is cut but its start is not cut with an ellipsis (${cut.start.overflow}, cut ${cut.start.cut})`);
+            if (cut.root.height < 95) fail(where, `${at}: the cut name is ${cut.root.height} px high: it leaves room unused under its 96`);
+            if (cut.start.box.height < 12) fail(where, `${at}: only ${cut.start.box.height} px of the start of the name stays`);
+          }
+        }
+      }
+      if (link !== null && (link.height > text.height + 1 || link.top < text.top - 1)) fail(where, `${matrix.example}: the link of ${label} is ${link.top} to ${link.bottom}, longer than the name's box ${text.top} to ${text.bottom}`);
+    }
+    if (matrix.upright && /^Matrix\/Upright(Siblings|Links)$/u.test(matrix.example)) {
+      const ends = matrix.headings.map(({ cut }) => cut?.end?.text);
+      if (!matrix.headings.every(({ cut }) => cut !== null && cut.scrolls)) fail(where, `${matrix.example}: the names are not all cut: the check that their ends tell them apart proves nothing`);
+      if (new Set(ends).size !== ends.length || ends.includes(undefined)) fail(where, `${matrix.example}: the ends of the names that stay are ${ends.join(', ')}: they do not tell the columns apart`);
     }
     if (matrix.example === 'Matrix/Default' && (!near(matrix.region.width, matrix.table.width, 1) || matrix.scrolls)) fail(where, `${matrix.example}: the region is ${matrix.region.width} wide, its table ${matrix.table.width}, and it ${matrix.scrolls ? 'scrolls' : 'does not scroll'}: a matrix is as wide as its content`);
   }

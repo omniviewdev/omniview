@@ -83,11 +83,41 @@ const LONG: readonly MatrixHeader[] = [
   { id: 'queue', label: 'queue' },
 ];
 
-/** A column name longer than twelve characters turns every column name upright, so that the columns are as narrow as their marks; a glyph stays upright over its name, and the whole name is the tip. */
+/** A column name longer than twelve characters turns every column name upright, so that the columns are as narrow as their marks; a glyph stays upright over its name, a name that does not fit its 96 px is cut in the middle, and the whole name is the tip. */
 export const UprightNames = () => (
   <div className={styles.frame}>
     <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={LONG} cell={relation} />
   </div>
+);
+
+const SIBLINGS: readonly MatrixHeader[] = [
+  { id: 'templates', label: 'nightly-report-templates', visual: { fallback: 'file-cog' } },
+  { id: 'datasets', label: 'nightly-report-datasets', visual: { fallback: 'database' } },
+  { id: 'schedule', label: 'nightly-report-schedule', visual: { fallback: 'key-round' } },
+];
+
+const SIBLING_RELATIONS: Readonly<Record<string, MatrixMark>> = { 'api/templates': FILE, 'worker/datasets': VARIABLE, 'cache/schedule': PULL };
+
+/** Names that begin alike are cut in their middle, so that the end that tells them apart stays whole: a name cut at its end would draw the same start for all three. */
+export const UprightSiblings = () => (
+  <div className={styles.frame}>
+    <Matrix label="Sources used by each unit" corner="Units" rows={UNITS} columns={SIBLINGS} cell={(row, column) => SIBLING_RELATIONS[`${row}/${column}`] ?? null} />
+  </div>
+);
+
+/** Upright names that go somewhere are links, cut in the middle inside the link; the glyph is no part of it. */
+export const UprightLinks = () => (
+  <LinkProvider handler={QUIET}>
+    <div className={styles.frame}>
+      <Matrix
+        label="Sources used by each unit"
+        corner="Units"
+        rows={UNITS}
+        columns={SIBLINGS.map((source) => ({ ...source, to: { page: 'sources', params: { name: source.id } } }))}
+        cell={(row, column) => SIBLING_RELATIONS[`${row}/${column}`] ?? null}
+      />
+    </div>
+  </LinkProvider>
 );
 
 /** Row and column names that go somewhere are links, through the window's link handler. */
