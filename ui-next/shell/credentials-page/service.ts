@@ -3,6 +3,7 @@ import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as CredentialService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
 import { BindingApplyMode, CredentialStoreErasure } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
+import type { CredentialInfo } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
 import { readStateChanged, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import { eventOf, EVENTS } from './core/read';
 import type { ApplyMode, CredentialsClient } from './core/types';
@@ -28,6 +29,22 @@ async function abortable<T>(call: Cancellable<T>, signal: AbortSignal): Promise<
   }
 }
 
+/**
+ * The plugin that declares a type, as the type's ID says it: the whole of the ID's prefix before the last dot, and none for a canonical type (`core.`). A plugin's declared types carry its own ID as their prefix, which is what shows the credentials of a plugin that does not run, whose
+ * declarations are not known.
+ */
+const declarerOf = (type: string): string | undefined => {
+  const dot = type.lastIndexOf('.');
+  return type.startsWith('core.') || dot <= 0 ? undefined : type.slice(0, dot);
+};
+
+/**
+ * The credentials a plugin's page shows: the host's, which belong to no plugin, of the types that the plugin's slots take, that its issuers take for their inputs and that it declares, and the records whose type is not known (a damaged one, or one that cannot be read),
+ * which any page shows so that it can be deleted.
+ */
+const shownBy = (plugin: string, credentials: readonly CredentialInfo[], accepted: ReadonlySet<string>): readonly CredentialInfo[] =>
+  credentials.filter(({ type }) => type === '' || accepted.has(type) || declarerOf(type) === plugin);
+
 /** The host's word for when a change of a binding reaches a connection that runs: at its next start (the default of the page), or now, which stops it and starts it again. */
 const applied = (apply: ApplyMode): BindingApplyMode => (apply === 'now' ? BindingApplyMode.BindingApplyModeNow : BindingApplyMode.BindingApplyModeNextStart);
 
@@ -40,29 +57,40 @@ export const credentialsClient: CredentialsClient = {
     signal.throwIfAborted();
     return abortable(CredentialService.GetCredentialStoreStatus(), signal);
   },
+  // A credential is the host's and the host lists them all: the page shows each plugin the ones that plugin takes, from what it declares and what its issuers take for their inputs.
   credentials: async (plugin, signal) => {
     signal.throwIfAborted();
-    return abortable(CredentialService.ListCredentials(plugin), signal);
+    const [credentials, declarations, issuers] = await Promise.all([
+      abortable(CredentialService.ListCredentials(), signal),
+      abortable(CredentialService.GetCredentialDeclarations(plugin), signal),
+      abortable(CredentialService.ListCredentialIssuers(), signal),
+    ]);
+    const accepted = new Set<string>([
+      ...(declarations.slots ?? []).flatMap((slot) => slot.accepts ?? []),
+      ...(issuers ?? []).filter((issuer) => issuer.plugin === plugin).flatMap((issuer) => (issuer.inputs ?? []).flatMap((input) => input.accepts ?? [])),
+    ]);
+    return shownBy(plugin, credentials ?? [], accepted);
   },
+  // The calls that keep a credential name no plugin: a credential is the host's, and the plugin that the page makes the call from is the page's own bookkeeping.
   // The deletion a person confirmed in the dialog: it asks the host to remove the credential, and a failed one rejects with the host's error alone.
-  remove: async (plugin, id) => CredentialService.DeleteCredential(plugin, id),
+  remove: async (_plugin, id) => CredentialService.DeleteCredential(id),
   declarations: async (plugin, signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.GetCredentialDeclarations(plugin), signal);
   },
-  plainFields: async (plugin, id, signal) => {
+  plainFields: async (_plugin, id, signal) => {
     signal.throwIfAborted();
-    return abortable(CredentialService.GetCredentialPlainFields(plugin, id), signal);
+    return abortable(CredentialService.GetCredentialPlainFields(id), signal);
   },
   // What a person entered goes to the host in the one call that keeps it, and nowhere else: this seam holds none of it once the call is made.
-  create: async (plugin, request) => {
-    await CredentialService.CreateCredential(plugin, request);
+  create: async (_plugin, request) => {
+    await CredentialService.CreateCredential(request);
   },
-  replace: async (plugin, id, material) => {
-    await CredentialService.ReplaceCredentialMaterial(plugin, id, material);
+  replace: async (_plugin, id, material) => {
+    await CredentialService.ReplaceCredentialMaterial(id, material);
   },
-  rename: async (plugin, id, label) => {
-    await CredentialService.RenameCredential(plugin, id, label);
+  rename: async (_plugin, id, label) => {
+    await CredentialService.RenameCredential(id, label);
   },
   // The change of a binding a person confirmed in the sheet. The host binds the slot of the plugin's connection (or clears it) and says what became of the connection; a refusal rejects with the host's error. The mode is one of the two the host knows: when a connection that runs takes it.
   bind: async (plugin, connection, slot, credential, apply) => CredentialService.SetCredentialBinding(plugin, connection, slot, credential, applied(apply)),
@@ -76,8 +104,8 @@ export const credentialsClient: CredentialsClient = {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialCandidates(issuerPlugin, issuer), signal);
   },
-  createIssued: async (plugin, request) => String((await CredentialService.CreateIssuedCredential(plugin, request)).id),
-  resetRecipe: async (plugin, id) => CredentialService.ResetIssuedCredential(plugin, id),
+  createIssued: async (_plugin, request) => String((await CredentialService.CreateIssuedCredential(request)).id),
+  resetRecipe: async (_plugin, id) => CredentialService.ResetIssuedCredential(id),
   bindings: async (plugin, connection, signal) => {
     signal.throwIfAborted();
     return abortable(CredentialService.ListCredentialBindings(plugin, connection), signal);

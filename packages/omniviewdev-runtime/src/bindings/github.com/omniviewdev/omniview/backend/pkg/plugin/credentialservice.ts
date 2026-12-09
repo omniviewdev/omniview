@@ -11,20 +11,20 @@
  * has no grant of (credential_grant.go), and it tells each refusal of that API as a typed apperror.AppError with a stable code and a
  * sentence that says what to do next (credential_service_errors.go).
  * 
- * The calls that name a plugin are, until the host-wide calls replace them, a filter: they show and make the part of the host's credentials
- * that the forms of that plugin are for, which is the types that its slots and its issuers' inputs take (credentialRegistry). The plugin
- * is the way into the host's credentials from a page that shows one plugin, and no owner of what it shows: any plugin's page reaches a
- * credential of a type that both take, because the credential is the host's.
+ * The calls that keep credentials name none of the plugins: a credential is the host's, so a list of them is the host's, a credential is
+ * entered of a type that the host knows (ListCredentialTypes), and which connections use it is asked of the credential (ListCredentialUses).
+ * A page that shows one plugin filters the host's list by what that plugin takes (GetCredentialDeclarations).
  * 
  * What it is given to know, and how a form is built from it:
  * 
  *  1. GetCredentialDeclarations says what a plugin lets a user enter, with the fields of each type and the words that a form shows for them,
  *     and the slots of its connections.
- *     A plugin that is not loaded, or declares nothing, has none, and says why: that is not an error.
+ *     A plugin that is not loaded, or declares nothing, has none, and says why: that is not an error. ListCredentialTypes says what any
+ *     running plugin takes, which is what a credential can be entered of.
  *  2. GetCredentialStoreStatus says whether a credential can be entered at all, and if it cannot why, and whether that clears by
  *     itself. A production instance on a build with no keychain says so, which is every build but a macOS one with cgo.
  *  3. CreateCredential, ReplaceCredentialMaterial, RenameCredential and DeleteCredential change what is stored, ListCredentials says
- *     what is.
+ *     what is, and ListCredentialUses says what uses a credential.
  *  4. SetCredentialBinding and ClearCredentialBinding bind a connection's slot to a credential, and say when the connection takes
  *     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone. A bind that lets a plugin
  *     read a credential that it has no grant of is put to a person first, in a dialog of the host's own (credential_grant.go).
@@ -68,14 +68,14 @@ export function ClearCredentialBinding(pluginID: string, connectionID: string, s
 }
 
 /**
- * CreateCredential keeps a credential that a user entered, which is the host's and which the plugin's forms are for, and answers what is
- * known of it without its material. The type must be one that GetCredentialDeclarations lists for the plugin, the label 1 to 256 bytes of
- * printable text, and the material the text of the fields of the type, each of which is required unless the type says that it is not. The
- * plugin must be running, because what it declares is what the credential is checked against. A store that cannot be used (no keychain, a
- * keychain that is locked) refuses it with the code of its reason, and nothing is written.
+ * CreateCredential keeps a credential that a user entered, which is the host's, and answers what is known of it without its material. The
+ * type must be one that ListCredentialTypes lists: the host knows its schema and a running plugin takes it (CREDENTIAL_TYPE_INVALID
+ * otherwise), the label 1 to 256 bytes of printable text, and the material the text of the fields of the type, each of which is required
+ * unless the type says that it is not. A store that cannot be used (no keychain, a keychain that is locked) refuses it with the code of
+ * its reason, and nothing is written.
  */
-export function CreateCredential(pluginID: string, request: $models.CreateCredentialRequest): $CancellablePromise<$models.CredentialInfo> {
-    return $Call.ByID(299623699, pluginID, request).then(($result: any) => {
+export function CreateCredential(request: $models.CreateCredentialRequest): $CancellablePromise<$models.CredentialInfo> {
+    return $Call.ByID(299623699, request).then(($result: any) => {
         return $$createType1($result);
     });
 }
@@ -97,20 +97,20 @@ export function CreateCredential(pluginID: string, request: $models.CreateCreden
  * CREDENTIAL_GRANT_BUSY and CREDENTIAL_GRANT_REFUSED_RECENTLY refuse it). Nobody is asked for a recipe that the host would refuse, for an input
  * that is not there or is of a type that its input does not take.
  */
-export function CreateIssuedCredential(pluginID: string, request: $models.CreateIssuedCredentialRequest): $CancellablePromise<$models.CredentialInfo> {
-    return $Call.ByID(2853484130, pluginID, request).then(($result: any) => {
+export function CreateIssuedCredential(request: $models.CreateIssuedCredentialRequest): $CancellablePromise<$models.CredentialInfo> {
+    return $Call.ByID(2853484130, request).then(($result: any) => {
         return $$createType1($result);
     });
 }
 
 /**
- * DeleteCredential removes a credential that the plugin's list shows, including one that the host cannot read. A connection that is bound
- * to it, of any plugin, is refused its next start until its slot is bound to another credential or cleared: ListCredentialBindings says
- * which bindings are dangling. Deleting it does not revoke it at the service that issued it. It deletes a credential that a plugin issues
- * as well: the host drops the lease that it holds of it, and the lease ends of itself.
+ * DeleteCredential removes a credential, including one that the host cannot read. A connection that is bound to it, of any plugin, is
+ * refused its next start until its slot is bound to another credential or cleared: ListCredentialBindings says which bindings are
+ * dangling, and ListCredentialUses says which use it. Deleting it does not revoke it at the service that issued it. It deletes a
+ * credential that a plugin issues as well: the host drops the lease that it holds of it, and the lease ends of itself.
  */
-export function DeleteCredential(pluginID: string, credentialID: string): $CancellablePromise<void> {
-    return $Call.ByID(390788752, pluginID, credentialID);
+export function DeleteCredential(credentialID: string): $CancellablePromise<void> {
+    return $Call.ByID(390788752, credentialID);
 }
 
 /**
@@ -134,12 +134,12 @@ export function GetCredentialDeclarations(pluginID: string): $CancellablePromise
  * name, a region), by name, so that the form that replaces the credential's material starts from them. No secret field is in it: a field
  * that the type declares a secret now is not, whatever it was when the credential was made, and the value of a field that the type does
  * not declare is not. It is read from the record, which a list is not, so it is asked for one credential at a time, by a person who is about
- * to replace its material. The credential must be one that the plugin's list shows, and the plugin that declares or takes its type must
- * run, because what it declares says which fields are no secret (a credential whose type the host does not know now is refused as a type
- * that is not accepted), and a credential that a plugin issues has none.
+ * to replace its material. The plugin that declares or takes the credential's type must run, because what it declares says which fields
+ * are no secret (a credential whose type the host does not know now is refused as a type that is not accepted), and a credential that a
+ * plugin issues has none.
  */
-export function GetCredentialPlainFields(pluginID: string, credentialID: string): $CancellablePromise<{ [_ in string]?: string }> {
-    return $Call.ByID(2473121876, pluginID, credentialID).then(($result: any) => {
+export function GetCredentialPlainFields(credentialID: string): $CancellablePromise<{ [_ in string]?: string }> {
+    return $Call.ByID(2473121876, credentialID).then(($result: any) => {
         return $$createType3($result);
     });
 }
@@ -194,42 +194,62 @@ export function ListCredentialIssuers(): $CancellablePromise<$models.CredentialI
 }
 
 /**
- * ListCredentials lists the credentials that the plugin's forms are for, the ones that a user entered and the ones that plugins issue,
- * oldest first, without their material: the ID, type, label, the time that it was made and last changed, the revision, the status
- * ("ready", "needs-attention", "unreadable" for a record that this host cannot read and "damaged" for one that fails authentication, each
- * of which can be deleted) and the kind (CredentialKindStored, CredentialKindIssued). They are the host's credentials of the types that a
- * slot of the plugin, or an input of one of its issuers, takes; a record that cannot be read has no type to place, and is listed for every
- * plugin, so that it can be deleted. A credential that a plugin issues also says which issuer makes it, what the issuer is asked for and
- * where its lease stands for this plugin (CredentialInfo.Issued); a credential that needs attention is one that the host stopped asking the
- * issuer for (ResetIssuedCredential). A plugin that has none has an empty list.
+ * ListCredentialTypes says what a credential can be entered of now, with the fields of each type, in the order of the types' IDs: the types
+ * that the plugins that run declare and take, whichever plugin declares each (CreateCredentialRequest names one). A type that a plugin
+ * declares and no slot takes is not listed, and neither is one whose declarer does not run. A host with none running has an empty list.
  */
-export function ListCredentials(pluginID: string): $CancellablePromise<$models.CredentialInfo[]> {
-    return $Call.ByID(4224960456, pluginID).then(($result: any) => {
-        return $$createType11($result);
+export function ListCredentialTypes(): $CancellablePromise<$models.CredentialTypeDeclaration[]> {
+    return $Call.ByID(2978400480).then(($result: any) => {
+        return $$createType12($result);
     });
 }
 
 /**
- * RenameCredential gives a credential that the plugin's list shows another label, and answers what is known of it. It changes nothing that
- * a connection that runs on the credential is told, and the revision stays. A credential that a plugin issues is not renamed, and is not
- * found here.
+ * ListCredentialUses lists where the credential is used, which plugins read it and through what: the bindings of connections that name it,
+ * by plugin, connection and slot, and the recipes whose issuer reads it for an input, by the issuer's plugin and the name of the input. It is
+ * what a person is shown before the credential is deleted or its material replaced. A credential that nothing uses has an empty list, and so
+ * has one that is not there.
  */
-export function RenameCredential(pluginID: string, credentialID: string, label: string): $CancellablePromise<$models.CredentialInfo> {
-    return $Call.ByID(4216952029, pluginID, credentialID, label).then(($result: any) => {
+export function ListCredentialUses(credentialID: string): $CancellablePromise<$models.CredentialUse[]> {
+    return $Call.ByID(2045162203, credentialID).then(($result: any) => {
+        return $$createType14($result);
+    });
+}
+
+/**
+ * ListCredentials lists the credentials of the host, the ones that a user entered and the ones that plugins issue, oldest first, without
+ * their material: the ID, type, label, the time that it was made and last changed, the revision, the status ("ready", "needs-attention"
+ * for a credential that a target rejected for some plugin, until its material is replaced, or that the host stopped asking an issuer for,
+ * "unreadable" for a record that this host cannot read and "damaged" for one that fails authentication, each of which can be deleted)
+ * and the kind (CredentialKindStored, CredentialKindIssued). A credential that a plugin issues also says which issuer makes it, what the
+ * issuer is asked for and where its lease stands for each plugin that reads it (CredentialInfo.Issued); ListCredentialUses says which
+ * plugins use a credential. A host that holds none has an empty list.
+ */
+export function ListCredentials(): $CancellablePromise<$models.CredentialInfo[]> {
+    return $Call.ByID(4224960456).then(($result: any) => {
+        return $$createType15($result);
+    });
+}
+
+/**
+ * RenameCredential gives a credential another label, and answers what is known of it. It changes nothing that a connection that runs on
+ * the credential is told, and the revision stays. A credential that a plugin issues is not renamed, and is not found here.
+ */
+export function RenameCredential(credentialID: string, label: string): $CancellablePromise<$models.CredentialInfo> {
+    return $Call.ByID(4216952029, credentialID, label).then(($result: any) => {
         return $$createType1($result);
     });
 }
 
 /**
  * ReplaceCredentialMaterial replaces what a credential holds with the text that a user entered, and answers what is known of the
- * credential without its material, at its new revision. The credential must be one that the plugin's list shows, and the plugin must be
- * running with credential support, because what it declares is what the material is checked against (CREDENTIAL_PLUGIN_NOT_BOUND). It keeps
- * its type, and the material is checked against it as a new credential's is. Every connection of every plugin that a target rejected it for
- * is served it again. A connection that runs on it reads the replacement without a restart. A credential that a plugin issues holds no
- * material, and is not found here.
+ * credential without its material, at its new revision. The plugin that declares its type must be running, because what it declares is what
+ * the material is checked against (CREDENTIAL_TYPE_INVALID otherwise). It keeps its type, and the material is checked against it as a new
+ * credential's is. Every connection of every plugin that a target rejected it for is served it again. A connection that runs on it reads the
+ * replacement without a restart. A credential that a plugin issues holds no material, and is not found here.
  */
-export function ReplaceCredentialMaterial(pluginID: string, credentialID: string, material: $models.CredentialMaterial): $CancellablePromise<$models.CredentialInfo> {
-    return $Call.ByID(646846066, pluginID, credentialID, material).then(($result: any) => {
+export function ReplaceCredentialMaterial(credentialID: string, material: $models.CredentialMaterial): $CancellablePromise<$models.CredentialInfo> {
+    return $Call.ByID(646846066, credentialID, material).then(($result: any) => {
         return $$createType1($result);
     });
 }
@@ -273,9 +293,9 @@ export function ResetCredentialStore(erase: $models.CredentialStoreErasure): $Ca
  * reads it, and the credential is parked again if the same thing happens. A credential that the host had not stopped asking for is left as it
  * is. The credential must be a recipe.
  */
-export function ResetIssuedCredential(pluginID: string, credentialID: string): $CancellablePromise<$models.IssuedCredentialReset> {
-    return $Call.ByID(1493728205, pluginID, credentialID).then(($result: any) => {
-        return $$createType12($result);
+export function ResetIssuedCredential(credentialID: string): $CancellablePromise<$models.IssuedCredentialReset> {
+    return $Call.ByID(1493728205, credentialID).then(($result: any) => {
+        return $$createType16($result);
     });
 }
 
@@ -312,5 +332,9 @@ const $$createType7 = $models.CredentialCandidate.createFrom;
 const $$createType8 = $Create.Array($$createType7);
 const $$createType9 = $models.CredentialIssuer.createFrom;
 const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = $Create.Array($$createType1);
-const $$createType12 = $models.IssuedCredentialReset.createFrom;
+const $$createType11 = $models.CredentialTypeDeclaration.createFrom;
+const $$createType12 = $Create.Array($$createType11);
+const $$createType13 = $models.CredentialUse.createFrom;
+const $$createType14 = $Create.Array($$createType13);
+const $$createType15 = $Create.Array($$createType1);
+const $$createType16 = $models.IssuedCredentialReset.createFrom;

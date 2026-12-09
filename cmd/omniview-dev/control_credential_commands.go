@@ -46,6 +46,8 @@ const (
 	credentialsStatus       = "credentials.status"
 	credentialsDeclarations = "credentials.declarations"
 	credentialsList         = "credentials.list"
+	credentialsTypes        = "credentials.types"
+	credentialsUses         = "credentials.uses"
 	credentialsCreate       = "credentials.create"
 	credentialsReplace      = "credentials.replace"
 	credentialsRename       = "credentials.rename"
@@ -86,12 +88,12 @@ const issuerParametersHelp = "An issuer may declare typed parameters, which cred
 	"renewal needs, it keeps in the lease. Only one of --parameters-file and --issuer-parameters-file can be - for standard input."
 
 // issuerInputsHelp is what the help of the command that makes an issued credential says of the inputs of an issuer.
-const issuerInputsHelp = "An issuer may declare inputs, which credentials issuers lists: credentials of its own plugin that the host reads for it when it asks for a\n" +
-	"lease, such as the login that a vault issuer signs in with. Give one with --input NAME=CREDENTIAL_ID for each input, where the ID is that of a\n" +
-	"credential that credentials list shows for the issuer's plugin (--issuer-plugin), which a person entered and whose type the input takes. The\n" +
-	"host gives the issuer a reference to each that works for that one call, and the issuer reads the material of the credential through it, as\n" +
-	"it must to sign in with it; it is never given the credential's ID or a handle that outlives the call. credentials list shows which\n" +
-	"credentials a credential reads, and deleting one that another reads withdraws the lease of the other and leaves it needing attention."
+const issuerInputsHelp = "An issuer may declare inputs, which credentials issuers lists: credentials that the host reads for it when it asks for a lease, such\n" +
+	"as the login that a vault issuer signs in with. Give one with --input NAME=CREDENTIAL_ID for each input, where the ID is that of a credential\n" +
+	"that credentials list shows, which a person entered and whose type the input takes. The host gives the issuer a reference to each that works\n" +
+	"for that one call, and the issuer reads the material of the credential through it, as it must to sign in with it; it is never given the\n" +
+	"credential's ID or a handle that outlives the call. credentials list shows which credentials a credential reads, credentials uses says what\n" +
+	"reads one, and deleting one that another reads withdraws the lease of the other and leaves it needing attention."
 
 // credentialFlags are the values of the flags of one credentials command.
 type credentialFlags struct {
@@ -110,11 +112,18 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 	case credentialsDeclarations:
 		leaf.Short = "Show the credential types a plugin accepts and the slots of its connections"
 	case credentialsList:
-		leaf.Short = "List the credentials of a plugin, stored and issued, without their material"
+		leaf.Short = "List the credentials of the host, stored and issued, without their material"
+	case credentialsTypes:
+		leaf.Short = "List the credential types that a credential can be stored of now, with their fields"
+		leaf.Long = leaf.Short + ".\n\nThey are the types that the plugins that run declare and take, whichever plugin declares each."
+	case credentialsUses:
+		leaf.Short = "List where a credential is used: the bindings that name it and the issued credentials that read it"
+		leaf.Long = leaf.Short + ".\n\nA binding is by plugin, connection and slot; an issued credential that reads it as an input is by the " +
+			"plugin that issues it and the name of the input. A credential that nothing uses has no rows."
 	case credentialsCreate:
-		leaf.Short = "Store a credential for a plugin"
+		leaf.Short = "Store a credential"
 		leaf.Long = leaf.Short + ".\n\n" + credentialMaterialHelp +
-			"\nThe type must be one that credentials declarations lists for the plugin, which must be running."
+			"\nThe type must be one that credentials types lists, which a plugin that runs takes."
 	case credentialsReplace:
 		leaf.Short = "Replace the material of a stored credential"
 		leaf.Long = leaf.Short + ".\n\n" + credentialMaterialHelp +
@@ -150,12 +159,12 @@ func describeCredentialCommand(leaf *cobra.Command, operation string) {
 		leaf.Long = leaf.Short + ".\n\nNothing is issued by it. The key of a candidate is the candidate that create-issued names in its parameters. " +
 			"The issuer's plugin must be running, and the issuer one that credentials issuers lists as served."
 	case credentialsCreateIssued:
-		leaf.Short = "Make a credential that a plugin issues, for the connections of a plugin"
+		leaf.Short = "Make a credential that a plugin issues"
 		leaf.Long = leaf.Short + ".\n\n" + issuedParametersHelp + "\n" + issuerParametersHelp + "\n" + issuerInputsHelp +
 			"\nNothing is issued by it: it keeps a recipe, and the host asks the issuer for a lease " +
-			"when a connection that is bound to the credential starts, and renews the lease before it ends. --plugin is the plugin whose " +
-			"connections use the credential, which must be running and have a slot that takes the type that the issuer makes; --issuer-plugin and " +
-			"--issuer name the issuer, as credentials issuers lists it. Bind the credential to a slot with bind, as one that was entered."
+			"when a connection that is bound to the credential starts, and renews the lease before it ends. A plugin that runs must have a slot " +
+			"that takes the type that the issuer makes; --issuer-plugin and --issuer name the issuer, as credentials issuers lists it. Bind the " +
+			"credential to a slot with bind, as one that was entered: each plugin that reads it holds a lease of its own."
 	case credentialsResetRecipe:
 		leaf.Short = "Make the host ask the issuer again for a credential that it stopped asking for"
 		leaf.Long = leaf.Short + ".\n\nThe host stops asking when the issuer needs a person or refuses what it was asked, or when the target " +
@@ -186,7 +195,7 @@ func bindCredentialControlCommand(command *controlCommand, flags *pflag.FlagSet,
 }
 
 func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credentialFlags) {
-	if operation != credentialsStatus && operation != credentialsReset && operation != credentialsIssuers && operation != credentialsCandidates {
+	if operation == credentialsDeclarations || operation == credentialsBindings || operation == credentialsBind || operation == credentialsUnbind {
 		flags.StringVar(&f.plugin, "plugin", "", "plugin ID")
 	}
 	applyUsage := devcontrol.CredentialApplyNow + " or " + devcontrol.CredentialApplyNextStart + ": when a connection that runs takes the change"
@@ -195,7 +204,7 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 	issuerUsage := "issuer within that plugin, as credentials issuers lists it"
 	switch operation {
 	case credentialsCreate:
-		flags.StringVar(&f.kind, "type", "", "credential type ID, as credentials declarations lists it")
+		flags.StringVar(&f.kind, "type", "", "credential type ID, as credentials types lists it")
 		flags.StringVar(&f.label, "label", "", "label of the credential")
 		flags.StringVar(&f.materialFile, "material-file", "", materialUsage)
 	case credentialsReplace:
@@ -204,7 +213,7 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 	case credentialsRename:
 		flags.StringVar(&f.credential, "credential", "", "credential ID")
 		flags.StringVar(&f.label, "label", "", "new label")
-	case credentialsDelete:
+	case credentialsDelete, credentialsUses:
 		flags.StringVar(&f.credential, "credential", "", "credential ID")
 	case credentialsBindings:
 		flags.StringVar(&f.connection, "connection", "", "list only the bindings of this connection")
@@ -231,7 +240,7 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 		flags.StringVar(&f.issuerParametersFile, "issuer-parameters-file", "",
 			"JSON object of the values of the typed parameters that the issuer declares, if it declares any: a file, or - for standard input")
 		flags.StringArrayVar(&f.inputs, "input", nil,
-			"NAME=CREDENTIAL_ID: the credential of the issuer's plugin that fills an input that the issuer declares; repeat it for each input")
+			"NAME=CREDENTIAL_ID: the credential that fills an input that the issuer declares; repeat it for each input")
 	case credentialsResetRecipe:
 		flags.StringVar(&f.credential, "credential", "", "ID of the issued credential")
 	}
@@ -241,8 +250,34 @@ func registerCredentialFlags(operation string, flags *pflag.FlagSet, f *credenti
 // addressed without is there, and nothing else: the credential service validates every value in its own words.
 func credentialParams(operation string, f *credentialFlags, in io.Reader) (any, error) {
 	switch operation {
-	case credentialsStatus, credentialsIssuers:
+	case credentialsStatus, credentialsIssuers, credentialsList, credentialsTypes:
 		return devcontrol.EmptyParams{}, nil
+	case credentialsUses:
+		if err := requireCredentialID(f); err != nil {
+			return nil, err
+		}
+		return devcontrol.CredentialUsesParams{CredentialID: f.credential}, nil
+	case credentialsCreate:
+		return createCredentialParams(f, in)
+	case credentialsReplace:
+		return replaceCredentialParams(f, in)
+	case credentialsRename:
+		if err := requireCredentialID(f); err != nil {
+			return nil, err
+		}
+		return devcontrol.CredentialRenameParams{CredentialID: f.credential, Label: f.label}, nil
+	case credentialsDelete:
+		if err := requireCredentialID(f); err != nil {
+			return nil, err
+		}
+		return devcontrol.CredentialDeleteParams{CredentialID: f.credential}, nil
+	case credentialsCreateIssued:
+		return createIssuedCredentialParams(f, in)
+	case credentialsResetRecipe:
+		if err := requireCredentialID(f); err != nil {
+			return nil, err
+		}
+		return devcontrol.CredentialResetRecipeParams{CredentialID: f.credential}, nil
 	case credentialsCandidates:
 		if err := requireIssuer(f); err != nil {
 			return nil, err
@@ -259,33 +294,12 @@ func credentialParams(operation string, f *credentialFlags, in io.Reader) (any, 
 		return nil, controlUsage("--plugin requires a plugin ID")
 	}
 	switch operation {
-	case credentialsDeclarations, credentialsList:
+	case credentialsDeclarations:
 		return devcontrol.CredentialPluginParams{PluginID: f.plugin}, nil
 	case credentialsBindings:
 		return devcontrol.CredentialBindingsParams{PluginID: f.plugin, ConnectionID: f.connection}, nil
-	case credentialsCreate:
-		return createCredentialParams(f, in)
-	case credentialsReplace:
-		return replaceCredentialParams(f, in)
-	case credentialsRename:
-		if err := requireCredentialID(f); err != nil {
-			return nil, err
-		}
-		return devcontrol.CredentialRenameParams{PluginID: f.plugin, CredentialID: f.credential, Label: f.label}, nil
-	case credentialsDelete:
-		if err := requireCredentialID(f); err != nil {
-			return nil, err
-		}
-		return devcontrol.CredentialDeleteParams{PluginID: f.plugin, CredentialID: f.credential}, nil
 	case credentialsBind:
 		return bindCredentialParams(f)
-	case credentialsCreateIssued:
-		return createIssuedCredentialParams(f, in)
-	case credentialsResetRecipe:
-		if err := requireCredentialID(f); err != nil {
-			return nil, err
-		}
-		return devcontrol.CredentialResetRecipeParams{PluginID: f.plugin, CredentialID: f.credential}, nil
 	}
 	return unbindCredentialParams(f)
 }
@@ -313,7 +327,7 @@ func createCredentialParams(f *credentialFlags, in io.Reader) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return devcontrol.CredentialCreateParams{PluginID: f.plugin, Type: f.kind, Label: f.label, Material: material}, nil
+	return devcontrol.CredentialCreateParams{Type: f.kind, Label: f.label, Material: material}, nil
 }
 
 func replaceCredentialParams(f *credentialFlags, in io.Reader) (any, error) {
@@ -324,7 +338,7 @@ func replaceCredentialParams(f *credentialFlags, in io.Reader) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return devcontrol.CredentialReplaceParams{PluginID: f.plugin, CredentialID: f.credential, Material: material}, nil
+	return devcontrol.CredentialReplaceParams{CredentialID: f.credential, Material: material}, nil
 }
 
 func bindCredentialParams(f *credentialFlags) (any, error) {
@@ -378,8 +392,7 @@ func createIssuedCredentialParams(f *credentialFlags, in io.Reader) (any, error)
 		return nil, err
 	}
 	return devcontrol.CredentialCreateIssuedParams{
-		PluginID: f.plugin, IssuerPlugin: f.issuerPlugin, Issuer: f.issuer, Parameters: parameters, IssuerParameters: issuerParameters, Inputs: inputs,
-		Label: f.label,
+		IssuerPlugin: f.issuerPlugin, Issuer: f.issuer, Parameters: parameters, IssuerParameters: issuerParameters, Inputs: inputs, Label: f.label,
 	}, nil
 }
 
@@ -614,7 +627,11 @@ func renderCredentialResult(out io.Writer, operation string, params any, respons
 	case credentialsDeclarations:
 		return renderResult(response, func(declarations devcontrol.CredentialDeclarations) { printDeclarations(out, declarations) })
 	case credentialsList:
-		return renderResult(response, func(infos []devcontrol.CredentialInfo) { printCredentialList(out, params, infos) })
+		return renderResult(response, func(infos []devcontrol.CredentialInfo) { printCredentialList(out, infos) })
+	case credentialsTypes:
+		return renderResult(response, func(types []devcontrol.CredentialTypeDeclaration) { printCredentialTypes(out, types) })
+	case credentialsUses:
+		return renderResult(response, func(uses []devcontrol.CredentialUse) { printCredentialUses(out, params, uses) })
 	case credentialsIssuers:
 		return renderResult(response, func(issuers []devcontrol.CredentialIssuer) { printIssuers(out, issuers) })
 	case credentialsCandidates:
@@ -629,8 +646,7 @@ func renderCredentialResult(out io.Writer, operation string, params any, respons
 		})
 	case credentialsDelete:
 		if deleted, ok := params.(devcontrol.CredentialDeleteParams); ok {
-			fmt.Fprintf(out, "deleted credential %s of plugin %s\nnote: deleting it does not revoke it at the service that issued it\n",
-				printable(deleted.CredentialID), printable(deleted.PluginID))
+			fmt.Fprintf(out, "deleted credential %s\nnote: deleting it does not revoke it at the service that issued it\n", printable(deleted.CredentialID))
 		}
 		return nil
 	}
@@ -716,11 +732,9 @@ func fieldWords(field devcontrol.CredentialFieldDeclaration) string {
 	return strings.Join(append(words, fmt.Sprintf("at most %d bytes", field.MaxBytes)), ", ")
 }
 
-func printCredentialList(out io.Writer, params any, infos []devcontrol.CredentialInfo) {
+func printCredentialList(out io.Writer, infos []devcontrol.CredentialInfo) {
 	if len(infos) == 0 {
-		if listed, ok := params.(devcontrol.CredentialPluginParams); ok {
-			fmt.Fprintf(out, "no credentials, stored or issued, for plugin %s\n", printable(listed.PluginID))
-		}
+		fmt.Fprintln(out, "no credentials, stored or issued")
 		return
 	}
 	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
@@ -766,8 +780,8 @@ func printCredential(out io.Writer, did string, info devcontrol.CredentialInfo) 
 		printIssuedCredential(out, did, info, *info.Issued)
 		return
 	}
-	fmt.Fprintf(out, "%s credential %s\n  plugin:   %s\n  type:     %s\n  label:    %s\n  status:   %s\n  revision: %d\n",
-		did, printable(info.ID), printable(info.Plugin), printable(info.Type), printable(info.Label), printable(info.Status), info.Revision)
+	fmt.Fprintf(out, "%s credential %s\n  type:     %s\n  label:    %s\n  status:   %s\n  revision: %d\n",
+		did, printable(info.ID), printable(info.Type), printable(info.Label), printable(info.Status), info.Revision)
 }
 
 // printIssuedCredential says what is known of a credential that a plugin issues. A lease that is not held yet is the state of one that was
@@ -777,10 +791,13 @@ func printIssuedCredential(out io.Writer, did string, info devcontrol.Credential
 	if issued.Parameters.MaxLeaseSeconds != 0 {
 		longest = strconv.FormatInt(issued.Parameters.MaxLeaseSeconds, 10) + " seconds"
 	}
-	fmt.Fprintf(out, "%s credential %s\n  plugin:    %s\n  type:      %s\n  label:     %s\n  status:    %s\n  issuer:    %s/%s\n  candidate: %s\n"+
-		"  max lease: %s\n  lease:     %s\n", did, printable(info.ID), printable(info.Plugin), printable(info.Type), printable(info.Label),
+	fmt.Fprintf(out, "%s credential %s\n  type:      %s\n  label:     %s\n  status:    %s\n  issuer:    %s/%s\n  candidate: %s\n"+
+		"  max lease: %s\n  lease:     %s\n", did, printable(info.ID), printable(info.Type), printable(info.Label),
 		printable(info.Status), printable(issued.IssuerPlugin), printable(issued.Issuer), printable(issued.Parameters.Candidate), longest,
 		leaseState(issued.Lease))
+	for _, held := range issued.Leases {
+		fmt.Fprintf(out, "  read by %s: %s\n", printable(held.Plugin), leaseState(held.Lease))
+	}
 	if len(issued.IssuerParameters) > 0 {
 		fmt.Fprintln(out, "  issuer parameters:")
 		for _, name := range slices.Sorted(maps.Keys(issued.IssuerParameters)) {
@@ -796,6 +813,37 @@ func printIssuedCredential(out io.Writer, did string, info devcontrol.Credential
 	if issued.Lease.State == "idle" {
 		fmt.Fprintln(out, "nothing is issued yet: the issuer is asked for a lease when a connection that is bound to the credential starts")
 	}
+}
+
+// printCredentialTypes lists the types that a credential can be stored of, each with its fields.
+func printCredentialTypes(out io.Writer, types []devcontrol.CredentialTypeDeclaration) {
+	if len(types) == 0 {
+		fmt.Fprintln(out, "no types: no plugin that runs with credential support takes a type that a credential can be stored of")
+		return
+	}
+	for _, kind := range types {
+		fmt.Fprintf(out, "%s\n", printable(kind.ID))
+		for _, field := range kind.Fields {
+			fmt.Fprintf(out, "  %s (%s)\n", printable(field.Name), fieldWords(field))
+		}
+	}
+}
+
+// printCredentialUses lists where a credential is used, by plugin: a binding by connection and slot, an input by the recipe that reads it.
+func printCredentialUses(out io.Writer, params any, uses []devcontrol.CredentialUse) {
+	if len(uses) == 0 {
+		if asked, ok := params.(devcontrol.CredentialUsesParams); ok {
+			fmt.Fprintf(out, "credential %s is used by nothing\n", printable(asked.CredentialID))
+		}
+		return
+	}
+	table := tabwriter.NewWriter(out, 0, 0, credentialTablePadding, ' ', 0)
+	fmt.Fprintln(table, "PLUGIN\tKIND\tCONNECTION\tSLOT\tRECIPE\tSTATUS")
+	for _, use := range uses {
+		fmt.Fprintf(table, "%s\t%s\t%s\t%s\t%s\t%s\n", printable(use.Plugin), printable(use.Kind), dash(printable(use.Connection)), printable(use.Slot),
+			dash(printable(use.Recipe)), printable(use.Status))
+	}
+	_ = table.Flush()
 }
 
 func printIssuers(out io.Writer, issuers []devcontrol.CredentialIssuer) {
@@ -897,7 +945,7 @@ func printCandidates(out io.Writer, params any, candidates []devcontrol.Credenti
 func printRecipeReset(out io.Writer, params any, reset devcontrol.CredentialRecipeReset) {
 	subject := "the credential"
 	if asked, ok := params.(devcontrol.CredentialResetRecipeParams); ok {
-		subject = fmt.Sprintf("credential %s of plugin %s", printable(asked.CredentialID), printable(asked.PluginID))
+		subject = "credential " + printable(asked.CredentialID)
 	}
 	if !reset.Reset {
 		fmt.Fprintf(out, "unchanged: the host had not stopped asking the issuer for %s, and it was left as it was\n", subject)

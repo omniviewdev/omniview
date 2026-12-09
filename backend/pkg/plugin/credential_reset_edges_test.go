@@ -233,7 +233,7 @@ func TestAStoreThatIsDamagedIsRefusedInTheWordsOfTheKeychainThatTheHostHas(t *te
 			}
 			f.records.custody = kind
 
-			_, err := f.svc.CreateCredential(t.Context(), resetPlugin, CreateCredentialRequest{
+			_, err := f.svc.CreateCredential(t.Context(), CreateCredentialRequest{
 				Type: tokenOf(resetPlugin), Label: "refused", Material: materialOf(t, map[string]string{"token": "refused"}),
 			})
 
@@ -342,7 +342,7 @@ func TestWhatWaitsBehindAResetGivesUpWhenItsOwnContextEnds(t *testing.T) {
 			return err
 		}},
 		{"a list of credentials", func(ctx context.Context, f *resetFixture, _ resetHolds) error {
-			_, err := f.svc.ListCredentials(ctx, resetPlugin)
+			_, err := f.svc.ListCredentials(ctx)
 			return err
 		}},
 		{"the status of the store", func(ctx context.Context, f *resetFixture, _ resetHolds) error {

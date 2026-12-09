@@ -54,8 +54,8 @@ func (f *recordingCredentials) calls() int {
 	return len(f.received)
 }
 
-func fixtureInfo(pluginID string) CredentialInfo {
-	return CredentialInfo{ID: "c1", Plugin: pluginID, Type: "core.bearer/v1", Label: "kind reader", Revision: 1, Status: "ready"}
+func fixtureInfo() CredentialInfo {
+	return CredentialInfo{ID: "c1", Type: "core.bearer/v1", Label: "kind reader", Revision: 1, Status: "ready"}
 }
 
 func (f *recordingCredentials) StoreStatus(context.Context) (any, error) {
@@ -66,20 +66,28 @@ func (f *recordingCredentials) Declarations(_ context.Context, p CredentialPlugi
 	return CredentialDeclarations{Plugin: p.PluginID, Reason: "", MaxLabelBytes: 256, Types: nil, Slots: nil}, f.take("declarations", p)
 }
 
-func (f *recordingCredentials) List(_ context.Context, p CredentialPluginParams) (any, error) {
-	return []CredentialInfo{fixtureInfo(p.PluginID)}, f.take("list", p)
+func (f *recordingCredentials) List(context.Context) (any, error) {
+	return []CredentialInfo{fixtureInfo()}, f.take("list", nil)
+}
+
+func (f *recordingCredentials) Types(context.Context) (any, error) {
+	return []CredentialTypeDeclaration{{ID: "core.bearer/v1", Fields: []CredentialFieldDeclaration{}}}, f.take("types", nil)
+}
+
+func (f *recordingCredentials) Uses(_ context.Context, p CredentialUsesParams) (any, error) {
+	return []CredentialUse{{Kind: "binding", Plugin: "p", Connection: "k-1", Slot: "access", Recipe: "", Status: "ready"}}, f.take("uses", p)
 }
 
 func (f *recordingCredentials) Create(_ context.Context, p CredentialCreateParams) (any, error) {
-	return fixtureInfo(p.PluginID), f.take("create", p)
+	return fixtureInfo(), f.take("create", p)
 }
 
 func (f *recordingCredentials) Replace(_ context.Context, p CredentialReplaceParams) (any, error) {
-	return fixtureInfo(p.PluginID), f.take("replace", p)
+	return fixtureInfo(), f.take("replace", p)
 }
 
 func (f *recordingCredentials) Rename(_ context.Context, p CredentialRenameParams) (any, error) {
-	return fixtureInfo(p.PluginID), f.take("rename", p)
+	return fixtureInfo(), f.take("rename", p)
 }
 
 func (f *recordingCredentials) Delete(_ context.Context, p CredentialDeleteParams) (any, error) {
@@ -139,15 +147,17 @@ func TestCredentialOperationsReachTheServiceWithTheirParameters(t *testing.T) {
 	}{
 		{"credentials.status", map[string]any{}, false, "status", nil},
 		{"credentials.declarations", map[string]any{"pluginID": "p"}, false, "declarations", CredentialPluginParams{PluginID: "p"}},
-		{"credentials.list", map[string]any{"pluginID": "p"}, false, "list", CredentialPluginParams{PluginID: "p"}},
+		{"credentials.list", map[string]any{}, false, "list", nil},
+		{"credentials.types", map[string]any{}, false, "types", nil},
+		{"credentials.uses", map[string]any{"credentialID": "c1"}, false, "uses", CredentialUsesParams{CredentialID: "c1"}},
 		{"credentials.bindings", map[string]any{"pluginID": "p", "connectionID": "file/k-1"}, false, "bindings", CredentialBindingsParams{PluginID: "p", ConnectionID: "file/k-1"}},
-		{"credentials.create", map[string]any{"pluginID": "p", "type": "t", "label": "l", "material": map[string]string{"token": materialCanary}}, true, "create",
-			CredentialCreateParams{PluginID: "p", Type: "t", Label: "l", Material: CredentialMaterial{"token": materialCanary}}},
-		{"credentials.replace", map[string]any{"pluginID": "p", "credentialID": "c1", "material": map[string]string{"token": materialCanary}}, true, "replace",
-			CredentialReplaceParams{PluginID: "p", CredentialID: "c1", Material: CredentialMaterial{"token": materialCanary}}},
-		{"credentials.rename", map[string]any{"pluginID": "p", "credentialID": "c1", "label": "new"}, true, "rename",
-			CredentialRenameParams{PluginID: "p", CredentialID: "c1", Label: "new"}},
-		{"credentials.delete", map[string]any{"pluginID": "p", "credentialID": "c1"}, true, "delete", CredentialDeleteParams{PluginID: "p", CredentialID: "c1"}},
+		{"credentials.create", map[string]any{"type": "t", "label": "l", "material": map[string]string{"token": materialCanary}}, true, "create",
+			CredentialCreateParams{Type: "t", Label: "l", Material: CredentialMaterial{"token": materialCanary}}},
+		{"credentials.replace", map[string]any{"credentialID": "c1", "material": map[string]string{"token": materialCanary}}, true, "replace",
+			CredentialReplaceParams{CredentialID: "c1", Material: CredentialMaterial{"token": materialCanary}}},
+		{"credentials.rename", map[string]any{"credentialID": "c1", "label": "new"}, true, "rename",
+			CredentialRenameParams{CredentialID: "c1", Label: "new"}},
+		{"credentials.delete", map[string]any{"credentialID": "c1"}, true, "delete", CredentialDeleteParams{CredentialID: "c1"}},
 		{"credentials.bind", map[string]any{"pluginID": "p", "connectionID": "k-1", "slot": "access", "credentialID": "c1", "apply": "now"}, true, "bind",
 			CredentialBindParams{PluginID: "p", ConnectionID: "k-1", Slot: "access", CredentialID: "c1", Apply: "now"}},
 		{"credentials.unbind", map[string]any{"pluginID": "p", "connectionID": "k-1", "slot": "access", "apply": "next-start"}, true, "unbind",
@@ -179,9 +189,9 @@ func TestCredentialOperationsReachTheServiceWithTheirParameters(t *testing.T) {
 // What the service answers is encoded as it is: the result of a read, and of the operation of a change, is the service's own answer.
 func TestCredentialResultsAreTheAnswersOfTheService(t *testing.T) {
 	s := credentialServer(t, &recordingCredentials{})
-	read := send(t, s, "credentials.list", map[string]any{"pluginID": "p"}, nil)
+	read := send(t, s, "credentials.list", map[string]any{}, nil)
 	var infos []CredentialInfo
-	if err := json.Unmarshal(read.Result, &infos); err != nil || len(infos) != 1 || infos[0] != fixtureInfo("p") {
+	if err := json.Unmarshal(read.Result, &infos); err != nil || len(infos) != 1 || infos[0] != fixtureInfo() {
 		t.Fatalf("list result %s: %v", read.Result, err)
 	}
 	change := waitOperation(t, s, send(t, s, "credentials.bind", map[string]any{"pluginID": "p", "connectionID": "k", "slot": "s", "credentialID": "c", "apply": "now"}, nil))
@@ -199,13 +209,16 @@ func TestCredentialParametersAreHeldToTheirSchemas(t *testing.T) {
 		operation string
 		params    any
 	}{
-		{"an unknown field of a read", "credentials.list", map[string]any{"pluginID": "p", "extra": 1}},
-		{"an unknown field of a change", "credentials.delete", map[string]any{"pluginID": "p", "credentialID": "c", "force": true}},
-		{"a field that the operation does not have", "credentials.rename", map[string]any{"pluginID": "p", "credentialID": "c", "label": "l", "material": material}},
-		{"material that is not an object", "credentials.create", map[string]any{"pluginID": "p", "type": "t", "label": "l", "material": materialCanary}},
-		{"material that is not text", "credentials.create", map[string]any{"pluginID": "p", "type": "t", "label": "l", "material": map[string]any{"token": []string{materialCanary}}}},
-		{"material that is a number", "credentials.replace", map[string]any{"pluginID": "p", "credentialID": "c", "material": map[string]any{"token": 7}}},
-		{"material and a field of another operation", "credentials.create", map[string]any{"pluginID": "p", "type": "t", "label": "l", "material": material, "apply": "now"}},
+		{"an unknown field of a read", "credentials.list", map[string]any{"extra": 1}},
+		{"a plugin of a list, which is the host's", "credentials.list", map[string]any{"pluginID": "p"}},
+		{"a plugin of a credential, which is the host's", "credentials.create", map[string]any{"pluginID": "p", "type": "t", "label": "l", "material": material}},
+		{"a plugin of the uses of a credential", "credentials.uses", map[string]any{"pluginID": "p", "credentialID": "c"}},
+		{"an unknown field of a change", "credentials.delete", map[string]any{"credentialID": "c", "force": true}},
+		{"a field that the operation does not have", "credentials.rename", map[string]any{"credentialID": "c", "label": "l", "material": material}},
+		{"material that is not an object", "credentials.create", map[string]any{"type": "t", "label": "l", "material": materialCanary}},
+		{"material that is not text", "credentials.create", map[string]any{"type": "t", "label": "l", "material": map[string]any{"token": []string{materialCanary}}}},
+		{"material that is a number", "credentials.replace", map[string]any{"credentialID": "c", "material": map[string]any{"token": 7}}},
+		{"material and a field of another operation", "credentials.create", map[string]any{"type": "t", "label": "l", "material": material, "apply": "now"}},
 		{"parameters that are null", "credentials.bind", nil},
 		{"an erase that is not text", "credentials.reset", map[string]any{"erase": 1}},
 		{"a status with parameters", "credentials.status", map[string]any{"pluginID": "p"}},
@@ -250,11 +263,11 @@ func TestACredentialRefusalKeepsItsCodeItsSentenceAndItsExit(t *testing.T) {
 		t.Run(tt.code, func(t *testing.T) {
 			service := &recordingCredentials{failure: fmt.Errorf("while serving: %w", &CredentialError{Code: tt.code, Message: tt.sentence})}
 			client := credentialClient(t, service)
-			read, err := client.Call(context.Background(), "credentials.list", CredentialPluginParams{PluginID: "p"})
+			read, err := client.Call(context.Background(), "credentials.list", EmptyParams{})
 			if devcontract.ExitCode(err) != tt.exit || read.Error == nil || read.Error.Code != tt.code || read.Error.Message != tt.sentence {
 				t.Fatalf("read: %+v %v", read, err)
 			}
-			accepted, err := client.Call(context.Background(), "credentials.delete", CredentialDeleteParams{PluginID: "p", CredentialID: "c"})
+			accepted, err := client.Call(context.Background(), "credentials.delete", CredentialDeleteParams{CredentialID: "c"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -274,12 +287,12 @@ func TestACredentialRefusalKeepsItsCodeItsSentenceAndItsExit(t *testing.T) {
 func TestAFailureOfTheCredentialServiceThatIsNotARefusalIsToldWithoutItsText(t *testing.T) {
 	service := &recordingCredentials{failure: errors.New("exploded with " + materialCanary)}
 	client := credentialClient(t, service)
-	read, err := client.Call(context.Background(), "credentials.list", CredentialPluginParams{PluginID: "p"})
+	read, err := client.Call(context.Background(), "credentials.list", EmptyParams{})
 	encoded, _ := json.Marshal(read)
 	if devcontract.ExitCode(err) != 5 || read.Error == nil || read.Error.Code != "operation_failed" || strings.Contains(string(encoded), materialCanary) {
 		t.Fatalf("read: %s %v", encoded, err)
 	}
-	accepted, err := client.Call(context.Background(), "credentials.delete", CredentialDeleteParams{PluginID: "p", CredentialID: "c"})
+	accepted, err := client.Call(context.Background(), "credentials.delete", CredentialDeleteParams{CredentialID: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,8 +411,8 @@ func TestMaterialIsInNoResponseDiagnosticOrLogOfTheRoute(t *testing.T) {
 		operation string
 		params    any
 	}{
-		{"credentials.create", CredentialCreateParams{PluginID: "p", Type: "t", Label: "l", Material: material}},
-		{"credentials.replace", CredentialReplaceParams{PluginID: "p", CredentialID: "c1", Material: material}},
+		{"credentials.create", CredentialCreateParams{Type: "t", Label: "l", Material: material}},
+		{"credentials.replace", CredentialReplaceParams{CredentialID: "c1", Material: material}},
 		{"credentials.create", map[string]any{"pluginID": "p", "type": "t", "label": "l", "material": material, "extra": true}},
 		{"credentials.replace", map[string]any{"pluginID": "p", "credentialID": "c1", "material": map[string]any{"token": []string{materialCanary}}}},
 	} {
@@ -417,8 +430,8 @@ func TestMaterialIsInNoResponseDiagnosticOrLogOfTheRoute(t *testing.T) {
 		operation string
 		params    any
 	}{
-		{"credentials.create", CredentialCreateParams{PluginID: "p", Type: "t", Label: "l", Material: material}},
-		{"credentials.replace", CredentialReplaceParams{PluginID: "p", CredentialID: "c1", Material: material}},
+		{"credentials.create", CredentialCreateParams{Type: "t", Label: "l", Material: material}},
+		{"credentials.replace", CredentialReplaceParams{CredentialID: "c1", Material: material}},
 	} {
 		accepted, callErr := route.client.Call(ctx, call.operation, call.params)
 		note(call.operation, accepted, callErr)

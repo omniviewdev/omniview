@@ -112,7 +112,7 @@ func TestARecipeThatTheServiceDeletesIsForgottenByTheLeaseCacheAndNothingIsServe
 			told := f.warm(id)
 			arrange(f, id)
 
-			require.NoError(t, f.svc.DeleteCredential(t.Context(), bindingPluginA, string(id)))
+			require.NoError(t, f.svc.DeleteCredential(t.Context(), string(id)))
 
 			f.requireForgotten(id, told, 1)
 		})
@@ -126,7 +126,7 @@ func TestARecipeWhoseDeletionTheStoreRefusedIsStillServedAndNothingIsForgotten(t
 	told := f.warm(id)
 	f.hooked().hookDelete(func(string, func() error) error { return errors.New("the store refused") })
 
-	require.Error(t, f.svc.DeleteCredential(t.Context(), bindingPluginA, string(id)))
+	require.Error(t, f.svc.DeleteCredential(t.Context(), string(id)))
 
 	require.Empty(t, told, "the watcher is told nothing")
 	lease, err := f.cache().Lease(t.Context(), who(bindingPluginA), id)
@@ -144,8 +144,8 @@ func TestDeletingACredentialLeavesTheLeaseOfAnotherRecipeOfThePluginAsItWas(t *t
 	f.warm(doomed)
 	entered := f.createToken(bindingPluginA, "entered-secret")
 
-	require.NoError(t, f.svc.DeleteCredential(t.Context(), bindingPluginA, string(entered)))
-	require.NoError(t, f.svc.DeleteCredential(t.Context(), bindingPluginA, string(doomed)))
+	require.NoError(t, f.svc.DeleteCredential(t.Context(), string(entered)))
+	require.NoError(t, f.svc.DeleteCredential(t.Context(), string(doomed)))
 
 	require.Empty(t, told, "the watcher of the recipe that was kept is told nothing")
 	lease, err := f.cache().Lease(t.Context(), who(bindingPluginA), kept)

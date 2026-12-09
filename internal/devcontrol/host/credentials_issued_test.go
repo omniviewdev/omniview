@@ -94,15 +94,15 @@ func TestARefusalOfAnIssuedOperationReachesTheClientInTheServicesWords(t *testin
 		{"credentials.candidates", devcontrol.CredentialCandidatesParams{IssuerPlugin: "i", Issuer: "token"},
 			func() error { _, e := service.ListCredentialCandidates(ctx, "i", "token"); return e }},
 		{"credentials.create-issued", devcontrol.CredentialCreateIssuedParams{
-			PluginID: "p", IssuerPlugin: "i", Issuer: "token", Label: "l", Parameters: devcontrol.CredentialIssuedParameters{Candidate: "c", MaxLeaseSeconds: 120},
+			IssuerPlugin: "i", Issuer: "token", Label: "l", Parameters: devcontrol.CredentialIssuedParameters{Candidate: "c", MaxLeaseSeconds: 120},
 		}, func() error {
-			_, e := service.CreateIssuedCredential(ctx, "p", plugin.CreateIssuedCredentialRequest{
+			_, e := service.CreateIssuedCredential(ctx, plugin.CreateIssuedCredentialRequest{
 				IssuerPlugin: "i", Issuer: "token", Label: "l", Parameters: plugin.IssuedParameters{Candidate: "c", MaxLeaseSeconds: 120},
 			})
 			return e
 		}},
-		{"credentials.reset-recipe", devcontrol.CredentialResetRecipeParams{PluginID: "p", CredentialID: "c"},
-			func() error { _, e := service.ResetIssuedCredential(ctx, "p", "c"); return e }},
+		{"credentials.reset-recipe", devcontrol.CredentialResetRecipeParams{CredentialID: "c"},
+			func() error { _, e := service.ResetIssuedCredential(ctx, "c"); return e }},
 	} {
 		t.Run(tt.operation, func(t *testing.T) {
 			want := appError(t, tt.direct())
@@ -158,7 +158,7 @@ func TestTheServicesOwnAnswersForIssuedCredentialsAreReadWholeByTheClient(t *tes
 		into   any
 	}{
 		{"a recipe", plugin.CredentialInfo{
-			ID: "issue-1", Plugin: "kubernetes", Type: "core.bearer/v1", Label: "l", Created: expires, Updated: expires, Revision: 0, Status: plugin.CredentialNeedsAttention,
+			ID: "issue-1", Type: "core.bearer/v1", Label: "l", Created: expires, Updated: expires, Revision: 0, Status: plugin.CredentialNeedsAttention,
 			Kind: plugin.CredentialKindIssued, Issued: &plugin.CredentialIssuance{
 				IssuerPlugin: "fakevault", Issuer: "token", Parameters: plugin.IssuedParameters{Candidate: "c", MaxLeaseSeconds: 120},
 				IssuerParameters: map[string]string{"role": "view", "namespace": "team-a"}, Inputs: map[string]string{"vault": "TOKEN001"},
@@ -166,7 +166,7 @@ func TestTheServicesOwnAnswersForIssuedCredentialsAreReadWholeByTheClient(t *tes
 			},
 		}, new(devcontrol.CredentialInfo)},
 		{"an entered credential", plugin.CredentialInfo{
-			ID: "c1", Plugin: "kubernetes", Type: "core.bearer/v1", Label: "l", Created: expires, Updated: expires, Revision: 2, Status: plugin.CredentialReady,
+			ID: "c1", Type: "core.bearer/v1", Label: "l", Created: expires, Updated: expires, Revision: 2, Status: plugin.CredentialReady,
 			Kind: plugin.CredentialKindStored, Issued: nil,
 		}, new(devcontrol.CredentialInfo)},
 		{"a candidate", plugin.CredentialCandidate{
@@ -198,7 +198,7 @@ func TestTheServicesOwnAnswersForIssuedCredentialsAreReadWholeByTheClient(t *tes
 // asked.
 func TestTheRequestThatMakesARecipeCarriesEveryParameterOfTheOperation(t *testing.T) {
 	got := issuedRequest(devcontrol.CredentialCreateIssuedParams{
-		PluginID: "kubernetes", IssuerPlugin: "vault", Issuer: "typed", Label: "a label",
+		IssuerPlugin: "vault", Issuer: "typed", Label: "a label",
 		Parameters:       devcontrol.CredentialIssuedParameters{Candidate: "key", MaxLeaseSeconds: 120},
 		IssuerParameters: map[string]string{"role": "view", "namespace": "team-a"}, Inputs: map[string]string{"vault": "TOKEN001"},
 	})

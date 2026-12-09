@@ -69,7 +69,7 @@ func TestACredentialIsMadeWithTheValuesOfTheParametersOfItsIssuerAndTheyAreListe
 	ctx := t.Context()
 	values := map[string]string{"role": "view", "namespace": "a team, with spaces"}
 
-	made, err := f.service.CreateIssuedCredential(ctx, bindingPluginA, typedRequest(values))
+	made, err := f.service.CreateIssuedCredential(ctx, typedRequest(values))
 
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"role": "view", "namespace": "a team, with spaces"}, made.Issued.IssuerParameters)
@@ -81,7 +81,7 @@ func TestACredentialIsMadeWithTheValuesOfTheParametersOfItsIssuerAndTheyAreListe
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"issuerParameters":{}`)
 
-	listed, err := f.service.ListCredentials(ctx, bindingPluginA)
+	listed, err := f.service.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Equal(t, []credentialhost.CredentialID{made.ID, plain.ID}, idsOf(listed))
 	require.Equal(t, map[string]string{"role": "view", "namespace": "a team, with spaces"}, listed[0].Issued.IssuerParameters,
@@ -110,7 +110,7 @@ func TestACreateWhoseValuesTheIssuerDoesNotTakeIsRefusedNamingTheParameterAndNot
 		"a name that is not declared":     {map[string]string{"role": "view", leak: "x"}, "CREDENTIAL_ISSUER_PARAMETER_UNKNOWN", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			info, err := f.service.CreateIssuedCredential(t.Context(), bindingPluginA, typedRequest(tc.values))
+			info, err := f.service.CreateIssuedCredential(t.Context(), typedRequest(tc.values))
 
 			requireRefusal(t, err, tc.code, apperror.TypeValidation)
 			app := asAppError(t, err)
@@ -118,7 +118,7 @@ func TestACreateWhoseValuesTheIssuerDoesNotTakeIsRefusedNamingTheParameterAndNot
 			require.NotContains(t, app.Error(), leak, "and nothing that was entered")
 			require.NotContains(t, app.Detail, leak)
 			require.Equal(t, CredentialInfo{}, info)
-			listed, listErr := f.service.ListCredentials(t.Context(), bindingPluginA)
+			listed, listErr := f.service.ListCredentials(t.Context())
 			require.NoError(t, listErr)
 			require.Empty(t, listed, "nothing was written")
 			require.Empty(t, f.events.names(), "and nobody was told")

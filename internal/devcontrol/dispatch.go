@@ -205,7 +205,7 @@ func (s *Server) dispatch(ctx context.Context, r devcontract.Request) devcontrac
 		}
 		return s.getOperation(ctx, r, p, r.Operation == "operation.wait")
 	case "credentials.status", "credentials.declarations", "credentials.list", "credentials.bindings", "credentials.create", "credentials.replace", "credentials.rename", "credentials.delete", "credentials.bind", "credentials.unbind", "credentials.reset",
-		"credentials.issuers", "credentials.candidates", "credentials.create-issued", "credentials.reset-recipe":
+		"credentials.issuers", "credentials.candidates", "credentials.create-issued", "credentials.reset-recipe", "credentials.types", "credentials.uses":
 		return s.dispatchCredentials(ctx, r)
 	default:
 		return s.result(r, nil, devcontract.Fail(2, "unknown_operation", ""))
@@ -227,7 +227,11 @@ func (s *Server) dispatchCredentials(ctx context.Context, r devcontract.Request)
 	case "credentials.declarations":
 		return credentialRead(s, r, func(p CredentialPluginParams) (any, error) { return credentials.Declarations(ctx, p) })
 	case "credentials.list":
-		return credentialRead(s, r, func(p CredentialPluginParams) (any, error) { return credentials.List(ctx, p) })
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.List(ctx) })
+	case "credentials.types":
+		return credentialRead(s, r, func(EmptyParams) (any, error) { return credentials.Types(ctx) })
+	case "credentials.uses":
+		return credentialRead(s, r, func(p CredentialUsesParams) (any, error) { return credentials.Uses(ctx, p) })
 	case "credentials.bindings":
 		return credentialRead(s, r, func(p CredentialBindingsParams) (any, error) { return credentials.Bindings(ctx, p) })
 	case "credentials.create":

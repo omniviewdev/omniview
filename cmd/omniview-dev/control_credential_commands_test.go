@@ -40,7 +40,8 @@ func (r *credentialRoute) handle(request devcontract.Request, response *devcontr
 			final.Result, _ = json.Marshal(r.results[request.Operation])
 		}
 		switch request.Operation {
-		case "credentials.status", "credentials.declarations", "credentials.list", "credentials.bindings", "credentials.issuers", "credentials.candidates":
+		case "credentials.status", "credentials.declarations", "credentials.list", "credentials.types", "credentials.uses", "credentials.bindings",
+			"credentials.issuers", "credentials.candidates":
 			*response = final
 		default:
 			final.OperationID = "op-" + request.Operation
@@ -83,15 +84,17 @@ func TestCredentialCommandParameters(t *testing.T) {
 	}{
 		{[]string{"credentials", "status"}, "", "credentials.status", `{}`},
 		{[]string{"credentials", "declarations", "--plugin", "kubernetes"}, "", "credentials.declarations", `{"pluginID":"kubernetes"}`},
-		{[]string{"credentials", "list", "--plugin", "kubernetes"}, "", "credentials.list", `{"pluginID":"kubernetes"}`},
-		{[]string{"credentials", "create", "--plugin", "kubernetes", "--type", "core.bearer/v1", "--label", "kind reader", "--material-file", "-"}, material,
-			"credentials.create", `{"pluginID":"kubernetes","type":"core.bearer/v1","label":"kind reader","material":` + material + `}`},
-		{[]string{"credentials", "replace", "--plugin", "kubernetes", "--credential", "c1", "--material-file", "-"}, material,
-			"credentials.replace", `{"pluginID":"kubernetes","credentialID":"c1","material":` + material + `}`},
-		{[]string{"credentials", "rename", "--plugin", "kubernetes", "--credential", "c1", "--label", "new"}, "",
-			"credentials.rename", `{"pluginID":"kubernetes","credentialID":"c1","label":"new"}`},
-		{[]string{"credentials", "delete", "--plugin", "kubernetes", "--credential", "c1"}, "",
-			"credentials.delete", `{"pluginID":"kubernetes","credentialID":"c1"}`},
+		{[]string{"credentials", "list"}, "", "credentials.list", `{}`},
+		{[]string{"credentials", "types"}, "", "credentials.types", `{}`},
+		{[]string{"credentials", "uses", "--credential", "c1"}, "", "credentials.uses", `{"credentialID":"c1"}`},
+		{[]string{"credentials", "create", "--type", "core.bearer/v1", "--label", "kind reader", "--material-file", "-"}, material,
+			"credentials.create", `{"type":"core.bearer/v1","label":"kind reader","material":` + material + `}`},
+		{[]string{"credentials", "replace", "--credential", "c1", "--material-file", "-"}, material,
+			"credentials.replace", `{"credentialID":"c1","material":` + material + `}`},
+		{[]string{"credentials", "rename", "--credential", "c1", "--label", "new"}, "",
+			"credentials.rename", `{"credentialID":"c1","label":"new"}`},
+		{[]string{"credentials", "delete", "--credential", "c1"}, "",
+			"credentials.delete", `{"credentialID":"c1"}`},
 		{[]string{"credentials", "bindings", "--plugin", "kubernetes"}, "", "credentials.bindings", `{"pluginID":"kubernetes","connectionID":""}`},
 		{[]string{"credentials", "bindings", "--plugin", "kubernetes", "--connection", "file/a-b"}, "",
 			"credentials.bindings", `{"pluginID":"kubernetes","connectionID":"file/a-b"}`},
@@ -125,8 +128,8 @@ func TestCredentialCommandParameters(t *testing.T) {
 
 func TestCredentialMutationsWaitByDefault(t *testing.T) {
 	for _, args := range [][]string{
-		{"credentials", "rename", "--plugin", "p", "--credential", "c", "--label", "l"},
-		{"credentials", "delete", "--plugin", "p", "--credential", "c"},
+		{"credentials", "rename", "--credential", "c", "--label", "l"},
+		{"credentials", "delete", "--credential", "c"},
 		{"credentials", "reset", "--yes"},
 	} {
 		command, err := parseControlCommandForTest(args, strings.NewReader(""), &bytes.Buffer{})
@@ -149,17 +152,20 @@ func TestCredentialCommandsRejectInvalidInputBeforeTheHost(t *testing.T) {
 		args  []string
 		input string
 	}{
-		{[]string{"credentials", "list"}, ""},
-		{[]string{"credentials", "list", "--plugin", "a/b"}, ""},
-		{[]string{"credentials", "list", "--plugin", "p", "extra"}, ""},
+		{[]string{"credentials", "list", "--plugin", "p"}, ""},
+		{[]string{"credentials", "list", "extra"}, ""},
+		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", file}, ""},
+		{[]string{"credentials", "delete", "--plugin", "p", "--credential", "c"}, ""},
+		{[]string{"credentials", "uses"}, ""},
+		{[]string{"credentials", "uses", "--credential", "c", "--plugin", "p"}, ""},
 		{[]string{"credentials", "status", "--plugin", "p"}, ""},
-		{[]string{"credentials", "create", "--plugin", "p", "--label", "l", "--material-file", file}, ""},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--material-file", file}, ""},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l"}, ""},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", filepath.Join(t.TempDir(), "absent")}, ""},
-		{[]string{"credentials", "replace", "--plugin", "p", "--material-file", file}, ""},
-		{[]string{"credentials", "rename", "--plugin", "p", "--label", "l"}, ""},
-		{[]string{"credentials", "delete", "--plugin", "p"}, ""},
+		{[]string{"credentials", "create", "--label", "l", "--material-file", file}, ""},
+		{[]string{"credentials", "create", "--type", "t", "--material-file", file}, ""},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l"}, ""},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", filepath.Join(t.TempDir(), "absent")}, ""},
+		{[]string{"credentials", "replace", "--material-file", file}, ""},
+		{[]string{"credentials", "rename", "--label", "l"}, ""},
+		{[]string{"credentials", "delete"}, ""},
 		{[]string{"credentials", "bind", "--plugin", "p", "--connection", "c", "--credential", "k", "--apply", "now"}, ""},
 		{[]string{"credentials", "bind", "--plugin", "p", "--slot", "s", "--credential", "k", "--apply", "now"}, ""},
 		{[]string{"credentials", "bind", "--plugin", "p", "--connection", "c", "--slot", "s", "--apply", "now"}, ""},
@@ -167,18 +173,18 @@ func TestCredentialCommandsRejectInvalidInputBeforeTheHost(t *testing.T) {
 		{[]string{"credentials", "reset"}, ""},
 		{[]string{"credentials", "reset", "--erase", devcontrol.CredentialEraseEverything}, ""},
 		// Material that is not one JSON object of text values.
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, canary},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":"` + canary + `"`},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":"` + canary + `"} ` + canary},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":"a"}{"token":"` + canary + `"}`},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":["` + canary + `"]}`},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, `["` + canary + `"]`},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, `null`},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, ``},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":null}`},
-		{[]string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}, `{"user":"` + canary + `","token":null}`},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, canary},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":"` + canary + `"`},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":"` + canary + `"} ` + canary},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":"a"}{"token":"` + canary + `"}`},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":["` + canary + `"]}`},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, `["` + canary + `"]`},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, `null`},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, ``},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, `{"token":null}`},
+		{[]string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}, `{"user":"` + canary + `","token":null}`},
 		// The material is not a path either: a person who puts it where the path goes does not see it again.
-		{[]string{"credentials", "replace", "--plugin", "p", "--credential", "c", "--material-file", canary}, ""},
+		{[]string{"credentials", "replace", "--credential", "c", "--material-file", canary}, ""},
 	} {
 		t.Run(strings.Join(tt.args, " ")+"/"+tt.input[:min(len(tt.input), 24)], func(t *testing.T) {
 			command, err := parseControlCommandForTest(tt.args, strings.NewReader(tt.input), &bytes.Buffer{})
@@ -207,7 +213,7 @@ func TestNoFlagArgumentOrVariableTakesMaterial(t *testing.T) {
 	t.Setenv("MATERIAL", canary)
 	t.Setenv("TOKEN", canary)
 	const input = `{"token":"from-standard-input"}`
-	base := []string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"}
+	base := []string{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"}
 	command, err := parseControlCommandForTest(base, strings.NewReader(input), &bytes.Buffer{})
 	if params, ok := command.params.(devcontrol.CredentialCreateParams); err != nil || !ok || params.Material["token"] != "from-standard-input" || len(params.Material) != 1 {
 		t.Fatalf("the control is a complete command whose material is what standard input holds: %+v %v", command, err)
@@ -238,7 +244,7 @@ func TestCredentialMaterialComesFromAFileOrStandardInput(t *testing.T) {
 	if err := os.WriteFile(file, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	base := []string{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file"}
+	base := []string{"credentials", "create", "--type", "t", "--label", "l", "--material-file"}
 	fromFile, err := parseControlCommandForTest(append(base, file), strings.NewReader("ignored"), &bytes.Buffer{})
 	if err != nil {
 		t.Fatal(err)
@@ -275,7 +281,7 @@ func TestCredentialMaterialIsReadUpToItsLimitOnly(t *testing.T) {
 
 // credentialAnswers are the results that the fake route gives, by operation.
 func credentialAnswers() map[string]any {
-	info := devcontrol.CredentialInfo{ID: "c1", Plugin: "kubernetes", Type: "core.bearer/v1", Label: "kind reader", Revision: 1, Status: "ready"}
+	info := devcontrol.CredentialInfo{ID: "c1", Type: "core.bearer/v1", Label: "kind reader", Revision: 1, Status: "ready"}
 	replaced, renamed := info, info
 	replaced.Revision = 2
 	renamed.Revision, renamed.Label = 2, "renamed"
@@ -288,7 +294,14 @@ func credentialAnswers() map[string]any {
 			}}},
 			Slots: []devcontrol.CredentialSlotDeclaration{{Name: "access", Accepts: []string{"core.bearer/v1"}}},
 		},
-		"credentials.list":    []devcontrol.CredentialInfo{replaced},
+		"credentials.list": []devcontrol.CredentialInfo{replaced},
+		"credentials.types": []devcontrol.CredentialTypeDeclaration{{ID: "core.bearer/v1", Fields: []devcontrol.CredentialFieldDeclaration{
+			{Name: "token", Secret: true, Required: true, Format: "bearer-token", Multiline: false, MaxBytes: 8192},
+		}}},
+		"credentials.uses": []devcontrol.CredentialUse{
+			{Kind: "binding", Plugin: "kubernetes", Connection: "kind-1", Slot: "access", Recipe: "", Status: "needs-attention"},
+			{Kind: "input", Plugin: "fakevault", Connection: "", Slot: "vault", Recipe: "issue-1", Status: "ready"},
+		},
 		"credentials.create":  info,
 		"credentials.replace": replaced,
 		"credentials.rename":  renamed,
@@ -331,13 +344,16 @@ func TestCredentialCommandsPrintTheAnswersOfTheService(t *testing.T) {
 	}{
 		{[]string{"credentials", "status"}, "", []string{"credential store: usable"}},
 		{[]string{"credentials", "declarations", "--plugin", "kubernetes"}, "", []string{"core.bearer/v1", "token (secret, required, format bearer-token", "access  takes core.bearer/v1"}},
-		{[]string{"credentials", "list", "--plugin", "kubernetes"}, "", []string{"ID", "c1", "kind reader", "ready", "2"}},
-		{[]string{"credentials", "create", "--plugin", "kubernetes", "--type", "core.bearer/v1", "--label", "kind reader", "--material-file", "-"}, material,
+		{[]string{"credentials", "list"}, "", []string{"ID", "c1", "kind reader", "ready", "2"}},
+		{[]string{"credentials", "types"}, "", []string{"core.bearer/v1", "token (secret, required, format bearer-token"}},
+		{[]string{"credentials", "uses", "--credential", "c1"}, "", []string{"PLUGIN", "kubernetes", "binding", "kind-1", "access", "needs-attention",
+			"fakevault", "input", "vault", "issue-1", "ready"}},
+		{[]string{"credentials", "create", "--type", "core.bearer/v1", "--label", "kind reader", "--material-file", "-"}, material,
 			[]string{"created credential c1", "label:    kind reader", "revision: 1"}},
-		{[]string{"credentials", "replace", "--plugin", "kubernetes", "--credential", "c1", "--material-file", "-"}, material,
+		{[]string{"credentials", "replace", "--credential", "c1", "--material-file", "-"}, material,
 			[]string{"replaced the material of credential c1", "revision: 2"}},
-		{[]string{"credentials", "rename", "--plugin", "kubernetes", "--credential", "c1", "--label", "renamed"}, "", []string{"renamed credential c1", "label:    renamed"}},
-		{[]string{"credentials", "delete", "--plugin", "kubernetes", "--credential", "c1"}, "", []string{"deleted credential c1 of plugin kubernetes", "does not revoke"}},
+		{[]string{"credentials", "rename", "--credential", "c1", "--label", "renamed"}, "", []string{"renamed credential c1", "label:    renamed"}},
+		{[]string{"credentials", "delete", "--credential", "c1"}, "", []string{"deleted credential c1", "does not revoke"}},
 		{[]string{"credentials", "bindings", "--plugin", "kubernetes"}, "",
 			[]string{"kind-1", "ready", "dangling: the credential no longer exists", "damaged record"}},
 		{[]string{"credentials", "bind", "--plugin", "kubernetes", "--connection", "kind-1", "--slot", "access", "--credential", "c1", "--apply", "now"}, "",
@@ -350,8 +366,8 @@ func TestCredentialCommandsPrintTheAnswersOfTheService(t *testing.T) {
 		t.Run(tt.args[1], func(t *testing.T) { checkCredentialAnswer(t, root, tt.input, tt.args, tt.want) })
 	}
 	sent := credentialRequests(*requests)
-	if len(sent) != 11 {
-		t.Fatalf("the route received %d credential operations, want 11", len(sent))
+	if len(sent) != 13 {
+		t.Fatalf("the route received %d credential operations, want 13", len(sent))
 	}
 	// The material reached the route in the two requests that carry it, and in no other.
 	for _, request := range sent {
@@ -366,6 +382,7 @@ func TestCredentialListsSayWhenThereIsNothingToList(t *testing.T) {
 	route := newCredentialRoute()
 	route.results = map[string]any{
 		"credentials.list": []devcontrol.CredentialInfo{}, "credentials.bindings": []devcontrol.CredentialBinding{},
+		"credentials.types": []devcontrol.CredentialTypeDeclaration{}, "credentials.uses": []devcontrol.CredentialUse{},
 		"credentials.declarations": devcontrol.CredentialDeclarations{Plugin: "kubernetes", Reason: "not-loaded"},
 		"credentials.status":       devcontrol.CredentialStoreStatus{Usable: false, Reason: "custody-locked", Recovery: "retry"},
 	}
@@ -374,7 +391,9 @@ func TestCredentialListsSayWhenThereIsNothingToList(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"credentials", "list", "--plugin", "kubernetes"}, "no credentials, stored or issued, for plugin kubernetes"},
+		{[]string{"credentials", "list"}, "no credentials, stored or issued"},
+		{[]string{"credentials", "types"}, "no types: no plugin that runs with credential support takes a type that a credential can be stored of"},
+		{[]string{"credentials", "uses", "--credential", "c1"}, "credential c1 is used by nothing"},
 		{[]string{"credentials", "bindings", "--plugin", "kubernetes"}, "no bindings for plugin kubernetes"},
 		{[]string{"credentials", "declarations", "--plugin", "kubernetes"}, "no declarations: the plugin is not running with credential support"},
 		{[]string{"credentials", "status"}, "reason:   custody-locked"},
@@ -415,17 +434,17 @@ func TestBindingResultsAreToldInTheWordsOfTheirOutcome(t *testing.T) {
 
 func TestCredentialJSONOutputIsTheResponseEnvelope(t *testing.T) {
 	route := newCredentialRoute()
-	route.results["credentials.create"] = devcontrol.CredentialInfo{ID: "c1", Plugin: "kubernetes", Type: "core.bearer/v1", Label: "kind reader", Revision: 1, Status: "ready"}
-	route.results["credentials.list"] = []devcontrol.CredentialInfo{{ID: "c1", Plugin: "kubernetes", Type: "core.bearer/v1", Label: "kind reader", Revision: 1, Status: "ready"}}
+	route.results["credentials.create"] = devcontrol.CredentialInfo{ID: "c1", Type: "core.bearer/v1", Label: "kind reader", Revision: 1, Status: "ready"}
+	route.results["credentials.list"] = []devcontrol.CredentialInfo{{ID: "c1", Type: "core.bearer/v1", Label: "kind reader", Revision: 1, Status: "ready"}}
 	root, _ := controlFixture(t, nil, route.handle)
 	stdout, stderr, code := runCredentialCommand(t, root, `{"token":"`+canary+`"}`,
-		"credentials", "create", "--plugin", "kubernetes", "--type", "core.bearer/v1", "--label", "kind reader", "--material-file", "-", "--json")
+		"credentials", "create", "--type", "core.bearer/v1", "--label", "kind reader", "--material-file", "-", "--json")
 	var response devcontract.Response
 	var info devcontrol.CredentialInfo
 	if code != 0 || stderr != "" || json.Unmarshal([]byte(stdout), &response) != nil || response.Status != "succeeded" || json.Unmarshal(response.Result, &info) != nil || info.ID != "c1" {
 		t.Fatalf("exit %d, stderr %q, stdout %s", code, stderr, stdout)
 	}
-	stdout, _, code = runCredentialCommand(t, root, "", "credentials", "list", "--plugin", "kubernetes", "--json")
+	stdout, _, code = runCredentialCommand(t, root, "", "credentials", "list", "--json")
 	var infos []devcontrol.CredentialInfo
 	if code != 0 || json.Unmarshal([]byte(stdout), &response) != nil || json.Unmarshal(response.Result, &infos) != nil || len(infos) != 1 || strings.Contains(stdout, "material") {
 		t.Fatalf("a list is metadata in an envelope: exit %d, stdout %s", code, stdout)
@@ -450,7 +469,7 @@ func TestCredentialRefusalsPrintTheCodeAndTheSentenceOfTheService(t *testing.T) 
 			route.failures["credentials.reset"] = devcontract.Fail(tt.exit, tt.code, tt.sentence)
 			route.failures["credentials.list"] = route.failures["credentials.reset"]
 			root, _ := controlFixture(t, nil, route.handle)
-			for _, args := range [][]string{{"credentials", "list", "--plugin", "p"}, {"credentials", "reset", "--yes"}} {
+			for _, args := range [][]string{{"credentials", "list"}, {"credentials", "reset", "--yes"}} {
 				stdout, stderr, code := runCredentialCommand(t, root, "", args...)
 				if code != tt.exit || stdout != "" || stderr != tt.code+": "+tt.sentence+"\n" {
 					t.Fatalf("%v: exit %d (want %d), stdout %q, stderr %q", args, code, tt.exit, stdout, stderr)
@@ -469,11 +488,11 @@ func TestCredentialMutationsReportAnAcceptedOperationWhenNotWaited(t *testing.T)
 	route := newCredentialRoute()
 	route.results["credentials.delete"] = nil
 	root, _ := controlFixture(t, nil, route.handle)
-	stdout, stderr, code := runCredentialCommand(t, root, "", "credentials", "delete", "--plugin", "p", "--credential", "c", "--wait=false")
+	stdout, stderr, code := runCredentialCommand(t, root, "", "credentials", "delete", "--credential", "c", "--wait=false")
 	if code != 0 || stderr != "" || !strings.Contains(stdout, "accepted: operation op-credentials.delete") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
-	stdout, _, code = runCredentialCommand(t, root, "", "credentials", "delete", "--plugin", "p", "--credential", "c", "--wait=false", "--json")
+	stdout, _, code = runCredentialCommand(t, root, "", "credentials", "delete", "--credential", "c", "--wait=false", "--json")
 	var accepted devcontract.Response
 	if code != 0 || json.Unmarshal([]byte(stdout), &accepted) != nil || accepted.Status != "accepted" || accepted.OperationID == "" {
 		t.Fatalf("exit %d, stdout %s", code, stdout)
@@ -482,7 +501,7 @@ func TestCredentialMutationsReportAnAcceptedOperationWhenNotWaited(t *testing.T)
 
 func TestCredentialWaitThatTimesOutNamesTheOperation(t *testing.T) {
 	root, _ := controlFixture(t, nil)
-	stdout, stderr, code := runCredentialCommand(t, root, "", "credentials", "delete", "--plugin", "p", "--credential", "c", "--timeout", "10ms")
+	stdout, stderr, code := runCredentialCommand(t, root, "", "credentials", "delete", "--credential", "c", "--timeout", "10ms")
 	if code != 7 || stdout != "" || !strings.Contains(stderr, "timeout: ") || !strings.Contains(stderr, "operation op-1 may still be running") {
 		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
 	}
@@ -521,8 +540,8 @@ func TestCredentialCommandsRefuseAnInstanceThatIsNotADevelopmentInstance(t *test
 	root, requests := controlFixture(t, func(d *devcontract.InstanceDescriptor) { d.Kind = "production" }, route.handle)
 	for _, args := range [][]string{
 		{"credentials", "status"},
-		{"credentials", "list", "--plugin", "p"},
-		{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"},
+		{"credentials", "list"},
+		{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"},
 		{"credentials", "bind", "--plugin", "p", "--connection", "c", "--slot", "s", "--credential", "k", "--apply", "now"},
 		{"credentials", "reset", "--yes", "--erase", devcontrol.CredentialEraseEverything},
 	} {
@@ -540,8 +559,8 @@ func TestCredentialCommandsRefuseAnInstanceThatIsNotADevelopmentInstance(t *test
 func TestNoCredentialCommandPrintsTheMaterial(t *testing.T) {
 	material := `{"token":"` + canary + `"}`
 	route := newCredentialRoute()
-	route.results["credentials.create"] = devcontrol.CredentialInfo{ID: "c1", Plugin: "p", Type: "t", Label: "l", Revision: 1, Status: "ready"}
-	route.results["credentials.replace"] = devcontrol.CredentialInfo{ID: "c1", Plugin: "p", Type: "t", Label: "l", Revision: 2, Status: "ready"}
+	route.results["credentials.create"] = devcontrol.CredentialInfo{ID: "c1", Type: "t", Label: "l", Revision: 1, Status: "ready"}
+	route.results["credentials.replace"] = devcontrol.CredentialInfo{ID: "c1", Type: "t", Label: "l", Revision: 2, Status: "ready"}
 	root, requests := controlFixture(t, nil, route.handle)
 	for _, failing := range []bool{false, true} {
 		if failing {
@@ -550,8 +569,8 @@ func TestNoCredentialCommandPrintsTheMaterial(t *testing.T) {
 		}
 		for _, mode := range [][]string{nil, {"--json"}, {"--wait=false"}, {"--wait=false", "--json"}} {
 			for _, args := range [][]string{
-				{"credentials", "create", "--plugin", "p", "--type", "t", "--label", "l", "--material-file", "-"},
-				{"credentials", "replace", "--plugin", "p", "--credential", "c1", "--material-file", "-"},
+				{"credentials", "create", "--type", "t", "--label", "l", "--material-file", "-"},
+				{"credentials", "replace", "--credential", "c1", "--material-file", "-"},
 			} {
 				stdout, stderr, _ := runCredentialCommand(t, root, material, append(append([]string{}, args...), mode...)...)
 				if strings.Contains(stdout+stderr, canary) {
@@ -580,10 +599,10 @@ func TestCredentialAnswerThatCannotBeWrittenIsAFailure(t *testing.T) {
 	root, _ := controlFixture(t, nil, route.handle)
 	for _, args := range [][]string{
 		{"credentials", "status"},
-		{"credentials", "list", "--plugin", "kubernetes"},
+		{"credentials", "list"},
 		{"credentials", "bindings", "--plugin", "kubernetes"},
-		{"credentials", "delete", "--plugin", "kubernetes", "--credential", "c1"},
-		{"credentials", "delete", "--plugin", "kubernetes", "--credential", "c1", "--wait=false"},
+		{"credentials", "delete", "--credential", "c1"},
+		{"credentials", "delete", "--credential", "c1", "--wait=false"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			var diagnostics bytes.Buffer

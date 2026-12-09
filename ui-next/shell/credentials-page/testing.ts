@@ -353,7 +353,7 @@ export function createTwin(initial: World): Twin {
     remove: async (plugin, id) =>
       serve({ name: 'remove', plugin, id }, new AbortController().signal, () => {
         world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).filter((credential) => credential.id !== id) } };
-        notify({ kind: 'changed', plugin, credential: id, change: 'deleted' });
+        notify({ kind: 'changed', credential: id, change: 'deleted' });
       }),
     // What the plugin lets a person enter: its types and slots, and nothing while it is not running (the host says it is not loaded).
     declarations: async (plugin, signal) => serve({ name: 'declarations', plugin }, signal, () => declarationsOf(plugin)),
@@ -364,18 +364,18 @@ export function createTwin(initial: World): Twin {
         const id = `cr-entered-${String(calls.filter((call) => call.name === 'create').length)}`;
         const now = new Date().toISOString();
         world = { ...world, credentials: { ...world.credentials, [plugin]: [...(world.credentials[plugin] ?? []), stored({ id, label: request.label, type: request.type, created: now, updated: now })] } };
-        notify({ kind: 'changed', plugin, credential: id, change: 'created' });
+        notify({ kind: 'changed', credential: id, change: 'created' });
       }),
     replace: async (plugin, id, material) =>
       serve({ name: 'replace', plugin, id, material }, new AbortController().signal, () => {
         const now = new Date().toISOString();
         world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).map((credential) => (credential.id === id ? { ...credential, revision: credential.revision + 1, updated: now, status: 'ready' } : credential)) } };
-        notify({ kind: 'changed', plugin, credential: id, change: 'replaced' });
+        notify({ kind: 'changed', credential: id, change: 'replaced' });
       }),
     rename: async (plugin, id, label) =>
       serve({ name: 'rename', plugin, id, label }, new AbortController().signal, () => {
         world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).map((credential) => (credential.id === id ? { ...credential, label } : credential)) } };
-        notify({ kind: 'changed', plugin, credential: id, change: 'renamed' });
+        notify({ kind: 'changed', credential: id, change: 'renamed' });
       }),
     // The host checks what a binding needs before it changes anything (the plugin runs, the slot is declared, the credential is the plugin's and of a type the slot takes) and refuses with its fixed codes.
     bind: async (plugin, connection, slot, credential, apply) =>
@@ -485,7 +485,7 @@ export function createTwin(initial: World): Twin {
           issued: { issuerPlugin: request.issuerPlugin, issuer: request.issuer, parameters: request.parameters, inputs: request.inputs, lease: { state: 'idle', failure: '', input: '' } },
         };
         world = { ...world, credentials: { ...world.credentials, [plugin]: [...(world.credentials[plugin] ?? []), made] } };
-        notify({ kind: 'changed', plugin, credential: id, change: 'created' });
+        notify({ kind: 'changed', credential: id, change: 'created' });
         return id;
       }),
     // The host asks the issuer again for a credential it stopped asking for (its state says it needs attention): the lease begins again. One it had not stopped asking for is left as it is.

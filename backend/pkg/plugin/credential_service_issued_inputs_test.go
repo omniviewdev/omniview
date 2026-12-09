@@ -62,7 +62,7 @@ func TestACredentialIsMadeWithTheCredentialsThatFillTheInputsOfItsIssuerAndTheyA
 	session := f.createToken(issuerTwo, secret)
 	inputs := map[string]string{"session": string(session)}
 
-	made, err := f.service.CreateIssuedCredential(ctx, bindingPluginA, chainedRequest(inputs))
+	made, err := f.service.CreateIssuedCredential(ctx, chainedRequest(inputs))
 
 	require.NoError(t, err)
 	require.Equal(t, map[string]string{"session": string(session)}, made.Issued.Inputs)
@@ -74,14 +74,14 @@ func TestACredentialIsMadeWithTheCredentialsThatFillTheInputsOfItsIssuerAndTheyA
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), `"inputs":{}`)
 
-	listed, err := f.service.ListCredentials(ctx, bindingPluginA)
+	listed, err := f.service.ListCredentials(ctx)
 	require.NoError(t, err)
-	require.Equal(t, []credentialhost.CredentialID{made.ID, plain.ID}, idsOf(listed))
-	require.Equal(t, map[string]string{"session": string(session)}, listed[0].Issued.Inputs, "the credential that was named, and not the map that the caller holds")
+	require.Equal(t, []credentialhost.CredentialID{session, made.ID, plain.ID}, idsOf(listed), "the host's list has the credential that was entered, too")
+	require.Equal(t, map[string]string{"session": string(session)}, listed[1].Issued.Inputs, "the credential that was named, and not the map that the caller holds")
 	encoded, err = json.Marshal(listed)
 	require.NoError(t, err)
 	require.NotContains(t, string(encoded), secret)
-	theirs, err := f.service.ListCredentials(ctx, issuerTwo)
+	theirs, err := f.service.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Contains(t, idsOf(theirs), session, "the credential that is read is the host's, and the issuer's plugin takes its type for an input, so it lists it as one that was entered")
 }
@@ -105,14 +105,14 @@ func TestACreateWhoseInputsTheIssuerDoesNotTakeIsRefusedWithATypedErrorAndNothin
 		"a credential that is a recipe":                       {map[string]string{"session": string(f.issue("ttl60s").ID)}, "CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			before, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+			before, err := f.service.ListCredentials(t.Context())
 			require.NoError(t, err)
 
-			info, createErr := f.service.CreateIssuedCredential(t.Context(), bindingPluginA, chainedRequest(tc.inputs))
+			info, createErr := f.service.CreateIssuedCredential(t.Context(), chainedRequest(tc.inputs))
 
 			requireRefusal(t, createErr, tc.code, apperror.TypeValidation)
 			require.Equal(t, CredentialInfo{}, info)
-			after, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+			after, err := f.service.ListCredentials(t.Context())
 			require.NoError(t, err)
 			require.Equal(t, idsOf(before), idsOf(after), "nothing was written")
 			require.Empty(t, f.client.asked(), "and the issuer was not asked for a lease")
@@ -126,15 +126,15 @@ func TestTheCredentialThatARecipeReadsIsDeletedAndTheListSaysWhichInputTheRecipe
 	f.declareChained()
 	f.issuing()
 	session := f.createToken(issuerTwo, "secret")
-	made, err := f.service.CreateIssuedCredential(t.Context(), bindingPluginA, chainedRequest(map[string]string{"session": string(session)}))
+	made, err := f.service.CreateIssuedCredential(t.Context(), chainedRequest(map[string]string{"session": string(session)}))
 	require.NoError(t, err)
 	require.NoError(t, f.takeLease(made.ID))
 	require.Equal(t, IssuedLeaseActive, f.leaseState(made.ID).State)
 
-	require.NoError(t, f.service.DeleteCredential(t.Context(), issuerTwo, string(session)))
+	require.NoError(t, f.service.DeleteCredential(t.Context(), string(session)))
 
 	require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Expires: nil, Failure: IssuedFailureInputGone, Input: "session"}, f.leaseState(made.ID))
-	listed, err := f.service.ListCredentials(t.Context(), bindingPluginA)
+	listed, err := f.service.ListCredentials(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, CredentialNeedsAttention, listed[0].Status, "a credential that waits for what it reads needs attention, as one that was rejected does")
 	require.Equal(t, map[string]string{"session": string(session)}, listed[0].Issued.Inputs, "and still names it")

@@ -39,6 +39,8 @@ func credentialClasses() map[string]auditgate.Decision {
 		"GetCredentialDeclarations": auditgate.Allow,
 		"GetCredentialPlainFields":  auditgate.Deny,
 		"ListCredentials":           auditgate.Allow,
+		"ListCredentialTypes":       auditgate.Allow,
+		"ListCredentialUses":        auditgate.Allow,
 		"ListCredentialBindings":    auditgate.Allow,
 		"GetCredentialStoreStatus":  auditgate.Allow,
 		"ListCredentialIssuers":     auditgate.Allow,

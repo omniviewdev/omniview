@@ -50,14 +50,14 @@ func TestOneCredentialOfTheHostIsReadByTwoConsumerProcessesAndTheUninstallOfOneL
 		}
 	}
 
-	created, err := svc.CreateCredential(ctx, credentialPluginID, CreateCredentialRequest{
+	created, err := svc.CreateCredential(ctx, CreateCredentialRequest{
 		Type: credential.TypeBearer, Label: "shared by two plugins", Material: materialOf(t, map[string]string{"token": twoConsumersCanary}),
 	})
 	require.NoError(t, err)
 	see("created", created)
 	id := string(created.ID)
 	for _, plugin := range plugins {
-		listed, listErr := svc.ListCredentials(ctx, plugin)
+		listed, listErr := svc.ListCredentials(ctx)
 		require.NoError(t, listErr)
 		require.Equal(t, []credentialhost.CredentialID{created.ID}, idsOf(listed), "the credential is listed for every plugin whose slot takes its type")
 		see("listed "+plugin, listed, svc.GetCredentialDeclarations(plugin))
@@ -79,7 +79,7 @@ func TestOneCredentialOfTheHostIsReadByTwoConsumerProcessesAndTheUninstallOfOneL
 	}
 
 	// A bind of a credential whose type the plugin's slot does not take is refused, and asks nobody: it is the other plugin's own type.
-	foreign, err := svc.CreateCredential(ctx, secondConsumer, CreateCredentialRequest{
+	foreign, err := svc.CreateCredential(ctx, CreateCredentialRequest{
 		Type: tokenOf(secondConsumer), Label: "of the second", Material: materialOf(t, map[string]string{"token": twoConsumersCanary}),
 	})
 	require.NoError(t, err)
@@ -95,7 +95,7 @@ func TestOneCredentialOfTheHostIsReadByTwoConsumerProcessesAndTheUninstallOfOneL
 	require.NoError(t, err)
 
 	for _, plugin := range []string{secondConsumer} {
-		listed, listErr := svc.ListCredentials(ctx, plugin)
+		listed, listErr := svc.ListCredentials(ctx)
 		require.NoError(t, listErr)
 		require.Contains(t, idsOf(listed), created.ID, "the credential outlives the plugin that was uninstalled")
 		views, viewsErr := svc.ListCredentialBindings(ctx, plugin, "")
@@ -111,10 +111,10 @@ func TestOneCredentialOfTheHostIsReadByTwoConsumerProcessesAndTheUninstallOfOneL
 	status, err := c.ctrl.CheckConnection(ctx, secondConsumer, "conn-1")
 	require.NoError(t, err)
 	require.Equal(t, want, status.Details, "the other plugin is still served the credential")
-	replaced, err := svc.ReplaceCredentialMaterial(ctx, secondConsumer, id, materialOf(t, map[string]string{"token": twoConsumersCanary + "-2"}))
+	replaced, err := svc.ReplaceCredentialMaterial(ctx, id, materialOf(t, map[string]string{"token": twoConsumersCanary + "-2"}))
 	require.NoError(t, err)
 	see("replaced", replaced)
-	require.NoError(t, svc.DeleteCredential(ctx, secondConsumer, id))
+	require.NoError(t, svc.DeleteCredential(ctx, id))
 
 	for _, told := range events.getEvents() {
 		see("event "+told.event, told.data...)
