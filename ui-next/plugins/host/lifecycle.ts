@@ -53,14 +53,19 @@ export function readUnloaded(data: unknown): Unloaded | undefined {
   return incompatibility === undefined ? undefined : { id, cause, incompatibility };
 }
 
-/** The plugin that runs, from the payload of `plugin/state_change`: its id when the phase it entered is Running, else `undefined`. The reason is never read. */
-export function readRunning(data: unknown): string | undefined {
+/** The plugin that changed phase, from the payload of `plugin/state_change`: its id, whatever phase it entered (`readRunning` is for the one that runs), else `undefined`. The reason is never read. */
+export function readStateChanged(data: unknown): string | undefined {
   if (typeof data !== 'object' || data === null) {
     return undefined;
   }
 
   const id: unknown = Reflect.get(data, 'pluginID');
-  return typeof id === 'string' && id !== '' && Reflect.get(data, 'to') === 'Running' ? id : undefined;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+}
+
+/** The plugin that runs, from the payload of `plugin/state_change`: its id when the phase it entered is Running, else `undefined`. The reason is never read. */
+export function readRunning(data: unknown): string | undefined {
+  return typeof data === 'object' && data !== null && Reflect.get(data, 'to') === 'Running' ? readStateChanged(data) : undefined;
 }
 
 /**
