@@ -1,0 +1,168 @@
+@layer ov.components {
+  /* A gallery of choices: the groups one above the other, 16 px apart, in the UI face at the body size. It draws no edge and no fill of its own: the surface it stands on owns them. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    box-sizing: border-box;
+    min-width: 0;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* The heading: its mark, the title (muted, 12/16 semibold, as a list's group headings are) and a muted word after it, 8 px apart. */
+  .head {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+    margin: 0;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-weight: 600;
+    line-height: var(--ov-lh-16);
+    overflow-wrap: anywhere;
+  }
+
+  .meta {
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* The cards of a group: columns of 220 px at the least that share the width, 8 px apart; `min(100%, 220px)` lets one column be narrower than that in a narrow box. A card fills its cell, so the cards of a row are as tall as the tallest. */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: var(--ov-spacing-8);
+    min-width: 0;
+  }
+
+  /* One card: a tile in the first column and the title and its line in the second, 12 px apart, inside a 1 px edge with the control radius. A button does not inherit the page's type, so the card names it. The chosen
+     card's edge is 2 px (a 1 px edge and an inset ring of the same colour, which move nothing) in the accent, over the selected fill, and carries a check mark in its corner, so the choice is not the colour alone. The
+     check's room is always kept at the end of the title. */
+  .card {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    align-content: center;
+    align-items: start;
+    column-gap: var(--ov-spacing-12);
+    box-sizing: border-box;
+    inline-size: 100%;
+    min-inline-size: 0;
+    margin: 0;
+    padding-block: var(--ov-spacing-8);
+    padding-inline: var(--ov-spacing-12) var(--ov-spacing-24);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+    background-color: transparent;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .card:not([aria-disabled='true']):hover {
+    background-color: var(--ov-hover-row);
+  }
+
+  .card[aria-checked='true'] {
+    border-color: var(--ov-accent);
+    background-color: var(--ov-tab-bg);
+    box-shadow: inset 0 0 0 1px var(--ov-accent);
+  }
+
+  .card:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: 1px;
+  }
+
+  .card[aria-disabled='true'] {
+    cursor: default;
+  }
+
+  /* The tile's place: 24 px square, over both lines, so a card of one line and a card of two keep the tile at the top. */
+  .lead {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-items: center;
+    justify-content: center;
+    inline-size: 24px;
+    block-size: 24px;
+  }
+
+  .lead:empty {
+    display: none;
+  }
+
+  /* With no tile the text is the card's first column. */
+  .lead:empty ~ .title,
+  .lead:empty ~ .line {
+    grid-column: 1 / -1;
+  }
+
+  .title {
+    grid-column: 2;
+    grid-row: 1;
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .card[aria-disabled='true'] .title {
+    color: var(--ov-fg-muted);
+  }
+
+  /* The line: muted, 12/16, at most two lines, then cut (its tip is the whole text). The reason a card cannot be chosen is this line. */
+  .line {
+    display: -webkit-box;
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  /* The check mark, in the corner: out of the flow, so choosing a card changes nothing of its box. */
+  .card > [data-ov-part='check'] {
+    position: absolute;
+    inset-block-start: var(--ov-spacing-8);
+    inset-inline-end: var(--ov-spacing-6);
+    color: var(--ov-accent);
+  }
+}

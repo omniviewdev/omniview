@@ -1,0 +1,7 @@
+/* The box the narrow example sits in: 240 px, so the cards are one column. */
+@layer ov.components {
+  .narrow {
+    width: 240px;
+    max-width: 100%;
+  }
+}
