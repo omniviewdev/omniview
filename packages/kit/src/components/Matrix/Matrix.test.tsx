@@ -1,0 +1,224 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import type { ReactElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { LinkProvider, type LinkHandler } from '../Link';
+import { Matrix, type MatrixHeader, type MatrixMark, type MatrixProps } from './Matrix';
+import * as examples from './Matrix.examples';
+
+const ROWS: readonly MatrixHeader[] = [
+  { id: 'api', label: 'api' },
+  { id: 'worker', label: 'worker' },
+];
+const COLUMNS: readonly MatrixHeader[] = [
+  { id: 'config', label: 'config' },
+  { id: 'tls', label: 'tls' },
+  { id: 'queue', label: 'queue' },
+];
+
+type Cell = MatrixProps['cell'];
+const none: Cell = () => null;
+const matrix = (props: Partial<MatrixProps> = {}) => <Matrix label="Usage" corner="Units" rows={ROWS} columns={COLUMNS} cell={none} {...props} />;
+const grid = () => screen.getByRole('table', { name: 'Usage' });
+const cellOf = (row: string, column: string) => {
+  const table = grid();
+  const rowIndex = [...table.querySelectorAll('tbody tr')].findIndex((tr) => tr.querySelector('th')?.textContent === row);
+  const columnIndex = [...table.querySelectorAll('thead th')].findIndex((th) => th.textContent === column);
+  return table.querySelectorAll('tbody tr')[rowIndex]?.querySelectorAll('td')[columnIndex - 1] ?? null;
+};
+
+describe('Matrix structure', () => {
+  it('is a table named by its label, in a region that a keyboard can scroll, with the corner, the columns and the rows as headers', () => {
+    render(matrix());
+    const region = screen.getByRole('region', { name: 'Usage' });
+    expect(region.getAttribute('tabindex')).toBe('0');
+    expect(within(region).getByRole('table', { name: 'Usage' })).toBe(grid());
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Units', 'config', 'tls', 'queue']);
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual(['api', 'worker']);
+    expect(screen.getAllByRole('columnheader').every((header) => header.getAttribute('scope') === 'col')).toBe(true);
+    expect(screen.getAllByRole('rowheader').every((header) => header.getAttribute('scope') === 'row')).toBe(true);
+  });
+
+  it('draws the rows and the columns in the order they are given, with one cell where each row and column cross', () => {
+    render(matrix({ rows: [...ROWS].reverse(), columns: [...COLUMNS].reverse() }));
+    expect(screen.getAllByRole('rowheader').map((header) => header.textContent)).toEqual(['worker', 'api']);
+    expect(screen.getAllByRole('columnheader').map((header) => header.textContent)).toEqual(['Units', 'queue', 'tls', 'config']);
+    expect(grid().querySelectorAll('tbody td')).toHaveLength(6);
+  });
+
+  it('draws nothing when there is no row or no column to cross', () => {
+    const { container, rerender } = render(matrix({ rows: [] }));
+    expect(container.firstChild).toBeNull();
+    rerender(matrix({ columns: [] }));
+    expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('Matrix cells', () => {
+  it('asks for the mark of every pair once, by the ids of the row and the column, one row after another', () => {
+    const cell = vi.fn<Cell>(() => null);
+    render(matrix({ cell }));
+    expect(cell.mock.calls).toEqual([
+      ['api', 'config'], ['api', 'tls'], ['api', 'queue'],
+      ['worker', 'config'], ['worker', 'tls'], ['worker', 'queue'],
+    ]);
+  });
+
+  it('draws a mark as an image named by its label, with its glyph and its text, in the tone it has', () => {
+    const mark: MatrixMark = { label: 'Read as a variable, 3 times', icon: 'code', text: '3', tone: 'success' };
+    render(matrix({ cell: (row, column) => (row === 'api' && column === 'tls' ? mark : null) }));
+    const drawn = within(cellOf('api', 'tls') as HTMLElement).getByRole('img', { name: 'Read as a variable, 3 times' });
+    expect(drawn.getAttribute('data-ov-part')).toBe('mark');
+    expect(drawn.getAttribute('data-ov-tone')).toBe('success');
+    expect(drawn.getAttribute('data-ov-tip')).toBe('Read as a variable, 3 times');
+    expect(drawn.querySelector('[data-ov-glyph="code"]')).not.toBeNull();
+    expect(drawn.textContent).toBe('3');
+  });
+
+  it('draws a mark that has only a glyph, or only a text', () => {
+    render(matrix({ cell: (row, column) => (row === 'api' ? (column === 'config' ? { label: 'Glyph only', icon: 'lock' } : column === 'tls' ? { label: 'Text only', text: 'ro' } : null) : null) }));
+    const glyph = screen.getByRole('img', { name: 'Glyph only' });
+    expect(glyph.querySelector('svg')).not.toBeNull();
+    expect(glyph.textContent).toBe('');
+    const text = screen.getByRole('img', { name: 'Text only' });
+    expect(text.querySelector('svg')).toBeNull();
+    expect(text.textContent).toBe('ro');
+  });
+
+  it('draws a dash for a pair with no mark, named by the pair, never a zero or an empty box', () => {
+    render(matrix());
+    const dash = within(cellOf('worker', 'queue') as HTMLElement).getByRole('img', { name: 'worker, queue: none' });
+    expect(dash.textContent).toBe('—');
+    expect(grid().querySelectorAll('tbody [data-ov-part="mark"]')).toHaveLength(0);
+  });
+
+  it('draws several marks of one pair as one group named by the pair', () => {
+    render(matrix({ cell: (row, column) => (row === 'api' && column === 'config' ? [{ label: 'Variable', icon: 'code' }, { label: 'File', icon: 'file-cog' }] : null) }));
+    const group = within(cellOf('api', 'config') as HTMLElement).getByRole('group', { name: 'api, config' });
+    expect(within(group).getAllByRole('img').map((mark) => mark.getAttribute('aria-label'))).toEqual(['Variable', 'File']);
+  });
+
+  it('draws three marks of a pair and, for more, a count of the rest, with the words of each of them in its tip', () => {
+    const marks: readonly MatrixMark[] = ['One', 'Two', 'Three', 'Four', 'Five'].map((label) => ({ label, text: label.slice(0, 1) }));
+    render(matrix({ cell: (row, column) => (row === 'api' && column === 'config' ? marks : null) }));
+    const group = within(cellOf('api', 'config') as HTMLElement).getByRole('group', { name: 'api, config' });
+    expect(group.querySelectorAll('[data-ov-part="mark"]')).toHaveLength(3);
+    const more = group.querySelector<HTMLElement>('[data-ov-part="more"]');
+    expect(more?.textContent).toBe('+2');
+    expect(more?.getAttribute('data-ov-tip')).toBe('Four\nFive');
+    expect(more?.getAttribute('aria-label')).toBe('2 more: Four, Five');
+  });
+
+  it('draws a dash for an empty list of marks, as for none', () => {
+    render(matrix({ cell: () => [] }));
+    expect(grid().querySelectorAll('tbody [data-ov-part="mark"]')).toHaveLength(0);
+    expect(screen.getAllByRole('img', { name: /: none$/u })).toHaveLength(6);
+  });
+});
+
+describe('Matrix headers', () => {
+  it('turns the column names upright when one is longer than twelve characters, and keeps them level when none is', () => {
+    const { rerender } = render(matrix());
+    expect(grid().getAttribute('data-ov-vertical')).toBeNull();
+    rerender(matrix({ columns: [...COLUMNS, { id: 'long', label: 'database-credentials' }] }));
+    expect(grid().getAttribute('data-ov-vertical')).toBe('true');
+    rerender(matrix({ columns: [{ id: 'edge', label: '123456789012' }] }));
+    expect(grid().getAttribute('data-ov-vertical')).toBeNull();
+  });
+
+  it('says a column name that is turned upright whole in its tip', () => {
+    render(matrix({ columns: [{ id: 'long', label: 'database-credentials' }] }));
+    expect(screen.getByRole('columnheader', { name: 'database-credentials' }).querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('database-credentials');
+  });
+
+  it('makes a header a link to where it goes, and leaves one with no destination as text', () => {
+    const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}/${target.params?.['name'] ?? ''}`, onOpen: vi.fn() };
+    render(
+      <LinkProvider handler={handler}>
+        {matrix({
+          rows: [{ id: 'api', label: 'api', to: { page: 'units', params: { name: 'api' } } }, { id: 'worker', label: 'worker' }],
+          columns: [{ id: 'config', label: 'config', to: { page: 'sources', params: { name: 'config' } } }, { id: 'tls', label: 'tls' }],
+        })}
+      </LinkProvider>,
+    );
+    expect(screen.getByRole('link', { name: 'api' }).getAttribute('href')).toBe('#/units/api');
+    expect(screen.getByRole('link', { name: 'config' }).getAttribute('href')).toBe('#/sources/config');
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    expect(screen.getByRole('rowheader', { name: 'worker' }).querySelector('a')).toBeNull();
+  });
+
+  it('draws the glyph of a header that has a visual, before its name', () => {
+    render(matrix({ rows: [{ id: 'api', label: 'api', visual: { fallback: 'server' } }, { id: 'worker', label: 'worker' }] }));
+    expect(screen.getByRole('rowheader', { name: 'api' }).querySelector('[data-ov-glyph="server"]')).not.toBeNull();
+    expect(screen.getByRole('rowheader', { name: 'worker' }).querySelector('svg')).toBeNull();
+  });
+});
+
+describe('Matrix props', () => {
+  it('passes data attributes through but owns the role, the name, the children and the styling', () => {
+    const Loose = Matrix as unknown as (props: Record<string, unknown>) => ReactElement;
+    render(<Loose label="Usage" corner="Units" rows={ROWS} columns={COLUMNS} cell={none} data-testid="probe" data-ov-part="overridden" role="grid" aria-label="Other" className="restyled" style={{ width: 1 }} tabIndex={3}>extra</Loose>);
+    const region = screen.getByTestId('probe');
+    expect(region.getAttribute('role')).toBe('region');
+    expect(region.getAttribute('aria-label')).toBe('Usage');
+    expect(region.getAttribute('data-ov-part')).toBe('matrix');
+    expect(region.getAttribute('class')).not.toContain('restyled');
+    expect(region.hasAttribute('style')).toBe(false);
+    expect(region.getAttribute('tabindex')).toBe('0');
+    expect(region.textContent).not.toContain('extra');
+  });
+
+  it('is typed closed', () => {
+    // @ts-expect-error the matrix needs its accessible name
+    const noLabel: MatrixProps = { corner: 'a', rows: [], columns: [], cell: none };
+    // @ts-expect-error the corner names what the rows are
+    const noCorner: MatrixProps = { label: 'a', rows: [], columns: [], cell: none };
+    // @ts-expect-error a mark needs its words
+    const noWords: MatrixMark = { icon: 'lock' };
+    // @ts-expect-error a mark's tone comes from a closed set
+    const tone: MatrixMark = { label: 'a', tone: 'purple' };
+    // @ts-expect-error a consumer cannot restyle a kit part
+    const styled: MatrixProps = { label: 'a', corner: 'a', rows: [], columns: [], cell: none, style: { width: 1 } };
+    expect([noLabel, noCorner, noWords, tone, styled]).toHaveLength(5);
+  });
+});
+
+describe('the Matrix examples', () => {
+  it('render, and axe finds no violation in any of them', async () => {
+    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
+      const { container, unmount } = render(<Example />);
+      expect(screen.getAllByRole('table').length, name).toBeGreaterThan(0);
+      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), name).toEqual([]);
+      unmount();
+    }
+  });
+});
+
+const css = await readFile(path.join(import.meta.dirname, 'Matrix.module.css'), 'utf8');
+
+describe('the Matrix stylesheet', () => {
+  it('writes only into the component layer', () => {
+    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  });
+
+  it('is as wide as its content and scrolls when its place is narrower, keeping the row names in view', () => {
+    expect(declarationsOf(css, '.root')).toMatchObject({ 'max-inline-size': '100%', 'overflow-x': 'auto' });
+    expect(declarationsOf(css, '.table')['inline-size']).toBe('max-content');
+    expect(declarationsOf(css, '.rowHeader')['position']).toBe('sticky');
+    expect(declarationsOf(css, '.rowHeader')['background-color']).toBe('var(--ov-bg-island)');
+    expect(declarationsOf(css, '.corner')['position']).toBe('sticky');
+  });
+
+  it('turns an upright column name by writing mode, so that its text stays text', () => {
+    expect(declarationsOf(css, '.table[data-ov-vertical=\'true\'] .heading')).toMatchObject({ 'writing-mode': 'vertical-rl', transform: 'rotate(180deg)' });
+  });
+
+  it('centres a mark in its column and gives a row the hover of a row of a list', () => {
+    expect(declarationsOf(css, '.cell')['text-align']).toBe('center');
+    expect(declarationsOf(css, '.body tr:hover > :is(th, td)')).toBeDefined();
+  });
+});
