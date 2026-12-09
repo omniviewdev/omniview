@@ -42,7 +42,10 @@
       "row-tip-missing",
       "row-title-weight",
       "row-unavailable-title",
-      "row-reset-ring"
+      "row-reset-ring",
+      "rich-tab-stop",
+      "rich-closed-typing",
+      "rich-open-typing"
     ]
   },
   "packages/kit/probes/kit-probe-bc.mjs": {

@@ -1,6 +1,6 @@
 // The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput, TextArea) on the real ui-next parts page, in WebKit and
 // Chromium, at 1440 x 900 and 1280 x 800, compared with the design mock's settings form (mock-form.json, measured by mock-form-measure.mjs from the
-// case table of form-cases.mjs) and judged by their own rules. Eleven sections:
+// case table of form-cases.mjs) and judged by their own rules. Twelve sections:
 //
 //   parity     every case of form-cases.mjs against the mock, in Void and in Light: rectangles to half a pixel in y and in height and a pixel in x
 //              and in width, every colour, border, padding, font and outline exactly; the states each case names are measured with real focus and
@@ -21,6 +21,8 @@
 //              (the description two lines at most), the lane's glyph in the gutter and its words where the title starts.
 //   rowstay    a message or a state change moves nothing: Retry and Reset, pressed by pointer and by keyboard, leave the boxes of the row where they were.
 //   rowtip     the whole description is the tooltip while it is cut and none while it fits (a real pointer on the real description, in each engine).
+//   richselect RichSelect (the select whose options carry marks) keeps what the native select has, with real key presses in each engine: it is a Tab stop with the plain Tab key (WebKit leaves a button that names no tabindex out of the Tab
+//              order), and typing the start of an option's words goes to the option, closed (it chooses it, the list stays shut, an option that cannot be chosen is passed over) and open (the active row moves; Enter chooses).
 //
 // Run (the kit and ui-next must be built: DIST=<dir> reuses a build of ui-next, otherwise one is made):
 //   node packages/kit/probes/form-probe.mjs
@@ -753,6 +755,72 @@ async function keyboard(page, where, theme, engine) {
   check(writes.length === 0, where, 'keyboard/root', `a part wrote to the root: ${writes.join(', ')}`);
 }
 
+// ---- richselect --------------------------------------------------------------------------------------------------------------
+/**
+ * RichSelect, the select whose options carry marks, keeps what the native select has: it is a Tab stop with the plain key, in every engine (WebKit leaves a button that names no tabindex out of the Tab order, and the first required
+ * field of a form must not drop out of it), and typing the start of an option's words goes to the option, closed (it chooses it and the list stays shut) and open (the active row moves, and Enter chooses).
+ */
+async function richSelect(page, where, theme, engine) {
+  const trigger = (name) => page.locator(example(`RichSelect/${name}`, '[role="combobox"]')).first();
+  const said = async (name) => ((await trigger(name).textContent()) ?? '').trim();
+  // The popup of the select is in the top layer; other parts of the page have lists of their own, which are not it.
+  const POPUP = '[data-ov-part="popup"] [role="listbox"]';
+  const listed = async () => page.locator(POPUP).count();
+  /** The words of the active row of the open list. */
+  const active = async () =>
+    page.evaluate((selector) => {
+      const box = document.querySelector(selector);
+      return document.getElementById(box?.getAttribute('aria-activedescendant') ?? '')?.querySelector('[data-ov-part="option-label"]')?.textContent ?? null;
+    }, POPUP);
+  // Half a second without a key ends what was typed: the next key starts a new text.
+  const pause = async () => page.waitForTimeout(600);
+
+  // Tab, the plain key, from one select to the next.
+  await trigger('Placeholder').focus();
+  let reached = null;
+  for (let press = 1; press <= 4 && reached === null; press += 1) {
+    await page.keyboard.press('Tab');
+    const name = await page.evaluate(() => (document.activeElement?.getAttribute('role') === 'combobox' ? (document.activeElement.closest('[data-example]')?.getAttribute('data-example') ?? null) : null));
+    if (name?.startsWith('RichSelect/') === true) reached = { press, name };
+  }
+
+  check(reached !== null && reached.name !== 'RichSelect/Placeholder', where, 'richselect/tab', `Tab from a RichSelect reaches ${reached === null ? 'no other RichSelect in four presses' : `${reached.name} after ${reached.press}`}, wanted the next one`);
+
+  // Typing, closed: a letter chooses the option that starts with it, as a closed select does, and the list stays shut; what cannot be chosen is passed over.
+  await trigger('WithChoice').focus();
+  await page.keyboard.press('d');
+  const afterD = await said('WithChoice');
+  const shut = (await listed()) === 0;
+  check(afterD === 'Delta Vault' && shut, where, 'richselect/closed', `typing d on a closed RichSelect gives "${afterD}"${shut ? '' : ' and opens the list'}, wanted "Delta Vault" with the list shut`);
+  await pause();
+  await page.keyboard.press('Shift+A');
+  const afterA = await said('WithChoice');
+  check(afterA === 'Atlas Deploy', where, 'richselect/closed', `typing A (a capital) gives "${afterA}", wanted "Atlas Deploy"`);
+  await trigger('OptionUnavailable').focus();
+  await page.keyboard.press('c');
+  const afterC = await said('OptionUnavailable');
+  check(afterC === 'Choose a service', where, 'richselect/closed', `typing c chose "${afterC}", which cannot be chosen`);
+
+  // Typing, open: the active row moves to the option that starts with it, and nothing is chosen until Enter.
+  const start = await said('WithChoice');
+  await trigger('WithChoice').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForSelector(POPUP, { timeout: 3000 }).catch(() => undefined);
+  await page.keyboard.press('d');
+  const movedTo = await active();
+  const still = await said('WithChoice');
+  check(movedTo === 'Delta Vault' && still === start, where, 'richselect/open', `typing d in the open list moves to "${movedTo}" and the select says "${still}", wanted "Delta Vault" and "${start}" (nothing is chosen yet)`);
+  await pause();
+  await page.keyboard.press('b');
+  const movedOn = await active();
+  check(movedOn === 'Borealis Registry', where, 'richselect/open', `typing b moves to "${movedOn}", wanted "Borealis Registry"`);
+  await page.keyboard.press('Enter');
+  const chosen = await said('WithChoice');
+  const closed = (await listed()) === 0;
+  check(chosen === 'Borealis Registry' && closed, where, 'richselect/open', `Enter after typing b leaves "${chosen}"${closed ? '' : ' with the list open'}, wanted "Borealis Registry" and the list shut`);
+  if (!closed) await page.keyboard.press('Escape');
+}
+
 // ---- row ---------------------------------------------------------------------------------------------------------------------
 /** Page side (self-contained): the boxes, relative to the row, of the parts of the row examples named, and what the lane and the slot hold. */
 function readRows(names) {
@@ -1001,6 +1069,9 @@ const CONTROLS = {
   'switch-pressable': { section: 'states', says: /states\/Toggle\/ReadOnlyNotSupported: disabled is null/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="Toggle/ReadOnlyNotSupported"] [role="switch"]')?.removeAttribute('aria-disabled')), fault: 'a read-only switch that is not exposed as unavailable (looks pressable)' },
   'step-tab-stop': { section: 'keyboard', says: /keyboard\/number: .*tab stop/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="NumberInput/Idle"] [data-ov-part="stepper"] button')?.setAttribute('tabindex', '0')), fault: 'a stepper button that is a tab stop' },
   'select-unblocked': { section: 'keyboard', says: /keyboard\/select: the key of a locked select is not prevented/, plant: (page) => page.evaluate(() => document.querySelector('[data-example="Select/DisabledWithReason"] select')?.addEventListener('keydown', (event) => event.stopImmediatePropagation(), true)), fault: 'a locked select whose keydown is not refused' },
+  'rich-tab-stop': { section: 'richselect', says: /richselect\/tab:/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example^="RichSelect/"] [role="combobox"]').forEach((select) => select.setAttribute('tabindex', '-1'))), fault: 'a RichSelect that is no Tab stop' },
+  'rich-closed-typing': { section: 'richselect', says: /richselect\/closed:/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key.length === 1 && event.target instanceof Element && event.target.closest('[role="combobox"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'a closed RichSelect that takes no typing' },
+  'rich-open-typing': { section: 'richselect', says: /richselect\/open:/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key.length === 1 && event.target instanceof Element && event.target.closest('[role="listbox"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'an open list of one choice that takes no typing' },
   'mono-font': { section: 'parity', cases: ['face-mono'], says: /parity\/face-mono\/face: font/, plant: style('[data-example="TextInput/Mono"] input { font-family: var(--ov-font-ui); }'), fault: 'a code-face field drawn in the interface face' },
   'secret-attribute': {
     section: 'secret',
@@ -1177,7 +1248,7 @@ const CONTROLS = {
 };
 
 // ---- the run ---------------------------------------------------------------------------------------------------------------
-const SECTIONS = { parity, states, secret, mask, multiline, keyboard, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
+const SECTIONS = { parity, states, secret, mask, multiline, keyboard, richselect: richSelect, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
 const wants = (section) => only === null || only.test(section);
 const seconds = {};
 const timed = async (section, run) => {
@@ -1201,7 +1272,7 @@ async function runAll(partsUrl) {
 
       await setTheme(page, 'void');
       const where = `${engine}@${viewport}/void`;
-      for (const name of ['states', 'themes', 'secret', 'mask', 'multiline', 'keyboard', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
+      for (const name of ['states', 'themes', 'secret', 'mask', 'multiline', 'keyboard', 'richselect', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
       for (const message of errors) fail(`${engine}@${viewport}`, 'page', `error: ${message}`);
       await context.close();
     }

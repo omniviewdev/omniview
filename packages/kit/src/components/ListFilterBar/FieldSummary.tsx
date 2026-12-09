@@ -32,7 +32,7 @@ function sameVisual(left: FacetVisual | undefined, right: FacetVisual | undefine
 
   return 'role' in left
     ? 'role' in right && left.role === right.role && left.queued === right.queued
-    : 'icon' in right && left.icon === right.icon && left.tone === right.tone;
+    : 'icon' in right && left.icon === right.icon && left.tone === right.tone && left.image === right.image;
 }
 
 /** Compare only the rendered rules and operands, without serializing or consulting suggestions. */

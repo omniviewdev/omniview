@@ -133,6 +133,47 @@ describe('Field', () => {
     });
   });
 
+  describe('the mark', () => {
+    const secret = { icon: 'lock', label: 'Secret', detail: 'Hidden as it is typed.' } as const;
+
+    it('is a glyph after the label that names what the field holds, in a tip, and it is no Tab stop', () => {
+      const { container } = render(field({ mark: secret }));
+      const mark = screen.getByRole('img', { name: 'Secret' });
+      expect(mark.getAttribute('data-ov-tip')).toBe('Secret\nHidden as it is typed.');
+      expect(mark.hasAttribute('tabindex')).toBe(false);
+      expect(mark.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('lock');
+      expect([...(part(container, 'title')?.children ?? [])][0]).toBe(screen.getByText('API URL'));
+      // The label stays the name of the control: the mark stands beside it and not in it, and the words of the mark are in no element that is drawn.
+      expect(screen.getByRole('textbox', { name: 'API URL' })).toBeTruthy();
+      expect(part(container, 'label')?.textContent).toBe('API URL');
+      expect([...container.querySelectorAll('[hidden]')].map((hidden) => hidden.textContent)).toEqual(['Hidden as it is typed.', 'Secret. Hidden as it is typed.']);
+    });
+
+    it('describes the control with its name and its detail, after the help and before the lane, with words that nobody sees', () => {
+      render(field({ help: 'The address.', mark: secret, message: { kind: 'hint', text: 'Include https://.' } }));
+      expect(description(screen.getByRole('textbox'))).toBe('The address. Secret. Hidden as it is typed. Include https://.');
+    });
+
+    it('describes the control by its name alone when it has no detail', () => {
+      render(field({ mark: { icon: 'lock', label: 'Secret' } }));
+      expect(description(screen.getByRole('textbox'))).toBe('Secret');
+    });
+
+    it('stands after the info mark when a field has both', () => {
+      const { container } = render(field({ info: 'The address.', mark: secret }));
+      const names = [...(part(container, 'title')?.querySelectorAll('[role="img"]') ?? [])].map((mark) => mark.getAttribute('aria-label'));
+      expect(names).toEqual(['About API URL', 'Secret']);
+      expect(description(screen.getByRole('textbox'))).toBe('The address. Secret. Hidden as it is typed.');
+    });
+
+    it('leaves a field whose mark has no name as it was: no title lane, no mark, no description', () => {
+      const { container } = render(field({ mark: { icon: 'lock', label: '  ' } }));
+      expect(part(container, 'title')).toBeNull();
+      expect(screen.queryByRole('img')).toBeNull();
+      expect(screen.getByRole('textbox').hasAttribute('aria-describedby')).toBe(false);
+    });
+  });
+
   describe('the message lane (design S127, A4)', () => {
     it('is not there for a field that has nothing to say, and is there, empty, for a field that can validate: its height is reserved', () => {
       const { container, rerender } = render(field());
@@ -751,6 +792,7 @@ describe('the examples of Field', () => {
         'WithAside',
         'WithHelp',
         'WithInfo',
+        'WithMark',
         'LaneHint',
         'LaneError',
         'LaneWarning',

@@ -71,6 +71,7 @@ import * as readoutModule from '../components/Readout/Readout.examples';
 import * as resourceCardModule from '../components/ResourceCard/ResourceCard.examples';
 import * as resourceChipModule from '../components/ResourceChip/ResourceChip.examples';
 import * as resourceGlyphModule from '../components/ResourceGlyph/ResourceGlyph.examples';
+import * as richSelectModule from '../components/RichSelect/RichSelect.examples';
 import * as rovingGroupModule from '../components/RovingGroup/RovingGroup.examples';
 import * as searchFieldModule from '../components/SearchField/SearchField.examples';
 import * as secretInputModule from '../components/SecretInput/SecretInput.examples';
@@ -175,6 +176,7 @@ export const partExamples = {
   ResourceCard: resourceCardModule,
   ResourceChip: resourceChipModule,
   ResourceGlyph: resourceGlyphModule,
+  RichSelect: richSelectModule,
   RovingGroup: rovingGroupModule,
   SearchField: searchFieldModule,
   SecretInput: secretInputModule,
