@@ -546,16 +546,23 @@ if (options.merge === undefined) {
     await browser.close();
   }
 } else {
-  // The runs of several invocations (a scenario that idles for minutes is run apart from the rest), analysed again with the analysis as it is now.
+  // The runs of several invocations (a scenario that idles for minutes is run apart from the rest, and paired runs alternate two hosts one run at a time), analysed again with the analysis as it is now: the runs of a scenario that
+  // several files hold are added up.
   const metas = [];
   for (const file of options.merge.split(',')) {
     const from = JSON.parse(readFileSync(file, 'utf8'));
     const recorded = JSON.parse(readFileSync(file.replace(/\.json$/, '.recordings.json'), 'utf8'));
     metas.push(from.meta);
     for (const [id, scenario] of Object.entries(from.scenarios)) {
-      recordings[id] = recorded[id] ?? [];
-      results[id] = { runs: scenario.runs, errors: scenario.errors, steps: stepsOf(recordings[id]), ...(scenario.figures === undefined ? {} : { figures: scenario.figures }) };
+      const before = results[id];
+      recordings[id] = [...(recordings[id] ?? []), ...(recorded[id] ?? [])];
+      const figures = [...(before?.figures ?? []), ...(scenario.figures ?? [])];
+      results[id] = { runs: (before?.runs ?? 0) + scenario.runs, errors: [...(before?.errors ?? []), ...scenario.errors], ...(figures.length === 0 ? {} : { figures }) };
     }
+  }
+
+  for (const [id, result] of Object.entries(results)) {
+    result.steps = stepsOf(recordings[id]);
   }
 
   meta = { ...metas[0], date: new Date().toISOString(), uptime: metas.map((entry) => entry.uptime).join(' | '), merged: metas.map((entry) => ({ date: entry.date, runs: entry.runs, idleScale: entry.idleScale, scenarios: entry.scenarios, uptime: entry.uptime })), scenarios: Object.keys(results) };
