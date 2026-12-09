@@ -15,19 +15,18 @@ The manifest's declared list is `PluginInfo.metadata.capabilities` (`PluginMeta.
 ## What changes
 
 - `inventory.ts`: `InstalledPlugin.metadata.capabilities` is read; `withoutInterface` uses it (non-empty list without `ui`; an empty or absent list loads as before). Doc comments say which list is which.
+- `extensionWindow.ts` (`absentOf`): the same reading, `row.capabilities.includes('ui')` on the detected list (EX5b, #865), so the Extensions and Plugins pages were never told that an installed plugin with a page is not running, and never that one runs with extensions turned off. It reads `metadata.capabilities`. `extensionWindow.test.ts`: the fixtures of those three tests now give a row as the host sends it (detected `['resource']`, manifest `['ui', 'resource']`); they fail on the old reading (3 failed) and pass on the new. The `backend` flag of a source still reads the detected list, which is what it means.
 - `inventory.test.ts`: the backend-only test lists the capabilities in the manifest; a new test holds a plugin with `ui` plus the seven detected capabilities in the inventory, with the manifest's list and detected list as the host sends them.
 
 ## What ran
 
-- Red first: both tests fail on `main`'s `inventory.ts` (2 failed), pass with the fix.
+- Red first: the two `inventory.test.ts` tests fail on `main`'s `inventory.ts` (2 failed) and the three `extensionWindow.test.ts` tests on its `absentOf` (3 failed); all pass with the fixes.
 - `vitest run ui-next/plugins ui-next/shell/credentials-page ui-next/shell/plugins-page`: 180 files, 4,671 tests pass.
-- `task check:ui-typecheck`, `eslint` on both touched files, `pnpm lint:ui-policy`, the kit's `verify`: exit 0 (the kit's vocabulary guard turned the first draft of the test red for naming a real plugin; renamed).
+- `task check:ui-typecheck`, `eslint` on the four touched files, `pnpm lint:ui-policy`, the kit's `verify`: exit 0 (the kit's vocabulary guard turned the first draft of the test red for naming a real plugin; renamed).
 
 - Real host: `OMNIVIEW_UI=next task build:server`, `bin/Omniview-server` started by `scripts/ui-next-pods/host.sh start` on a throwaway HOME with the installed Kubernetes plugin (0.21.1) in the channel's plugin directory (the plugin ran: `Starting` to `Running`), WebKit 1440-wide window. Result: the rail shows the plugin's mark and Home lists "Kubernetes" under "Plugins you can open"; before the fix the window had no entry for it. Its page then says "This plugin was built for another version of the app. Update it.": the 0.21.1 release is the marketplace build made against the old host's shared packages (CLAUDE.md, "UI"), which is the plugin's release and not this change.
 
-## Not verified / found, not changed
-
-- `ui-next/plugins/host/extensionWindow.ts` (`absentOf`, line 13) has the same reading: `row.capabilities.includes('ui')` on the detected list, which never holds `ui`, so the Extensions and Plugins pages are never told that an installed plugin with a page is not running. Older than #1027 (EX5b, #865); left alone here, its tests assert the same fixture shape.
+## Not verified
 
 - A page of the Kubernetes plugin built for the new host (its `feature/ui-next` branch) was not run: the installed release is the old build.
 

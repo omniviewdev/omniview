@@ -10,7 +10,8 @@ export const inventoryEvents = ['plugin/init_complete', 'plugin/inventory_change
  * interface, and one that runs and is read. `startupOff`: the host was started with every extension off, which it does by publishing no manifest, so a plugin that runs is not read either.
  */
 function absentOf(row: InstalledPlugin, startupOff: boolean): { readonly running: boolean; readonly plugin: NotRunning } | undefined {
-  if (row.origin === 'builtin' || !Array.isArray(row.capabilities) || !row.capabilities.includes('ui')) {
+  // The interface is the manifest's to declare (`metadata.capabilities`): the row's own `capabilities` are what its process detected, and never hold `ui`.
+  if (row.origin === 'builtin' || !Array.isArray(row.metadata.capabilities) || !row.metadata.capabilities.includes('ui')) {
     return undefined;
   }
 
