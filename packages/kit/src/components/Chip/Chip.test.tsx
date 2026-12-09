@@ -16,12 +16,13 @@ const count = (element: ReactElement) => {
 
 describe('Chip', () => {
   describe('static', () => {
-    it('is one span that holds its text, with no role, no tab stop and no title', () => {
+    it('is a span that holds its words in a piece of their own, with no role, no tab stop and no title', () => {
       const { container } = render(<Chip>Running</Chip>);
       const chip = container.firstElementChild as HTMLElement;
       expect(chip.tagName).toBe('SPAN');
       expect(chip.textContent).toBe('Running');
-      expect(chip.children).toHaveLength(0);
+      expect([...chip.children].map((child) => child.tagName)).toEqual(['SPAN']);
+      expect(chip.firstElementChild?.hasAttribute('data-ov-clip')).toBe(true);
       expect(chip).toHaveProperty('dataset.ovShape', 'static');
       for (const attribute of ['role', 'tabindex', 'title', 'style', 'aria-pressed', 'aria-label']) {
         expect(chip.hasAttribute(attribute), attribute).toBe(false);
@@ -36,9 +37,8 @@ describe('Chip', () => {
       expect(chip.textContent).toBe('Running 80');
       expect(chip.querySelectorAll('b')).toHaveLength(1);
       expect(chip.querySelector('b')?.textContent).toBe('80');
-      // The text node before the value keeps its trailing space, as the mock draws it.
+      // The words before the value keep their trailing space, as the mock draws it.
       expect(chip.firstChild?.textContent).toBe('Running ');
-      expect(chip).toHaveProperty('dataset.ovCounted', 'true');
     });
 
     it('prints a count of zero: zero is a value, not an absent one', () => {
@@ -161,9 +161,9 @@ describe('Chip', () => {
     });
   });
 
-  it('has the elements it says: one, two with a count, three as a toggle with a count, five when removable', () => {
-    expect(count(<Chip>Running</Chip>)).toBe(1);
-    expect(count(<Chip count={80}>Running</Chip>)).toBe(2);
+  it('has the elements it says: two, three with a count, three as a toggle with a count, five when removable', () => {
+    expect(count(<Chip>Running</Chip>)).toBe(2);
+    expect(count(<Chip count={80}>Running</Chip>)).toBe(3);
     expect(count(<Chip onClick={() => undefined} pressed={false}>All</Chip>)).toBe(2);
     expect(count(<Chip onClick={() => undefined} pressed={false} count={3}>Failed</Chip>)).toBe(3);
     // the chip, its text, the Remove button, its glyph svg and the path of the glyph
@@ -332,20 +332,18 @@ describe('the Chip stylesheet', () => {
     expect(root['--_fg']).toBe('var(--ov-fg-muted)');
     expect(root.color).toBe('var(--_fg)');
     expect(root['white-space']).toBe('nowrap');
-    expect(root.overflow).toBe('clip');
+    expect(root.overflow).toBe('clip visible');
     expect(root['min-width']).toBe('0');
     expect(root['max-width']).toBe('100%');
     expect(root['box-sizing']).toBe('border-box');
     expect(root.gap).toBe('var(--ov-spacing-4)');
   });
 
-  it('lays a text-only static chip out as a clipped inline block, which is how its text gets an ellipsis', () => {
-    expect(rule('.root[data-ov-shape=\'static\']:not([data-ov-counted=\'true\']):not([data-ov-flexed=\'true\'])')).toMatchObject({
-      display: 'inline-block',
-      overflow: 'hidden',
-      'text-overflow': 'ellipsis',
-      'vertical-align': 'middle',
-    });
+  it('stands a static chip on the line of the text it is in: the context\'s type, its 12 px words aligned on the baseline of an empty line of it that takes no room, its glyph centred', () => {
+    expect(rule('.root[data-ov-shape=\'static\']')).toMatchObject({ 'align-items': 'baseline', 'font-size': 'inherit' });
+    expect(rule('.root[data-ov-shape=\'static\']::before')).toMatchObject({ 'margin-inline-end': 'calc(-1 * var(--ov-spacing-4))' });
+    expect(rule('.root[data-ov-shape=\'static\'] > *')['font-size']).toBe('var(--ov-fs-12)');
+    expect(rule('.root[data-ov-shape=\'static\'] > svg')['align-self']).toBe('center');
   });
 
   it('gives a toggle and a removable chip the control height and the control border, and a toggle its 8 px side, its text at the start and the pointer', () => {

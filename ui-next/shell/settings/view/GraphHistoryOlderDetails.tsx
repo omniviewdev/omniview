@@ -1,4 +1,4 @@
-import { Chip, EmptyState, Notice, StaleIndicator, Stack, Text, tip } from '@omniviewdev/kit';
+import { Chip, EmptyState, Line, Notice, StaleIndicator, Stack, Text, tip } from '@omniviewdev/kit';
 import { GraphHistoryClient } from '@omniviewdev/runtime/api';
 import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails as OlderDetails, GraphHistoryOlderDetailsDecision } from '@omniviewdev/runtime/models';
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
@@ -259,10 +259,10 @@ function Editor({ level, client, connections, compact, cost }: Required<GraphHis
           const name = connectionName(entry.pluginID, entry.connection);
           return (
             <li key={`${entry.pluginID}\u0000${entry.connection}`} className={styles.group}>
-              <div className={styles.head}>
+              <Line as="div" gap={8}>
                 <Text as="p" variant="title" data-ov-prose="data">{name}</Text>
                 <Chip size="small" tone="muted" data-ov-prose="data">{entry.pluginID}</Chip>
-              </div>
+              </Line>
               <ul className={styles.rows} aria-label={OLDER.groupOf(name)}>
                 {ORDER.map((state) => {
                   const types = entry.types.filter((type) => type.state === state);

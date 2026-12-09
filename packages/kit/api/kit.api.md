@@ -1854,6 +1854,19 @@ export type KindTileSize = 16 | 20 | 24;
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 // @public
+export function Line(input: LineProps): JSX.Element;
+
+// @public
+export type LineElement = 'span' | 'div' | 'li';
+
+// @public (undocumented)
+export type LineProps = {
+    readonly as?: LineElement | undefined;
+    readonly gap?: SpacingStep | undefined;
+    readonly children?: ReactNode;
+} & DataAttributes;
+
+// @public
 export function Link(input: LinkProps): ReactElement;
 
 // @public

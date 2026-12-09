@@ -30,13 +30,6 @@
     min-inline-size: 0;
   }
 
-  .head {
-    display: flex;
-    align-items: center;
-    gap: var(--ov-spacing-8);
-    min-inline-size: 0;
-  }
-
   /* A list that could not be refreshed is dimmed: what it shows may be out of date. */
   .groups[data-ov-stale='true'] {
     opacity: 0.6;

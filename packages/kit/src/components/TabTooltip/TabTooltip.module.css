@@ -38,12 +38,15 @@
     overflow-wrap: anywhere;
   }
 
-  /* The connection's glyph and name in the value of its row. */
+  /* The connection's glyph and name in the value of its row: the name stands on the row's baseline and the glyph is centred on the line. */
   .connection {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: var(--ov-spacing-8);
-    vertical-align: top;
+  }
+
+  .connection > * {
+    align-self: center;
   }
 
   /* The breadcrumb: the crumbs in one row that wraps, each after the one before it and a chevron. The chevron is paint, so a reader of the list hears the crumbs and nothing else. */

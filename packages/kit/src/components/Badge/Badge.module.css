@@ -1,17 +1,18 @@
 @layer ov.components {
   /* A mark with no text: one line of 12/16 type high, the glyph and the number side by side. Without a tone it is the glyph or the number alone in the muted colour; a tone gives it the edge and the fill of a chip, painted by the
-     same three private properties the chip's tones set. */
+     same three private properties the chip's tones set.
+
+     The badge is a line of the text it stands in: its box is one line of that text's type (its font size is the context's, and its line is the box's height inside the 1 px edge), so its baseline is the baseline of the words
+     around it whether it holds a number or a glyph alone, and the line it stands in keeps its height. The number is 12 px on that baseline, and the glyph is centred on the capitals of the line. A box whose glyph came first had
+     the glyph's bottom edge for a baseline, and one whose number was 12 px stood a pixel above the 13 px words beside it. */
   .root {
     --_border: transparent;
     --_bg: transparent;
     --_fg: var(--ov-fg-muted);
 
-    display: inline-flex;
+    display: inline-block;
     flex: none;
     box-sizing: border-box;
-    align-items: center;
-    justify-content: center;
-    gap: var(--ov-spacing-4);
     height: var(--ov-lh-16);
     min-width: var(--ov-lh-16);
     margin: 0;
@@ -22,27 +23,33 @@
     color: var(--_fg);
     font-family: var(--ov-font-ui);
     font-feature-settings: var(--ov-font-features);
-    font-size: var(--ov-fs-12);
     font-synthesis: none;
     font-weight: 400;
     letter-spacing: normal;
-    line-height: var(--ov-lh-16);
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the line is the box inside its 1 px edge: one line of the scale less the two edges */
+    line-height: calc(var(--ov-lh-16) - 2px);
+    text-align: center;
     white-space: nowrap;
-    vertical-align: middle;
     cursor: default;
   }
 
-  .root > svg {
-    flex: none;
+  /* The number, the tilde of a time known only as a range, and the glyph are the badge's 12 px type on the line: the glyph (an Icon) centres itself on the capitals of that type, and a glyph alone on those of the line's own
+     type, so it is centred in the box. The second of two sits 4 px after the first. */
+  .root > * {
+    font-size: var(--ov-fs-12);
   }
 
-  /* The tilde of a time known only as a range: it takes the colour and the type of the badge, and sits as a glyph does. */
-  .range {
-    flex: none;
+  .root > svg:only-child {
+    font-size: inherit;
   }
 
   .root > b {
     font-weight: 400;
+  }
+
+  .root > svg + b,
+  .range + b {
+    margin-inline-start: var(--ov-spacing-4);
   }
 
   .root[data-ov-tone] {

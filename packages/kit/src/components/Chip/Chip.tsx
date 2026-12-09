@@ -117,8 +117,7 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
   }
 
   const tipped = tipAttributes(tip);
-  // A glyph, the code face, a size or a middle cut makes the chip a row of flex items, the text one of them; text alone is one inline block, which is the box an ellipsis works on.
-  const looks = size !== undefined || icon !== undefined || mono === true || cut === 'middle';
+  // The words are a flex item of their own, the box an ellipsis works on: cut in the middle, or at their end and shown whole while cut unless the chip has a tip of its own.
   return (
     <span
       {...dataAttributes(rest)}
@@ -128,11 +127,9 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
       data-ov-tone={tone}
       data-ov-size={size}
       data-ov-mono={mono === true ? 'true' : undefined}
-      data-ov-flexed={looks ? 'true' : undefined}
-      data-ov-counted={count === undefined ? undefined : 'true'}
     >
       {icon === undefined ? null : <Icon name={icon} size={12} />}
-      {!looks ? text : cut === 'middle' ? <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>{text}</MiddleEllipsis> : <span {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)} className={styles.label}>{text}</span>}
+      {cut === 'middle' ? <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>{text}</MiddleEllipsis> : <span {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)} className={styles.label}>{text}</span>}
       {value}
     </span>
   );

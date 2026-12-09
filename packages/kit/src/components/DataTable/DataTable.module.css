@@ -186,13 +186,23 @@
     padding-block: 0;
   }
 
-  /* An inline box in a cell sits at the top of its line box, as in the mock (design 13 T2; base.css 1313: `.mono, code, .resource-state,
-     .ic`): on the text baseline, or centred on it as a state's box is, it adds the line's descender gap and the row grows past its
-     height (24.6 px in Chromium and 25.1 px in WebKit for a 16 px state in a 24 px row), and rows that are taller than the virtualizer
-     thinks drift out of place. */
-  .cell svg,
+  /* A row is as tall as the table says, whatever a consumer puts in a cell: the virtualizer places rows by that height, and a row that is
+     taller than it thinks drifts out of place. The kit's parts that carry words in a cell (a state, a chip, a kind) stand on the cell's
+     baseline and leave its line 16 px tall by themselves. Two things a consumer writes need a guard. A run set in another face (a code run,
+     a span in the code face) has an ascent and a descent of its own, which at the cell's 16 px line put its line a pixel past the cell's in
+     an engine that rounds them to whole pixels (Chromium): it stands on the cell's baseline and adds no line height of its own. A span is
+     guarded by the weakest rule there is (no specificity at all), so that the line height a part or a consumer sets on its own span wins,
+     and a span that cuts its own text (`data-ov-clip`: a name cut in the middle) keeps the line it was given, which its clip box is. A glyph
+     placed straight in a cell is centred on the capitals of the words beside it (Icon), which in Chromium puts a 16 px glyph a quarter of a
+     pixel below the 16 px line and grows the row by as much: in a cell it fills its line instead, which is the same place within that
+     quarter of a pixel. */
   .cell code,
-  .cell > span {
+  :where(.cell) > :where(span:not([data-ov-clip])) {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the run adds no height to the cell's line: the line is the cell's */
+    line-height: 1;
+  }
+
+  .cell > svg[data-ov-size] {
     vertical-align: top;
   }
 

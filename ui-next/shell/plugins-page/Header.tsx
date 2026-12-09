@@ -1,4 +1,4 @@
-import { Button, Chip, Icon, IconButton, ProgressBar, Rating, Status, Text, menuTrigger, useMenu, type IconName, type MenuItem } from '@omniviewdev/kit';
+import { Button, Chip, Icon, IconButton, Line, ProgressBar, Rating, Status, Text, menuTrigger, useMenu, type IconName, type MenuItem } from '@omniviewdev/kit';
 import { Fragment, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import type { Availability } from './core/availability';
 import { compactCount, ratingOf, type CatalogPlugin } from './core/catalog';
@@ -197,8 +197,10 @@ function HeaderFrame({ name, tile, version, summary, facts, meta, primary, secon
         )}
       </div>
       <div className={styles.meta} data-pl-part="head-meta">
-        {version === '' ? null : <span className={styles.version} data-pl-part="head-version">{version}</span>}
-        {meta}
+        <Line gap={8}>
+          {version === '' ? null : <span className={styles.version} data-pl-part="head-version">{version}</span>}
+          {meta}
+        </Line>
       </div>
       <p className={styles.facts} data-pl-part="facts">
         {facts.map((fact, index) => (

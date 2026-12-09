@@ -1,4 +1,4 @@
-import { Toggle } from '@omniviewdev/kit';
+import { Line, Toggle } from '@omniviewdev/kit';
 import { memo } from 'react';
 import { hasNewerPublication, type CatalogPlugin } from './core/catalog';
 import type { PluginsModel } from './core/model';
@@ -63,9 +63,9 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
           </span>
           {/* The lines are blocks to the eye and run together to a name made of text alone, so a space stands between them (a flex container draws none). */}
           {' '}
-          <span className={styles.second} data-pl-part="row-line2">
-            {state.word === '' ? (hasNewerPublication(row, catalog) ? <span className={styles.chip}>Newer release published</span> : null) : (
-              <span className={styles.chip} data-pl-part="row-chip">
+          <Line gap={6} data-pl-part="row-line2">
+            {state.word === '' ? (hasNewerPublication(row, catalog) ? <span>Newer release published</span> : null) : (
+              <span data-pl-part="row-chip">
                 <StateChip state={state} />
               </span>
             )}
@@ -73,7 +73,7 @@ export const Row = memo(function Row({ model, id, selected, catalog, releaseBusy
             <span className={styles.clip} data-ov-clip="" data-pl-part={isFailed ? 'row-sentence' : undefined}>
               {isFailed ? state.sentence : summary}
             </span>
-          </span>
+          </Line>
         </span>
       </button>
       <Toggle

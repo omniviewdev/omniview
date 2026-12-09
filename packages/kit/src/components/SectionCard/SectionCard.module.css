@@ -1,8 +1,8 @@
 @layer ov.components {
   /* A section of a page (the mock's `.card`, `.cardtitle`, `.pad`): no box, no fill. The heading lane is 28 px at the least with a 6 px
      inset above and below the 16 px title line and a 1 px rule under it (29 px with a one-line title); the title is 13/16 at weight 600, the
-     meta 12/16 muted after it, and the commands trail at the end, 8 px apart. A `row` size command has margin of its own in the mock; here
-     the group takes that padding back, so the lane keeps its height in both densities. */
+     meta 12/16 muted after it on the title's baseline (the two are a `Line`), and the commands trail at the end, 8 px apart. A `row` size
+     command has margin of its own in the mock; here the group takes that padding back, so the lane keeps its height in both densities. */
   .root {
     box-sizing: border-box;
     min-width: 0;
@@ -28,14 +28,6 @@
     min-height: 28px;
     padding: var(--ov-spacing-6) 0;
     border-bottom: 1px solid var(--ov-border-subtle);
-  }
-
-  /* The title and its fragment stay together; the commands trail. */
-  .lead {
-    display: flex;
-    align-items: center;
-    gap: var(--ov-spacing-8);
-    min-width: 0;
   }
 
   .heading {

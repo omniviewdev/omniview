@@ -1,31 +1,38 @@
 @layer ov.components {
   /* A glyph is decorative and never the pointer's target: the control or the text around it is. Its colour is the text colour of its
-     context (ink is currentColor); a control that wants the icon role sets `color` on the svg, as Button does. */
+     context (ink is currentColor); a control that wants the icon role sets `color` on the svg, as Button does.
+
+     In a line of text the glyph is centred on the capitals of the words around it: its bottom edge, which is an svg's baseline, stands
+     half the difference between their capital height and its own size below the baseline. (`middle` centres a box on the x-height,
+     1 px lower, and a 16 px glyph made its 16 px line a pixel taller.) In a flex or a grid the alignment of the container places it. */
   .root {
     display: inline-block;
     flex-shrink: 0;
-    vertical-align: middle;
     pointer-events: none;
   }
 
   .root[data-ov-size='12'] {
     width: 12px;
     height: 12px;
+    vertical-align: calc((1cap - 12px) / 2);
   }
 
   .root[data-ov-size='16'] {
     width: 16px;
     height: 16px;
+    vertical-align: calc((1cap - 16px) / 2);
   }
 
   .root[data-ov-size='20'] {
     width: 20px;
     height: 20px;
+    vertical-align: calc((1cap - 20px) / 2);
   }
 
   .root[data-ov-size='24'] {
     width: 24px;
     height: 24px;
+    vertical-align: calc((1cap - 24px) / 2);
   }
 
   /* The paints the artwork pins to a theme role: the chevron grey and the status colours (design 11 palette policy). A literal

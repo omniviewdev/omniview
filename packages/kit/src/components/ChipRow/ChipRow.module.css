@@ -9,7 +9,6 @@
     min-width: 0;
     max-width: 100%;
     height: var(--ov-lh-16);
-    vertical-align: top;
   }
 
   .item {
