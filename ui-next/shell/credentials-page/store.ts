@@ -8,6 +8,7 @@ import { outcomeOf, type Replaced, type Verb } from './core/bindings';
 import { panelOf, rowsOfAll } from './core/model';
 import { askedOutcome, candidatesOf, createdOutcome, issuersOf, refusedAskOutcome, type CandidateFacts, type IssuerFacts } from './core/issuers';
 import { deletedAfterRead, endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, undecidedIssuers, wantsAfter, type Occurrence, type Wants } from './core/plan';
+import { NO_WORDS, presentationOf, type Presentation } from './core/presentation';
 import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
 import { canReset, type ResetOutcome } from './core/reset';
 import { BOUNDS, keyOf, plain } from './core/text';
@@ -98,6 +99,12 @@ export type CredentialsSnapshot = {
   readonly offering: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   /** The connections the window lists for a plugin, by name, with whether each runs: what a person chooses among to bind a slot. */
   readonly connectionsOf: (plugin: string) => readonly ConnectionChoice[];
+  /** What a plugin that runs declares, as the page read it with the inventory (and again for a plugin that is new): its types with their fields, and its slots with their words. None for a plugin that was not read, which did not answer or does not run. */
+  readonly declared: (plugin: string) => Declared | undefined;
+  /** Every plugin that runs was asked, so that one that has no slots is known to have none. */
+  readonly declaredAll: boolean;
+  /** What a type, a slot, an issuer and an input are called to a person: the words a plugin declares first, the page's own after. */
+  readonly words: Presentation;
   /** Every row, in the order the list opens in: filtering and sorting are the list's. */
   readonly rows: readonly Row[];
   /** The row the detail shows: the one the person chose while it is there, else the first row, and none once the person closed the detail. */
@@ -221,6 +228,11 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let waiting = false;
   let cancelled = false;
   let stale = false;
+  // What each plugin that runs declares, which plugins were asked, and the issuers the plugins declare: kept across reads, so that a plugin that stops keeps its words, and the words made of them (`presentation.ts`).
+  let declaredBy: ReadonlyMap<string, Declared> = new Map();
+  let declaredTried: ReadonlySet<string> = new Set();
+  let issuerList: readonly IssuerFacts[] = [];
+  let presentation: Presentation = NO_WORDS;
   let resetting = false;
   let reset: ResetOutcome | undefined;
   /** A change of a binding is with the host now: one at a time. */
@@ -451,6 +463,42 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     }
   };
 
+  /**
+   * What the plugins in `ids` that run declare, and the issuers the plugins declare: the words of the page (`presentation.ts`). What could not be read leaves what the page had, and a person is told nothing of it: the words are not what a person came for, and a title the page
+   * does not have is its own word or the id.
+   */
+  const readDeclared = async (run: number, signal: AbortSignal, ids: readonly string[]): Promise<void> => {
+    const running = ids.filter((id) => plugins.find((plugin) => plugin.id === id)?.running === true);
+    const [read, issued] = await Promise.all([
+      Promise.all(
+        running.map(async (id): Promise<readonly [string, Declared | undefined]> => {
+          try {
+            return [id, declaredOf(await client.declarations(id, signal))];
+          } catch {
+            return [id, undefined];
+          }
+        }),
+      ),
+      client.issuers(signal).then(issuersOf, () => undefined),
+    ]);
+    if (run !== epoch || signal.aborted) {
+      return;
+    }
+
+    const next = new Map(declaredBy);
+    for (const [id, found] of read) {
+      if (found !== undefined) {
+        next.set(id, found);
+      }
+    }
+
+    declaredBy = next;
+    declaredTried = new Set([...declaredTried, ...running]);
+    issuerList = issued ?? issuerList;
+    presentation = presentationOf(declaredBy, issuerList);
+    changed();
+  };
+
   /** The status, then each plugin's lists when the store can be read: usable, or locked and a person asked (the list is what raises the prompt that unlocks it). */
   const readAll = async (run: number, signal: AbortSignal): Promise<void> => {
     const now = await readStatus(run, signal);
@@ -459,6 +507,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     }
 
     if (now.usable || (person && now.recovery === 'retry')) {
+      await readDeclared(run, signal, plugins.map(({ id }) => id));
       for (const plugin of plugins.map(({ id }) => id)) {
         if (run !== epoch || signal.aborted) {
           return;
@@ -501,6 +550,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       }
 
       changed();
+      if (status?.usable === true && fresh.length > 0) {
+        await readDeclared(run, signal, fresh);
+      }
     } catch (error) {
       const failure = refused(error, run);
       if (failure !== undefined && failure.kind !== 'cancelled') {
@@ -704,7 +756,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       named = { state, names: namesOf(state) };
     }
 
-    const rows = rowsOfAll(plugins, named.names, gone);
+    const rows = rowsOfAll(plugins, named.names, gone, presentation);
     const panel = status === undefined ? undefined : panelOf(status);
     return {
       loaded,
@@ -724,6 +776,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       plugins: plugins.length,
       offering: plugins.filter((plugin) => plugin.running && plugin.problem === undefined).map((plugin) => ({ id: plugin.id, name: plugin.name })),
       connectionsOf: named.names.of,
+      declared: (plugin) => declaredBy.get(plugin),
+      declaredAll: plugins.every((plugin) => !plugin.running || declaredTried.has(plugin.id)),
+      words: presentation,
       rows,
       selected: selectedKey === null ? undefined : rows.find((row) => row.key === selectedKey) ?? rows[0],
     };

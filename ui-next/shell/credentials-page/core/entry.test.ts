@@ -66,6 +66,17 @@ describe('what a person may enter, from what the plugin declares', () => {
     expect(declaredOf({ ...WIRE, types: [{ id: ' ', fields: [] }, { id: 'a/v1', fields: [field(''), field('ok')] }] }).types).toMatchObject([{ id: 'a/v1', fields: [{ name: 'ok' }] }]);
   });
 
+  it('reads the words a plugin declares for a slot: its title and what it is for, cleaned, and the name where it declares no title', () => {
+    const slots = declaredOf({
+      ...WIRE,
+      slots: [
+        { name: 'api', accepts: [], title: 'API access\u202e', description: 'Reaches the deploy API.\u0000' },
+        { name: 'deploy', accepts: [], title: '  ' },
+      ],
+    }).slots;
+    expect(slots).toEqual([{ name: 'api', accepts: [], title: 'API access', description: 'Reaches the deploy API.' }, { name: 'deploy', accepts: [], title: 'deploy', description: '' }]);
+  });
+
   it('reads the slots a plugin declares, in its order: each once by its name, with the ids of the types it takes, cleaned and bounded', () => {
     const slots = declaredOf({
       ...WIRE,
@@ -77,7 +88,11 @@ describe('what a person may enter, from what the plugin declares', () => {
         { name: 'odd\u202e name', accepts: ['  ', 'vendor.k/v1'] },
       ],
     }).slots;
-    expect(slots).toEqual([{ name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1'] }, { name: 'deploy', accepts: [] }, { name: 'odd name', accepts: ['vendor.k/v1'] }]);
+    expect(slots).toEqual([
+      { name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1'], title: 'api', description: '' },
+      { name: 'deploy', accepts: [], title: 'deploy', description: '' },
+      { name: 'odd name', accepts: ['vendor.k/v1'], title: 'odd name', description: '' },
+    ]);
     expect(declaredOf({ ...WIRE, slots: Array.from({ length: 40 }, (_, index) => ({ name: `slot-${String(index)}`, accepts: [] })) }).slots).toHaveLength(32);
     expect(declaredOf({ ...WIRE, slots: null }).slots).toEqual([]);
     expect(declaredOf(WIRE).slots).toEqual([]);

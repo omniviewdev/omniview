@@ -44,6 +44,27 @@ describe('issuersOf: the issuers the host listed', () => {
     expect([asks?.serving, revokes?.serving, later?.serving]).toEqual([false, false, false]);
   });
 
+  it('keeps the words an issuer declares for itself, its parameters and its inputs, and the id or the name where it declares none; the parameters are in the order they state', () => {
+    const [issuer] = issuersOf([
+      wireIssuer({
+        title: 'Short-lived tokens',
+        description: 'Exchanges a login for a token.',
+        parameters: [
+          { name: 'scope', required: false, format: '', label: 'Scope', help: 'What the token may do.', placeholder: 'read', default: 'read', order: 2, choices: [{ value: 'read', label: 'Read' }] },
+          { name: 'audience', required: true, format: 'url', order: 1 },
+          { name: 'region', required: false, format: '' },
+        ],
+        inputs: [{ name: 'login', accepts: [], title: 'Login', description: 'The login it signs in with.' }, { name: 'second', accepts: [] }],
+      }),
+    ]);
+    expect(issuer).toMatchObject({ title: 'Short-lived tokens', description: 'Exchanges a login for a token.' });
+    expect(issuer?.parameters.map((parameter) => parameter.name)).toEqual(['audience', 'scope', 'region']);
+    expect(issuer?.parameters[1]).toMatchObject({ label: 'Scope', help: 'What the token may do.', placeholder: 'read', initial: 'read', order: 2, choices: [{ value: 'read', label: 'Read' }] });
+    expect(issuer?.parameters[0]).toMatchObject({ label: 'audience', help: '', placeholder: '', initial: '', choices: [] });
+    expect(issuer?.inputs).toMatchObject([{ name: 'login', title: 'Login', description: 'The login it signs in with.' }, { name: 'second', title: 'second', description: '' }]);
+    expect(issuersOf([wireIssuer()])[0]).toMatchObject({ title: 'tokens', description: '' });
+  });
+
   it('cleans every text of a plugin\'s before it is held, leaves out an issuer with no plugin or no id, and keeps each issuer, parameter and input once', () => {
     const issuers = issuersOf([
       wireIssuer({ plugin: 'vault\u202e', issuer: 'to\u0000kens', parameters: [{ name: 'a\u001b[31mudience', required: false, format: 'ur\u200bl' }, { name: 'audience', required: false, format: '' }, { name: 'audience', required: true, format: '' }], inputs: [{ name: 'login', accepts: ['x', 'y'] }, { name: 'login', accepts: [] }, { name: '', accepts: [] }] }),
@@ -54,7 +75,7 @@ describe('issuersOf: the issuers the host listed', () => {
     expect(issuers).toHaveLength(1);
     expect(JSON.stringify(issuers)).not.toMatch(/[\u0000-\u001f\u200b\u202e]/);
     // A name that cleaning makes the same as another is the first one: the host is asked by a name, so one name is one parameter.
-    expect(issuers[0]?.parameters).toEqual([{ name: 'audience', required: false, format: 'url' }]);
+    expect(issuers[0]?.parameters).toEqual([{ name: 'audience', required: false, format: 'url', label: 'audience', help: '', placeholder: '', initial: '', order: 0, choices: [] }]);
     expect(issuers[0]?.inputs).toHaveLength(1);
   });
 
@@ -108,11 +129,16 @@ const issuerFacts = (over: Partial<IssuerFacts> = {}): IssuerFacts => ({
   key: '["vault","tokens"]',
   plugin: 'vault',
   issuer: 'tokens',
+  title: 'tokens',
+  description: '',
   produces: 'core.bearer/v1',
   serving: true,
   reason: '',
-  parameters: [{ name: 'audience', required: true, format: 'url' }, { name: 'scope', required: false, format: '' }],
-  inputs: [{ name: 'login', accepts: ['vendor.login/v1'] }],
+  parameters: [
+    { name: 'audience', required: true, format: 'url', label: 'audience', help: '', placeholder: '', initial: '', order: 0, choices: [] },
+    { name: 'scope', required: false, format: '', label: 'scope', help: '', placeholder: '', initial: '', order: 0, choices: [] },
+  ],
+  inputs: [{ name: 'login', accepts: ['vendor.login/v1'], title: 'login', description: '' }],
   ...over,
 });
 

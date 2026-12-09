@@ -12,7 +12,7 @@ import { CredentialsList } from './CredentialsList';
 import styles from './CredentialsPage.module.css';
 import { Detail } from './Detail';
 import { EntrySheet, type EntryMode } from './EntrySheet';
-import { useCredentials, useSlotDeclarations } from './hooks';
+import { useCredentials } from './hooks';
 import { IssuedSheet } from './IssuedSheet';
 import { MarksProvider, usePluginMarks } from './marks';
 import { ResetDialog } from './ResetDialog';
@@ -69,7 +69,6 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
   const [issuing, setIssuing] = useState(false);
   // Which side the page is on is kept in the tab's memory, with what else the lists keep there, so that the page's own entry (the rail's key) can take it back to the credentials: the page opens on the credentials.
   const side = useSyncExternalStore(tabs.subscribe, () => viewOf(memory.read()));
-  const declarations = useSlotDeclarations(store, snapshot.offering, side === 'connections');
   const { body } = snapshot;
   // The dialog is open while the person is asked, and only where a reset may be made (a state that only a reset ends, or a reset that failed), and while the reset runs, whatever the host says of the store meanwhile: it goes when the reset ended (the main area
   // says how). Confirming hands the dialog to the store's `resetting`, so that it never shows its question again between the two.
@@ -97,7 +96,7 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
   return (
     <div className={styles.page} data-cu-page="" data-cu-body={body.kind}>
       {body.kind === 'list' && side === 'connections' ? (
-        <ConnectionsView snapshot={snapshot} store={store} memory={memory} declarations={declarations} onBind={setBinding} onCredentials={showCredentials} />
+        <ConnectionsView snapshot={snapshot} store={store} memory={memory} onBind={setBinding} onCredentials={showCredentials} />
       ) : (
         <>
           <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
@@ -132,6 +131,9 @@ function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps &
         <IssuedSheet
           offering={snapshot.offering}
           rows={snapshot.rows}
+          declared={snapshot.declared}
+          declaredAll={snapshot.declaredAll}
+          words={snapshot.words}
           store={store}
           onClose={() => {
             setIssuing(false);

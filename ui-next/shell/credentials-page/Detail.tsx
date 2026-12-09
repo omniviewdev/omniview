@@ -99,7 +99,7 @@ function Lease({ row }: { readonly row: Row }) {
     { label: 'State', value: <Status role={row.face.role}>{row.face.word}</Status> },
     { label: 'Expires', value: lease.expires === undefined ? undefined : <Expiry at={lease.expires} /> },
     { label: 'Last failure', value: row.failure?.label },
-    { label: 'Issuer', value: issued.issuer === '' ? row.issuerName : `${row.issuerName} \u00b7 ${issued.issuer}` },
+    { label: 'Issuer', value: row.issuerTitle === '' ? row.issuerName : `${row.issuerName} \u00b7 ${row.issuerTitle}` },
     { label: 'Candidate', value: issued.candidate, mono: true },
     { label: 'Longest lease', value: capWords(issued.maxLeaseSeconds) },
   ];
@@ -141,7 +141,7 @@ function Inputs({ row, select }: { readonly row: Row; readonly select: (key: str
     return null;
   }
 
-  const rows: readonly ListRow[] = row.inputs.map((input, index) => lineOf(`${String(index)}:${input.name}`, input.known === 'missing' ? MISSING.label : input.label, input.face, `Input ${input.name}`, input.key, select));
+  const rows: readonly ListRow[] = row.inputs.map((input, index) => lineOf(`${String(index)}:${input.name}`, input.known === 'missing' ? MISSING.label : input.label, input.face, `Input ${input.title}`, input.key, select));
   return (
     <SectionCard title="Inputs" level={3} pad count={row.inputs.length} data-cu-part="inputs">
       <ListRows label="Credentials this credential reads" rows={rows} />
@@ -161,7 +161,7 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
       return undefined;
     }
 
-    const named = (verb: string): string => (use.slot === '' ? `${verb} ${use.name}` : `${verb} ${use.name}, slot ${use.slot}`);
+    const named = (verb: string): string => (use.slot === '' ? `${verb} ${use.name}` : `${verb} ${use.name}, slot ${use.slotTitle}`);
     return (
       <>
         {use.slot === '' ? null : (
@@ -190,8 +190,8 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
   };
 
   const rows: readonly ListRow[] = [
-    ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, [use.lease ?? '', use.slot === '' ? '' : `Slot ${use.slot}`].filter((part) => part !== '').join(' \u00b7 '), '', select, asideOf(use))),
-    ...row.readBy.map((reader, index) => lineOf(`r${String(index)}:${reader.key}:${reader.input}`, reader.label, reader.face, `Input ${reader.input}`, reader.key, select)),
+    ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, [use.lease ?? '', use.slot === '' ? '' : `Slot ${use.slotTitle}`].filter((part) => part !== '').join(' \u00b7 '), '', select, asideOf(use))),
+    ...row.readBy.map((reader, index) => lineOf(`r${String(index)}:${reader.key}:${reader.input}`, reader.label, reader.face, `Input ${reader.inputTitle}`, reader.key, select)),
   ];
   // A connection the host refused to start on this credential says why, under the list: the line names the connection, and what the page words of the host's code is the message.
   const refused = row.usedBy.flatMap((use) => (use.refusal === undefined ? [] : [{ use, words: use.refusal }]));

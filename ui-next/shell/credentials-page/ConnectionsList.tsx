@@ -50,7 +50,7 @@ function DetailsCell({ row }: { readonly row: SlotRow }) {
 
 const COLUMNS: ReadonlyArray<DataTableColumn<SlotRow>> = [
   { id: 'name', header: 'Connection', fit: 'id', width: 220, lead: 24, text: (row) => row.name, sortKey: (row) => row.name.toLowerCase(), cell: (row) => <NameCell row={row} /> },
-  { id: 'slot', header: 'Slot', fit: 'fixed', width: 120, sortKey: (row) => row.slot, cell: (row) => (row.slot === '' ? <MissingValue name="No slot" /> : <Clipped>{row.slot}</Clipped>) },
+  { id: 'slot', header: 'Slot', fit: 'fixed', width: 150, sortKey: (row) => row.slotTitle.toLowerCase(), cell: (row) => (row.slot === '' ? <MissingValue name="No slot" /> : <Clipped>{row.slotTitle}</Clipped>) },
   { id: 'credential', header: 'Credential', fit: 'flex', width: 160, sortKey: (row) => row.label.toLowerCase(), cell: (row) => (row.bound === undefined ? <MissingValue name="No credential" /> : <Clipped>{row.label}</Clipped>) },
   { id: 'state', header: 'State', fit: 'fixed', width: 150, sortKey: (row) => row.face.word, cell: (row) => <Status role={row.face.role}>{row.face.word}</Status> },
   { id: 'details', header: 'Details', hideHeader: true, fit: 'fixed', width: 36, cell: (row) => <DetailsCell row={row} /> },

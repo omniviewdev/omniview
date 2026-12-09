@@ -26,7 +26,7 @@ export const NO_WORDS: Presentation = {
 };
 
 /**
- * The words of what was read: the declarations of each plugin, by its id, and the issuers the plugins declare. A type is titled once for all plugins (a plugin-owned type is named by its owner's namespace and a canonical one is the SDK's, so the same id reads the same wherever it is
+ * The words of what was read: the declarations of each plugin, by its id, and the issuers the plugins declare. A type is titled once for all plugins (a type of a plugin's own is named under its owner and a canonical one is the SDK's, so the same id reads the same wherever it is
  * declared); a slot is its plugin's, and an issuer and its inputs are the issuer's. What was not read, or that its plugin states no title for, is the page's own.
  */
 export function presentationOf(declared: ReadonlyMap<string, Declared>, issuers: readonly IssuerFacts[]): Presentation {

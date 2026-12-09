@@ -67,7 +67,7 @@ export function outcomeOf(verb: Verb, result: BindAnswer['result'], stopped: boo
 }
 
 /** The slots of a plugin that take a credential of this type, in the order the plugin declares them. */
-export const slotsFor = (slots: readonly SlotDeclaration[], type: string): readonly SlotDeclaration[] => slots.filter((slot) => slot.accepts.includes(type));
+export const slotsFor = <S extends Pick<SlotDeclaration, 'accepts'>>(slots: readonly S[], type: string): readonly S[] => slots.filter((slot) => slot.accepts.includes(type));
 
 const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -75,7 +75,7 @@ const raw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
  * The credentials of a plugin that a slot takes, by name: the ones the host can read (not a record that is unreadable or damaged, not a binding whose credential is gone) of a type the slot takes. An issued credential is among them, whatever its lease says: a
  * recipe is a credential of the type its issuer makes, and one that needs attention can be bound (it is the person's to fix). The row says where each stands, for the person who chooses.
  */
-export function credentialsFor(rows: readonly Row[], plugin: string, slot: SlotDeclaration): readonly Row[] {
+export function credentialsFor(rows: readonly Row[], plugin: string, slot: Pick<SlotDeclaration, 'name' | 'accepts'>): readonly Row[] {
   return rows
     .filter((row) => row.plugin === plugin && row.form === 'credential' && slot.accepts.includes(row.type))
     .sort((a, b) => raw(a.label.toLowerCase(), b.label.toLowerCase()) || raw(a.label, b.label) || raw(a.id, b.id));

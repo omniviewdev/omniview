@@ -1,10 +1,11 @@
 import { Button, Field, FormActions, ListRows, Notice, SectionCard, Select, Sheet, TextInput, type ListRow } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
 import { claimWords, hasIssuedProblems, inputChoices, pluginsFor, problemsOfIssued, requestOf, tierWords, type IssuedDraft, type IssuerFacts } from './core/issuers';
-import { typeTitle } from './core/titles';
+import type { Declared, SlotDeclaration } from './core/entry';
+import type { Presentation } from './core/presentation';
+import { NO_SLOTS } from './core/slots';
 import type { Row } from './core/types';
-import { ISSUED } from './core/words';
-import { useSlotDeclarations } from './hooks';
+import { FORM, ISSUED } from './core/words';
 import type { CandidateAnswer, CredentialsStore } from './store';
 
 // The form that makes an issued credential: a recipe of what an issuer offers, for a plugin whose connections will use it. Kit `Sheet`, in the order a person decides: the issuer (the ones the host does not serve are listed, with why, and cannot be chosen), the plugin it is
@@ -17,7 +18,13 @@ type IssuedSheetProps = {
   readonly offering: ReadonlyArray<{ readonly id: string; readonly name: string }>;
   /** Every credential the page holds: the ones an issuer reads are the issuer's plugin's. */
   readonly rows: readonly Row[];
-  readonly store: Pick<CredentialsStore, 'candidates' | 'createIssued' | 'declared' | 'issuers'>;
+  /** What a plugin that runs declares, as the page read it: the slots that take what an issuer makes. */
+  readonly declared: (plugin: string) => Declared | undefined;
+  /** Every plugin that runs was asked, so that one with no slot for it is known to have none. */
+  readonly declaredAll: boolean;
+  /** What a type is called to a person. */
+  readonly words: Presentation;
+  readonly store: Pick<CredentialsStore, 'candidates' | 'createIssued' | 'issuers'>;
   readonly onClose: () => void;
 };
 
@@ -27,7 +34,7 @@ const NOTHING: ReadonlyMap<string, string> = new Map();
 /** The longest name, in bytes, the host keeps of a credential's label. */
 const LABEL_BYTES = 256;
 
-export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps) {
+export function IssuedSheet({ offering, rows, declared, declaredAll, words, store, onClose }: IssuedSheetProps) {
   // `null` while the host is read, `undefined` when it could not say.
   const [issuers, setIssuers] = useState<readonly IssuerFacts[] | undefined | null>(null);
   const [issuerKey, setIssuerKey] = useState('');
@@ -43,7 +50,7 @@ export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps
   const [tried, setTried] = useState(false);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
-  const declarations = useSlotDeclarations(store, offering, true);
+  const slotsOf = (id: string): readonly SlotDeclaration[] => declared(id)?.slots ?? NO_SLOTS;
 
   useEffect(() => {
     let live = true;
@@ -80,7 +87,7 @@ export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps
   }, [served, asked, store]);
 
   const answer = answered?.key === asked ? answered.answer : undefined;
-  const plugins = served === undefined ? [] : pluginsFor(served, offering, declarations.slotsOf);
+  const plugins = served === undefined ? [] : pluginsFor(served, offering, slotsOf);
   const takers = plugins.filter((candidate_) => candidate_.takes);
   const chosenPlugin = plugins.find((candidate_) => candidate_.id === plugin && candidate_.takes) ?? (takers.length === 1 ? takers[0] : undefined);
   const choicesOf = (accepts: readonly string[]): readonly Row[] => (served === undefined ? [] : inputChoices(rows, served.plugin, accepts));
@@ -94,7 +101,7 @@ export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps
       : issuers === undefined ? ISSUED.unread
         : issuers.length === 0 ? ISSUED.nothing
           : served === undefined ? ISSUED.choose.issuer
-            : !declarations.read ? ISSUED.reading
+            : !declaredAll ? ISSUED.reading
               : chosenPlugin === undefined ? (takers.length === 0 ? ISSUED.noSlot : ISSUED.choose.plugin)
                 : answer === undefined ? ISSUED.candidates.asking
                   : answer.kind === 'failed' ? ISSUED.candidates.failed
@@ -105,7 +112,7 @@ export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps
     // Another issuer is another set of settings and inputs, and another list of candidates: what was typed or chosen for the one is not carried to the other.
     setIssuerKey(next);
     setCandidate('');
-    setParameters(NOTHING);
+    setParameters(new Map((issuers === null || issuers === undefined ? [] : issuers.find((listed) => listed.key === next)?.parameters ?? []).filter((parameter) => parameter.initial !== '').map((parameter): [string, string] => [parameter.name, parameter.initial])));
     setInputs(NOTHING);
     setFailure(undefined);
   };
@@ -164,20 +171,20 @@ export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps
       {issuers === null || issuers === undefined || issuers.length === 0 ? null : (
         <>
           <SectionCard title={ISSUED.sections.issuer} level={3} pad>
-            <Field label={ISSUED.fields.issuer} required>
+            <Field label={ISSUED.fields.issuer} required help={issuer === undefined || issuer.description === '' ? undefined : issuer.description}>
               <Select
                 value={issuer?.key ?? ''}
                 onValueChange={chooseIssuer}
                 options={issuers.map((listed) => ({
                   value: listed.key,
-                  label: `${issuerName(listed.plugin)} \u00b7 ${listed.issuer} \u00b7 ${typeTitle(listed.produces)}${listed.serving ? '' : ` (${ISSUED.reasons[listed.reason] ?? ISSUED.reasons.unknown ?? ''})`}`,
+                  label: `${issuerName(listed.plugin)} \u00b7 ${listed.title} \u00b7 ${words.typeTitle(listed.produces)}${listed.serving ? '' : ` (${ISSUED.reasons[listed.reason] ?? ISSUED.reasons.unknown ?? ''})`}`,
                   disabled: !listed.serving,
                 }))}
                 placeholder={ISSUED.pick.issuer}
               />
             </Field>
             {served === undefined ? null : (
-              <Field label={ISSUED.fields.plugin} required help={takers.length === 0 && declarations.read ? ISSUED.noSlot : undefined}>
+              <Field label={ISSUED.fields.plugin} required help={takers.length === 0 && declaredAll ? ISSUED.noSlot : undefined}>
                 <Select
                   value={chosenPlugin?.id ?? ''}
                   onValueChange={setPlugin}
@@ -213,14 +220,21 @@ export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps
             <SectionCard title={ISSUED.sections.settings} level={3} pad>
               {served.parameters.map((parameter) => {
                 const problem = tried ? problems?.parameters.get(parameter.name) : undefined;
+                const value = parameters.get(parameter.name) ?? '';
+                const change = (next: string): void => {
+                  setParameters((current) => new Map(current).set(parameter.name, next));
+                };
+
+                // A value the issuer's choices do not list (a default of its own, or one carried over) is still what the field holds, and it says so.
+                const held = value === '' || parameter.choices.some((choice) => choice.value === value) ? parameter.choices : [...parameter.choices, { value, label: value }];
+                const hint = parameter.placeholder === '' ? undefined : parameter.placeholder;
                 return (
-                  <Field key={parameter.name} label={parameter.name} required={parameter.required} aside={parameter.format === '' ? undefined : parameter.format} lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
-                    <TextInput
-                      value={parameters.get(parameter.name) ?? ''}
-                      onValueChange={(next) => {
-                        setParameters((current) => new Map(current).set(parameter.name, next));
-                      }}
-                    />
+                  <Field key={parameter.name} label={parameter.label} required={parameter.required} aside={parameter.format === '' ? undefined : parameter.format} help={parameter.help === '' ? undefined : parameter.help} lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
+                    {parameter.choices.length === 0 ? (
+                      <TextInput value={value} onValueChange={change} placeholder={hint} />
+                    ) : (
+                      <Select value={value} onValueChange={change} options={parameter.required ? held : [{ value: '', label: FORM.none }, ...held]} placeholder={hint} />
+                    )}
                   </Field>
                 );
               })}
@@ -232,7 +246,7 @@ export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps
                 const choices = choicesFor(input.name);
                 const problem = tried ? problems?.inputs.get(input.name) : undefined;
                 return (
-                  <Field key={input.name} label={input.name} required help={choices.length === 0 ? ISSUED.noInput : undefined} lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
+                  <Field key={input.name} label={input.title} required help={choices.length === 0 ? ISSUED.noInput : input.description === '' ? undefined : input.description} lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
                     <Select
                       value={inputs.get(input.name) ?? ''}
                       onValueChange={(next) => {

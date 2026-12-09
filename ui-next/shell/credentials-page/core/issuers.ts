@@ -177,7 +177,7 @@ export const tierWords = (tier: { readonly scale: string; readonly ordinal: numb
 export const claimWords = (claim: { readonly kind: string; readonly value: string }): string => (claim.kind === '' ? claim.value : claim.value === '' ? claim.kind : `${claim.kind}: ${claim.value}`);
 
 /** The plugins a credential of this issuer may be made for: the ones that have a slot that takes the type the issuer makes. The others are listed with why. */
-export function pluginsFor(issuer: IssuerFacts, offering: ReadonlyArray<{ readonly id: string; readonly name: string }>, slotsOf: (plugin: string) => readonly SlotDeclaration[]): ReadonlyArray<{ readonly id: string; readonly name: string; readonly takes: boolean }> {
+export function pluginsFor(issuer: IssuerFacts, offering: ReadonlyArray<{ readonly id: string; readonly name: string }>, slotsOf: (plugin: string) => ReadonlyArray<Pick<SlotDeclaration, 'accepts'>>): ReadonlyArray<{ readonly id: string; readonly name: string; readonly takes: boolean }> {
   return offering.map((plugin) => ({ ...plugin, takes: slotsFor(slotsOf(plugin.id), issuer.produces).length > 0 }));
 }
 

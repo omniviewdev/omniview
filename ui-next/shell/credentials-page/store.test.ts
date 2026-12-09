@@ -112,7 +112,7 @@ describe('what the store reads when it is shown', () => {
     await idle(store);
     // The damaged record of Atlas's bindings is named by asking each connection the window lists for it.
     expect(names(twin)).toEqual([
-      'plugins', 'status',
+      'plugins', 'status', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers',
       'credentials:atlas', 'bindings:atlas:', 'bindings:atlas:production', 'bindings:atlas:staging', 'bindings:atlas:review', 'bindings:atlas:sandbox',
       'credentials:borealis', 'bindings:borealis:',
       'credentials:cirrus', 'bindings:cirrus:',
@@ -120,6 +120,32 @@ describe('what the store reads when it is shown', () => {
     ]);
     expect(snapshot(store)).toMatchObject({ loaded: true, inventory: 'ready', plugins: 4, statusFailed: false, panel: undefined, body: { kind: 'list' } });
     expect(snapshot(store).rows).toHaveLength(16);
+  });
+
+  it('reads what each plugin that runs declares, and the issuers, with the inventory, and says a type, a slot, an issuer and an input by the words they declare', async () => {
+    const declared = {
+      reason: '',
+      maxLabelBytes: 256,
+      types: [{ id: 'core.bearer/v1', title: 'Deploy token', fields: [] }],
+      slots: [{ name: 'api', accepts: ['core.bearer/v1'], title: 'API access', description: 'Reaches the deploy API.' }],
+    };
+    const { store, show } = setup({
+      ...filled(NOW),
+      declarations: { atlas: declared },
+      issuers: [{ plugin: 'delta-vault', issuer: 'tokens', produces: 'core.bearer/v1', serving: true, reason: '', title: 'Short-lived tokens', parameters: [], inputs: [{ name: 'login', accepts: ['delta.login/v1'], title: 'Vault login' }] }],
+    });
+    show();
+    await idle(store);
+    const { words, declared: read, declaredAll } = snapshot(store);
+    expect(read('atlas')?.slots).toEqual([{ name: 'api', accepts: ['core.bearer/v1'], title: 'API access', description: 'Reaches the deploy API.' }]);
+    expect(declaredAll).toBe(true);
+    expect(words.typeTitle('core.bearer/v1')).toBe('Deploy token');
+    expect(words.slotTitle('atlas', 'api')).toBe('API access');
+    expect(words.issuerTitle('delta-vault', 'tokens')).toBe('Short-lived tokens');
+    expect(words.inputTitle('delta-vault', 'tokens', 'login')).toBe('Vault login');
+    // What no plugin declared words for is the page's own, or the name it is asked by.
+    expect(words.slotTitle('atlas', 'other')).toBe('other');
+    expect(words.issuerTitle('delta-vault', 'other')).toBe('other');
   });
 
   it('has one call pending at a time, however many plugins there are', async () => {
@@ -326,7 +352,7 @@ describe('what the host says changed', () => {
     clock.fire(COALESCE_MS);
     await idle(store);
     // Atlas holds issued credentials, which are read again as well (the next test says why).
-    expect(names(twin).slice(before)).toEqual(['plugins', 'credentials:atlas', 'credentials:epsilon', 'bindings:epsilon:']);
+    expect(names(twin).slice(before)).toEqual(['plugins', 'declarations:epsilon', 'issuers', 'credentials:atlas', 'credentials:epsilon', 'bindings:epsilon:']);
     expect(snapshot(store).plugins).toBe(4);
   });
 
@@ -382,7 +408,7 @@ describe('what the host says changed', () => {
     await turns(2);
     expect(snapshot(store).rows).toHaveLength(0);
     await idle(store);
-    expect(names(twin).slice(before, before + 2)).toEqual(['status', 'credentials:atlas']);
+    expect(names(twin).slice(before, before + 6)).toEqual(['status', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers', 'credentials:atlas']);
     expect(snapshot(store).rows).toHaveLength(0);
   });
 
@@ -736,9 +762,9 @@ describe('a read that waits', () => {
     expect(snapshot(store)).toMatchObject({ waiting: false, reading: false, cancelled: true, problems: [] });
     expect(twin.pending()).toBe(0);
     expect(clock.pending()).toBe(0);
-    expect(names(twin)).toEqual(['plugins', 'status', 'credentials:atlas']);
+    expect(names(twin)).toEqual(['plugins', 'status', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers', 'credentials:atlas']);
     await turns();
-    expect(twin.calls).toHaveLength(3);
+    expect(twin.calls).toHaveLength(7);
   });
 
   it('reads again when a person asks after stopping, and the notice of the stop goes', async () => {
@@ -765,7 +791,7 @@ describe('a read that waits', () => {
     await turns();
     clock.fire(COALESCE_MS);
     await turns();
-    expect(names(twin).filter((call) => call.includes('borealis'))).toEqual([]);
+    expect(names(twin).filter((call) => call.includes('borealis') && !call.startsWith('declarations'))).toEqual([]);
   });
 });
 
@@ -866,7 +892,7 @@ describe('the reset of the credential store', () => {
     await done;
     expect(snapshot(store)).toMatchObject({ resetting: false, reset: 'done', status: { usable: true } });
     await idle(store);
-    expect(names(twin).slice(before)).toEqual(['plugins', 'status', 'credentials:atlas', 'bindings:atlas:', 'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:']);
+    expect(names(twin).slice(before)).toEqual(['plugins', 'status', 'declarations:atlas', 'declarations:borealis', 'declarations:delta-vault', 'issuers', 'credentials:atlas', 'bindings:atlas:', 'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:']);
     expect(snapshot(store)).toMatchObject({ reset: 'done', rows: [], body: { kind: 'panel', panel: { id: 'reset' } } });
   });
 

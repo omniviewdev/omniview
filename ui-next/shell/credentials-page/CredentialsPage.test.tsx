@@ -767,9 +767,9 @@ describe('what the page never does', () => {
     expect(screen.queryAllByRole('menuitem')).toEqual([]);
   });
 
-  it('reads no more than the status, the plugins, and the lists, and calls the reset only for a person who confirmed it', async () => {
+  it('reads no more than the status, the plugins, what they declare, and the lists, and calls the reset only for a person who confirmed it', async () => {
     const { twin } = await drawn();
-    expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual(['bindings', 'credentials', 'plugins', 'status']);
+    expect([...new Set(twin.calls.map((call) => call.name))].sort()).toEqual(['bindings', 'credentials', 'declarations', 'issuers', 'plugins', 'status']);
   });
 });
 
@@ -1332,7 +1332,7 @@ describe('entering a credential', () => {
     expect(document.body.innerHTML).not.toContain(SECRET);
   });
 
-  it('asks for the plugin first: none is chosen for the person, nothing is read for it, and Create says what to do', async () => {
+  it('asks for the plugin first: none is chosen for the person, the sheet reads nothing for it, and Create says what to do', async () => {
     const { twin } = await drawn();
     press('New credential');
     await flush();
@@ -1342,10 +1342,10 @@ describe('entering a credential', () => {
     expect(within(sheet).queryByRole('combobox', { name: /^Type/ })).toBeNull();
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a plugin.');
-    expect(twin.calls.filter((call) => call.name === 'declarations')).toEqual([]);
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
     choose(within(sheet).getByRole('combobox', { name: /^Plugin/ }), 'Atlas Deploy');
     await flush();
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas']);
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault', 'atlas']);
     expect(within(sheetOf('New credential')).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose a type.');
   });
 
@@ -1393,7 +1393,8 @@ describe('entering a credential', () => {
     const sheet = sheetOf('New credential');
     expect(within(sheet).queryByRole('combobox', { name: /^Plugin/ })).toBeNull();
     expect(within(sheet).getByRole('combobox', { name: /^Type/ })).toBeInTheDocument();
-    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas']);
+    // The page read each plugin's declarations with the inventory, and the sheet reads the one it enters for again: what is entered is what the plugin declares now.
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'atlas']);
   });
 
   it('says what is missing beside the command that is off, one thing at a time in the order the form is drawn, and sends nothing', async () => {
@@ -2427,10 +2428,10 @@ describe('the slots of each connection', () => {
 
   const credentialBox = (sheet: HTMLElement): HTMLSelectElement => within(sheet).getByRole<HTMLSelectElement>('combobox', { name: /^Credential/ });
 
-  it('opens on the credentials, goes between the two sides with the header\'s commands, and reads what each plugin declares only when the connections are shown', async () => {
+  it('opens on the credentials, goes between the two sides with the header\'s commands, and reads what each plugin declares once, whichever side is shown', async () => {
     const { twin } = await drawn();
     expect(screen.queryByRole('region', { name: 'Connections' })).toBeNull();
-    expect(twin.calls.filter((call) => call.name === 'declarations')).toEqual([]);
+    expect(twin.calls.filter((call) => call.name === 'declarations').map((call) => call.plugin)).toEqual(['atlas', 'borealis', 'delta-vault']);
     press('Connections');
     await flush();
     expect(slotsTable()).toBeInTheDocument();

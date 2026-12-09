@@ -1,7 +1,6 @@
 import { Button, EmptyState, InspectorPanel, KeyValue, Notice, type KeyValueRow } from '@omniviewdev/kit';
 import type { BindMode, Target } from './BindSheet';
 import type { SlotRow } from './core/slots';
-import { typeTitle } from './core/titles';
 import { SLOTS } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { statusOf } from './Detail';
@@ -12,7 +11,7 @@ import { PluginMarkIcon, useMark } from './marks';
 
 type DetailProps = { readonly row: SlotRow | undefined; readonly onBind: (mode: BindMode) => void; readonly onClose: () => void };
 
-const targetOf = (row: SlotRow): Target => ({ connection: row.connection, slot: row.slot, name: row.name, connected: row.connected });
+const targetOf = (row: SlotRow): Target => ({ connection: row.connection, slot: row.slot, slotTitle: row.slotTitle, name: row.name, connected: row.connected });
 
 export function SlotDetail({ row, onBind, onClose }: DetailProps) {
   const mark = useMark(row?.plugin ?? '');
@@ -30,8 +29,9 @@ export function SlotDetail({ row, onBind, onClose }: DetailProps) {
           ),
         },
         { label: SLOTS.facts.connection, value: row.name },
-        ...(row.slot === '' ? [] : [{ label: SLOTS.facts.slot, value: row.slot, mono: true }]),
-        ...(row.accepts.length === 0 ? [] : [{ label: SLOTS.facts.takes, value: row.accepts.map((id) => typeTitle(id)).join(', ') }]),
+        ...(row.slot === '' ? [] : [{ label: SLOTS.facts.slot, value: row.slotTitle, mono: row.slotTitle === row.slot }]),
+        ...(row.slotNote === '' ? [] : [{ label: 'Used for', value: row.slotNote }]),
+        ...(row.takes.length === 0 ? [] : [{ label: SLOTS.facts.takes, value: row.takes.join(', ') }]),
         ...(row.bound === undefined ? [] : [{ label: SLOTS.facts.credential, value: row.label }]),
       ];
 

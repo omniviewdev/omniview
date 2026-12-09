@@ -58,15 +58,24 @@ WebKit, 1440 x 900, Void, the parts page: `CUG-assets/kit/ChoiceCards-<Example>-
 
 - 2026-12-09: worktree made from `origin/main`, packages built; the study, the owner's screenshots of the earlier app and `docs/ui-next/AGENTS.md` read. The host and the kit are plugin-agnostic and the vocabulary guard (`packages/kit/eslint/vocabulary.mjs`) refuses the Kubernetes words in `ui-next/` and the kit, so the study's Kubernetes group and kinds are named for what they are (a cluster's API) and a declared category the page has no word for is titled by its id read as words.
 - 2026-12-09: PR 1 written (kit): `ChoiceCards`, two glyphs, examples, tests, the form probe's `choicecards` section and eight negative controls, docs guidance, API report.
+- 2026-12-09: PR 2 written (page): the store reads what the plugins declare and the issuers, and the page says a type, a slot, an issuer, a setting and an input by the words its plugin declares.
 
-## PR 2 (declared words): work in progress, saved on `wip/credentials-declared-words`
+## PR 2 (declared words): what changes
 
-Not finished and not a pull request: the branch does not type-check yet (the tests that build a `SlotDeclaration` by hand need its two new members, and the store tests' call sequences gain the declarations reads). Done: `core/types.ts` (`WireDeclarations.slots` and `WireIssuer` carry the declared title, description, and each parameter's label, help, example, default, order and choices; `UsedBy.slotTitle`, `InputUse.title`, `ReadBy.inputTitle`, `Row.issuerTitle`), `core/entry.ts` (`SlotDeclaration` has `title` (its name where none is declared) and `description`; `choicesOf`, `SAY` and `MAX_CHOICES` are exported), `core/issuers.ts` (`IssuerFacts` has `title`, `description`, `IssuerParameter[]` in the order a form shows them, `IssuerInput[]`), `core/presentation.ts` (`Presentation`, `NO_WORDS`, `presentationOf(declared, issuers)`: the declared words first, the page's own after, the id or name last).
+The page says a type, a slot, an issuer, an issuer's setting and an input by the words its plugin declares (the SDK's presentation: titles, descriptions, labels, help, examples, defaults, order, choices), then by its own words (`core/titles.ts`), then by the id or the name it is asked by.
 
-Left, in this order:
+- The store reads what each plugin that runs declares (`GetCredentialDeclarations`) and the issuers (`ListCredentialIssuers`) in `readAll` (the store usable, or a person asked) and for a plugin that is new in `readInventory`, keeps them across reads (a plugin that stops keeps its words) and puts them in the snapshot: `words`, `declared(plugin)`, `declaredAll`. A read that fails leaves what the page had and tells nobody: the words are not what a person came for.
+- `core/presentation.ts`: `Presentation` (`typeTitle`, `slotTitle`, `issuerTitle`, `inputTitle`), `NO_WORDS`, `presentationOf`. A type is titled once for all plugins, by the first that declares it; a slot by its plugin; an issuer and its inputs by the issuer.
+- `core/model.ts` and `core/slots.ts`: `typeWord` is the declared title; `UsedBy.slotTitle`, `InputUse.title`, `ReadBy.inputTitle`, `Row.issuerTitle`, `SlotRow.slotTitle`, `slotNote`, `takes`.
+- Views: the Slot column, its filter and search; the slot's detail (what it is for, what it takes by type title); the detail's Lease, Inputs and Used by; the bind sheet's slot choice and fact; the issued sheet (the issuer by title with its line, each setting by label with its help, example, default, choices and order, each input by title).
+- `hooks.ts` `useSlotDeclarations` goes: the connections' side and the issued sheet read the snapshot's. The read contract moved with it: the page reads the status, the plugins, what they declare, the issuers and the lists, and the tests that said nothing is read for declarations until a sheet or the connections' side is shown say what is read now. The sheets that enter a credential and bind a slot still read a plugin's declarations again when they open: what is entered is what the plugin declares now.
 
-1. `core/model.ts`: thread a `Presentation` (default `NO_WORDS`) through `rowsOfAll`, `rowsOf`, `credentialRow`, `bindingUse`, `usesOf`, `chainOf` and `inputsOf`: `typeWord` from `typeTitle`, `UsedBy.slotTitle`, `InputUse.title`, `ReadBy.inputTitle`, `Row.issuerTitle`.
-2. `store.ts`: keep `declared` (by plugin) and the issuer list; read them for every running plugin in `readAll` before the lists (store usable, or a person asked) and in `readInventory` (store usable), so a plugin that starts is read; `presentationOf` them; pass it to `rowsOfAll`; the snapshot gets `declared(plugin)` and `declaredAll`. `hooks.ts` `useSlotDeclarations` goes (ConnectionsView and IssuedSheet read the snapshot's).
-3. `core/slots.ts`, `SlotDetail.tsx`, `ConnectionsList.tsx`, `catalog.ts`: the slot by its title (column, filter, search), what it takes by type titles, its description.
-4. `Detail.tsx` (the issuer's title in Lease, input and slot titles in Inputs and Used by), `BindSheet.tsx` (slot options and fact by title), `IssuedSheet.tsx` (issuer by title with its line, each setting by label with its help, example, default, choices and order, each input by title).
-5. `testing.ts`: slot and issuer presentation in the `presented` world, and the probe's `presented` scene reads the list, the detail, the slots, the issuer sheet and the bind sheet; tests for each.
+## What ran (PR 2)
+
+- `pnpm exec tsc -p tsconfig.app.json --noEmit` and `-p tsconfig.test.json --noEmit`: rc 0.
+- `pnpm exec vitest run ui-next/shell/credentials-page` (the VM pool): 20 files, 565 tests pass. New: `core/presentation.test.ts` (words before the page's own, the same slot name in two plugins and the same input name in two issuers kept apart, the first declaration of a type wins, a slot row's title, note and types), `core/entry.test.ts`, `core/issuers.test.ts`, `core/model.test.ts` (the words reach the row, the chain and the issuer), `store.test.ts` (the store reads both and says the words). The fourteen tests that pinned the old read sequence say the new one.
+- `pnpm exec eslint ui-next/shell/credentials-page`: clean.
+
+## Not verified (PR 2)
+
+- The credentials probe's `presented` scene (`testing.ts`) was not extended with slot and issuer words: the twin's default fixtures declare none, so the probe's text is unchanged, and the words are covered by the unit, store and page tests above and by the gallery's scenes in the next pull request.
