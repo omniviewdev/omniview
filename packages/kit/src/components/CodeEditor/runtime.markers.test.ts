@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import type { CodeEditorMarker, CodeEditorProps } from './editorState';
 
-// The source surface over an editor that is a fake: what it does with the markers a caller supplies, with the command that runs, and with whether long lines wrap.
+// The source surface over an editor that is a fake: what it does with the markers a caller supplies, with the command that runs, with the place a caller asks it to select, and with whether long lines wrap.
 
 type Lease = ReturnType<typeof fakeLease>;
 
@@ -20,6 +20,8 @@ const vendor = vi.hoisted(() => {
     setModel: vi.fn(),
     layout: vi.fn(),
     focus: vi.fn(),
+    setSelection: vi.fn(),
+    revealRangeInCenterIfOutsideViewport: vi.fn(),
     dispose: vi.fn(),
   };
   return { leases, actions, widget, setModelMarkers: vi.fn() };
@@ -45,10 +47,20 @@ vi.mock('./presentation', () => ({ createPresentation: vi.fn() }));
 function fakeLease(text: string) {
   const watch: { change?: () => void } = {};
   return {
-    model: { uri: { toString: () => 'inmemory://ov-editor/1.text' }, pushStackElement: vi.fn(), onDidChangeContent: (listener: () => void) => {
-      watch.change = listener;
-      return { dispose: vi.fn() };
-    } },
+    model: {
+      uri: { toString: () => 'inmemory://ov-editor/1.text' },
+      pushStackElement: vi.fn(),
+      getValueLength: () => text.length,
+      // The line and the column of an offset, one-based, as the editor's model says them.
+      getPositionAt: (offset: number) => {
+        const lines = text.slice(0, offset).split('\n');
+        return { lineNumber: lines.length, column: (lines.at(-1)?.length ?? 0) + 1 };
+      },
+      onDidChangeContent: (listener: () => void) => {
+        watch.change = listener;
+        return { dispose: vi.fn() };
+      },
+    },
     muted: false,
     text: () => text,
     configure: vi.fn(() => true),
@@ -178,6 +190,59 @@ describe('the command that runs, in the source editor', () => {
     (vendor.widget.onDidCompositionEnd.mock.calls[0] as unknown as [() => void])[0]();
     action?.run();
     expect(onRun).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the place a caller asks the source editor to select', () => {
+  const TEXT = 'MATCH (n)\nRETURN n\nLIMIT 25';
+  const LIMIT = { start: TEXT.indexOf('LIMIT'), end: TEXT.length };
+
+  it('selects it, shows it and takes the focus: the units become a line and a column', () => {
+    surface(props({ value: TEXT, select: LIMIT }));
+
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
+    expect(vendor.widget.setSelection).toHaveBeenCalledWith({ startLineNumber: 3, startColumn: 1, endLineNumber: 3, endColumn: 9 });
+    expect(vendor.widget.revealRangeInCenterIfOutsideViewport).toHaveBeenCalledWith({ startLineNumber: 3, startColumn: 1, endLineNumber: 3, endColumn: 9 });
+    expect(vendor.widget.focus).toHaveBeenCalled();
+  });
+
+  it('selects what spans lines as one range', () => {
+    surface(props({ value: TEXT, select: { start: 6, end: TEXT.indexOf('\nLIMIT') } }));
+
+    expect(vendor.widget.setSelection).toHaveBeenCalledWith({ startLineNumber: 1, startColumn: 7, endLineNumber: 2, endColumn: 9 });
+  });
+
+  it('asks again for a new request, even for the same place, and never for the one it has answered', () => {
+    const { made } = surface(props({ value: TEXT, select: LIMIT }));
+    made.update(props({ value: TEXT, select: LIMIT }), true);
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
+
+    made.update(props({ value: TEXT, select: { ...LIMIT } }), true);
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(2);
+    made.update(props({ value: TEXT }), true);
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends a range that goes past the text at the end of it, and begins one before it at the start', () => {
+    surface(props({ value: TEXT, select: { start: -4, end: TEXT.length + 100 } }));
+
+    expect(vendor.widget.setSelection).toHaveBeenCalledWith({ startLineNumber: 1, startColumn: 1, endLineNumber: 3, endColumn: 9 });
+  });
+
+  it('reads the range from the text as the caller sent it with the request: the text is in sync first', () => {
+    const { made, lease } = surface(props({ value: TEXT }));
+    made.update(props({ value: `${TEXT} `, select: LIMIT }), true);
+
+    expect(lease.sync).toHaveBeenCalledTimes(2);
+    expect(vendor.widget.setSelection).toHaveBeenCalledTimes(1);
+    expect(lease.sync.mock.invocationCallOrder.at(-1)).toBeLessThan(vendor.widget.setSelection.mock.invocationCallOrder[0] ?? 0);
+  });
+
+  it('does nothing while the editor is not the one that is shown', () => {
+    const { made } = surface(props({ value: TEXT }));
+    made.update(props({ value: TEXT, select: LIMIT }), false);
+
+    expect(vendor.widget.setSelection).not.toHaveBeenCalled();
   });
 });
 

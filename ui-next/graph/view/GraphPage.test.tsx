@@ -142,7 +142,7 @@ describe('the Graph page: the Legend', () => {
     expect(screen.queryByRole('button', { name: 'About this page' })).toBeNull();
     const legend = await openLegend();
     const rows = Array.from(legend.querySelectorAll('[data-ov-part="list-row"]'));
-    expect(rows).toHaveLength(22);
+    expect(rows).toHaveLength(23);
     let lines = 0;
     for (const row of rows) {
       const name = row.querySelector('[data-ov-part="title"]')?.textContent ?? '';

@@ -1,4 +1,4 @@
-import { Badge, Icon, IconButton, ListRows, menuTrigger, Sheet, Text, tip, useMenu, type IconName } from '@omniviewdev/kit';
+import { Badge, Icon, IconButton, ListRows, menuTrigger, Sheet, StatusSummary, Text, tip, useMenu, type IconName } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import { LEGEND } from '../words';
 import styles from './Page.module.css';
@@ -55,6 +55,7 @@ const SECTIONS: readonly Section[] = [
       { id: 'cant-show', mark: glyph('circle-dashed'), words: rows.cantShow },
       { id: 'no-value', mark: '\u2014', words: rows.noValue },
       { id: 'maybe-incomplete', mark: <Badge icon="circle-dashed" tone="warning" label={rows.maybeIncomplete.name} focusable={false} />, words: rows.maybeIncomplete },
+      { id: 'limit-reached', mark: <StatusSummary label={rows.limitReached.name} items={[{ value: '500+', tone: 'warning' }]} />, words: rows.limitReached },
     ],
   },
 ];

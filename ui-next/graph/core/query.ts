@@ -1,15 +1,19 @@
 import type { BadgeProps, StatusSummaryItem } from '@omniviewdev/kit';
 import type { GraphHistoryCatalog, GraphHistoryCatalogEntry } from '@omniviewdev/runtime/models';
-import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, relationshipWord, STATEMENT, STATUS_LINE } from '../words';
+import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, relationshipWord, STATEMENT } from '../words';
 import type { Carrier } from './carriers';
+import { instantOfWire } from './envelope';
 import { pairsOf, type Join, type Pair } from './joins';
-import { STATEMENT_ROWS, type GraphSnapshot } from './model';
+import { asOfOf, limitOf } from './language/clauses';
+import type { GraphSnapshot } from './model';
 import { kindHintsOf, quoted, withToken } from './names';
 import type { Say } from './present';
 import type { Problem } from './problem';
+import { moreRowsOf, STATEMENT_PAGE, STATEMENT_SIZES, type More } from './statement';
+import type { QueryState } from './types';
 
-// What the Advanced view says, as data the views draw: the examples and the lists of what is recorded for the pane beside the statement, what the page notes about an answer (cut, partial, a time that was not applied, a statement that changed after it
-// ran) as marks with a name and a sentence, the line under the result, and the facts of a failure. All pure, like `present.ts`: every state of the view is a case here and is tested here.
+// What the Query view says, as data the views draw: the examples and the lists of what is recorded for the pane beside the statement, what the page notes about an answer (cut, partial, a kind named by its label) as marks with a name and a sentence, the footer under the result
+// (the count, what the statement's own LIMIT held, what Load more can do, the time and how long it took), what the toolbar says of a statement that was edited since it ran, and the facts of a failure. All pure, like `present.ts`: every state of the view is a case here and is tested here.
 
 // ---- What is recorded, and examples to start from ----
 
@@ -71,21 +75,21 @@ function carrierOf(catalog: GraphHistoryCatalog, carriers: readonly Carrier[]): 
 
 /**
  * Statements to start from, made from what the history holds so that each of them reads something that is there: some resources of any kind, the most numerous kind, a kind that is joined and what it is joined to, the most numerous
- * relationship between two kinds, and the most numerous label key from a kind that carries it. A statement that filters by the name of a relationship is fine; none filters or orders by a relationship's label, which the history refuses. Each is
- * bounded by its own `LIMIT`.
+ * relationship between two kinds, and the most numerous label key from a kind that carries it. A statement that filters by the name of a relationship is fine; none filters or orders by a relationship's label, which the history refuses. None of them
+ * has a `LIMIT` of its own, except the one that starts from no kind (which the history refuses without one): a `LIMIT` in an example would make the footer of its answer read as a cut that the page made, and the page size is the bound of the others.
  */
 export function examplesOf(catalog: GraphHistoryCatalog, joins: readonly Join[], carriers: readonly Carrier[], kindName: (type: string) => string): readonly Example[] {
   const examples: Example[] = [{ id: 'some', ...CATALOGUE.example.some, text: 'MATCH (n) RETURN n LIMIT 25' }];
   const kind = mostOf(catalog.types);
   if (kind !== undefined) {
-    examples.push({ id: 'list', ...CATALOGUE.example.list(kindName(kind.name)), text: `MATCH (n:${quoted(kind.name)}) RETURN n.name AS name, n.scope AS scope LIMIT 50` });
+    examples.push({ id: 'list', ...CATALOGUE.example.list(kindName(kind.name)), text: `MATCH (n:${quoted(kind.name)}) RETURN n.name AS name, n.scope AS scope` });
   }
 
   const joined = startOf(catalog, pairsOf(joins));
   if (joined !== undefined) {
     examples.push(
-      { id: 'joined', ...CATALOGUE.example.joined(kindName(joined.start)), text: `MATCH (a:${quoted(joined.start)})-[r]-(b) RETURN a.name AS resource, type(r) AS relationship, b.kind AS kind, b.name AS other LIMIT 50` },
-      { id: 'relationship', ...CATALOGUE.example.relationship(relationshipWord(joined.type)), text: `MATCH (a:${quoted(joined.start)})-[r:${quoted(joined.type)}]-(b:${quoted(joined.other)}) RETURN r LIMIT 50` },
+      { id: 'joined', ...CATALOGUE.example.joined(kindName(joined.start)), text: `MATCH (a:${quoted(joined.start)})-[r]-(b) RETURN a.name AS resource, type(r) AS relationship, b.kind AS kind, b.name AS other` },
+      { id: 'relationship', ...CATALOGUE.example.relationship(relationshipWord(joined.type)), text: `MATCH (a:${quoted(joined.start)})-[r:${quoted(joined.type)}]-(b:${quoted(joined.other)}) RETURN r` },
     );
   }
 
@@ -94,7 +98,7 @@ export function examplesOf(catalog: GraphHistoryCatalog, joins: readonly Join[],
     examples.push({
       id: 'label',
       ...CATALOGUE.example.label(kindName(carried.kind), carried.key),
-      text: `MATCH (n:${quoted(carried.kind)}) WHERE n.labels.${quoted(carried.key)} IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.${quoted(carried.key)} AS value LIMIT 50`,
+      text: `MATCH (n:${quoted(carried.kind)}) WHERE n.labels.${quoted(carried.key)} IS NOT NULL RETURN n.name AS name, n.scope AS scope, n.labels.${quoted(carried.key)} AS value`,
     });
   }
 
@@ -150,7 +154,7 @@ export function catalogueOf(catalog: GraphHistoryCatalog, joins: readonly Join[]
  * and none runs by itself.
  */
 export type StatementNote = {
-  readonly id: 'changed' | 'cut' | 'partial' | 'limit' | 'instant' | `kind:${string}`;
+  readonly id: 'cut' | 'partial' | `kind:${string}`;
   readonly tone: 'info' | 'warning';
   readonly title: string;
   readonly message: string;
@@ -170,7 +174,7 @@ const MOST_OFFERS = 2;
  * would read with that token in place of the name. None while what is recorded is not read, for the page then knows no kind to name.
  */
 function kindNotesOf(state: GraphSnapshot): StatementNote[] {
-  const { view, catalog, text, changed } = state.advanced;
+  const { view, catalog, text, changed } = state.query;
   if (view.kind !== 'ready' || view.envelope.rows.length > 0 || changed || catalog.kind !== 'ready') {
     return [];
   }
@@ -184,21 +188,17 @@ function kindNotesOf(state: GraphSnapshot): StatementNote[] {
   });
 }
 
-export function statementNotesOf(state: GraphSnapshot, say: Say): readonly StatementNote[] {
-  const { view, sent, changed } = state.advanced;
-  const notes: StatementNote[] = [];
-  if (changed && view.kind !== 'idle' && view.kind !== 'running' && view.kind !== 'cancelled') {
-    notes.push({ id: 'changed', tone: 'info', title: STATEMENT.marks.changed.label, message: STATEMENT.marks.changed.description });
-  }
-
+/** What the page notes about the shown answer: the bound that cut it, what was not observed, and the kinds that a label of the statement names by another name. Nothing while no answer is shown. */
+export function statementNotesOf(state: GraphSnapshot): readonly StatementNote[] {
+  const { view, sent } = state.query;
   if (view.kind !== 'ready') {
-    return notes;
+    return [];
   }
 
   const { meta } = view.envelope;
-  notes.push(...kindNotesOf(state));
+  const notes: StatementNote[] = [...kindNotesOf(state)];
   if (meta.cut.length > 0) {
-    const answer = { rows: view.envelope.rows.length, limit: meta.maxRows ?? STATEMENT_ROWS };
+    const answer = { rows: view.envelope.rows.length, limit: meta.maxRows ?? sent?.rows ?? STATEMENT_PAGE };
     notes.push({ id: 'cut', tone: 'warning', title: limitsName(unique(meta.cut.map(causeName))), message: unique(meta.cut.map((cause) => STATEMENT.cut(cause, answer))).join(' ') });
   }
 
@@ -214,83 +214,112 @@ export function statementNotesOf(state: GraphSnapshot, say: Say): readonly State
     });
   }
 
-  if (meta.limitReached) {
-    notes.push({ id: 'limit', tone: 'info', title: STATEMENT.note.limitTitle, message: STATEMENT.note.limit });
-  }
-
-  // The time shown is a parameter of the request: the statement may read another (its own `AS OF`), or none (a procedure that reads a window), and the answer says which instant applied.
-  const asked = sent?.at ?? '';
-  if (asked !== '') {
-    if (meta.live) {
-      notes.push({ id: 'instant', tone: 'info', title: STATEMENT.note.instantTitle, message: STATEMENT.note.ignored(say.moment(asked)) });
-    } else if (meta.asOf !== '' && meta.asOf !== asked) {
-      notes.push({ id: 'instant', tone: 'info', title: STATEMENT.note.instantTitle, message: STATEMENT.note.overridden(say.moment(meta.asOf)) });
-    }
-  }
-
   return notes;
 }
 
+/** The line under the result, as the footer of the grid of a database tool is: what the answer holds and what can be done about it, and no sentence. */
+export type StatementFooter = {
+  /** The count of rows (`500+` when a bound cut them or the statement's own LIMIT held them), and a mark for each thing the answer may get wrong. */
+  readonly start: readonly StatusSummaryItem[];
+  /** The statement's own `LIMIT`, as it is written, whenever the statement that ran has one: a token that selects the clause in the editor. */
+  readonly limit: string | undefined;
+  /** The page size now chosen (the value of one of `sizes`) and the sizes there are. */
+  readonly size: string;
+  readonly sizes: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+  /** Load more: the next step of rows, or that the steps are used up. None when the rows are not what cut the answer: it is whole, or narrowing the statement is what shows more. */
+  readonly more: More | undefined;
+  /** The time the answer was read as of, and how long the read took. */
+  readonly end: readonly StatusSummaryItem[];
+};
+
 /**
- * The line under the result, with no sentence: how many rows (`5+` when a limit cut them, in the warning tone, with what cut it as its tip), a mark for what the answer may get wrong (partly observed; the statement's own limit, as the number it held the answer to) or, when it leaves out nothing, that it is complete or not known to be,
- * then, when a time of the answer is only a bound (a resource or a relationship found after a gap, or a bare instant that the answer says is one), the tilde of a range with the number of rows that hold one, the time it was read as of, a mark when the time shown was not applied, and how long the read took. A mark is a glyph with a name, and its sentence is its tip.
+ * What the line under the result holds. The count says how many rows, with a `+` when more exist: when a bound of the history cut them (in the warning tone, with the name of the bound for its tip) or when the statement's own LIMIT held them (neutral: the LIMIT
+ * is the person's own, and its token is beside the count). A mark follows for what the answer may get wrong, and none when it is complete: partly observed; maybe incomplete when it is not known to be complete and nothing says why; and, when a time of the answer is
+ * only a bound (a resource or a relationship found after a gap, or a bare instant that the answer says is one), the tilde of a range with the number of rows that hold one. The time it read as of and how long it took are muted, at the other end. A mark is a glyph
+ * with a name, and its sentence is for assistive technology. Nothing while no answer is shown.
  */
-export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly start: readonly StatusSummaryItem[]; readonly end: readonly StatusSummaryItem[] } {
-  const { view } = state.advanced;
+export function statementFooterOf(state: GraphSnapshot, say: Say): StatementFooter | undefined {
+  const { view, sent, rows: size } = state.query;
   if (view.kind !== 'ready') {
-    return { start: [], end: [] };
+    return undefined;
   }
 
   const { meta, rows } = view.envelope;
-  const notes = statementNotesOf(state, say);
-  const noted = (id: StatementNote['id']): StatementNote | undefined => notes.find((note) => note.id === id);
-  const count = STATEMENT.footerRows(rows.length);
-  const cut = noted('cut');
-  const partial = noted('partial');
-  const limit = noted('limit');
+  const notes = statementNotesOf(state);
+  const cut = notes.find((note) => note.id === 'cut');
+  const partial = notes.find((note) => note.id === 'partial');
   const marks: BadgeProps[] = [];
   if (partial !== undefined) {
     marks.push({ icon: 'circle-half', tone: 'warning', label: partial.title, description: partial.message });
   }
 
-  if (limit !== undefined) {
-    // The number the statement's own LIMIT held the answer to: the rows it has.
-    marks.push({ icon: 'sliders-horizontal', count: rows.length, label: limit.title, description: limit.message });
-  }
-
-  if (marks.length === 0 && cut === undefined) {
-    marks.push(meta.complete ? { icon: 'circle-check', ...STATEMENT.marks.complete } : { icon: 'circle-dashed', tone: 'warning', ...STATEMENT.marks.unsure });
+  // Not known to be complete and nothing says why: a bound, a part that was not observed or the statement's own LIMIT each say what was left out already.
+  if (!meta.complete && cut === undefined && partial === undefined && !meta.limitReached) {
+    marks.push({ icon: 'circle-dashed', tone: 'warning', ...STATEMENT.marks.unsure });
   }
 
   // One mark for the times that are only bounds, with the number of rows that hold a resource or a relationship with one. A cell that is a bare instant can’t carry the mark, so the answer says so as a whole (`boundedInstants`): the mark then has no number
-  // when no row is counted. It follows the mark of completeness: that nothing was left out is still true.
+  // when no row is counted.
   const { boundedRows } = view.envelope;
   if (boundedRows > 0 || meta.boundedInstants) {
     const description = [boundedRows > 0 ? STATEMENT.marks.ranges.rows : '', meta.boundedInstants ? STATEMENT.marks.ranges.instants : ''].filter((sentence) => sentence !== '').join(' ');
     marks.push({ range: true, ...(boundedRows > 0 ? { count: boundedRows } : {}), label: STATEMENT.marks.ranges.label, description });
   }
 
-  // A cut is the count itself, `5+` in the warning tone, with the name of the bound for a tip: a glyph beside it would say the same again.
-  const more = meta.cut.length > 0 || meta.limitReached;
-  const total: StatusSummaryItem = { value: more ? `${count.value}+` : count.value, label: count.label, ...(cut === undefined ? {} : { tone: 'warning' as const, detail: cut.title }) };
-  const start: StatusSummaryItem[] = [total, ...marks.map((badge): StatusSummaryItem => ({ badge }))];
+  // A bound's cut is the count itself, `500+` in the warning tone, with the name of the bound for a tip: a glyph beside it would say the same again.
+  const count = STATEMENT.footerRows(rows.length, meta.cut.length > 0 || meta.limitReached);
+  const total: StatusSummaryItem = { ...count, ...(cut === undefined ? {} : { tone: 'warning' as const, detail: cut.title }) };
   const asOf = meta.asOf === '' ? undefined : say.moment(meta.asOf);
   const end: StatusSummaryItem[] = [];
   if (meta.live) {
     end.push({ text: asOf === undefined ? STATEMENT.at.live : STATEMENT.readNow(asOf), tone: 'muted' });
-  } else if (asOf === undefined) {
-    end.push({ badge: { icon: 'circle-dashed', tone: 'warning', ...STATEMENT.marks.timeUnknown } });
-  } else {
+  } else if (asOf !== undefined) {
     end.push({ text: STATEMENT.asOf(asOf), tone: 'muted' });
   }
 
-  const instant = noted('instant');
-  if (instant !== undefined) {
-    end.push({ badge: { icon: 'clock', label: instant.title, description: instant.message } });
+  end.push({ text: STATEMENT.took(view.took), tone: 'muted' });
+  return {
+    start: [total, ...marks.map((badge): StatusSummaryItem => ({ badge }))],
+    limit: sent === undefined ? undefined : limitOf(sent.text)?.text,
+    size: String(size),
+    sizes: STATEMENT_SIZES.map((rows) => ({ value: String(rows), label: STATEMENT.pageSize.option(rows) })),
+    more: moreRowsOf(view, sent),
+    end,
+  };
+}
+
+// ---- A statement that was edited since it ran ----
+
+/** The text in the editor was edited since the answer that is shown was asked for: the answer is drawn dimmed, the toolbar says so with a pencil, and Run is the way on. Not while nothing is shown, for nothing is out of date then. */
+export function isEdited(query: QueryState): boolean {
+  return query.changed && query.view.kind !== 'idle' && query.view.kind !== 'running' && query.view.kind !== 'cancelled';
+}
+
+/** Run is the main command of the toolbar while there is something new to run: text that was edited since it ran, and text that has not run yet. While a run is in flight it is the run that is the main command (Cancel is offered beside it). */
+export function runIsPrimary(query: QueryState): boolean {
+  return query.view.kind === 'running' || query.changed || (query.sent === undefined && query.text.trim() !== '');
+}
+
+/** Whether an example that is chosen would take the place of text that has not run: it holds something, and it was edited since it ran or has never run. The page asks before it does; text that ran is in the result beside it, and is not asked about. */
+export function replacesUnrun(query: QueryState): boolean {
+  return query.text.trim() !== '' && (query.sent === undefined || query.changed);
+}
+
+/** What the toolbar says of the time a statement names itself with an `AS OF`, in place of the control for the time: `written` is for what the page can’t read as a time (a parameter, a call), which it shows as the statement writes it. */
+export type OwnTime = { readonly text: string; readonly written: boolean };
+
+export function ownTimeOf(text: string, say: Say): OwnTime | undefined {
+  const own = asOfOf(text);
+  if (own === undefined) {
+    return undefined;
   }
 
-  end.push({ text: STATUS_LINE.readIn(view.took), tone: 'muted' });
-  return { start, end };
+  const instant = own.literal === undefined ? undefined : instantOfWire(own.literal);
+  if (instant !== undefined) {
+    return { text: STATEMENT.at.shown(say.moment(instant)), written: false };
+  }
+
+  return /^now\(\s*\)$/iu.test(own.operand) ? { text: STATEMENT.at.live, written: false } : { text: own.text, written: true };
 }
 
 /** What the person who reports a failed statement needs: what failed, why in the host's words, which connection, which request. */

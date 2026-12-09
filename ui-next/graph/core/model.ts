@@ -18,14 +18,14 @@ import { cancellable, createLane, type Cancellable } from './lane';
 import { mayBeClosed, problemOf, type Problem } from './problem';
 import { entriesOf, joinTail, joinVersions, membersOf, sameNeighbourhood } from './refresh';
 import { ghostOf, sceneOf, withGhost, type Ghost, type Scene } from './scene';
-import { answerOf, failureOf, type Sent, type StatementView } from './statement';
+import { answerOf, failureOf, LIST_ROWS, moreRowsOf, STATEMENT_PAGE, STATEMENT_SIZES, type Sent, type StatementView } from './statement';
 import type { ZoneMode } from './time';
 import { isStrings } from './wire';
 import { NO_SCHEMA, sameSchema, schemaOf, type Read, type SchemaMap, type SchemaState, type SchemaView } from './schema';
 import type { WindowMemory } from './windowMemory';
 import type {
   Access,
-  AdvancedState,
+  QueryState,
   AxisView,
   CatalogView,
   Choice,
@@ -61,7 +61,7 @@ import type {
 // names of the types (the plugin's catalog), the neighbourhood, the coverage and the changes for the axis, the versions of the selected resource, and the finder.
 //
 // FOLLOWING LIVE. A graph that shows now is read again when the host says that the history of the connection changed (the `data` of its signal, through the window's follower), and on no other cause: no timer reads the history. Each part of the page that is
-// kept current (the neighbourhood, the changes and the coverage of the axis, the versions of the selected resource and of the History view, what is recorded in the Advanced view) reads again once a signal has come since its last read began and none of its reads
+// kept current (the neighbourhood, the changes and the coverage of the axis, the versions of the selected resource and of the History view, what is recorded in the Query view) reads again once a signal has come since its last read began and none of its reads
 // is in flight, so that any number of signals while a read is in flight is one more read, and never a pile. A page that is not told (the follower says it is not live, or the page is hidden and so holds nothing) reads nothing again, and reads once when it is told,
 // for what came while it was not. What the host records of the connection (the `recording` of its signal) is asked again when the host says so, which is how a history that is starting, or was cleared, is found out. The page's instant while it follows now is the instant
 // the last answer says it is complete up to (`settled`), or the clock when it names none: it moves when the page reads, and never by itself.
@@ -89,8 +89,6 @@ export const CHANGES_PAGE = 1_000;
 export const CHANGES_PAGES = 4;
 /** The depth the page uses when neither the route nor the history says one. */
 const FALLBACK_DEPTH = 2;
-/** The most rows a statement is asked for: the host's own default, which the table is made for. */
-export const STATEMENT_ROWS = 1_000;
 /** How long typing in the editor rests before the tab's memory holds what was typed. */
 export const REMEMBER_MS = 500;
 /** The longest statement the host reads, in bytes. */
@@ -129,8 +127,8 @@ export type GraphSnapshot = {
   readonly history: HistoryView;
   /** What the comparison of the graph at two times is, while the route names two: its reads, the list of changes, and what is selected in it. */
   readonly compare: CompareState;
-  /** What the Advanced view is: the statement, what came of running it, and what the history holds. */
-  readonly advanced: AdvancedState;
+  /** What the Query view is: the statement, what came of running it, and what the history holds. */
+  readonly query: QueryState;
   /** What the first open of Explore is, while Explore has nothing centred: the map of the connection's kinds, and what the pane beside it says of the connection and of the kind that is chosen on it. */
   readonly schema: SchemaState;
 };
@@ -206,18 +204,22 @@ export type GraphModel = {
   readonly setStatement: (text: string) => void;
   /** Chooses the time a statement reads as of: the time the page shows (now when it shows now), or now. */
   readonly setStatementAt: (at: UiState['statementAt']) => void;
+  /** Chooses how many rows a statement is asked for (one of `STATEMENT_SIZES`). The answer that is shown is read again with it, over the text and the time that it was read with, and it stays where it is, with its scroll, until the new one comes. */
+  readonly setStatementRows: (rows: number) => void;
+  /** Asks for the next step of rows for the answer that is shown, when the rows are what cut it and the step is not past the most the host returns. One read at a time: it does nothing while one is in flight. */
+  readonly loadMoreRows: () => void;
   /** Runs the statement in the editor over what the connection records, and ends the run before it. An empty statement is not sent. */
   readonly runStatement: () => void;
   /** Ends the run in flight: nothing is delivered for it, and the page says it was cancelled. */
   readonly cancelStatement: () => void;
-  /** Asks again for what failed: `access`, `graph`, `coverage`, `changes`, `details` or `finder`, the versions the History view reads (`history`) and the gaps among them (`gaps`), and what the Advanced view lists (`catalog`). */
+  /** Asks again for what failed: `access`, `graph`, `coverage`, `changes`, `details` or `finder`, the versions the History view reads (`history`) and the gaps among them (`gaps`), and what the Query view lists (`catalog`). */
   readonly retry: (what: 'access' | 'graph' | 'coverage' | 'changes' | 'details' | 'finder' | 'history' | 'gaps' | 'catalog') => void;
   /** Turns recording on for the connection the page is about, and reads again. */
   readonly turnOn: () => Promise<void>;
 };
 
 // The range opens on the last week: a day of history is often a handful of bars, and everything is as many as the history holds (the density reads a bounded number of changes), so the week is the range that is read the same in a young history and an old one.
-const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, statementAt: 'shown' });
+const DEFAULT_UI: UiState = Object.freeze({ display: 'graph', hiddenKinds: [], hiddenRelationships: [], showRemoved: true, axisHidden: false, zone: 'local', preset: '7d', finderType: undefined, finderRemoved: undefined, statementAt: 'shown', statementRows: STATEMENT_PAGE });
 
 /** What the tab's memory held, as far as it is what this model wrote: a part of another shape is the default. */
 function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Selection; readonly statement: string } {
@@ -236,6 +238,7 @@ function uiOf(held: unknown): { readonly ui: UiState; readonly selection: Select
       finderType: typeof memory.finderType === 'string' ? memory.finderType : undefined,
       finderRemoved: typeof memory.finderRemoved === 'boolean' ? memory.finderRemoved : undefined,
       statementAt: memory.statementAt === 'live' ? 'live' : 'shown',
+      statementRows: STATEMENT_SIZES.find((size) => size === memory.statementRows) ?? STATEMENT_PAGE,
     },
     selection: (kept?.kind === 'node' || kept?.kind === 'edge') && typeof kept.id === 'string' ? { kind: kept.kind, id: kept.id } : undefined,
     statement: typeof memory.statement === 'string' ? memory.statement : '',
@@ -449,6 +452,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   let statementSent: Sent | undefined;
   let statementView: StatementView = { kind: 'idle' };
   let statementRuns = 0;
+  /** The shown answer is being read again with another page size: it stays until the new one comes, and nothing else is read meanwhile. */
+  let statementAgain = false;
   let catalog: CatalogView = { kind: 'idle' };
   /** How the kinds of the connection are joined, as the history says it: what the examples are made from. None until it says, and when it never does. */
   let joins: readonly Join[] = [];
@@ -744,8 +749,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     return { view: compareView, rows, gaps, selectedRowId, detail: compareDetail };
   };
 
-  /** What the Advanced view is. A refusal's markers are the ones of the text that was refused: once the text is another they are none, and while it is the same they are the same array, so the editor does not draw them again. */
-  const advancedNow = (): AdvancedState => {
+  /** What the Query view is. A refusal's markers are the ones of the text that was refused: once the text is another they are none, and while it is the same they are the same array, so the editor does not draw them again. */
+  const queryNow = (): QueryState => {
     const changed = statementSent !== undefined && normalised(statementText) !== statementSent.text;
     return {
       text: statementText,
@@ -753,6 +758,8 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       view: statementView,
       markers: statementView.kind === 'refused' && !changed ? statementView.markers : NO_MARKERS,
       changed,
+      rows: ui.statementRows,
+      again: statementAgain,
       at: ui.statementAt === 'live' ? '' : (request.at ?? ''),
       catalog,
       joins,
@@ -839,7 +846,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       centreGone: gone,
       history: historyOf(access),
       compare: compareStateNow(),
-      advanced: advancedNow(),
+      query: queryNow(),
       schema: schemaNow(access),
       finder: finderOf(access),
       ui,
@@ -1035,9 +1042,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const mapShown = (access: Access): boolean => access.kind === 'ready' && request.view === 'explore' && request.resource === undefined && request.at === undefined;
 
   const syncCatalog = (access: Access): void => {
-    const advanced = request.view === 'advanced' && access.kind === 'ready';
+    const query = request.view === 'query' && access.kind === 'ready';
     const mapped = mapShown(access);
-    if (!advanced && !mapped) {
+    if (!query && !mapped) {
       catalogLane.stop();
       joinsLane.stop();
       carriersLane.stop();
@@ -1075,7 +1082,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         joinsRead = 'loading';
       }
 
-      joinsLane.start(key, { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
+      joinsLane.start(key, { target, text: JOINS_STATEMENT, at: '', explain: false, maxRows: LIST_ROWS }, (outcome) => {
         const read = outcome.ok ? readJoins(outcome.answer) : undefined;
         if (outcome.ok) {
           joins = read?.joins ?? [];
@@ -1089,9 +1096,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       });
     }
 
-    // Which kinds carry which label keys makes the example of a label and the card of a kind: the Advanced view reads it with the list, and the map once a kind has been chosen on it, and again with the list for as long as the map is shown. A read that fails leaves what was read before, and none at all leaves the examples without it.
+    // Which kinds carry which label keys makes the example of a label and the card of a kind: the Query view reads it with the list, and the map once a kind has been chosen on it, and again with the list for as long as the map is shown. A read that fails leaves what was read before, and none at all leaves the examples without it.
     const current = key ?? catalogLane.key();
-    if (!advanced && !labelKeysAsked) {
+    if (!query && !labelKeysAsked) {
       carriersLane.stop();
       return;
     }
@@ -1104,7 +1111,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       carriersRead = 'loading';
     }
 
-    carriersLane.start(current, { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
+    carriersLane.start(current, { target, text: CARRIERS_STATEMENT, at: '', explain: false, maxRows: LIST_ROWS }, (outcome) => {
       const read = outcome.ok ? readCarriers(outcome.answer) : undefined;
       if (outcome.ok) {
         carriers = read ?? [];
@@ -1798,6 +1805,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     turningOn = { busy: false, failed: false };
     statementSent = undefined;
     statementView = { kind: 'idle' };
+    statementAgain = false;
     catalog = { kind: 'idle' };
     joins = [];
     carriers = [];
@@ -1813,10 +1821,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   // ---- The host's signal ----
   let following: { readonly key: string; readonly stop: () => void } | undefined;
   /**
-   * Whether anything the page shows is read again for the host's word that the history changed: what is shown now (the graph, its axis and details, the catalog of the Advanced view), a comparison that ends now, and the versions the History view lists. A page that shows a time
+   * Whether anything the page shows is read again for the host's word that the history changed: what is shown now (the graph, its axis and details, the catalog of the Query view), a comparison that ends now, and the versions the History view lists. A page that shows a time
    * in the past asks only to be told what the host records of the connection, which is also how it learns that it is not live.
    */
-  const followsData = (): boolean => request.view === 'history' || (request.view === 'advanced' ? request.at === undefined : request.at === undefined || request.compare === 'live');
+  const followsData = (): boolean => request.view === 'history' || (request.view === 'query' ? request.at === undefined : request.at === undefined || request.compare === 'live');
 
   /**
    * Follows what the host records of the connection the page shows, and what it holds of its history, while the page is attached, and stops following the one it showed: another connection is another interest. The host says (`data`) that what a read of the history
@@ -1905,6 +1913,37 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
 
   const toggled = (list: readonly string[], item: string): readonly string[] => (list.includes(item) ? list.filter((held) => held !== item) : [...list, item]);
 
+  /**
+   * Sends a statement and delivers what came of it. A read `again` is the shown answer read with another page size: the view stays that answer until the new one comes, so that the table keeps where it is; any other read says that it is running. The host is asked for the
+   * rows of `sent`, whatever the person has chosen since.
+   */
+  const send = (sent: Sent, again: boolean): void => {
+    statementRuns += 1;
+    statementAgain = again;
+    if (!again) {
+      statementView = { kind: 'running' };
+    }
+
+    const started = clock.tick();
+    statementLane.start(String(statementRuns), { target: { pluginID: request.plugin, route: { connection: request.connection } }, text: sent.text, at: sent.at, explain: false, maxRows: sent.rows }, (outcome) => {
+      const now = accessOf(setupFor());
+      statementAgain = false;
+      statementView = outcome.ok ? answerOf(outcome.answer, sent, Math.max(0, Math.round(clock.tick() - started))) : failureOf(problemOf(outcome.error), sent, now.kind === 'ready' ? now.historyStart : '');
+      emit();
+    });
+    emit();
+  };
+
+  /** Reads the shown answer again for the page size now chosen, over the text and the time it was read with, and not over what the editor holds now. Nothing when no answer is shown. */
+  const readAgain = (): void => {
+    if (statementView.kind !== 'ready' || statementSent === undefined) {
+      return;
+    }
+
+    statementSent = { ...statementSent, rows: ui.statementRows };
+    send(statementSent, true);
+  };
+
   return {
     getSnapshot: () => {
       cached ??= build();
@@ -1950,6 +1989,9 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
         if (statementView.kind === 'running') {
           statementView = { kind: 'cancelled' };
         }
+
+        // A statement that was read again keeps the answer it had: the read is ended with the page.
+        statementAgain = false;
 
         rememberNow();
         findRest?.();
@@ -2021,7 +2063,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       // A statement reads as of one time: leaving a comparison for it keeps the later end, as turning the comparison off does.
-      const single = next === 'advanced' && request.compare !== undefined ? { at: request.compare === 'live' ? undefined : request.compare, compare: undefined } : {};
+      const single = next === 'query' && request.compare !== undefined ? { at: request.compare === 'live' ? undefined : request.compare, compare: undefined } : {};
       move({ ...request, view: next, ...(picked === undefined ? {} : { resource: picked }), ...single }, 'push');
     },
     selectVersion: (id) => {
@@ -2150,30 +2192,40 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     runStatement: () => {
       const access = accessOf(setupFor());
       const text = normalised(statementText);
-      if (access.kind !== 'ready' || request.view !== 'advanced' || text.trim() === '') {
+      if (access.kind !== 'ready' || request.view !== 'query' || text.trim() === '') {
         return;
       }
 
-      const sent: Sent = { text, at: ui.statementAt === 'live' ? '' : (request.at ?? '') };
+      const sent: Sent = { text, at: ui.statementAt === 'live' ? '' : (request.at ?? ''), rows: ui.statementRows };
       statementSent = sent;
       rememberNow();
       const bytes = new TextEncoder().encode(text).length;
       if (bytes > STATEMENT_BYTES) {
         statementLane.stop();
+        statementAgain = false;
         statementView = { kind: 'failed', problem: { kind: 'other', title: STATEMENT.tooLong.title, detail: STATEMENT.tooLong.detail(Math.ceil(bytes / 1024)), requestId: undefined } };
         emit();
         return;
       }
 
-      statementRuns += 1;
-      statementView = { kind: 'running' };
-      const started = clock.tick();
-      statementLane.start(String(statementRuns), { target: { pluginID: request.plugin, route: { connection: request.connection } }, text, at: sent.at, explain: false, maxRows: STATEMENT_ROWS }, (outcome) => {
-        const now = accessOf(setupFor());
-        statementView = outcome.ok ? answerOf(outcome.answer, sent, Math.max(0, Math.round(clock.tick() - started))) : failureOf(problemOf(outcome.error), sent, now.kind === 'ready' ? now.historyStart : '');
-        emit();
-      });
-      emit();
+      send(sent, false);
+    },
+    setStatementRows: (rows) => {
+      if (!STATEMENT_SIZES.some((size) => size === rows) || rows === ui.statementRows) {
+        return;
+      }
+
+      press((held) => ({ ...held, statementRows: rows }));
+      readAgain();
+    },
+    loadMoreRows: () => {
+      const more = moreRowsOf(statementView, statementSent);
+      if (more?.kind !== 'available' || statementAgain) {
+        return;
+      }
+
+      press((held) => ({ ...held, statementRows: more.rows }));
+      readAgain();
     },
     cancelStatement: () => {
       if (statementView.kind !== 'running') {

@@ -270,9 +270,11 @@ export type UiState = {
   readonly finderRemoved: boolean | undefined;
   /** The time a statement reads as of: the time the page shows (`shown`; now when it shows now), or now (`live`). */
   readonly statementAt: 'shown' | 'live';
+  /** How many rows a statement is asked for: the size of the page of its result, one of the steps of `STATEMENT_SIZES`. Load more climbs them, and the person chooses among them. */
+  readonly statementRows: number;
 };
 
-/** What the Advanced view reads of the history besides the statement: what it holds, with how many of each. */
+/** What the Query view reads of the history besides the statement: what it holds, with how many of each. */
 export type CatalogView =
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
@@ -280,8 +282,8 @@ export type CatalogView =
   | { readonly kind: 'ready'; readonly catalog: GraphHistoryCatalog; readonly stale: Problem | undefined }
   | { readonly kind: 'failed'; readonly problem: Problem };
 
-/** What the Advanced view is: the statement in the editor, what came of running it, and what the history holds. */
-export type AdvancedState = {
+/** What the Query view is: the statement in the editor, what came of running it, and what the history holds. */
+export type QueryState = {
   /** The text in the editor. */
   readonly text: string;
   /** What the last run sent. Nothing before the first. */
@@ -291,6 +293,10 @@ export type AdvancedState = {
   readonly markers: readonly CodeEditorMarker[];
   /** The text in the editor is not the text of the last run. */
   readonly changed: boolean;
+  /** How many rows a run is asked for now: the person's page size. The answer shown was asked for the rows in `sent`. */
+  readonly rows: number;
+  /** The shown answer is being read again with another page size (Load more, or the size chosen): it stays where it is, with its scroll, until the new one comes. */
+  readonly again: boolean;
   /** The time a run now reads as of; empty for now. */
   readonly at: string;
   readonly catalog: CatalogView;

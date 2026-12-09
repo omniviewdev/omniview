@@ -8,7 +8,7 @@ import { analyse, contextAt, type Analysis, type Binding, type Context, type Spo
 import { keywordsAfter, top, wantsValue, type Position } from './grammar';
 import { COLUMNS, EDGE_PROPERTIES, FACETS, FUNCTIONS, PREFIX, PROCEDURES, RETURN_ONLY, TESTABLE, type Callable } from './vocabulary';
 
-// What the editor offers at the caret, from what the Advanced view already holds: the kinds of the history with the names their plugin gives them and how many there are, the types of relationships and which kinds they join, the label keys and which kinds carry
+// What the editor offers at the caret, from what the Query view already holds: the kinds of the history with the names their plugin gives them and how many there are, the types of relationships and which kinds they join, the label keys and which kinds carry
 // them, and the two instants the page knows. Nothing is read to offer it, and nothing is offered that is not in memory: a name is a name the history holds, a property is one the language has. An item is a name, a number and a glyph: no sentence. The caret says what
 // is offered (`context.ts`); this makes the items of it, in the order a person would look in.
 

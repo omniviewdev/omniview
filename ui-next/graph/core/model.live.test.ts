@@ -79,7 +79,7 @@ describe('a page that the host tells nothing', () => {
     }
   });
 
-  it('reads nothing in ten minutes of the History view, nor of the Advanced view', async () => {
+  it('reads nothing in ten minutes of the History view, nor of the Query view', async () => {
     const listed = await opened({ params: { plugin: PLUGIN, connection: 'north', resource: addressKeyOf(CENTRE), view: 'history' } });
     listed.host.calls.history[0]?.resolve(versions([version('1000')]));
     listed.host.calls.coverage[0]?.resolve(coverageResult([]));
@@ -88,12 +88,12 @@ describe('a page that the host tells nothing', () => {
     listed.advance(TEN_MINUTES);
     expect(counts(listed)).toEqual(before);
 
-    const advanced = await opened({ params: { plugin: PLUGIN, connection: 'north', view: 'advanced' } });
-    advanced.host.calls.catalog[0]?.resolve(catalogOf());
+    const inQuery = await opened({ params: { plugin: PLUGIN, connection: 'north', view: 'query' } });
+    inQuery.host.calls.catalog[0]?.resolve(catalogOf());
     await settle();
-    const held = counts(advanced);
-    advanced.advance(TEN_MINUTES);
-    expect(counts(advanced)).toEqual(held);
+    const held = counts(inQuery);
+    inQuery.advance(TEN_MINUTES);
+    expect(counts(inQuery)).toEqual(held);
   });
 
   it('reads nothing of the past by itself, and nothing for a signal either', async () => {
@@ -718,11 +718,11 @@ describe('the History view, followed', () => {
   });
 });
 
-describe('the Advanced view, followed', () => {
-  const ADVANCED = { plugin: PLUGIN, connection: 'north', view: 'advanced' };
+describe('the Query view, followed', () => {
+  const QUERY = { plugin: PLUGIN, connection: 'north', view: 'query' };
 
   it('reads what is recorded again for a signal while it shows now, with the two statements the page makes for its examples, and the list read before stays; it runs no statement of the person', async () => {
-    const made = await opened({ params: ADVANCED });
+    const made = await opened({ params: QUERY });
     made.host.calls.catalog[0]?.resolve(catalogOf());
     await settle();
     made.model.setStatement('MATCH (n) RETURN n LIMIT 1');
@@ -734,25 +734,25 @@ describe('the Advanced view, followed', () => {
     tells(made);
 
     expect(counts(made)).toEqual({ ...before, catalog: before.catalog + 1, joins: before.joins + 1, carriers: before.carriers + 1 });
-    expect(made.model.getSnapshot().advanced.catalog).toMatchObject({ kind: 'ready', stale: undefined });
+    expect(made.model.getSnapshot().query.catalog).toMatchObject({ kind: 'ready', stale: undefined });
     made.host.calls.catalog.at(-1)?.resolve(catalogOf());
     await settle();
     expect(made.host.calls.statement, 'the statement of the person is run when the person runs it').toHaveLength(1);
   });
 
   it('keeps the list and says it could not be read again when the read again fails', async () => {
-    const made = await opened({ params: ADVANCED });
+    const made = await opened({ params: QUERY });
     made.host.calls.catalog[0]?.resolve(catalogOf());
     await settle();
     tells(made);
     made.host.calls.catalog[1]?.reject(new Error('boom'));
     await settle();
 
-    expect(made.model.getSnapshot().advanced.catalog).toMatchObject({ kind: 'ready', catalog: catalogOf(), stale: { kind: 'other' } });
+    expect(made.model.getSnapshot().query.catalog).toMatchObject({ kind: 'ready', catalog: catalogOf(), stale: { kind: 'other' } });
   });
 
   it('is not read again while the page shows a time in the past', async () => {
-    const made = await opened({ params: { ...ADVANCED, at: instant(-3_600_000) } });
+    const made = await opened({ params: { ...QUERY, at: instant(-3_600_000) } });
     made.host.calls.catalog[0]?.resolve(catalogOf());
     await settle();
     const before = counts(made);
@@ -941,7 +941,7 @@ describe('what the page asks the host to tell it', () => {
     expect(asks(made), 'and now is').toEqual([true]);
   });
 
-  it('asks for it in the History view, which lists what the history holds now, and in a comparison that ends now, and not in one that ends at a time or in the Advanced view at a time', async () => {
+  it('asks for it in the History view, which lists what the history holds now, and in a comparison that ends now, and not in one that ends at a time or in the Query view at a time', async () => {
     const history = await opened({ params: { ...NOW_ROUTE, view: 'history' } });
     expect(asks(history)).toEqual([true]);
 
@@ -951,7 +951,7 @@ describe('what the page asks the host to tell it', () => {
     const ended = await opened({ params: { ...NOW_ROUTE, at: instant(-3_600_000), compare: instant(-1_800_000) } });
     expect(asks(ended)).toEqual([false]);
 
-    const advanced = await opened({ params: { plugin: PLUGIN, connection: 'north', view: 'advanced', at: instant(-3_600_000) } });
-    expect(asks(advanced)).toEqual([false]);
+    const inQuery = await opened({ params: { plugin: PLUGIN, connection: 'north', view: 'query', at: instant(-3_600_000) } });
+    expect(asks(inQuery)).toEqual([false]);
   });
 });

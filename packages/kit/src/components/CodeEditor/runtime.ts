@@ -1,6 +1,6 @@
 import { editor, KeyCode, KeyMod, MarkerSeverity, type IDisposable } from 'monaco-editor/esm/vs/editor/editor.api.js';
 import type { VisualRef } from '../../shared/visualRef';
-import type { CodeEditorMarker, CodeEditorProps, DiffEditorProps, EditorCommand, EditorControls, EditorLanguage, EditorLanguageDefinition, EditorProblems, EditorScope, EditorSurface } from './editorState';
+import type { CodeEditorMarker, CodeEditorProps, CodeEditorSelection, DiffEditorProps, EditorCommand, EditorControls, EditorLanguage, EditorLanguageDefinition, EditorProblems, EditorScope, EditorSurface } from './editorState';
 import { attachSurface, languageOf } from './languages';
 import { diagnosticsOf, drawMarkers } from './markers';
 import type { ModelLease } from './models';
@@ -115,6 +115,22 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
 
   function publish() {
     onControls({ run, wrapping, hasChanges: false, composing, problems, hasAnnotations });
+  }
+
+  /** Selects what the caller points at, in the text the editor holds, shows it, and takes the focus. */
+  function select(range: CodeEditorSelection) {
+    if (disposed || !active || !lease) {
+      return;
+    }
+
+    const { model } = lease;
+    const end = model.getValueLength();
+    const from = model.getPositionAt(Math.min(Math.max(range.start, 0), end));
+    const to = model.getPositionAt(Math.min(Math.max(range.end, 0), end));
+    const selection = { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column };
+    widget.setSelection(selection);
+    widget.revealRangeInCenterIfOutsideViewport(selection);
+    widget.focus();
   }
 
   function publishProblems() {
@@ -310,6 +326,11 @@ export function createSource(container: HTMLElement, scope: EditorScope, onContr
       if (next.markers !== previous?.markers || (fresh && next.markers !== undefined)) {
         drawMarkers(lease.model, next.markers);
         drawn = next.markers;
+      }
+
+      // What the caller points at is in the text as it is now: the text is in sync before the range is read, and a request that is the one made before is not made again.
+      if (next.select !== undefined && next.select !== previous?.select) {
+        select(next.select);
       }
 
       if (!presentation && next.presentation) {

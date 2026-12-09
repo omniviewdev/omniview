@@ -19,7 +19,7 @@ type ChipContent = {
   readonly tone?: ChipTone | undefined;
 } & DataAttributes;
 
-/** What only a static chip can look like: a size, a glyph, the code face, a cut in the middle, and a tip of its own. A toggle and a chip with a Remove button have none of them. */
+/** What only a static chip can look like: a size, a glyph, a cut in the middle, and, with the code face and a tip, what a button chip may show too. A chip with a Remove button has none of them. */
 type StaticLooks = {
   /** `small`: exactly one line of 12/16 text high (16 px), with the border inside the line, so a cell of a 24 px table row holds it and the row does not grow. Default: 18 px. */
   readonly size?: 'small' | undefined;
@@ -44,8 +44,16 @@ type NoLooks = {
   readonly tip?: undefined;
 };
 
+/** What a chip that is a button may look like: its text in the code face (a token that stands for a clause of a statement), and a tip of its own that says what pressing it does. Nothing else of a static chip. */
+type ActionLooks = Omit<NoLooks, 'mono' | 'tip'> & {
+  /** The text is a token of code, not a word: the code face. */
+  readonly mono?: boolean | undefined;
+  /** What pressing the chip does, in a name: the tooltip of the chip. The text of the chip is what it is. */
+  readonly tip?: string | undefined;
+};
+
 type StaticChip = ChipContent & StaticLooks & { readonly onClick?: undefined; readonly pressed?: undefined; readonly onRemove?: undefined };
-type ToggleChip = ChipContent & NoLooks & {
+type ToggleChip = ChipContent & ActionLooks & {
   /** Makes the chip a native button (28 px). */
   readonly onClick: () => void;
   /** Makes it a toggle: `aria-pressed`, and the pressed fill over its tone. Without it the button is a plain action. */
@@ -84,10 +92,12 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
     return (
       <button
         {...dataAttributes(rest)}
+        {...dataAttributes(tipAttributes(tip))}
         type="button"
         className={styles.root}
         data-ov-shape="action"
         data-ov-tone={tone}
+        data-ov-mono={mono === true ? 'true' : undefined}
         aria-pressed={pressed}
         onClick={() => {
           onClick();

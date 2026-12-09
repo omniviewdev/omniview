@@ -105,7 +105,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps, shared }:
   const state = useSyncExternalStore(model.subscribe, model.getSnapshot);
   const [timeZone] = useState(viewerZone);
   const say = useMemo(() => sayOf(state.ui.zone, timeZone, state.now), [state.ui.zone, timeZone, state.now]);
-  const three = state.access.kind === 'ready' && state.request.view !== 'advanced';
+  const three = state.access.kind === 'ready' && state.request.view !== 'query';
   return (
     <div className={styles.page} data-panes={three ? 'three' : 'two'}>
       <Explorer model={model} state={state} say={say} timeZone={timeZone} />

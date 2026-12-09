@@ -1,9 +1,9 @@
 import type { GraphHistoryStatementResult } from '@omniviewdev/runtime/models';
 import type { Envelope } from './envelope';
-import { answerOf } from './statement';
+import { answerOf, LIST_ROWS } from './statement';
 
 // How the kinds of a connection are joined, as the history says it of what it holds: the relationship and the kind at each end, which way the relationship reads, with how many of it there are. The map of the kinds is made of it, and so are the examples of the
-// Advanced view, because a statement that starts from a kind that has no relationship of the one it asks for reads nothing, and the history reads a statement from at most a hundred resources of the kind it starts from, so it matters which end of a join it starts
+// Query view, because a statement that starts from a kind that has no relationship of the one it asks for reads nothing, and the history reads a statement from at most a hundred resources of the kind it starts from, so it matters which end of a join it starts
 // from. The page asks the history in the history's own language, with the procedure that its documentation names for it.
 
 /**
@@ -40,7 +40,7 @@ export type JoinsRead = { readonly joins: readonly Join[]; readonly cut: boolean
 
 /** What the history answered, or `undefined` when it refused the statement, did not answer it, or answered in a form the page does not read: how the kinds are joined is then not known, which is not the same as none. */
 export function readJoins(result: GraphHistoryStatementResult): JoinsRead | undefined {
-  const view = answerOf(result, { text: JOINS_STATEMENT, at: '' }, 0);
+  const view = answerOf(result, { text: JOINS_STATEMENT, at: '', rows: LIST_ROWS }, 0);
   const joins = view.kind === 'ready' ? joinsOf(view.envelope) : undefined;
   return view.kind === 'ready' && joins !== undefined ? { joins, cut: view.envelope.meta.cut.includes('scan') } : undefined;
 }

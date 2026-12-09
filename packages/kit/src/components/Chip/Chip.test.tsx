@@ -88,6 +88,22 @@ describe('Chip', () => {
       expect(chip.hasAttribute('aria-pressed')).toBe(false);
     });
 
+    it('can show its text in the code face and say what pressing it does in a tip of its own, and shows neither unless it is told to', () => {
+      const { rerender } = render(
+        <Chip onClick={() => undefined} mono tip="Select clause">
+          LIMIT 50
+        </Chip>,
+      );
+      const token = screen.getByRole('button', { name: 'LIMIT 50' });
+      expect(token).toHaveProperty('dataset.ovMono', 'true');
+      expect(token.getAttribute('data-ov-tip')).toBe('Select clause');
+
+      rerender(<Chip onClick={() => undefined}>LIMIT 50</Chip>);
+      const plain = screen.getByRole('button', { name: 'LIMIT 50' });
+      expect(plain.hasAttribute('data-ov-mono')).toBe(false);
+      expect(plain.hasAttribute('data-ov-tip')).toBe(false);
+    });
+
     it('calls onClick once per click, and never submits a form', () => {
       const onClick = vi.fn();
       const onSubmit = vi.fn((event: { preventDefault: () => void }) => {
