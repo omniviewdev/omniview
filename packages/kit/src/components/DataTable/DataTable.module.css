@@ -187,6 +187,12 @@
     padding-block: 0;
   }
 
+  /* The cell of a flexible column clips, and a row as tall as its button leaves the button's focus ring (2 px, 2 px off the button) no room: the clip cut it to two vertical bars. A cell that holds the part does not clip: the part is
+     as wide as its place at most (`max-inline-size: 100%`) and cuts its own value, so nothing of it passes the cell's edge. */
+  .cell[data-ov-flexible]:has(> [data-ov-part='sensitive-value']) {
+    overflow: visible;
+  }
+
   /* A value that is shown (SensitiveValue) is one line in a row, cut at the end of its column with an ellipsis, whatever it holds: a field that wraps or has seven lines would make the row taller than the virtualizer thinks. The part's
      own line is a row target high (its field has the row padding in it), which the cell's padding above would add to; Copy has all of the value, and a tip never has it. */
   .cell [data-ov-part='sensitive-value'] [data-ov-part='value'] {

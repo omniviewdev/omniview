@@ -7,11 +7,13 @@
 
 1. `DataTable.module.css`: the padding exception `.cell:has(> button)` is `.cell:has(> button, > [data-ov-part='sensitive-value'])`, so a cell that holds the part gives back its block padding as one that holds a command does.
 2. `DataTable.module.css`: in a cell, a shown value is one line (`white-space: nowrap`, an ellipsis, no seven-line bound, no vertical scroll). Copy has the whole value; a tip never does (the part is `data-ov-sensitive`). No new prop: the part is unchanged.
-3. Example `SensitiveValue/InTable` (thirty rows, covered and shown, one-line and several-line values) and the geometry check `sensitiveInTable` in `packages/kit/probes/kit-probe.mjs` (section `ONLY=container`, and the full run).
+3. `DataTable.module.css`: a flexible cell that holds the part does not clip (`overflow: visible`): in a row as tall as the button, the cell's clip cut the 2 px focus ring (2 px off the button) of Hide, Reveal and Copy to two vertical bars (WebKit, plugin #370). The part is at most as wide as its cell and cuts its own value, so nothing passes the cell's edge.
+4. Example `SensitiveValue/InTable` (thirty rows, covered and shown, one-line and several-line values) and the geometry check `sensitiveInTable` (rows, and the focus ring of Hide and Copy reached by keyboard: its box lies inside every clipping ancestor) in `packages/kit/probes/kit-probe.mjs` (section `ONLY=container`, and the full run).
 
 ## Log
 
 - 2026-12-09: red commit (probe + example): on Chromium 1280x800 a covered row is 32 px, a shown one 128 px, and the table 1177 px tall for 745 px of rows. Fix: probe green in WebKit and Chromium at 1440x900 and 1280x800.
+- 2026-12-09: lead asked for the focus ring: red probe assertion (ring cut at top and bottom by the cell, both engines), then the cell rule; green in both engines at both viewports.
 
 ## Verification
 

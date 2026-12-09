@@ -107,6 +107,10 @@ describe('a cell that holds a command (base.css 1317, 1612-1615: it gives back i
     expect(rule('.cell [data-ov-part=\'sensitive-value\'] [data-ov-part=\'value\']')).toMatchObject({ 'max-block-size': 'none', 'overflow-y': 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
   });
 
+  it('does not clip a cell that holds a SensitiveValue: the focus ring of its controls is whole in a row as tall as its button', () => {
+    expect(rule('.cell[data-ov-flexible]:has(> [data-ov-part=\'sensitive-value\'])')).toMatchObject({ overflow: 'visible' });
+  });
+
   it('keeps the 24 px command centred in the cell, as the mock does', () => {
     expect(declarationsOf(css, '.cell')['vertical-align']).toBe('middle');
   });
