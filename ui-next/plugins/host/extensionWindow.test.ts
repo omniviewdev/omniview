@@ -66,7 +66,7 @@ describe('window admission', () => {
     }
   });
 
-  it('tells the authority whether a plugin has a process from what the inventory says it serves: any capability but `ui`, none when it says nothing', async () => {
+  it('tells the authority whether a plugin has a process from what its process says it serves (the top-level `capabilities`, never the manifest list): any capability, none when it says nothing', async () => {
     const authority = new ExtensionAuthority();
     const replace = vi.spyOn(authority, 'replaceSources');
     const bridge = new ExtensionWindow(authority, new PluginStore());
@@ -76,10 +76,10 @@ describe('window admission', () => {
     });
     try {
       const [owner, peer] = pair();
-      const rows = [{ ...owner, capabilities: ['resource', 'settings', 'ui'] }, { ...peer, id: 'serving', capabilities: ['settings'] }, { ...peer, id: 'plain', capabilities: ['ui'] },
+      const rows = [{ ...owner, capabilities: ['resource', 'settings'] }, { ...peer, id: 'serving', capabilities: ['settings'] },
         { ...peer, id: 'empty', capabilities: [] }, { ...peer, id: 'null', capabilities: null }, { ...peer, id: 'silent' }];
       await bridge.inventory(async () => rows);
-      expect(replace.mock.calls[0][0].map(({ id, backend }) => [id, backend])).toEqual([['owner', true], ['serving', true], ['plain', false], ['empty', false], ['null', undefined], ['silent', undefined]]);
+      expect(replace.mock.calls[0][0].map(({ id, backend }) => [id, backend])).toEqual([['owner', true], ['serving', true], ['empty', false], ['null', undefined], ['silent', undefined]]);
     } finally {
       stop();
     }
@@ -94,16 +94,18 @@ describe('window admission', () => {
     });
     try {
       const [owner] = pair();
-      const idle = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['ui'], metadata: { name: id.toUpperCase(), version: '1.0.0' }, ...more });
+      // A plugin that does not run has no detected capabilities (`null`): what says it has an interface is its manifest.
+      const idle = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: null, metadata: { name: id.toUpperCase(), version: '1.0.0', capabilities: ['ui', 'resource'] }, ...more });
       await bridge.inventory(async () => [
-        { ...owner, capabilities: ['ui'] },
+        { ...owner, capabilities: ['resource', 'settings'], metadata: { name: 'Owner', capabilities: ['ui', 'resource'] } },
         idle('off', { enabled: false }),
         idle('old', { incompatible: { sdk: 2 } }),
         idle('failed', { phase: 'Failed' }),
         idle('stopped', { phase: 'Stopped' }),
-        idle('nameless', { phase: 'Stopped', metadata: { name: '' } }),
+        idle('nameless', { phase: 'Stopped', metadata: { name: '', capabilities: ['ui'] } }),
         idle('product', { phase: 'Stopped', origin: 'builtin' }),
-        idle('backend', { phase: 'Stopped', capabilities: ['resource'] }),
+        idle('backend', { phase: 'Stopped', metadata: { name: 'BACKEND', version: '1.0.0', capabilities: ['resource'] } }),
+        idle('unsaid', { phase: 'Stopped', metadata: { name: 'UNSAID', version: '1.0.0', capabilities: null } }),
       ]);
       expect(Object.fromEntries(authority.catalogue().notRunning.map(({ id, name, sentence }) => [id, [name, sentence]]))).toEqual({
         off: ['OFF', 'Turned off, so nothing of its extensions is read. Turn it on to read them.'],
@@ -112,7 +114,7 @@ describe('window admission', () => {
         stopped: ['STOPPED', 'Not running, so nothing of its extensions is read.'],
         nameless: ['nameless', 'Not running, so nothing of its extensions is read.'],
       });
-      await bridge.inventory(async () => [{ ...owner, capabilities: ['ui'] }]);
+      await bridge.inventory(async () => [{ ...owner, capabilities: ['resource', 'settings'], metadata: { name: 'Owner', capabilities: ['ui', 'resource'] } }]);
       expect(authority.catalogue().notRunning).toEqual([]);
     } finally {
       stop();
@@ -128,8 +130,8 @@ describe('window admission', () => {
     });
     try {
       const [owner] = pair();
-      const running = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['ui'], metadata: { name: id.toUpperCase(), version: '1.0.0' }, extensionsOff: true, ...more });
-      await bridge.inventory(async () => [running('active', {}), running('plain', { capabilities: ['resource'] }), running('stopped', { phase: 'Stopped' }), running('product', { origin: 'builtin' })]);
+      const running = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['resource', 'settings'], metadata: { name: id.toUpperCase(), version: '1.0.0', capabilities: ['ui', 'resource'] }, extensionsOff: true, ...more });
+      await bridge.inventory(async () => [running('active', {}), running('plain', { metadata: { name: 'PLAIN', version: '1.0.0', capabilities: ['resource'] } }), running('stopped', { phase: 'Stopped' }), running('product', { origin: 'builtin' })]);
       expect(authority.startupOverride()).toBe(true);
       expect(authority.absence('active')).toBe('Started with every extension off for this run, so nothing of its extensions is read.');
       expect(authority.absence('stopped')).toBe('Not running, so nothing of its extensions is read.');
@@ -151,7 +153,7 @@ describe('window admission', () => {
     });
     try {
       const [owner] = pair();
-      const plugin = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['ui'], metadata: { name: id }, extensionsOff: false, ...more });
+      const plugin = (id: string, more: Record<string, unknown>) => ({ ...owner, id, extension: undefined, hasPage: false, capabilities: ['resource', 'settings'], metadata: { name: id, capabilities: ['ui', 'resource'] }, extensionsOff: false, ...more });
       await bridge.inventory(async () => [plugin('stopped', { phase: 'Stopped' }), plugin('active', { extensionsOff: true })]);
       expect([authority.absence('stopped'), authority.absence('active')].every((sentence) => sentence !== undefined)).toBe(true);
       await expect(bridge.inventory(async () => {

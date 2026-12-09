@@ -25,7 +25,7 @@ import { describePlugins, type InstalledPlugin } from '../../plugins/host/invent
 import { PluginHost } from '../../plugins/host/PluginHost';
 import { PluginStore, type LoaderDeps } from '../../plugins/host/pluginStore';
 import { useHashLink } from '../../plugins/host/route';
-import { acme } from '../../plugins/testing';
+import { acme, listedPlugin } from '../../plugins/testing';
 import { createQueryClient } from '../../queryClient';
 import { createCredentialsPage } from '../credentials-page/CredentialsPage';
 import { createTwin, FILLED_CONNECTIONS, withLease, worlds, type Call } from '../credentials-page/testing';
@@ -48,7 +48,8 @@ if (held !== null) {
 // ---------------------------------------------------------------------------------------------------------------------------
 // The window: its plugin store over the plugins of the world (interfaces that load at once), and its connections over a fake host. A plugin that lists its capabilities and not `ui` has no interface and no entry in the rail (`describePlugins`), so these list it.
 
-const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => ({ id: plugin.id, origin: 'external', enabled: true, phase: 'Running', metadata: { name: plugin.name, version: '1.0.0' }, capabilities: ['credential', 'ui'] }));
+// The entries are shaped as the real host sends them: the manifest's list in `metadata.capabilities`, and at the top level the set the running process detected, which never holds `ui`.
+const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => listedPlugin(plugin.id, ['ui', 'credential'], { metadata: { name: plugin.name, version: '1.0.0', capabilities: ['ui', 'credential'] } }));
 const loader: LoaderDeps = {
   importBundle: async (id) => ({ contributionV1: acme({ plugin: { name: id }, rail: { icon: 'box' } }) }),
   clearBundle: () => undefined,
