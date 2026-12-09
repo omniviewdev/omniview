@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { KeepAlive, TabRoute } from '../core/tabs';
 import { boot, cloudPage } from '../core/tabs/testing';
 import { Shell } from '../Shell';
@@ -598,6 +598,33 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     wait(150);
     expect(layer('held')).toContainElement(probe('alpha'));
     expect(layer('staged')).toContainElement(probe('beta'));
+  });
+
+  it('marks the hold on the profiling build\'s timeline: its start, and its end with how long it held and whether its deadline ended it', () => {
+    vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', true);
+    const timeline = vi.fn<(stage: string, detail?: Record<string, number>) => void>();
+    const probed = window as Window & { __omniviewWKPerf?: { mark: typeof timeline } };
+    probed.__omniviewWKPerf = { mark: timeline };
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      delete probed.__omniviewWKPerf;
+    });
+    const { h, id } = hold({ beta: 100, gamma: undefined });
+    // The profiler's clock is the page's: it moves with the fake one.
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+
+    go(h, id, 'beta');
+    wait(100);
+    go(h, id, 'gamma');
+    wait(PAGE_HOLD_MS);
+
+    expect(timeline.mock.calls.filter(([stage]) => stage.startsWith('page.hold.'))).toEqual([
+      ['page.hold.start', undefined],
+      ['page.hold.end', { deadline: 0, ms: 100 }],
+      ['page.hold.start', undefined],
+      ['page.hold.end', { deadline: 1, ms: PAGE_HOLD_MS }],
+    ]);
   });
 
   it('replaces the page that waits when the tab moves again: the one in between is never shown, and the hold keeps its first deadline, so a chain of moves never keeps the old page up longer than the hold', () => {
