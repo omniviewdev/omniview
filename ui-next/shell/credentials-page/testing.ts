@@ -88,7 +88,7 @@ type Declarations = NonNullable<WireDeclarations>;
 const field = (name: string, secret: boolean, over: Partial<Declarations['types'][number]['fields'][number]> = {}): Declarations['types'][number]['fields'][number] => ({ name, secret, required: true, format: 'text', multiline: false, maxBytes: 4096, ...over });
 const NO_TYPES: Declarations = { reason: '', maxLabelBytes: 256, types: [] };
 
-/** What the plugins of the world let a person enter, when the world says nothing: a bearer token, a username and password, and the SDK's canonical types with fields of several lines, as it declares them (`pkg/credential/material.go`): a certificate chain with its private key, an SSH key, and an SSH certificate with its key. */
+/** What the plugins of the world let a person enter, when the world says nothing: a bearer token, a username and password, and the SDK's canonical types, as it declares them (`pkg/credential/material.go`): a certificate chain with its private key, an SSH key, and an SSH certificate with its key, which have fields of several lines; and AWS keys, whose session token may be left empty. */
 const DECLARED: Readonly<Record<string, Declarations>> = {
   atlas: {
     reason: '',
@@ -99,6 +99,7 @@ const DECLARED: Readonly<Record<string, Declarations>> = {
       { id: 'core.x509/v1', fields: [field('certificate_chain', false, { format: 'pem-certificate-chain', multiline: true, maxBytes: 65_536 }), field('private_key', true, { format: 'pem-private-key', multiline: true, maxBytes: 65_536 })] },
       { id: 'core.ssh-key/v1', fields: [field('private_key', true, { format: 'openssh-private-key', multiline: true, maxBytes: 65_536 })] },
       { id: 'core.ssh-cert/v1', fields: [field('certificate', false, { format: 'openssh-user-certificate', maxBytes: 65_536 }), field('private_key', true, { format: 'openssh-private-key', multiline: true, maxBytes: 65_536 })] },
+      { id: 'core.aws-credentials/v1', fields: [field('access_key_id', false, { format: 'aws-access-key-id', maxBytes: 128 }), field('secret_access_key', true, { format: 'aws-secret-access-key', maxBytes: 128 }), field('session_token', true, { required: false, format: 'aws-session-token', maxBytes: 4096 })] },
     ],
     slots: [
       { name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1', 'core.x509/v1'] },

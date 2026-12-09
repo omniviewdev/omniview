@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { declaredOf, hasProblems, materialOf, problemsOf, reasonOf, withoutSecrets, type Draft } from './entry';
+import { declaredOf, hasProblems, inLabels, materialOf, problemsOf, reasonOf, withoutSecrets, type Draft } from './entry';
 import type { WireDeclarations } from './types';
 
 const field = (name: string, over: Partial<NonNullable<WireDeclarations>['types'][number]['fields'][number]> = {}) => ({ name, secret: false, required: true, format: 'text', multiline: false, maxBytes: 0, ...over });
@@ -27,13 +27,28 @@ describe('the slots a plugin declares: every type a slot accepts, whole', () => 
 });
 
 describe('what a person may enter, from what the plugin declares', () => {
-  it('names a canonical type by the host\'s word and any other by its id, and offers every type: one with a field of several lines too, with what the form needs to draw it', () => {
+  it('titles a canonical type by the host\'s word and any other by its id read as words, and offers every type: one with a field of several lines too, with what the form needs to draw it', () => {
     expect(declaredOf(WIRE).types.map(({ id, word }) => ({ id, word }))).toEqual([
       { id: 'core.basic/v1', word: 'Username and password' },
       { id: 'core.x509/v1', word: 'X.509 certificate' },
-      { id: 'vendor.custom/v2', word: 'vendor.custom/v2' },
+      { id: 'vendor.custom/v2', word: 'Custom v2' },
     ]);
-    expect(declaredOf(WIRE).types[1]?.fields).toEqual([{ name: 'key', secret: true, required: true, multiline: true, maxBytes: 100 }]);
+    expect(declaredOf(WIRE).types[1]?.fields).toEqual([{ name: 'key', label: 'Key', secret: true, required: true, multiline: true, maxBytes: 100 }]);
+  });
+
+  it('labels each field by its name read as words, and by the name itself where two fields of a type would read alike', () => {
+    const wire: Parameters<typeof declaredOf>[0] = {
+      reason: '',
+      maxLabelBytes: 256,
+      types: [
+        { id: 'core.aws-credentials/v1', fields: [field('access_key_id'), field('secret_access_key', { secret: true }), field('session_token', { secret: true, required: false })] },
+        { id: 'vendor.same/v1', fields: [field('access_key'), field('access-key'), field('region')] },
+      ],
+    };
+    const { types } = declaredOf(wire);
+    expect(types[0]?.word).toBe('AWS credentials');
+    expect(types[0]?.fields.map((one) => one.label)).toEqual(['Access key ID', 'Secret access key', 'Session token']);
+    expect(types[1]?.fields.map((one) => one.label)).toEqual(['access_key', 'access-key', 'Region']);
   });
 
   it('has no type for a plugin that is not loaded, the host\'s longest label when it says none, and drops what has no name', () => {
@@ -74,7 +89,7 @@ describe('what a person may enter, from what the plugin declares', () => {
     expect(reasonOf(type, typed('staging'), 16, true)).toBe('Enter username.');
     expect(reasonOf(type, typed('staging', [['username', 'deploy']]), 16, true)).toBe('Enter password.');
     expect(reasonOf(type, typed('ééééééééé', [['username', 'deploy'], ['password', 'x']]), 16, true)).toBe('The name is too long.');
-    expect(reasonOf(type, typed('staging', [['username', 'éééééééé'], ['password', 'x']]), 16, true)).toBe('username is too long.');
+    expect(reasonOf(type, typed('staging', [['username', 'éééééééé'], ['password', 'x']]), 16, true)).toBe('Username is too long.');
     expect(reasonOf(type, typed('staging', [['username', 'deploy'], ['password', 'x']]), 16, true)).toBeUndefined();
     // A form with no label (the values of a credential are replaced) asks for the fields only; a rename has no fields.
     expect(reasonOf(type, typed(''), 16, false)).toBe('Enter username.');
@@ -131,5 +146,27 @@ describe('what a person may enter, from what the plugin declares', () => {
     expect(Object.getOwnPropertyDescriptor(material, name)?.value).toBe('v');
     expect(JSON.stringify(material)).toBe(`{${JSON.stringify(name)}:"v","other":"o"}`);
     expect([...withoutSecrets(draft.values, type)]).toEqual([['other', 'o']]);
+  });
+});
+
+describe('a refusal of the host that names a field', () => {
+  const fields = declaredOf({ reason: '', maxLabelBytes: 16, types: [{ id: 'vendor.keys/v1', fields: [field('access_key_id'), field('secret_access_key', { secret: true }), field('Token'), field('token')] }] }).types[0]?.fields ?? [];
+
+  it('says the label of a field where the host names it in quotes, as the form draws it, and nothing else of the sentence', () => {
+    expect(inLabels('The field "access_key_id" is required. Enter a value for it.', fields)).toBe('The field "Access key ID" is required. Enter a value for it.');
+    expect(inLabels('The value of "secret_access_key" is too large. At most 8 bytes.', fields)).toBe('The value of "Secret access key" is too large. At most 8 bytes.');
+    // Every mention of a name in quotes; the words of the sentence are the host's, and a name that is not in quotes is not read as one.
+    expect(inLabels('"access_key_id" and "access_key_id", not access_key_id', fields)).toBe('"Access key ID" and "Access key ID", not access_key_id');
+  });
+
+  it('leaves a name the type does not declare, and a field that is its own label (two fields whose labels would read alike keep their names), as the host said them', () => {
+    expect(inLabels('The field "region" is required.', fields)).toBe('The field "region" is required.');
+    expect(inLabels('The field "Token" is required.', fields)).toBe('The field "Token" is required.');
+    expect(inLabels('The field "token" is required.', fields)).toBe('The field "token" is required.');
+  });
+
+  it('puts a label in as it is, whatever characters it holds', () => {
+    const odd = [{ name: 'x_a', label: 'X $& $1', secret: false, required: true, multiline: false, maxBytes: 0 }];
+    expect(inLabels('The field "x_a" is required.', odd)).toBe('The field "X $& $1" is required.');
   });
 });

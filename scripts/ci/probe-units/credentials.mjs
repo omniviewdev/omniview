@@ -68,4 +68,16 @@ export const units = [
     plants: 'page',
     seconds: 40,
   },
+
+  // The negative controls of what a person sees of the plugins, the types and the fields: plugin marks that are not drawn (`scene.marks`), a detail whose action buttons touch, or whose Delete is left alone on a line of its own (`layout.actions`), a type said by its
+  // id (`scene.titles`), a field labelled by its name (`scene.titles`), the word secret beside a secret's lock (`scene.titles`), and plugin and type fields a row taller than the fields under them (`layout.form`).
+  {
+    id: 'credentials-controls-polish',
+    name: 'Probe that the Credentials page probe sees plugins without marks, actions that touch or strand Delete, an id for a title, a name for a label and a form out of rhythm',
+    script: 'ui-next/shell/probes/credentials-probe.mjs',
+    env: { FONT_DELAY_MS: '40' },
+    controls: ['marks-hidden', 'actions-touch', 'actions-lonely', 'raw-type', 'raw-label', 'secret-word', 'rows-uneven'],
+    plants: 'page',
+    seconds: 70,
+  },
 ];

@@ -14,6 +14,7 @@ import { Detail } from './Detail';
 import { EntrySheet, type EntryMode } from './EntrySheet';
 import { useCredentials, useSlotDeclarations } from './hooks';
 import { IssuedSheet } from './IssuedSheet';
+import { MarksProvider, usePluginMarks } from './marks';
 import { ResetDialog } from './ResetDialog';
 import { StatePanel } from './StatePanel';
 import { createCredentialsStore, type ConnectionSource, type Schedule } from './store';
@@ -47,7 +48,7 @@ const viewOf = (kept: unknown): View => (isPlainObject(kept) && kept.view === 'c
 /** The tab's memory with the side set; every other member of it (the list's own: its search, its filters, its scroll) is kept. */
 const withView = (kept: unknown, view: View): Record<string, unknown> => ({ ...(isPlainObject(kept) ? kept : {}), view });
 
-function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps & { readonly deps: CredentialsPageDeps }) {
+function CredentialsPageBody({ tabs, tabId, connections, deps }: HostPageProps & { readonly deps: CredentialsPageDeps }) {
   // How a change the host made ended is said in a short confirmation, a toast of the window's own: the sheet closes and the list and the header stay as they were. The window's notices are one object for as long as the window lives, and the store is made once with them.
   const notices = useMaybeNotices();
   const [store] = useState(() =>
@@ -149,6 +150,16 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
         />
       )}
     </div>
+  );
+}
+
+/** The page and the marks of the window's plugins, read from its plugin store: every part of the page draws a plugin by the mark the rail draws for it. */
+function CredentialsPageView(props: HostPageProps & { readonly deps: CredentialsPageDeps }) {
+  const marks = usePluginMarks(props.plugins);
+  return (
+    <MarksProvider value={marks}>
+      <CredentialsPageBody {...props} />
+    </MarksProvider>
   );
 }
 

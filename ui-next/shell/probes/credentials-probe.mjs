@@ -65,6 +65,13 @@
 //                               used-connected   a connection that uses a credential the host cannot serve says Connected                           -> scene.used
 //                               used-bare        a connection under a recipe whose lease ended or was never made does not say so                 -> scene.used
 //                               used-invented    a connection under a recipe whose lease ended says it cannot authenticate, which no host said   -> scene.used
+//                               marks-hidden     the plugin marks of the Plugin column, the detail's header and its facts are not drawn                -> scene.marks
+//                               actions-touch    the detail's action buttons touch each other (no gap between them)                                       -> layout.actions
+//                               actions-lonely   the detail's Delete is left alone on a line of its own (one action to a line)                          -> layout.actions
+//                               raw-type         a type is said by its id (core.bearer/v1) where a person reads its title (Bearer token)               -> scene.titles
+//                               raw-label        a field is labelled by its name (access_key_id) where a person reads its label (Access key ID)        -> scene.titles
+//                               secret-word      the word secret stands beside the label of a secret field, where its lock should be alone             -> scene.titles
+//                               rows-uneven      the plugin and type fields of the form are a row taller than the fields under them                      -> layout.form
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -91,6 +98,10 @@
 //   confirm.stays     a change that ended (bound, replaced, cleared, an issued credential made, Ask again) leaves the list, the header and, where a credential is shown, the detail on screen: no panel takes the main area
 //   confirm.toast     and a short confirmation, a toast of the window's notices, says how it ended, in words
 //   scene.used        what the connections that use a credential say: a lease that ended or was never made is said beside the connection's own state in the host's meaning (Connected, Lease ended), and makes no state of the two; where the host cannot serve at all (a credential its service rejected) the connection says Can't authenticate, and none says Connected
+//   scene.marks       the plugins are told apart by marks, the rail's own (the image the host serves for a plugin, else the glyph it names): in the Plugin column (16 to 24 px, beside the name), in the header and the facts of the detail (the same mark as the column's), in the options of the Plugin filter and in the rows of the plugin picker of a new credential
+//   scene.titles      no id of a type and no name of a field is read by a person: the list says a type by its title (Bearer token, Login), the type picker lists titles each with a mark (AWS credentials among them), the form of AWS credentials labels its fields as words (Access key ID, Secret access key, Session token) in the groups Credential, Values and Optional, and a secret has a lock beside its label and no word secret
+//   layout.actions    the detail's actions (Bind, Replace values, Rename credential, Delete) are one group named Actions whose buttons are 8 px apart or more, on a line or between lines, inside the detail, with Delete last and at the end, on a line that holds another action too (it does not wrap onto a line of its own)
+//   layout.form       the fields of the form of a new credential are one rhythm: the distance from a field to the next in its group is the same for every field, whatever its control (a message lane stays under each one)
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
 //   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
@@ -130,7 +141,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,multiline,bind,connections,issued,rail').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,polish,multiline,bind,connections,issued,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -146,6 +157,21 @@ const TAB = (engine) => (engine === 'webkit' && process.platform === 'darwin' ? 
 
 /** The faults, each: the section it runs, the scenes it draws, the assertion it is named for, the failures a perturbed run may have (the named one, and what follows from it), and the change to the loaded page. */
 const style = (content) => async (page) => page.addStyleTag({ content });
+/** The change that says `to` wherever the page says `from`, as it draws it and as it draws it again. */
+const reword = (from, to) => async (page) =>
+  page.evaluate(
+    ([was, now]) => {
+      const rewrite = () => {
+        const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          if (node.nodeValue?.includes(was)) node.nodeValue = node.nodeValue.replace(was, now);
+        }
+      };
+      new MutationObserver(rewrite).observe(document.body, { childList: true, subtree: true, characterData: true });
+      rewrite();
+    },
+    [from, to],
+  );
 const CONTROLS = {
   'detail-wide': { section: 'scenes', scenes: ['filled'], named: 'layout.detail', allowed: ['layout.detail'], plant: style('[data-cu-page] { grid-template-columns: minmax(0, 1fr) 5px 420px !important; }') },
   'list-overflow': {
@@ -440,6 +466,32 @@ Object.assign(CONTROLS, {
         new MutationObserver(rewrite).observe(document.body, { childList: true, subtree: true, characterData: true });
       }),
   },
+  // The marks are what tells the plugins apart: with none drawn the Plugin column, the header of the detail and its facts are plain words again.
+  'marks-hidden': { section: 'polish', named: 'scene.marks', allowed: ['scene.marks'], plant: style('[data-cu-part="plugin-mark"] { display: none !important; }') },
+  // The owner's screenshot: four buttons in a row with no space between them.
+  'actions-touch': { section: 'polish', named: 'layout.actions', allowed: ['layout.actions'], plant: style('[data-cu-part="actions"] { gap: 0 !important; }') },
+  // Four buttons that do not fit one line, one to each line: Delete is left alone on its own, as a reviewer saw it.
+  'actions-lonely': { section: 'polish', named: 'layout.actions', allowed: ['layout.actions'], plant: style('[data-cu-part="actions"] { grid-template-columns: minmax(0, 1fr) !important; }') },
+  // A page that says core.bearer/v1 where a person reads Bearer token, in the list, the detail and the type picker alike.
+  'raw-type': { section: 'polish', named: 'scene.titles', allowed: ['scene.titles'], plant: reword('Bearer token', 'core.bearer/v1') },
+  'raw-label': { section: 'polish', named: 'scene.titles', allowed: ['scene.titles'], plant: reword('Access key ID', 'access_key_id') },
+  'secret-word': {
+    section: 'polish',
+    named: 'scene.titles',
+    allowed: ['scene.titles'],
+    plant: async (page) =>
+      page.evaluate(() => {
+        const add = () => {
+          for (const title of document.querySelectorAll('[data-ov-part="title"]')) {
+            if (title.querySelector('[role="img"]') !== null && title.querySelector('[data-probe-word]') === null) title.insertAdjacentHTML('beforeend', '<span data-probe-word>secret</span>');
+          }
+        };
+        new MutationObserver(add).observe(document.body, { childList: true, subtree: true });
+        add();
+      }),
+  },
+  // The plugin and type fields with no lane under them were 22 px shorter than the fields under them: the rows of the form did not keep one rhythm.
+  'rows-uneven': { section: 'polish', named: 'layout.form', allowed: ['layout.form'], plant: style('dialog[data-cu-part="entry"] [data-ov-layout]:has([role="combobox"]) { padding-bottom: 14px !important; }') },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -594,10 +646,15 @@ const DETAIL_READ = () => {
 
 // ---------------------------------------------------------------------------------------------------------------------------
 
+/** The one plugin of the fixture that has an image, which the host serves from the plugin's own icon: a file beside the build, at the address the fixture gives (credentials-fixture.tsx). */
+const ATLAS_ICON = { file: 'shell/probes/atlas-icon.svg', svg: '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#2bb3a3"/><path d="M6.5 16.5 12 6.5l5.5 10z" fill="#ffffff"/></svg>' };
+
 /** The fixture, built with the repository's own Vite configuration (credentials-build.mjs). BUILD_CACHE: build once into `<dir>/credentials-fixture/production` and read it afterwards. */
 function buildFixture() {
-  if (process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '') return process.env.FIXTURE_DIST;
-  return sharedBuild({ kind: 'credentials-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'credentials-build.mjs'), out], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next' }, stdio: 'pipe' }) });
+  const dist = process.env.FIXTURE_DIST !== undefined && process.env.FIXTURE_DIST !== '' ? process.env.FIXTURE_DIST : sharedBuild({ kind: 'credentials-fixture', mode: 'production', build: (out, env) => execFileSync('node', [path.join(here, 'credentials-build.mjs'), out], { cwd: repo, env: { ...env, OMNIVIEW_UI: 'next' }, stdio: 'pipe' }) });
+  mkdirSync(path.dirname(path.join(dist, ATLAS_ICON.file)), { recursive: true });
+  writeFileSync(path.join(dist, ATLAS_ICON.file), ATLAS_ICON.svg);
+  return dist;
 }
 
 const fixtureUrl = (origin, scene, query = '', hash = '#/host/credentials') => `${origin}/shell/probes/credentials-fixture.html?scene=${scene}${query}${hash}`;
@@ -1191,23 +1248,34 @@ async function refusalSection(browser, engine, viewportName, viewport, origin, p
 const ENTRY_DIALOG = 'dialog[data-cu-part="entry"]';
 const ENTRY_SECRET = 'probe-secret-7f3a91c2';
 
-/** What the entry sheet says and holds now, or null when it is not open: its frame in the window, its title and words, the options of its type select (and whether each is off), each input with its type, label and (but a secret's) value, and whether the secret is anywhere in the page's markup. */
+/** What the entry sheet says and holds now, or null when it is not open: its frame in the window, its title and words, each input with its type, label and (but a secret's) value, and whether the secret is anywhere in the page's markup. */
 const ENTRY_READ = ([selector, secret]) => {
   const dialog = document.querySelector(selector);
   if (dialog === null || !dialog.hasAttribute('open')) return null;
   const frame = (dialog.querySelector('[data-ov-part="frame"]') ?? dialog).getBoundingClientRect();
-  const type = [...dialog.querySelectorAll('select')].find((select) => [...select.options].some((option) => option.value === 'core.basic/v1'));
   return {
     iw: window.innerWidth,
     ih: window.innerHeight,
     frame: { x: Math.round(frame.left), y: Math.round(frame.top), r: Math.round(frame.right), b: Math.round(frame.bottom), w: Math.round(frame.width) },
     title: (dialog.querySelector('h2')?.textContent ?? '').trim(),
     text: (dialog.textContent ?? '').replace(/\s+/g, ' ').trim(),
-    options: type === undefined ? [] : [...type.options].map((option) => ({ label: (option.textContent ?? '').trim(), off: option.disabled })),
     inputs: [...dialog.querySelectorAll('input')].map((input) => ({ type: input.type, label: (input.labels?.[0]?.textContent ?? '').replace(/\s+/g, ' ').trim(), value: input.type === 'password' ? '' : input.value })),
     leaked: document.documentElement.outerHTML.includes(secret),
   };
 };
+
+/** Chooses an option of a select whose options carry marks: its list is a popup in the top layer, outside the sheet, so the row is looked for in the page. */
+async function chooseRich(page, scope, label, option) {
+  await scope.getByRole('combobox', { name: label }).click();
+  await page.getByRole('listbox').getByRole('option', { name: option, exact: true }).click();
+  await sleep(150);
+}
+
+/** The rows of the open list of a type select: each title, whether it is off, and whether it has a mark (an image or a glyph). */
+const TYPES_READ = () => [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((row) => ({ label: (row.textContent ?? '').trim(), off: row.getAttribute('aria-disabled') === 'true', mark: row.querySelector('img, svg') !== null }));
+
+/** The titles of the types that the multiline section chooses. */
+const TYPE_TITLES = { 'core.ssh-key/v1': 'SSH key', 'core.x509/v1': 'X.509 certificate' };
 
 /** The forms that enter a credential, replace what one holds and rename it. */
 async function entrySection(browser, engine, viewportName, viewport, origin, plant) {
@@ -1237,28 +1305,31 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
     else {
       // No plugin is chosen for the person, nothing is read for it, and Create says what to do first.
       const reasonOf = async (locator) => locator.evaluate((button) => ({ off: button.getAttribute('aria-disabled') === 'true', reason: (button.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean).map((id) => (document.getElementById(id)?.textContent ?? '').trim()).join(' ').trim() }));
-      const first = { plugin: await sheet.getByLabel(/^Plugin/).inputValue().catch(() => null), ...(await reasonOf(sheet.getByRole('button', { name: 'Create' }))), reading: ((await read())?.text ?? '').includes('Reading what this plugin') };
+      const first = { plugin: ((await sheet.getByRole('combobox', { name: /^Plugin/ }).textContent().catch(() => null)) ?? '').trim() === 'Choose a plugin' ? '' : 'a plugin', ...(await reasonOf(sheet.getByRole('button', { name: 'Create' }))), reading: ((await read())?.text ?? '').includes('Reading what this plugin') };
       if (first.plugin !== '' || !first.off || first.reason !== 'Choose a plugin.' || first.reading) fail('scene.entry', `the sheet of a new credential opens with the plugin "${first.plugin}" and Create ${first.off ? 'off' : 'on'} saying "${first.reason}", ${first.reading ? 'reading' : 'not reading'} what a plugin declares (wanted no plugin chosen, Create off saying "Choose a plugin.", and nothing read)`);
       await shot('entry-plugin');
-      await sheet.getByLabel(/^Plugin/).selectOption('atlas');
+      await chooseRich(page, sheet, /^Plugin/, 'Atlas Deploy');
       await sleep(300);
       const second = await reasonOf(sheet.getByRole('button', { name: 'Create' }));
       if (!second.off || second.reason !== 'Choose a type.') fail('scene.entry', `with the plugin chosen Create is ${second.off ? 'off' : 'on'} saying "${second.reason}" (wanted off, saying "Choose a type.")`);
-      await sheet.locator('select:has(option[value="core.basic/v1"])').selectOption('core.basic/v1');
+      await sheet.getByRole('combobox', { name: /^Type/ }).click();
+      const types = await page.evaluate(TYPES_READ);
+      await shot('entry-type');
+      await page.getByRole('listbox').getByRole('option', { name: 'Username and password', exact: true }).click();
       await sheet.getByLabel(/^Name/).fill('staging login');
-      await sheet.getByLabel(/^username/).fill('deploy');
-      await sheet.getByLabel(/^password/).fill(ENTRY_SECRET);
+      await sheet.getByLabel(/^Username/).fill('deploy');
+      await sheet.getByLabel(/^Password/).fill(ENTRY_SECRET);
       if (plant !== undefined) await plant(page);
       const view = await read();
-      const password = view?.inputs.find((input) => input.label.startsWith('password'));
-      const username = view?.inputs.find((input) => input.label.startsWith('username'));
+      const password = view?.inputs.find((input) => input.label.startsWith('Password'));
+      const username = view?.inputs.find((input) => input.label.startsWith('Username'));
       const lacks = [];
       if (view === null || view.title !== 'New credential' || !inWindow(view)) lacks.push(`the sheet is ${JSON.stringify(view?.frame)} in a window of ${view?.iw} x ${view?.ih}, titled "${view?.title}" (wanted New credential, inside the window)`);
       if (view !== null) {
-        const bearer = view.options.find((option) => option.label === 'Bearer token');
-        const certificate = view.options.find((option) => option.label === 'X.509 certificate');
-        const key = view.options.find((option) => option.label === 'SSH key');
-        if (bearer === undefined || bearer.off || certificate === undefined || certificate.off || key === undefined || key.off || view.options.some((option) => option.label.includes('not yet'))) lacks.push(`the types are ${JSON.stringify(view.options)} (wanted Bearer token, X.509 certificate and SSH key on, and nothing that says not yet)`);
+        const bearer = types.find((option) => option.label === 'Bearer token');
+        const certificate = types.find((option) => option.label === 'X.509 certificate');
+        const key = types.find((option) => option.label === 'SSH key');
+        if (bearer === undefined || bearer.off || certificate === undefined || certificate.off || key === undefined || key.off || types.some((option) => option.label.includes('not yet'))) lacks.push(`the types are ${JSON.stringify(types)} (wanted Bearer token, X.509 certificate and SSH key on, and nothing that says not yet)`);
         if (password === undefined || password.type !== 'password' || username === undefined || username.type === 'password') lacks.push(`the secret field is ${JSON.stringify(password)} and the username ${JSON.stringify(username)} (wanted the secret masked and the username plain)`);
         if (view.leaked) lacks.push('the secret is in the markup of the page (wanted nowhere)');
       }
@@ -1374,9 +1445,9 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
   const open = async (type, name) => {
     await page.getByRole('button', { name: 'New credential' }).click();
     if (!(await arrives())) return false;
-    await sheet.getByLabel(/^Plugin/).selectOption('atlas');
+    await chooseRich(page, sheet, /^Plugin/, 'Atlas Deploy');
     await sleep(300);
-    await sheet.locator('select:has(option[value="core.basic/v1"])').selectOption(type);
+    await chooseRich(page, sheet, /^Type/, TYPE_TITLES[type]);
     await sheet.getByLabel(/^Name/).fill(name);
     return true;
   };
@@ -1385,7 +1456,7 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
     // An SSH key: one covered field of several lines, in the sheet a key fits in; what is copied is pasted with the keys and is sent as it was pasted (the key has LF line endings).
     if (!(await open('core.ssh-key/v1', 'deploy key'))) fail('scene.multiline', 'the sheet is not open after New credential was pressed');
     else {
-      await pasteWithKeys(page, sheet.getByLabel(/^private_key/), MULTILINE_KEY);
+      await pasteWithKeys(page, sheet.getByLabel(/^Private key/), MULTILINE_KEY);
       await sleep(250);
       if (plant !== undefined) await plant(page);
       const view = await read();
@@ -1417,15 +1488,15 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
     // A certificate: a chain in a text area that keeps what is typed, a key covered beside it. Escape in the covered field empties it and leaves the sheet; a paste past the limit is refused whole.
     if (!(await open('core.x509/v1', 'mesh client'))) fail('scene.multiline', 'the sheet is not open after New credential was pressed for a certificate');
     else {
-      await sheet.getByLabel(/^certificate_chain/).fill(MULTILINE_CHAIN);
-      await pasteWithKeys(page, sheet.getByLabel(/^private_key/), MULTILINE_KEY);
+      await sheet.getByLabel(/^Certificate chain/).fill(MULTILINE_CHAIN);
+      await pasteWithKeys(page, sheet.getByLabel(/^Private key/), MULTILINE_KEY);
       await sleep(250);
       const view = await read();
       const lacks = [];
       if (view === null) lacks.push('the sheet of the certificate is gone');
       else {
-        const chain = view.areas.find((area) => area.label.startsWith('certificate_chain'));
-        const key = view.areas.find((area) => area.label.startsWith('private_key'));
+        const chain = view.areas.find((area) => area.label.startsWith('Certificate chain'));
+        const key = view.areas.find((area) => area.label.startsWith('Private key'));
         if (chain === undefined || chain.masked || chain.value !== MULTILINE_CHAIN) lacks.push(`the chain is ${JSON.stringify(chain === undefined ? null : { masked: chain.masked, kept: chain.value === MULTILINE_CHAIN })} (wanted a text area holding what was typed)`);
         if (key === undefined || !key.masked || !key.bullets) lacks.push('the key beside the chain is not covered');
         if (view.leaked) lacks.push('the key is in a field or the markup of the page (wanted nowhere)');
@@ -1433,21 +1504,21 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
 
       if (lacks.length > 0) fail('scene.multiline', lacks.join('; '));
       await shot('entry-certificate');
-      await sheet.getByLabel(/^private_key/).focus();
+      await sheet.getByLabel(/^Private key/).focus();
       await page.keyboard.press('Escape');
       await sleep(250);
       const emptied = await read();
-      const key = emptied?.areas.find((area) => area.label.startsWith('private_key'));
+      const key = emptied?.areas.find((area) => area.label.startsWith('Private key'));
       if (emptied === null || key === undefined || key.length !== 0 || key.size?.words !== '0 lines, 0 of 65,536 bytes') fail('scene.multiline', `after Escape in the covered field the sheet is ${emptied === null ? 'gone' : 'open'} and the field says ${JSON.stringify(key?.size?.words)} holding ${key?.length} characters (wanted the sheet open and the field empty: 0 lines, 0 of 65,536 bytes)`);
       // Create is off while the key is missing, so a press sends nothing, and the form says what to do beside the command.
       await sheet.getByRole('button', { name: 'Create' }).evaluate((button) => { button.click(); });
       await sleep(250);
       if ((await creates()).length !== 1 || (await sheet.getByRole('button', { name: 'Create' }).getAttribute('aria-disabled')) !== 'true') fail('scene.multiline', 'Create sent the certificate without its key after Escape emptied the field, or was not off (wanted nothing sent, and Create off until the key is entered)');
       // 70,000 bytes pass the host's 65,536: refused whole, with its words, and nothing goes in.
-      await pasteWithKeys(page, sheet.getByLabel(/^private_key/), 'A'.repeat(70_000));
+      await pasteWithKeys(page, sheet.getByLabel(/^Private key/), 'A'.repeat(70_000));
       await sleep(400);
       const refused = await read();
-      const held = refused?.areas.find((area) => area.label.startsWith('private_key'));
+      const held = refused?.areas.find((area) => area.label.startsWith('Private key'));
       if (held === undefined || held.length !== 0 || !(held.refusal ?? '').startsWith('Paste refused: 70,000 bytes would make 70,000 of 65,536 bytes, 4,464 over.')) fail('scene.multiline', `a paste of 70,000 bytes leaves ${held?.length} characters in the field and says ${JSON.stringify(held?.refusal)} (wanted it refused whole, with the words: Paste refused: 70,000 bytes would make 70,000 of 65,536 bytes, 4,464 over.)`);
       await sheet.getByRole('button', { name: 'Cancel' }).click();
       await sleep(250);
@@ -2166,7 +2237,7 @@ async function deleteSection(browser, engine, viewportName, viewport, origin, pl
 
 const dist = buildFixture();
 const { server, origin } = await serveFixtures(dist);
-const axe = wants('a11y') || wants('bind') || wants('connections') || wants('issued') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
+const axe = wants('a11y') || wants('polish') || wants('bind') || wants('connections') || wants('issued') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
 const uptime = execFileSync('uptime', { encoding: 'utf8' }).trim();
 console.log(`uptime: ${uptime}`);
 const report = { uptime, runs: {} };
@@ -2325,6 +2396,227 @@ async function railSection(browser, engine, viewportName, viewport, origin, plan
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------
+// What a person sees of the plugins, the types and the fields: marks, titles, the detail's actions and the rhythm of a form.
+
+const ATLAS = 'Atlas Deploy';
+/** The glyph the fixture's rail gives each plugin that has no image. */
+const GLYPHS = { 'Borealis Registry': 'package', 'Cirrus Metrics': 'gauge', 'Delta Vault': 'lock' };
+const ATLAS_SRC = `/${ATLAS_ICON.file}`;
+
+/** The marks of the plugins: in the Plugin column of the table, and in the header and the facts of the detail, each with its plugin's name, its face (an image or a glyph), whether the image loaded and its box. */
+const MARKS_READ = () => {
+  const read = (mark, name) => {
+    const box = mark.getBoundingClientRect();
+    const image = mark.querySelector('img');
+    return { name, face: mark.querySelector('[data-ov-face]')?.getAttribute('data-ov-face') ?? 'none', glyph: mark.querySelector('svg')?.getAttribute('data-ov-glyph') ?? null, src: image?.getAttribute('src') ?? null, loaded: image === null ? null : image.complete && image.naturalWidth > 0, w: Math.round(box.width), h: Math.round(box.height) };
+  };
+  const header = document.querySelector('[data-cu-part="detail"] [data-ov-part="header"] [data-cu-part="plugin-mark"]');
+  const fact = document.querySelector('[data-cu-part="facts"] [data-cu-part="plugin-mark"]');
+  const shown = (fact?.parentElement?.textContent ?? '').trim();
+  return {
+    list: [...document.querySelectorAll('[data-cu-part="list"] [data-cu-part="plugin-mark"]')].map((mark) => read(mark, (mark.parentElement?.textContent ?? '').trim())),
+    header: header === null ? null : read(header, shown),
+    fact: fact === null ? null : read(fact, shown),
+  };
+};
+
+/** What a mark is: 16 to 24 px each way, and the plugin's image where the host serves one (loaded), else the glyph its rail names. */
+const markFault = (mark) => {
+  if (mark === null) return 'is not drawn';
+  if (mark.w < 16 || mark.w > 24 || mark.h < 16 || mark.h > 24) return `is ${mark.w} x ${mark.h} px (wanted 16 to 24 each way)`;
+  if (mark.name === ATLAS) return mark.face === 'image' && mark.src === ATLAS_SRC && mark.loaded === true ? null : `is the ${mark.face} ${mark.src ?? mark.glyph}${mark.loaded === false ? ', which did not load' : ''} (wanted the plugin's image, loaded)`;
+  return mark.face === 'glyph' && mark.glyph === GLYPHS[mark.name] ? null : `is the ${mark.face} ${mark.glyph ?? mark.src} (wanted the glyph ${GLYPHS[mark.name]})`;
+};
+
+/** What a choice of a list is (an option of the filter, a row of the picker): the plugin's image or its glyph, beside its name. */
+const choiceFault = (choice) => {
+  if (choice.name === ATLAS) return choice.src === ATLAS_SRC ? null : `has the image ${choice.src} (wanted ${ATLAS_SRC})`;
+  return choice.src === null && choice.glyphs.includes(GLYPHS[choice.name]) ? null : `has the image ${choice.src} and the glyphs ${JSON.stringify(choice.glyphs)} (wanted the glyph ${GLYPHS[choice.name]})`;
+};
+
+/** The detail's actions: the group, and each button's box with the detail's. */
+const ACTIONS_READ = () => {
+  const detail = document.querySelector('[data-cu-part="detail"]');
+  const lane = detail?.querySelector('[data-cu-part="actions"]');
+  if (detail === null || lane === null || lane === undefined) return null;
+  const rect = (el) => {
+    const box = el.getBoundingClientRect();
+    return { x: box.left, y: box.top, r: box.right, b: box.bottom };
+  };
+  return { role: lane.getAttribute('role'), name: lane.getAttribute('aria-label'), detail: rect(detail), lane: rect(lane), buttons: [...lane.querySelectorAll('button')].map((button) => ({ name: (button.textContent ?? '').trim(), ...rect(button) })) };
+};
+
+/** The form of a new credential: its groups, its labels, the locks beside them and the words secret, its text, and the top of each field with its group. */
+const FORM_READ = (selector) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null) return null;
+  const headings = [...dialog.querySelectorAll('h3')];
+  const groupOf = (row) => (headings.filter((heading) => (heading.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).at(-1)?.textContent ?? '').trim();
+  const bare = (text) => text.replace(/\*$/, '').trim();
+  return {
+    sections: headings.map((heading) => (heading.textContent ?? '').trim()),
+    labels: [...dialog.querySelectorAll('label')].map((label) => bare(label.textContent ?? '')),
+    locks: [...dialog.querySelectorAll('[role="img"]')].filter((el) => el.getAttribute('aria-label') === 'Secret').map((el) => bare(el.closest('[data-ov-part="title"]')?.querySelector('label')?.textContent ?? '')),
+    words: [...dialog.querySelectorAll('*')].filter((el) => el.children.length === 0 && /^secret$/i.test((el.textContent ?? '').trim())).length,
+    text: dialog.textContent ?? '',
+    rows: [...dialog.querySelectorAll('[data-ov-layout]')].map((row) => ({ group: groupOf(row), top: Math.round(row.getBoundingClientRect().top * 10) / 10 })),
+  };
+};
+
+const same = (a, b) => a !== undefined && a.face === b.face && a.glyph === b.glyph && a.src === b.src;
+
+async function polishSection(browser, engine, viewportName, viewport, origin, plant, axe) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled');
+  const sheet = page.locator(ENTRY_DIALOG);
+  const scans = [];
+  const scan = async (where) => {
+    for (const violation of await axeOf(page, axe)) scans.push(`${where}: ${violation.id} (${violation.impact}, ${violation.nodes} nodes, first ${violation.first})`);
+  };
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const choices = async (selector) =>
+    page.evaluate(
+      (query) => [...document.querySelectorAll(query)].map((row) => ({ name: (row.textContent ?? '').trim(), src: row.querySelector('img')?.getAttribute('src') ?? null, glyphs: [...row.querySelectorAll('svg[data-ov-glyph]')].map((svg) => svg.getAttribute('data-ov-glyph')) })),
+      selector,
+    );
+  try {
+    for (const error of errors) fail('page.error', `polish: ${error}`);
+    if (plant !== undefined) await plant(page);
+    await sleep(200);
+
+    // Marks: the Plugin column, the header and the facts of the detail (of a plugin with an image, and of one without), the Plugin filter and the plugin picker. A plugin has the same mark in all of them.
+    const faults = [];
+    const column = await page.evaluate(MARKS_READ);
+    const byName = new Map(column.list.map((mark) => [mark.name, mark]));
+    if (column.list.length < 8) faults.push(`the Plugin column draws ${column.list.length} marks (wanted one for every credential that names its plugin, 8 or more)`);
+    for (const [name, mark] of byName) {
+      const fault = markFault(mark);
+      if (fault !== null) faults.push(`the mark of ${name} in the Plugin column ${fault}`);
+    }
+
+    if (new Set([...byName.values()].map((mark) => `${mark.face}:${mark.glyph ?? mark.src}`)).size !== byName.size) faults.push('two plugins have the same mark in the Plugin column');
+    for (const credential of ['ci-token', 'vault login']) {
+      if (!(await page.evaluate(SELECT, credential))) {
+        faults.push(`${credential} is not in the table`);
+        continue;
+      }
+
+      await sleep(150);
+      if (credential === 'ci-token') await shot('polish-detail');
+      const detail = await page.evaluate(MARKS_READ);
+      for (const [where, mark] of [['header', detail.header], ['facts', detail.fact]]) {
+        const fault = markFault(mark);
+        if (fault !== null) faults.push(`the mark in the ${where} of the detail of ${credential} ${fault}`);
+        else if (!same(byName.get(mark.name), mark)) faults.push(`the ${where} of the detail of ${credential} draws ${mark.name} by the ${mark.face} ${mark.glyph ?? mark.src}, not as the Plugin column does`);
+      }
+    }
+
+    await page.locator('button[data-ov-filter-field="plugin"]').click();
+    await page.waitForSelector('[role="group"][aria-label="Plugin values"]', { timeout: 3000 }).catch(() => undefined);
+    const options = await choices('[role="group"][aria-label="Plugin values"] label');
+    await shot('polish-filter');
+    await scan('with the Plugin filter open');
+    await page.keyboard.press('Escape');
+    await sleep(200);
+    if (options.length < 3) faults.push(`the Plugin filter offers ${JSON.stringify(options.map((option) => option.name))} (wanted the plugins the credentials are of, 3 or more)`);
+    for (const option of options) {
+      const fault = choiceFault(option);
+      if (fault !== null) faults.push(`the Plugin filter's option ${option.name} ${fault}`);
+    }
+
+    await page.getByRole('button', { name: 'New credential' }).click();
+    await page.waitForSelector(`${ENTRY_DIALOG}[open]`, { timeout: 4000 });
+    await sheet.getByRole('combobox', { name: /^Plugin/ }).click();
+    const plugins = await choices('[role="listbox"] [role="option"]');
+    await shot('polish-plugin-picker');
+    await scan('with the plugin picker open');
+    if (plugins.length < 3) faults.push(`the plugin picker offers ${JSON.stringify(plugins.map((row) => row.name))} (wanted the plugins that run, 3 or more)`);
+    for (const row of plugins) {
+      const fault = choiceFault(row);
+      if (fault !== null) faults.push(`the plugin picker's row ${row.name} ${fault}`);
+    }
+
+    if (faults.length > 0) fail('scene.marks', faults.join('; '));
+
+    // Titles: the types by their titles with a mark each, AWS credentials among them; the fields of its form by labels, in groups, a secret by a lock and no word.
+    await page.getByRole('listbox').getByRole('option', { name: ATLAS, exact: true }).click();
+    await sleep(300);
+    await sheet.getByRole('combobox', { name: /^Type/ }).click();
+    const types = await page.evaluate(TYPES_READ);
+    await shot('polish-type-picker');
+    await page.getByRole('listbox').getByRole('option', { name: 'AWS credentials', exact: true }).click();
+    await sheet.getByLabel(/^Name/).fill('production keys');
+    await sleep(200);
+    const form = await page.evaluate(FORM_READ, ENTRY_DIALOG);
+    await shot('polish-form-aws');
+    await scan('with the form of AWS credentials open');
+    const lacks = [];
+    const titles = ['AWS credentials', 'Bearer token', 'Username and password', 'X.509 certificate', 'SSH key', 'SSH certificate'];
+    const missing = titles.filter((title) => !types.some((type) => type.label === title));
+    if (missing.length > 0 || types.some((type) => !type.mark || /core\.|\/v\d/.test(type.label))) lacks.push(`the type picker lists ${JSON.stringify(types)} (wanted ${JSON.stringify(titles)}, each with a mark, and no id)`);
+    const shown = await page.evaluate(() => document.querySelector('[data-cu-part="list"]')?.textContent ?? '');
+    if (!shown.includes('Bearer token') || !shown.includes('Login') || /core\.|\/v\d/.test(shown)) lacks.push(`the list says ${JSON.stringify(shown.match(/core\.[\w.-]+\/v\d|[\w.-]+\.[\w-]+\/v\d|Bearer token|Login/g))} for the types of its credentials (wanted the titles Bearer token and Login, and no id)`);
+    if (form === null) lacks.push('the form of AWS credentials is not open');
+    else {
+      const labels = ['Plugin', 'Type', 'Name', 'Access key ID', 'Secret access key', 'Session token'];
+      const groups = ['Credential', 'Values', 'Optional'];
+      if (form.labels.join('|') !== labels.join('|')) lacks.push(`the form's labels are ${JSON.stringify(form.labels)} (wanted ${JSON.stringify(labels)})`);
+      if (form.sections.join('|') !== groups.join('|')) lacks.push(`the form's groups are ${JSON.stringify(form.sections)} (wanted ${JSON.stringify(groups)})`);
+      if (form.locks.join('|') !== 'Secret access key|Session token') lacks.push(`the locks stand beside ${JSON.stringify(form.locks)} (wanted Secret access key and Session token)`);
+      if (form.words > 0) lacks.push(`the word secret is said ${form.words} time(s) in the form (wanted a lock and no word)`);
+      if (/access_key_id|secret_access_key|session_token|core\.aws|\/v\d/.test(form.text)) lacks.push('the form says the name of a field or the id of a type');
+    }
+
+    if (lacks.length > 0) fail('scene.titles', lacks.join('; '));
+
+    if (scans.length > 0) fail('a11y.axe', scans.join('; '));
+
+    // The rhythm: every field of a group is the same distance from the next, a combobox or a text field or a secret.
+    if (form !== null) {
+      const pitches = [];
+      for (let index = 0; index + 1 < form.rows.length; index += 1) {
+        if (form.rows[index].group === form.rows[index + 1].group) pitches.push(Math.round((form.rows[index + 1].top - form.rows[index].top) * 10) / 10);
+      }
+
+      if (pitches.length < 3 || Math.max(...pitches) - Math.min(...pitches) > 1.5) fail('layout.form', `the fields of a group are ${JSON.stringify(pitches)} px apart (wanted 3 or more distances, within 1.5 px of each other)`);
+    }
+
+    // The actions of a stored credential: one group, and eight pixels between its buttons.
+    await sheet.getByRole('button', { name: 'Cancel' }).click();
+    await sleep(250);
+    await page.evaluate(SELECT, 'ci-token');
+    await sleep(200);
+    const actions = await page.evaluate(ACTIONS_READ);
+    if (actions === null) fail('layout.actions', 'the detail of ci-token has no group of actions');
+    else {
+      const wanted = ['Bind', 'Replace values', 'Rename credential', 'Delete'];
+      const apart = actions.buttons.flatMap((button, index) => {
+        const next = actions.buttons[index + 1];
+        if (next === undefined) return [];
+        const gap = Math.abs(next.y - button.y) < 4 ? next.x - button.r : next.y - button.b;
+        return gap < 7.5 ? [`${button.name} and ${next.name} are ${Math.round(gap * 10) / 10} px apart`] : [];
+      });
+      const outside = actions.buttons.filter((button) => button.x < actions.detail.x + 8 || button.r > actions.detail.r - 8).map((button) => button.name);
+      const last = actions.buttons.at(-1);
+      // Delete shares its line with another action: four buttons that do not fit one line are not left with the last alone on a line of its own.
+      const alone = last !== undefined && actions.buttons.length > 1 && !actions.buttons.slice(0, -1).some((button) => Math.abs(button.y - last.y) < 4);
+      if (actions.role !== 'group' || actions.name !== 'Actions' || actions.buttons.map((button) => button.name).join('|') !== wanted.join('|') || apart.length > 0 || outside.length > 0 || last === undefined || last.r < actions.lane.r - 2 || alone) {
+        fail('layout.actions', `the actions are ${JSON.stringify({ role: actions.role, name: actions.name, buttons: actions.buttons.map((button) => button.name) })}: ${apart.join(', ') || 'apart'}; outside the detail: ${JSON.stringify(outside)}; Delete ends at ${last === undefined ? 'nothing' : Math.round(last.r)} of ${Math.round(actions.lane.r)} and is ${alone ? 'alone on its line' : 'with another action'} (wanted ${JSON.stringify(wanted)}, each 8 px or more from the next, inside the detail, Delete last and at the end, never alone on a line)`);
+      }
+    }
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 /** One run of a section in an engine: the failures it has. */
 async function runSection(browser, engine, section, viewportName, plant, scenes, sink) {
   const viewport = NATIVE_VIEWPORTS[viewportName];
@@ -2337,6 +2629,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'delete') return deleteSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'entry') return entrySection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'multiline') return multilineSection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'polish') return polishSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'bind') return bindSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'connections') return connectionsSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'issued') return issuedSection(browser, engine, viewportName, viewport, origin, plant, axe);

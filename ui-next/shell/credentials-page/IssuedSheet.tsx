@@ -1,8 +1,9 @@
 import { Button, Field, FormActions, ListRows, Notice, SectionCard, Select, Sheet, TextInput, type ListRow } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
 import { claimWords, hasIssuedProblems, inputChoices, pluginsFor, problemsOfIssued, requestOf, tierWords, type IssuedDraft, type IssuerFacts } from './core/issuers';
+import { typeTitle } from './core/titles';
 import type { Row } from './core/types';
-import { entryOf, ISSUED, TYPE_WORDS } from './core/words';
+import { ISSUED } from './core/words';
 import { useSlotDeclarations } from './hooks';
 import type { CandidateAnswer, CredentialsStore } from './store';
 
@@ -25,8 +26,6 @@ const NOTHING: ReadonlyMap<string, string> = new Map();
 
 /** The longest name, in bytes, the host keeps of a credential's label. */
 const LABEL_BYTES = 256;
-
-const typeWordOf = (id: string): string => entryOf(TYPE_WORDS, id) ?? id;
 
 export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps) {
   // `null` while the host is read, `undefined` when it could not say.
@@ -171,7 +170,7 @@ export function IssuedSheet({ offering, rows, store, onClose }: IssuedSheetProps
                 onValueChange={chooseIssuer}
                 options={issuers.map((listed) => ({
                   value: listed.key,
-                  label: `${issuerName(listed.plugin)} \u00b7 ${listed.issuer} \u00b7 ${typeWordOf(listed.produces)}${listed.serving ? '' : ` (${ISSUED.reasons[listed.reason] ?? ISSUED.reasons.unknown ?? ''})`}`,
+                  label: `${issuerName(listed.plugin)} \u00b7 ${listed.issuer} \u00b7 ${typeTitle(listed.produces)}${listed.serving ? '' : ` (${ISSUED.reasons[listed.reason] ?? ISSUED.reasons.unknown ?? ''})`}`,
                   disabled: !listed.serving,
                 }))}
                 placeholder={ISSUED.pick.issuer}

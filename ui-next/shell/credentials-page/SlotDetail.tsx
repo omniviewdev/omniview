@@ -1,9 +1,11 @@
-import { Button, EmptyState, InspectorPanel, KeyValue, Notice, Stack, type KeyValueRow } from '@omniviewdev/kit';
+import { Button, EmptyState, InspectorPanel, KeyValue, Notice, type KeyValueRow } from '@omniviewdev/kit';
 import type { BindMode, Target } from './BindSheet';
 import type { SlotRow } from './core/slots';
-import { entryOf, SLOTS, TYPE_WORDS } from './core/words';
+import { typeTitle } from './core/titles';
+import { SLOTS } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { statusOf } from './Detail';
+import { PluginMarkIcon, useMark } from './marks';
 
 // The detail of the slot on screen, as the quick-view panel of the window's other pages: the connection by name, where the slot stands, what it takes and what is bound to it, and what a person can do with it: choose a credential for it (which binds an unbound slot and
 // changes a bound one) and clear it. Both go through the sheet that asks first (`BindSheet`); a plugin that does not run is asked nothing, and a damaged record of a connection's bindings has no slot to choose for: it is cleared.
@@ -13,14 +15,23 @@ type DetailProps = { readonly row: SlotRow | undefined; readonly onBind: (mode: 
 const targetOf = (row: SlotRow): Target => ({ connection: row.connection, slot: row.slot, name: row.name, connected: row.connected });
 
 export function SlotDetail({ row, onBind, onClose }: DetailProps) {
+  const mark = useMark(row?.plugin ?? '');
   const facts: KeyValueRow[] =
     row === undefined
       ? []
       : [
-        { label: SLOTS.facts.plugin, value: row.running ? row.pluginName : `${row.pluginName} (stopped)` },
+        {
+          label: SLOTS.facts.plugin,
+          value: (
+            <span className={styles.facet}>
+              <PluginMarkIcon mark={mark} size={16} data-cu-part="plugin-mark" />
+              {row.running ? row.pluginName : `${row.pluginName} (stopped)`}
+            </span>
+          ),
+        },
         { label: SLOTS.facts.connection, value: row.name },
         ...(row.slot === '' ? [] : [{ label: SLOTS.facts.slot, value: row.slot, mono: true }]),
-        ...(row.accepts.length === 0 ? [] : [{ label: SLOTS.facts.takes, value: row.accepts.map((id) => entryOf(TYPE_WORDS, id) ?? id).join(', ') }]),
+        ...(row.accepts.length === 0 ? [] : [{ label: SLOTS.facts.takes, value: row.accepts.map((id) => typeTitle(id)).join(', ') }]),
         ...(row.bound === undefined ? [] : [{ label: SLOTS.facts.credential, value: row.label }]),
       ];
 
@@ -29,9 +40,9 @@ export function SlotDetail({ row, onBind, onClose }: DetailProps) {
       {row === undefined ? (
         <EmptyState compact icon="plug" title={SLOTS.select.title} hint={SLOTS.select.hint} />
       ) : (
-        <InspectorPanel title={row.name} icon="plug" meta={row.pluginName} status={statusOf(row.face)} onClose={onClose}>
+        <InspectorPanel title={row.name} lead={<PluginMarkIcon mark={mark} size={20} data-cu-part="plugin-mark" />} meta={row.pluginName} status={statusOf(row.face)} onClose={onClose}>
           {row.running ? (
-            <Stack direction="row" data-cu-part="actions">
+            <div role="group" aria-label="Actions" className={styles.actions} data-cu-part="actions">
               {row.slot === '' ? null : (
                 <Button
                   size="compact"
@@ -55,7 +66,7 @@ export function SlotDetail({ row, onBind, onClose }: DetailProps) {
                   {SLOTS.actions.clear}
                 </Button>
               )}
-            </Stack>
+            </div>
           ) : null}
           <KeyValue rows={facts} />
           {row.problem && row.note !== '' ? <Notice tone={row.face.role === 'error' ? 'error' : 'warning'}>{row.note}</Notice> : null}

@@ -102,7 +102,7 @@ export const PROBLEM = Object.freeze({
 
 export const KIND_WORDS: Readonly<Record<CredentialKind, string>> = { stored: 'Entered', issued: 'Issued', none: 'Unreadable', unknown: 'Unknown' };
 
-/** The host's own types, by their id (the SDK's canonical set): a plugin may declare others, which are shown by their id. The SDK carries no display name for a type (it is a gap recorded in the status file), so these are this page's. */
+/** The host's own types, by their id (the SDK's canonical set): the word a person calls each. The SDK carries no display name for a type (a gap recorded in the status file), so this is the page's single table of them until a catalog says them; any other id is read as words (`titles.ts`). */
 export const TYPE_WORDS: Readonly<Record<string, string>> = {
   'core.bearer/v1': 'Bearer token',
   'core.basic/v1': 'Username and password',
@@ -111,6 +111,7 @@ export const TYPE_WORDS: Readonly<Record<string, string>> = {
   'core.ssh-cert/v1': 'SSH certificate',
   'core.oauth-token-set/v1': 'OAuth tokens',
   'core.opaque/v1': 'Opaque value',
+  'core.aws-credentials/v1': 'AWS credentials',
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -182,6 +183,12 @@ export const ENTRY = Object.freeze({
   },
   noPlugin: 'No plugin that keeps credentials is running.',
   unusable: 'The credential store cannot be used now.',
+});
+
+/** What the form that enters a credential says besides the fields a plugin declares: the mark of a secret (a glyph, never a word under the label) and the name of the group of the fields that may be left empty. */
+export const FORM = Object.freeze({
+  secret: { icon: 'lock', label: 'Secret', detail: 'Hidden as you type it, and never shown again.' } as const,
+  optional: 'Optional',
 });
 
 /**

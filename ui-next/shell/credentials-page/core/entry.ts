@@ -1,15 +1,24 @@
 import { BOUNDS, plain } from './text';
 import type { ChangeOutcome, WireDeclarations } from './types';
-import { DELETE, ENTRY, entryOf, TYPE_WORDS } from './words';
+import { fieldLabel, inSentence, typeTitle } from './titles';
+import { DELETE, ENTRY } from './words';
 
-// What a person may enter, read from what the plugin declares (`GetCredentialDeclarations`): the types, each with its fields. A declaration has no label for a field and no display name for a type, so the form names a field by its name and a type by the
-// host's word for a canonical one, else by its id. What a person types lives in the form's state while it is open, and nowhere else: nothing here keeps, logs or echoes a value.
+// What a person may enter, read from what the plugin declares (`GetCredentialDeclarations`): the types, each with its fields. A declaration has no label for a field and no display name for a type, so the form titles a type (`titles.ts`: the host's word for a
+// canonical one, else its id read as words) and labels a field by its name read as words. What a person types lives in the form's state while it is open, and nowhere else: nothing here keeps, logs or echoes a value.
 
-export type EntryField = { readonly name: string; readonly secret: boolean; readonly required: boolean; readonly multiline: boolean; readonly maxBytes: number };
+export type EntryField = {
+  readonly name: string;
+  /** What a person calls it: its name read as words ("Access key ID"), or the name itself where two fields of the type would read alike. */
+  readonly label: string;
+  readonly secret: boolean;
+  readonly required: boolean;
+  readonly multiline: boolean;
+  readonly maxBytes: number;
+};
 
 export type EntryType = {
   readonly id: string;
-  /** What a person calls it: the host's word for a canonical type, else the id. */
+  /** What a person calls it: the host's word for a canonical type, else its id read as words. */
   readonly word: string;
   readonly fields: readonly EntryField[];
 };
@@ -44,6 +53,20 @@ function slotsOf(wire: WireDeclarations | null | undefined): readonly SlotDeclar
   });
 }
 
+/** The fields with their labels: each name read as words, and the name itself for the fields whose labels would otherwise be the same, so that no two fields of a form read alike. */
+function labelled(fields: ReadonlyArray<Omit<EntryField, 'label'>>): readonly EntryField[] {
+  const labels = fields.map((field) => fieldLabel(field.name));
+  return fields.map((field, index) => ({ ...field, label: labels.filter((label) => label === labels[index]).length > 1 ? field.name : (labels[index] ?? field.name) }));
+}
+
+/**
+ * A refusal of the host that names a field says its name in quotes (`The field "access_key_id" is required.`, the sentences of `credential_service_errors.go`): a person reads what the form draws, the field's label. Only a name that the
+ * type declares is changed, at every mention of it, and a field that is its own label (two fields whose labels would read alike keep their names) is said as the host said it.
+ */
+export function inLabels(text: string, fields: readonly EntryField[]): string {
+  return fields.reduce((said, field) => (field.label === field.name ? said : said.replaceAll(`"${field.name}"`, () => `"${field.label}"`)), text);
+}
+
 /** The types and the slots of a plugin's declarations, bounded and cleaned: no type, field or slot without a name, a bounded count of each. A plugin that is not loaded or declares nothing has none. */
 export function declaredOf(wire: WireDeclarations | null | undefined): Declared {
   const types = (wire?.types ?? []).slice(0, MAX_TYPES).flatMap((type): EntryType[] => {
@@ -52,11 +75,11 @@ export function declaredOf(wire: WireDeclarations | null | undefined): Declared 
       return [];
     }
 
-    const fields = (type.fields ?? []).slice(0, MAX_FIELDS).flatMap((field): EntryField[] => {
+    const fields = (type.fields ?? []).slice(0, MAX_FIELDS).flatMap((field): Array<Omit<EntryField, 'label'>> => {
       const name = plain(field.name, BOUNDS.slot);
       return name === '' ? [] : [{ name, secret: field.secret, required: field.required, multiline: field.multiline, maxBytes: positive(field.maxBytes) }];
     });
-    return [{ id, word: entryOf(TYPE_WORDS, id) ?? id, fields }];
+    return [{ id, word: typeTitle(id), fields: labelled(fields) }];
   });
   return { types, slots: slotsOf(wire), maxLabel: positive(wire?.maxLabelBytes) || DEFAULT_LABEL };
 }
@@ -125,7 +148,12 @@ export function reasonOf(type: EntryType | undefined, draft: Draft, maxLabel: nu
     return undefined;
   }
 
-  return first.at === undefined ? (first.kind === 'missing' ? ENTRY.reason.name : ENTRY.reason.nameLong) : first.kind === 'missing' ? ENTRY.reason.field(first.at) : ENTRY.reason.long(first.at);
+  if (first.at === undefined) {
+    return first.kind === 'missing' ? ENTRY.reason.name : ENTRY.reason.nameLong;
+  }
+
+  const label = type?.fields.find((field) => field.name === first.at)?.label ?? first.at;
+  return first.kind === 'missing' ? ENTRY.reason.field(inSentence(label)) : ENTRY.reason.long(label);
 }
 
 /** The material of a draft: the text of each declared field that has a value, as it was typed, as members of the object the host is sent (a field named `__proto__` is an own member of it, not its prototype). */
