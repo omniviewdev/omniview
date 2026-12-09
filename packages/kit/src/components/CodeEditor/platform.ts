@@ -8,6 +8,7 @@ import jsonWorker from 'monaco-editor/esm/vs/language/json/json.worker.js?worker
 import yamlWorker from 'monaco-yaml/yaml.worker.js?worker&url';
 import { tokenVar } from '../../theme/tokenVar';
 import { createModels } from './models';
+import { themeRulesOf, type SyntaxRule } from './syntax';
 
 // Vite's library build supplies a relative URL for the separate vendor stylesheet. Source-mode
 // Vite already loads the CSS imports itself.
@@ -106,6 +107,7 @@ const colors = {
   'editorSuggestWidget.foreground': tokenVar('--ov-fg'),
   'editorSuggestWidget.border': tokenVar('--ov-border-popup'),
   'editorSuggestWidget.selectedBackground': tokenVar('--ov-selection-active'),
+  'editorSuggestWidget.selectedForeground': tokenVar('--ov-fg'),
   'editorHoverWidget.background': tokenVar('--ov-bg-popup'),
   'editorHoverWidget.foreground': tokenVar('--ov-fg'),
   'editorHoverWidget.border': tokenVar('--ov-border-popup'),
@@ -135,6 +137,37 @@ let observer: MutationObserver | undefined;
 let theme: string | null | undefined;
 let textSize: string | null | undefined;
 let font: FontOptions = {};
+/** The tokens of the languages that callers defined, each with the role of its colour: the theme draws them beside the kit's own. */
+const languageRules: SyntaxRule[] = [];
+
+const readToken = (computed: CSSStyleDeclaration) => (reference: string) => computed.getPropertyValue(reference.slice(4, -1)).trim();
+
+/** Defines the editor's theme from the tokens of the theme that is on, and sets it. Nothing is defined while the theme has no tokens. */
+function defineTheme(computed: CSSStyleDeclaration) {
+  const read = readToken(computed);
+  if (!read(colors['editor.foreground'])) {
+    return;
+  }
+
+  // Monaco also uses editor colors as token defaults, which require full hex.
+  const color = (reference: string) => read(reference).replace(/^#[0-9a-f]{3,4}$/i, (short) =>
+    `#${short.slice(1).replace(/./g, '$&$&')}`);
+  const base = theme === 'high-contrast-light' ? 'hc-light' : theme === 'high-contrast-dark' ? 'hc-black' : computed.colorScheme === 'light' ? 'vs' : 'vs-dark';
+  monaco.editor.defineTheme('ov-editor', {
+    base, inherit: true,
+    colors: Object.fromEntries(Object.entries(colors).map(([name, token]) => [name, color(token)])),
+    rules: [...Object.entries(syntax).map(([token, name]) => ({ token, foreground: color(name) })), ...themeRulesOf(languageRules, color)],
+  });
+  monaco.editor.setTheme('ov-editor');
+}
+
+/** Colours the tokens of a language a caller defined, in the theme that is on now and in each one that follows. */
+export function addSyntax(rules: readonly SyntaxRule[]) {
+  languageRules.push(...rules);
+  if (theme !== undefined) {
+    defineTheme(getComputedStyle(document.documentElement));
+  }
+}
 
 function syncAppearance() {
   const root = document.documentElement;
@@ -145,22 +178,10 @@ function syncAppearance() {
   }
 
   const computed = getComputedStyle(root);
-  const read = (reference: string) => computed.getPropertyValue(reference.slice(4, -1)).trim();
+  const read = readToken(computed);
   if (theme !== nextTheme) {
     theme = nextTheme;
-    const foreground = read(colors['editor.foreground']);
-    if (foreground) {
-      // Monaco also uses editor colors as token defaults, which require full hex.
-      const color = (reference: string) => read(reference).replace(/^#[0-9a-f]{3,4}$/i, (short) =>
-        `#${short.slice(1).replace(/./g, '$&$&')}`);
-      const base = theme === 'high-contrast-light' ? 'hc-light' : theme === 'high-contrast-dark' ? 'hc-black' : computed.colorScheme === 'light' ? 'vs' : 'vs-dark';
-      monaco.editor.defineTheme('ov-editor', {
-        base, inherit: true,
-        colors: Object.fromEntries(Object.entries(colors).map(([name, token]) => [name, color(token)])),
-        rules: Object.entries(syntax).map(([token, name]) => ({ token, foreground: color(name) })),
-      });
-      monaco.editor.setTheme('ov-editor');
-    }
+    defineTheme(computed);
   }
 
   textSize = nextSize;

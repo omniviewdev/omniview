@@ -122,4 +122,34 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+
+  /* The glyph that takes the place of the icon of a completion's kind (glyphNode.ts): the engine gives the slot a square the height of the row, and the glyph stands in the middle of it, in the colour of the row's text. */
+  .glyph {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+  }
+
+  .picture,
+  .mask {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    pointer-events: none;
+  }
+
+  .picture {
+    object-fit: contain;
+  }
+
+  /* A monochrome picture: its alpha masks the colour of the text, so it follows the theme as a registered glyph does. */
+  .mask {
+    display: block;
+    background-color: currentcolor;
+    mask-position: center;
+    mask-repeat: no-repeat;
+    mask-size: contain;
+  }
 }

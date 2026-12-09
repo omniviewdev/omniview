@@ -1,15 +1,18 @@
 import { useContext } from 'react';
 import { EditorWorkspace, EditorWorkspaceContext, type EditorViewOption } from '../EditorWorkspace/EditorWorkspace';
+import { useVisualSource } from '../ResourceGlyph/ResourceGlyph';
 import type { CodeEditorProps } from './editorState';
 import { EditorPlaceholder } from './EditorStatus';
+import { glyphNodeOf } from './glyphNode';
 import { useEditorSurface } from './useEditorSurface';
 import styles from './Editor.module.css';
 
 const sourceView: readonly EditorViewOption[] = [{ value: 'source', label: 'Source' }];
 
 function SourceSurface({ input: props }: { readonly input: CodeEditorProps }) {
+  const visuals = useVisualSource();
   const { container, phase } = useEditorSurface('source', props, (runtime, node, scope, notify) =>
-    runtime.createSource(node, scope, notify), props.autoFocus);
+    runtime.createSource(node, scope, notify, glyphNodeOf(visuals)), props.autoFocus);
   return (
     <div className={styles.surface}>
       <div ref={container} className={styles.viewport} aria-busy={phase === 'loading'} data-ov-editor-input="" data-ov-selectable="" />

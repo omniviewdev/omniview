@@ -1,6 +1,7 @@
 import { Button, Chip, CodeEditor, Disclosure, EmptyState, KeyValue, Notice, Select, Status, StatusSummary, WorkspaceToolbar } from '@omniviewdev/kit';
 import { useId } from 'react';
 import { failureRowsOf, statementFooterOf, statementNotesOf, type StatementNote } from '../core/advanced';
+import { completionOf, STATEMENT_LANGUAGE } from '../core/language';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { connectionName, ignoredBanners, type Say } from '../core/present';
 import type { StatementView } from '../core/statement';
@@ -204,7 +205,17 @@ export function AdvancedPanel({ model, state, say }: PanelProps) {
       </div>
       <Banners banners={ignored} run={() => undefined} />
       <div className={styles.editor}>
-        <CodeEditor uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`} language="text" accessibleLabel={STATEMENT.editor} value={advanced.text} onChange={model.setStatement} markers={advanced.markers} onRun={model.runStatement} wrap />
+        <CodeEditor
+          uri={`statement-${id.replaceAll(/[^A-Za-z0-9_-]/gu, '')}`}
+          language={STATEMENT_LANGUAGE}
+          completion={completionOf(state)}
+          accessibleLabel={STATEMENT.editor}
+          value={advanced.text}
+          onChange={model.setStatement}
+          markers={advanced.markers}
+          onRun={model.runStatement}
+          wrap
+        />
       </div>
       <div className={styles.results} role="region" aria-label={STATEMENT.results} data-graph-stale={notes.some((note) => note.id === 'changed') ? 'true' : undefined}>
         <Result model={model} state={state} say={say} notes={notes} />

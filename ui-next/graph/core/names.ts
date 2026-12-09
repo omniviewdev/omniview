@@ -11,7 +11,8 @@ export type KindName = { readonly token: string; readonly name: string };
 /** Where a label of a node pattern is written in the text: as offsets of UTF-16 units, with the backticks it may be written in. */
 export type LabelPlace = { readonly label: string; readonly start: number; readonly end: number };
 
-type Token = { readonly kind: 'name' | 'open' | 'colon' | 'other'; readonly value: string; readonly start: number; readonly end: number };
+/** A piece of a statement as `tokensOf` reads it. */
+export type Token = { readonly kind: 'name' | 'open' | 'colon' | 'other'; readonly value: string; readonly start: number; readonly end: number };
 
 // What the language's own lexer reads: a word starts with a letter or `_` and goes on with letters, digits and `_`; a name in backticks holds any character, a backtick written twice; a string is in single or double quotes with a backslash to
 // escape the next character; a comment is `//` to the end of the line or `/* */`.
@@ -62,8 +63,8 @@ function quotedAt(text: string, start: number): { readonly value: string; readon
   return undefined;
 }
 
-/** The pieces of a statement that matter to find the labels of its node patterns, in order: names (words and names in backticks), `(`, `:`, and every other piece as `other`, so that nothing is taken for next to what it is not. */
-function tokensOf(text: string): readonly Token[] {
+/** The pieces of a statement that matter to find the labels of its node patterns, in order: names (words and names in backticks), `(`, `:`, and every other piece as `other`, so that nothing is taken for next to what it is not. The editor's own reading of a statement (`language/`) agrees with it on every name, string and comment. */
+export function tokensOf(text: string): readonly Token[] {
   const tokens: Token[] = [];
   let index = 0;
   while (index < text.length) {

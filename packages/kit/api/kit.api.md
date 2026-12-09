@@ -296,7 +296,7 @@ export type CodeEditorPresentationMark = {
 // @public (undocumented)
 export type CodeEditorProps = {
     readonly uri: string;
-    readonly language: EditorLanguage;
+    readonly language: EditorLanguage | EditorLanguageDefinition;
     readonly value: string;
     readonly onChange?: ((value: string) => void) | undefined;
     readonly accessibleLabel: string;
@@ -308,6 +308,7 @@ export type CodeEditorProps = {
     readonly onDismiss?: (() => void) | undefined;
     readonly markers?: readonly CodeEditorMarker[] | undefined;
     readonly onRun?: (() => void) | undefined;
+    readonly completion?: EditorCompletion | undefined;
     readonly wrap?: boolean | undefined;
 };
 
@@ -764,10 +765,80 @@ export type DisclosureProps = {
 } & ExpandState & DataAttributes;
 
 // @public
+export type EditorCompletion = (request: EditorCompletionRequest) => readonly EditorCompletionItem[] | PromiseLike<readonly EditorCompletionItem[]>;
+
+// @public
+export type EditorCompletionItem = {
+    readonly label: string;
+    readonly detail?: string | undefined;
+    readonly description?: string | undefined;
+    readonly kind: EditorCompletionKind;
+    readonly insert: string;
+    readonly snippet?: boolean | undefined;
+    readonly retrigger?: boolean | undefined;
+    readonly filter?: string | undefined;
+    readonly start: number;
+    readonly end: number;
+    readonly glyph?: VisualRef | undefined;
+};
+
+// @public
+export type EditorCompletionKind = 'keyword' | 'function' | 'method' | 'class' | 'type' | 'property' | 'field' | 'variable' | 'constant' | 'snippet';
+
+// @public
+export type EditorCompletionRequest = {
+    readonly text: string;
+    readonly offset: number;
+    readonly trigger?: string | undefined;
+};
+
+// @public
 export type EditorLanguage = 'yaml' | 'json' | 'text';
+
+// @public
+export type EditorLanguageDefinition = {
+    readonly id: string;
+    readonly tokenizer: EditorTokenizer;
+    readonly tokens: Readonly<Record<string, EditorSyntaxRole>>;
+    readonly comments?: {
+        readonly line?: string | undefined;
+        readonly block?: readonly [open: string, close: string] | undefined;
+    } | undefined;
+    readonly brackets?: ReadonlyArray<readonly [open: string, close: string]> | undefined;
+    readonly autoClosing?: ReadonlyArray<{
+        readonly open: string;
+        readonly close: string;
+        readonly notIn?: ReadonlyArray<'string' | 'comment'> | undefined;
+    }> | undefined;
+    readonly word?: RegExp | undefined;
+    readonly triggers?: readonly string[] | undefined;
+};
+
+// @public
+export type EditorLineTokens<State> = {
+    readonly tokens: readonly EditorToken[];
+    readonly end: State;
+};
 
 // @public (undocumented)
 export type EditorSchema = Readonly<Record<string, unknown>>;
+
+// @public
+export type EditorSyntaxRole = 'keyword' | 'string' | 'number' | 'comment' | 'type' | 'variable' | 'key' | 'operator' | 'annotation' | 'function';
+
+// @public
+export type EditorToken = {
+    readonly start: number;
+    readonly end: number;
+    readonly token: string;
+};
+
+// @public
+export type EditorTokenizer<State = unknown> = {
+    readonly start: State;
+    tokenize(line: string, state: State): EditorLineTokens<State>;
+    same?(a: State, b: State): boolean;
+};
 
 // @public (undocumented)
 export type EditorView = 'source' | 'form' | 'review';

@@ -820,3 +820,8 @@ export const CATALOGUE = {
     label: (kind: string, key: string): { readonly title: string } => ({ title: `${kind} label “${key}”` }),
   },
 } as const;
+
+/** What the statement editor offers at the caret. An offer is a name, a number and a glyph, and nothing else is said: these are the names of the two times that a statement may be read as of and that the page knows. */
+export const LANGUAGE = {
+  time: { shown: 'Shown', start: 'History starts' },
+} as const;

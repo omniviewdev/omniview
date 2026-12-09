@@ -29,3 +29,13 @@ declare module 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.
     get(widget: editor.ICodeEditor): { getState(): { readonly isRevealed: boolean } } | null;
   };
 }
+declare module 'monaco-editor/esm/vs/editor/contrib/suggest/browser/suggestWidgetRenderer.js' {
+  import type { languages } from 'monaco-editor';
+  /** The parts of a row of the list of completions that the kit reaches: the icon slot (a colour or a file's icon) and the icon of the row's kind. */
+  export type SuggestRow = { readonly icon: HTMLElement; readonly iconContainer: HTMLElement };
+  export const ItemRenderer: {
+    readonly prototype: {
+      renderElement(this: unknown, element: { readonly completion: languages.CompletionItem }, index: number, data: SuggestRow): void;
+    };
+  };
+}

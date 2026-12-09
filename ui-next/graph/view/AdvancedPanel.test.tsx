@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createElement } from 'react';
+import { createElement, useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as Kit from '@omniviewdev/kit';
 import { LinkProvider } from '@omniviewdev/kit';
@@ -20,28 +20,37 @@ import { expectNoProse } from '../../testing/prose';
 // The Advanced view of the page over a host whose every answer the test gives: what each state of a statement draws, what pressing a control does, and what the table makes of each kind of cell. The editor and the table are the kit's parts, tested in the
 // kit: here they are stand-ins that show what the page gave them (the text and what it is for, the markers, the key that runs; the columns, the rows and the sort).
 
+/** What the editor stand-in was last given to complete with: the page's completion, which the kit's editor asks at the caret. */
+const offered = vi.hoisted(() => ({ completion: undefined as Kit.EditorCompletion | undefined }));
+
 vi.mock('@omniviewdev/kit', async (importOriginal) => {
   const kit = await importOriginal<typeof Kit>();
   return {
     ...kit,
-    CodeEditor: (props: Kit.CodeEditorProps) => (
-      <textarea
-        aria-label={props.accessibleLabel}
-        value={props.value}
-        data-language={props.language}
-        data-markers={JSON.stringify(props.markers ?? null)}
-        data-wrap={String(props.wrap ?? false)}
-        onChange={(event) => {
-          props.onChange?.(event.target.value);
-        }}
-        onKeyDown={(event) => {
-          if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-            event.preventDefault();
-            props.onRun?.();
-          }
-        }}
-      />
-    ),
+    CodeEditor: (props: Kit.CodeEditorProps) => {
+      useEffect(() => {
+        offered.completion = props.completion;
+      }, [props.completion]);
+      return (
+        <textarea
+          aria-label={props.accessibleLabel}
+          value={props.value}
+          data-language={typeof props.language === 'string' ? props.language : props.language.id}
+          data-completing={String(props.completion !== undefined)}
+          data-markers={JSON.stringify(props.markers ?? null)}
+          data-wrap={String(props.wrap ?? false)}
+          onChange={(event) => {
+            props.onChange?.(event.target.value);
+          }}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+              event.preventDefault();
+              props.onRun?.();
+            }
+          }}
+        />
+      );
+    },
     DataTable: <Row,>(props: Kit.DataTableProps<Row>) => {
       const sort = props.sort;
       const column = props.columns.find((one) => one.id === sort?.column);
@@ -204,10 +213,11 @@ describe('the views of the page', () => {
 });
 
 describe('the statement and its toolbar', () => {
-  it('is a text editor named for what it takes, read-only is said, and nothing can be run or cancelled before something is written and run', async () => {
+  it('is an editor of the statement language, named for what it takes, read-only is said, and nothing can be run or cancelled before something is written and run', async () => {
     await advanced();
 
-    expect(editor().dataset.language).toBe('text');
+    expect(editor().dataset.language).toBe('graph-statement');
+    expect(editor().dataset.completing).toBe('true');
     expect(screen.getByText('Read-only')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled')).toBe('true');
     expect(screen.getByRole('button', { name: 'Run' })).toHaveAccessibleDescription('Write a statement to run it.');
@@ -280,6 +290,77 @@ describe('the statement and its toolbar', () => {
 
     expect(screen.getByText('Now')).toBeDefined();
     expect(screen.queryByRole('combobox', { name: 'Time to read' })).toBeNull();
+  });
+});
+
+describe('the editor of the statement', () => {
+  /** What the page's completion offers at the caret of `marked` (`§` stands for it), as the labels of the items in the order the editor lists them. */
+  async function offers(marked: string): Promise<string[]> {
+    const offset = marked.indexOf('§');
+    const items = await offered.completion?.({ text: marked.slice(0, offset) + marked.slice(offset + 1), offset });
+    return (items ?? []).map((item) => item.label);
+  }
+
+  it('offers the kinds the history recorded by the names the plugin gives them, the relationships and the label keys, made of what the page has read, with nothing asked of the host and no timer', async () => {
+    const made = await advanced();
+    const reads = () => [...Object.values(made.history.calls).map((calls) => calls.length), made.kinds.calls.length];
+    const before = reads();
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+
+    expect(await offers('MATCH (n:§')).toEqual(['Sprocket', 'Widget']);
+    expect(await offers('MATCH (n)-[r:§')).toEqual(['owns', 'runs_on']);
+    expect(await offers('MATCH (n) RETURN n.labels.§')).toEqual(['app']);
+    expect(await offers('CALL graph.§')).toHaveLength(7);
+    expect(reads()).toEqual(before);
+    expect(timers).not.toHaveBeenCalled();
+  });
+
+  it('puts a kind in the statement as the token the history stores it by, in backticks, beside the name, and says how many there are', async () => {
+    await advanced();
+    const items = await offered.completion?.({ text: 'MATCH (n:', offset: 9 });
+
+    expect(items?.map((item) => [item.label, item.detail, item.description, item.insert])).toEqual([
+      ['Sprocket', 'sprockets', '3', '`sprockets`'],
+      ['Widget', 'widgets', '12', '`widgets`'],
+    ]);
+  });
+
+  it('lists first, after the colon of a relationship, the types that join the kind of its node, once the history has said how kinds are joined, and by count before', async () => {
+    const made = await advanced();
+    expect(await offers('MATCH (n:`sprockets`)-[r:§')).toEqual(['owns', 'runs_on']);
+
+    await act(async () => {
+      made.history.calls.joins[0]?.resolve(answerRows([['type', 'string'], ['src_kind', 'string'], ['dst_kind', 'string'], ['count', 'integer']], [[{ string: 'runs_on' }, { string: 'sprockets' }, { string: 'widgets' }, { int: 2 }]]));
+      await settle();
+    });
+    expect(await offers('MATCH (n:`sprockets`)-[r:§')).toEqual(['runs_on', 'owns']);
+  });
+
+  it('offers after `labels.` the keys the kind of the variable carries once the history has said which kinds carry which, and every key of the catalog before', async () => {
+    const made = await advanced(undefined, catalogOf({ labelKeys: [{ name: 'app', count: 10 }, { name: 'tier', count: 4 }] }));
+    expect(await offers('MATCH (n:`sprockets`) RETURN n.labels.§')).toEqual(['app', 'tier']);
+
+    await act(async () => {
+      made.history.calls.carriers[0]?.resolve(answerRows([['kind', 'string'], ['label', 'string'], ['count', 'integer']], [[{ string: 'sprockets' }, { string: 'tier' }, { int: 3 }]]));
+      await settle();
+    });
+    expect(await offers('MATCH (n:`sprockets`) RETURN n.labels.§')).toEqual(['tier']);
+  });
+
+  it('offers after `AS OF` now, the time the page shows when it shows a past one, and where the history starts', async () => {
+    await advanced();
+    expect(await offers('AS OF §')).toEqual(['now()', '\'1970-01-01T00:00:01Z\'']);
+
+    cleanup();
+    await advanced({ plugin: PLUGIN, connection: 'north', view: 'advanced', at: '1500000' });
+    expect(await offers('AS OF §')).toEqual(['now()', '\'1970-01-01T00:00:01.500Z\'', '\'1970-01-01T00:00:01Z\'']);
+  });
+
+  it('says no sentence on the view while the list of a kind is open to be asked for', async () => {
+    await advanced();
+    await offers('MATCH (n:§');
+
+    expectNoProse(document.body, { ignore: 'textarea' });
   });
 });
 
