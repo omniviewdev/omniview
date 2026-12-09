@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import { Icon } from '../Icon';
 import { STATUS_GLYPHS } from '../Status/roles';
@@ -14,6 +14,8 @@ export const STALE_GRACE_MS = 10_000;
 export type StaleIndicatorProps = {
   /** What it says, as its accessible name and as its tip: what may be out of date and what to do about it ("Items may be out of date. Showing the last results received. Refresh to update."). It is never drawn. */
   readonly label: string;
+  /** One sentence for assistive technology only: what a screen reader reads after the name. It is never drawn and never in the tip, which is then the name alone (a tip is a name). */
+  readonly description?: string | undefined;
   /** How long it must stay mounted before it appears, in milliseconds: `STALE_GRACE_MS` when absent. `0` draws it at once, for a caller that already knows how long the data has been out of date. */
   readonly graceMs?: number | undefined;
 } & DataAttributes;
@@ -40,13 +42,14 @@ function neighbour(mark: HTMLElement): HTMLElement | undefined {
  * The page's rows are never replaced by it. It is a Tab stop so that a keyboard can show its tip; when it goes while it holds the focus, the focus passes to the control after it (in a page header, Refresh), never to the document.
  * It is not a live region: a glyph that appears is not announced, so the page says its label once in its own status (the page header's operation slot is announced the same way). Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function StaleIndicator({ label, graceMs = STALE_GRACE_MS, ...rest }: StaleIndicatorProps) {
+export function StaleIndicator({ label, description, graceMs = STALE_GRACE_MS, ...rest }: StaleIndicatorProps) {
   if (label.trim() === '') {
     throw new TypeError('StaleIndicator needs a label: a glyph with no name tells no one anything');
   }
 
   const [elapsed, setElapsed] = useState(graceMs <= 0);
   const mark = useRef<HTMLSpanElement>(null);
+  const descriptionId = useId();
   useEffect(() => {
     if (elapsed) {
       return undefined;
@@ -74,9 +77,17 @@ export function StaleIndicator({ label, graceMs = STALE_GRACE_MS, ...rest }: Sta
     return null;
   }
 
+  const explanation = description?.trim() ?? '';
   return (
-    <span {...dataAttributes(rest)} ref={mark} className={styles.root} role="img" aria-label={label} data-ov-tip={label} tabIndex={0}>
-      <Icon name={STATUS_GLYPHS.attention} />
-    </span>
+    <>
+      <span {...dataAttributes(rest)} ref={mark} className={styles.root} role="img" aria-label={label} aria-describedby={explanation === '' ? undefined : descriptionId} data-ov-tip={label} tabIndex={0}>
+        <Icon name={STATUS_GLYPHS.attention} />
+      </span>
+      {explanation === '' ? null : (
+        <span id={descriptionId} hidden>
+          {explanation}
+        </span>
+      )}
+    </>
   );
 }

@@ -8,7 +8,7 @@ import { RecordedFacts } from './RecordedFacts';
 import styles from './Page.module.css';
 
 // The details of what is selected: a resource (its identity, the labels and the details that were recorded at the time shown, and the relationships it has in the graph) or a relationship (its two ends, and since when). A resource that is gone, last known or only referred to
-// says so with a mark and a status, and its sentence is the mark's tip. Reading the details is the model's; this draws what it holds. No sentence stands in it.
+// says so with a mark and a status, and a tip is a name. Reading the details is the model's; this draws what it holds. No sentence stands in it.
 
 type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say };
 
@@ -86,7 +86,7 @@ function NodeDetails({ model, state, say, inspector }: Props & { readonly inspec
       title={address.id}
       visual={inspector.visual}
       meta={state.kindName(address.type)}
-      status={node.unresolved ? { role: 'attention', label: INSPECTOR.notRecorded } : node.unobserved ? { role: 'attention', label: INSPECTOR.lastKnown } : node.state === 'live' ? { role: 'healthy', label: INSPECTOR.stateExists } : { role: 'stopped', label: node.state === 'historical' ? INSPECTOR.replaced : INSPECTOR.removedTitle }}
+      status={node.unresolved ? { role: 'attention', label: INSPECTOR.onlyReferenced } : node.unobserved ? { role: 'attention', label: INSPECTOR.lastKnown } : node.state === 'live' ? { role: 'healthy', label: INSPECTOR.stateExists } : { role: 'stopped', label: node.state === 'historical' ? INSPECTOR.replaced : INSPECTOR.removedTitle }}
       rows={rows}
       onClose={() => {
         model.select(undefined);

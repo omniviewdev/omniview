@@ -59,7 +59,7 @@ export type ReadoutView = {
   readonly title: string;
   readonly detail: string;
   readonly busy: boolean;
-  /** Following now: the readout leads with the live dot, which pulses; `liveDetail` is one sentence more for its tip. */
+  /** Following now: the readout leads with the live dot, which pulses; `liveDetail` is what follows its name in the tip (`Following now \u00b7 Updated Dec 4, 14:20:07`): the moment what is shown is as of. */
   readonly live?: boolean | undefined;
   readonly liveDetail?: string | undefined;
   /** What else is known about the time, as marks after it: a time that was observed has none. */
@@ -120,7 +120,7 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
       <div className={styles.controls} data-ov-part="controls">
         {collapsed ? null : start}
         <span className={styles.readout} data-ov-part="readout">
-          {readout.live === true ? <Badge icon="dot" pulse tone="success" label={WORDS.followingNow} detail={readout.liveDetail} /> : null}
+          {readout.live === true ? <Badge icon="dot" pulse tone="success" label={readout.liveDetail === undefined ? WORDS.followingNow : `${WORDS.followingNow} \u00b7 ${readout.liveDetail}`} /> : null}
           <span className={styles.title}>{readout.title}</span>
           <span className={styles.detail}>
             {readout.busy ? (
@@ -133,7 +133,7 @@ export function TimeFrame({ part, label, size, narrow, state, rootRef, ids, coll
             )}
           </span>
           {(readout.marks ?? []).map((mark) => (
-            <Badge key={mark.label} icon={mark.icon} count={mark.count} tone={mark.tone} label={mark.label} detail={mark.detail} />
+            <Badge key={mark.label} icon={mark.icon} count={mark.count} tone={mark.tone} label={mark.label} description={mark.detail} />
           ))}
         </span>
         <span className={styles.end}>

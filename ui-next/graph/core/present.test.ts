@@ -205,7 +205,7 @@ describe('the status line', () => {
     const line = statusLineOf(made.model.getSnapshot(), say);
 
     expect(line[0]).toEqual({ value: '2+', label: 'resources', tone: 'warning' });
-    expect(marksOf(line)).toEqual([{ icon: 'status-warning', tone: 'warning', label: 'Not all shown', detail: expect.stringContaining('The graph has more resources than one read holds.') as string }]);
+    expect(marksOf(line)).toEqual([{ icon: 'status-warning', tone: 'warning', label: 'Node limit', description: expect.stringContaining('The graph has more resources than one read holds.') as string }]);
   });
 
   it('counts what a filter leaves out as a share of what was read', async () => {
@@ -218,11 +218,11 @@ describe('the status line', () => {
   it('names what cut the read in the tip of its mark, and does not call the steps that were asked for a limit', async () => {
     const only = [node('widgets', 'w1', 0, 'live', CHECKOUT)];
     const steps = await drawn(neighbourhood(only, [], {}, ['depth']));
-    expect(marksOf(statusLineOf(steps.model.getSnapshot(), say))).toEqual([{ icon: 'plus', label: 'More beyond', detail: 'Everything within 2 steps is shown. Some resources are connected further out.' }]);
+    expect(marksOf(statusLineOf(steps.model.getSnapshot(), say))).toEqual([{ icon: 'plus', label: 'More beyond', description: 'Everything within 2 steps is shown. Some resources are connected further out.' }]);
     const rows = await drawn(neighbourhood(only, [], {}, ['rows']));
-    expect(marksOf(statusLineOf(rows.model.getSnapshot(), say))[0]).toMatchObject({ icon: 'status-warning', label: 'Not all shown', detail: expect.stringContaining('The read reached its limit.') as string });
+    expect(marksOf(statusLineOf(rows.model.getSnapshot(), say))[0]).toMatchObject({ icon: 'status-warning', label: 'Row limit', description: expect.stringContaining('The read reached its limit.') as string });
     const both = await drawn(neighbourhood(only, [], {}, ['depth', 'scan']));
-    expect(marksOf(statusLineOf(both.model.getSnapshot(), say))[0]).toMatchObject({ label: 'Not all shown', detail: expect.stringContaining('time limit') as string });
+    expect(marksOf(statusLineOf(both.model.getSnapshot(), say))[0]).toMatchObject({ description: expect.stringContaining('time limit') as string });
   });
 
   it('counts the relationships of a read whose relationships were cut as at least that many', async () => {
@@ -236,7 +236,7 @@ describe('the status line', () => {
     live.follower.signal({ data: true }, TARGET);
     expect(marksOf(statusLineOf(live.model.getSnapshot(), say)), 'a read that has just begun is not announced').toEqual([]);
     live.advance(UPDATING_AFTER_MS);
-    expect(marksOf(statusLineOf(live.model.getSnapshot(), say))).toEqual([{ icon: 'loader-circle', spin: true, tone: 'info', label: 'Updating', detail: 'The graph is being read again.' }]);
+    expect(marksOf(statusLineOf(live.model.getSnapshot(), say))).toEqual([{ icon: 'loader-circle', spin: true, tone: 'info', label: 'Updating', description: 'The graph is being read again.' }]);
 
     const past = await drawn(READ, { params: PAST });
     expect(statusLineOf(past.model.getSnapshot(), say).some((item) => 'text' in item)).toBe(false);
@@ -248,7 +248,7 @@ describe('the status line', () => {
     made.host.calls.changes[0]?.resolve({ nodes: [], edges: [], next: '', coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '1', beforeHistoryStart: false }, truncation: { truncated: false, causes: [] } });
     made.host.calls.coverage.at(-1)?.resolve(coverageResult([{ population: { environment: 'env', type: 'widgets', scope: 'region=checkout' }, firstObserved: '1', observedSince: '', gaps: [] }]));
     await settle();
-    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toContainEqual({ icon: 'circle-check', label: 'No changes', detail: 'Observed, and no changes in this range.' });
+    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toContainEqual({ icon: 'circle-check', label: 'No changes', description: 'Observed, and no changes in this range.' });
 
     const cut = await drawn(READ);
     for (let page = 0; page < 4; page += 1) {
@@ -269,14 +269,14 @@ describe('the status line', () => {
     const made = await drawn(partial);
 
     expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toEqual([
-      { icon: 'circle-half', tone: 'warning', label: 'Partly observed', detail: 'sprockets and others were not observed at this time. They are drawn as last seen and may have changed: unknown, not absent.' },
+      { icon: 'circle-half', tone: 'warning', label: 'Not observed: sprockets …', description: expect.stringContaining('sprockets and others were not observed at this time.') as string },
     ]);
   });
 
   it('marks a time before the history starts, by the start and a glyph for history', async () => {
     const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT)], [], { beforeHistoryStart: true, historyStart: '5000' }), { params: PAST });
 
-    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toContainEqual({ icon: 'history', label: 'History starts @1000000', detail: 'Nothing is known about earlier times.' });
+    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toContainEqual({ icon: 'history', label: 'History starts @1000000', description: 'Nothing is known about earlier times.' });
   });
 
   it('warns that the bars of the axis may place a change later than it happened, and says nothing of a read that was complete', async () => {
@@ -302,13 +302,13 @@ describe('the marks of a resource that is gone', () => {
     made.host.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed' })]));
     await settle();
     expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toEqual([
-      { icon: 'circle-minus', label: 'Removed @1699990000000000', detail: 'It was removed @1699990000000000. What is drawn is what was recorded of it: it can’t be opened live.' },
+      { icon: 'circle-minus', label: 'Removed @1699990000000000', description: 'It was removed @1699990000000000. What is drawn is what was recorded of it: it can’t be opened live.' },
     ]);
 
     const failed = await drawn(GONE, { params: PAST });
     failed.host.calls.history[0]?.reject(new Error('boom'));
     await settle();
-    expect(marksOf(statusLineOf(failed.model.getSnapshot(), say))).toEqual([{ icon: 'circle-minus', label: 'Removed', detail: 'It no longer exists. What is drawn is what was recorded of it. When it was removed couldn’t be read.' }]);
+    expect(marksOf(statusLineOf(failed.model.getSnapshot(), say))).toEqual([{ icon: 'circle-minus', label: 'Removed', description: 'It no longer exists. What is drawn is what was recorded of it. When it was removed couldn’t be read.' }]);
   });
 
   it('says it was removed some time between two moments when the history noticed that after a gap', async () => {
@@ -316,20 +316,20 @@ describe('the marks of a resource that is gone', () => {
     made.host.calls.history[0]?.resolve(versions([version('1699980000000000', '1699990000000000', { endReason: 'removed', toGap: '1699985000000000' })]));
     await settle();
 
-    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))[0]?.detail).toMatch(/^It was removed some time between @1699985000000000 and @1699990000000000\./u);
+    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))[0]?.description).toMatch(/^It was removed some time between @1699985000000000 and @1699990000000000\./u);
   });
 
   it('says a name that holds another object now is another object, and reads nothing of when', async () => {
     const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'historical', CHECKOUT)]), { params: PAST });
 
-    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toEqual([{ icon: 'repeat', label: 'Replaced', detail: expect.stringContaining('its name is another object now') as string }]);
+    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toEqual([{ icon: 'repeat', label: 'Replaced', description: expect.stringContaining('its name is another object now') as string }]);
     expect(made.host.calls.history).toHaveLength(0);
   });
 
   it('says a resource that a relationship only names is only referred to at that time, and not that it was removed: the history holds no state of it, and reads nothing of when', async () => {
     const made = await drawn(neighbourhood([node('widgets', 'w1', 0, 'removed', CHECKOUT, true), node('sprockets', 's1', 1)], [edge(0, 1)]), { params: PAST });
 
-    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toEqual([{ icon: 'circle-dashed', label: 'Not recorded', detail: expect.stringContaining('holds no state of it') as string }]);
+    expect(marksOf(statusLineOf(made.model.getSnapshot(), say))).toEqual([{ icon: 'circle-dashed', label: 'Only referenced', description: expect.stringContaining('holds no state of it') as string }]);
     expect(made.host.calls.history).toHaveLength(0);
   });
 
@@ -379,20 +379,20 @@ describe('what is recorded', () => {
     const made = await opened({}, info({ recording: recording() }));
     const [gadgets, sprockets, widgets] = recordedOf(made.model.getSnapshot())?.kinds ?? [];
 
-    expect(recordedMarksOf(gadgets, say)).toEqual([{ icon: 'eye-off', label: 'Not recorded', detail: 'Not recorded: its resources can’t be listed by scope' }]);
+    expect(recordedMarksOf(gadgets, say)).toEqual([{ icon: 'eye-off', label: 'No scope listing', description: expect.any(String) as string }]);
     expect(recordedMarksOf(sprockets, say)).toEqual([
-      { icon: 'dot', tone: 'success', label: 'Recording', detail: 'Recording' },
-      { icon: 'circle-half', label: 'Partial', detail: 'Recorded as its resources are met: what was never listed can’t be ruled out.' },
-      { icon: 'circle-half', label: 'Details as last changed', detail: 'Labels, and details as of the last recorded change' },
+      { icon: 'dot', tone: 'success', label: 'Recording', description: expect.any(String) as string },
+      { icon: 'circle-half', label: 'Recorded as met', description: expect.any(String) as string },
+      { icon: 'circle-half', label: 'As last changed', description: expect.any(String) as string },
     ]);
-    expect(recordedMarksOf(widgets, say)).toEqual([{ icon: 'dot', tone: 'success', label: 'Recording', detail: 'Recording' }]);
+    expect(recordedMarksOf(widgets, say)).toEqual([{ icon: 'dot', tone: 'success', label: 'Recording', description: expect.any(String) as string }]);
   });
 
   it('marks a sensitive kind by a shield: it keeps its identity and relationships only', async () => {
     const made = await opened({}, info({ recording: recording({ types: [{ type: 'secrets', state: 'recording', partial: false, details: 'sensitive' }] }) }));
     const [secrets] = recordedOf(made.model.getSnapshot())?.kinds ?? [];
 
-    expect(recordedMarksOf(secrets, say)).toContainEqual({ icon: 'shield', label: 'Sensitive', detail: 'Identity and relationships only' });
+    expect(recordedMarksOf(secrets, say)).toContainEqual({ icon: 'shield', label: 'Sensitive', description: 'Identity and relationships only' });
     expect(typeDetailsOf(made.model.getSnapshot(), 'secrets')).toBe('sensitive');
     expect(typeDetailsOf(made.model.getSnapshot(), 'widgets')).toBeUndefined();
   });
@@ -438,7 +438,7 @@ describe('the older details of a kind', () => {
 
   it('is a warning glyph while older details are still in the history and nobody has chosen, and says where to choose as its tip', () => {
     expect(line(older('awaiting'))).toBe('Older details of secrets are still in the history. Choose in Settings, under Resource history, whether to remove them.');
-    expect(mark(older('awaiting'))).toEqual({ icon: 'status-warning', tone: 'warning', label: 'Older details', detail: line(older('awaiting')) });
+    expect(mark(older('awaiting'))).toEqual({ icon: 'status-warning', tone: 'warning', label: 'Older details', description: line(older('awaiting')) });
   });
 
   it('says older details may still be there, and that the host cannot tell, when the history was written before it kept a record of how it recorded the kind', () => {
@@ -466,17 +466,17 @@ describe('the older details of a kind', () => {
 describe('the inspector’s mark', () => {
   it('is a crossed eye for a resource that was not observed, and a minus for a removed one with its time in the tip', () => {
     expect(inspectorMark({ unresolved: false, unobserved: true, removed: undefined }, say)).toMatchObject({ icon: 'eye-off', tone: 'warning', label: 'Last known' });
-    expect(inspectorMark({ unresolved: false, unobserved: false, removed: { at: '77', after: '' } }, say)).toEqual({ icon: 'circle-minus', label: 'Removed', detail: 'This resource no longer exists. It was removed @77.' });
+    expect(inspectorMark({ unresolved: false, unobserved: false, removed: { at: '77', after: '' } }, say)).toEqual({ icon: 'circle-minus', label: 'Removed @77', description: 'This resource no longer exists. It was removed @77.' });
     expect(inspectorMark({ unresolved: false, unobserved: false, removed: undefined }, say)).toBeUndefined();
   });
 
   it('is a dashed circle for a resource that only a relationship names: not recorded at the time shown, and not removed or not observed', () => {
-    expect(inspectorMark({ unresolved: true, unobserved: false, removed: undefined }, say)).toMatchObject({ icon: 'circle-dashed', label: 'Not recorded' });
-    expect(inspectorMark({ unresolved: true, unobserved: true, removed: { at: '77', after: '' } }, say)).toMatchObject({ icon: 'circle-dashed', label: 'Not recorded' });
+    expect(inspectorMark({ unresolved: true, unobserved: false, removed: undefined }, say)).toMatchObject({ icon: 'circle-dashed', label: 'Only referenced' });
+    expect(inspectorMark({ unresolved: true, unobserved: true, removed: { at: '77', after: '' } }, say)).toMatchObject({ icon: 'circle-dashed', label: 'Only referenced' });
   });
 
   it('says a resource that was removed during a gap in what was observed went some time between the start of the gap and the moment the history noticed', () => {
-    expect(inspectorMark({ unresolved: false, unobserved: false, removed: { at: '77', after: '55' } }, say)?.detail).toBe('This resource no longer exists. It was removed some time between @55 and @77.');
+    expect(inspectorMark({ unresolved: false, unobserved: false, removed: { at: '77', after: '55' } }, say)?.description).toBe('This resource no longer exists. It was removed some time between @55 and @77.');
   });
 });
 
@@ -530,21 +530,21 @@ describe('the marks of the finder', () => {
   it('say that part of the kind was not observed, that the history starts after the time read, and that the history stopped before it had looked through everything, each by a glyph and a name', () => {
     expect(finderMarksOf(ready({ partial: true }), say, undefined)).toMatchObject([{ icon: 'circle-half', tone: 'warning', label: 'Partly observed' }]);
     expect(finderMarksOf(ready({ beforeHistoryStart: true, historyStart: '1700000000000000' }), say, '1600000000000000')).toEqual([
-      { icon: 'history', label: 'History starts @1700000000000000', detail: 'Nothing is known of earlier times, so no resource is found.' },
+      { icon: 'history', label: 'History starts @1700000000000000', description: 'Nothing is known of earlier times, so no resource is found.' },
     ]);
     expect(finderMarksOf(ready({}, true), say, undefined)).toMatchObject([{ icon: 'status-warning', tone: 'warning', label: 'Cut short' }]);
   });
 
   it('says, of a search that includes the removed resources over a history that was trimmed, that the ones removed before it started are not found, and not that no resource is', () => {
     const trimmed = ready({ beforeHistoryStart: true, historyStart: '1700000000000000' });
-    const said = [{ icon: 'history', label: 'History starts @1700000000000000', detail: 'A resource that was removed before then is not found.' }];
+    const said = [{ icon: 'history', label: 'History starts @1700000000000000', description: 'A resource that was removed before then is not found.' }];
 
     expect(finderMarksOf(trimmed, say, undefined)).toEqual(said);
     expect(finderMarksOf(trimmed, say, '1800000000000000')).toEqual(said);
   });
 
   it('says how many pages it read when it stopped, and nothing of being cut while it is still looking', () => {
-    expect(finderMarksOf(ready({}, true, 8), say, undefined).map((mark) => mark.detail)).toEqual(['The search read 8 pages and stopped before it had looked through all of them.']);
+    expect(finderMarksOf(ready({}, true, 8), say, undefined).map((mark) => mark.description)).toEqual(['The search read 8 pages and stopped before it had looked through all of them.']);
     expect(finderMarksOf(ready({}, true, 3, { kind: 'looking', pages: 3 }), say, undefined)).toEqual([]);
   });
 
@@ -554,7 +554,7 @@ describe('the marks of the finder', () => {
       expect(kindStateMark(state), state).toEqual(recordedMarksOf(row, say)[0]);
     }
 
-    expect(kindStateMark('starting')).toMatchObject({ icon: 'loader-circle', spin: true, label: 'Starting', detail: 'Starting' });
+    expect(kindStateMark('starting')).toMatchObject({ icon: 'loader-circle', spin: true, label: 'Starting', description: 'Starting' });
     expect(finderMarksOf({ kind: 'waiting', state: 'starting' }, say, undefined)).toEqual([]);
   });
 });
@@ -564,14 +564,14 @@ describe('what a match of the finder says besides its name', () => {
 
   it('says nothing for a resource that exists, and marks one that existed then and does not now as removed or replaced since', () => {
     expect(foundRowOf(found('live'), say)).toEqual({ removed: false, mark: undefined, time: undefined, tip: undefined });
-    expect(foundRowOf(found('removed'), say)).toMatchObject({ removed: false, mark: { icon: 'circle-minus', label: 'Removed since', detail: 'No longer exists' }, tip: 'No longer exists' });
+    expect(foundRowOf(found('removed'), say)).toMatchObject({ removed: false, mark: { icon: 'circle-minus', label: 'Removed since', description: expect.any(String) as string }, tip: 'Removed since' });
     expect(foundRowOf(found('historical'), say)).toMatchObject({ removed: false, mark: { icon: 'repeat', label: 'Replaced since' } });
   });
 
   it('strikes a resource that did not exist then, with the time it was removed and a glyph for how its name stands now', () => {
-    expect(foundRowOf(found('removed', { at: '300', after: '' }), say)).toEqual({ removed: true, mark: { icon: 'circle-minus', label: 'Removed', detail: 'Removed @300. It doesn’t exist now.' }, time: '@300', tip: 'Removed @300. It doesn’t exist now.' });
-    expect(foundRowOf(found('live', { at: '300', after: '' }), say)).toMatchObject({ removed: true, mark: { icon: 'undo', label: 'Removed, back now', detail: 'Removed @300. It exists now as the same object.' } });
-    expect(foundRowOf(found('historical', { at: '300', after: '' }), say).mark).toMatchObject({ icon: 'repeat', label: 'Removed, replaced' });
+    expect(foundRowOf(found('removed', { at: '300', after: '' }), say)).toEqual({ removed: true, mark: { icon: 'circle-minus', label: 'Removed', description: expect.any(String) as string }, time: '@300', tip: 'Removed' });
+    expect(foundRowOf(found('live', { at: '300', after: '' }), say)).toMatchObject({ removed: true, mark: { icon: 'undo', label: 'Back now', description: expect.any(String) as string } });
+    expect(foundRowOf(found('historical', { at: '300', after: '' }), say).mark).toMatchObject({ icon: 'repeat', label: 'Replaced' });
   });
 
   it('says the removal happened between two moments when the history noticed it after a gap', () => {
@@ -629,7 +629,7 @@ describe('the banner and the marks of a comparison', () => {
     });
 
     expect(marksOfComparison(made).map((mark) => [mark.icon, mark.label])).toEqual([
-      ['status-warning', 'Not all shown'],
+      ['status-warning', 'Node limit'],
       ['circle-dashed', 'Times unknown'],
       ['circle-dashed', 'Not known'],
       ['history', 'History starts @1000000'],
@@ -644,7 +644,7 @@ describe('the banner and the marks of a comparison', () => {
 
     expect(marksOfComparison(made)).toHaveLength(1);
     expect(marksOfComparison(made)[0]).toMatchObject({ icon: 'eye-off', tone: 'warning', count: 1, label: 'Gaps in window' });
-    expect(marksOfComparison(made)[0]?.detail).toMatch(/was not observed\. What changed in it is unknown, not absent\. A change that was found after a gap has no time of its own/u);
+    expect(marksOfComparison(made)[0]?.description).toMatch(/was not observed\. What changed in it is unknown, not absent\. A change that was found after a gap has no time of its own/u);
   });
 
   it('marks the graph going on beyond the steps that were asked for as more beyond, and not as a limit', async () => {

@@ -156,7 +156,7 @@ describe('running a statement', () => {
     made.model.runStatement();
 
     expect(made.host.calls.statement).toHaveLength(0);
-    expect(snapshot(made).view).toMatchObject({ kind: 'failed', problem: { title: 'The statement is too long', detail: 'A statement is at most 16 KiB. This one is 18 KiB.' } });
+    expect(snapshot(made).view).toMatchObject({ kind: 'failed', problem: { title: 'Over 16 KiB', detail: 'A statement is at most 16 KiB. This one is 18 KiB.' } });
   });
 });
 

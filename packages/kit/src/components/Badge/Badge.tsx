@@ -11,8 +11,10 @@ export type BadgeProps = {
    * name tells no one anything. A count is read after it (`Shown: 3`, `Shown: 250 or more`).
    */
   readonly label: string;
-  /** One sentence more, the explanation the page does not carry: the second line of the tip and the description a screen reader reads after the name. */
+  /** One sentence more, the explanation the page does not carry: the second line of the tip and the description a screen reader reads after the name. A tip is a name: a surface that follows that rule uses `description` instead. */
   readonly detail?: string | undefined;
+  /** One sentence for assistive technology only: read after the name, never drawn and never in the tip, which is then the name alone (a tip is a name). Given with `detail`, both are read. */
+  readonly description?: string | undefined;
   /** A 12 px glyph from the registry, in the icon role (the text colour of its tone). */
   readonly icon?: IconName | undefined;
   /**
@@ -48,7 +50,7 @@ export function badgeName(label: string, count: number | undefined, atLeast: boo
  * both, on hover and, while the badge is a Tab stop, on keyboard focus. It draws no word of its own: the words are the name and the tip, which is why a badge never stands for a fact that is not also in the name. A tone gives it
  * the edge and fill of a chip; without one it is the glyph or the number alone in the muted colour. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function Badge({ label, detail, icon, range = false, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps) {
+export function Badge({ label, detail, description, icon, range = false, count, atLeast = false, tone, pulse, spin, focusable = true, ...rest }: BadgeProps) {
   const descriptionId = useId();
   if (label.trim() === '') {
     throw new TypeError('Badge needs a label: a glyph with no name tells no one anything');
@@ -63,17 +65,17 @@ export function Badge({ label, detail, icon, range = false, count, atLeast = fal
   }
 
   const name = badgeName(label, count, atLeast);
-  const explanation = detail?.trim();
-  const described = explanation === undefined || explanation === '' ? undefined : explanation;
+  const explanation = detail?.trim() ?? '';
+  const described = [explanation, description?.trim() ?? ''].filter((sentence) => sentence !== '').join(' ');
   return (
     <>
       <span
         {...dataAttributes(rest)}
-        {...dataAttributes(tipAttributes(described === undefined ? name : `${name}\n${described}`))}
+        {...dataAttributes(tipAttributes(explanation === '' ? name : `${name}\n${explanation}`))}
         className={styles.root}
         role="img"
         aria-label={name}
-        aria-describedby={described === undefined ? undefined : descriptionId}
+        aria-describedby={described === '' ? undefined : descriptionId}
         tabIndex={focusable ? 0 : undefined}
         data-ov-part="badge"
         data-ov-tone={tone}
@@ -94,7 +96,7 @@ export function Badge({ label, detail, icon, range = false, count, atLeast = fal
           </b>
         )}
       </span>
-      {described === undefined ? null : (
+      {described === '' ? null : (
         <span id={descriptionId} hidden>
           {described}
         </span>

@@ -22,6 +22,13 @@ describe('tip', () => {
     expect(tip('Resources', {})).toEqual({ 'data-ov-tip': 'Resources' });
   });
 
+  it('adds a shortcut as the second line of the tip and names it for the host and for the guard of the rule: a tip is a name, and its one second line is a chord', () => {
+    expect(tip('Run', { shortcut: '\u2318\u21b5' })).toEqual({ 'data-ov-tip': 'Run\n\u2318\u21b5', 'data-ov-tip-shortcut': '\u2318\u21b5' });
+    expect(tip('Run', { shortcut: ' Ctrl+Enter ', delay: 0 })).toEqual({ 'data-ov-tip': 'Run\nCtrl+Enter', 'data-ov-tip-shortcut': 'Ctrl+Enter', 'data-ov-tip-delay': '0' });
+    expect(tip('Run', { shortcut: '  ' })).toEqual({ 'data-ov-tip': 'Run' });
+    expect(tip(undefined, { shortcut: '\u2318\u21b5' })).toEqual({});
+  });
+
   it('spreads onto any part, whose only pass-through is data-*', () => {
     // Types only: this is never rendered. A kit part takes `DataAttributes`; the result of tip() must be one.
     const spread: DataAttributes = { ...tip('Refresh list'), ...tip('x', { delay: 0 }) };

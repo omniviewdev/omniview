@@ -224,7 +224,7 @@ describe('the notes about an answer', () => {
     const made = await answered(answerRows(ROWS, [[{ string: 'w1' }], [{ string: 'w2' }], [{ string: 'w3' }]], { meta: { complete: false, truncated: ['rows', 'scan', 'rows'], budgets: { max_rows: 3 } } }));
     const [note] = statementNotesOf(made.model.getSnapshot(), say);
 
-    expect(note).toMatchObject({ id: 'cut', tone: 'warning', title: 'Cut' });
+    expect(note).toMatchObject({ id: 'cut', tone: 'warning', title: 'Row limit +1' });
     expect(note?.message).toBe('The answer reached its limit of 3 rows, and more exist. The read stopped at its time limit before it had looked through everything.');
   });
 
@@ -412,7 +412,7 @@ describe('the line under the result', () => {
     await settle();
 
     expect(statementFooterOf(made.model.getSnapshot(), say)).toEqual({
-      start: [{ value: '2', label: 'rows' }, { badge: { icon: 'circle-check', label: 'Complete', detail: 'Nothing was left out.' } }],
+      start: [{ value: '2', label: 'rows' }, { badge: { icon: 'circle-check', label: 'Complete', description: 'Nothing was left out.' } }],
       end: [{ text: `Now, ${say.moment(instantOfWire(WIRE_TIME) ?? '')}`, tone: 'muted' }, { text: 'Read in 120 ms', tone: 'muted' }],
     });
   });
@@ -424,10 +424,10 @@ describe('the line under the result', () => {
   it('says what it is when it is not whole by a mark with a name: cut (the count itself, at least, in the warning tone, with what cut it as its tip, and no glyph beside it), partly observed, held back by the statement’s own limit (as the number of rows it held the answer to), or not known to be complete', async () => {
     const cut = (await footer({ complete: false, truncated: ['rows'] })).start;
     expect(cut).toHaveLength(1);
-    expect(cut[0]).toMatchObject({ value: '1+', label: 'row', tone: 'warning', detail: expect.stringContaining('stopped at its limit') as string });
+    expect(cut[0]).toMatchObject({ value: '1+', label: 'row', tone: 'warning', detail: 'Row limit' });
     expect((await footer({ complete: false, partial: true })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-half', tone: 'warning', label: 'Partly observed' } }]);
     expect((await footer({ limit_reached: true }, [...ONE, ...ONE, ...ONE])).start).toMatchObject([{ value: '3+', label: 'rows' }, { badge: { icon: 'sliders-horizontal', count: 3, label: 'Limit' } }]);
-    expect((await footer({ complete: false })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-dashed', tone: 'warning', label: 'Not known complete' } }]);
+    expect((await footer({ complete: false })).start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-dashed', tone: 'warning', label: 'Maybe incomplete' } }]);
   });
 
   it('says the time it was read as of when that is a past one, and says when it does not know', async () => {
@@ -442,25 +442,25 @@ describe('the line under the result', () => {
 
     expect(statementFooterOf(made.model.getSnapshot(), say).start).toEqual([
       { value: '3', label: 'rows' },
-      { badge: { icon: 'circle-check', label: 'Complete', detail: 'Nothing was left out.' } },
-      { badge: { range: true, count: 2, label: 'Times are ranges', detail: 'A resource or a relationship in these rows was found after a gap in what was observed, so its time is known only to lie between two moments.' } },
+      { badge: { icon: 'circle-check', label: 'Complete', description: 'Nothing was left out.' } },
+      { badge: { range: true, count: 2, label: 'Times are ranges', description: 'A resource or a relationship in these rows was found after a gap in what was observed, so its time is known only to lie between two moments.' } },
     ]);
   });
 
   it('says a bare instant that is a bound as the same mark with no number, since no row can be counted, and says both when both hold', async () => {
     const bare = await footer({ bounded_instants: true });
-    expect(bare.start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-check' } }, { badge: { range: true, label: 'Times are ranges', detail: expect.stringContaining('A cell of a time can’t say which') as string } }]);
+    expect(bare.start).toMatchObject([{ value: '1', label: 'row' }, { badge: { icon: 'circle-check' } }, { badge: { range: true, label: 'Times are ranges', description: expect.stringContaining('A cell of a time can’t say which') as string } }]);
     expect(bare.start[2]).not.toHaveProperty('badge.count');
 
     const gapped = { ...wireNode('widgets', 'w1'), valid_from_gap: '2026-11-17T02:00:00.000000Z' };
     const both = await answered(answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [gapped], edges: [] }, meta: { bounded_instants: true } }));
-    expect(statementFooterOf(both.model.getSnapshot(), say).start[2]).toMatchObject({ badge: { range: true, count: 1, detail: expect.stringMatching(/between two moments\. Some time in the cells/u) as string } });
+    expect(statementFooterOf(both.model.getSnapshot(), say).start[2]).toMatchObject({ badge: { range: true, count: 1, description: expect.stringMatching(/between two moments\. Some time in the cells/u) as string } });
   });
 
   it('says no such mark of an answer none of whose times is a bound, whatever its notices say', async () => {
     const made = await answered(answerRows([['n', 'node']], [[{ node: 0 }]], { graph: { nodes: [wireNode('widgets', 'w1')], edges: [] }, meta: { notices: ['valid_from or valid_to of some versions in this answer is a bound.'] } }));
 
-    expect(statementFooterOf(made.model.getSnapshot(), say).start).toEqual([{ value: '1', label: 'row' }, { badge: { icon: 'circle-check', label: 'Complete', detail: 'Nothing was left out.' } }]);
+    expect(statementFooterOf(made.model.getSnapshot(), say).start).toEqual([{ value: '1', label: 'row' }, { badge: { icon: 'circle-check', label: 'Complete', description: 'Nothing was left out.' } }]);
   });
 
   it('is none until there is an answer', async () => {

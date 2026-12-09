@@ -1,5 +1,5 @@
 import { place } from './placement';
-import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE } from './tip';
+import { CLIP_ATTRIBUTE, FULL_ATTRIBUTE, SENSITIVE_ATTRIBUTE, TIP_ATTRIBUTE, TIP_DELAY_ATTRIBUTE, TIP_SHORTCUT_ATTRIBUTE } from './tip';
 
 /**
  * The delegated tooltip: ONE set of listeners on the document and the window serves every trigger in the application, however many
@@ -39,7 +39,12 @@ const WATCHED = [TIP_ATTRIBUTE, FULL_ATTRIBUTE, CLIP_ATTRIBUTE, 'inert', 'aria-e
 /** A host is attached once per document: a second one would be a second popup, which is what this exists to prevent. */
 const attached = new WeakSet<Document>();
 
-type Described = { readonly text: string; readonly clip: boolean };
+type Described = {
+  readonly text: string;
+  readonly clip: boolean;
+  /** The last line of `text` when it is the trigger's shortcut: it is drawn as a key. */
+  readonly shortcut?: string;
+};
 /** Where a trigger is, in the window: what `getBoundingClientRect` says. */
 type Where = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>;
 
@@ -89,7 +94,8 @@ function isCut(element: Element): boolean {
 function candidate(element: Element): Described | null {
   const own = element.getAttribute(TIP_ATTRIBUTE);
   if (own !== null && own.trim() !== '') {
-    return { text: own, clip: false };
+    const chord = element.getAttribute(TIP_SHORTCUT_ATTRIBUTE)?.trim() ?? '';
+    return chord !== '' && own.endsWith(`\n${chord}`) ? { text: own, clip: false, shortcut: chord } : { text: own, clip: false };
   }
 
   if (!element.hasAttribute(CLIP_ATTRIBUTE)) {
@@ -279,7 +285,16 @@ export function attachTooltips(host: HTMLElement): () => void {
     }
 
     hide();
-    body.textContent = said.text;
+    if (said.shortcut === undefined) {
+      body.textContent = said.text;
+    } else {
+      // The name, then the chord as a key on the line after it: what the body holds as text is still the whole tip.
+      const key = doc.createElement('kbd');
+      key.setAttribute('data-ov-tip-key', '');
+      key.textContent = said.shortcut;
+      body.replaceChildren(said.text.slice(0, said.text.length - said.shortcut.length), key);
+    }
+
     host.showPopover();
     open = true;
     shown = owner;

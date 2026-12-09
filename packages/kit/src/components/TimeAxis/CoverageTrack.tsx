@@ -86,7 +86,7 @@ export function CoverageTrack({ bands, zone = 'local', timeZone, loading, ...res
     const text = loading === true ? WORDS.readingCoverage : WORDS.coverageNotRead;
     const detail = loading === true ? undefined : WORDS.coverageNotReadDetail;
     return (
-      <g {...dataAttributes(rest)} {...dataAttributes(tip(detail))} role={detail === undefined ? undefined : 'img'} aria-label={detail} data-ov-part="coverage-track" data-ov-state={loading === true ? 'loading' : 'unknown'}>
+      <g {...dataAttributes(rest)} role={detail === undefined ? undefined : 'img'} aria-label={detail} data-ov-part="coverage-track" data-ov-state={loading === true ? 'loading' : 'unknown'}>
         <rect className={styles.placeholder} x={0.5} y={geometry.top + 0.5} width={Math.max(scale.width - 1, 0)} height={geometry.bottom - geometry.top - 1} rx={2} fill={`url(#${ids.before})`} fillOpacity={0.5} />
         <text className={styles.text} x={scale.width / 2} y={(geometry.top + geometry.bottom) / 2 + 4} textAnchor="middle">
           {text}

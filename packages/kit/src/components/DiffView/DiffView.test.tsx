@@ -166,7 +166,7 @@ describe('DiffView ready', () => {
     const ends = screen.getByRole('group', { name: 'Versions compared' });
     const range = within(ends).getByRole('img', { name: 'Found after a gap, between Dec 4, 10:00:00 and Dec 4, 14:19:41.' });
     expect(range.textContent).toBe('~ Dec 4, 14:19:41');
-    expect(range.getAttribute('data-ov-tip')).toBe('Found after a gap\nBetween Dec 4, 10:00:00 and Dec 4, 14:19:41');
+    expect(range.getAttribute('data-ov-tip')).toBe('Between Dec 4, 10:00:00 and Dec 4, 14:19:41');
     expect(within(ends).queryByLabelText('No time')).toBeNull();
   });
 

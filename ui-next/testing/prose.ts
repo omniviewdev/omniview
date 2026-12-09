@@ -1,17 +1,23 @@
 // The guard of the less-text rule: a main surface carries names, values, numbers, times and labels of a few words, and no sentence. `proseOf` lists the visible text of a surface that is longer than that, and `expectNoProse` fails on any.
-// A test of a surface calls it on the surface in every state it tests, so a sentence that finds its way back onto the page fails a test and not a review. The words that a surface moves off the page (the tip, the accessible name, the details
+// A test of a surface calls it on the surface in every state it tests, so a sentence that finds its way back onto the page fails a test and not a review. The words that a surface moves off the page (the accessible name, the details
 // popover, a confirm dialog) are not read: only what a person sees on the page is.
 //
 //   - a text node is read as the text of the element that holds it directly, so a sentence split into inline pieces is still one;
 //   - a word is a run of letters: a number, a time, a name with a digit in it, a code in capitals (CST, API) and the names of a month or a day are not words, so `Dec 7, 20:02` is no words at all and `Dec 7, 20:02 · Back to live` is three;
 //   - at most `MAX_WORDS` (4) words in one text node; a banner (`Notice`) may hold `MAX_NOTICE_WORDS` (8) in all, its commands not counted;
-//   - not read: tips, dialogs and popovers (a guide, a confirm dialog), `[hidden]` and visually hidden text, scripts and styles, and what the caller names as data (`ignore`: a code editor, the table of an answer) or as a name (`exempt`).
+//   - not read: dialogs and popovers (a guide, a confirm dialog), `[hidden]` and visually hidden text, scripts and styles, and what the caller names as data (`ignore`: a code editor, the table of an answer) or as a name (`exempt`, `names`).
+//
+// A tip is read when the caller asks (`tips`), because a tip is a name too: the first line of `[data-ov-tip]` (the attribute `tip()` sets) has at most `MAX_TIP_WORDS` (3) words, and it has no second line unless it is the shortcut that the trigger names
+// (`data-ov-tip-shortcut`). The names of kinds, relationships and resources are values, not words: the caller lists them (`names`). A tip is read wherever it is, in a dialog too. `watchTips` reads every tip a surface sets while a test runs, so that no state of it escapes.
 
 /** The most words one visible text node may hold. */
 export const MAX_WORDS = 4;
 
 /** The most words one banner may hold in all, its commands not counted. */
 export const MAX_NOTICE_WORDS = 8;
+
+/** The most words the first line of a tip may hold: a tip is a name. */
+export const MAX_TIP_WORDS = 3;
 
 export type ProseOptions = {
   /** The most words of one text node. Default `MAX_WORDS`. */
@@ -22,6 +28,10 @@ export type ProseOptions = {
   readonly ignore?: string | readonly string[];
   /** Text that is a name or a value of the person's, not a word of the page: it is not counted. Called with the text and the element that holds it. */
   readonly exempt?: (text: string, element: Element) => boolean;
+  /** Read the tips of the surface too (`[data-ov-tip]`): the first line of one has at most `MAX_TIP_WORDS` words and its second line, if it has one, is the shortcut it names. Default: not read. */
+  readonly tips?: boolean;
+  /** The names of kinds, relationships and resources that the surface shows: values, not words, so they are not counted, in a text or in a tip. A name may hold several words (`Runs on`). */
+  readonly names?: readonly string[];
 };
 
 /** A text of the page that is longer than it may be. */
@@ -33,6 +43,8 @@ export type Prose = {
   readonly limit: number;
   /** The element that holds it: the one that holds the text directly, or the banner. */
   readonly element: Element;
+  /** What was read: the visible text of an element, the first line of a tip, or a line of a tip after the first that is not its shortcut. */
+  readonly kind: 'text' | 'tip' | 'tip-line';
 };
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'sept', 'oct', 'nov', 'dec', 'january', 'february', 'march', 'april', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -40,9 +52,19 @@ const DAYS = ['mon', 'tue', 'tues', 'wed', 'thu', 'thur', 'thurs', 'fri', 'sat',
 /** The words of a time that are not prose: the names of its parts, and `ago`. */
 const TIME_WORDS: ReadonlySet<string> = new Set([...MONTHS, ...DAYS, 'am', 'pm', 'ago']);
 
-/** The words of a text, as the rule counts them: runs of letters that are not a number, a time, a code in capitals or a part of a date. */
-export function wordsOf(text: string): readonly string[] {
-  return text
+/** The text without the names the caller lists: each is a value and not a word. A longer name is taken out first, and only whole words are. */
+function withoutNames(text: string, names: readonly string[] | undefined): string {
+  if (names === undefined || names.length === 0) {
+    return text;
+  }
+
+  const listed = [...names].sort((a, b) => b.length - a.length).map((name) => name.replaceAll(/[.*+?^${}()|[\]\\]/gu, String.raw`\$&`));
+  return text.replaceAll(new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${listed.join('|')})(?![\p{L}\p{N}])`, 'gu'), ' ');
+}
+
+/** The words of a text, as the rule counts them: runs of letters that are not a number, a time, a code in capitals, a part of a date or one of the `names` of the caller. */
+export function wordsOf(text: string, names?: readonly string[]): readonly string[] {
+  return withoutNames(text, names)
     .split(/\s+/u)
     .map((token) => token.replaceAll(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''))
     .filter((token) => /\p{L}/u.test(token) && !/\p{N}/u.test(token) && !/^\p{Lu}{2,}$/u.test(token) && !TIME_WORDS.has(token.toLowerCase()));
@@ -50,6 +72,9 @@ export function wordsOf(text: string): readonly string[] {
 
 /** What a part of the page that is not read is: it is not drawn, or it is the words that were moved off the page. */
 const NOT_READ = 'script, style, template, [hidden], [role="tooltip"], [role="dialog"], [role="alertdialog"], dialog, [popover], [data-ov-prose="data"]';
+
+/** What is not read for a tip: what is not drawn, and data. A tip in a dialog or a popover is read, since the rule is for every tip. */
+const TIP_NOT_READ = 'script, style, template, [hidden], [data-ov-prose="data"]';
 
 /** The class names that CSS modules give a visually hidden box: `hidden` in a part's own stylesheet, and the kit's shared one. */
 const VISUALLY_HIDDEN = /(?:^|[_-])(?:hidden|visuallyHidden(?:-module)?_root)(?:[_-]|$)/u;
@@ -75,7 +100,7 @@ function unread(element: Element, root: Element, selector: string): boolean {
  * The visible text of `root` that is longer than the rule allows: each text node's element's own text above `max` words, and each banner above `noticeMax` in all. Empty when the surface says nothing in sentences.
  */
 export function proseOf(root: Element, options: ProseOptions = {}): readonly Prose[] {
-  const { max = MAX_WORDS, noticeMax = MAX_NOTICE_WORDS, exempt } = options;
+  const { max = MAX_WORDS, noticeMax = MAX_NOTICE_WORDS, exempt, names } = options;
   const ignored = typeof options.ignore === 'string' ? [options.ignore] : (options.ignore ?? []);
   const skip = [NOT_READ, ...ignored].join(', ');
   const found: Prose[] = [];
@@ -89,9 +114,9 @@ export function proseOf(root: Element, options: ProseOptions = {}): readonly Pro
     }
 
     const text = normal(textOf(message, notice, skip, exempt));
-    const words = wordsOf(text).length;
+    const words = wordsOf(text, names).length;
     if (words > noticeMax) {
-      found.push({ text, words, limit: noticeMax, element: notice });
+      found.push({ text, words, limit: noticeMax, element: notice, kind: 'text' });
     }
   }
 
@@ -113,9 +138,18 @@ export function proseOf(root: Element, options: ProseOptions = {}): readonly Pro
       continue;
     }
 
-    const words = wordsOf(text).length;
+    const words = wordsOf(text, names).length;
     if (words > max) {
-      found.push({ text, words, limit: max, element });
+      found.push({ text, words, limit: max, element, kind: 'text' });
+    }
+  }
+
+  if (options.tips === true) {
+    const tipSkip = [TIP_NOT_READ, ...ignored].join(', ');
+    for (const element of root.querySelectorAll('[data-ov-tip]')) {
+      if (!unread(element, root, tipSkip)) {
+        found.push(...tipProse(element, names));
+      }
     }
   }
 
@@ -154,10 +188,104 @@ function textOf(element: Element, root: Element, skip: string, exempt: ProseOpti
   return parts.join(' ');
 }
 
-/** Fails when the surface says a sentence: names each text with its words and its limit. */
+/**
+ * What is wrong with the tip of one element: its first line is longer than a name, or a line after it is not its shortcut. The tip is the attribute `data-ov-tip`; the shortcut is the one the element names in `data-ov-tip-shortcut`, which must be
+ * the last line. Nothing for a tip that is a name.
+ */
+export function tipProse(element: Element, names?: readonly string[]): readonly Prose[] {
+  const [first = '', ...rest] = (element.getAttribute('data-ov-tip') ?? '').split('\n');
+  const found: Prose[] = [];
+  const words = wordsOf(first, names).length;
+  if (words > MAX_TIP_WORDS) {
+    found.push({ text: normal(first), words, limit: MAX_TIP_WORDS, element, kind: 'tip' });
+  }
+
+  const lines = rest.map(normal).filter((line) => line !== '');
+  const chord = normal(element.getAttribute('data-ov-tip-shortcut') ?? '');
+  const last = lines.length - 1;
+  for (const [index, line] of lines.entries()) {
+    if (chord === '' || line !== chord || index !== last) {
+      found.push({ text: line, words: wordsOf(line, names).length, limit: 0, element, kind: 'tip-line' });
+    }
+  }
+
+  return found;
+}
+
+/** What one entry says, for the message of a failure. */
+function described(entry: Prose): string {
+  switch (entry.kind) {
+    case 'text':
+      return `${String(entry.words)} words (at most ${String(entry.limit)}): "${entry.text}"`;
+    case 'tip':
+      return `a tip of ${String(entry.words)} words (at most ${String(entry.limit)}): "${entry.text}"`;
+    case 'tip-line':
+      return `a tip with a second line that is not its shortcut: "${entry.text}"`;
+  }
+}
+
+/** Fails when the surface says a sentence, or, with `tips`, a tip that is not a name: names each text with its words and its limit. */
 export function expectNoProse(root: Element, options: ProseOptions = {}): void {
   const prose = proseOf(root, options);
   if (prose.length > 0) {
-    throw new Error(`A main surface carries no sentence, and this one does:\n${prose.map((entry) => `  ${String(entry.words)} words (at most ${String(entry.limit)}): "${entry.text}"`).join('\n')}`);
+    throw new Error(`A main surface carries no sentence, and this one does:\n${prose.map((entry) => `  ${described(entry)}`).join('\n')}`);
   }
+}
+
+/** A reading of every tip a surface sets while it is watched. */
+export type TipWatch = {
+  /** Stops watching and returns what was wrong with the tips that were set: empty when each was a name. */
+  readonly stop: () => readonly Prose[];
+};
+
+/**
+ * Reads every tip that is set under `root` from now on, in whatever state the surface passes through (a tip that a later render replaces is read too), and not only the ones that stand when a test looks. `within` limits it to what is inside an
+ * element that matches (the page, and not the window around it); `ignore` and `names` are those of `proseOf`.
+ */
+export function watchTips(root: Element, options: Pick<ProseOptions, 'ignore' | 'names'> & { readonly within?: string } = {}): TipWatch {
+  const ignored = typeof options.ignore === 'string' ? [options.ignore] : (options.ignore ?? []);
+  const skip = [TIP_NOT_READ, ...ignored].join(', ');
+  const seen = new Map<string, Prose>();
+  const read = (element: Element): void => {
+    if (!element.hasAttribute('data-ov-tip') || (options.within !== undefined && element.closest(options.within) === null) || unread(element, element.ownerDocument.documentElement, skip)) {
+      return;
+    }
+
+    for (const entry of tipProse(element, options.names)) {
+      seen.set(`${entry.kind}:${entry.text}`, entry);
+    }
+  };
+
+  const walk = (node: Node): void => {
+    if (node instanceof Element) {
+      read(node);
+      for (const element of node.querySelectorAll('[data-ov-tip]')) {
+        read(element);
+      }
+    }
+  };
+
+  const take = (records: readonly MutationRecord[]): void => {
+    for (const record of records) {
+      if (record.type === 'attributes') {
+        read(record.target as Element);
+      } else {
+        for (const added of record.addedNodes) {
+          walk(added);
+        }
+      }
+    }
+  };
+
+  // What stands when the watch begins was set before it, and is read first.
+  walk(root);
+  const observer = new MutationObserver(take);
+  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-ov-tip', 'data-ov-tip-shortcut'] });
+  return {
+    stop: () => {
+      take(observer.takeRecords());
+      observer.disconnect();
+      return [...seen.values()];
+    },
+  };
 }

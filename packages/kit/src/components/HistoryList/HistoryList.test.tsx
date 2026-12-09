@@ -108,7 +108,7 @@ describe('HistoryList rows', () => {
     expect(gap?.querySelector('[data-ov-part="body"]')?.textContent).toBe('10 h 10 min');
     expect(gap?.querySelector('svg[data-ov-glyph="eye-off"]')).not.toBeNull();
     expect(gap?.textContent).not.toContain('unknown');
-    expect(gap?.getAttribute('data-ov-tip')).toBe('Not observed \u00b7 10 h 10 min\nDec 4, 22:40 to Dec 5, 08:50\nThe app was closed.\nChanges in this time are unknown, not absent.');
+    expect(gap?.getAttribute('data-ov-tip')).toBe('Not observed \u00b7 10 h 10 min \u00b7 Dec 4, 22:40 \u2013 Dec 5, 08:50');
     expect(gap?.getAttribute('aria-label')).toContain('Changes in this time are unknown, not absent.');
     expect(gap?.hasAttribute('aria-selected')).toBe(false);
   });
@@ -119,7 +119,7 @@ describe('HistoryList rows', () => {
     expect(start?.querySelector('[data-ov-part="body"]')?.textContent).toBe('History starts');
     expect(start?.querySelector('[data-ov-part="time"]')?.textContent).toBe('11:40:05');
     expect(start?.querySelector('svg[data-ov-glyph="history"]')).not.toBeNull();
-    expect(start?.getAttribute('data-ov-tip')).toBe('History starts Dec 4, 11:40:05\nOlder history was removed to keep 14 days.\nNothing was recorded before this.');
+    expect(start?.getAttribute('data-ov-tip')).toBe('History starts Dec 4, 11:40:05');
     expect(start?.textContent).not.toContain('recorded');
   });
 
@@ -128,7 +128,7 @@ describe('HistoryList rows', () => {
     const found = container.querySelector('[data-ov-dated="false"]');
     const time = found?.querySelector('[data-ov-part="time"]');
     expect(time?.textContent).toBe('~');
-    expect(time?.getAttribute('data-ov-tip')).toBe('Found after a gap\nBetween Dec 4, 22:40 and Dec 5, 08:50');
+    expect(time?.getAttribute('data-ov-tip')).toBe('Between Dec 4, 22:40 and Dec 5, 08:50');
     expect(found?.querySelector('[data-ov-part="statement"]')).toBeNull();
     expect(found?.getAttribute('aria-label')).toContain('Found after a gap, between Dec 4, 22:40 and Dec 5, 08:50.');
     expect(names()[1]).toContain('First seen.');

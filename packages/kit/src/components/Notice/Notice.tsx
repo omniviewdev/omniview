@@ -4,7 +4,6 @@ import { Button } from '../Button';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { Icon, type IconName } from '../Icon';
 import { IconButton } from '../IconButton';
-import { tip } from '../TooltipHost';
 import styles from './Notice.module.css';
 
 /** The state a notice reports, by the roles of the design: its border, fill and glyph take the role. A tone is never the only cue: the glyph and the words carry it. */
@@ -35,7 +34,7 @@ export type NoticeProps = {
   readonly title?: string | undefined;
   /** The message. It wraps. Absent when the title says it all. */
   readonly children?: string | undefined;
-  /** The sentence the notice does not draw: what a screen reader reads after the title, and the notice's tip (hover, and keyboard focus on its command). A notice that says what it must in its title and its command has its explanation here, off the page. */
+  /** The sentence the notice does not draw: what a screen reader reads after the title. It is never the notice's tip: a tip is a name, and a notice draws its title. A notice that says what it must in its title and its command has its explanation here, off the page. */
   readonly description?: string | undefined;
   /** Makes the notice a live region: `alert` for a problem that appears after an action, `status` for a result. Absent, it is plain content. */
   readonly live?: 'alert' | 'status' | undefined;
@@ -67,7 +66,7 @@ export function Notice({ tone = 'info', icon, title, children, description, live
   const hasActions = actions !== undefined && actions !== null && actions !== false && actions !== '';
   const showsDetails = details !== undefined && open;
   return (
-    <div {...dataAttributes(rest)} {...dataAttributes(tip(explanation))} className={styles.root} data-ov-part="notice" data-ov-tone={tone} role={live} aria-describedby={explanation === undefined ? undefined : descriptionId}>
+    <div {...dataAttributes(rest)} className={styles.root} data-ov-part="notice" data-ov-tone={tone} role={live} aria-describedby={explanation === undefined ? undefined : descriptionId}>
       {explanation === undefined ? null : (
         <span id={descriptionId} hidden>
           {explanation}

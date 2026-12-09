@@ -7,19 +7,19 @@ import styles from './Page.module.css';
 import { Screen } from './States';
 
 // The pane beside the statement: what the history holds now, as lists a person looks a name up in, and statements to start from. Choosing an example puts its statement in the editor in place of the one that is there; the lists are read, not chosen from. A list that
-// was cut, a population that was not observed, the relationships that are not recorded and a read that could not be repeated are each a mark above the lists, and a read that failed is a glyph and a title. No sentence stands in the pane: they are the tips.
+// was cut, a population that was not observed, the relationships that are not recorded and a read that could not be repeated are each a mark above the lists, and a read that failed is a glyph and a title. No sentence stands in the pane, and a tip is a name.
 
 const rowsOf = (rows: readonly CatalogueRow[]) => rows.map((row) => ({ id: row.id, title: row.title, detail: row.detail, meta: String(row.count) }));
 
-/** What a note of the lists is drawn as: a glyph, its name, and the number it holds; its sentence is the tip. */
+/** What a note of the lists is drawn as: a glyph, its name, and the number it holds; its sentence is read to assistive technology, and drawn nowhere. */
 function markOf(note: Pane['notes'][number]): BadgeProps {
   switch (note.id) {
     case 'cut':
-      return { icon: 'status-warning', tone: 'warning', count: note.count, atLeast: true, label: note.title, detail: note.message };
+      return { icon: 'status-warning', tone: 'warning', count: note.count, atLeast: true, label: note.title, description: note.message };
     case 'partial':
-      return { icon: 'circle-half', tone: 'warning', label: note.title, detail: note.message };
+      return { icon: 'circle-half', tone: 'warning', label: note.title, description: note.message };
     case 'unrecorded':
-      return { icon: 'eye-off', count: note.count, label: note.title, detail: note.message };
+      return { icon: 'eye-off', count: note.count, label: note.title, description: note.message };
   }
 }
 
@@ -48,7 +48,7 @@ export function Catalogue({ model, state }: { readonly model: GraphModel; readon
     case 'failed':
       return (
         <div className={styles.scroll}>
-          <Screen compact detail={`${CATALOGUE.failed.detail} ${problemLine(catalog.problem)}`}>
+          <Screen compact description={`${CATALOGUE.failed.description} ${problemLine(catalog.problem)}`}>
             <EmptyState compact icon="triangle-alert" title={CATALOGUE.failed.title} action={{ label: CATALOGUE.failed.retry, onSelect: retry }} />
           </Screen>
         </div>

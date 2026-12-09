@@ -229,9 +229,9 @@ describe('TimeAxis: modes and states', () => {
     const onCommit = vi.fn();
     render(<TimeAxis {...base({ value: 'live', liveDetail: 'Updated 3 s ago.', changeAt: () => undefined, onCommit })} />);
     expect(screen.getByText('Live')).toBeTruthy();
-    // The sentence is the tip and the description of the dot, and none is on the page.
-    const dot = screen.getByRole('img', { name: 'Following now' });
-    expect(dot.getAttribute('data-ov-tip')).toBe('Following now\nUpdated 3 s ago.');
+    // What the dot says is its name and its tip, one line (a tip is a name), and none is on the page.
+    const dot = screen.getByRole('img', { name: 'Following now \u00b7 Updated 3 s ago.' });
+    expect(dot.getAttribute('data-ov-tip')).toBe('Following now \u00b7 Updated 3 s ago.');
     expect(dot.getAttribute('data-ov-pulse')).toBe('true');
     expect(Array.from(document.querySelector('[data-ov-part="readout"]')?.children ?? []).filter((part) => !part.hasAttribute('hidden')).map((part) => part.textContent)).toEqual(['', 'Live', '']);
     expect(screen.getByRole('button', { name: 'Next change' }).getAttribute('aria-disabled')).toBe('true');

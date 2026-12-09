@@ -260,18 +260,18 @@ export function busiestRows(context: TextContext, data: DataModel, limit: number
 }
 
 /**
- * What a band says when the pointer rests on it: `Not observed: Nov 26, 19:20 to Nov 27, 09:05 (13 h 45 min). The application was closed.`
- * The time before history starts has no range to name: only where the record begins is a fact worth a tip.
+ * What a band says when the pointer rests on it, one line: its name, what is not known of it when that is named (the kinds of a band that was partly observed, as the caller's note gives them), and its range: `Not observed · Nov 26, 19:20 \u2013 Nov 27, 09:05`.
+ * The time before history starts has no range to name: only its name is a fact worth a tip. A tip is a name: the caller's longer note is the strip's accessible description.
  */
 export function bandTip(context: TextContext, band: Band): string {
-  const note = band.text === '' ? '' : ` ${band.text}`;
   if (band.kind === 'before-start') {
-    return `${WORDS.beforeStart}.${note}`;
+    return WORDS.beforeStart;
   }
 
   const word = band.kind === 'not-observed' ? WORDS.notObserved : band.kind === 'partial' ? WORDS.partlyObserved : WORDS.observed;
-  return `${word}: ${instantText(context, band.start, exact(band))} to ${instantText(context, band.end, exact(band))} (${durationText(band.end - band.start)}).${note}`;
+  const named = band.kind === 'partial' && band.text !== '' ? `${word}: ${band.text}` : word;
+  return `${named} \u00b7 ${instantText(context, band.start, exact(band))} \u2013 ${instantText(context, band.end, exact(band))}`;
 }
 
-/** What the tick where the record begins says when the pointer rests on it: `History starts Dec 4, 16:22`, and that nothing earlier was recorded. */
-export const startTip = (context: TextContext, start: bigint): string => `${WORDS.historyStarts} ${instantText(context, start, false)}\n${WORDS.historyStartsDetail}`;
+/** What the tick where the record begins says when the pointer rests on it, one line: `History starts Dec 4, 16:22`. */
+export const startTip = (context: TextContext, start: bigint): string => `${WORDS.historyStarts} ${instantText(context, start, false)}`;
