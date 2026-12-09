@@ -1,5 +1,6 @@
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ResolveTarget } from '../../resource/v2/client';
+import { VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
 import type { ResolvedResourceTarget, ResolveTargetRequest } from '../../resource/v2/host';
 import { parseAppError } from '../../errors/parseAppError';
 import { useResolvedPluginId } from '../useResolvedPluginId';
@@ -72,9 +73,13 @@ export function useResolvedResourceTarget({
     retry: false,
     // The host always issues a new target ID. Keep the new acquisition object and its lease.
     structuralSharing: false,
-    // The key carries the connection generation, so within it a remount reuses the admission for as long as the cache
-    // keeps it (the default gcTime) instead of resolving it again.
-    staleTime: 5 * 60_000,
+    // The key carries the connection generation, and the host checks every read of the target (a source view's open, an
+    // enumeration) against the route's current catalog and authority: RESET_REQUIRED when it is no longer current, which a
+    // page answers with `refetch`. So within a generation an admission does not go stale with time: a page that comes back,
+    // however long it was on screen, keeps its target ID and with it the source view that lingers for it. It is kept as long
+    // as such a view lingers after its last observer leaves.
+    staleTime: Infinity,
+    gcTime: VIEW_LINGER_MS,
     placeholderData: undefined,
   });
   // An old admission is never a placeholder for a pending, failed or disabled resolution.
