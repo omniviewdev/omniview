@@ -45,11 +45,14 @@ function bytesOf(encoded: string): Uint8Array | undefined {
   }
 }
 
-/** Whether a text holds only what a person reads: no control character but the tab and the line breaks. */
+/**
+ * Whether a text holds only what a person reads: no control character but the tab and the line breaks (C0, DEL and C1), and no bidirectional control (embeddings, overrides and isolates): those reorder what the
+ * screen shows, so that it would not be what Copy writes.
+ */
 function isReadable(text: string): boolean {
   for (let index = 0; index < text.length; index += 1) {
     const code = text.charCodeAt(index);
-    if (code < 0x20 ? code !== 0x09 && code !== 0x0a && code !== 0x0d : code === 0x7f) {
+    if (code < 0x20 ? code !== 0x09 && code !== 0x0a && code !== 0x0d : (code >= 0x7f && code <= 0x9f) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) {
       return false;
     }
   }

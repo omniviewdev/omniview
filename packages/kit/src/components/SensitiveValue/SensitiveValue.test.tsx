@@ -678,6 +678,7 @@ describe('SensitiveValue review: what the value was read for', () => {
       signals.push(signal);
       return pending.promise;
     };
+
     const { rerender } = render(covered({ reveal }));
     fireEvent.click(toggle(`Reveal ${NAME}`));
     await settle();
@@ -702,12 +703,13 @@ describe('SensitiveValue review: covered inside the commit', () => {
       signals.push(signal);
       return new Promise<string>(() => undefined);
     };
+
     const tree = (resetKey: string) => (
       <>
         <SensitiveValue label={NAME} reveal={reveal} resetKey={resetKey} />
         <Layout
           onCommit={() => {
-            seen.push(signals[0]?.aborted === true);
+            seen.push(signals[0]?.aborted ?? false);
           }}
         />
       </>
@@ -803,14 +805,17 @@ describe('SensitiveValue review: a second copy', () => {
     const status = screen.getByRole('status');
     await press(`Copy ${NAME}`);
     expect(status.textContent).toBe('Copied');
-    const changes = new MutationObserver(() => undefined);
+    const records: MutationRecord[] = [];
+    const changes = new MutationObserver((list) => {
+      records.push(...list);
+    });
     changes.observe(status, { childList: true, characterData: true, subtree: true });
     await act(async () => {
       vi.advanceTimersByTime(1500);
       await Promise.resolve();
     });
     await press(`Copy ${NAME}`);
-    expect(changes.takeRecords().length).toBeGreaterThan(0);
+    expect(records.length).toBeGreaterThan(0);
     expect(status.textContent.trim()).toBe('Copied');
     await act(async () => {
       vi.advanceTimersByTime(1000);

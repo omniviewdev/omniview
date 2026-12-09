@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import hidden from '../../shared/visuallyHidden.module.css';
 import { Icon } from '../Icon';
@@ -24,7 +24,11 @@ export type SensitiveValueProps = {
   readonly encoding?: SensitiveValueEncoding | undefined;
   /** Why Reveal cannot run (no access). Reveal stays where it is, focusable, with a lock for its glyph and this as its tip and description, and does nothing. */
   readonly unavailable?: string | undefined;
-  /** What the value was read for (a Secret's version, a container). A new key covers a value that is shown again, in the render that carries it, and drops a read that was out. */
+  /**
+   * Everything the read depended on, as one string: where the value is read from (the connection and the scope), which stored thing it is (its name and its identity, so that one made again under the same name is another),
+   * which entry of it, its version, and the context it is read for. Whatever would make `reveal` return something else must change it: a value that is shown is kept for as long as the key stays the same, so a part of the read
+   * that is left out of the key leaves the value of the old read on the screen beside the new source. A new key (or another `label`) covers a value that is shown again, in the render that carries it, and drops and cancels a read that was out.
+   */
   readonly resetKey: string;
   /** The value is an identifier or a token: the code face. */
   readonly mono?: boolean | undefined;
@@ -36,12 +40,41 @@ const MASK = '••••••••';
 /** How long the copy glyph says Copied (or that the copy failed) before it is the copy glyph again. */
 const FEEDBACK_MS = 2000;
 
-type Held = { readonly key: string; readonly read: Read };
+type Held = { readonly key: string; readonly label: string; readonly read: Read };
 type Wait = 'idle' | 'pending' | 'failed';
-type Copying = 'copied' | 'failed' | undefined;
+/** What the last copy came to, and which copy it was: a second copy is a new state, so that it is said again and its moment starts again. */
+type Copying = { readonly result: 'copied' | 'failed'; readonly count: number } | undefined;
+
+type ShownProps = {
+  readonly label: string;
+  readonly read: Read;
+  readonly size: number | undefined;
+  /** The element that holds the text of the value: the part blanks it when its page is hidden. */
+  readonly fieldRef: RefObject<HTMLSpanElement | null>;
+  readonly rootRef: RefObject<HTMLSpanElement | null>;
+};
 
 /** The value as the part shows it: a field that holds the text; the size of bytes that are not text; a dash for an empty value. */
-function Shown({ label, read, size }: { readonly label: string; readonly read: Read; readonly size: number | undefined }) {
+function Shown({ label, read, size, fieldRef, rootRef }: ShownProps) {
+  // The value goes while the part stays (Hide, a new key, another label): what of the part has the focus (the field, Copy) goes with it, so the toggle takes the focus, which a keyboard user would otherwise lose to the page.
+  // Not when the part itself is leaving or is hidden with its page: the toggle goes too, and a tip must not open for it. React detaches the ref of an element that is removed or hidden before it cleans up the effects of what is in it,
+  // so the root is gone (null) by then; the tests pin both ways.
+  useLayoutEffect(
+    () => () => {
+      const root = rootRef.current;
+      if (root === null) {
+        return;
+      }
+
+      const toggle = root.querySelector('button');
+      const active = root.ownerDocument.activeElement;
+      if (toggle !== null && active !== null && active !== toggle && root.contains(active)) {
+        toggle.focus();
+      }
+    },
+    [rootRef],
+  );
+
   if (read.text === '') {
     return (
       <span className={styles.text}>
@@ -53,7 +86,7 @@ function Shown({ label, read, size }: { readonly label: string; readonly read: R
   const bytes = read.bytes ?? size;
   const text = read.text ?? (bytes === undefined || !Number.isFinite(bytes) || bytes < 0 ? 'binary' : `binary · ${bytesText(bytes)}`);
   return (
-    <span className={styles.value} role="textbox" aria-readonly="true" aria-multiline={text.includes('\n') ? 'true' : undefined} aria-label={label} tabIndex={0} data-ov-part="value" data-ov-selectable="">
+    <span ref={fieldRef} className={styles.value} role="textbox" aria-readonly="true" aria-multiline={text.includes('\n') ? 'true' : undefined} aria-label={label} tabIndex={0} data-ov-part="value" data-ov-selectable="">
       {text}
     </span>
   );
@@ -64,8 +97,8 @@ function Shown({ label, read, size }: { readonly label: string; readonly read: R
  * covers it again on Hide, when `resetKey` changes (in the very render that carries the new key), when the part is hidden with its page or leaves, and drops a read that was out when any of those happened: the read is handed a signal that
  * is aborted at the same moment, so the call is cancelled at its source. The value lives in
  * the part's own state and nowhere else: in no attribute, name, tip or description, in nothing a tooltip copies, and in no store of the caller's. Copy is offered only while the value is shown, copies exactly it, and says Copied
- * only when the clipboard has taken it. A failure to reveal or to copy says that it failed and never why (the cause could carry the value). The part carries `data-ov-sensitive`, the marker a snapshot of the window leaves its
- * content out for. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * only when the clipboard has taken it. A failure to reveal or to copy says that it failed and never why (the cause could carry the value). The part carries `data-ov-sensitive`: the tooltip honours it (it says nothing from the text of an
+ * element that holds the part, unless a caller named the element), and a snapshot or a recording of the window should leave the content out for it (none reads it yet). Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function SensitiveValue({ label, size, reveal, encoding = 'text', unavailable, resetKey, mono, ...rest }: SensitiveValueProps): ReactElement {
   const [held, setHeld] = useState<Held | null>(null);
@@ -74,22 +107,35 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
   // The generation of what the person asked for: a read or a copy that finds another one when it ends was asked for something that is gone.
   const epoch = useRef(0);
   const reading = useRef(false);
+  const copies = useRef(0);
   // The signal of the read the value came from, or that is out: aborted whenever the value is covered, so that the call is cancelled and not only ignored.
   const asked = useRef<AbortController | undefined>(undefined);
+  const rootRef = useRef<HTMLSpanElement>(null);
+  const fieldRef = useRef<HTMLSpanElement>(null);
 
-  // Covered again, and nothing left to finish, whenever the key changes, the part leaves, or the page it is in is hidden: the cleanup of an effect runs for each (a hidden `Activity` cleans its effects up and keeps its state).
-  useEffect(
-    () => () => {
+  // Covered again, and nothing left to finish, whenever the key or the label changes, the part leaves, or the page it is in is hidden: the cleanup of an effect runs for each (a hidden `Activity` cleans its effects up and keeps its state).
+  // A layout effect, so that it is done inside the commit that carries the new key: a press cannot land between that commit and a passive cleanup, and be cancelled by it.
+  useLayoutEffect(() => {
+    // Read when the cleanup runs, not when the effect is set up: the field is rendered after the part is, and it is the element that is there then that is blanked.
+    const blank = () => {
+      const field = fieldRef.current;
+      if (field !== null) {
+        field.textContent = '';
+      }
+    };
+
+    return () => {
       epoch.current += 1;
       reading.current = false;
       asked.current?.abort();
       asked.current = undefined;
+      // A page that is hidden is not rendered again until the browser is idle, which a busy page can put off for long: what its field holds goes now.
+      blank();
       setHeld(null);
       setWait('idle');
       setCopying(undefined);
-    },
-    [resetKey],
-  );
+    };
+  }, [resetKey, label]);
 
   useEffect(() => {
     if (copying === undefined) {
@@ -104,8 +150,8 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
     };
   }, [copying]);
 
-  // A value that was read for another key is not shown, whether or not the cleanup above has run yet.
-  const shown = held !== null && held.key === resetKey ? held.read : undefined;
+  // A value that was read for another key, or for another name, is not shown, whether or not the cleanup above has run yet.
+  const shown = held !== null && held.key === resetKey && held.label === label ? held.read : undefined;
   const revealed = shown !== undefined;
   const reason = unavailable !== undefined && unavailable.trim() !== '' ? unavailable : undefined;
   const sizeText = size !== undefined && Number.isFinite(size) && size >= 0 ? bytesText(size) : undefined;
@@ -139,7 +185,7 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
       (value) => {
         if (epoch.current === ticket) {
           reading.current = false;
-          setHeld({ key, read: readValue(value, encoding) });
+          setHeld({ key, label, read: readValue(value, encoding) });
           setWait('idle');
         }
       },
@@ -165,24 +211,27 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
     }).then(
       () => {
         if (epoch.current === ticket) {
-          setCopying('copied');
+          copies.current += 1;
+          setCopying({ result: 'copied', count: copies.current });
         }
       },
       () => {
         if (epoch.current === ticket) {
-          setCopying('failed');
+          copies.current += 1;
+          setCopying({ result: 'failed', count: copies.current });
         }
       },
     );
   };
 
   const state = revealed ? 'revealed' : wait === 'idle' ? 'covered' : wait;
-  const said = wait === 'failed' ? 'Couldn’t reveal' : copying === 'copied' ? 'Copied' : copying === 'failed' ? 'Couldn’t copy' : '';
+  // The live region says a second copy again because its text is another text: it ends in a no-break space for every second copy (a change that a reader announces, and that nobody sees).
+  const said = wait === 'failed' ? 'Couldn’t reveal' : copying === undefined ? '' : `${copying.result === 'copied' ? 'Copied' : 'Couldn’t copy'}${copying.count % 2 === 0 ? '\u00A0' : ''}`;
   const hasToggle = revealed || reveal !== undefined || reason !== undefined;
   const toggleName = `${revealed ? 'Hide' : 'Reveal'} ${label}`;
 
   return (
-    <span {...dataAttributes(rest)} className={styles.root} data-ov-part="sensitive-value" data-ov-sensitive="" data-ov-state={state} data-ov-mono={mono === true ? 'true' : undefined}>
+    <span ref={rootRef} {...dataAttributes(rest)} className={styles.root} data-ov-part="sensitive-value" data-ov-sensitive="" data-ov-state={state} data-ov-mono={mono === true ? 'true' : undefined}>
       {hasToggle ? (
         <IconButton
           {...dataAttributes(tip(revealed ? toggleName : (reason ?? toggleName)))}
@@ -196,7 +245,7 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
         />
       ) : null}
       {revealed ? (
-        <Shown label={label} read={shown} size={size} />
+        <Shown label={label} read={shown} size={size} fieldRef={fieldRef} rootRef={rootRef} />
       ) : (
         <span className={styles.text}>
           <span className={styles.mask} role="img" aria-label={`${label}, hidden`} data-ov-part="mask">
@@ -215,7 +264,7 @@ export function SensitiveValue({ label, size, reveal, encoding = 'text', unavail
         </span>
       ) : null}
       {revealed ? (
-        <IconButton {...dataAttributes(tip(`Copy ${label}`))} variant="ghost" size="row" icon={copying === 'copied' ? 'check' : copying === 'failed' ? 'status-error' : 'copy'} label={`Copy ${label}`} onClick={copy} />
+        <IconButton {...dataAttributes(tip(`Copy ${label}`))} variant="ghost" size="row" icon={copying?.result === 'copied' ? 'check' : copying?.result === 'failed' ? 'status-error' : 'copy'} label={`Copy ${label}`} onClick={copy} />
       ) : null}
       <span className={hidden.root} role="status">
         {said}
