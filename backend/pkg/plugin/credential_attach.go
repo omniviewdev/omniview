@@ -170,6 +170,7 @@ func (pm *pluginManager) AttachCredentialSources(ctx context.Context, pluginID, 
 	b := &pm.credentialBinds
 	// What the host refused of the connection before this start is not what this start meets (credential_pin.go).
 	b.forgetTargetRefusal(pluginID, connectionID)
+	b.forgetUnusable(pluginID, connectionID)
 	b.mu.Lock()
 	process, bound := b.processes[pluginID]
 	if !bound {

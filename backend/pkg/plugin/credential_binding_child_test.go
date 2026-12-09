@@ -566,11 +566,11 @@ func TestAStartOfAConnectionTheListLostFailsClosedForABindingTheHostCannotServe(
 	require.Error(t, c.loadConnections(), "the discovery fails")
 	require.Zero(t, c.listed(), "and the controller lists nothing")
 	// A binding of a slot that the plugin does not declare, as a table that the API did not write (or a plugin that was updated)
-	// can hold: a set that the host cannot attach, which it answers the question of the start for as it did for a connection that
-	// binds nothing.
+	// can hold: a set that the host cannot attach: the binding names a credential that its slot does not take, so it is told as a credential
+	// that cannot be used, and not as the sign-in of a connection that binds nothing.
 	c.bind("conn-1", map[string]credentialhost.CredentialID{"undeclared": one})
 
-	requireCode(t, "UNAUTHORIZED", c.start("conn-1"))
+	requireCode(t, "CREDENTIAL_UNUSABLE", c.start("conn-1"))
 
 	require.Len(t, c.observer.attaches(), 1, "the start attached nothing")
 	require.Equal(t, []string{"conn-1=ok"}, c.plugin(), "and the plugin was not asked to start a client")
@@ -591,7 +591,9 @@ func TestAStartOfABoundConnectionIsRefusedWhenItsCredentialIsGoneOrTheStoreIsLoc
 	require.NoError(t, c.start("conn-2"))
 
 	require.NoError(t, c.pm.StoredCredentials().Delete(ctx, credentialPluginID, two))
-	requireCode(t, "UNAUTHORIZED", c.start("conn-2"))
+	// The connection's binding is held and its credential is gone, so the credential is what is at fault: the start is told in the class
+	// that sends the person to the credential, and not as the sign-in that a plugin that lost its bind is (UNAUTHORIZED, below).
+	requireCode(t, "CREDENTIAL_UNUSABLE", c.start("conn-2"))
 	require.Len(t, c.observer.attaches(), 2, "a credential that is gone: nothing was attached, though the set is the one that runs")
 	require.Equal(t, c.boundTo("conn-2", two), c.bindings("conn-2"), "and the binding is kept for the user to see and change")
 	require.Equal(t, []string{"conn-1=ok", "conn-2=ok"}, c.plugin())

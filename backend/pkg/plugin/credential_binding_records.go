@@ -687,6 +687,7 @@ func (b *credentialBinds) drop(pluginID string) {
 	delete(b.approvedAt, pluginID)
 	delete(b.pins, pluginID)
 	delete(b.targetRefused, pluginID)
+	delete(b.unusable, pluginID)
 	delete(b.read, pluginID)
 	delete(b.owing, pluginID)
 	delete(b.provisional, pluginID)
@@ -707,6 +708,7 @@ func (b *credentialBinds) dropAll() {
 	b.approvedAt = nil
 	b.pins = nil
 	b.targetRefused = nil
+	b.unusable = nil
 	b.read = nil
 	b.owing = nil
 	b.provisional = nil

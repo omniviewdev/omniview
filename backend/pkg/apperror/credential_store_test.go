@@ -171,3 +171,26 @@ func TestACredentialThatItsIssuerDidNotMakeForTheServerIsItsOwnClassAndNeverAdvi
 		t.Fatalf("a credential that its issuer did not make for the server is told as one that was approved for another: %s", wire)
 	}
 }
+
+// A start that fails because a credential of the connection cannot be served as it is, and no start ends that, has a class of its own:
+// told as the plugin's UNAUTHORIZED it asks a person to sign in to a connection whose cause is the credential. Its sentence names no
+// cause and points at the Credentials page, which says which it is.
+func TestACredentialThatCannotBeServedIsItsOwnClassAndAsksNobodyToSignIn(t *testing.T) {
+	got := ForResource(&resource.ResourceOperationError{
+		Code: CodeCredentialUnusable, Title: "Provider title", Message: "Provider detail", Suggestions: []string{"Provider suggestion"},
+	}, "request-1")
+	wire := got.Error()
+	if got.Code != "CREDENTIAL_UNUSABLE" || got.Type != TypeCredentialStoreUnavailable || got.Status != 424 || got.Recovery != "none" {
+		t.Fatalf("wrong class for a credential that cannot be served: %s", wire)
+	}
+	if strings.Contains(wire, "Provider") {
+		t.Fatalf("a provider's text replaced the sentence of the class: %s", wire)
+	}
+	if got.Title != "Credential can't be used" || !strings.Contains(got.Detail, "Credentials page") || strings.Contains(strings.ToLower(got.Detail), "sign in") {
+		t.Fatalf("the sentence does not say what is wrong, or asks for a sign-in: %s", wire)
+	}
+	unauthorized := ForResource(&resource.ResourceOperationError{Code: "UNAUTHORIZED", Title: "t", Message: "m"}, "request-1")
+	if got.Code == unauthorized.Code || got.Detail == unauthorized.Detail || got.Status == unauthorized.Status {
+		t.Fatalf("a credential that cannot be served is told as the plugin's sign-in: %s", wire)
+	}
+}

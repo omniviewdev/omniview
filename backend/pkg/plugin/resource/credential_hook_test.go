@@ -760,6 +760,100 @@ func (r *refusingSources) TakeTargetRefusal(string, string) TargetRefusal {
 	return why
 }
 
+func (r *refusingSources) TakeUnusableCredential(string, string) bool { return false }
+
+// unusableSources is a hook that could not serve a credential of the connection at a use of it, for the start that is under way
+// (CredentialRefusals), and says so once.
+type unusableSources struct {
+	*fakeCredentialSources
+	unusable bool
+}
+
+func (u *unusableSources) TakeTargetRefusal(string, string) TargetRefusal { return TargetNotRefused }
+
+func (u *unusableSources) TakeUnusableCredential(string, string) bool {
+	unusable := u.unusable
+	u.unusable = false
+	return unusable
+}
+
+// Only a start that the plugin failed as unauthorized or forbidden is told as a credential that cannot be served: a start that fails for
+// any other reason, whatever was noted, is what the plugin said, as an error and as a status.
+func TestAStartThatFailsForAnotherReasonIsNotToldAsACredentialThatCannotBeServedWhateverWasNoted(t *testing.T) {
+	for how, arrange := range map[string]func(*hookHarness){
+		"an error": func(h *hookHarness) { h.failWith(resourcev2.NewError("UNAVAILABLE", "")) },
+		"a status": func(h *hookHarness) {
+			h.setStart(func(context.Context, string) (types.ConnectionStatus, error) {
+				return types.ConnectionStatus{Status: types.ConnectionStatusFailed}, nil
+			})
+		},
+	} {
+		t.Run(how, func(t *testing.T) {
+			h := newHookHarness(t, listedConnection("c1", "One", "https://one"))
+			h.ctrl.SetCredentialSources(&unusableSources{fakeCredentialSources: h.hook, unusable: true})
+			arrange(h)
+
+			_, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1")
+
+			if how == "an error" {
+				var failure *resourcev2.ResourceOperationError
+				require.ErrorAs(t, err, &failure)
+				require.Equal(t, "UNAVAILABLE", failure.Code)
+			} else {
+				var failure *resourcev2.ResourceOperationError
+				if errors.As(err, &failure) {
+					require.NotEqual(t, apperror.CodeCredentialUnusable, failure.Code)
+				}
+			}
+		})
+	}
+}
+
+// A start that the plugin failed as unauthorized or forbidden, because the host could not serve a credential of the connection, is told in
+// the host's own class, which sends the person to the credential, whether the plugin failed it with an error or answered a status. A start
+// that fails the same way with nothing noted, a real 401 of the provider, stays the provider's own, as an error and as a status.
+func TestAStartThatTheHostCouldNotServeACredentialForFailsAsAnErrorOfTheHostsOwnClassAndARealUnauthorizedStaysUnauthorized(t *testing.T) {
+	for _, class := range []struct {
+		code   string
+		status types.ConnectionStatusCode
+	}{
+		{"UNAUTHORIZED", types.ConnectionStatusUnauthorized},
+		{"FORBIDDEN", types.ConnectionStatusForbidden},
+	} {
+		for how, arrange := range map[string]func(*hookHarness){
+			"an error": func(h *hookHarness) { h.failWith(resourcev2.NewError(class.code, "")) },
+			"a status": func(h *hookHarness) {
+				h.setStart(func(context.Context, string) (types.ConnectionStatus, error) {
+					return types.ConnectionStatus{Status: class.status}, nil
+				})
+			},
+		} {
+			t.Run(class.code+" through "+how, func(t *testing.T) {
+				h := newHookHarness(t, listedConnection("c1", "One", "https://one"))
+				sources := &unusableSources{fakeCredentialSources: h.hook, unusable: true}
+				h.ctrl.SetCredentialSources(sources)
+				arrange(h)
+
+				status, err := h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1")
+
+				var failure *resourcev2.ResourceOperationError
+				require.ErrorAs(t, err, &failure)
+				require.Equal(t, apperror.CodeCredentialUnusable, failure.Code)
+				require.Equal(t, types.ConnectionStatus{}, status, "the caller is given the error and no status")
+				require.False(t, sources.unusable, "and it is said once")
+
+				_, err = h.ctrl.StartConnection(testInvocationContext(), failurePlugin, "c1")
+				if how == "an error" {
+					require.ErrorAs(t, err, &failure)
+					require.Equal(t, class.code, failure.Code, "a start with nothing noted is the provider's own")
+				} else {
+					require.NoError(t, err)
+				}
+			})
+		}
+	}
+}
+
 // A start that the plugin failed as forbidden, because the host refused its credential for the server that the connection points at, is
 // told in the host's own words, with the class that says why: as the access that is denied would not be. The plugin may fail the start with
 // an error or answer a status, and both fail the start as an error of the host's class; a start that was forbidden for any other reason, with

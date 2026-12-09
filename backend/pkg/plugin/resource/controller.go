@@ -712,6 +712,12 @@ func (c *controller) startConnection(
 		// denied, whether it fails the start with an error or answers a status: the start fails as an error does, and the person is told
 		// what happened and what to do about it, in the host's words.
 		err, code = resource.NewError(told, ""), told
+	} else if refusedUnusable(credentials, pluginID, connectionID, code) {
+		// The host could not serve a credential of the connection, which the plugin knows as a credential or an access that is required
+		// and fails its start as unauthorized or forbidden: asked to sign in to the connection, the person would be told to do what
+		// cannot help. The start fails as an error of the host's class does, which sends them to the credential. The class of the plugin's
+		// own failure stays what the steps below read: that the plugin has no sources is what it said.
+		err = resource.NewError(apperror.CodeCredentialUnusable, "")
 	}
 	if err != nil {
 		c.dropBelievedCredentialSources(credentials, believed, startGeneration, pluginID, connectionID, code)

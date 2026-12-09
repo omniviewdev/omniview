@@ -114,7 +114,7 @@ func TestAUserGetsOutOfADamagedCredentialThroughTheService(t *testing.T) {
 	views, err = c.svc.ListCredentialBindings(ctx, plugin, "conn-2")
 	require.NoError(t, err)
 	require.Equal(t, []CredentialBindingView{{Plugin: plugin, Connection: "conn-2", Slot: api, Credential: bad.ID, Exists: false}}, views)
-	requireCode(t, "UNAUTHORIZED", c.start("conn-2"))
+	requireCode(t, "CREDENTIAL_UNUSABLE", c.start("conn-2"))
 	_, err = c.svc.ClearCredentialBinding(ctx, plugin, "conn-2", api, BindingApplyModeNextStart)
 	require.NoError(t, err)
 }
