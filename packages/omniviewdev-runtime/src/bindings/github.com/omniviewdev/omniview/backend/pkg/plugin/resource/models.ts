@@ -1110,6 +1110,13 @@ export class GraphHistoryConnectionClear {
     "removed": number;
 
     /**
+     * Begun is true when the history has answered a step of the clearing, so that rows of it may have been deleted whatever Removed says: a step may
+     * answer that it deleted none and that more is left, and the count of a step between two is not saved before the next step is. A clearing that has
+     * not begun has deleted nothing, and stopping it leaves the history as it was.
+     */
+    "begun": boolean;
+
+    /**
      * Finished is the instant the host finished clearing the history. It is empty until the state is cleared.
      */
     "finished": graphhistory$0.Instant;
@@ -1171,6 +1178,9 @@ export class GraphHistoryConnectionClear {
         }
         if (!("removed" in $$source)) {
             this["removed"] = 0;
+        }
+        if (!("begun" in $$source)) {
+            this["begun"] = false;
         }
         if (!("finished" in $$source)) {
             this["finished"] = "";

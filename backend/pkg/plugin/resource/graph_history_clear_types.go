@@ -48,6 +48,10 @@ type GraphHistoryConnectionClear struct {
 	Also []GraphHistoryCoveredConnection `json:"also"`
 	// Removed is the number of rows the host has deleted of the history so far, or in all when it has finished.
 	Removed int `json:"removed"`
+	// Begun is true when the history has answered a step of the clearing, so that rows of it may have been deleted whatever Removed says: a step may
+	// answer that it deleted none and that more is left, and the count of a step between two is not saved before the next step is. A clearing that has
+	// not begun has deleted nothing, and stopping it leaves the history as it was.
+	Begun bool `json:"begun"`
 	// Finished is the instant the host finished clearing the history. It is empty until the state is cleared.
 	Finished graphhistory.Instant `json:"finished"`
 	// Failure says why a clearing that is not finished stopped, and is empty when it did not.

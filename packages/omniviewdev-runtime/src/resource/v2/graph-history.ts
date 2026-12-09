@@ -191,6 +191,8 @@ export type GraphHistoryConnectionClear = {
   readonly also: readonly GraphHistoryCoveredConnection[];
   /** The number of rows deleted of the history so far, or in all when the host has finished. */
   readonly removed: number;
+  /** True when the history has answered a step of the clearing, so that it may have deleted rows whatever `removed` says: a step may answer that it deleted none and that more is left, and the count of a step between two is not saved before the next step is. A clearing that has not begun has deleted nothing, and stopping it leaves the history as it was. */
+  readonly begun: boolean;
   /** The instant the host finished clearing the history. Empty until the state is `cleared`. */
   readonly finished: GraphHistoryInstant;
   /** Why a clearing that is not finished stopped. Absent when it did not. */

@@ -750,12 +750,12 @@ func (d *GraphHistoryDetailsRecord) clearViewLocked(cover detailsCover, held map
 		also = append(also, GraphHistoryCoveredConnection{PluginID: other.Plugin, Connection: other.Connection})
 	}
 	view := GraphHistoryConnectionClear{
-		PluginID: cover.Plugin, Connection: cover.Connection, State: GraphHistoryClearIdle, Clearable: clearable, Histories: len(d.historiesOfLocked(cover)), Also: also, Removed: 0, Finished: "",
+		PluginID: cover.Plugin, Connection: cover.Connection, State: GraphHistoryClearIdle, Clearable: clearable, Histories: len(d.historiesOfLocked(cover)), Also: also, Removed: 0, Begun: false, Finished: "",
 		Failure: "", Stoppable: false, Stopping: false, Compacted: false, Gone: false, Name: "",
 	}
 	if headline != nil {
 		view.State, view.Removed, view.Finished, view.Failure, view.Stoppable = headline.State, headline.Removed, headline.Finished, headline.Failure, headline.stoppable()
-		view.Stopping = stopping
+		view.Begun, view.Stopping = headline.Before != "", stopping
 		view.Compacted = headline.State != GraphHistoryClearing && compacted > instantMicros(headline.Finished)
 	}
 	if gone, removed := d.removed[cover]; removed {
@@ -789,7 +789,7 @@ func (d *GraphHistoryDetailsRecord) clearOf(plugin, connection string) GraphHist
 		}
 	}
 	return GraphHistoryConnectionClear{
-		PluginID: plugin, Connection: connection, State: GraphHistoryClearIdle, Clearable: false, Histories: 0, Also: []GraphHistoryCoveredConnection{}, Removed: 0, Finished: "", Failure: "", Stoppable: false, Stopping: false,
-		Compacted: false, Gone: false, Name: "",
+		PluginID: plugin, Connection: connection, State: GraphHistoryClearIdle, Clearable: false, Histories: 0, Also: []GraphHistoryCoveredConnection{}, Removed: 0, Begun: false, Finished: "", Failure: "", Stoppable: false,
+		Stopping: false, Compacted: false, Gone: false, Name: "",
 	}
 }

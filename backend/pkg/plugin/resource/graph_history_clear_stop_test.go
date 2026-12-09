@@ -355,3 +355,20 @@ func TestAClearingThatAPersonStoppedAfterAStepWasAnsweredIsToldOfWhateverItsCoun
 	assert.Equal(t, graphhistory.InstantOf(detailsAt(5)), view.Finished)
 	assert.True(t, view.Clearable, "and a person may choose to clear it again")
 }
+
+// A person who is asked whether to stop a clearing is told that nothing was deleted only when it is so, and the count says no such thing: a step may answer
+// that it deleted none and that more is left. So the listing says whether the history has answered a step.
+func TestAClearingSaysItHasBegunOnceTheHistoryAnsweredAStepWhateverTheCountSays(t *testing.T) {
+	record, _ := newDetails(t)
+	recordsInto(record, "acme", "east", "env-1", GraphHistoryDetailsRecorded, "pods")
+	require.NoError(t, record.claimClear("acme", "east", nil, detailsAt(0)))
+	assert.False(t, clearOfConnection(record, "acme", "east").Begun, "chosen, and the history was not asked to delete anything yet")
+
+	pass, found := record.nextClear(nil)
+	require.True(t, found)
+	require.True(t, stepClear(record, pass, 0, false, detailsAt(1)))
+
+	view := clearOfConnection(record, "acme", "east")
+	assert.True(t, view.Begun, "the history answered a step, which may have deleted rows whatever it counted")
+	assert.Zero(t, view.Removed)
+}
