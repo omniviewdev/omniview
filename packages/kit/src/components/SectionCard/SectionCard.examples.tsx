@@ -88,7 +88,11 @@ function SearchableSettings() {
 }
 
 /** The search and the filter of a section sit on its heading line, at the end of the lane, both of the row size: the lane keeps its height. The filter is one button that opens a menu, in place of a strip of chips. */
-export const WithSearchAndFilter = () => <SearchableSettings />;
+export const WithSearchAndFilter = () => (
+  <div className={styles.full}>
+    <SearchableSettings />
+  </div>
+);
 
 /** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end. */
 export const WithSearchAndFilterNarrow = () => (

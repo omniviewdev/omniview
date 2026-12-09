@@ -931,20 +931,17 @@ async function containerPartsV2(page, where) {
       example: tree.closest('[data-example]').getAttribute('data-example'),
       rows: [...tree.querySelectorAll('[data-ov-part="row"]')].map((row) => {
         const label = row.querySelector('[data-ov-part="label"]');
-        const lead = row.querySelector('[data-ov-part="lead"]');
-        const trail = row.querySelector('[data-ov-part="trail"]');
+        const type = row.querySelector('[data-ov-part="type"]');
         const name = label.firstElementChild;
         return {
           box: rect(row),
           depth: custom(row, '--_depth'),
           label: rect(label),
-          lead: lead === null ? null : rect(lead),
-          trail: trail === null ? null : rect(trail),
+          type: type === null ? null : rect(type),
+          cells: [...row.querySelectorAll('[data-ov-part="cell"]')].map((cell) => ({ column: cell.getAttribute('data-ov-column'), box: rect(cell), baseline: baselineOf(cell) })),
           guides: pseudo(row, '::before'),
           cut: name === null ? false : name.scrollWidth > name.clientWidth + 1,
-          plain: name !== null && name.getAttribute('data-ov-shape') === 'plain',
           labelBaseline: baselineOf(label),
-          trailBaseline: trail === null ? undefined : baselineOf(trail),
         };
       }),
     }));
@@ -960,7 +957,10 @@ async function containerPartsV2(page, where) {
         upright: table.getAttribute('data-ov-vertical') === 'true',
         rows: [...table.querySelectorAll('tbody tr')].map((tr) => rect(tr)),
         cells: [...table.querySelectorAll('tbody td')].map((td) => ({ cell: rect(td), content: td.firstElementChild === null ? null : rect(td.firstElementChild) })),
-        headings: head.slice(1).map((th) => ({ cell: rect(th), heading: th.querySelector('[data-ov-part="heading"]') === null ? null : rect(th.querySelector('[data-ov-part="heading"]')) })),
+        headings: head.slice(1).map((th) => {
+          const piece = (part) => (th.querySelector(`[data-ov-part="${part}"]`) === null ? null : rect(th.querySelector(`[data-ov-part="${part}"]`)));
+          return { cell: rect(th), heading: piece('heading'), glyph: piece('glyph'), text: piece('heading-text') };
+        }),
       };
     });
 
@@ -1023,26 +1023,35 @@ async function containerPartsV2(page, where) {
   if (rowsOfMeters.length < 2) fail(where, 'LevelMeter/InRows: expected two or more meters');
   else if (rowsOfMeters.some((meter) => !near(meter.pips[0].left, rowsOfMeters[0].pips[0].left, 0.5))) fail(where, 'LevelMeter/InRows: the pips of the rows do not start at one place');
 
-  // PathTree: rows that tile, indent by 16 px, guides as high as the row, trails that end at one edge, words that share a baseline.
+  // PathTree: a line for each segment (rows that tile, 16 px of indent, guides as high as the row), the name first and the type after it, cells that line up in their columns whatever the depth, words on one baseline.
   if (read.trees.length === 0) fail(where, 'PathTree: no tree on the parts page');
   for (const tree of read.trees) {
+    const stacked = tree.example === 'PathTree/Narrow' || tree.example === 'PathTree/LongNames';
+    const lefts = new Map();
     tree.rows.forEach((row, index) => {
       const at = `${tree.example} row ${index}`;
-      if (!near(row.box.height, 24, 0.5)) fail(where, `${at}: ${row.box.height} px high, expected the 24 px of a row`);
+      if (!stacked && !near(row.box.height, 24, 0.5)) fail(where, `${at}: ${row.box.height} px high, expected the 24 px of a row`);
       const above = tree.rows[index - 1];
-      if (above !== undefined && !near(row.box.top, above.box.bottom, 0.5)) fail(where, `${at}: starts at ${row.box.top}, the row above ends at ${above.box.bottom}: the guides are not one line`);
-      const wanted = row.box.left + 8 + 16 * row.depth + (row.lead === null ? 0 : row.lead.width + 4);
-      if (!near(row.label.left, wanted, 0.75)) fail(where, `${at}: the path starts at ${row.label.left}, expected ${wanted} (depth ${row.depth})`);
+      if (!stacked && above !== undefined && !near(row.box.top, above.box.bottom, 0.5)) fail(where, `${at}: starts at ${row.box.top}, the row above ends at ${above.box.bottom}: the guides are not one line`);
+      const wanted = row.box.left + 8 + 16 * row.depth + 16;
+      if (!near(row.label.left, wanted, 0.75)) fail(where, `${at}: the name starts at ${row.label.left}, expected ${wanted} (depth ${row.depth}, after the toggle's place)`);
       if (!near(row.guides.width, 16 * row.depth, 0.5) || !near(row.guides.height, row.box.height, 0.5)) fail(where, `${at}: the guides are ${row.guides.width} x ${row.guides.height}, expected ${16 * row.depth} x ${row.box.height}`);
-      if (row.trail !== null) {
-        if (!near(row.trail.right, row.box.right - 8, 0.75)) fail(where, `${at}: the trail ends at ${row.trail.right}, expected ${row.box.right - 8}`);
-        if (row.label.right > row.trail.left + 0.5) fail(where, `${at}: the path (to ${row.label.right}) runs into the trail (from ${row.trail.left})`);
-        if (row.plain && row.trailBaseline !== undefined && !near(row.labelBaseline, row.trailBaseline, 0.1)) fail(where, `${at}: the path's baseline is ${row.labelBaseline}, the trail's ${row.trailBaseline}`);
+      if (row.type !== null && row.type.left < row.label.right - 0.5) fail(where, `${at}: the type starts at ${row.type.left}, before the name ends at ${row.label.right}`);
+      for (const cell of row.cells) {
+        if (!stacked) {
+          if (!lefts.has(cell.column)) lefts.set(cell.column, []);
+          lefts.get(cell.column).push(cell.box.left);
+          if (cell.baseline !== undefined && !near(cell.baseline, row.labelBaseline, 1)) fail(where, `${at}: the name's baseline is ${row.labelBaseline}, the cell ${cell.column}'s ${cell.baseline}`);
+          if (cell.box.top < row.box.top - 0.5 || cell.box.bottom > row.box.bottom + 0.5) fail(where, `${at}: the cell ${cell.column} (${cell.box.top} to ${cell.box.bottom}) is not inside its line (${row.box.top} to ${row.box.bottom})`);
+        }
+        if (row.label.right > cell.box.left + 0.5 && !stacked) fail(where, `${at}: the name (to ${row.label.right}) runs into the cell ${cell.column} (from ${cell.box.left})`);
       }
     });
+    for (const [column, xs] of lefts) if (xs.some((x) => !near(x, xs[0], 0.5))) fail(where, `${tree.example}: the cells of column ${column} start at ${xs.join(', ')}: they do not line up`);
+    if (tree.example === 'PathTree/Default' && lefts.size !== 4) fail(where, `PathTree/Default: ${lefts.size} columns of cells, expected 4`);
   }
-  if (!read.trees.some((tree) => tree.rows.some((row) => row.cut))) fail(where, 'PathTree: no path is cut on the parts page: the check of a cut path proves nothing');
-  if (!read.trees.some((tree) => tree.rows.some((row) => row.depth >= 2))) fail(where, 'PathTree: no row at depth 2 on the parts page');
+  if (!read.trees.some((tree) => tree.rows.some((row) => row.cut))) fail(where, 'PathTree: no name is cut on the parts page: the check of a cut name proves nothing');
+  if (!read.trees.some((tree) => tree.rows.some((row) => row.depth >= 3))) fail(where, 'PathTree: no row at depth 3 on the parts page');
 
   // Matrix: marks centred in their cells, names centred over their columns, rows as high as a row, content-sized, and the row names kept in view.
   if (read.matrices.length === 0) fail(where, 'Matrix: no matrix on the parts page');
@@ -1050,11 +1059,16 @@ async function containerPartsV2(page, where) {
     for (const row of matrix.rows) if (!near(row.height, 24, 0.5)) fail(where, `${matrix.example}: a row is ${row.height} px high, expected 24`);
     for (const { cell, content } of matrix.cells) if (content !== null && !near(centre(content, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a mark is centred at ${centre(content, 'x')}, its cell at ${centre(cell, 'x')}`);
     if (!matrix.upright) for (const { cell, heading } of matrix.headings) if (heading !== null && !near(centre(heading, 'x'), centre(cell, 'x'), 1)) fail(where, `${matrix.example}: a column name is centred at ${centre(heading, 'x')}, its column at ${centre(cell, 'x')}`);
-    if (matrix.upright) for (const { cell, heading } of matrix.headings) {
-      if (heading === null) continue;
-      if (!(heading.height > heading.width)) fail(where, `${matrix.example}: an upright column name is ${heading.width} x ${heading.height}`);
-      if (heading.height > 97) fail(where, `${matrix.example}: an upright column name is ${heading.height} px high, past its 96`);
-      if (!near(heading.bottom, cell.bottom - 4, 1.5)) fail(where, `${matrix.example}: an upright column name ends at ${heading.bottom}, its cell's padding at ${cell.bottom - 4}`);
+    if (matrix.upright) for (const { cell, heading, glyph, text } of matrix.headings) {
+      if (heading === null || text === null) continue;
+      if (!(text.height > text.width)) fail(where, `${matrix.example}: an upright column name is ${text.width} x ${text.height}`);
+      if (text.height > 97) fail(where, `${matrix.example}: an upright column name is ${text.height} px high, past its 96`);
+      if (cell.width < 31.5) fail(where, `${matrix.example}: a column head is ${cell.width} px wide, under the 32 that a glyph with air makes`);
+      if (glyph !== null) {
+        if (!near(centre(glyph, 'x'), centre(text, 'x'), 0.75)) fail(where, `${matrix.example}: the glyph is centred at ${centre(glyph, 'x')}, the text of the name at ${centre(text, 'x')}: they are not on one axis`);
+        if (!near(glyph.top - text.bottom, 8, 1)) fail(where, `${matrix.example}: the glyph is ${glyph.top - text.bottom} px under the text, expected 8`);
+        if (!near(glyph.bottom, cell.bottom - 4, 1.5)) fail(where, `${matrix.example}: the glyph ends at ${glyph.bottom}, its cell's padding at ${cell.bottom - 4}`);
+      } else if (!near(text.bottom, cell.bottom - 4, 1.5)) fail(where, `${matrix.example}: an upright column name ends at ${text.bottom}, its cell's padding at ${cell.bottom - 4}`);
     }
     if (matrix.example === 'Matrix/Default' && (!near(matrix.region.width, matrix.table.width, 1) || matrix.scrolls)) fail(where, `${matrix.example}: the region is ${matrix.region.width} wide, its table ${matrix.table.width}, and it ${matrix.scrolls ? 'scrolls' : 'does not scroll'}: a matrix is as wide as its content`);
   }
@@ -1127,6 +1141,110 @@ async function containerPartsV2(page, where) {
       if (!scroll.scrolls) fail(where, `${example}: a value of many lines does not scroll`);
       if (after.field.height > 121) fail(where, `${example}: the value is ${after.field.height} px high, past its 7 lines`);
     } else if (!near(after.field.height, 24, 0.5) && example === 'SensitiveValue/Default') fail(where, `${example}: a value of one line is ${after.field.height} px high, expected 24`);
+  }
+}
+
+// Container views round 2: the count box is one size, one paint and on the line of its words wherever it stands; the heading lane of a section holds a search and a filter on its line and wraps them under the title where it is narrow;
+// a grid of sections shares the width in equal columns and stacks where it is narrow.
+async function containerPartsV3(page, where) {
+  await awaitFonts(page);
+  const read = await page.evaluate(() => {
+    const rect = (el) => {
+      const b = el.getBoundingClientRect();
+      return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height };
+    };
+    const exampleOf = (el) => el.closest('[data-example]')?.getAttribute('data-example') ?? '';
+    const boxes = [...document.querySelectorAll('[data-ov-part="count-box"]')].filter((box) => box.getBoundingClientRect().width > 0).map((box) => {
+      const style = getComputedStyle(box);
+      let before = null;
+      const walker = document.createTreeWalker(box.parentElement, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        if (box.contains(node)) break;
+        if ((node.nodeValue ?? '').trim() !== '') before = node;
+      }
+
+      let words = null;
+      if (before !== null) {
+        const range = document.createRange();
+        range.selectNodeContents(before);
+        words = rect(range);
+      }
+
+      return { example: exampleOf(box), box: rect(box), text: box.textContent, words, paint: [style.backgroundColor, style.color, style.borderRadius, style.borderTopWidth, style.fontSize, style.fontVariantNumeric, style.paddingLeft].join(' | ') };
+    });
+    const lanes = ['SectionCard/WithSearchAndFilter', 'SectionCard/WithSearchAndFilterNarrow'].map((name) => {
+      const card = document.querySelector(`[data-example="${name}"] [data-ov-part="section-card"]`);
+      if (card === null) return { name };
+      return {
+        name,
+        lane: rect(card.querySelector('[data-ov-part="lane"]')),
+        group: rect(card.querySelector('[data-ov-part="group"]')),
+        heading: rect(card.querySelector('[data-ov-part="heading"]')),
+        actions: rect(card.querySelector('[data-ov-part="actions"]')),
+        input: rect(card.querySelector('input[type="search"]')),
+        face: rect(card.querySelector('button[data-ov-menu]')),
+      };
+    });
+    const grids = ['Default', 'Medium', 'Narrow'].map((name) => {
+      const grid = document.querySelector(`[data-example="SectionGrid/${name}"] [data-ov-part="section-grid"]`);
+      if (grid === null) return { name };
+      const sections = Object.fromEntries([...grid.querySelectorAll('[data-ov-part="section"]')].map((section) => [section.getAttribute('data-ov-section'), rect(section)]));
+      return { name, grid: rect(grid), sections };
+    });
+    return { boxes, lanes, grids };
+  });
+  const near = (a, b, within) => Math.abs(a - b) <= within;
+
+  // Count: every box of the page has one paint and one height, is at least as wide as it is high, a single figure is a square, and a box that follows words is centred on their line.
+  if (read.boxes.length < 20) fail(where, `Count: only ${read.boxes.length} count boxes on the parts page`);
+  const [first] = read.boxes;
+  for (const entry of read.boxes) {
+    if (entry.paint !== first.paint) fail(where, `${entry.example}: a count box is painted ${entry.paint}, the first one ${first.paint}: counts are not one box`);
+    if (!near(entry.box.height, first.box.height, 0.5)) fail(where, `${entry.example}: a count box is ${entry.box.height} px high, the first one ${first.box.height}`);
+    if (entry.box.width < entry.box.height - 0.5) fail(where, `${entry.example}: a count box is ${entry.box.width} wide and ${entry.box.height} high`);
+    if (entry.text.length === 1 && !near(entry.box.width, entry.box.height, 0.5)) fail(where, `${entry.example}: the box of the figure ${entry.text} is ${entry.box.width} x ${entry.box.height}, not a square`);
+    if (entry.words !== null && !near((entry.box.top + entry.box.bottom) / 2, (entry.words.top + entry.words.bottom) / 2, 1.5)) fail(where, `${entry.example}: the box of ${entry.text} is centred at ${(entry.box.top + entry.box.bottom) / 2}, the words before it at ${(entry.words.top + entry.words.bottom) / 2}`);
+  }
+  for (const example of ['Tabs/', 'Chip/', 'QuickFilters/', 'SectionCard/', 'FilterList/', 'Count/']) if (!read.boxes.some((entry) => entry.example.startsWith(example))) fail(where, `${example}: no count box on the parts page`);
+
+  // The heading lane: the search and the filter are the row target high, on the line of the title, and the lane keeps its height; in a narrow lane they go under the title, at its end.
+  const [wide, narrow] = read.lanes;
+  if (wide.lane === undefined) fail(where, 'SectionCard/WithSearchAndFilter: no card');
+  else {
+    const middle = (wide.heading.top + wide.heading.bottom) / 2;
+    if (wide.lane.height > 30) fail(where, `SectionCard/WithSearchAndFilter: the lane is ${wide.lane.height} px high: the controls made it taller than a lane of a title`);
+    for (const [name, box] of [['search', wide.input], ['filter', wide.face]]) {
+      if (!near(box.height, 24, 0.5)) fail(where, `SectionCard/WithSearchAndFilter: the ${name} is ${box.height} px high, expected the 24 of a row`);
+      if (!near((box.top + box.bottom) / 2, middle, 1.5)) fail(where, `SectionCard/WithSearchAndFilter: the ${name} is centred at ${(box.top + box.bottom) / 2}, the title at ${middle}`);
+    }
+    if (!(wide.face.left > wide.input.right - 0.5)) fail(where, 'SectionCard/WithSearchAndFilter: the filter does not follow the search');
+    if (!near(wide.actions.right, wide.lane.right, 1)) fail(where, `SectionCard/WithSearchAndFilter: the controls end at ${wide.actions.right}, the lane at ${wide.lane.right}`);
+  }
+  if (narrow.lane === undefined) fail(where, 'SectionCard/WithSearchAndFilterNarrow: no card');
+  else {
+    if (narrow.actions.top < narrow.group.bottom - 0.5) fail(where, `SectionCard/WithSearchAndFilterNarrow: the controls (from ${narrow.actions.top}) are not under the title (to ${narrow.group.bottom})`);
+    if (!near(narrow.actions.right, narrow.lane.right, 1)) fail(where, `SectionCard/WithSearchAndFilterNarrow: the controls end at ${narrow.actions.right}, the lane at ${narrow.lane.right}`);
+    if (narrow.actions.left < narrow.lane.left - 0.5) fail(where, 'SectionCard/WithSearchAndFilterNarrow: the controls run out of the lane');
+  }
+
+  // The grid of sections: equal columns for the sections of a run, a section of a whole row as wide as the grid, and a stack where it is narrow.
+  const [wideGrid, middleGrid, narrowGrid] = read.grids;
+  if (wideGrid.grid === undefined) fail(where, 'SectionGrid/Default: no grid');
+  else {
+    const s = wideGrid.sections;
+    if (!near(s.usage.top, s.limits.top, 0.5) || !near(s.usage.width, s.limits.width, 1)) fail(where, `SectionGrid/Default: the first two sections are ${s.usage.width} and ${s.limits.width} wide, at ${s.usage.top} and ${s.limits.top}`);
+    if (!near(s.usage.width * 2 + 16, wideGrid.grid.width, 1)) fail(where, `SectionGrid/Default: two sections of ${s.usage.width} and a 16 px gap do not fill the ${wideGrid.grid.width} wide grid`);
+    if (!near(s.schedule.width, wideGrid.grid.width, 0.5) || !near(s.schedule.left, wideGrid.grid.left, 0.5)) fail(where, 'SectionGrid/Default: the section of a whole row is not as wide as the grid');
+    if (!near(s.placement.top, s.security.top, 0.5) || !near(s.security.top, s.labels.top, 0.5) || !near(s.placement.width, s.labels.width, 1)) fail(where, 'SectionGrid/Default: the three sections of the last run are not in one row, equal');
+    if (!(s.schedule.top > s.usage.bottom && s.placement.top > s.schedule.bottom)) fail(where, 'SectionGrid/Default: the sections are not one over the other in order');
+  }
+  if (middleGrid.grid === undefined || narrowGrid.grid === undefined) fail(where, 'SectionGrid: the medium or the narrow example is missing');
+  else {
+    const m = middleGrid.sections;
+    if (!near(m.usage.top, m.limits.top, 0.5)) fail(where, 'SectionGrid/Medium: the first two sections are not side by side');
+    if (!near(m.placement.top, m.security.top, 0.5) || !(m.labels.top > m.placement.bottom - 0.5)) fail(where, 'SectionGrid/Medium: the last run of three should be two side by side and the third under them (columns of 20 rem hold two in 760 px)');
+    const n = Object.values(narrowGrid.sections);
+    if (n.some((box, index) => !near(box.left, n[0].left, 0.5) || (index > 0 && box.top < n[index - 1].bottom - 0.5))) fail(where, 'SectionGrid/Narrow: the sections do not stack in one column');
   }
 }
 
@@ -1280,6 +1398,7 @@ try {
         if (ONLY === 'container') {
           await containerParts(page, where);
           await containerPartsV2(page, where);
+          await containerPartsV3(page, where);
           await sensitiveInTable(page, where);
         } else {
           await (ONLY === 'glyphs' ? glyphGeometry(page, where) : railGeometry(page, where));
@@ -1298,6 +1417,7 @@ try {
       await railGeometry(page, where);
       await containerParts(page, where);
       await containerPartsV2(page, where);
+      await containerPartsV3(page, where);
       await sensitiveInTable(page, where);
       if (viewportName === viewportNames[0]) {
         await lane(browser, partsUrl, engineName);
