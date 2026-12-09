@@ -112,6 +112,20 @@ Other numbers:
 
 Root causes the after runs show: none of RC1, RC3, RC4, RC6, RC7, RC8. RC2's one remaining signature is the fixture plugin's count above. Skeleton frames are 0 in both builds: no load reached 250 ms on this cluster.
 
+### Re-run at HEAD: S1, S4, S7
+
+The after-numbers above predate the D9 target and the eviction order. S1, S4 and S7 were run again with the branch at 0d6a0fc8c (server build of 23:37, all of its source) and plugin K 1fb9ffcb, beside a fresh server build of `origin/main`'s base 9e253fc44 with plugin b490aa9b: 5 runs of S1, S4 and S7 together a build, alternating which goes first, 1-minute load 12.7 to 23.9 (`uptime` in each file). Files: `/tmp/flk/n2/srv/{main,new}-all.{json,md}`.
+
+| Case | Before | After (HEAD) |
+|---|---|---|
+| S1 first visits: Pods, Deployments, ReplicaSets | rows 217 / 47 / 48 ms; blank 12 / 2 / 2; blinks 1 / 2 / 2; calls 9 / 8 / 8 | rows 20 / 14 / 49 ms; blank 0; blinks 0; hold 0 / 0 / 2; calls 1 / 1 / 5 |
+| S1 warm revisits (steps 4, 5) | rows 15 / 15 ms; blinks 1 / 1; footer flash 1 / 1; calls 5 / 3 | rows 15 / 14 ms; blinks 0; flashes 0; calls 2 / 1 (`SaveState`, `Heartbeat`) |
+| S4 six switches across connections | rows 166 to 168 ms; blank 9; 29 blinks; 75 calls (78 the first): `CheckConnection`, `Catalog`, 29 `ResolveTarget`, 29 `Enumerate`, `OpenSourceView` | rows 13 to 17 ms; blank 0; 0 blinks; 9 calls (scope values watch, connection metadata, session), no `CheckConnection`, `Catalog`, `ResolveTarget` or view |
+| S7 sweep 40 / 120 ms a row | 0 / 0 calls | 0 / 11 calls (median: 4 `OpenSourceView`, 4 `Enumerate`, 3 `SyncSourceView`) |
+| S7 sweep of 20 cold rows (`/tmp/flk/s7-linger.mjs`, one run) | 0 views opened | 19 opened (2.7 s of sweep), the last closed 32.0 s after the sweep (2 s release, 30 s linger): every view closed within its 30 s |
+
+Same as the M1 table in every figure that matters: the D9 target (`staleTime: Infinity`) and the eviction order change nothing inside these windows, and none of RC1 to RC8 shows in the branch's runs. No scenario here reaches a case where either fix acts: a page on screen over 5 minutes (S2 and S3 idle 120 s; S11 holds 300 s but was not repeated) or a sweep past the cap with a list the person left (only the 20-row sweep's own views are open).
+
 ### Tuning (D1, D4)
 
 - R-b stays at `VIEW_LINGER_MS` 300 000, `MAX_LINGERING_VIEWS` 16, `MAX_LINGERING_RECORDS` 10 000, `PREFETCH_VIEW_LINGER_MS` 30 000: S11 holds every budget. The cost is the lingering views' updates: host +1.2 and plugin +1.0 CPU points at 5.5 events a second (a two-Pod Deployment restarted every 10 s); it grows with the churn of the kinds left, not with their size.
@@ -126,7 +140,7 @@ A resolved target went stale 5 minutes after its resolution, so a page on screen
 ### Seam (`ui-next/plugins/e2e`), Chromium, each phase alone
 
 - On `origin/main` 9e253fc44 (`/tmp/flk-main`): `healthy` (`seam.check.mjs:1272` reads a global `System.get` that the per-load registry of a16ea0c85 removed), `rail` (the two plugins that did not load are listed in the other order), `palette` (five more host commands than the list: Open Accessible Scrollback, Show extension slots, Extensions, Credentials, Dev plugins) and `connection` (the strict locator finds the tab strip's tab and the bottom panel's Terminal tool tab, not a staged page) fail. They fail the same on the branch: pre-existing, not ours, not fixed.
-- On the branch, every phase from `healthy` to `session` was run (`/tmp/flk/seam/h-chromium/summary.txt`): the same four fail, and so does `settings`, which fails the same on `origin/main` (the check's list of the sheet's rows has no `Tab labels`, which #1008 added): pre-existing too. `terminal-find` (the reveal call's path) and `terminal-where` and `terminal-integration` (two `zsh` entries in the shell menu: this machine has `/bin/zsh` and `/opt/homebrew/bin/zsh`) fail too and were not run on `origin/main`, so they are not separated; none of them opens a page through the hold or a prefetch [INFERENCE]. Every other phase passed. The phases after `session` and WebKit were not run.
+- On the branch, every phase from `healthy` to `session` was run (`/tmp/flk/seam/h-chromium/summary.txt`): the same four fail, and so does `settings`, which fails the same on `origin/main` (the check's list of the sheet's rows has no `Tab labels`, which #1008 added): pre-existing too. `terminal-find` (the reveal call's path) and `terminal-where` and `terminal-integration` (two `zsh` entries in the shell menu: this machine has `/bin/zsh` and `/opt/homebrew/bin/zsh`) fail too. Run alone on a clean detached worktree of `origin/main` 9e253fc44 with a server build (`/tmp/flk/seam/main-n2/`), all three fail the same way: `terminal-find` on `the reveal call carries the real path and, apart, the directory of the row` (61 s), `terminal-where` and `terminal-integration` on the strict `getByRole('menuitem', { name: /^zsh\b/ })` locator that resolves to 2 elements: pre-existing, not ours, not fixed. (The worktree is removed; the run was not repeated on the tip of `origin/main`, 5b120ea9c, which has moved since.) Every other phase passed. The phases after `session` and WebKit were not run.
 
 ### D8
 
@@ -134,13 +148,41 @@ Not wired. One run of the whole check takes about 12 minutes (S1 and S4 to S10 a
 
 ### Native wkperf
 
-Not run. It is feasible: the profiling tools (`/tmp/perf-tools/bin`) and a development profile of the PERF-list run exist, copied to `/tmp/flk/nh` with a prelude and a runner (`/tmp/flk/native/`), but the run needs `task build:wkperf`, new artifact evidence for the plugin binary (the SDK floor is now v0.34.0) and a capture per scenario, and the step's budget ran out before it. The `page.hold` marks are covered by `PageHost.test.tsx` only.
+S1, S3 and S10 on the real WKWebView, the branch beside `origin/main`'s base.
+
+- Builds: `task build:wkperf` in the host worktree (0d6a0fc8c, 1 min 18 s) and in a detached worktree of 9e253fc44 (1 min 1 s; removed afterwards), each with its `.app` bundle of the development workspace `perf-load-lab`. Plugins: K at 1fb9ffcb (vendor of 9458c8f3c, `go build ./pkg`, `plugin-sdk` v0.34.0 in its `go.mod`, the floor of both trees) beside b490aa9b (v0.34.0 too). Each binary got the schema 4 published-SDK artifact evidence (v0.34.0, `runtime/artifacts/kubernetes.json`) that the workspace supervisor records after a verified build, written by a scratch tool built in each tree (`/tmp/flk/n2/flk-artifact`).
+- Recorder: `wkperf-wails record --webkit --script`, the script being `navigation.wkperf.js` after a prelude that opens the plugin and its `kind-kind` connection; a fresh copy of the profile's home for every run. 3 runs of S1 and S10 and 2 of S3 per build, alternating which goes first. `uptime` is in each run's `caps/<build>-<scenario>-<run>.env.txt`: 1-minute load 12 to 31 at the start of a run.
+- Marks: `page.hold.start` and `page.hold.end` (with `ms` and `deadline`) and the script's `flk.<n>.<label>.click|title|rows|settled|summary` reach the NDJSON; the frames and bridge calls are the page recorder's (`navigation.mjs` analyses them), the same as in server mode. Calls below leave out the probe's own `wkperf.Service.Record` calls. The sized bridge control (`runBridge`) was not run.
+
+| Case | `origin/main` base (before) | Branch (after) |
+|---|---|---|
+| S1 first visits: Pods, Deployments, ReplicaSets | rows 308 / 115 / 113 ms; blank 12 / 3 / 3 frames (at most 14 / 4 / 3); count blinks 1 / 2 / 2; calls 9 / 7 / 7 | rows 100 / 79 / 115 ms (the title comes with the rows); blank 0; blinks 0; hold 1 / 1 / 3 frames; calls 1 / 1 / 4 (`SaveState`; the third opens its view) |
+| S1 warm revisits (steps 4, 5) | rows 78 / 47 ms; blank 1 / 1; blinks 2 / 2; footer flash 0 / 1; calls 5 / 3 | rows 53 / 41 ms; blank 0; blinks 0; flashes 0; calls 2 / 1 (`SaveState`, `Heartbeat`) |
+| S1 `page.hold` marks | none | 15 holds (3 runs of 5), 9 to 105 ms, median 45; every one ended on its page's settle, none at the 250 ms deadline |
+| S10 cold IngressClasses / Pods / ConfigMaps | blank 3 / 6 / 4; rows - / 174 / 161 ms; calls 10 / 7 / 7 | blank 1 / 0 / 0; hold 2 / 1 / 3 frames; rows - / 82 / 148 ms; calls 4 / 1 / 4; 9 holds, 39 to 136 ms, none at the deadline |
+| S3 eight tab reveals | blank up to 1 (tab B); blinks 1 to 2; footer flash on each tab A reveal; calls 9 (A), 8 (B), 20 (C) | blank 0; blinks 0; flashes 0; calls 2 each (`GetSnapshot`, `SaveState`); 2 holds of 49 ms |
+| S3 tab A after 120 s idle | rows 50 ms; blank 1; blinks 3; 8 calls (`ListConnections`, `OpenSourceView`, 2 `Enumerate`, `SyncSourceView`, ...) | rows 28 ms; blank 0; blinks 0; 3 calls (`GetSnapshot`, `ListConnections`, `SaveState`) |
+| WebContent CPU | S1 / S10 step windows (6 to 8 s): 89.7 to 91.1 %; S3 idle, last 60 s: 3.7 / 3.8 % (median of the 1 s samples) | step windows 89.4 to 90.3 %; S3 idle, last 60 s: 3.5 / 3.5 % |
+
+What it shows: the native runs reproduce the server-mode numbers (no blank frame, no count blink, no indicator flash, no data call on a warm revisit or a tab reveal, no read after the idle) in the WKWebView, and the page hold ends on its page's settle every time.
+
+- Not met in WebKit: S10's first step (IngressClasses, an empty kind) draws 1 blank frame (about 17 ms) in all 3 runs between the end of the hold and the empty state (3 on `origin/main`'s base); in Chromium it was 0. The budget for a cold fast load is 0, so the empty state is the one place the hold does not yet cover in WebKit.
+- WebContent CPU in the step windows is the recorder's own cost [INFERENCE]: 89 to 91 % in both builds, and the GPU process 25 %. In the S3 runs the same level (83 to 106 % a second) held for the first 30 to 60 s after the page loaded and then fell to 3 to 5 % in both builds, which fits the WebKit Timeline instrument, whose export is the one that fails to stop (above). The two builds do not differ in it, and it is not comparable with S11's 2.4 %. With the level down (S3, the last 60 s of the idle) WebContent is 3.5 % on the branch and 3.7 to 3.8 % on the base. The S3 runs' `processes.json` whole-run means (175 s, startup included) are host 2.8 / 3.1 against 3.8 / 3.8 %, plugin 0.8 / 0.8 against 1.2 / 1.1 %, WebContent 1.6 / 1.8 against 2.3 / 2.5 % (two runs a build; small and not a controlled measure).
+
+Problems in the tooling the runs met (none changes a number above; the repository is not changed):
+
+- `navigation.wkperf.js` names its marks after the step's label (`flk.1.1: Pods.click`); the recorder's label rule (`[a-zA-Z0-9._-]{1,80}`, `internal/wkperf/recorder.go`) refuses it, rejects the whole batch (`invalid wkperf event`) and the first flush of the script throws. The runs replaced the non-alphanumerics of the label by `_` in a copy of the script. The script needs that change before it is used again.
+- A mark's detail takes numbers only (at most 8), and `wkperf-wails record --script` does not keep the script's return value, so the recording (about 18 KB JSON, 1.7 KB gzipped) was sent out as numeric `flk.dump.recording` marks, six bytes to a number, and decoded by `analyze-native.mjs`.
+- The prelude of the earlier staging matched the connection by the exact name `kind-kind`; the row's accessible name is `kind-kind Disconnected`. The sidebar's `Custom resources` group appears seconds after the others, and the scenario script stops on a missing group.
+- The profile's home must be short: the plugin's socket (`<home>/.omniview-dev/profiles/<uuid>/runtime/tmp/plugin<n>`) exceeds the 104 bytes of a unix socket path with the staging's `/tmp/flk/n2/run/home-...` (`bind: invalid argument`, the plugin fails to start); the runs use `HOME=/tmp/n`.
+- Every run's recorder exits 1 with `stop WebKit Timeline: ... unexpected EOF` (S3: `workload script Runtime.awaitPromise` EOF or deadline) although the recording's last mark (`flk.dump.recording.end`) is in the file: the Timeline export (`webkit.json`) is missing from the captures, while the marks, the process samples and the CPU profile are written. Not investigated.
 
 ### Not verified
 
 - The kind load lab (1k and 5k Pods): its containers are stopped. Skeleton fade, `skeletonFlashes` and the S6 gain need loads over 250 ms.
-- WebKit, the strip, shell, rail and detail probes, and the Pods cluster check.
+- WebKit through Playwright (the seam's `ENGINES=webkit`), the strip, shell, rail and detail probes, and the Pods cluster check.
+- Native: S2, S9 and S11 (S4 to S8 need a pointer or a second connection the script does not drive), the sized bridge control (`runBridge`), the presentation callbacks and the Timeline export (see Native wkperf), and the three terminal seam phases on the current tip of `origin/main`.
 
 ### Dev tools
 
-`/tmp/flk/pair.sh`, `/tmp/flk/run-m1.sh`, `/tmp/flk/s7-linger.mjs`, `/tmp/flk/mem-probe.mjs`, `/tmp/flk/seam-loop.sh`, `/tmp/flk/native/` (not in the repository).
+`/tmp/flk/pair.sh`, `/tmp/flk/run-m1.sh`, `/tmp/flk/s7-linger.mjs`, `/tmp/flk/mem-probe.mjs`, `/tmp/flk/seam-loop.sh`, `/tmp/flk/native/` and, for the re-run at HEAD and the native runs, `/tmp/flk/n2/` (`pair2.sh`, `run-srv.sh`, `run.sh`, `loop.sh`, `analyze-native.mjs`, `idle.py`, the captures in `caps/`, the server runs in `srv/`) (not in the repository).
