@@ -17,8 +17,15 @@ export type InstalledPlugin = {
   readonly devMode?: boolean;
   readonly hasPage?: boolean | null;
   readonly extension?: { readonly generation: string; readonly manifest?: string; readonly error?: string } | null;
-  readonly metadata: { readonly name: string; readonly version?: string };
-  /** What the plugin's process serves: `ui` alone, or none, is a plugin with no process. Read for a contribution's data calls (`ExtensionSource.backend`), and nothing else. */
+  /**
+   * `capabilities` is what the manifest DECLARES (`PluginMeta.capabilities`: `ui` for a plugin that has an interface, and the backend's kinds), known as soon as the plugin is installed, whether or not its process runs. `null` or absent: the
+   * inventory says nothing of it.
+   */
+  readonly metadata: { readonly name: string; readonly version?: string; readonly capabilities?: readonly string[] | null };
+  /**
+   * What the plugin's process DETECTED at its start (`PluginInfo.capabilities`, `loader.go`): the kinds the backend serves, `ui` never among them (a bundle is not a provider), and `null` until the process has started and again once it stopped.
+   * Read for a contribution's data calls (`ExtensionSource.backend`), and nothing else: whether a plugin has an interface is the manifest's (`declaredCapabilities`).
+   */
   readonly capabilities?: readonly string[] | null;
   readonly incompatible?: unknown;
   /** Where the host serves the plugin's own icon (`PluginInfo.iconUrl`): an address on the window's origin, made by the host from the image the manifest names, and absent for a plugin that declares none. The window draws it and resolves nothing. */
@@ -40,10 +47,19 @@ const FAILED_PHASES: ReadonlySet<string> = new Set(['Failed', 'BuildFailed']);
 const waitingForItsDevServer = (plugin: InstalledPlugin): boolean => plugin.devMode === true && plugin.hasPage === false && !plugin.extension;
 
 /**
- * A plugin whose manifest lists its capabilities and not `ui` (`HasUICapabilities`, the SDK's): a backend with nothing to draw, which has no bundle, so that reading one is not a load that failed. A list that is empty or absent (an inventory that says nothing of
- * them) is not this: the plugin is loaded as it always was.
+ * The capabilities the plugin's manifest declares (`metadata.capabilities`), or `undefined` when the inventory says nothing of them: a list that is absent, `null` or empty. This is the one place the window learns what a plugin has to draw: the top-level
+ * `capabilities` of an entry is the set its process detected, which never holds `ui` and is empty until the process runs.
  */
-const withoutInterface = (plugin: InstalledPlugin): boolean => Array.isArray(plugin.capabilities) && plugin.capabilities.length > 0 && !plugin.capabilities.includes('ui');
+export function declaredCapabilities(plugin: InstalledPlugin): readonly string[] | undefined {
+  const declared = plugin.metadata.capabilities;
+  return Array.isArray(declared) && declared.length > 0 ? declared : undefined;
+}
+
+/**
+ * A plugin whose manifest lists its capabilities and not `ui` (`HasUICapabilities`, the SDK's): a backend with nothing to draw, which has no bundle, so that reading one is not a load that failed. A plugin whose manifest the inventory does not give is not this:
+ * its interface is loaded as it always was.
+ */
+const withoutInterface = (plugin: InstalledPlugin): boolean => declaredCapabilities(plugin)?.includes('ui') === false;
 
 /**
  * The plugins whose interface the window should load, in the order the host lists them. A plugin with no interface has no entry, in any phase: it has nothing to open, and no bundle that could fail to load; the Plugins page, which reads the host's phase, says how
