@@ -31,7 +31,7 @@ func newServiceChain(t *testing.T) *serviceChain {
 
 func serviceOver(c *bindingChain) *serviceChain {
 	events := &testRecordingEmitter{}
-	return &serviceChain{bindingChain: c, svc: NewCredentialService(c.pm, events), events: events}
+	return &serviceChain{bindingChain: c, svc: NewCredentialService(c.pm, events, nil), events: events}
 }
 
 // told is the payloads of the events of the name, in the order in which they were emitted.

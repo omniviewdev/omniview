@@ -24,12 +24,13 @@ import (
 //	omniview:validation (422)                      the credential, the label, a field, a binding, an issuer, a candidate, a parameter of an issuer, a cap of leases, an argument or a reset that was not asked for by name is not valid
 //	omniview:resource/not-found (404)              the plugin has no such credential
 //	omniview:plugin/not-loaded (404)               the plugin is not running with credential support (stopped, or its version declares none), or the plugin that issues a credential does not run
-//	omniview:resource/forbidden (403)              the plugin that issues a credential needs access that the host cannot give it
+//	omniview:resource/forbidden (403)              the plugin that issues a credential needs access that the host cannot give it, or no person allowed a plugin to read a credential (the person said no, now or a moment ago, or there was no window to ask in)
+//	omniview:resource/conflict (409)               a question whether a plugin may read a credential is waiting for an answer, and no other is put over it
 //	omniview:resource/provider-error (502)         the plugin that issues a credential failed to answer, or its answer was refused as invalid
 //	omniview:resource/limit (429)                  the store holds as many records as it can
 //	omniview:credential/store-unavailable (424)    the store cannot be used (one code for each reason of CredentialsUnavailableError), and
 //	                                               the list of removals owed cannot be used, which the store being usable does not mend
-//	omniview:cancelled, omniview:resource/timeout  the caller gave up, or its deadline passed
+//	omniview:cancelled, omniview:resource/timeout  the caller gave up, or its deadline passed, or nobody answered the question whether a plugin may read a credential
 //	omniview:internal (500)                        anything else, with a sentence that says nothing of it
 //
 // TestEveryReasonOfTheCredentialAPIHasWords fails when a StoredReason, a BindingReason or an IssuedReason is added without a row here, and
@@ -220,8 +221,9 @@ func issuedReasonWords() map[IssuedReason]credentialText {
 // no bind, the plugin that issues a credential and does not run (and the one that runs and fails to answer, needs access that the host
 // cannot give, or answers what the SDK's client refuses), a store that holds as many records as it can, a list of removals owed that
 // cannot be used (a refusal of its own, and not a reason: no status carries it, and so the generated bindings do not), a choice of when
-// a binding applies that is not one, a reset of the store that was not asked for by name, a deadline, and the failure that none of
-// them is, which is told in words that say nothing of it.
+// a binding applies that is not one, a reset of the store that was not asked for by name, a plugin that no person allowed to read a
+// credential (the person said no, or no question was put: there was no window, nobody answered, another question stood, or the person
+// said no to the pair a moment ago), a deadline, and the failure that none of them is, which is told in words that say nothing of it.
 func otherWords(code string) credentialText {
 	switch code {
 	case "CREDENTIAL_NOT_FOUND":
@@ -284,6 +286,40 @@ func otherWords(code string) credentialText {
 		return invalidWords(code, "Reset not confirmed",
 			"Resetting the credential store erases every stored credential and binding of every plugin, so it must be asked for by "+
 				"name. Nothing was erased.", "")
+	case "CREDENTIAL_GRANT_DENIED":
+		return credentialText{
+			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "Not allowed",
+			detail: "You did not allow the plugin to use this credential, so nothing was changed. Omniview does not ask about it again for " +
+				"a minute.",
+			named: "",
+		}
+	case "CREDENTIAL_GRANT_NO_WINDOW":
+		return credentialText{
+			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "No window to ask in",
+			detail: "Omniview asks you before a plugin can use a credential, and it has no window to ask in, so nothing was changed. " +
+				"Open an Omniview window and try again.",
+			named: "",
+		}
+	case "CREDENTIAL_GRANT_UNANSWERED":
+		return credentialText{
+			kind: apperror.TypeResourceTimeout, status: http.StatusRequestTimeout, code: code, title: "Question not answered",
+			detail: "Nobody answered the question whether the plugin may use this credential, so nothing was changed. Try again.",
+			named:  "",
+		}
+	case "CREDENTIAL_GRANT_REFUSED_RECENTLY":
+		return credentialText{
+			kind: apperror.TypeResourceForbidden, status: http.StatusForbidden, code: code, title: "Not asked again yet",
+			detail: "You did not allow this plugin to use this credential a moment ago, so Omniview is not asking again yet and nothing " +
+				"was changed. Try again in a minute.",
+			named: "",
+		}
+	case "CREDENTIAL_GRANT_BUSY":
+		return credentialText{
+			kind: apperror.TypeResourceConflict, status: http.StatusConflict, code: code, title: "Question waiting",
+			detail: "Omniview is already asking whether a plugin may use a credential, and waits for your answer, so nothing was " +
+				"changed. Answer that question, then try again.",
+			named: "",
+		}
 	case "CREDENTIAL_TIMEOUT":
 		return credentialText{
 			kind: apperror.TypeResourceTimeout, status: http.StatusRequestTimeout, code: code, title: "Timed out",
@@ -361,6 +397,16 @@ func frontendErrorFor(err error, keychain bool) error {
 		return credentialAppError(err, otherWords("CREDENTIAL_STORE_FULL"), "")
 	case errors.Is(err, ErrCredentialResetNotConfirmed):
 		return credentialAppError(err, otherWords("CREDENTIAL_RESET_NOT_CONFIRMED"), "")
+	case errors.Is(err, ErrCredentialGrantDenied):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_DENIED"), "")
+	case errors.Is(err, ErrCredentialGrantNoWindow):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_NO_WINDOW"), "")
+	case errors.Is(err, ErrCredentialGrantUnanswered):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_UNANSWERED"), "")
+	case errors.Is(err, ErrCredentialGrantBusy):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_BUSY"), "")
+	case errors.Is(err, ErrCredentialGrantRefusedRecently):
+		return credentialAppError(err, otherWords("CREDENTIAL_GRANT_REFUSED_RECENTLY"), "")
 	case errors.Is(err, ErrRemovalListUnusable):
 		return credentialAppError(err, otherWords(apperror.CodeCredentialRemovalListUnusable), "")
 	}

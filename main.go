@@ -898,9 +898,6 @@ func main() {
 	// Wrap the plugin manager interface in a concrete struct for v3 service
 	// registration (NewService requires a concrete pointer type).
 	pluginManagerSvc := &plugin.ServiceWrapper{Mgr: pluginManager}
-	// The credential service is what the frontend reaches of the credential records that wireCredentialStore gave the manager, and
-	// tells the windows what changes in them.
-	credentialService := plugin.NewCredentialService(pluginManager, resource.NewAppEmitter(app))
 	extensionReads := resource.NewExtensionReadService(resourceController, resourceUIRealm, resourceBoundary, pluginManager.ResolveExtensionRead)
 	extensionDiagnostics := extensiondiagnostics.NewBroker()
 
@@ -910,6 +907,19 @@ func main() {
 		mcpRelayStore = settingsStore
 	}
 	var windowService *window.Service
+	// raiseMainWindow is how a question for a person reaches one: it shows and focuses the main window through the window service, which is
+	// made below, and fails until it is. The MCP relay's confirmations and the credential grants are both put there.
+	raiseMainWindow := func() error {
+		if windowService == nil {
+			return errors.New("the window service is not ready")
+		}
+		return windowService.Focus(window.MainWindowName)
+	}
+	// The credential service is what the frontend reaches of the credential records that wireCredentialStore gave the manager, and
+	// tells the windows what changes in them. It asks a person before a plugin may read a credential that it has no grant of: a
+	// development instance's approver says yes, and every other instance's puts the question in a dialog (credentialApprover).
+	credentialService := plugin.NewCredentialService(
+		pluginManager, resource.NewAppEmitter(app), credentialApprover(profile.Descriptor, raiseMainWindow))
 	var borrowedConnections func(context.Context, string, string, bool) ([]sdktypes.Connection, error)
 	if borrower, ok := pluginManager.(interface {
 		BorrowedConnections(context.Context, string, string, bool) ([]sdktypes.Connection, error)
@@ -930,13 +940,8 @@ func main() {
 		Metrics:             metricController,
 		Graph:               relayGraph,
 		Facts:               visualEngine,
-		ShowConfirmation: func() error {
-			if windowService == nil {
-				return errors.New("Confirmation window is unavailable.")
-			}
-			return windowService.Focus(window.MainWindowName)
-		},
-		HostTools: []mcprelay.HostTools{devTools.MCPTools()},
+		ShowConfirmation:    raiseMainWindow,
+		HostTools:           []mcprelay.HostTools{devTools.MCPTools()},
 		// A plugin's name as a person reads it, from the manager's records alone (GetPlugin also reads the disk).
 		Names: func(pluginID string) string {
 			if meta, metaErr := pluginManager.GetPluginMeta(pluginID); metaErr == nil {

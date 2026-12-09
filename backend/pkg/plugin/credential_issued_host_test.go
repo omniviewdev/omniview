@@ -46,7 +46,7 @@ func newIssuedHost(t *testing.T) *issuedHost {
 	process.issuer = client
 	b.processes[issuerOne] = process
 	b.mu.Unlock()
-	return &issuedHost{bindingFixture: f, client: client, svc: NewCredentialService(f.pm, &testRecordingEmitter{})}
+	return &issuedHost{bindingFixture: f, client: client, svc: NewCredentialService(f.pm, &testRecordingEmitter{}, nil)}
 }
 
 // cache is the lease cache of the recipes, which the registry of every bind gets its leases from.

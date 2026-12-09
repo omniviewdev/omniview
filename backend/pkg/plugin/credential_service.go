@@ -15,8 +15,9 @@ import (
 // credentials that a plugin's connections authenticate with, and binds them to the slots of those connections. Material goes in
 // through it (CreateCredential, ReplaceCredentialMaterial) and never comes out: every answer is metadata, ids and fixed codes, and
 // the one type that holds material (CredentialMaterial) renders as a fixed word whatever prints it. The service decides nothing that the
-// manager's API does not: it checks nothing of its own, and tells each refusal of that API as a typed apperror.AppError with a stable
-// code and a sentence that says what to do next (credential_service_errors.go).
+// manager's API does not: it checks nothing of its own, except that it asks a person before a plugin is let to read a credential that it
+// has no grant of (credential_grant.go), and it tells each refusal of that API as a typed apperror.AppError with a stable code and a
+// sentence that says what to do next (credential_service_errors.go).
 //
 // What it is given to know, and how a form is built from it:
 //
@@ -27,12 +28,13 @@ import (
 //  3. CreateCredential, ReplaceCredentialMaterial, RenameCredential and DeleteCredential change what is stored, ListCredentials says
 //     what is.
 //  4. SetCredentialBinding and ClearCredentialBinding bind a connection's slot to a credential, and say when the connection takes
-//     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone.
+//     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone. A bind that lets a plugin
+//     read a credential that it has no grant of is put to a person first, in a dialog of the host's own (credential_grant.go).
 //  5. ResetCredentialStore erases every stored credential and binding of every plugin on this installation, the way out of a store
 //     that cannot be used for a reason that only a person ends. It must be asked for by name.
 //  6. ListCredentialIssuers, ListCredentialCandidates, CreateIssuedCredential and ResetIssuedCredential keep the credentials that a
 //     plugin issues (credential_service_issued.go), which ListCredentials lists beside the ones that were entered, and which are bound
-//     to a slot and deleted as those are.
+//     to a slot and deleted as those are. The credentials that an issuer reads for one are put to a person as a bind is.
 //
 // Events (credential_service_events.go) say when to read again.
 //
@@ -47,6 +49,11 @@ import (
 type CredentialService struct {
 	manager Manager
 	emitter resource.EventEmitter
+	// approver is who a grant is put to when the plugin has none on record (credential_grant.go). Nil is a host with nobody to ask, which
+	// refuses what needs a person's yes.
+	approver GrantApprover
+	// grants says which (credential, plugin) pairs have a grant on record, and so need no question.
+	grants credentialGrants
 
 	mu sync.Mutex
 	// told is the status of the store that the service last observed, which it tells again when it changes. It is nil before the first.
@@ -56,11 +63,15 @@ type CredentialService struct {
 	published uint64
 }
 
-// NewCredentialService returns the service over the manager, which tells the windows its events through emitter. The manager's credential
-// records must be wired (SetCredentialRecords) before the service is made: it is told there of each change to a stored credential,
-// whoever makes it, and of each change of where the lease of an issued credential stands.
-func NewCredentialService(manager Manager, emitter resource.EventEmitter) *CredentialService {
-	s := &CredentialService{manager: manager, emitter: emitter, mu: sync.Mutex{}, told: nil, published: 0}
+// NewCredentialService returns the service over the manager, which tells the windows its events through emitter, and puts to approver
+// what a person has to allow: a plugin that is to read a credential that it has no grant of (credential_grant.go). A nil approver has
+// nobody to ask, and refuses it. The manager's credential records must be wired (SetCredentialRecords) before the service is made: it is
+// told there of each change to a stored credential, whoever makes it, and of each change of where the lease of an issued credential
+// stands.
+func NewCredentialService(manager Manager, emitter resource.EventEmitter, approver GrantApprover) *CredentialService {
+	s := &CredentialService{
+		manager: manager, emitter: emitter, approver: approver, grants: ownerWall{}, mu: sync.Mutex{}, told: nil, published: 0,
+	}
 	if stored := manager.StoredCredentials(); stored != nil {
 		stored.observe(s.credentialChanged)
 		if issued := manager.IssuedCredentials(); issued != nil {
@@ -299,13 +310,22 @@ func (s *CredentialService) ListCredentialBindings(ctx context.Context, pluginID
 // that runs and starts it on the binding at once, unless it has stopped by then, for whatever reason (the result says so:
 // stoppedMeanwhile). A binding that was saved as it is asked already is applied to a connection that runs on another set all the same
 // (the result is then "restarted"). The binding is saved whatever the restart comes to. A plugin that is not running with credential
-// support has its bindings changed by neither this nor ClearCredentialBinding (CREDENTIAL_PLUGIN_NOT_BOUND).
+// support has its bindings changed by neither this nor ClearCredentialBinding (CREDENTIAL_PLUGIN_NOT_BOUND). A plugin that has no grant
+// of the credential yet is not bound to it until a person allows it, in a dialog that the host shows and no page can answer: the call
+// waits for the answer, and a no, a host with no window to ask in, a question that nobody answers in time, a question that is not put
+// because another stands, and one that is not put because the person said no to the pair a moment ago are refused
+// (CREDENTIAL_GRANT_DENIED, CREDENTIAL_GRANT_NO_WINDOW, CREDENTIAL_GRANT_UNANSWERED, CREDENTIAL_GRANT_BUSY,
+// CREDENTIAL_GRANT_REFUSED_RECENTLY) with nothing changed. Every credential that a plugin can name has its grant today, so nobody is
+// asked.
 func (s *CredentialService) SetCredentialBinding(
 	ctx context.Context, pluginID, connectionID, slot, credentialID string, apply BindingApplyMode,
 ) (CredentialBindingResult, error) {
 	mode, ok := apply.applied()
 	if !ok {
 		return CredentialBindingResult{}, credentialAppError(nil, otherWords("CREDENTIAL_BINDING_APPLY_INVALID"), "")
+	}
+	if err := s.granted(ctx, pluginID, credentialhost.CredentialID(credentialID), GrantToBind); err != nil {
+		return CredentialBindingResult{}, s.failure(err)
 	}
 	outcome, err := s.manager.SetCredentialBinding(ctx, pluginID, connectionID, slot, credentialhost.CredentialID(credentialID), mode)
 	return s.bound(ctx, CredentialBindingChangedPayload{

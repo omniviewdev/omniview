@@ -204,7 +204,10 @@ func (s *CredentialService) ListCredentialCandidates(ctx context.Context, issuer
 // it asks for, but not with a renewal, which the SDK gives no field for.
 // Nothing is issued: the issuer is asked for a lease when a connection that is bound to the credential starts (SetCredentialBinding),
 // and the host renews the lease before it ends. A store that cannot be used refuses it with the code of its reason, and nothing is
-// written.
+// written. A credential that the request names for an input and that the issuer's plugin has no grant of yet is put to a person first,
+// as SetCredentialBinding puts a bind, and nothing is written unless the person allows it (CREDENTIAL_GRANT_DENIED,
+// CREDENTIAL_GRANT_NO_WINDOW, CREDENTIAL_GRANT_UNANSWERED, CREDENTIAL_GRANT_BUSY and CREDENTIAL_GRANT_REFUSED_RECENTLY refuse it); every
+// credential that a plugin can name has its grant today, so nobody is asked.
 func (s *CredentialService) CreateIssuedCredential(
 	ctx context.Context, pluginID string, request CreateIssuedCredentialRequest,
 ) (CredentialInfo, error) {
@@ -215,6 +218,9 @@ func (s *CredentialService) CreateIssuedCredential(
 	maxTTL, valid := leaseCap(request.Parameters.MaxLeaseSeconds)
 	if !valid {
 		return CredentialInfo{}, s.failure(invalidIssued(IssuedReasonMaxTTL))
+	}
+	if err = s.grantedInputs(ctx, request.IssuerPlugin, request.Inputs); err != nil {
+		return CredentialInfo{}, s.failure(err)
 	}
 	id, err := issued.Create(ctx, pluginID, NewIssuedCredential{
 		IssuerPlugin: request.IssuerPlugin, Issuer: request.Issuer, Candidate: request.Parameters.Candidate, Label: request.Label,

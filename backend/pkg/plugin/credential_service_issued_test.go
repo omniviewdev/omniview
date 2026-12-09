@@ -111,7 +111,7 @@ func newIssuedService(t *testing.T) *issuedService {
 	t.Helper()
 	host := newIssuedHost(t)
 	events := newLeaseEmitter()
-	return &issuedService{issuedHost: host, service: NewCredentialService(host.pm, events), events: events}
+	return &issuedService{issuedHost: host, service: NewCredentialService(host.pm, events, nil), events: events}
 }
 
 // withIssuer gives the bind of a plugin the issuer calls of the client, as the SDK's client of a plugin that declares an issuer has them.
