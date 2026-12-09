@@ -2,7 +2,7 @@ import React from 'react';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CancellablePromise } from '@wailsio/runtime/cancellable';
-import { MAX_LINGERING_VIEWS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
 import { useResources, type AcquiredResourcePage } from './useResources';
 import { useResolvedResourceTarget } from './useResolvedResourceTarget';
 import { useResource } from './useResource';
@@ -246,7 +246,13 @@ function openFreshViews() {
   });
   return opened;
 }
-type Committed = { resources: { isSuccess: boolean }; acquired?: AcquiredResourcePage };
+type Committed = {
+  resources: { isSuccess: boolean };
+  acquired?: AcquiredResourcePage;
+  source?: HostSourceStatus;
+  isLive: boolean;
+  isSynced: boolean;
+};
 /** Mount a collection, keeping what every committed render returned. */
 function mountRecorded(wrapper: Wrapper) {
   const commits: Committed[] = [];
@@ -538,6 +544,25 @@ it('renders the rows a released view still holds in the first commit of a remoun
   client.clear();
 });
 
+it('reports the status of a view that stayed open in the first commit of a remount', async () => {
+  const view = source();
+  native.open.mockResolvedValue(view);
+  const { client, wrapper } = setup();
+  const first = mountCollection(wrapper);
+  await waitFor(() => expect(native.open).toHaveBeenCalledTimes(1));
+  act(() => view.publish(complete()));
+  await waitFor(() => expect(first.result.current.isSynced).toBe(true));
+  first.unmount();
+  await advance(1_000);
+  const { hook: second, commits } = mountRecorded(wrapper);
+  // Live and synced from the first commit, not one commit later when the observing effect publishes the same status.
+  expect(commits[0]).toMatchObject({ isLive: true, isSynced: true, source: { state: 'following' } });
+  await settle();
+  expect(commits.every((commit) => commit.isLive && commit.isSynced)).toBe(true);
+  second.unmount();
+  client.clear();
+});
+
 it('does not hand the rows of a lingering view to a disabled mount', async () => {
   const view = source();
   native.open.mockResolvedValue(view);
@@ -555,6 +580,7 @@ it('does not hand the rows of a lingering view to a disabled mount', async () =>
   );
   expect(second.result.current.resources.data).toBeUndefined();
   expect(second.result.current.acquired).toBeUndefined();
+  expect(second.result.current.source).toBeUndefined();
   // Once enabled it takes the lingering view over, without opening another.
   second.rerender({ enabled: true });
   await waitFor(() => expect(second.result.current.acquired?.page.records).toEqual([row]));
@@ -659,6 +685,52 @@ it('closes the view that started lingering first, not the one opened first', asy
   await settle();
   expect(opened[MAX_LINGERING_VIEWS].close).toHaveBeenCalledTimes(1);
   for (const view of opened.slice(0, MAX_LINGERING_VIEWS)) expect(view.close).not.toHaveBeenCalled();
+  client.clear();
+});
+
+/** A complete snapshot that holds `count` records. */
+const holding = (count: number) => ({
+  ...complete(),
+  records: new Map(Array.from({ length: count }, (_, index) => [`record-${index}`, row])),
+});
+
+/** Open one view per size, in order, let each hold that many records, and release it. Returns the views in the order they were released. */
+async function releaseHolding(wrapper: Wrapper, sizes: readonly number[]) {
+  const opened = openFreshViews();
+  for (const [index, size] of sizes.entries()) {
+    const hook = mountCollection(wrapper, { ...request, targetId: `target-${index}` });
+    await settle();
+    act(() => opened[index].publish(holding(size)));
+    hook.unmount();
+    await settle();
+  }
+  return opened;
+}
+
+it('closes the views released longest ago once the views that linger hold more than MAX_LINGERING_RECORDS records', async () => {
+  const { client, wrapper } = setup();
+  const half = Math.floor(MAX_LINGERING_RECORDS / 2) + 1;
+  const opened = await releaseHolding(wrapper, [half, half, 1]);
+  // The second release put the records of both over the budget and closed the view released first. The third fits beside the second.
+  expect(opened[0].close).toHaveBeenCalledTimes(1);
+  expect(opened[1].close).not.toHaveBeenCalled();
+  expect(opened[2].close).not.toHaveBeenCalled();
+  client.clear();
+});
+
+it('keeps the view released last however many records it holds, closing the views released before it', async () => {
+  const { client, wrapper } = setup();
+  const opened = await releaseHolding(wrapper, [1, MAX_LINGERING_RECORDS + 1]);
+  expect(opened[0].close).toHaveBeenCalledTimes(1);
+  expect(opened[1].close).not.toHaveBeenCalled();
+  // It is still there to return to, until its own linger ends.
+  const returned = mountCollection(wrapper, { ...request, targetId: 'target-1' });
+  await settle();
+  expect(opened).toHaveLength(2);
+  expect(returned.result.current.acquired?.page.records).toHaveLength(MAX_LINGERING_RECORDS + 1);
+  returned.unmount();
+  await advance(VIEW_LINGER_MS);
+  expect(opened[1].close).toHaveBeenCalledTimes(1);
   client.clear();
 });
 
@@ -797,20 +869,19 @@ it('finds a stale lingering view when the view that is released is itself of a r
 it('does not count a lingering view of a replaced generation toward the cap', async () => {
   const opened = openFreshViews();
   const { client, wrapper } = setup();
-  // Connection a is opened second, and released second.
-  const hooks = ['b1', 'a', 'b2', 'b3', 'b4'].map((connection) =>
-    mountCollection(wrapper, requestOn(connection)),
-  );
+  // Connection a is opened second, and released second. Every other connection stays live.
+  const connections = Array.from({ length: MAX_LINGERING_VIEWS + 1 }, (_, index) => (index === 1 ? 'a' : `b${index}`));
+  const hooks = connections.map((connection) => mountCollection(wrapper, requestOn(connection)));
   await settle();
   for (const hook of hooks.slice(0, MAX_LINGERING_VIEWS)) hook.unmount();
   await settle();
   for (const view of opened) expect(view.close).not.toHaveBeenCalled();
   native.generations.set('a', 2);
-  // Without a, the fifth release leaves exactly MAX_LINGERING_VIEWS views lingering.
+  // Without a, the release past the cap leaves exactly MAX_LINGERING_VIEWS views lingering.
   hooks[MAX_LINGERING_VIEWS].unmount();
   await settle();
   expect(opened[1].close).toHaveBeenCalledTimes(1);
-  // The cap would otherwise have closed b1, which was released longest ago and is still live.
+  // The cap would otherwise have closed b0, which was released longest ago and is still live.
   expect(opened[0].close).not.toHaveBeenCalled();
   for (const view of opened.slice(2)) expect(view.close).not.toHaveBeenCalled();
   client.clear();

@@ -2,13 +2,14 @@ import React from 'react';
 import { CancelledError, hashKey, replaceEqualDeep, skipToken, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { Enumerate } from '../../resource/v2/client';
 import { openSourceView, type SourceViewClient, type SourceViewSnapshot } from '../../resource/v2/sourceView';
-import { MAX_LINGERING_VIEWS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
+import { MAX_LINGERING_RECORDS, MAX_LINGERING_VIEWS, PREFETCH_VIEW_LINGER_MS, VIEW_LINGER_MS } from '../../resource/v2/sourceViewLimits';
 import { SourceReadAdmissionDenied, sourceMembershipFailure, unknownSourceCount, type SourceMembershipFailure } from '../../resource/v2/sourceViewFailure';
 import type { HostEnumerateRequest, HostRecord, HostSourceStatus, HostSourceViewRequest, ResourceView } from '../../resource/v2/host';
 import { resourceQueryKeys } from '../../resourceQueryKeys';
 import { useResolvedPluginId } from '../useResolvedPluginId';
 import { useConnectionReadiness } from '../connection/useConnectionReadiness';
 import { useConnectionQueryGuard } from './useConnectionQueryGuard';
+import { useInResourcePrefetchScope } from './prefetchScope';
 import { connectionReadinessStore, getConnectionReadinessGeneration, isConnectionReadinessCurrent } from '../../connection/connectionReadiness';
 
 export interface UseResourcesOptions {
@@ -41,6 +42,8 @@ type ViewEntry = {
   generation: number;
   /** Closes the view if nobody has acquired it again by then. */
   lingerTimer?: ReturnType<typeof setTimeout>;
+  /** Only reads ahead (`ResourcePrefetchScope`) acquired it so far: released, it lingers PREFETCH_VIEW_LINGER_MS. A page's acquisition clears this for good. */
+  speculative: boolean;
 };
 type ViewRegistry = { views: Map<string, ViewEntry>; lingering: Map<string, ViewEntry> };
 const registries = new WeakMap<QueryClient, ViewRegistry>();
@@ -71,7 +74,7 @@ function openViewAttempt(registry: ViewRegistry, key: string, pluginID: string, 
   return attempt;
 }
 
-function acquireView(registry: ViewRegistry, key: string, pluginID: string, request: HostSourceViewRequest, generation: number): ViewEntry {
+function acquireView(registry: ViewRegistry, key: string, pluginID: string, request: HostSourceViewRequest, generation: number, speculative: boolean): ViewEntry {
   let entry = registry.views.get(key);
   // A released view whose source went down while it lingered has nothing to return to: close it and open afresh.
   if (entry && registry.lingering.get(key) === entry && isSourceDown(entry)) {
@@ -81,10 +84,11 @@ function acquireView(registry: ViewRegistry, key: string, pluginID: string, requ
   if (!entry) {
     entry = {
       refs: 0, attempt: openViewAttempt(registry, key, pluginID, request), listeners: new Set(),
-      pluginID, connectionID: request.target.route.connection, generation,
+      pluginID, connectionID: request.target.route.connection, generation, speculative,
     };
     registry.views.set(key, entry);
   } else stopLingering(registry, key, entry);
+  if (!speculative) entry.speculative = false;
   entry.refs++;
   return entry;
 }
@@ -125,9 +129,14 @@ function releaseView(registry: ViewRegistry, key: string, entry: ViewEntry) {
   registry.lingering.set(key, entry);
   entry.lingerTimer = setTimeout(() => {
     if (registry.views.get(key) === entry && entry.refs === 0) closeView(registry, key, entry);
-  }, VIEW_LINGER_MS);
+  }, entry.speculative ? PREFETCH_VIEW_LINGER_MS : VIEW_LINGER_MS);
+  // Past either bound the views released longest ago close at once. The view just released always stays, so no page
+  // returns to less than it did when one view lingered. Records are counted now: a lingering view keeps following its source.
+  let records = 0;
+  for (const held of registry.lingering.values()) records += held.attempt.view?.getSnapshot().records.size ?? 0;
   for (const [oldestKey, oldest] of registry.lingering) {
-    if (registry.lingering.size <= MAX_LINGERING_VIEWS) break;
+    if (oldest === entry || (registry.lingering.size <= MAX_LINGERING_VIEWS && records <= MAX_LINGERING_RECORDS)) break;
+    records -= oldest.attempt.view?.getSnapshot().records.size ?? 0;
     closeView(registry, oldestKey, oldest);
   }
 }
@@ -291,12 +300,14 @@ function requestState(hash: string, request: HostEnumerateRequest | undefined, u
  * Collection updates preserve unchanged record objects and reuse the records array when its
  * members and order are unchanged. Collection refetch refreshes an opened shared source view,
  * or retries its failed open. Either acquisition or refresh failure rejects the refetch promise.
- * A collection's source view outlives its last observer by VIEW_LINGER_MS, so a remount in that window
- * reuses it and renders the snapshot it already holds in its first commit.
+ * A collection's source view outlives its last observer by VIEW_LINGER_MS (PREFETCH_VIEW_LINGER_MS when only reads under a
+ * `ResourcePrefetchScope` acquired it), within MAX_LINGERING_VIEWS and MAX_LINGERING_RECORDS, so a remount in that window
+ * reuses it and renders the snapshot it already holds, and that snapshot's status, in its first commit.
  */
 export const useResources = ({ pluginID: explicitPluginID, request, enabled = true, live = true, collection = false }: UseResourcesOptions) => {
   const pluginID = useResolvedPluginId(explicitPluginID);
   const queryClient = useQueryClient();
+  const speculative = useInResourcePrefetchScope();
   const requestHash = hashKey([request]);
   const updates = collection ? (live ? 'ifSupported' : 'none') : undefined;
   const [heldRequest, setRequestState] = React.useState(() => requestState(requestHash, request, updates));
@@ -334,7 +345,7 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
 
   React.useEffect(() => {
     if (!registry || !sourceRequest || generation === undefined) return;
-    const entry = acquireView(registry, viewKey, pluginID, sourceRequest, generation);
+    const entry = acquireView(registry, viewKey, pluginID, sourceRequest, generation, speculative);
     let active = true;
     let unsubscribe = () => {};
     let hasPublishedView = false;
@@ -396,7 +407,7 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
     entry.listeners.add(observe);
     observe(entry.attempt);
     return () => { active = false; entry.listeners.delete(observe); unsubscribe(); releaseView(registry, viewKey, entry); };
-  }, [registry, sourceRequest, generation, viewKey, pluginID, connectionID, queryClient, queryKey]);
+  }, [registry, sourceRequest, generation, viewKey, pluginID, connectionID, queryClient, queryKey, speculative]);
 
   const currentEntry = registry?.views.get(viewKey) === activeView ? activeView : undefined;
   const enumerate = React.useCallback((input: HostEnumerateRequest, signal: AbortSignal, key: QueryKey) =>
@@ -428,7 +439,9 @@ export const useResources = ({ pluginID: explicitPluginID, request, enabled = tr
   }, [registry, currentEntry, sourceRequest, generation, viewKey, pluginID, refetchResources]);
   const resources = collection ? { ...resourcesQuery, refetch: refresh } : resourcesQuery;
   const publishedSource = currentEntry && sourceSnapshot?.entry === currentEntry ? sourceSnapshot : undefined;
-  const source = publishedSource?.status;
+  // Until the effect publishes it, a page served from a view that stayed open reports that view's status, so it is live and synced in its first commit.
+  const source = publishedSource?.status
+    ?? (resourcesQuery.isPlaceholderData ? registry?.views.get(viewKey)?.attempt.view?.getSnapshot().status : undefined);
   const [successful, setSuccessful] = React.useState<{ identity: string; requestHash: string; request: HostEnumerateRequest }>();
   let acquisition = successful;
   if (successful && successful.identity !== targetIdentity) {

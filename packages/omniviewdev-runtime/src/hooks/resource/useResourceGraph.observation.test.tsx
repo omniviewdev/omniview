@@ -8,6 +8,7 @@ import { useRelatedResources } from './useRelatedResources';
 import { useDependencyTree } from './useDependencyTree';
 import { useResourceGraph } from './useResourceGraph';
 import { GetDependencyTree, GetRelated, GetRelationshipChain, GetSubgraph } from '../../resource/v2/graph-client';
+import { resetConnectionReadinessForTests } from '../../connection/connectionReadiness';
 
 const native = vi.hoisted(() => ({
   call: vi.fn(),
@@ -337,6 +338,8 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup();
   await Promise.resolve();
+  // The connection lingers after its last page and keeps listening; each test starts from a window that never saw it.
+  resetConnectionReadinessForTests();
   native.listeners.clear();
 });
 
