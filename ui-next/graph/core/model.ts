@@ -1645,7 +1645,10 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
    */
   function resetConnection(clearing = false): void {
     for (const lane of lanes) {
-      lane.stop();
+      // The answer that says the history was cleared is the one the page holds: the lane that read it is not ended, so that the access is not read again at once.
+      if (!clearing || lane !== infoLane) {
+        lane.stop();
+      }
     }
 
     if (!clearing) {
