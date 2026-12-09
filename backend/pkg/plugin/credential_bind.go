@@ -96,18 +96,21 @@ var _ credentialClient = (*credential.PluginClient)(nil)
 
 // credentialOffer is what the host offers a plugin: the material and the host callback, which the SDK requires of both
 // peers before it binds, the slots, whose sources the host attaches before it starts a connection, and the issuers, whose leases
-// the host asks for, and the four extensions that the host implements: the target that a consumer reports of where it sends the credential
+// the host asks for, and the five extensions that the host implements: the target that a consumer reports of where it sends the credential
 // it is served, which refines the slots, the audience that an issuer names for a lease it makes, which refines the issuers (the pin,
 // credential_pin.go), the typed parameters that an issuer takes, which the host keeps in the recipe and gives the issuer with every issue
-// (credential_issued.go), and the AWS credential type, which a plugin may declare, accept in a slot or issue, and whose schema the host
-// holds (credential_schema.go). A role is agreed only when the plugin advertises it as well, and a plugin advertises the issuers only when
-// it declares one; an extension is agreed only with a plugin that advertises it, which the SDK does only for a role that the plugin
-// declares. No prompt is offered because the host has no surface to present one, and neither are the inputs of the revocation of a
-// lease, which SDK v0.31.0 added with the others: the host revokes nothing.
+// (credential_issued.go), the AWS credential type, which a plugin may declare, accept in a slot or issue, and whose schema the host
+// holds (credential_schema.go), and the presentation that declarations carry (titles, descriptions, categories, glyphs, groups, and the
+// labels, help, placeholders, defaults, choices and order of fields), which the host passes on to the credential service as the plugin
+// wrote it (credential_declarations.go). A role is agreed only when the plugin advertises it as well, and a plugin advertises the issuers
+// only when it declares one; an extension is agreed only with a plugin that advertises it, which the SDK does only for a role that the
+// plugin declares, but for presentation, which a plugin names whatever it declares. A plugin that does not name it (one built before SDK
+// v0.35.0) is described without presentation and loads as it did. No prompt is offered because the host has no surface to present one,
+// and neither are the inputs of the revocation of a lease, which SDK v0.31.0 added with the others: the host revokes nothing.
 func credentialOffer() []protocol.Feature {
 	return []protocol.Feature{
 		protocol.FeatureMaterial, protocol.FeatureHostCallback, protocol.FeatureSlots, protocol.FeatureIssuers,
-		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials,
+		protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureParameters, protocol.FeatureAWSCredentials, protocol.FeaturePresentation,
 	}
 }
 

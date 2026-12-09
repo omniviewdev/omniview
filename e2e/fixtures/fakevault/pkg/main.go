@@ -44,7 +44,7 @@ func main() {
 		panic(err)
 	}
 	defer endpoint.Close()
-	if err = credential.RegisterPlugin(plugin, credential.PluginOpts{Types: nil, Issuers: []credential.Issuer{v.issuer(), v.typedIssuer()}, Slots: slots()}); err != nil {
+	if err = credential.RegisterPlugin(plugin, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer()}, Slots: slots()}); err != nil {
 		panic(err)
 	}
 	plugin.Serve()

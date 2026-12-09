@@ -21,7 +21,8 @@ import (
 //
 // What it is given to know, and how a form is built from it:
 //
-//  1. GetCredentialDeclarations says what a plugin lets a user enter, with the fields of each type, and the slots of its connections.
+//  1. GetCredentialDeclarations says what a plugin lets a user enter, with the fields of each type and the words that a form shows for them,
+//     and the slots of its connections.
 //     A plugin that is not loaded, or declares nothing, has none, and says why: that is not an error.
 //  2. GetCredentialStoreStatus says whether a credential can be entered at all, and if it cannot why, and whether that clears by
 //     itself. A production instance on a build with no keychain says so, which is every build but a macOS one with cgo.
@@ -85,7 +86,10 @@ func NewCredentialService(manager Manager, emitter resource.EventEmitter, approv
 // connections, from what its credential bind pinned: for each credential type, its ID and the fields of its schema (name, whether it is
 // secret, required, its format, whether a form takes several lines, and the most bytes the host keeps of it), and for each slot its
 // name and the IDs of the types it takes. A plugin that is not loaded, or declares nothing, has no declarations: the answer says why.
-// The SDK's declarations carry no label for a field and no display name for a type, so a form names each by its ID.
+// Each type, field and slot also says how a person should see it (title, description, category, glyph, label, help, example, group,
+// default, choices and order): the SDK's own English for a canonical type, and for a type that the plugin declares its words, which a
+// type that extends another has from it where it states none, and which a plugin built before the presentation of declarations has
+// none of. Whose words they are is told by the type's origin and owner. They are plain text, for a form to show and never to read as markup.
 func (s *CredentialService) GetCredentialDeclarations(pluginID string) CredentialDeclarations {
 	return s.manager.CredentialDeclarations(pluginID)
 }

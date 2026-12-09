@@ -79,6 +79,16 @@ const (
 	// credentialModeSources is a consumer: it declares a slot and a managed client that takes the slot's source when it
 	// starts, and it runs the commands the host gives it through that source, as a plugin does.
 	credentialModeSources = "sources"
+	// credentialModePresentation serves the credential capability through the SDK and declares presentation on everything that may carry
+	// it (presentedCredentialOpts).
+	credentialModePresentation = "presentation"
+	// credentialModeHostilePresentation names credential.presentation.v1 by hand and declares a title with markup, which the SDK's client
+	// in the host refuses. The SDK refuses to register such a declaration, so the plugin is one that does not go through the SDK: the host
+	// does not rely on the plugin's SDK for the text that a person reads.
+	credentialModeHostilePresentation = "hostile-presentation"
+	// credentialModeUnaskedPresentation declares a title that is plain text without naming credential.presentation.v1, as a plugin that
+	// ignores its agreement does: a host that did not negotiate presentation reads none.
+	credentialModeUnaskedPresentation = "unasked-presentation"
 )
 
 // TestCredentialBindChildProcess is the plugin of this file. It does nothing unless the parent test started it.
@@ -100,6 +110,8 @@ func TestCredentialBindChildProcess(t *testing.T) {
 		serveCredentialThroughTheSDK(t, id, "robot", mode == credentialModeClosed)
 	case credentialModeSources:
 		serveCredentialSources(t, id)
+	case credentialModePresentation:
+		servePresentedCredential(t, id)
 	default:
 		serveCredentialByHand(id, mode)
 	}
@@ -163,9 +175,13 @@ func (f *credentialForeign) Negotiate(context.Context, *pb.Features) (*pb.Featur
 	if f.mode == credentialModeNegotiateError {
 		return nil, status.Error(codes.Internal, credentialCanary)
 	}
-	return &pb.Features{Version: protocol.Version, Features: []string{
+	features := []string{
 		string(protocol.FeatureHostCallback), string(protocol.FeatureMaterial), string(protocol.FeatureSlots), string(protocol.FeatureTypes),
-	}}, nil
+	}
+	if f.mode == credentialModeHostilePresentation {
+		features = append(features, string(protocol.FeaturePresentation))
+	}
+	return &pb.Features{Version: protocol.Version, Features: features}, nil
 }
 
 func (f *credentialForeign) Declarations(context.Context, *pb.Version) (*pb.Inventory, error) {
@@ -180,8 +196,13 @@ func (f *credentialForeign) Declarations(context.Context, *pb.Version) (*pb.Inve
 		Types:   []*pb.Type{{Id: token, Fields: []*pb.Field{{Name: "token", Secret: true, Required: true}}}},
 		Slots:   []*pb.Slot{{Name: "api", Accepts: []string{token}}},
 	}
-	if f.mode == credentialModeReservedIssuer {
+	switch f.mode {
+	case credentialModeReservedIssuer:
 		inventory.Issuers = []*pb.Issuer{{Id: storedLeaseIssuer, Produces: token, RevocationClass: string(credential.TTLBound)}}
+	case credentialModeHostilePresentation:
+		inventory.Types[0].Title = "<b>Acme</b>"
+	case credentialModeUnaskedPresentation:
+		inventory.Types[0].Title = "Acme"
 	}
 	return inventory, nil
 }

@@ -1,22 +1,29 @@
 package plugin
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
-// The schema of a credential type, as far as the host needs it to check a credential that a user enters by hand.
+// The schema of a credential type, as far as the host needs it to check a credential that a user enters by hand, and to tell a form how
+// to draw one.
 //
-// All of it is the SDK's, and the SDK is the source of truth: it holds the closed set of canonical types, merges the fields
-// of a type with those of its base, and checks a material against the result whenever it sends or takes one (the lease of a
-// stored credential is checked against it again on the way to the plugin, so a material that the host admitted here and the
-// SDK would refuse fails at its first use). The SDK exports none of that, so this file is the host's copy of it, and the only
-// place that holds a copy: when the SDK exports the schema of a type and the check of a material, this file goes whole.
+// The SDK is the source of truth: it holds the closed set of canonical types (credential.CanonicalTypes: their fields and the English
+// words of each), merges the fields of a type with those of its base, and checks a material against the result whenever it sends or takes
+// one (the lease of a stored credential is checked against it again on the way to the plugin, so a material that the host admitted here and
+// the SDK would refuse fails at its first use). It exports the canonical types and nothing of the merge or the check: the declarations of
+// a plugin list the fields that a type declares itself, and the effective schema of a subtype is the SDK's private. So the host holds no
+// copy of a canonical schema, and merges and checks in this file, from the SDK's own types. When the SDK exports the effective fields and
+// groups of a declared type, and the check of a material, the merge and the check go.
 //
-// TestTheCanonicalSchemasTheHostCopiesAreTheSDKs reads the SDK's own table of canonical fields and the limits of its wire
-// admission, and fails when this file differs from them in any field of any type, or lacks a type that the SDK has.
+// The merge follows the SDK's (mergeFields in pkg/credential/manager_schema.go), member by member: a field that a type repeats keeps
+// the secret, required and multiline flags of the field that it repeats (a type never takes one away), and its format, label, help,
+// placeholder, group and order unless the type states one, and its default and choices as well unless the type makes the field secret or
+// multiline, because a form shows them in a control that such a field has not. The groups of a type are those of its base and its own,
+// an own group replacing the one of the same name.
 
 const (
 	// maxMaterialFields is the most fields that a material has, and maxMaterialFieldBytes the most bytes that one field
@@ -25,53 +32,15 @@ const (
 	maxMaterialFieldBytes = 64 << 10
 )
 
-// credentialField is a field of a schema, with every one of its properties set.
-func credentialField(name string, secret, required bool, format string, multiline bool) credential.Field {
-	return credential.Field{Name: name, Secret: secret, Required: required, Format: format, Multiline: multiline}
-}
-
-// canonicalCredentialFields returns the fields of a canonical type, which the caller owns, and says whether the SDK has the
-// type. It is the SDK's canonicalFields (pkg/credential/material.go).
-func canonicalCredentialFields(id string) ([]credential.Field, bool) {
-	switch id {
-	case credential.TypeBearer:
-		return []credential.Field{credentialField("token", true, true, "bearer-token", false)}, true
-	case credential.TypeBasic:
-		return []credential.Field{
-			credentialField("username", false, true, "text", false),
-			credentialField("password", true, true, "text", false),
-		}, true
-	case credential.TypeX509:
-		return []credential.Field{
-			credentialField("certificate_chain", false, true, "pem-certificate-chain", true),
-			credentialField("private_key", true, true, "pem-private-key", true),
-		}, true
-	case credential.TypeSSHKey:
-		return []credential.Field{credentialField("private_key", true, true, "openssh-private-key", true)}, true
-	case credential.TypeSSHCert:
-		return []credential.Field{
-			credentialField("certificate", false, true, "openssh-user-certificate", false),
-			credentialField("private_key", true, true, "openssh-private-key", true),
-		}, true
-	case credential.TypeOAuthTokenSet:
-		return []credential.Field{
-			credentialField("access_token", true, true, "oauth-token", false),
-			credentialField("refresh_token", true, false, "oauth-token", false),
-			credentialField("token_type", false, true, "oauth-token-type", false),
-		}, true
-	case credential.TypeOpaque:
-		return []credential.Field{credentialField("value", true, true, "bytes", false)}, true
-	case credential.TypeAWSCredentials:
-		// A plugin may declare this type, accept it in a slot or issue it, because the host negotiates credential.aws-credentials.v1;
-		// the schema is copied so that the host's table is the SDK's.
-		return []credential.Field{
-			credentialField("access_key_id", false, true, "aws-access-key-id", false),
-			credentialField("secret_access_key", true, true, "aws-secret-access-key", false),
-			credentialField("session_token", true, false, "aws-session-token", false),
-		}, true
-	default:
-		return nil, false
+// canonicalCredentialType returns the SDK's canonical type with the ID, which the caller owns, and says whether the SDK has it.
+func canonicalCredentialType(id string) (credential.TypeDeclaration, bool) {
+	for _, canonical := range credential.CanonicalTypes() {
+		if canonical.ID == id {
+			return canonical, true
+		}
 	}
+	var none credential.TypeDeclaration
+	return none, false
 }
 
 // enterableCredentialType says whether a user may enter a credential of the type for a plugin that pinned these declarations.
@@ -86,40 +55,53 @@ func enterableCredentialType(inventory credential.Inventory, id string) bool {
 		})
 }
 
-// enterableFields returns the effective fields of a type that a user may enter for a plugin that pinned these declarations:
-// the fields of its base, canonical or declared by the plugin, with its own on top. It says no for a type that the user may
-// not enter, and for one whose schema the host does not have: a type of another plugin, which a slot may accept, has none
-// that the host could check a material against.
-func enterableFields(inventory credential.Inventory, id string) ([]credential.Field, bool) {
+// enterableType returns the type that a user may enter for a plugin that pinned these declarations, as the host merges it: the type as its
+// owner declared it, for the presentation of the type itself, with the effective fields and groups of its schema in place of its own (the
+// fields and groups of its base, canonical or declared by the plugin, with its own on top). It says no for a type that the user may not
+// enter, and for one whose schema the host does not have: a type of another plugin, which a slot may accept, has none that the host could
+// check a material against.
+func enterableType(inventory credential.Inventory, id string) (credential.TypeDeclaration, bool) {
 	if !enterableCredentialType(inventory, id) {
-		return nil, false
+		var none credential.TypeDeclaration
+		return none, false
 	}
-	return effectiveCredentialFields(inventory, id, len(inventory.Types))
+	return effectiveCredentialType(inventory, id, len(inventory.Types))
 }
 
-// effectiveCredentialFields resolves the fields of a type through its bases. depth bounds the chain by the number of types
-// that the plugin declared: the SDK refused a cycle when it admitted the declarations, and this does not rely on that.
-func effectiveCredentialFields(inventory credential.Inventory, id string, depth int) ([]credential.Field, bool) {
+// enterableFields returns the effective fields of a type that a user may enter for a plugin that pinned these declarations (enterableType).
+func enterableFields(inventory credential.Inventory, id string) ([]credential.Field, bool) {
+	merged, ok := enterableType(inventory, id)
+	return merged.Fields, ok
+}
+
+// effectiveCredentialType resolves a type through its bases. depth bounds the chain by the number of types that the plugin declared: the
+// SDK refused a cycle when it admitted the declarations, and this does not rely on that. What it returns has no slice that the plugin's
+// declarations or the SDK's table hold, but for the choices of a field, which are not to be changed.
+func effectiveCredentialType(inventory credential.Inventory, id string, depth int) (credential.TypeDeclaration, bool) {
+	var none credential.TypeDeclaration
 	at := slices.IndexFunc(inventory.Types, func(t credential.TypeDeclaration) bool { return t.ID == id })
 	if at < 0 {
-		return canonicalCredentialFields(id)
+		return canonicalCredentialType(id)
 	}
 	declared := inventory.Types[at]
+	declared.Fields, declared.Groups = slices.Clone(declared.Fields), slices.Clone(declared.Groups)
 	if declared.Extends == "" {
-		return slices.Clone(declared.Fields), true
+		return declared, true
 	}
 	if depth <= 0 {
-		return nil, false
+		return none, false
 	}
-	base, ok := effectiveCredentialFields(inventory, declared.Extends, depth-1)
+	base, ok := effectiveCredentialType(inventory, declared.Extends, depth-1)
 	if !ok {
-		return nil, false
+		return none, false
 	}
-	return mergeCredentialFields(base, declared.Fields), true
+	declared.Fields = mergeCredentialFields(base.Fields, declared.Fields)
+	declared.Groups = mergeCredentialGroups(base.Groups, declared.Groups)
+	return declared, true
 }
 
-// mergeCredentialFields puts the fields of a type on those of its base, as the SDK does: a field of the type that the base
-// has takes the base's secret and required flags, and its format and multiline hint when it states none.
+// mergeCredentialFields puts the fields of a type on those of its base, as the SDK does: a field of the type that the base has takes the
+// base's secret and required flags, and its format, multiline hint and presentation where the type states none (inheritPresentation).
 func mergeCredentialFields(base, own []credential.Field) []credential.Field {
 	merged := slices.Clone(base)
 	for _, field := range own {
@@ -135,7 +117,39 @@ func mergeCredentialFields(base, own []credential.Field) []credential.Field {
 		if field.Format == "" {
 			field.Format = inherited.Format
 		}
-		merged[at] = field
+		merged[at] = inheritPresentation(field, inherited)
+	}
+	return merged
+}
+
+// inheritPresentation gives a field that a type repeats the presentation that it states none of from the field that it repeats: what it
+// states replaces the base's, the choices as a whole list, and an order of zero is none. A field that is secret or multiline now, which
+// the type may have made so, inherits no default and no choices.
+func inheritPresentation(field, base credential.Field) credential.Field {
+	field.Label = cmp.Or(field.Label, base.Label)
+	field.Help = cmp.Or(field.Help, base.Help)
+	field.Placeholder = cmp.Or(field.Placeholder, base.Placeholder)
+	field.Group = cmp.Or(field.Group, base.Group)
+	field.Order = cmp.Or(field.Order, base.Order)
+	if field.Secret || field.Multiline {
+		return field
+	}
+	field.Default = cmp.Or(field.Default, base.Default)
+	if len(field.Choices) == 0 {
+		field.Choices = base.Choices
+	}
+	return field
+}
+
+// mergeCredentialGroups returns the groups of a type: those of its base and its own, an own group replacing the one of the same name.
+func mergeCredentialGroups(base, own []credential.FieldGroup) []credential.FieldGroup {
+	merged := slices.Clone(base)
+	for _, group := range own {
+		if at := slices.IndexFunc(merged, func(g credential.FieldGroup) bool { return g.Name == group.Name }); at >= 0 {
+			merged[at] = group
+			continue
+		}
+		merged = append(merged, group)
 	}
 	return merged
 }

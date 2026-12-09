@@ -17,7 +17,7 @@ omniview-dev --help
 
 For source development, bootstrap the CLI through the public task, which prints
 its actual immutable absolute executable path. The host consumes the published
-plugin SDK its `go.mod` declares (currently `v0.34.0`):
+plugin SDK its `go.mod` declares (currently `v0.35.0`):
 
 ```sh
 DEV="$(task --silent dev:cli:build)"
@@ -487,9 +487,9 @@ is cloned, fetched or added automatically, and consumer Go files are never
 edited. `--reviewed-sdk-revision` stays removed.
 
 Published mode accepts a released tag at or above the controller's own pinned
-SDK (`devsdk.FloorVersion`, currently `v0.34.0`) whose module checksum and go.mod
+SDK (`devsdk.FloorVersion`, currently `v0.35.0`) whose module checksum and go.mod
 checksum equal a row of the controller's compiled-in reviewed-release table. The
-table is append-only and retains `v0.17.0`, `v0.18.0`, `v0.19.0`, `v0.19.2`, `v0.19.3`, `v0.20.0`, `v0.21.0`, `v0.22.0`, `v0.22.1`, `v0.23.0`, `v0.24.0`, `v0.25.0`, `v0.26.0`, `v0.28.0`, `v0.29.0`, `v0.30.0`, `v0.31.0`, `v0.32.0` and `v0.33.0`;
+table is append-only and retains `v0.17.0`, `v0.18.0`, `v0.19.0`, `v0.19.2`, `v0.19.3`, `v0.20.0`, `v0.21.0`, `v0.22.0`, `v0.22.1`, `v0.23.0`, `v0.24.0`, `v0.25.0`, `v0.26.0`, `v0.28.0`, `v0.29.0`, `v0.30.0`, `v0.31.0`, `v0.32.0`, `v0.33.0` and `v0.34.0`;
 the current pin's row equals the controller's own `go.sum` lines. A branch's own `go.sum`
 cannot attest itself: it must agree with a
 row the controller already reviewed. An unknown version or a different checksum
@@ -970,8 +970,8 @@ with no vault and no cloud account. It is laid out as the other fixtures are
 (`e2e/fixtures/testbench`, `workspace-probe`): its own Go module, a `plugin.yaml`
 that declares the `credential` capability, `pkg/main.go` and its tests. It requires the
 plugin SDK at the floor that a development workspace admits (`devsdk.FloorVersion`,
-currently `v0.34.0`; its `go.mod` and `go.sum` move with the floor), and the workspace
-reported `fakevault: requires v0.34.0, resolved v0.34.0 (verified)`. It starts only in an
+currently `v0.35.0`; its `go.mod` and `go.sum` move with the floor), and the workspace
+reported `fakevault: requires v0.35.0, resolved v0.35.0 (verified)`. It starts only in an
 isolated development workspace, as `testbench` does (it refuses to run without the
 workspace file and state directory variables that the host sets).
 
@@ -1017,6 +1017,11 @@ role and the namespace of a token by its ID, so that what reached the issuer can
 read. The plugin also has a slot, `aws`, that takes the AWS credential type and has no
 connection to bind it to: it is there so that a recipe of an issuer of AWS credentials
 can be made for the plugin, where no other plugin takes the type yet.
+It declares one type as well, `fakevault.login/v1` (a bearer token with the address of the
+server, a namespace and a secrets engine), which a person may enter by hand: it is there for its
+words, the presentation that a plugin may declare (a title, labels, help, groups, a default and
+choices, and the same for the issuers and the slot), so that the Credentials page can be tried
+with a type whose words are a plugin's own.
 
 **The verification endpoint.** The fixture serves TLS on `127.0.0.1:18200` and
 nowhere else (`FAKEVAULT_PORT` sets another port, `0` any free one), with a

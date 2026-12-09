@@ -47,8 +47,11 @@ func TestTheParametersThatAnIssuerDeclaresAreListedInTheOrderInWhichItDeclaresTh
 		},
 		{
 			Plugin: issuerTwo, Issuer: "typed", Produces: credential.TypeBearer, Serving: true, Reason: IssuerReasonNone,
-			Parameters: []CredentialIssuerParameter{{Name: "role", Required: true, Format: "text"}, {Name: "namespace", Required: false, Format: "text"}},
-			Inputs:     []CredentialIssuerInput{},
+			Parameters: []CredentialIssuerParameter{
+				{Name: "role", Required: true, Format: "text", Choices: []CredentialChoice{}},
+				{Name: "namespace", Required: false, Format: "text", Choices: []CredentialChoice{}},
+			},
+			Inputs: []CredentialIssuerInput{},
 		},
 	}, listed)
 	encoded, err := json.Marshal(listed)

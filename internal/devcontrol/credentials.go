@@ -209,31 +209,51 @@ type CredentialLease struct {
 	Input   string     `json:"input"`
 }
 
+// CredentialChoice is one value that a form offers for a field or a parameter, with the name that it shows for it.
+type CredentialChoice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
 // CredentialIssuerParameter is a typed parameter that an issuer declares, which a credential of the issuer is made with a value for when
-// Required, and may be made with one for when it is not. Format is the issuer's hint of what the value is like, and may be empty.
+// Required, and may be made with one for when it is not. Format is the issuer's hint of what the value is like, and may be empty. The
+// members from Label on are the presentation that the issuer declares for a form (empty when it declares none).
 type CredentialIssuerParameter struct {
-	Name     string `json:"name"`
-	Required bool   `json:"required"`
-	Format   string `json:"format"`
+	Name        string             `json:"name"`
+	Required    bool               `json:"required"`
+	Format      string             `json:"format"`
+	Label       string             `json:"label"`
+	Help        string             `json:"help"`
+	Placeholder string             `json:"placeholder"`
+	Default     string             `json:"default"`
+	Order       uint32             `json:"order"`
+	Choices     []CredentialChoice `json:"choices"`
 }
 
 // CredentialIssuerInput is an input that an issuer declares, which a credential of the issuer is made with a credential for: one of the types
-// that Accepts lists.
+// that Accepts lists. Title and Description are its presentation, empty when the issuer declares none.
 type CredentialIssuerInput struct {
-	Name    string   `json:"name"`
-	Accepts []string `json:"accepts"`
+	Name        string   `json:"name"`
+	Accepts     []string `json:"accepts"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
 }
 
 // CredentialIssuer is an issuer that a plugin that runs declares. Serving says whether the host serves it, and Reason why not when it does
-// not. Parameters are the typed parameters that it declares, and Inputs the inputs.
+// not. Parameters are the typed parameters that it declares, and Inputs the inputs. Title, Description, Category and Icon are its
+// presentation, empty when the plugin declares none.
 type CredentialIssuer struct {
-	Plugin     string                      `json:"plugin"`
-	Issuer     string                      `json:"issuer"`
-	Produces   string                      `json:"produces"`
-	Serving    bool                        `json:"serving"`
-	Reason     string                      `json:"reason"`
-	Parameters []CredentialIssuerParameter `json:"parameters"`
-	Inputs     []CredentialIssuerInput     `json:"inputs"`
+	Plugin      string                      `json:"plugin"`
+	Issuer      string                      `json:"issuer"`
+	Produces    string                      `json:"produces"`
+	Serving     bool                        `json:"serving"`
+	Reason      string                      `json:"reason"`
+	Title       string                      `json:"title"`
+	Description string                      `json:"description"`
+	Category    string                      `json:"category"`
+	Icon        string                      `json:"icon"`
+	Parameters  []CredentialIssuerParameter `json:"parameters"`
+	Inputs      []CredentialIssuerInput     `json:"inputs"`
 }
 
 // CredentialPrivilegeTier orders the candidates of one issuer within the scale that the issuer names.
@@ -263,26 +283,53 @@ type CredentialRecipeReset struct {
 	Reset bool `json:"reset"`
 }
 
-// CredentialFieldDeclaration is one field of a credential type that a user enters.
+// CredentialFieldDeclaration is one field of a credential type that a user enters. The members from Label on are the presentation that
+// the type's owner declares for a form (empty when it declares none).
 type CredentialFieldDeclaration struct {
+	Name        string             `json:"name"`
+	Secret      bool               `json:"secret"`
+	Required    bool               `json:"required"`
+	Format      string             `json:"format"`
+	Multiline   bool               `json:"multiline"`
+	MaxBytes    int                `json:"maxBytes"`
+	Label       string             `json:"label"`
+	Help        string             `json:"help"`
+	Placeholder string             `json:"placeholder"`
+	Group       string             `json:"group"`
+	Default     string             `json:"default"`
+	Order       uint32             `json:"order"`
+	Choices     []CredentialChoice `json:"choices"`
+}
+
+// CredentialFieldGroup is a section of the form of a type.
+type CredentialFieldGroup struct {
 	Name      string `json:"name"`
-	Secret    bool   `json:"secret"`
-	Required  bool   `json:"required"`
-	Format    string `json:"format"`
-	Multiline bool   `json:"multiline"`
-	MaxBytes  int    `json:"maxBytes"`
+	Title     string `json:"title"`
+	Collapsed bool   `json:"collapsed"`
 }
 
-// CredentialTypeDeclaration is a credential type that a user may enter for a plugin.
+// CredentialTypeDeclaration is a credential type that a user may enter for a plugin. Origin says whose words the presentation is ("core" for
+// the SDK's, "plugin" for the plugin's, which Owner names), and Title, Description, Category, Icon and Groups are the type's own
+// presentation, empty when its owner declares none.
 type CredentialTypeDeclaration struct {
-	ID     string                       `json:"id"`
-	Fields []CredentialFieldDeclaration `json:"fields"`
+	ID          string                       `json:"id"`
+	Fields      []CredentialFieldDeclaration `json:"fields"`
+	Origin      string                       `json:"origin"`
+	Owner       string                       `json:"owner"`
+	Title       string                       `json:"title"`
+	Description string                       `json:"description"`
+	Category    string                       `json:"category"`
+	Icon        string                       `json:"icon"`
+	Groups      []CredentialFieldGroup       `json:"groups"`
 }
 
-// CredentialSlotDeclaration is a slot of a plugin's connections and the types that it takes.
+// CredentialSlotDeclaration is a slot of a plugin's connections and the types that it takes. Title and Description are its presentation,
+// empty when the plugin declares none.
 type CredentialSlotDeclaration struct {
-	Name    string   `json:"name"`
-	Accepts []string `json:"accepts"`
+	Name        string   `json:"name"`
+	Accepts     []string `json:"accepts"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
 }
 
 // CredentialDeclarations is what a plugin declares of credentials and slots; Reason says why there are none when there are none.
