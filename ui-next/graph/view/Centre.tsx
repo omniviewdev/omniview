@@ -8,8 +8,8 @@ import { AdvancedPanel } from './AdvancedCentre';
 import { Banners } from './Banners';
 import { CompareToggle, RangeAxis } from './Compare';
 import { HistoryPanel } from './HistoryCentre';
+import { PageMenu } from './Legend';
 import styles from './Page.module.css';
-import { ExploreGuide } from './PageGuide';
 import { AccessScreen } from './States';
 import { ViewTabs } from './ViewTabs';
 
@@ -65,7 +65,7 @@ function Toolbar({ model, state }: { readonly model: GraphModel; readonly state:
       end={
         <>
           <GraphViewToggle view={state.ui.display} onViewChange={model.setDisplay} label={TOOLBAR.view} />
-          <ExploreGuide />
+          <PageMenu />
         </>
       }
     >

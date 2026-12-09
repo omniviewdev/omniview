@@ -3,13 +3,13 @@ import type { GraphModel, GraphSnapshot } from '../core/model';
 import { historyBannersOf, historyMarksOf, problemLine, type HistoryBannerAction } from '../core/present';
 import { HISTORY, LANDMARK } from '../words';
 import { Banners } from './Banners';
+import { PageMenu } from './Legend';
 import { Marks } from './Marks';
 import styles from './Page.module.css';
-import { HistoryGuide } from './PageGuide';
 
 // The History view: the versions of the resource the page is centred on, newest first, with what was not observed kept in line among them as gaps, and a removal and a recreation drawn as what they are. Choosing a version is the model's, and the
-// pane beside the list says it (`VersionPane`). Every state is a glyph and a title: a list that is being read, that failed, that has none, and one that holds only the newest of more. A gap is a gap, never a quiet time. No sentence stands on the view: they are the tips of
-// its marks and the rows of its Guide.
+// pane beside the list says it (`VersionPane`). Every state is a glyph and a title: a list that is being read, that failed, that has none, and one that holds only the newest of more. A gap is a gap, never a quiet time. No sentence stands on the view, and a tip is a name:
+// what a mark means beyond its name is in the Legend, behind the overflow menu.
 
 type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly timeZone: string | undefined };
 
@@ -90,7 +90,7 @@ export function HistoryPanel({ model, state, timeZone }: Props) {
   return (
     <>
       <div className={styles.toolbar}>
-        <WorkspaceToolbar label={LANDMARK.toolbar} end={<HistoryGuide />}>
+        <WorkspaceToolbar label={LANDMARK.toolbar} end={<PageMenu />}>
           {resource === undefined ? null : <Chip tone="neutral" icon="history">{`${state.kindName(resource.type)} ${resource.id}`}</Chip>}
           <Marks marks={historyMarksOf(state)} />
         </WorkspaceToolbar>

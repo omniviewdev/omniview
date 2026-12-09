@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MenuHost } from '@omniviewdev/kit';
 import type { GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { createTabsStore, Shell, type Location, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
@@ -12,8 +13,8 @@ import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createFollowerDouble } from '../../testing/followerDouble';
-import { expectNoProse } from '../../testing/prose';
-import { address, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
+import { expectNoProse, MAX_TIP_WORDS, watchTips, wordsOf, type TipWatch } from '../../testing/prose';
+import { address, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, installDialog, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, TIP_NAMES, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -56,7 +57,7 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
   const openSettings = vi.fn();
-  render(createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, ...(options.settings === false ? {} : { openSettings }) }));
+  render(createElement(MenuHost, null, createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, ...(options.settings === false ? {} : { openSettings }) })));
   const params = () => {
     const route = tabs.getSnapshot().tabs[tabId]?.location.route;
     return route === undefined || route.kind === 'extension-view' ? {} : route.params;
@@ -104,6 +105,51 @@ async function selectCentre(): Promise<void> {
   });
 }
 
+/** The Legend, opened as a person opens it: the overflow button, then the one item of its menu. The menu and the Legend sheet are in the top layer, which the test environment draws as hidden. */
+async function openLegend(): Promise<HTMLElement> {
+  installDialog();
+  await act(async () => {
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
+  });
+  await act(async () => {
+    await userEvent.setup().click(await screen.findByRole('menuitem', { name: 'Legend', hidden: true }));
+  });
+  return screen.findByRole('dialog', { name: 'Legend', hidden: true });
+}
+
+// Every tip the page sets, in whatever state a test takes it through, is a name: at most three words, and a second line only for a shortcut.
+let tips: TipWatch | undefined;
+beforeEach(() => {
+  tips = watchTips(document.body, { within: '[data-panes]', names: TIP_NAMES });
+});
+afterEach(() => {
+  expect(tips?.stop(), 'every tip on the page is a name').toEqual([]);
+});
+
+describe('the Graph page: the Legend', () => {
+  it('is one sheet behind the overflow menu of the toolbar, with no i button: a name for each mark, and a line of at most eight words for the few a name does not explain', async () => {
+    const made = mount();
+    await ready(made);
+
+    expect(screen.queryByRole('button', { name: 'About this page' })).toBeNull();
+    const legend = await openLegend();
+    const rows = Array.from(legend.querySelectorAll('[data-ov-part="list-row"]'));
+    expect(rows).toHaveLength(19);
+    let lines = 0;
+    for (const row of rows) {
+      const name = row.querySelector('[data-ov-part="title"]')?.textContent ?? '';
+      const line = row.querySelector('[data-ov-part="detail"]')?.textContent ?? '';
+      expect(wordsOf(name).length, name).toBeLessThanOrEqual(MAX_TIP_WORDS);
+      expect(wordsOf(line).length, line).toBeLessThanOrEqual(8);
+      lines += line === '' ? 0 : 1;
+    }
+
+    // A line for each mark reads as a manual.
+    expect(lines).toBeLessThanOrEqual(10);
+    expect(legend.querySelectorAll('h3')).toHaveLength(3);
+  });
+});
+
 describe('the Graph page', () => {
   it('draws three landmarks in the order a person reads them: what to find and filter, the graph, and the details', async () => {
     const made = mount();
@@ -119,9 +165,9 @@ describe('the Graph page', () => {
 
     // The canvas is a group named by what it draws, around what, and when.
     expect(screen.getByRole('group', { name: /^Graph, 3 resources and 2 relationships, centred on widgets w1\. 2 steps\. Showing now\./u })).toBeDefined();
-    // The toolbar repeats nothing the canvas says: no chip names the centre (the canvas's name does), and its controls are the select, the switch and the views.
+    // The toolbar repeats nothing the canvas says: no chip names the centre (the canvas's name does), and its controls are the select, the switch, the views and the overflow menu.
     expect(visible(/^Centred on/u)).toHaveLength(0);
-    expect(screen.getByRole('group', { name: 'Graph view' }).querySelector('[data-ov-shape]')).toBeNull();
+    expect(Array.from(screen.getByRole('group', { name: 'Graph view' }).querySelectorAll('[data-ov-shape]')).map((control) => control.getAttribute('aria-label'))).toEqual(['More']);
     // The switch of the filters is a line: its label and the switch at the two ends of one centred line, with no slot after it.
     const removed = within(regions[0]).getByRole('switch', { name: 'Show removed resources' });
     expect(removed.closest('[data-ov-layout]')?.getAttribute('data-ov-layout')).toBe('line');
@@ -139,10 +185,10 @@ describe('the Graph page', () => {
 
     expect(screen.getByText('History is off')).toBeDefined();
     expect(visible(/^Turn it on to record/u)).toHaveLength(0);
-    expect(document.querySelector('[data-ov-tip^="Turn it on to record"]')).not.toBeNull();
+    expect(screen.getByText('History is off').closest('[aria-describedby]')).toHaveAccessibleDescription(expect.stringMatching(/^Turn it on to record/u));
     expect(screen.queryByRole('complementary', { name: 'Details' })).toBeNull();
     await act(async () => {
-      await userEvent.setup().click(screen.getByRole('button', { name: 'Turn on history' }));
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Turn on' }));
     });
     expect(made.recorded.written).toEqual([{ plugin: PLUGIN, connection: 'north', on: true }]);
   });
@@ -157,7 +203,7 @@ describe('the Graph page', () => {
     expect(screen.getByText('History is off')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Turn on history' })).toBeNull();
     expect(visible(/^History is turned off/u)).toHaveLength(0);
-    expect(document.querySelector('[data-ov-tip^="History is turned off for every connection"]')).not.toBeNull();
+    expect(screen.getByText('History is off').closest('[aria-describedby]')).toHaveAccessibleDescription(expect.stringMatching(/^History is turned off for every connection/u));
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Open settings' }));
     });
@@ -186,7 +232,7 @@ describe('the Graph page', () => {
     });
 
     expect(screen.getByText('Read failed')).toBeDefined();
-    expect(screen.getByText('Read failed').closest('[data-ov-part="notice"]')?.getAttribute('data-ov-tip')).toBe('Too many reads are running.');
+    expect(screen.getByText('Read failed').closest('[data-ov-part="notice"]')).toHaveAccessibleDescription('Too many reads are running.');
     await act(async () => {
       await userEvent.setup().click(screen.getByRole('button', { name: 'Try again' }));
     });
@@ -221,7 +267,7 @@ describe('the Graph page', () => {
     await ready(made);
 
     const past = document.querySelector('[data-ov-part="notice"]');
-    expect(past?.getAttribute('data-ov-tip')).toBe('This is a past state of the graph, not what is there now.');
+    expect(past).toHaveAccessibleDescription(expect.stringContaining('This is a past state of the graph, not what is there now.'));
     expect(visible(/past state of the graph/u)).toHaveLength(0);
     expect(made.params().at).toBe(at);
     await act(async () => {
@@ -302,7 +348,7 @@ describe('the Graph page', () => {
       made.history.calls.find.at(-1)?.resolve(matches([match('widgets', 'aa', CHECKOUT)], 'c1', { partial: true, unobserved: [], unobservedTotal: 1 }));
       await settle();
     });
-    expect(screen.getByRole('img', { name: 'Partly observed' }).getAttribute('data-ov-tip')).toContain('Part of this kind was not observed at this time');
+    expect(screen.getByRole('img', { name: 'Partly observed' })).toHaveAccessibleDescription(expect.stringContaining('Part of this kind was not observed at this time'));
     expect(visible(/^Part of this kind/u)).toHaveLength(0);
 
     await act(async () => {
@@ -327,7 +373,7 @@ describe('the Graph page', () => {
     });
 
     expect(screen.queryByText('No matches')).toBeNull();
-    expect(screen.getByRole('img', { name: 'Still looking' }).getAttribute('data-ov-tip')).toContain('1 page read, and the history has not looked through everything yet.');
+    expect(screen.getByRole('img', { name: 'Still looking' })).toHaveAccessibleDescription(expect.stringContaining('1 page read, and the history has not looked through everything yet.'));
     expect(made.history.calls.find.map((call) => call.request.cursor)).toEqual(['', 'c1']);
   });
 
@@ -340,7 +386,7 @@ describe('the Graph page', () => {
       });
     }
 
-    expect(screen.getByRole('img', { name: 'Cut short' }).getAttribute('data-ov-tip')).toContain(`The search read ${String(FIND_ROUND_PAGES)} pages and stopped before it had looked through all of them.`);
+    expect(screen.getByRole('img', { name: 'Cut short' })).toHaveAccessibleDescription(expect.stringContaining(`The search read ${String(FIND_ROUND_PAGES)} pages and stopped before it had looked through all of them.`));
     expect(screen.queryByText('No matches')).toBeNull();
     expect(screen.queryByRole('img', { name: 'Still looking' })).toBeNull();
     await act(async () => {
@@ -423,7 +469,7 @@ describe('the Graph page', () => {
       await settle();
     });
 
-    expect(screen.getByRole('img', { name: /^Removed .+/u }).getAttribute('data-ov-tip')).toMatch(/It was removed .+\. What is drawn is what was recorded of it: it can’t be opened live\./u);
+    expect(screen.getByRole('img', { name: /^Removed .+/u })).toHaveAccessibleDescription(expect.stringMatching(/It was removed .+\. What is drawn is what was recorded of it: it can’t be opened live\./u));
   });
 
   it('names the tab for the resource it shows', () => {
@@ -460,7 +506,7 @@ describe('the Graph page', () => {
 
     const details = screen.getByRole('complementary', { name: 'Details' });
     expect(within(details).getByText('app.example/api-token')).toBeDefined();
-    expect(within(details).getByRole('img', { name: 'Recorded by name only' }).getAttribute('data-ov-tip')).toContain('their values are not kept');
+    expect(within(details).getByRole('img', { name: 'Value not kept' })).toHaveAccessibleDescription(expect.stringContaining('their values are not kept'));
     expect(within(details).queryByText('No labels are recorded.')).toBeNull();
   });
 
@@ -474,7 +520,7 @@ describe('the Graph page', () => {
     });
 
     const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(within(details).getByRole('img', { name: 'Sensitive' }).getAttribute('data-ov-tip')).toContain('only its identity and its relationships are recorded');
+    expect(within(details).getByRole('img', { name: 'Sensitive' })).toHaveAccessibleDescription(expect.stringContaining('only its identity and its relationships are recorded'));
     expect(within(details).queryByRole('heading', { name: 'Labels' })).toBeNull();
     expect(within(details).queryByRole('heading', { name: 'Recorded details' })).toBeNull();
   });
@@ -483,12 +529,12 @@ describe('the Graph page', () => {
     const made = mount({ params: { ...paramsOf(REQUEST), at: '1699999000000000' } });
     await ready(made, neighbourhood([node('widgets', 'w1', 0, 'live', CHECKOUT, true), node('sprockets', 's1', 1, 'removed', [], true)], [edge(0, 1)]));
 
-    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'Not recorded' }).getAttribute('data-ov-tip')).toContain('A relationship names this resource at this time, and the history holds no state of it');
+    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'Only referenced' })).toHaveAccessibleDescription(expect.stringContaining('the history holds no state of it'));
     await selectCentre();
 
     const details = screen.getByRole('complementary', { name: 'Details' });
-    expect(within(details).getAllByRole('img', { name: 'Not recorded' }).length).toBeGreaterThan(0);
-    expect(within(details).getByText('Not recorded')).toBeDefined();
+    expect(within(details).getAllByRole('img', { name: 'Only referenced' }).length).toBeGreaterThan(0);
+    expect(within(details).getByText('Only referenced')).toBeDefined();
     expect(within(details).queryByText('Reading what was recorded…')).toBeNull();
     expect(within(details).queryByRole('heading', { name: 'Labels' })).toBeNull();
     expect(made.history.calls.history).toHaveLength(0);
@@ -503,9 +549,9 @@ describe('the Graph page', () => {
 
     const kinds = within(screen.getByRole('list', { name: 'Kinds' }));
     expect(kinds.getAllByRole('img', { name: 'Recording' })).toHaveLength(2);
-    expect(kinds.getByRole('img', { name: 'Partial' })).toBeDefined();
-    expect(kinds.getByRole('img', { name: 'Details as last changed' })).toBeDefined();
-    expect(kinds.getByRole('img', { name: 'Not recorded' })).toBeDefined();
+    expect(kinds.getByRole('img', { name: 'Recorded as met' })).toBeDefined();
+    expect(kinds.getByRole('img', { name: 'As last changed' })).toBeDefined();
+    expect(kinds.getByRole('img', { name: 'No scope listing' })).toBeDefined();
   });
 });
 
@@ -521,10 +567,10 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
 
-    expect(screen.getByText('Nothing can be recorded')).toBeDefined();
+    expect(screen.getAllByText('Can’t record')).toHaveLength(2);
     expect(screen.getByText('Widget')).toBeDefined();
-    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getAllByRole('img', { name: 'Not recorded' })).toHaveLength(2);
-    expect(screen.getByText('Can’t record')).toBeDefined();
+    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getAllByRole('img').map((mark) => mark.getAttribute('aria-label'))).toEqual(['Over kind limit', 'No scope listing']);
+    expect(screen.getAllByText('Can’t record')).toHaveLength(2);
     expect(screen.queryByText('Not recording')).toBeNull();
   });
 
@@ -539,10 +585,10 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
 
-    expect(screen.getByText('No access to record')).toBeDefined();
+    expect(screen.getAllByText('No access')).toHaveLength(2);
     expect(screen.getByText('Widget')).toBeDefined();
     expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getAllByRole('img', { name: 'No access' })).toHaveLength(2);
-    expect(screen.getByText('No access')).toBeDefined();
+    expect(screen.getAllByText('No access')).toHaveLength(2);
     expect(screen.queryByText('Recording')).toBeNull();
     expect(screen.queryByText('Nothing can be recorded')).toBeNull();
   });
@@ -586,8 +632,8 @@ describe('the Graph page while the host has not started to record', () => {
       await settle();
     });
 
-    expect(screen.getByText('No access to record')).toBeDefined();
-    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getByRole('img', { name: 'Partial' })).toBeDefined();
+    expect(screen.getAllByText('No access')).toHaveLength(2);
+    expect(within(screen.getByRole('list', { name: 'Kinds of this connection' })).getByRole('img', { name: 'Partly listed' })).toBeDefined();
     expect(screen.queryByText('Recording')).toBeNull();
     cleanup();
 
@@ -722,9 +768,9 @@ describe('the Graph page: the axis and what was left out', () => {
       await settle();
     });
 
-    const off = screen.getByRole('img', { name: 'Choose a resource to see when it changed' });
-    expect(off.getAttribute('data-ov-tip')).toBe('Choose a resource to see when it changed');
-    expect(screen.queryByText('Choose a resource to see when it changed')).toBeNull();
+    const off = screen.getByRole('img', { name: 'Choose a resource' });
+    expect(off.getAttribute('data-ov-tip')).toBe('Choose a resource');
+    expect(screen.queryByText('Choose a resource')).toBeNull();
     expect(screen.queryByText(/could not be read/u)).toBeNull();
   });
 
@@ -777,7 +823,7 @@ describe('the Graph page: what the history could not date', () => {
       await settle();
     });
 
-    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('img', { name: 'Removed' }).getAttribute('data-ov-tip')).toMatch(/It was removed some time between .+ and .+\./u);
+    expect(within(screen.getByRole('complementary', { name: 'Details' })).getByRole('img', { name: /^Removed / })).toHaveAccessibleDescription(expect.stringMatching(/It was removed some time between .+ and .+\./u));
   });
 
   it('lists a change found after a gap as found after a gap, time unknown, in the axis as a list', async () => {
@@ -802,7 +848,7 @@ describe('the Graph page: what the history could not date', () => {
       await settle();
     });
 
-    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'Times approximate' }).getAttribute('data-ov-tip')).toContain('The history did not read every gap in what it observed for this range');
+    expect(within(screen.getByRole('group', { name: 'Graph status' })).getByRole('img', { name: 'Times approximate' })).toHaveAccessibleDescription(expect.stringContaining('The history did not read every gap in what it observed for this range'));
   });
 });
 
@@ -833,12 +879,9 @@ describe('the Graph page: the History view', () => {
     const pane = within(screen.getByRole('complementary', { name: 'Version details' }));
     expect(pane.getByRole('heading', { name: 'Changed' })).toBeDefined();
     expect(pane.getByText('Current version')).toBeDefined();
-    expect(pane.getAllByRole('img', { name: /Recorded by name only/u }).length).toBeGreaterThan(0);
-    // What a version does not hold is the Guide's: it is not on the pane.
+    expect(pane.getAllByRole('img', { name: /Value not kept/u }).length).toBeGreaterThan(0);
+    // What a version does not hold is said nowhere on the pane.
     expect(visible(/does not hold the relationships/u)).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'About this page' }));
-    const guide = screen.getAllByRole('dialog', { hidden: true }).find((dialog) => dialog.getAttribute('aria-label') === 'About this page');
-    expect(guide?.textContent).toContain('A version does not hold the relationships of the resource');
   });
 
   it('says the first version recorded has nothing before it to compare with, by a glyph and two words, when it is chosen', async () => {
@@ -849,7 +892,7 @@ describe('the Graph page: the History view', () => {
 
     const pane = within(screen.getByRole('complementary', { name: 'Version details' }));
     expect(pane.getByText('First version')).toBeDefined();
-    expect(pane.getByText('First version').closest('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Nothing was recorded before it, so there is nothing to compare it with.');
+    expect(pane.getByText('First version').closest('[aria-describedby]')).toHaveAccessibleDescription('Nothing was recorded before it, so there is nothing to compare it with.');
     expect(visible(/Nothing was recorded before it/u)).toHaveLength(0);
     expect(pane.queryByRole('heading', { name: 'Details' })).toBeNull();
   });
@@ -1004,7 +1047,7 @@ describe('the Graph page: no sentence in the History view', () => {
 
   it('marks a bound on the history’s work and gaps that were left out beside the name, and not as a sentence', async () => {
     await inHistory(scanned(versions([version('1699999000000000', '')])));
-    expect(screen.getByRole('img', { name: 'Times approximate' }).getAttribute('data-ov-tip')).toContain('The history did not read every gap');
+    expect(screen.getByRole('img', { name: 'Times approximate' })).toHaveAccessibleDescription(expect.stringContaining('The history did not read every gap'));
     noProse();
   });
 });
@@ -1052,17 +1095,13 @@ describe('the Graph page: the comparison of two times', () => {
     }
   });
 
-  it('says what is compared in the details popover, and draws no note over the graph', async () => {
+  it('draws no note over the graph, and the Legend names the marks of a comparison', async () => {
     await comparing();
 
-    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Dismiss this note' })).toBeNull();
     expect(document.querySelector('[data-ov-part="notice"]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'About this page' }));
-
-    // The popover is in the top layer, which the test environment draws as hidden: it is found by its label.
-    const dialog = screen.getAllByRole('dialog', { hidden: true }).find((candidate) => candidate.getAttribute('aria-label') === 'About this page');
-    expect(within(dialog!).getByText(/^A comparison reads what is around the centre at the earlier time and at the later one/u)).toBeDefined();
+    const legend = await openLegend();
+    expect(within(legend).getByText('Added, removed, changed')).toBeDefined();
   });
 
   it('says no change was found, and not that nothing changed, when part of what it compares was not observed; and that nothing changed only when all of it was', async () => {
@@ -1071,7 +1110,7 @@ describe('the Graph page: the comparison of two times', () => {
 
     expect(screen.getByText('No change found')).toBeDefined();
     expect(screen.queryByText('Nothing changed')).toBeNull();
-    expect(screen.getByRole('img', { name: 'Not known: 1' }).getAttribute('data-ov-tip')).toContain('1 resource is drawn as last known, with no mark');
+    expect(screen.getByRole('img', { name: 'Not known: 1' })).toHaveAccessibleDescription(expect.stringContaining('1 resource is drawn as last known, with no mark'));
 
     cleanup();
     const seen = await comparing({ then: THEN, now: THEN, changes: changePage() });

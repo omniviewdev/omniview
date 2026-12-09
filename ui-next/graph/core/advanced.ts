@@ -1,6 +1,6 @@
 import type { BadgeProps, StatusSummaryItem } from '@omniviewdev/kit';
 import type { GraphHistoryCatalog, GraphHistoryCatalogEntry } from '@omniviewdev/runtime/models';
-import { CATALOGUE, FAILURE, relationshipTitle, relationshipWord, STATEMENT, STATUS_LINE } from '../words';
+import { BANNER, CATALOGUE, causeName, FAILURE, limitsName, relationshipTitle, relationshipWord, STATEMENT, STATUS_LINE } from '../words';
 import type { Carrier } from './carriers';
 import type { Join } from './joins';
 import { STATEMENT_ROWS, type GraphSnapshot } from './model';
@@ -188,7 +188,7 @@ export function statementNotesOf(state: GraphSnapshot, say: Say): readonly State
   const { view, sent, changed } = state.advanced;
   const notes: StatementNote[] = [];
   if (changed && view.kind !== 'idle' && view.kind !== 'running' && view.kind !== 'cancelled') {
-    notes.push({ id: 'changed', tone: 'info', title: STATEMENT.marks.changed.label, message: STATEMENT.marks.changed.detail });
+    notes.push({ id: 'changed', tone: 'info', title: STATEMENT.marks.changed.label, message: STATEMENT.marks.changed.description });
   }
 
   if (view.kind !== 'ready') {
@@ -199,17 +199,18 @@ export function statementNotesOf(state: GraphSnapshot, say: Say): readonly State
   notes.push(...kindNotesOf(state));
   if (meta.cut.length > 0) {
     const answer = { rows: view.envelope.rows.length, limit: meta.maxRows ?? STATEMENT_ROWS };
-    notes.push({ id: 'cut', tone: 'warning', title: STATEMENT.note.cutTitle, message: unique(meta.cut.map((cause) => STATEMENT.cut(cause, answer))).join(' ') });
+    notes.push({ id: 'cut', tone: 'warning', title: limitsName(unique(meta.cut.map(causeName))), message: unique(meta.cut.map((cause) => STATEMENT.cut(cause, answer))).join(' ') });
   }
 
   if (meta.partial || meta.unobserved.length > 0) {
     const kinds = unique(meta.unobserved.map((population) => state.kindName(population.kind)));
     const listed = kinds.slice(0, MOST_KINDS);
+    const others = kinds.length > listed.length || meta.unobservedTotal > meta.unobserved.length;
     notes.push({
       id: 'partial',
       tone: 'warning',
-      title: STATEMENT.note.partialTitle,
-      message: listed.length === 0 ? STATEMENT.note.partialUnnamed : STATEMENT.note.partial(listed, kinds.length > listed.length || meta.unobservedTotal > meta.unobserved.length),
+      title: listed.length === 0 ? STATEMENT.note.partialTitle : BANNER.notObserved(listed, others),
+      message: listed.length === 0 ? STATEMENT.note.partialUnnamed : STATEMENT.note.partial(listed, others),
     });
   }
 
@@ -249,12 +250,12 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly st
   const limit = noted('limit');
   const marks: BadgeProps[] = [];
   if (partial !== undefined) {
-    marks.push({ icon: 'circle-half', tone: 'warning', label: partial.title, detail: partial.message });
+    marks.push({ icon: 'circle-half', tone: 'warning', label: partial.title, description: partial.message });
   }
 
   if (limit !== undefined) {
     // The number the statement's own LIMIT held the answer to: the rows it has.
-    marks.push({ icon: 'sliders-horizontal', count: rows.length, label: limit.title, detail: limit.message });
+    marks.push({ icon: 'sliders-horizontal', count: rows.length, label: limit.title, description: limit.message });
   }
 
   if (marks.length === 0 && cut === undefined) {
@@ -265,13 +266,13 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly st
   // when no row is counted. It follows the mark of completeness: that nothing was left out is still true.
   const { boundedRows } = view.envelope;
   if (boundedRows > 0 || meta.boundedInstants) {
-    const detail = [boundedRows > 0 ? STATEMENT.marks.ranges.rows : '', meta.boundedInstants ? STATEMENT.marks.ranges.instants : ''].filter((sentence) => sentence !== '').join(' ');
-    marks.push({ range: true, ...(boundedRows > 0 ? { count: boundedRows } : {}), label: STATEMENT.marks.ranges.label, detail });
+    const description = [boundedRows > 0 ? STATEMENT.marks.ranges.rows : '', meta.boundedInstants ? STATEMENT.marks.ranges.instants : ''].filter((sentence) => sentence !== '').join(' ');
+    marks.push({ range: true, ...(boundedRows > 0 ? { count: boundedRows } : {}), label: STATEMENT.marks.ranges.label, description });
   }
 
-  // A cut is the count itself, `5+` in the warning tone, with its sentence for a tip: a glyph beside it would say the same again.
+  // A cut is the count itself, `5+` in the warning tone, with the name of the bound for a tip: a glyph beside it would say the same again.
   const more = meta.cut.length > 0 || meta.limitReached;
-  const total: StatusSummaryItem = { value: more ? `${count.value}+` : count.value, label: count.label, ...(cut === undefined ? {} : { tone: 'warning' as const, detail: cut.message }) };
+  const total: StatusSummaryItem = { value: more ? `${count.value}+` : count.value, label: count.label, ...(cut === undefined ? {} : { tone: 'warning' as const, detail: cut.title }) };
   const start: StatusSummaryItem[] = [total, ...marks.map((badge): StatusSummaryItem => ({ badge }))];
   const asOf = meta.asOf === '' ? undefined : say.moment(meta.asOf);
   const end: StatusSummaryItem[] = [];
@@ -285,7 +286,7 @@ export function statementFooterOf(state: GraphSnapshot, say: Say): { readonly st
 
   const instant = noted('instant');
   if (instant !== undefined) {
-    end.push({ badge: { icon: 'clock', label: instant.title, detail: instant.message } });
+    end.push({ badge: { icon: 'clock', label: instant.title, description: instant.message } });
   }
 
   end.push({ text: STATUS_LINE.readIn(view.took), tone: 'muted' });

@@ -110,20 +110,16 @@ describe('the place of a resource', () => {
 });
 
 describe('the tip of a cell', () => {
-  it('says a resource in full: what the cell calls it, the token the history names its kind by, and each dimension of its scope on a line of its own', () => {
-    expect(tipOf(cells({ node: 3 })[0] ?? { tag: 'null' }, read)).toBe('sprockets gamma\nKind: sprockets\nBay: east wing\nZone: a&b');
-    expect(tipOf(cells({ node: 0 })[0] ?? { tag: 'null' }, read)).toBe('Widget alpha\nKind: widgets\nRegion: checkout');
-    expect(tipOf(cells({ node: 4 })[0] ?? { tag: 'null' }, read)).toBe('Widget delta\nKind: widgets');
+  it('names the kind of a resource by the token the history names it by', () => {
+    expect(tipOf(cells({ node: 3 })[0] ?? { tag: 'null' })).toBe('Kind: sprockets');
+    expect(tipOf(cells({ node: 0 })[0] ?? { tag: 'null' })).toBe('Kind: widgets');
+    expect(tipOf(cells({ node: 4 })[0] ?? { tag: 'null' })).toBe('Kind: widgets');
   });
 
-  it('says each end of a relationship in full, in the order the cell reads them, one block after the other', () => {
-    expect(tipOf(cells({ edge: 3 })[0] ?? { tag: 'null' }, read)).toBe('sprockets beta\nKind: sprockets\nRegion: checkout\n\nWidget alpha\nKind: widgets\nRegion: checkout');
-    expect(tipOf(cells({ edge: 5 })[0] ?? { tag: 'null' }, read)).toBe('Widget alpha\nKind: widgets\nRegion: south\n\nWidget alpha\nKind: widgets\nRegion: checkout');
-  });
-
-  it('is none for a cell that is neither a resource nor a relationship: they say all they hold', () => {
-    expect(tipOf(cells({ string: 'x' })[0] ?? { tag: 'null' }, read)).toBeUndefined();
-    expect(tipOf(cells({ path: { nodes: [1, 0], edges: [0] } })[0] ?? { tag: 'null' }, read)).toBeUndefined();
+  it('is none for a cell that is not a resource: a relationship says all it holds, and so does every other', () => {
+    expect(tipOf(cells({ edge: 3 })[0] ?? { tag: 'null' })).toBeUndefined();
+    expect(tipOf(cells({ string: 'x' })[0] ?? { tag: 'null' })).toBeUndefined();
+    expect(tipOf(cells({ path: { nodes: [1, 0], edges: [0] } })[0] ?? { tag: 'null' })).toBeUndefined();
   });
 });
 
@@ -211,12 +207,12 @@ describe('the mark of a cell whose time is only a bound', () => {
   };
 
   it('is a tilde named for the range the resource began in, with the reason as its tip', () => {
-    expect(markOf({ node: 0 })).toEqual({ range: true, label: `Began between ${say.moment(instantOfWire(GAP) ?? '')} and ${say.moment(instantOfWire('2026-11-17T02:14:00.000000Z') ?? '')}`, detail: 'Found after a gap in what was observed, so the time is not known more closely.' });
+    expect(markOf({ node: 0 })).toEqual({ range: true, label: `Began ~ ${say.moment(instantOfWire(GAP) ?? '')} – ${say.moment(instantOfWire('2026-11-17T02:14:00.000000Z') ?? '')}`, description: 'Found after a gap in what was observed, so the time is not known more closely.' });
   });
 
   it('says both ends of a relationship that began and ended after a gap, in the order they happen', () => {
     expect(markOf({ edge: 0 })?.label).toBe(
-      `Began between ${say.moment(instantOfWire(GAP) ?? '')} and ${say.moment(instantOfWire('2026-11-17T02:15:00.000000Z') ?? '')}. Ended between ${say.moment(instantOfWire('2026-11-17T02:30:00.000000Z') ?? '')} and ${say.moment(instantOfWire('2026-11-17T02:40:00.000000Z') ?? '')}`,
+      `Began ~ ${say.moment(instantOfWire(GAP) ?? '')} – ${say.moment(instantOfWire('2026-11-17T02:15:00.000000Z') ?? '')}, Ended ~ ${say.moment(instantOfWire('2026-11-17T02:30:00.000000Z') ?? '')} – ${say.moment(instantOfWire('2026-11-17T02:40:00.000000Z') ?? '')}`,
     );
   });
 

@@ -2,7 +2,7 @@ import { Button, Notice } from '@omniviewdev/kit';
 import type { Banner } from '../core/present';
 import styles from './Page.module.css';
 
-// What the page says about what it draws, over the view: at most one banner (`present.ts` hands over one), a time or a few words and the way out. Its sentence is the notice's description, off the page. What a button does is the view's (`run`).
+// What the page says about what it draws, over the view: at most one banner (`present.ts` hands over one), a time or a few words and the way out. What stands after the title is a value (the moment the graph is as of, when the history starts, the kinds that were not observed). Its sentence is the notice's description, for assistive technology: a banner has no tip. What a button does is the view's (`run`).
 
 function BannerView<Action extends string>({ banner, run }: { readonly banner: Banner<Action>; readonly run: (action: Action) => void }) {
   return (
@@ -28,7 +28,9 @@ function BannerView<Action extends string>({ banner, run }: { readonly banner: B
           </>
         )
       }
-    />
+    >
+      {banner.message}
+    </Notice>
   );
 }
 

@@ -6,7 +6,7 @@ import { Marks } from './Marks';
 import styles from './Page.module.css';
 
 // What the history recorded of a resource at one time: its labels (those it holds by name only are listed apart, behind a lock) and the facts of its kind. The inspector of the graph and the version pane of the History view both draw it. It says no sentence: a kind that is
-// sensitive is a shield, labels held by name only are a lock, details as of the last change are a half circle, and each has its sentence as its tip.
+// sensitive is a shield, labels held by name only are a lock, details as of the last change are a half circle, and each has its name as its tip.
 
 /** `kindDetails`: what the history records of this kind. A kind recorded with no labels or facts has no such section, and a kind that is sensitive has a shield and nothing else. */
 export function RecordedFacts({ recorded, kindDetails }: { readonly recorded: Recorded; readonly kindDetails: GraphHistoryDetails | undefined }) {

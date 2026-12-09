@@ -35,11 +35,6 @@ function nameOf(end: EnvelopeEnd, read: Reading): string {
   return place === '' ? name : `${name} ${CELL.place(place)}`;
 }
 
-/** The whole address of a resource, one line each, for the tip of a cell that says only its name and its place: what the cell calls it, the token the history names its kind by, and each dimension of its scope. */
-function addressText(end: EnvelopeEnd, read: Reading): string {
-  return [CELL.resource(read.kindName(end.kind), end.name), CELL.address.kind(end.kind), ...scopeOf(end.scope).map((entry) => CELL.address.place(entry.dimension, entry.value))].join('\n');
-}
-
 /** A relationship as a cell says it: the resource it starts from, the words, and the resource it ends at. */
 export type Sentence = { readonly from: EnvelopeEnd; readonly words: string; readonly to: EnvelopeEnd };
 
@@ -135,31 +130,22 @@ export function addressOf(node: EnvelopeNode, provider: string): ResourceAddress
 }
 
 /**
- * The mark of a cell that holds a resource or a relationship whose time is only a bound: a tilde, as the lists draw one, with the range as its name (what the cell's own state says: it began, or ended, some time between two moments) and the reason as
- * its tip. A cell that holds several (a list, a map, a path) says how many carry one. None for a cell that holds none: a time that was seen as it happened is drawn as it always was.
+ * The mark of a cell that holds a resource or a relationship whose time is only a bound: a tilde, as the lists draw one, with the range as its name (what the cell's own state says: it began, or ended, some time between two moments), which is the whole of its tip, and the
+ * reason for assistive technology. A cell that holds several (a list, a map, a path) says how many carry one. None for a cell that holds none: a time that was seen as it happened is drawn as it always was.
  */
 export function rangeMarkOf(cell: Cell, read: Reading): BadgeProps | undefined {
   const bounds = cell.tag === 'node' ? cell.node.bounds : cell.tag === 'edge' ? cell.edge.bounds : [];
   if (bounds.length > 0) {
-    return { range: true, label: bounds.map((bound) => CELL.range[bound.end](read.say.moment(bound.after), read.say.moment(bound.by))).join('. '), detail: CELL.range.detail };
+    return { range: true, label: bounds.map((bound) => CELL.range[bound.end](read.say.moment(bound.after), read.say.moment(bound.by))).join(', '), description: CELL.range.description };
   }
 
   const count = boundsIn(cell);
-  return count === 0 ? undefined : { range: true, count, label: CELL.range.some, detail: CELL.range.detail };
+  return count === 0 ? undefined : { range: true, count, label: CELL.range.some, description: CELL.range.description };
 }
 
-/** What the tip of a cell says in full: the address of the resource a cell is, and of each end of a relationship, in the order the cell reads them. None for a cell that says all it holds. */
-export function tipOf(cell: Cell, read: Reading): string | undefined {
-  if (cell.tag === 'node') {
-    return addressText(cell.node, read);
-  }
-
-  if (cell.tag === 'edge') {
-    const { from, to } = sentenceOf(cell.edge);
-    return `${addressText(from, read)}\n\n${addressText(to, read)}`;
-  }
-
-  return undefined;
+/** What the tip of a cell says: the token the history names the kind of a resource by, which a statement names it with (the rest of what a resource is, its name, its kind and its place, is in the cell). None for a cell that says all it holds, and for a relationship, whose cell says both of its ends. */
+export function tipOf(cell: Cell): string | undefined {
+  return cell.tag === 'node' ? CELL.kindToken(cell.node.kind) : undefined;
 }
 
 /** Where a link to a resource of an answer goes: the Explore view of the page, centred on it, at the instant the answer is as of (now for an answer that was read now). */

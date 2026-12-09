@@ -305,7 +305,38 @@
     font-size: var(--ov-fs-12);
   }
 
-  /* What the details popover draws beside a sentence: the hatch of a time nobody observed, and the rings of the canvas, as they are drawn there. */
+  /* Recording in the rail: the dot and its word on one line. */
+  .recording {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+    line-height: var(--ov-lh-16);
+    white-space: nowrap;
+  }
+
+  /* The Legend: its sections, one above the other, each a heading over its rows. */
+  .legend {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    min-inline-size: 0;
+  }
+
+  /* The mark of a row of the Legend: one width for every mark, so that the names of every section start at the same place. */
+  .legendMark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 40px;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-size: var(--ov-fs-12);
+  }
+
+  /* What the Legend draws beside a name: the hatch of a time nobody observed, and the rings of the canvas, as they are drawn there. */
   .swatch {
     display: inline-block;
     box-sizing: border-box;
@@ -327,7 +358,7 @@
   .swatch[data-graph-swatch='frame'] {
     border: 3px solid transparent;
     background:
-      linear-gradient(var(--ov-bg-popup), var(--ov-bg-popup)) padding-box,
+      linear-gradient(var(--ov-surface-sheet), var(--ov-surface-sheet)) padding-box,
       repeating-linear-gradient(135deg, var(--ov-warning-border) 0 1px, transparent 1px 4px) border-box;
     outline: 1px solid var(--ov-warning-border);
     outline-offset: -1px;

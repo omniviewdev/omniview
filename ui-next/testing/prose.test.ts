@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expectNoProse, MAX_NOTICE_WORDS, MAX_WORDS, proseOf, wordsOf } from './prose';
+import { expectNoProse, MAX_NOTICE_WORDS, MAX_TIP_WORDS, MAX_WORDS, proseOf, tipProse, watchTips, wordsOf } from './prose';
 
 // The guard of the less-text rule, read against pages written by hand: what a surface may say (names, values, numbers, times, labels of a few words) passes, and a sentence does not, wherever it is put on the page.
 
@@ -92,5 +92,161 @@ describe('proseOf', () => {
     inside.innerHTML = '<span>Fine</span>';
     outside.append(inside);
     expect(proseOf(inside)).toEqual([]);
+  });
+});
+
+describe('wordsOf with the names of the caller', () => {
+  it('does not count a name that the caller lists, of one word or of several, and counts the words around it', () => {
+    expect(wordsOf('Not observed: Widget, Gadget', ['Widget', 'Gadget'])).toEqual(['Not', 'observed']);
+    expect(wordsOf('Not recorded: Runs on', ['Runs on', 'Runs'])).toEqual(['Not', 'recorded']);
+    expect(wordsOf('Not observed: Widget, Gadget')).toEqual(['Not', 'observed', 'Widget', 'Gadget']);
+  });
+
+  it('takes out whole words only: a name inside another word is not taken out', () => {
+    expect(wordsOf('Widgets', ['Widget'])).toEqual(['Widgets']);
+    expect(wordsOf('A.b (c)', ['A.b'])).toEqual(['c']);
+  });
+
+  it('applies to the visible text too', () => {
+    const root = page('<p>Widget Gadget Sprocket Cog Dial</p>');
+    expect(proseOf(root)).toHaveLength(1);
+    expect(proseOf(root, { names: ['Widget', 'Gadget', 'Sprocket', 'Cog', 'Dial'] })).toEqual([]);
+  });
+});
+
+describe('tips', () => {
+  const surface = (tips: string): HTMLElement => page(`<div>${tips}</div>`);
+
+  it('reads no tip unless the caller asks: a surface that does not follow the rule of names has not asked', () => {
+    const root = surface('<span data-ov-tip="A sentence that goes on and on and says a good deal">x</span>');
+    expect(proseOf(root)).toEqual([]);
+    expect(proseOf(root, { tips: true })).toHaveLength(1);
+  });
+
+  it('passes a tip that is a name: at most three words, the values it holds, and a shortcut that the trigger names', () => {
+    const root = surface(
+      [
+        '<span data-ov-tip="Partly observed">a</span>',
+        '<span data-ov-tip="Not observed \u00b7 16 min \u00b7 Dec 4, 14:33 \u2013 Dec 4, 14:50">b</span>',
+        '<span data-ov-tip="Removed Dec 4, 14:24">c</span>',
+        '<span data-ov-tip="Run\n\u2318\u21b5" data-ov-tip-shortcut="\u2318\u21b5">d</span>',
+        '<span data-ov-tip="Kind: acme:/widgets">e</span>',
+      ].join(''),
+    );
+    expect(proseOf(root, { tips: true })).toEqual([]);
+    expectNoProse(root, { tips: true });
+  });
+
+  it(`fails a tip of more than ${String(MAX_TIP_WORDS)} words, and names its first line with its words`, () => {
+    const root = surface('<span data-ov-tip="Choose a resource to see when it changed">x</span>');
+    const found = proseOf(root, { tips: true });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ kind: 'tip', text: 'Choose a resource to see when it changed', words: 8, limit: MAX_TIP_WORDS });
+    expect(() => {
+      expectNoProse(root, { tips: true });
+    }).toThrow(/a tip of 8 words \(at most 3\): "Choose a resource to see when it changed"/u);
+  });
+
+  it('fails a second line that is not the shortcut the trigger names: a sentence, a shortcut it does not name, and a line after the shortcut', () => {
+    const second = proseOf(surface('<span data-ov-tip="Partly observed\nThe rest is unknown.">x</span>'), { tips: true });
+    expect(second).toHaveLength(1);
+    expect(second[0]).toMatchObject({ kind: 'tip-line', text: 'The rest is unknown.' });
+    expect(() => {
+      expectNoProse(surface('<span data-ov-tip="Partly observed\nThe rest is unknown.">x</span>'), { tips: true });
+    }).toThrow(/a tip with a second line that is not its shortcut: "The rest is unknown\."/u);
+    // A chord that the trigger does not name is a second line like any other: only a trigger that says what its chord is has one.
+    expect(proseOf(surface('<span data-ov-tip="Run\n\u2318\u21b5">x</span>'), { tips: true })).toHaveLength(1);
+    // The shortcut is the last line.
+    expect(proseOf(surface('<span data-ov-tip="Run\n\u2318\u21b5\nMore." data-ov-tip-shortcut="\u2318\u21b5">x</span>'), { tips: true }).map((entry) => entry.text)).toEqual(['\u2318\u21b5', 'More.']);
+  });
+
+  it('does not count the names the caller lists, so that a tip may name the kinds it speaks of', () => {
+    const root = surface('<span data-ov-tip="Not observed: Widget, Gadget, Sprocket">x</span>');
+    expect(proseOf(root, { tips: true })).toHaveLength(1);
+    expect(proseOf(root, { tips: true, names: ['Widget', 'Gadget', 'Sprocket'] })).toEqual([]);
+  });
+
+  it('reads a tip in a dialog and in a popover, where the text is not read, but not one that is hidden, marked as data or in what the caller ignores', () => {
+    const long = 'data-ov-tip="A sentence that goes on and on and says a good deal"';
+    const root = surface(
+      [`<div role="dialog"><span ${long}>a</span></div>`, `<div popover><span ${long}>b</span></div>`, `<div hidden><span ${long}>c</span></div>`, `<p data-ov-prose="data"><span ${long}>d</span></p>`, `<div class="editor"><span ${long}>e</span></div>`].join(''),
+    );
+    expect(proseOf(root, { tips: true, ignore: '.editor' }).map((entry) => entry.element.textContent)).toEqual(['a', 'b']);
+  });
+});
+
+describe('watchTips', () => {
+  const tip = (text: string): HTMLElement => {
+    const element = document.createElement('span');
+    element.setAttribute('data-ov-tip', text);
+    return element;
+  };
+
+  it('reads the tips that stand and every tip set while it watches, a tip that a later render replaced too, and returns each fault once', () => {
+    const root = page('<div></div>');
+    root.append(tip('A sentence that stands before the watch begins'));
+    const watch = watchTips(root);
+    const early = tip('Fine');
+    root.append(early, tip('A sentence that is set and then removed again'));
+    root.lastElementChild?.remove();
+    early.setAttribute('data-ov-tip', 'A sentence that replaces the name of a tip');
+    root.append(tip('A sentence that is set and then removed again'));
+    expect(
+      watch
+        .stop()
+        .map((entry) => entry.text)
+        .sort(),
+    ).toEqual(['A sentence that is set and then removed again', 'A sentence that replaces the name of a tip', 'A sentence that stands before the watch begins']);
+  });
+
+  it('says nothing for tips that are names, and stops reading when it is stopped', () => {
+    const root = page('<div></div>');
+    const watch = watchTips(root);
+    root.append(tip('Partly observed'));
+    expect(watch.stop()).toEqual([]);
+    root.append(tip('A sentence set after the watch was stopped'));
+    expect(watch.stop()).toEqual([]);
+  });
+
+  it('is limited to what is inside the element it is told of, and leaves out what the caller ignores and what is not drawn', () => {
+    const root = page('<div data-part="page"></div><div data-part="window"></div>');
+    const watch = watchTips(root, { within: '[data-part="page"]', ignore: '.editor' });
+    const sentence = 'A sentence that goes on and on and says a good deal';
+    root.querySelector('[data-part="page"]')?.append(tip(sentence));
+    root.querySelector('[data-part="window"]')?.append(tip('Another sentence that goes on and on and says a deal'));
+    const editor = document.createElement('div');
+    editor.className = 'editor';
+    editor.append(tip('A sentence of the editor that goes on and on'));
+    root.querySelector('[data-part="page"]')?.append(editor);
+    expect(watch.stop().map((entry) => entry.text)).toEqual([sentence]);
+  });
+
+  it('uses the names of the caller', () => {
+    const root = page('<div></div>');
+    const watch = watchTips(root, { names: ['Widget', 'Gadget'] });
+    root.append(tip('Not observed: Widget, Gadget'));
+    expect(watch.stop()).toEqual([]);
+  });
+});
+
+// A time, a number, a code and a name of the page are values, not words: a tip that holds one is still a name, and a tip of four words is not one whatever values stand beside them.
+describe('a tip that holds a value', () => {
+  const read = (text: string, names?: readonly string[]) => {
+    const element = document.createElement('span');
+    element.setAttribute('data-ov-tip', text);
+    return tipProse(element, names);
+  };
+
+  it('counts the words of a tip, and not its times, numbers, codes or names', () => {
+    expect(read('Removed Nov 14, 13:26:40')).toEqual([]);
+    expect(read('Began ~ Nov 17, 02:00:00 – Nov 17, 02:15:00')).toEqual([]);
+    expect(read('Not observed · Nov 5, 00:00 – Nov 7, 00:00')).toEqual([]);
+    expect(read('Not observed: Widget, Gadget', ['Widget', 'Gadget'])).toEqual([]);
+    expect(read('Limit: 250')).toEqual([]);
+  });
+
+  it('refuses four words, whatever values stand beside them', () => {
+    expect(read('Removed a long time ago, Nov 14, 13:26:40')).toHaveLength(1);
+    expect(read('Not observed: Widget, Gadget, Cog')).toHaveLength(1);
   });
 });

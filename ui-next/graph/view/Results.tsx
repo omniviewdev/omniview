@@ -5,7 +5,7 @@ import { cellText, isNumeric, linkOf, placeOf, rangeMarkOf, rowsOf, sentenceOf, 
 import { CELL, STATEMENT } from '../words';
 
 // The rows of an answer to a statement, as a table whose columns are the answer's. A cell says what it holds in its own way: a resource is a link to it (the Explore view, at the instant the answer is as of), a label recorded by name only is a lock, a value that is not
-// there is the dash that is named for what is missing, and a value this version cannot show is a dotted circle. Each glyph is named, and its sentence is its tip. Nothing is drawn as empty that is not.
+// there is the dash that is named for what is missing, and a value this version cannot show is a dotted circle. Each glyph is named, and a tip is a name: the one tip of a cell is the kind token of a resource, the word a statement says it by. Nothing is drawn as empty that is not.
 
 /** A resource at an end of a relationship, as the sentence names it: its kind and its name, and where it is, muted. */
 function End({ end, read }: { readonly end: EnvelopeEnd; readonly read: Reading }) {
@@ -58,7 +58,7 @@ function CellView({ cell, type, read, link }: CellProps) {
   if (cell.tag === 'node') {
     const target = linkOf(cell.node, link);
     return (
-      <Text as="span" {...tip(tipOf(cell, read))}>
+      <Text as="span" {...tip(tipOf(cell))}>
         {target === undefined ? (
           cell.node.name
         ) : (
@@ -77,7 +77,7 @@ function CellView({ cell, type, read, link }: CellProps) {
   if (cell.tag === 'edge') {
     const { from, words, to } = sentenceOf(cell.edge);
     return (
-      <Text as="span" {...tip(tipOf(cell, read))}>
+      <Text as="span">
         <End end={from} read={read} /> {words} <End end={to} read={read} />
         <RangeMark cell={cell} read={read} />
       </Text>
