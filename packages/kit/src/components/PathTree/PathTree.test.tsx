@@ -65,8 +65,8 @@ describe('PathTree slots', () => {
     );
     const [first, second] = items();
     const parts = first ? [...(rowOf(first)?.children ?? [])].map((child) => child.getAttribute('data-ov-part')) : [];
-    expect(parts).toEqual(['lead', 'label', 'trail']);
-    expect(second ? [...(rowOf(second)?.children ?? [])].map((child) => child.getAttribute('data-ov-part')) : []).toEqual(['label']);
+    expect(parts).toEqual(['indent', 'lead', 'label', 'trail']);
+    expect(second ? [...(rowOf(second)?.children ?? [])].map((child) => child.getAttribute('data-ov-part')) : []).toEqual(['indent', 'label']);
   });
 
   it('leaves what the slots hold interactive: a button in the trail is a button', () => {
@@ -102,7 +102,7 @@ describe('PathTree tips', () => {
 
 describe('PathTree names', () => {
   it('reads a path once, whole, as its label: a long one is cut by its looks, not in its text', () => {
-    const long = '/var/lib/containers/storage/overlay-layers/0123456789abcdef0123456789abcdef';
+    const long = '/var/lib/containers/storage/overlay-layers/layer-7d8c6f49b-x7k2m';
     render(tree([{ path: long }]));
     const [item] = items();
     expect(item ? labelOf(item) : undefined).toBe(long);
@@ -155,21 +155,25 @@ describe('the PathTree stylesheet', () => {
 
   it('indents each level by 16 px and draws a guide in each level of the indent, in the subtle edge colour, on both sides of writing', () => {
     expect(declarationsOf(css, '.root')['--_step']).toBe('16px');
-    const guides = cssRules(css).filter((entry) => entry.selector.includes('::before') && entry.declarations['background-image'] !== undefined);
-    expect(guides).toHaveLength(1);
-    expect(guides[0]?.declarations['background-image']).toContain('var(--ov-border-subtle)');
-    expect(guides[0]?.declarations['background-image']).toContain('var(--_direction)');
+    expect(declarationsOf(css, '.indent')['inline-size']).toBe('calc(var(--_depth, 0) * var(--_step))');
+    const guides = declarationsOf(css, '.row::before');
+    expect(guides['inline-size']).toBe('calc(var(--_depth, 0) * var(--_step))');
+    expect(guides['inset-block']).toBe('0');
+    expect(guides['background-image']).toMatch(/^repeating-linear-gradient\(/u);
+    expect(guides['background-image']).toContain('var(--ov-border-subtle)');
+    expect(guides['background-image']).toContain('var(--_direction)');
     expect(declarationsOf(css, '.root:dir(rtl)')['--_direction']).toBe('to left');
   });
 
-  it('gives a row the height of a row of a list at the density in force, and the hover of a row', () => {
-    expect(declarationsOf(css, '.row')['min-block-size']).toBe('var(--ov-row-height)');
+  it('gives a row the height of a row of a list at the density in force, sets its words on one baseline, and hovers it as a list does', () => {
+    expect(declarationsOf(css, '.row')).toMatchObject({ 'min-block-size': 'var(--ov-row-height)', 'padding-block': 'var(--ov-row-pad) calc(var(--ov-row-pad) - 1px)', 'align-items': 'baseline' });
     expect(declarationsOf(css, '.row:hover')['background-color']).toBe('var(--ov-hover-row)');
+    expect(declarationsOf(css, '.lead')['align-self']).toBe('center');
   });
 
   it('ends a row with its trail: the label takes what is left and gives way, the slots keep their size', () => {
     expect(declarationsOf(css, '.label')).toMatchObject({ flex: '1 1 auto', 'min-inline-size': '0' });
-    expect(declarationsOf(css, '.trail')['flex']).toBe('none');
-    expect(declarationsOf(css, '.lead')['flex']).toBe('none');
+    expect(declarationsOf(css, '.trail').flex).toBe('none');
+    expect(declarationsOf(css, '.lead').flex).toBe('none');
   });
 });

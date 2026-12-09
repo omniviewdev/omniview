@@ -38,6 +38,7 @@ import * as keyHintModule from '../components/KeyHint/KeyHint.examples';
 import * as keyValueModule from '../components/KeyValue/KeyValue.examples';
 import * as kindLabelModule from '../components/KindLabel/KindLabel.examples';
 import * as kindTileModule from '../components/KindTile/KindTile.examples';
+import * as levelMeterModule from '../components/LevelMeter/LevelMeter.examples';
 import * as lineModule from '../components/Line/Line.examples';
 import * as linkModule from '../components/Link/Link.examples';
 import * as listFilterBarModule from '../components/ListFilterBar/ListFilterBar.examples';
@@ -46,6 +47,7 @@ import * as loadingRegionModule from '../components/LoadingRegion/LoadingRegion.
 import * as logViewModule from '../components/LogView/LogView.examples';
 import * as logViewParityModule from '../components/LogView/LogView.parity.examples';
 import * as markdownModule from '../components/Markdown/Markdown.examples';
+import * as matrixModule from '../components/Matrix/Matrix.examples';
 import * as menuModule from '../components/Menu/Menu.examples';
 import * as meterModule from '../components/Meter/Meter.examples';
 import * as middleEllipsisModule from '../components/MiddleEllipsis/MiddleEllipsis.examples';
@@ -55,6 +57,7 @@ import * as noticeModule from '../components/Notice/Notice.examples';
 import * as numberInputModule from '../components/NumberInput/NumberInput.examples';
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
+import * as pathTreeModule from '../components/PathTree/PathTree.examples';
 import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples';
 import * as popoverModule from '../components/Popover/Popover.examples';
 import * as problemListModule from '../components/ProblemList/ProblemList.examples';
@@ -72,6 +75,7 @@ import * as secretInputModule from '../components/SecretInput/SecretInput.exampl
 import * as sectionCardModule from '../components/SectionCard/SectionCard.examples';
 import * as segmentedControlModule from '../components/SegmentedControl/SegmentedControl.examples';
 import * as selectModule from '../components/Select/Select.examples';
+import * as sensitiveValueModule from '../components/SensitiveValue/SensitiveValue.examples';
 import * as sheetModule from '../components/Sheet/Sheet.examples';
 import * as sliderModule from '../components/Slider/Slider.examples';
 import * as sortableModule from '../components/Sortable/Sortable.examples';
@@ -135,6 +139,7 @@ export const partExamples = {
   KeyValue: keyValueModule,
   KindLabel: kindLabelModule,
   KindTile: kindTileModule,
+  LevelMeter: levelMeterModule,
   Line: lineModule,
   Link: linkModule,
   ListFilterBar: listFilterBarModule,
@@ -143,6 +148,7 @@ export const partExamples = {
   LogView: logViewModule,
   LogViewParity: logViewParityModule,
   Markdown: markdownModule,
+  Matrix: matrixModule,
   Menu: menuModule,
   Meter: meterModule,
   MiddleEllipsis: middleEllipsisModule,
@@ -152,6 +158,7 @@ export const partExamples = {
   NumberInput: numberInputModule,
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
+  PathTree: pathTreeModule,
   PluginIcon: pluginIconModule,
   Popover: popoverModule,
   ProblemList: problemListModule,
@@ -169,6 +176,7 @@ export const partExamples = {
   SectionCard: sectionCardModule,
   SegmentedControl: segmentedControlModule,
   Select: selectModule,
+  SensitiveValue: sensitiveValueModule,
   Sheet: sheetModule,
   Slider: sliderModule,
   Sortable: sortableModule,

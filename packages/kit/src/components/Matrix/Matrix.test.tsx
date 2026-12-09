@@ -135,7 +135,7 @@ describe('Matrix headers', () => {
   });
 
   it('makes a header a link to where it goes, and leaves one with no destination as text', () => {
-    const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}/${target.params?.['name'] ?? ''}`, onOpen: vi.fn() };
+    const handler: LinkHandler = { hrefOf: (target) => `#/${target.page}/${target.params?.name ?? ''}`, onOpen: vi.fn() };
     render(
       <LinkProvider handler={handler}>
         {matrix({
@@ -208,17 +208,19 @@ describe('the Matrix stylesheet', () => {
   it('is as wide as its content and scrolls when its place is narrower, keeping the row names in view', () => {
     expect(declarationsOf(css, '.root')).toMatchObject({ 'max-inline-size': '100%', 'overflow-x': 'auto' });
     expect(declarationsOf(css, '.table')['inline-size']).toBe('max-content');
-    expect(declarationsOf(css, '.rowHeader')['position']).toBe('sticky');
+    expect(declarationsOf(css, '.rowHeader').position).toBe('sticky');
     expect(declarationsOf(css, '.rowHeader')['background-color']).toBe('var(--ov-bg-island)');
-    expect(declarationsOf(css, '.corner')['position']).toBe('sticky');
+    expect(declarationsOf(css, '.corner').position).toBe('sticky');
   });
 
   it('turns an upright column name by writing mode, so that its text stays text', () => {
     expect(declarationsOf(css, '.table[data-ov-vertical=\'true\'] .heading')).toMatchObject({ 'writing-mode': 'vertical-rl', transform: 'rotate(180deg)' });
   });
 
-  it('centres a mark in its column and gives a row the hover of a row of a list', () => {
+  it('centres a mark in its column, keeps a row as high as a row of a list, and hovers it as a list does, over the fill of its cells', () => {
     expect(declarationsOf(css, '.cell')['text-align']).toBe('center');
-    expect(declarationsOf(css, '.body tr:hover > :is(th, td)')).toBeDefined();
+    expect(declarationsOf(css, '.row > *')['block-size']).toBe('var(--ov-row-height)');
+    expect(declarationsOf(css, '.row:hover > *')['background-image']).toContain('var(--ov-hover-row)');
+    expect(declarationsOf(css, '.row:hover > *')['background-color']).toBeUndefined();
   });
 });

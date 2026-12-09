@@ -1,0 +1,17 @@
+/* The frames of the examples: a box as wide as a detail pane, and a narrow one that makes a wide matrix scroll. */
+@layer ov.components {
+  .frame {
+    width: 100%;
+    max-width: 520px;
+  }
+
+  .narrow {
+    width: 100%;
+    max-width: 360px;
+  }
+
+  /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take 2 cells. */
+  [data-example^='Matrix/'] {
+    grid-column: span 2;
+  }
+}

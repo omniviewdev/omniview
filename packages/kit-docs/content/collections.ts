@@ -125,6 +125,26 @@ export const entries = {
       'Use DataTable to compare the same fields across records or ListRows for a stream of named items.',
     ],
   },
+  Matrix: {
+    category: 'Collections',
+    summary: 'Rows and columns are things, and each cell is one mark of how a row relates to a column.',
+    guidance: [
+      'Give the matrix a label for what it relates and a corner that names the rows. Rows and columns are headers with stable ids, and cell is called with the two ids for every pair on every render, so keep it cheap and free of effects.',
+      'A mark has a label in words, which is its accessible name and its tip, a glyph and a short text for the eye, and a tone for a state. A state is never colour alone: choose glyphs that differ. Return null for no relation and the cell is a dash.',
+      'Return an array for several marks in one cell: three are drawn and the rest are counted, and their words are the tip of the count.',
+      'A header may be a link (to) and may have a glyph (visual). A column name longer than twelve characters turns every column name upright. The matrix is as wide as its content and scrolls in its region, which is a Tab stop, with the row names kept in view. It is for tens of rows and columns; use DataTable for a collection.',
+    ],
+  },
+  PathTree: {
+    category: 'Collections',
+    summary: 'Absolute paths as a tree, with a guide for each level and two slots for each row.',
+    guidance: [
+      'Give the tree a label and rows that have absolute paths. A path under another is nested under it and written from it, a run of directories that lead one way is folded into one label such as “/var/lib/data”, and the whole path of a line is its tip.',
+      'The tree follows the order of the rows, so pass them sorted by path to have it sorted. A row that names the root (“/”) puts the whole tree under it.',
+      'Each row has lead before the path and trail at the end of the line, and a tip for the reason behind a mark. The slots hold what you draw (a glyph, a chip, a state) and a directory that no row names has none. The list is not a tree widget: nothing in it is selected or opened, so what the slots hold stays in the Tab order.',
+      'A path longer than its line is cut in the middle and read whole.',
+    ],
+  },
   WorkspaceToolbar: {
     category: 'Collections',
     summary: 'Arrange search and view commands in one wrapping lane, with an optional trailing group.',

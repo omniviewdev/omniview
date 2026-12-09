@@ -354,7 +354,7 @@ describe('SensitiveValue cancels what it asked for', () => {
       signals.push(signal);
       return new Promise<string>((_resolve, reject) => {
         signal.addEventListener('abort', () => {
-          reject(signal.reason);
+          reject(signal.reason instanceof Error ? signal.reason : new Error('aborted'));
         });
       });
     });

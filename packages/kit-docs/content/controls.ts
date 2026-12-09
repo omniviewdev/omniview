@@ -107,6 +107,20 @@ export const entries = {
       'A paste keeps its text and the line breaks at its end, neither trimmed nor added to (line endings become LF). Enter is a line break: commit with Ctrl or Cmd with Enter. A multiline secret says “N lines, N bytes” under itself, against maxBytes when given, so a covered paste can be seen to have landed; it is invalid past the limit. A paste that would pass maxBytes is refused whole, never cut: nothing goes in and an alert says how big it was and by how much it would pass. Clear empties what is typed.',
     ],
   },
+  SensitiveValue: {
+    category,
+    summary: 'A stored value that the page does not hold until a person asks for it: a fixed mask and its size, then Reveal, Hide and Copy.',
+    guidance: [
+      'Give the value a label, the name of what is stored, and a resetKey that changes when the value does: a version, or the thing it belongs to. The names of Reveal, Hide and Copy are built from the label, and a new key covers a value that is shown again, in the render that carries the key, and drops a read that was out.',
+      'Pass reveal to allow Reveal. The part calls it once for each press and never before, and keeps what it resolves to in its own state and nowhere else: keep none of it in your own state, your queries or a log. The press is the consent, so there is no dialog. Without reveal there is no button, and the mask and the size remain.',
+      'reveal is handed a signal, which is the value’s time: it is aborted when the value is covered again for whatever reason (Hide, a new resetKey, the part leaving, its page hidden). Hand it on to the call that reads, so that a read that is still out is cancelled at its source and the host does not go on to read and deliver the value; a read that honours the signal rejects with its reason, and the part takes that for no failure.',
+      'The mask is fixed and says nothing of the length. The value is in no attribute, name or tip, and in nothing a tooltip copies; it is one read-only field that a keyboard can reach and select in. A value of many lines is held whole in a bounded field that scrolls.',
+      'Set encoding to base64 when reveal resolves to the base64 text of the value: readable UTF-8 is shown as text, and bytes that are not text show their size while Copy writes the base64 text.',
+      'Pass unavailable with the reason when the person cannot reveal the value: Reveal stays where it is, focusable, with a lock and the reason as its tip and description. A read that fails says that it failed and never why, because the cause could hold the value; give the caller’s own message through unavailable when the cause is known.',
+      'The value is covered again on Hide, on a new resetKey, when the part leaves and when the page it is in is hidden (a hidden Activity). Copy is offered only while the value is shown, copies exactly it, and says Copied only after the clipboard has taken it.',
+      'The part carries data-ov-sensitive: use it as the marker that a snapshot or a recording of the window leaves the content out for. It is not an input: use SecretInput to set a value.',
+    ],
+  },
   SearchField: {
     category,
     summary: 'Search from a toolbar with a controlled query, a clear action, and an optional in-content match count.',

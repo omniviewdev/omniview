@@ -51,12 +51,22 @@ export const entries = {
       'The size is micro (4 px, one mark, no word inside), standard (12 px) or tall (24 px, where a part can print its text while it is wide enough). Put the value in valueText, in the caller’s words and unit, and give meters of one column the same valueWidth (4, 10 or 18 characters) so that their tracks end together; a longer value widens its column and is never cut.',
     ],
   },
+  LevelMeter: {
+    category: 'Primitives',
+    summary: 'A level on a short scale: pips in a row, the first of them filled, and the level in words.',
+    guidance: [
+      'Give the meter a label for what is measured, the level, max for the steps of the scale (one to ten, one pip each) and a caption that says the level in words. It reads as a meter whose value text is the caption and the position on the scale, such as “Baseline, 2 of 3”.',
+      'Pass tone for the state the level means. The caption is what says the level, so the colour is never the only cue. A fraction of a level is rounded to a whole pip, and a level off the scale stays on it.',
+      'It is as wide as its pips and its words: put it in a line of text or a table cell. Use Meter for a quantity against a scale, and ProgressBar for work that is under way.',
+    ],
+  },
   Timeline: {
     category: 'Primitives',
     summary: 'Rows of durations, waits, windows, ticks at a cadence and marks on one axis.',
     guidance: [
       'Give the timeline a label, the domain of its axis, a format that writes the number of a tick and the unit once. The axis has three to five ticks on 1, 2 and 5 times a power of ten and the unit after the last; each timeline has its own axis, and labelWidth, metaWidth and the fixed 72 px value column keep the lanes of timelines stacked with the same widths at the same place.',
-      'A row has a label, an optional code chip in meta, spans, a cadence, marks and a value at its end. A span is a bar for work, hatch for a wait or bracket for a window; set open on a span that is still going on. A cadence is one box that repeats a tick up to the end of the axis, however small its step (ticks closer than 4 px are thinned to every k-th check), so never build a node for each tick.',
+      'A row has a label, an optional code chip in meta, spans, a cadence, marks and a value at its end. A span is a bar for work, hatch for a wait or bracket for a window; set open on a span that is still going on. A window is a line through the middle of the row with a wall at each end, so it is on the line of the ticks it counts and of the marks of its row; a mark that stands at its end caps it, and the line ends in the glyph, which stays at its place. A cadence is one box that repeats a tick up to the end of the axis, however small its step (ticks closer than 4 px are thinned to every k-th check), so never build a node for each tick.',
+      'Give the timeline a caption to name a group of rows in the empty cell of the axis row, left of the ticks and on their line (“Start”, “Run”, “Stop”): it is for the eye and is not read, so give the label the same words. Stack timelines with a gap of 16 px, so that each axis is nearer its own rows than the rows above it.',
       'Each row is an image named by its label and everything it draws, so write the words of every span, mark and cadence. A now line crosses every row; it is named by its label.',
       'The chip and the value columns are drawn only when some row has one. Nothing is drawn outside the lane: a span or a mark outside the domain is cut to it.',
     ],

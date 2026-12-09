@@ -1,0 +1,184 @@
+@layer ov.components {
+  /* The matrix is as wide as its content (the mock's table fit rule: a matrix is never stretched), left in its place, and it scrolls in this region when its place is narrower. The region is a Tab stop, so
+     that a keyboard can scroll it; the row names stay in view while it does. */
+  .root {
+    box-sizing: border-box;
+    inline-size: fit-content;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    overflow-x: auto;
+    color: var(--ov-fg);
+    font-family: var(--ov-font-ui);
+    font-feature-settings: var(--ov-font-features);
+    font-size: var(--ov-fs-13);
+    font-synthesis: none;
+    font-weight: 400;
+    letter-spacing: normal;
+    line-height: var(--ov-lh-16);
+  }
+
+  .root:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  .table {
+    inline-size: max-content;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .corner,
+  .column,
+  .rowHeader,
+  .cell {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-weight: 400;
+  }
+
+  /* The corner and the row names stay at the start edge while the table scrolls, over an opaque surface, so that what scrolls under them is covered. The corner is a column head too: the 12/16 muted of a head. */
+  .corner {
+    position: sticky;
+    inset-inline-start: 0;
+    padding-inline: var(--ov-spacing-8);
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-align: start;
+    vertical-align: bottom;
+    white-space: nowrap;
+  }
+
+  /* A column is as wide as its mark or its name, whichever is more, and its name is centred over its marks. */
+  .column {
+    padding-block: var(--ov-spacing-4);
+    padding-inline: var(--ov-spacing-6);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    text-align: center;
+    vertical-align: bottom;
+  }
+
+  .heading {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-4);
+    white-space: nowrap;
+  }
+
+  /* Upright names: the text is turned by its writing mode and by a half turn, so that it reads from the bottom up and ends over its marks; it stays text. The length of the text is its inline size, which in this writing
+     mode is the height: 96 px at most, cut at its end. It sits on the bottom of its cell, not on a baseline. A glyph in it is turned back, and stands upright over the name. */
+  .table[data-ov-vertical='true'] .heading {
+    display: inline-block;
+    max-inline-size: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transform: rotate(180deg);
+    vertical-align: bottom;
+    writing-mode: vertical-rl;
+  }
+
+  .glyph {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .table[data-ov-vertical='true'] .glyph {
+    display: inline-block;
+    transform: rotate(180deg);
+  }
+
+  /* A row: as high as a row of a list at the density in force, with a hairline under it and the hover of a row. The hover is a layer over each cell's own fill, so that the sticky name keeps its opaque surface. */
+  .row > * {
+    block-size: var(--ov-row-height);
+    border-block-end: 1px solid var(--ov-border-subtle);
+  }
+
+  .row:hover > * {
+    background-image: linear-gradient(var(--ov-hover-row), var(--ov-hover-row));
+  }
+
+  .rowHeader {
+    position: sticky;
+    inset-inline-start: 0;
+    padding-inline: var(--ov-spacing-8);
+    background-color: var(--ov-bg-island);
+    color: var(--ov-fg);
+    text-align: start;
+  }
+
+  /* The name of a row: its glyph and a line that gives way in the middle, 240 px at most, so that a long name never takes the table's width. */
+  .rowName {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    max-inline-size: 240px;
+    min-inline-size: 0;
+  }
+
+  .cell {
+    padding-inline: var(--ov-spacing-2);
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  /* A mark: a glyph and a short text on one line, a line high and at least as wide as a row's target, so that every column is as wide as its marks and no row grows; in the figures of a table, in the colour of its state. */
+  .mark {
+    --_ink: var(--ov-fg);
+
+    display: inline-flex;
+    box-sizing: border-box;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ov-spacing-2);
+    block-size: var(--ov-lh-16);
+    min-inline-size: var(--ov-row-target);
+    padding-inline: var(--ov-spacing-4);
+    border-radius: var(--ov-radius-control);
+    color: var(--_ink);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+    vertical-align: middle;
+  }
+
+  .mark[data-ov-tone='success'] {
+    --_ink: var(--ov-success-fg);
+  }
+
+  .mark[data-ov-tone='warning'] {
+    --_ink: var(--ov-warning-fg);
+  }
+
+  .mark[data-ov-tone='error'] {
+    --_ink: var(--ov-error-fg);
+  }
+
+  .mark[data-ov-tone='info'] {
+    --_ink: var(--ov-link);
+  }
+
+  .mark[data-ov-tone='muted'] {
+    --_ink: var(--ov-fg-muted);
+  }
+
+  .text {
+    line-height: var(--ov-lh-16);
+  }
+
+  .marks {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+  }
+
+  .more {
+    display: inline-flex;
+    align-items: center;
+    padding-inline: var(--ov-spacing-4);
+    color: var(--ov-fg-muted);
+    font-size: var(--ov-fs-12);
+    font-variant-numeric: tabular-nums;
+  }
+}
