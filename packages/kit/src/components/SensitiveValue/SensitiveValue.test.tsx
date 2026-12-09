@@ -8,6 +8,14 @@ import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { SensitiveValue, type SensitiveValueProps } from './SensitiveValue';
 import * as examples from './SensitiveValue.examples';
 
+// jsdom has no layout: a table mounts the rows its region has room for, and the example of a table (InTable) needs a region that has some.
+Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 600 : 0;
+} });
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: function get(this: HTMLElement) {
+  return this.getAttribute('role') === 'region' ? 1117 : 0;
+} });
+
 const SENTINEL = 'zq7-sentinel-4f91c2';
 const NAME = 'DB_PASSWORD';
 
