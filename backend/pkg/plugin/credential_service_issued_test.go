@@ -350,6 +350,7 @@ func TestAnIssuedCredentialIsMadeListedBesideTheOnesThatWereEnteredBoundAndDelet
 		Issued: &CredentialIssuance{
 			IssuerPlugin: issuerOne, Issuer: "k8s", Parameters: IssuedParameters{Candidate: "ttl60s", MaxLeaseSeconds: 5400}, IssuerParameters: map[string]string{},
 			Inputs: map[string]string{}, Lease: IssuedLease{State: IssuedLeaseIdle, Expires: nil, Failure: IssuedFailureNone, Input: ""},
+			Leases: []IssuedConsumerLease{},
 		},
 	}, made, "the type is the issuer's, and nothing has asked for a lease")
 	require.True(t, strings.HasPrefix(string(made.ID), issuedIDPrefix))
@@ -766,4 +767,50 @@ func TestEveryReasonOfAnIssuedCredentialHasWordsAndEveryRefusalOfOneIsToldWithIt
 	} {
 		require.NotContains(t, codes, existing, "a code of the issued credentials is not one that another refusal has")
 	}
+}
+
+// A recipe is the host's, and each plugin that reads it holds a lease of its own: the list says where each stands, and the recipe as a whole by
+// the one that needs a person most. The issuer is asked for one lease for each plugin, and is told of neither.
+func TestARecipeThatTwoPluginsReadIsToldWithALeaseForEachAndTheOneThatNeedsAPersonMostAsAWhole(t *testing.T) {
+	f := newIssuedService(t)
+	f.issuing()
+	id := f.issue("ttl60s").ID
+	require.Empty(t, f.leaseListed(id).Leases, "nothing has asked for a lease yet")
+	require.NoError(t, f.takeLease(id))
+	other, err := f.cache().Lease(t.Context(), who(issuerOne), id)
+	require.NoError(t, err)
+	f.cache().Release(other)
+
+	issuance := f.leaseListed(id)
+
+	require.Len(t, f.client.asked(), 2, "one lease for each plugin that reads the recipe")
+	require.Equal(t, []string{bindingPluginA, issuerOne}, []string{issuance.Leases[0].Plugin, issuance.Leases[1].Plugin}, "in the order of the plugins' IDs")
+	require.Equal(t, IssuedLeaseActive, issuance.Leases[0].Lease.State)
+	require.Equal(t, IssuedLeaseActive, issuance.Leases[1].Lease.State)
+	require.Equal(t, IssuedLeaseActive, issuance.Lease.State)
+
+	f.failing(&credential.FailureError{Kind: credential.ErrInteractionRequired, Slot: "", SuggestedIssuer: nil})
+	f.cache().Forget(func(plugin string, _ credentialhost.CredentialID, _ credential.IssuerRef) bool {
+		return plugin == issuerOne
+	})
+	_, err = f.cache().Lease(t.Context(), who(issuerOne), id)
+	require.Error(t, err)
+
+	require.Equal(t, IssuedLeaseNeedsAttention, f.leaseListed(id).Lease.State, "the recipe as a whole needs attention when the lease of one plugin does")
+	require.Equal(t, IssuedLeaseActive, f.leaseListed(id).Leases[0].Lease.State, "and the other plugin's lease is as it was")
+}
+
+// leaseListed is the issuance of the credential, as the list tells it.
+func (f *issuedService) leaseListed(id credentialhost.CredentialID) CredentialIssuance {
+	f.t.Helper()
+	listed, err := f.service.ListCredentials(f.t.Context(), bindingPluginA)
+	require.NoError(f.t, err)
+	for _, info := range listed {
+		if info.ID == id {
+			require.NotNil(f.t, info.Issued)
+			return *info.Issued
+		}
+	}
+	require.FailNow(f.t, "the credential is not listed", string(id))
+	return CredentialIssuance{}
 }

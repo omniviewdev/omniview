@@ -359,7 +359,7 @@ func (ic *issuedChain) loadIssuer(t *testing.T) {
 // recipe makes a recipe of the consumer's for the candidate, with the cap of the default, and returns its ID.
 func (ic *issuedChain) recipe(candidate string) credentialhost.CredentialID {
 	ic.t.Helper()
-	id, err := ic.pm.IssuedCredentials().Create(ic.t.Context(), credentialPluginID, NewIssuedCredential{
+	id, err := ic.pm.IssuedCredentials().Create(ic.t.Context(), NewIssuedCredential{
 		IssuerPlugin: credentialIssuerPluginID, Issuer: credentialIssuerName, Candidate: candidate, Label: "the fake " + candidate,
 		MaxTTL: 0,
 	})
@@ -370,7 +370,7 @@ func (ic *issuedChain) recipe(candidate string) credentialhost.CredentialID {
 // typedRecipe makes a recipe of the typed issuer, with the values for its parameters, and returns its ID.
 func (ic *issuedChain) typedRecipe(candidate string, parameters map[string]string) credentialhost.CredentialID {
 	ic.t.Helper()
-	id, err := ic.pm.IssuedCredentials().Create(ic.t.Context(), credentialPluginID, NewIssuedCredential{
+	id, err := ic.pm.IssuedCredentials().Create(ic.t.Context(), NewIssuedCredential{
 		IssuerPlugin: credentialIssuerPluginID, Issuer: credentialIssuerTyped, Candidate: candidate, Label: "the typed " + candidate,
 		Parameters: parameters, MaxTTL: 0,
 	})
