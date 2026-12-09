@@ -310,6 +310,10 @@ func requireMetadataOnly(t *testing.T, typ reflect.Type) {
 		if kind == reflect.Map && held.Key().Kind() == reflect.String && held.Elem().Kind() == reflect.String {
 			continue
 		}
+		if kind == reflect.Slice && held.Elem().Kind() == reflect.Struct {
+			requireMetadataOnly(t, held.Elem())
+			continue
+		}
 		if kind != reflect.String && kind != reflect.Uint64 && kind != reflect.Int64 && kind != reflect.Struct {
 			require.FailNow(t, "a field of "+typ.Name()+" could hold more than text, a number or a time", "%s is a %s", field.Name, kind)
 		}

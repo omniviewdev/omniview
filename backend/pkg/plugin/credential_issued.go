@@ -305,7 +305,9 @@ type IssuedCredentials struct {
 	// processOf is the bind of a plugin's current process, which says no for a plugin that has none.
 	processOf func(pluginID string) (credentialProcess, bool)
 	cache     *credentialhost.LeaseCache
-	now       func() time.Time
+	// types is what the running plugins declare and take, which says whether a recipe has a slot to be bound to (credentialRegistry.takers).
+	types func() credentialRegistry
+	now   func() time.Time
 	// bound makes the context of an ask of an issuer for its candidates, which ends at the host's deadline for the ask.
 	bound func(ctx context.Context) (context.Context, context.CancelFunc)
 	// asking guards asked, and the count of the callers that wait for each ask in it. It is a leaf: nothing is called and no other lock
@@ -316,10 +318,11 @@ type IssuedCredentials struct {
 }
 
 func newIssuedCredentials(
-	records *CredentialRecords, processOf func(pluginID string) (credentialProcess, bool), source func() credentialhost.LeaseSource,
+	records *CredentialRecords, processOf func(pluginID string) (credentialProcess, bool), types func() credentialRegistry,
+	source func() credentialhost.LeaseSource,
 ) *IssuedCredentials {
 	s := &IssuedCredentials{
-		records: records, processOf: processOf, cache: nil, now: time.Now, bound: boundDiscovery, asking: sync.Mutex{},
+		records: records, processOf: processOf, cache: nil, types: types, now: time.Now, bound: boundDiscovery, asking: sync.Mutex{},
 		asked: make(map[discoveryKey]*discovery),
 	}
 	s.cache = credentialhost.NewLeaseCache(issuedBackend{processOf: processOf, source: source, logger: records.logger}, issuedBook{issued: s})
@@ -336,6 +339,12 @@ func (s *IssuedCredentials) Cache() *credentialhost.LeaseCache { return s.cache 
 // Reset ends the parking of a recipe that needs a person, and says whether it was parked (credentialhost.LeaseCache.Reset).
 func (s *IssuedCredentials) Reset(pluginID string, id credentialhost.CredentialID) bool {
 	return s.cache.Reset(pluginID, id)
+}
+
+// ResetAll is Reset for every plugin that reads the recipe: a recipe is the host's, and each plugin that reads it has a lease of its own that the
+// host may have stopped asking for. It says whether the recipe was parked for any of them.
+func (s *IssuedCredentials) ResetAll(id credentialhost.CredentialID) bool {
+	return s.cache.ResetAll(id)
 }
 
 // issuerFor returns the bind of the plugin that issues a recipe, and nothing for a plugin that is not bound or does not declare
@@ -465,15 +474,12 @@ func checkedInputNames(declared []credential.Slot, inputs map[string]credentialh
 	return nil
 }
 
-// checkedIssuer checks a new recipe against what the consumer and the issuer pinned, and returns the declaration of the issuer, which
-// says the type that the recipe is of. It asks no plugin and reads no record, and says nothing of what it was given but which parameter or
+// checkedIssuer checks a new recipe against what the issuer pinned and what the running plugins take, and returns the declaration of the
+// issuer, which says the type that the recipe is of. A recipe is the host's and is made for no plugin, so it needs a place to be bound: a slot of
+// some running plugin that takes the type. It asks no plugin and reads no record, and says nothing of what it was given but which parameter or
 // input is refused.
-func (s *IssuedCredentials) checkedIssuer(pluginID string, in NewIssuedCredential) (credential.IssuerDeclaration, error) {
+func (s *IssuedCredentials) checkedIssuer(in NewIssuedCredential) (credential.IssuerDeclaration, error) {
 	var none credential.IssuerDeclaration
-	inventory, bound := s.processOf(pluginID)
-	if !bound {
-		return none, ErrCredentialPluginNotBound
-	}
 	if !validIssuedText(in.Issuer) || !validIssuedText(in.Candidate) || in.IssuerPlugin == "" ||
 		!indexOwnerValid(in.IssuerPlugin) {
 		return none, invalidIssued(IssuedReasonKey)
@@ -491,7 +497,7 @@ func (s *IssuedCredentials) checkedIssuer(pluginID string, in NewIssuedCredentia
 	if !ok || !issuerServes(declared, declared.Produces) {
 		return none, invalidIssued(IssuedReasonIssuer)
 	}
-	if !slotsAccept(inventory.declarations, declared.Produces) {
+	if !slices.ContainsFunc(s.types().takers(declared.Produces), func(taker credentialTaker) bool { return taker.Issuer == "" }) {
 		return none, invalidCredential(StoredReasonType, "")
 	}
 	if err = checkedParameters(declared.Parameters, in.Parameters); err != nil {
@@ -549,33 +555,33 @@ func (s *IssuedCredentials) checkedInputCredentials(
 }
 
 // Check says whether the recipe would be accepted as Create checks it before it asks the issuer for its candidates: the label, what the
-// plugin and the issuer pinned, the values of the parameters, the names of the inputs and the credentials that fill them, which are read by
-// their ids. It asks no plugin and writes nothing, and what it says is one moment's: Create checks again, under the gate. The credential
-// service asks it before it puts a grant to a person, so that nobody is asked for a recipe that the host would refuse.
-func (s *IssuedCredentials) Check(ctx context.Context, pluginID string, in NewIssuedCredential) error {
+// issuer pinned and what the running plugins take, the values of the parameters, the names of the inputs and the credentials that fill them,
+// which are read by their ids. It asks no plugin and writes nothing, and what it says is one moment's: Create checks again, under the gate. The
+// credential service asks it before it puts a grant to a person, so that nobody is asked for a recipe that the host would refuse.
+func (s *IssuedCredentials) Check(ctx context.Context, in NewIssuedCredential) error {
 	if !validCredentialLabel(in.Label) {
 		return invalidCredential(StoredReasonLabel, "")
 	}
-	declared, err := s.checkedIssuer(pluginID, in)
+	declared, err := s.checkedIssuer(in)
 	if err != nil {
 		return err
 	}
 	return s.checkedInputCredentials(ctx, in.Inputs, declared)
 }
 
-// Create stores a recipe, which is the host's, and returns its ID. The issuer must be one that the host serves (see the record above), a
-// slot of the plugin must accept the type that it produces, the values must be those of the parameters that the issuer declares, the
-// credentials must be those that its inputs take, and the issuer must offer the candidate: the issuer is asked for its candidates, with no
-// gate held, before anything is written, and what the plugins declare is checked again under the gate, where the issuer that is bound
-// must be the one that answered: one that replaced it since has not said that it offers the candidate. The credentials that the inputs
-// name are read under the gate as well, so that one that is deleted is not named by a recipe that is written after it. A plugin that has no
-// credential bind now, or an issuer that has none, is refused before anything is written. The ID comes with
-// ErrCredentialCommitIncomplete when the recipe was made and the store owes its last steps: the recipe exists.
-func (s *IssuedCredentials) Create(ctx context.Context, pluginID string, in NewIssuedCredential) (credentialhost.CredentialID, error) {
+// Create stores a recipe, which is the host's and is made for no plugin, and returns its ID. The issuer must be one that the host serves (see
+// the record above), a slot of some running plugin must accept the type that it produces, the values must be those of the parameters that the
+// issuer declares, the credentials must be those that its inputs take, and the issuer must offer the candidate: the issuer is asked for its
+// candidates, with no gate held, before anything is written, and what the plugins declare is checked again under the gate, where the issuer
+// that is bound must be the one that answered: one that replaced it since has not said that it offers the candidate. The credentials that the
+// inputs name are read under the gate as well, so that one that is deleted is not named by a recipe that is written after it. An issuer that
+// has no bind now is refused before anything is written. The ID comes with ErrCredentialCommitIncomplete when the recipe was made and the
+// store owes its last steps: the recipe exists.
+func (s *IssuedCredentials) Create(ctx context.Context, in NewIssuedCredential) (credentialhost.CredentialID, error) {
 	if !validCredentialLabel(in.Label) {
 		return "", invalidCredential(StoredReasonLabel, "")
 	}
-	declared, err := s.checkedIssuer(pluginID, in)
+	declared, err := s.checkedIssuer(in)
 	if err != nil {
 		return "", err
 	}
@@ -595,7 +601,7 @@ func (s *IssuedCredentials) Create(ctx context.Context, pluginID string, in NewI
 	// The plugins' binds and declarations are checked again under the gate: the uninstall of either retires its bind, and then
 	// erases its records, and those that name it, under the gate, so that a Create that waited for it finds a plugin that is not bound
 	// and writes nothing: a recipe is never made for an issuer that its uninstall has already purged.
-	checked, err := s.checkedIssuer(pluginID, in)
+	checked, err := s.checkedIssuer(in)
 	if err == nil && checked.Produces != typeID {
 		err = invalidIssued(IssuedReasonIssuer)
 	}
@@ -751,6 +757,49 @@ type IssuedLease struct {
 // issuer can be asked now. It asks no plugin and starts no attempt, and what it says is one moment's: the cache's own timers move it on.
 func (s *IssuedCredentials) LeaseOf(pluginID string, info IssuedCredentialInfo) IssuedLease {
 	return leaseWords(s.cache.State(pluginID, info.ID), s.canAsk(info))
+}
+
+// IssuedConsumerLease is where the lease of a recipe stands for one plugin that reads it.
+type IssuedConsumerLease struct {
+	Plugin string      `json:"plugin"`
+	Lease  IssuedLease `json:"lease"`
+}
+
+// LeasesOf says where the lease of the recipe stands for each plugin that has one, in the order of the plugins' IDs: a recipe is the host's, and
+// each plugin that reads it holds a lease of its own, which the issuer makes without being told whose it is. A recipe that nothing has asked a
+// lease of has none.
+func (s *IssuedCredentials) LeasesOf(info IssuedCredentialInfo) []IssuedConsumerLease {
+	states := s.cache.StatesOf(info.ID)
+	canAsk := s.canAsk(info)
+	leases := make([]IssuedConsumerLease, 0, len(states))
+	for _, consumer := range states {
+		leases = append(leases, IssuedConsumerLease{Plugin: consumer.Plugin, Lease: leaseWords(consumer.State, canAsk)})
+	}
+	return leases
+}
+
+// Standing says where the recipe stands as a whole: the lease of the plugins that read it that needs a person most, and, while none is read,
+// where a lease would stand now.
+func (s *IssuedCredentials) Standing(info IssuedCredentialInfo, leases []IssuedConsumerLease) IssuedLease {
+	if len(leases) == 0 {
+		var none credentialhost.LeaseState
+		return leaseWords(none, s.canAsk(info))
+	}
+	worst := leases[0].Lease
+	for _, held := range leases[1:] {
+		if leaseRank(held.Lease.State) > leaseRank(worst.State) {
+			worst = held.Lease
+		}
+	}
+	return worst
+}
+
+// leaseRank orders the states by how much a person has to do about them: the later in the order, the worse.
+func leaseRank(state IssuedLeaseState) int {
+	return slices.Index([]IssuedLeaseState{
+		IssuedLeaseIdle, IssuedLeaseActive, IssuedLeaseRenewing, IssuedLeaseIssuing, IssuedLeaseExpired, IssuedLeaseIssuerUnavailable,
+		IssuedLeaseNeedsAttention,
+	}, state)
 }
 
 // leaseWords is where the lease stands in words, for what the cache holds of it and whether the issuer can be asked. A credential that

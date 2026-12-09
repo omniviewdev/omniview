@@ -189,7 +189,8 @@ type CredentialInfo struct {
 }
 
 // CredentialIssuance is what an issued credential has beyond what every credential has: its issuer, what the issuer is asked for, the values
-// of the typed parameters that it was made with, the credentials that fill its inputs, and where its lease stands.
+// of the typed parameters that it was made with, the credentials that fill its inputs, and where its lease stands: as a whole, which is the
+// one of the plugins that read it that needs a person most, and for each plugin that reads it.
 type CredentialIssuance struct {
 	IssuerPlugin     string                     `json:"issuerPlugin"`
 	Issuer           string                     `json:"issuer"`
@@ -197,6 +198,13 @@ type CredentialIssuance struct {
 	IssuerParameters map[string]string          `json:"issuerParameters"`
 	Inputs           map[string]string          `json:"inputs"`
 	Lease            CredentialLease            `json:"lease"`
+	Leases           []CredentialConsumerLease  `json:"leases"`
+}
+
+// CredentialConsumerLease is where the lease of an issued credential stands for one plugin that reads it.
+type CredentialConsumerLease struct {
+	Plugin string          `json:"plugin"`
+	Lease  CredentialLease `json:"lease"`
 }
 
 // CredentialLease is where the lease of an issued credential stands: its state as a fixed word, when the lease that is served ends (absent

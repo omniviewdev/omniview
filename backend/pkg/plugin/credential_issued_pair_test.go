@@ -486,13 +486,13 @@ func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) 
 		protocol.FeatureTarget,
 	}, agree(ic.sdk), "and one that declares none does not, and agrees the target that a consumer reports")
 
-	_, err := ic.pm.IssuedCredentials().Create(t.Context(), credentialPluginID, NewIssuedCredential{
+	_, err := ic.pm.IssuedCredentials().Create(t.Context(), NewIssuedCredential{
 		IssuerPlugin: credentialPluginID, Issuer: credentialIssuerName, Candidate: "ttl60s", Label: "the consumer is no issuer",
 	})
 	var invalid *IssuedCredentialError
 	require.ErrorAs(t, err, &invalid)
 	require.Equal(t, IssuedReasonIssuer, invalid.Reason, "so that a plugin that declares none is never asked to issue")
-	_, err = ic.pm.IssuedCredentials().Create(t.Context(), credentialPluginID, NewIssuedCredential{
+	_, err = ic.pm.IssuedCredentials().Create(t.Context(), NewIssuedCredential{
 		IssuerPlugin: credentialIssuerPluginID, Issuer: credentialIssuerName, Candidate: "absent", Label: "the issuer does not offer it",
 	})
 	require.ErrorAs(t, err, &invalid)

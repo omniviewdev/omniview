@@ -372,3 +372,45 @@ func TestARefusalOfAUseOfNoSetThatIsAttachedNowIsNotNotedForTheStartThatIsRunnin
 		})
 	}
 }
+
+// The audience that an issuer attested decides for each plugin that reads the credential, for the lease that it was made: a connection of one
+// plugin that points at a server within it is served, a connection of another that points elsewhere is refused and told that it was the
+// audience, and neither makes a pin.
+func TestTheAudienceRefusesTheServerOfOnePluginAndNotTheOthersWhenTwoPluginsReadOneCredential(t *testing.T) {
+	f := newBindingFixture(t)
+	f.install(bindingPluginA, bindingInventory(bindingPluginA))
+	f.install(bindingPluginB, bindingInventory(bindingPluginB))
+	shared := f.create(bindingPluginA, credential.TypeBearer, tokenMaterial("shared"))
+	connection := bindingConnection("one")
+	for _, plugin := range []string{bindingPluginA, bindingPluginB} {
+		f.set(plugin, connection, pinnedSlot, shared)
+		require.NoError(t, f.attach(plugin, connection, 0))
+	}
+	b := &f.pm.credentialBinds
+	audience, elsewhere := pinOrigins(t, "https://one.example.test:6443"), pinOrigins(t, "https://two.example.test:6443")
+	use := func(plugin string, target []credential.Claim) credentialhost.Requester {
+		var revision uint64
+		for _, attached := range f.attached(plugin) {
+			if attached.connection == connection {
+				revision = attached.revision
+			}
+		}
+		process, bound := b.processOf(plugin)
+		require.True(t, bound)
+		return credentialhost.Requester{
+			Plugin: plugin, Connection: connection, Slot: pinnedSlot, Revision: revision, Bind: process.credentials.ID(), Target: target,
+		}
+	}
+	ctx := t.Context()
+
+	require.NoError(t, b.admitTarget(ctx, use(bindingPluginA, audience), shared, audience, true), "the first plugin points within the audience")
+	require.ErrorIs(t, b.admitTarget(ctx, use(bindingPluginB, elsewhere), shared, audience, true), credentialhost.ErrTargetMismatch,
+		"the second plugin points elsewhere")
+
+	require.Equal(t, resource.TargetNotRefused, f.pm.TakeTargetRefusal(bindingPluginA, connection))
+	require.Equal(t, resource.TargetRefusedByAudience, f.pm.TakeTargetRefusal(bindingPluginB, connection))
+	for _, plugin := range []string{bindingPluginA, bindingPluginB} {
+		_, pinned, _ := b.pinOf(plugin, connection, pinnedSlot, shared)
+		require.False(t, pinned, "the audience pins nothing, for either: %s", plugin)
+	}
+}

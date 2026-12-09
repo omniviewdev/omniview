@@ -80,7 +80,7 @@ func TestARecipeWhoseValuesTheIssuersParametersDoNotAdmitIsRefusedByTheParameter
 			f := newIssuedFixture(t)
 			f.takes(typedParameters()...)
 
-			_, err := f.issued.Create(t.Context(), issuedConsumer, recipeWith(tc.values))
+			_, err := f.issued.Create(t.Context(), recipeWith(tc.values))
 
 			var invalid *IssuedCredentialError
 			require.ErrorAs(t, err, &invalid)
@@ -114,7 +114,7 @@ func TestARecipeIsMadeOfTheValuesThatTheIssuersParametersAdmitAndAnIssuerThatTak
 	none := newIssuedFixture(t)
 	none.create(goodRecipe())
 	none.create(recipeWith(map[string]string{}))
-	_, err := none.issued.Create(t.Context(), issuedConsumer, recipeWith(map[string]string{"role": "view"}))
+	_, err := none.issued.Create(t.Context(), recipeWith(map[string]string{"role": "view"}))
 	var invalid *IssuedCredentialError
 	require.ErrorAs(t, err, &invalid)
 	require.Equal(t, IssuedReasonParameterUnknown, invalid.Reason, "an issuer that declares none takes none")
@@ -494,7 +494,7 @@ func TestARecipeOfAnIssuerThatTakesTypedParametersIsServedAndTheIssuerIsAskedWit
 // An issuer that takes no parameter is asked with none, and a recipe of it that has values is not made.
 func TestAnIssuerThatTakesNoParametersIsAskedWithNoneAndIsGivenNoneByARecipe(t *testing.T) {
 	ic := newIssuedChain(t)
-	_, err := ic.pm.IssuedCredentials().Create(t.Context(), credentialPluginID, NewIssuedCredential{
+	_, err := ic.pm.IssuedCredentials().Create(t.Context(), NewIssuedCredential{
 		IssuerPlugin: credentialIssuerPluginID, Issuer: credentialIssuerName, Candidate: "ttl60s", Label: "no parameter here",
 		Parameters: map[string]string{"role": "view"},
 	})

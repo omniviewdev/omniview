@@ -786,6 +786,31 @@ func (c *LeaseCache) State(plugin string, id CredentialID) LeaseState {
 	return state
 }
 
+// ConsumerState is where the lease of a recipe stands for one plugin that reads it.
+type ConsumerState struct {
+	Plugin string
+	State  LeaseState
+}
+
+// StatesOf says where the lease of the recipe stands for each plugin that has an entry of it, in the order of the plugins' IDs: a recipe is
+// the host's and a lease is the consumer's, so there is one for each plugin that reads it. A recipe that nothing has asked a lease of has none.
+func (c *LeaseCache) StatesOf(id CredentialID) []ConsumerState {
+	c.mu.Lock()
+	var plugins []string
+	for key := range c.entries {
+		if key.id == id {
+			plugins = append(plugins, key.plugin)
+		}
+	}
+	c.mu.Unlock()
+	slices.Sort(plugins)
+	states := make([]ConsumerState, 0, len(plugins))
+	for _, plugin := range plugins {
+		states = append(states, ConsumerState{Plugin: plugin, State: c.State(plugin, id)})
+	}
+	return states
+}
+
 // Observe makes f the function that is told of each recipe whose state changed, with the plugin that has it and its ID, from now on
 // (nil ends it): its entry was made or evicted, a lease was published (a new one, a renewal, a withdrawal, the expiry), an attempt
 // failed, or the recipe was parked or reset. It is not told when a renewal of a lease that is served begins or ends, which is not
@@ -940,6 +965,21 @@ func (c *LeaseCache) Reset(plugin string, id CredentialID) bool {
 	}
 	c.resetLocked(e)
 	return true
+}
+
+// ResetAll is Reset for every plugin that has an entry of the recipe, and reports whether it was parked for any of them: a recipe that a rejection
+// or a person's input parked for one plugin is parked for that plugin alone, and the host acts on what a person did for the recipe as a whole.
+func (c *LeaseCache) ResetAll(id CredentialID) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	reset := false
+	for key, e := range c.entries {
+		if key.id == id && e.blocked != nil {
+			c.resetLocked(e)
+			reset = true
+		}
+	}
+	return reset
 }
 
 // resetLocked is Reset for an entry that is parked, and what InputReplaced does for one that waits for its input.

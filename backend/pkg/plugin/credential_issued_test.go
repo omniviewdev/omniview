@@ -121,6 +121,17 @@ func newIssuedFixture(t *testing.T) *issuedFixture {
 	return f
 }
 
+// processTypes is what the plugins whose binds the fixture holds declare and take, as the host's registry is read at each call.
+func (f *issuedFixture) processTypes() credentialRegistry {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	inventories := make(map[string]credential.Inventory, len(f.processes))
+	for id, process := range f.processes {
+		inventories[id] = process.declarations
+	}
+	return credentialRegistry{inventories: inventories}
+}
+
 // issuerProcess is the bind of a plugin that declares one issuer of the type, as the SDK's client of it has it.
 func (f *issuedFixture) issuerProcess(issuer, produces string) credentialProcess {
 	return credentialProcess{
@@ -138,7 +149,7 @@ func (f *issuedFixture) rebuild() {
 	if f.issued != nil {
 		f.issued.Cache().Close()
 	}
-	f.issued = newIssuedCredentials(f.records, f.processOf, func() credentialhost.LeaseSource {
+	f.issued = newIssuedCredentials(f.records, f.processOf, f.processTypes, func() credentialhost.LeaseSource {
 		if f.source != nil {
 			return f.source()
 		}
@@ -208,7 +219,7 @@ func goodRecipe() NewIssuedCredential {
 // create makes a recipe of the consumer's, and requires that it is made.
 func (f *issuedFixture) create(in NewIssuedCredential) credentialhost.CredentialID {
 	f.t.Helper()
-	id, err := f.issued.Create(f.t.Context(), issuedConsumer, in)
+	id, err := f.issued.Create(f.t.Context(), in)
 	require.NoError(f.t, err)
 	return id
 }
@@ -344,7 +355,7 @@ func TestARecipeThatTheDeclarationsDoNotAdmitIsRefusedWithAFixedReasonAndNothing
 			in := goodRecipe()
 			tc.change(f, &in)
 
-			_, err := f.issued.Create(t.Context(), issuedConsumer, in)
+			_, err := f.issued.Create(t.Context(), in)
 
 			require.Error(t, err)
 			if tc.other != nil {
@@ -360,24 +371,24 @@ func TestARecipeThatTheDeclarationsDoNotAdmitIsRefusedWithAFixedReasonAndNothing
 		})
 	}
 
-	t.Run("a label that is not one, and a plugin that has no bind or no slot for the type", func(t *testing.T) {
+	t.Run("a label that is not one, and no running plugin that has a slot for the type", func(t *testing.T) {
 		f := newIssuedFixture(t)
 		in := goodRecipe()
 		in.Label = ""
-		_, err := f.issued.Create(t.Context(), issuedConsumer, in)
+		_, err := f.issued.Create(t.Context(), in)
 		require.ErrorIs(t, err, ErrCredentialInvalid)
 
-		_, err = f.issued.Create(t.Context(), "nobody", goodRecipe())
-		require.ErrorIs(t, err, ErrCredentialPluginNotBound)
+		_, err = f.issued.Create(t.Context(), goodRecipe())
+		require.NoError(t, err, "a recipe is made for no plugin: one that has a slot for the type is enough")
+		f.unbind(issuedConsumer)
 		f.bindProcess(issuedOther, credentialProcess{declarations: credential.Inventory{
 			Slots: []credential.Slot{{Name: "api", Accepts: []string{"issued-other.token/v1"}}},
 		}})
-		_, err = f.issued.Create(t.Context(), issuedOther, goodRecipe())
+		_, err = f.issued.Create(t.Context(), goodRecipe())
 		var invalid *CredentialInvalidError
 		require.ErrorAs(t, err, &invalid)
-		require.Equal(t, StoredReasonType, invalid.Reason, "no slot of the plugin takes what the issuer produces")
-		require.Empty(t, f.recipesOf(issuedConsumer))
-		require.Empty(t, f.recipesOf(issuedOther))
+		require.Equal(t, StoredReasonType, invalid.Reason, "no slot of a running plugin takes what the issuer produces")
+		require.Len(t, f.recipesOf(issuedConsumer), 1, "and only the recipe that was made before is there")
 	})
 
 	t.Run("the bounds themselves are admitted", func(t *testing.T) {
@@ -403,7 +414,7 @@ func TestARecipeIsNotMadeOfACandidateThatOnlyAnIssuerThatWasReplacedWhileItWasAs
 	newer.generation, newer.issuer = "newer", &scriptedIssuerClient{candidates: candidatesOf(credential.TypeBearer, "other")}
 	f.client.answered = func() { f.bindProcess(issuerOne, newer) }
 
-	_, err := f.issued.Create(t.Context(), issuedConsumer, goodRecipe())
+	_, err := f.issued.Create(t.Context(), goodRecipe())
 
 	var invalid *IssuedCredentialError
 	require.ErrorAs(t, err, &invalid)
@@ -416,25 +427,28 @@ func TestARecipeIsNotMadeOfACandidateThatOnlyAnIssuerThatWasReplacedWhileItWasAs
 	require.Len(t, f.recipesOf(issuedConsumer), 1, "the candidate that the plugin that is bound offers is made once it is asked for")
 }
 
-// The plugin that a recipe is made for is looked at again under the gate of the writes: the uninstall of a plugin retires its bind and
-// then erases its records under that gate, so that a creation that waited for it finds a plugin that is not bound and writes nothing.
-// A recipe that was written then would be inherited by the plugin that is installed under the ID.
-func TestARecipeIsNotWrittenForAPluginWhoseBindWasRetiredWhileItsCreationWaitedForTheGate(t *testing.T) {
+// What a recipe needs of the running plugins is looked at again under the gate of the writes: the uninstall of a plugin retires its bind and
+// then erases its records under that gate, so that a creation that waited for it finds that no running plugin has a slot for the type
+// and writes nothing.
+func TestARecipeIsNotWrittenWhenTheLastPluginThatTakesItsTypeWasRetiredWhileItsCreationWaitedForTheGate(t *testing.T) {
 	f := newIssuedFixture(t)
 	require.NoError(t, f.records.enterWrites(t.Context()), "the erase of the uninstall holds the gate")
 	asked := make(chan struct{})
 	f.client.answered = func() { close(asked) }
 	created := make(chan error, 1)
 	go func() {
-		_, err := f.issued.Create(t.Context(), issuedConsumer, goodRecipe())
+		_, err := f.issued.Create(t.Context(), goodRecipe())
 		created <- err
 	}()
 	receive(t, asked, "the issuer is asked for its candidates, which the creation does before it waits for the gate")
 
-	f.unbind(issuedConsumer) // the uninstall retired the bind of the plugin, and now has erased its records
+	f.unbind(issuedConsumer) // the uninstall retired the binds of the plugins that take the type, and now has erased their records
+	f.unbind(issuedOther)
 	f.records.leaveWrites()
 
-	require.ErrorIs(t, receive(t, created, "the creation"), ErrCredentialPluginNotBound)
+	var invalid *CredentialInvalidError
+	require.ErrorAs(t, receive(t, created, "the creation"), &invalid)
+	require.Equal(t, StoredReasonType, invalid.Reason)
 	require.Empty(t, f.recipesOf(issuedConsumer), "and nothing was written")
 }
 
@@ -674,7 +688,7 @@ func TestTheUninstallOfAnIssuerErasesTheRecipesThatNameItAndNoOthers(t *testing.
 	other := goodRecipe()
 	other.IssuerPlugin = issuerTwo
 	kept := f.create(other)
-	foreign, err := f.issued.Create(t.Context(), issuedOther, goodRecipe())
+	foreign, err := f.issued.Create(t.Context(), goodRecipe())
 	require.NoError(t, err)
 	entered := f.createToken(issuedConsumer, "entered-secret")
 	lease, err := f.issued.Cache().Lease(t.Context(), who(issuedConsumer), named)
@@ -745,7 +759,7 @@ func TestARecipeOfAPluginThatWasUninstalledWhileTheStoreCouldNotBeReadIsNotInher
 		t.Run(name, func(t *testing.T) {
 			f := newIssuedFixture(t)
 			old := f.create(goodRecipe())
-			foreign, err := f.issued.Create(t.Context(), issuedOther, goodRecipe())
+			foreign, err := f.issued.Create(t.Context(), goodRecipe())
 			require.NoError(t, err)
 			unlock := f.lock()
 			require.NoError(t, f.records.OnPluginUninstalled(t.Context(), issuerOne), "the uninstall completes, with its erasure owed")
