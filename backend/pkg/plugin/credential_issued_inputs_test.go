@@ -439,7 +439,7 @@ func TestARecipeWhoseInputsTheIssuerDoesNotTakeIsRefusedByTheInputAndNothingIsWr
 			in.Inputs = tc.make(cf)
 			recipes := cf.recipesOf(issuedConsumer)
 
-			_, err := cf.issued.Create(t.Context(), issuedConsumer, in)
+			_, err := cf.issued.Create(t.Context(), in)
 
 			var invalid *IssuedCredentialError
 			require.ErrorAs(t, err, &invalid)
@@ -460,7 +460,7 @@ func TestARecipeWhoseInputsTheIssuerDoesNotTakeIsRefusedByTheInputAndNothingIsWr
 		in := goodRecipe()
 		in.Inputs = map[string]credentialhost.CredentialID{"session": "ANYTHING"}
 
-		_, err := f.issued.Create(t.Context(), issuedConsumer, in)
+		_, err := f.issued.Create(t.Context(), in)
 
 		var invalid *IssuedCredentialError
 		require.ErrorAs(t, err, &invalid)
@@ -474,7 +474,7 @@ func TestARecipeIsNotMadeOverACredentialThatIsDeletedFirstAndTheIssuerIsStillSer
 	parent := cf.parent("parent-secret")
 	require.NoError(t, cf.stored.Delete(t.Context(), parent))
 
-	_, err := cf.issued.Create(t.Context(), issuedConsumer, recipeOver(parent))
+	_, err := cf.issued.Create(t.Context(), recipeOver(parent))
 
 	var invalid *IssuedCredentialError
 	require.ErrorAs(t, err, &invalid)

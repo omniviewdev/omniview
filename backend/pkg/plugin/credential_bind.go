@@ -297,7 +297,7 @@ func (b *credentialBinds) bindTimeout() time.Duration {
 func (pm *pluginManager) SetCredentialRecords(records *CredentialRecords) {
 	b := &pm.credentialBinds
 	b.stored = newStoredCredentials(records, pm.credentialTypes)
-	b.issued = newIssuedCredentials(records, b.processOf, func() credentialhost.LeaseSource { return b.source })
+	b.issued = newIssuedCredentials(records, b.processOf, pm.credentialTypes, func() credentialhost.LeaseSource { return b.source })
 	b.source = &credentialRouter{stored: b.stored, issued: b.issued.Cache(), pins: b}
 	b.stored.replaced = b.issued.parentReplaced
 	records.erased = pm.credentialsErased

@@ -42,6 +42,7 @@ export {
     DeclarationsReason,
     DeprecatedProtocolPayload,
     InventoryChangedPayload,
+    IssuedConsumerLease,
     IssuedCredentialReset,
     IssuedFailure,
     IssuedLease,

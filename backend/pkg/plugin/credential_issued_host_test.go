@@ -55,7 +55,7 @@ func (f *issuedHost) cache() *credentialhost.LeaseCache { return f.pm.IssuedCred
 // recipe makes a recipe of the consumer's.
 func (f *issuedHost) recipe() credentialhost.CredentialID {
 	f.t.Helper()
-	id, err := f.pm.IssuedCredentials().Create(f.t.Context(), bindingPluginA, NewIssuedCredential{
+	id, err := f.pm.IssuedCredentials().Create(f.t.Context(), NewIssuedCredential{
 		IssuerPlugin: issuerOne, Issuer: "k8s", Candidate: "ttl60s", Label: "the issued one", MaxTTL: 0,
 	})
 	require.NoError(f.t, err)

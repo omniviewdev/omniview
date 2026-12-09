@@ -36,7 +36,7 @@ func (ic *issuedChain) replaceSession(id credentialhost.CredentialID, text strin
 // chainedRecipe makes a recipe of the consumer's that the chained issuer makes over the session, and returns its ID.
 func (ic *issuedChain) chainedRecipe(session credentialhost.CredentialID) credentialhost.CredentialID {
 	ic.t.Helper()
-	id, err := ic.pm.IssuedCredentials().Create(ic.t.Context(), credentialPluginID, NewIssuedCredential{
+	id, err := ic.pm.IssuedCredentials().Create(ic.t.Context(), NewIssuedCredential{
 		IssuerPlugin: credentialIssuerPluginID, Issuer: credentialIssuerChained, Candidate: "ttl60s", Label: "the chained",
 		Inputs: map[string]credentialhost.CredentialID{credentialIssuerInput: session},
 	})

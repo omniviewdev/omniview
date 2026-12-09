@@ -81,8 +81,9 @@ export function CreateCredential(pluginID: string, request: $models.CreateCreden
 }
 
 /**
- * CreateIssuedCredential keeps a recipe of a credential that the issuer makes, which is the host's, for the plugin's forms, and answers
- * what is known of it. The plugin must have a slot that takes the type that the issuer produces; the issuer must be one that
+ * CreateIssuedCredential keeps a recipe of a credential that the issuer makes, which is the host's and is made for no plugin, and answers
+ * what is known of it. The plugin whose page asks must be running with credential support (CREDENTIAL_PLUGIN_NOT_BOUND), and a slot of some
+ * running plugin must take the type that the issuer produces, so that the credential has somewhere to be bound; the issuer must be one that
  * ListCredentialIssuers lists as serving, its plugin must be running, and it must offer the candidate (it is asked, as
  * ListCredentialCandidates asks, and its failures are told as that does); the label is 1 to 256 bytes of printable text, the cap of the
  * leases is 0 or from 2 to 86400 seconds, and the values of the typed parameters are those that the issuer declares: a refusal of one names
@@ -268,9 +269,9 @@ export function ResetCredentialStore(erase: $models.CredentialStoreErasure): $Ca
 /**
  * ResetIssuedCredential makes the host ask the issuer again for a credential that it stopped asking for, which is one whose
  * state says that it needs attention: the issuer needed a person or refused what it was asked, or the target rejected a lease and then
- * its replacement. Whatever stopped it was dealt with elsewhere, by the user: this only tells the host to try again, and the credential is
- * parked again if the same thing happens. A credential that the host had not stopped asking for is left as it is. The credential must be
- * a recipe, and the plugin is the one whose lease is asked for again.
+ * its replacement. Whatever stopped it was dealt with elsewhere, by the user: this only tells the host to try again, for every plugin that
+ * reads it, and the credential is parked again if the same thing happens. A credential that the host had not stopped asking for is left as it
+ * is. The credential must be a recipe.
  */
 export function ResetIssuedCredential(pluginID: string, credentialID: string): $CancellablePromise<$models.IssuedCredentialReset> {
     return $Call.ByID(1493728205, pluginID, credentialID).then(($result: any) => {
