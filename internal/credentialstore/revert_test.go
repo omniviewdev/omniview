@@ -258,7 +258,11 @@ func makeAHistory(t *testing.T, first, second destructiveChange) theChange {
 		}
 	}
 	left := maps.Clone(second.left)
-	maps.Copy(left, map[string]string{"c1": held("other", KindCredential, "added")})
+	added := "other"
+	if second.reowns {
+		added = HostOwner
+	}
+	maps.Copy(left, map[string]string{"c1": held(added, KindCredential, "added")})
 	return theChange{fixture: f, latest: inodeNew, contentOf: contentOf, gone: gone, removed: second.removed, left: left}
 }
 

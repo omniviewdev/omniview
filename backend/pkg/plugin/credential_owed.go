@@ -876,6 +876,8 @@ func indexOwnerValid(owner string) bool {
 // an owner's records goes through it, and it refuses (ErrErasureOwed, ErrOwedListUnreadable) where it cannot settle first. A
 // recipe of a credential that a plugin issues names another plugin as its issuer, and is read, listed or written only once what an
 // uninstall of that plugin left owed has been erased as well (OwnerRecords), so that a plugin installed under its ID inherits none.
+// It refuses the owner of the host's credentials (credentialstore.HostOwner), whatever name a caller gives a plugin: what the host
+// owns is never a plugin's to read, list, write or erase.
 //
 // How a later reader cannot get around it: OwnerRecords has no exported field and no constructor but this function, and
 // every one of its methods settles again before it touches the store, so a view obtained before an uninstall and used
@@ -886,8 +888,8 @@ func indexOwnerValid(owner string) bool {
 // other code opens with credentialstore.Open is not stopped by the compiler, and is not held to this door, so the set of
 // packages that import the store or the custody is fixed by a test, which fails when a package is added to it.
 func (c *CredentialRecords) OwnerView(ctx context.Context, owner string) (*OwnerRecords, error) {
-	if owner == "" {
-		// An empty owner matches every owner in the store's List.
+	if owner == "" || owner == credentialstore.HostOwner {
+		// An empty owner matches every owner in the store's List, and the host's owner is the host's own.
 		return nil, fmt.Errorf("%w: owner", credentialstore.ErrInvalid)
 	}
 	if _, err := c.settled(ctx, owner, false); err != nil {

@@ -28,6 +28,9 @@ import (
 // errInjected is the failure a test puts in the place of a step.
 var errInjected = errors.New("injected failure")
 
+// laterVersion is a format version that this build does not read: the one after the version it writes.
+const laterVersion = formatVersion + 1
+
 // fakeCustody is a custody in memory, whose failures a test chooses. Its keys outlive a Store,
 // as the keys of a keystore outlive a process.
 type fakeCustody struct {

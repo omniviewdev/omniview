@@ -29,6 +29,7 @@ import (
 	logging "github.com/omniviewdev/plugin-sdk/log"
 	"github.com/omniviewdev/plugin-sdk/log/logtest"
 	"github.com/omniviewdev/plugin-sdk/pkg/config"
+	sdkstate "github.com/omniviewdev/plugin-sdk/pkg/state"
 )
 
 // An uninstall that completes over a store that only a person can open owes the erasure of the plugin's records. The
@@ -248,7 +249,7 @@ func unreadableStoreRows() []unreadableRow {
 			func(t *testing.T, f *credentialStoreFixture) (keycustody.Custody, func() keycustody.Custody) {
 				data := f.storeBytes(t)
 				changed := bytes.Clone(data)
-				changed[len("OVCREDS\x00")+1] = 2
+				changed[len("OVCREDS\x00")+1] = unknownStoreVersion
 				path := filepath.Join(f.svc.Root(), credentialStoreFile)
 				require.NoError(t, os.WriteFile(path, changed, 0o600))
 				return f.custody, func() keycustody.Custody {
@@ -959,6 +960,33 @@ func TestAnOwnersViewIsTheOwnersAlone(t *testing.T) {
 	view, err := s.records.OwnerView(ctx, "")
 	require.ErrorIs(t, err, credentialstore.ErrInvalid, "an empty owner is every owner to the store's List")
 	assert.Nil(t, view)
+}
+
+// The owner of the host's credentials (credentialstore.HostOwner) is no plugin's: no view is made for it, and a view of a plugin reaches none of the
+// records that it owns, which the store holds all the same.
+func TestTheDoorRefusesTheOwnerThatIsTheHostsAndNoViewOfAPluginReachesWhatTheHostOwns(t *testing.T) {
+	s := newReadyScenario(t)
+	require.Error(t, sdkstate.ValidateComponent(credentialstore.HostOwner), "no plugin is installed under the host's owner: a trailing dot is not an ID")
+	ctx := context.Background()
+	hostRecord := credentialstore.Record{ID: "host-credential", Owner: credentialstore.HostOwner, Kind: credentialstore.KindCredential}
+	require.NoError(t, s.f.open(t, s.custody).Put(ctx, hostRecord.WithSecret([]byte("host-secret"))))
+
+	view, err := s.records.OwnerView(ctx, credentialstore.HostOwner)
+
+	require.ErrorIs(t, err, credentialstore.ErrInvalid, "no plugin acts as the host, whatever an ID can be")
+	assert.Nil(t, view)
+	flux, err := s.records.OwnerView(ctx, uninstalledPlugin)
+	require.NoError(t, err)
+	taken, err := flux.Get(ctx, "host-credential")
+	require.ErrorIs(t, err, credentialstore.ErrNotFound, "a plugin does not find what the host owns")
+	assert.Nil(t, taken.Secret())
+	listed, err := flux.List(ctx, credentialstore.KindCredential)
+	require.NoError(t, err)
+	for _, summary := range listed {
+		assert.NotEqual(t, "host-credential", summary.ID, "nor list it")
+	}
+	require.ErrorIs(t, flux.Delete(ctx, "host-credential"), credentialstore.ErrNotFound, "nor delete it")
+	assert.Equal(t, []string{"host-credential"}, recordIDs(t, s.f.open(t, s.custody), credentialstore.HostOwner), "and it is still there")
 }
 
 // owedDamage is a way for the list to be unreadable: plant puts it at the name of the list.

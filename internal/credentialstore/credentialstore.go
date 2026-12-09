@@ -101,6 +101,11 @@
 //   - A generation that is not the store's: overwritten with zeros and removed, in either
 //     mode.
 //
+// These rules go by the generation number and the tag, and never by the format version (format.go): a generation of version 1 beside one
+// of version 2, which is what Reown (reown.go) leaves between the rename of its file and the overwrite of the one it replaced, is a
+// generation that the store's supersedes, as any other is. A build that knows version 1 alone does not settle such a directory: it
+// takes the file of version 2 for one of a newer version, locks the store as LockedUnsupportedVersion and touches nothing.
+//
 // To reset a store, a person asks for Reset (reset.go), which erases every name the store uses, overwriting with zeros each regular
 // file that has one name (a file with another name is only unlinked), in an order that no crash can make an older generation readable
 // by, and then attempts to delete the key that sealed it if the custody keeps its keys under the state root: the result says what
@@ -245,6 +250,9 @@ var (
 	// those steps and nothing else. No change keeps the old file: it is overwritten and
 	// removed by the step that finished late, and until then the change is not complete.
 	ErrCommitIncomplete = errors.New("credentialstore: the change is committed, but its last steps did not finish")
+	// ErrNotVerified reports a Reown whose new generation did not read back as the store that it was made from: the file did not parse
+	// or authenticate, or a record of it differs from the record it replaces. Nothing was written: the store is as it was.
+	ErrNotVerified = errors.New("credentialstore: the rewritten store did not read back as the store it replaces: nothing was written")
 )
 
 // lockedError is the error of a store that cannot be used: it matches ErrLocked

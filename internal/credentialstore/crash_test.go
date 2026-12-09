@@ -31,6 +31,7 @@ const (
 	opReplacePut
 	opDelete
 	opErase
+	opReown
 )
 
 func operations() []operation {
@@ -72,6 +73,23 @@ func operations() []operation {
 			run: func(s *Store) error { return s.EraseOwner(ctx, "beta") },
 			old: before,
 			new: map[string]string{"r1": held("alpha", KindCredential, "one")},
+		},
+		opReown: {
+			name: "a reown of a store of version 1, which makes it a store of version 2 in one generation",
+			setup: func(f *fixture) {
+				f.putVersion1(
+					record("r1", "alpha", KindCredential, "one"), record("r2", "beta", KindBinding, "two"),
+					record("r3", "beta", KindCredential, "three"),
+				)
+			},
+			run: func(s *Store) error { _, err := s.Reown(ctx); return err },
+			old: map[string]string{
+				"r1": held("alpha", KindCredential, "one"), "r2": held("beta", KindBinding, "two"), "r3": held("beta", KindCredential, "three"),
+			},
+			new: map[string]string{
+				"r1": held(HostOwner, KindCredential, "one"), "r2": held("beta", KindBinding, "two"),
+				"r3": held(HostOwner, KindCredential, "three"),
+			},
 		},
 	}
 }

@@ -171,6 +171,10 @@ func (f *credentialStoreFixture) open(t *testing.T, custody keycustody.Custody) 
 	return store
 }
 
+// unknownStoreVersion is a format version of the store file that no build reads: a store file that says it is one of a newer version, whatever
+// follows the number. (The builds read version 1 and version 2, and a new store is made in version 2.)
+const unknownStoreVersion = 0xff
+
 // observe registers the credential observer, over the source of the store, with the development custody.
 func (f *credentialStoreFixture) observe(storeFor func(context.Context) (*credentialstore.Store, error)) {
 	f.pm.AddUninstallObserver(NewCredentialRecords(f.svc.RootDir(), storeFor, keycustody.KindDevelopmentFile, f.pm.logger))
@@ -536,7 +540,7 @@ func TestUninstallCompletesWhereTheStoreNeedsAPersonsAction(t *testing.T) {
 			func(f *credentialStoreFixture) keycustody.Custody { return f.custody },
 			func(t *testing.T, f *credentialStoreFixture) {
 				data := f.storeBytes(t)
-				binary.BigEndian.PutUint16(data[len("OVCREDS\x00"):], 2)
+				binary.BigEndian.PutUint16(data[len("OVCREDS\x00"):], unknownStoreVersion)
 				require.NoError(t, os.WriteFile(filepath.Join(f.svc.Root(), credentialStoreFile), data, 0o600))
 			}},
 	}

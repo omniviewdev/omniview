@@ -189,7 +189,7 @@ func TestErrorsNeverCarryWhatTheyWereCalledWith(t *testing.T) {
 	for _, sentinel := range []error{
 		ErrLocked, ErrNoCustody, ErrCustodyLocked, ErrKeyMissing, ErrKindMismatch, ErrDamaged, ErrUnsupportedVersion,
 		ErrRecordDamaged, ErrNotFound, ErrInvalid, ErrTooLarge, ErrStoreFull, ErrConflict, ErrStoreExhausted, ErrIO,
-		ErrCommitIncomplete, errNotSerializable, errMalformed, errUnsupportedVersion, errLockBlocked,
+		ErrCommitIncomplete, ErrNotVerified, errNotSerializable, errMalformed, errUnsupportedVersion, errLockBlocked, errNothingToMove,
 	} {
 		requireNoCanary(t, sentinel.Error(), sentinel.Error())
 	}

@@ -355,11 +355,11 @@ func (s *Store) peek(name string) (*fileImage, bool, error) {
 // reset says that a key may have been left, as it does for a file that its owner cannot read.
 var errNamesAKey = errors.New("credentialstore: the file is not whole and its header names a key")
 
-// headerNamesAKey says whether data starts with the header of a generation of this format, as far as the id of its key and no further,
-// and the id is a valid one of the custody kind: a cut after the id is enough, and a cut before it holds none.
+// headerNamesAKey says whether data starts with the header of a generation of a version that this build reads (knownVersion), as far as the id
+// of its key and no further, and the id is a valid one of the custody kind: a cut after the id is enough, and a cut before it holds none.
 func headerNamesAKey(data []byte, kind keycustody.Kind) bool {
 	if len(data) <= identityBytes || string(data[:len(fileMagic)]) != fileMagic ||
-		binary.BigEndian.Uint16(data[len(fileMagic):]) != formatVersion {
+		!knownVersion(binary.BigEndian.Uint16(data[len(fileMagic):])) {
 		return false
 	}
 	end := identityBytes + 1 + int(data[identityBytes])

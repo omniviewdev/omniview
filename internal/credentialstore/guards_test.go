@@ -152,6 +152,7 @@ func TestAHandleNeverWritesOverAStoreFileThatChangedUnderIt(t *testing.T) {
 		"a put":    func(s *Store) error { return s.Put(ctx, record("r3", "alpha", KindCredential, "third")) },
 		"a delete": func(s *Store) error { return s.Delete(ctx, "r1") },
 		"an erase": func(s *Store) error { return s.EraseOwner(ctx, "alpha") },
+		"a reown":  func(s *Store) error { _, err := s.Reown(ctx); return err },
 	}
 	for tamperName, tamper := range tampers {
 		for changeName, change := range changes {

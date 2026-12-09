@@ -132,7 +132,7 @@ func TestAFileThatTheEstimateLetThroughIsRefusedBeforeItIsWritten(t *testing.T) 
 		larger := tail.WithSecret(make([]byte, len(tail.Secret())+1))
 		next := image.next()
 
-		err := f.store.finish(ctx, next, func(keys *keySet) error { return next.put(keys, &larger) })
+		err := f.store.finish(ctx, next, func(keys *keySet) error { return next.put(keys, &larger) }, nil)
 
 		require.ErrorIs(t, err, ErrStoreFull)
 		assert.Equal(t, before, snapshot(t, f.dir), "nothing was written")

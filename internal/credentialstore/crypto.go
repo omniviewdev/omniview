@@ -33,8 +33,8 @@ type keySet struct {
 
 // newKeySet derives the keys an operation needs from the custody key, for the store
 // with the given id. The AEAD seals with a random 96-bit nonce that it makes itself
-// from crypto/rand, and is used for at most one seal for each rewrite of the store
-// (see maxGeneration).
+// from crypto/rand, and is used for at most one seal for each rewrite of the store,
+// but for the rewrite that Reown makes, which seals one for each record (see maxGeneration).
 func newKeySet(custodyKey []byte, storeID [storeIDSize]byte) (*keySet, error) {
 	block, err := aes.NewCipher(custodyKey)
 	if err != nil {

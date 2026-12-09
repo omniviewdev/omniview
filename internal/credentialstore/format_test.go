@@ -33,7 +33,7 @@ func TestTheFileIsTheBytesTheFormatDocumentsAndItsCryptographyIsTheDocumentedOne
 
 	// The header.
 	require.Equal(t, "OVCREDS\x00", string(data[0:8]), "magic")
-	require.Equal(t, []byte{0, 1}, data[8:10], "format version 1, big endian")
+	require.Equal(t, []byte{0, 2}, data[8:10], "format version 2, big endian: the version that a new store is made in")
 	storeID := data[10:26]
 	require.NotEqual(t, make([]byte, 16), storeID, "a random store id")
 	require.Equal(t, uint64(1), binary.BigEndian.Uint64(data[26:34]), "generation 1")
@@ -75,7 +75,7 @@ func TestTheFileIsTheBytesTheFormatDocumentsAndItsCryptographyIsTheDocumentedOne
 	require.NoError(t, err)
 	wrapAEAD, err := cipher.NewGCM(block)
 	require.NoError(t, err)
-	version := []byte{0, 1}
+	version := []byte{0, 2}
 	wrapData := bytes.Join([][]byte{
 		lengthPrefixed("omniview/credentialstore/v1/wrap"), version, storeID, lengthPrefixed(keyID), lengthPrefixed("db-1"),
 	}, nil)

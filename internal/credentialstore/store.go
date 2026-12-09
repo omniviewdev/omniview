@@ -258,7 +258,7 @@ func (s *Store) identityOf(name string) ([storeIDSize]byte, uint64, bool) {
 	if _, err = io.ReadFull(file, head[:]); err != nil {
 		return id, 0, false
 	}
-	if string(head[:len(fileMagic)]) != fileMagic || binary.BigEndian.Uint16(head[len(fileMagic):]) != formatVersion {
+	if string(head[:len(fileMagic)]) != fileMagic || !knownVersion(binary.BigEndian.Uint16(head[len(fileMagic):])) {
 		return id, 0, false
 	}
 	copy(id[:], head[len(fileMagic)+lenSize16:])
@@ -491,7 +491,7 @@ func (s *Store) Put(ctx context.Context, record Record) error {
 	if err = next.admit(&record, s.maxFile); err != nil {
 		return err
 	}
-	return s.finish(ctx, next, func(keys *keySet) error { return next.put(keys, &record) })
+	return s.finish(ctx, next, func(keys *keySet) error { return next.put(keys, &record) }, nil)
 }
 
 // Delete removes the record with the id. A record that is not there is not an error.
@@ -567,7 +567,7 @@ func (s *Store) remove(ctx context.Context, drop func(*fileImage) bool) error {
 	if !drop(next) {
 		return nil
 	}
-	return s.finish(ctx, next, func(*keySet) error { return nil })
+	return s.finish(ctx, next, func(*keySet) error { return nil }, nil)
 }
 
 // admit refuses a record that the next generation cannot hold: one whose id is in
@@ -625,8 +625,10 @@ var errChanged = errors.New("credentialstore: the store file is not the generati
 // finish puts the next generation in the place of the file: fill, which has the keys, makes
 // it what it is to be, and the file tag is made with the same keys. The key is not needed after
 // that: the file is replaced without it. Before either, the file that is there is checked with
-// those keys: see verifyLive.
-func (s *Store) finish(ctx context.Context, next *fileImage, fill func(*keySet) error) error {
+// those keys: see verifyLive. verify, which a change that must be sure of what it writes passes and the others do not,
+// is given the bytes of the file that are about to be written, with the same keys, and refuses them with the error that
+// it answers: nothing has been written by then, and the store is as it was.
+func (s *Store) finish(ctx context.Context, next *fileImage, fill func(*keySet) error, verify func(*keySet, []byte) error) error {
 	if next.header.generation > maxGeneration {
 		return ErrStoreExhausted
 	}
@@ -644,7 +646,10 @@ func (s *Store) finish(ctx context.Context, next *fileImage, fill func(*keySet) 
 			// custody key is released, the sealed record is only in next, and the store keeps its image.
 			return ErrStoreFull
 		}
-		return nil
+		if verify == nil {
+			return nil
+		}
+		return verify(keys, data)
 	})
 	if errors.Is(err, errChanged) {
 		// Someone changed the file under this Store, or the key is not the one it was made

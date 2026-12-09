@@ -369,7 +369,7 @@ func TestWhatTheIndexCannotBeTakenForRefusesEveryConnectionOfThePluginAsItWas(t 
 	otherVersion := func(t *testing.T, data []byte) []byte {
 		t.Helper()
 		changed := bytes.Clone(data)
-		binary.BigEndian.PutUint16(changed[len("OVCREDS\x00"):], 2)
+		binary.BigEndian.PutUint16(changed[len("OVCREDS\x00"):], unknownStoreVersion)
 		return changed
 	}
 	shapes := []struct {

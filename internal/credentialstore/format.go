@@ -10,11 +10,11 @@ import (
 	"github.com/omniviewdev/omniview/internal/keycustody"
 )
 
-// The file, format version 1. All integers are big endian.
+// The file, format versions 1 and 2. All integers are big endian.
 //
 //	header
 //	  8   magic "OVCREDS\0"
-//	  2   format version, 1
+//	  2   format version, 1 or 2
 //	  16  store id: random, fixed for the life of the store
 //	  8   generation: 1 for the first file, +1 for every committed rewrite
 //	  1   custody kind length k, 1 to 32
@@ -36,6 +36,15 @@ import (
 // (cipher.NewGCMWithRandomNonce); every data key is 256 random bits, new each time
 // a record is written. A record that a rewrite does not touch is copied byte for
 // byte, so its nonces and data key stay.
+//
+// Versions. Version 2 has the layout of version 1 to the byte, and differs in the number alone. The number is in the header, in the
+// associated data of both seals of every record (below) and so in the tag of the file: a record cannot be opened under the other
+// version, so a rewrite that changes the version seals every record again, and a file whose number is changed does not authenticate.
+// This build writes version 2 (formatVersion) in a store that it makes, and reads version 1 (legacyFormatVersion) as well. A change that
+// is not Reown keeps the version of the file that it rewrites; Reown (reown.go) is the one rewrite that makes a store of version 1 a
+// store of version 2. A build that knows version 1 alone takes a file of version 2 for one of a newer version
+// (errUnsupportedVersion): it opens nothing of it and removes nothing beside it. The reader of version 1 goes when no store that an
+// earlier build wrote can be met any more.
 //
 // What is authenticated. With the custody key, the tag covers every byte of the
 // file but the tag itself: header, ids, owners, kinds, wrapped keys, ciphertexts,
@@ -73,8 +82,11 @@ import (
 
 // Sizes and limits of the format.
 const (
-	formatVersion uint16 = 1
-	fileMagic            = "OVCREDS\x00"
+	// formatVersion is the version of the files that a new store is made in and that Reown rewrites a store into; legacyFormatVersion is
+	// the one before it, which this build still reads (knownVersion).
+	formatVersion       uint16 = 2
+	legacyFormatVersion uint16 = 1
+	fileMagic                  = "OVCREDS\x00"
 
 	// The sizes of the lengths and integers the file is made of.
 	lenSize8  = 1
@@ -114,8 +126,9 @@ const (
 	identityBytes = len(fileMagic) + lenSize16 + storeIDSize + lenSize64
 
 	// maxGeneration bounds the rewrites of one store. Each rewrite wraps at most one
-	// data key under the custody key, and random 96-bit nonces are safe for 2^32
-	// seals under one key: stopping at 2^31 stays under that with a factor of 2.
+	// data key under the custody key, but for the one that Reown makes, which wraps one for each
+	// record, and random 96-bit nonces are safe for 2^32 seals under one key: stopping
+	// at 2^31 stays under that with a factor of 2, which leaves room for the records of a Reown (see below).
 	maxGeneration = 1 << 31
 )
 
@@ -282,15 +295,20 @@ func validCustodyKind(k keycustody.Kind) bool {
 	return true
 }
 
+// knownVersion says whether this build reads files of the version: the version that it writes, and the one before it.
+func knownVersion(version uint16) bool {
+	return version == formatVersion || version == legacyFormatVersion
+}
+
 // parseFile reads the structure of a file, without a key: it checks every length,
 // every charset and the order of the records, and nothing else, so what it returns
 // is not authenticated. It never allocates more than the file's own size, and what
-// it accepts it would write again byte for byte. A file of an unknown version is
+// it accepts it would write again byte for byte. A file of a version that this build does not read (knownVersion) is
 // errUnsupportedVersion, whatever follows the version and whatever its size, so that
 // no build takes a file of another version for damage. A file larger than limit is malformed.
 func parseFile(data []byte, limit int) (*fileImage, error) {
 	if len(data) >= len(fileMagic)+lenSize16 && string(data[:len(fileMagic)]) == fileMagic &&
-		binary.BigEndian.Uint16(data[len(fileMagic):]) != formatVersion {
+		!knownVersion(binary.BigEndian.Uint16(data[len(fileMagic):])) {
 		return nil, errUnsupportedVersion
 	}
 	if len(data) < minFileBytes || len(data) > limit {
@@ -346,3 +364,7 @@ func parseEntry(cur *cursor) entry {
 // The first record always fits: a file of one record at its largest is within maxFileBytes (a negative constant does not
 // compile).
 const _ = uint(maxFileBytes - (maxHeaderBytes + maxEntryBytes + fileTagSize))
+
+// A Reown wraps a data key for each of the records of a store in the one generation that it makes: the limit of rewrites leaves room for them
+// (a negative constant does not compile).
+const _ = uint(1<<32 - (maxGeneration + MaxRecords))

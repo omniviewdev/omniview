@@ -4,6 +4,7 @@ package credentialstore
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -119,7 +120,7 @@ func TestALeftoverLargerThanAnyFileTheFormatAllowsIsRemovedWithoutBeingOverwritt
 		path := filepath.Join(f.dir, oldName)
 		file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o600)
 		require.NoError(t, err)
-		_, err = file.WriteAt(append([]byte(fileMagic), 0, 2), 0)
+		_, err = file.WriteAt(binary.BigEndian.AppendUint16([]byte(fileMagic), laterVersion), 0)
 		require.NoError(t, err)
 		require.NoError(t, file.Truncate(int64(maxFileBytes)+1))
 		require.NoError(t, file.Close())

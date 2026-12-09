@@ -2,6 +2,7 @@ package credentialstore
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"strings"
 	"testing"
@@ -87,6 +88,9 @@ func checkAccepted(t *testing.T, data []byte, image *fileImage) {
 func FuzzParseFile(f *testing.F) {
 	valid := fuzzSeedFile(f, fuzzSeedRecords()...)
 	f.Add(valid)
+	version1 := bytes.Clone(valid) // The parser reads the structure and not the tag: the same file, in the number of the version before.
+	binary.BigEndian.PutUint16(version1[len(fileMagic):], legacyFormatVersion)
+	f.Add(version1)
 	f.Add(fuzzSeedFile(f))
 	f.Add(valid[:len(valid)/2])
 	f.Add(valid[:len(valid)-1])

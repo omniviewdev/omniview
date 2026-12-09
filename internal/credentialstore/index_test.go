@@ -236,7 +236,7 @@ func TestTheIndexOfAStoreThatIsLockedForAnotherReasonOrIsEmptyIsRefusedAndWhatIs
 	t.Run("a file of another version", func(t *testing.T) {
 		f := populated(t)
 		data := f.storeBytes()
-		binary.BigEndian.PutUint16(data[len(fileMagic):], 2)
+		binary.BigEndian.PutUint16(data[len(fileMagic):], laterVersion)
 		require.NoError(t, os.WriteFile(f.storePath(), data, 0o600))
 		store := f.reopen()
 		require.Equal(t, LockedUnsupportedVersion, store.State())
@@ -386,7 +386,7 @@ func TestTheIndexIsRefusedForANameThatIsNotAPrivateRegularFileOrIsOfAnotherVersi
 			}},
 			"a generation of another version": {ErrUnsupportedVersion, func(t *testing.T, f *fixture, path string) {
 				data := f.storeBytes()
-				binary.BigEndian.PutUint16(data[len(fileMagic):], 2)
+				binary.BigEndian.PutUint16(data[len(fileMagic):], laterVersion)
 				require.NoError(t, os.WriteFile(path, data, 0o600))
 			}},
 		}

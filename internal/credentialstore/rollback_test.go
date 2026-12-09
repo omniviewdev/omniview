@@ -36,12 +36,14 @@ func erasableWithHistory(t *testing.T, mode flushMode) (*fixture, []byte) {
 }
 
 // destructiveChange is a change that removes or replaces records, with the ids of those it removes or replaces
-// and what the store holds after it.
+// and what the store holds after it. A change that reowns gives every credential to the host, and so a credential that an
+// earlier change added too.
 type destructiveChange struct {
 	name    string
 	change  func(f *fixture) error
 	removed []string
 	left    map[string]string
+	reowns  bool
 }
 
 func destructiveChanges() []destructiveChange {
@@ -69,6 +71,16 @@ func destructiveChanges() []destructiveChange {
 				"a1": held(ownerMarker, KindCredential, secretThree), "a2": held(ownerMarker, KindBinding, secretTwo),
 				"b1": held("bystander", KindCredential, "bystander-secret"),
 			},
+		},
+		{
+			name:    "a reown, which seals every record again",
+			change:  func(f *fixture) error { _, err := f.store.Reown(ctx); return err },
+			removed: []string{"a1", "a2", "b1"},
+			left: map[string]string{
+				"a1": held(HostOwner, KindCredential, secretOne), "a2": held(ownerMarker, KindBinding, secretTwo),
+				"b1": held(HostOwner, KindCredential, "bystander-secret"),
+			},
+			reowns: true,
 		},
 	}
 }

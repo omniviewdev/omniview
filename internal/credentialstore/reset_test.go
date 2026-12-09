@@ -3,6 +3,7 @@ package credentialstore
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"os"
 	"path/filepath"
@@ -370,7 +371,7 @@ func stateRows() []stateRow {
 		}, ResetKeyNone},
 		{"the format is not known", LockedUnsupportedVersion, func(t *testing.T, h *resetHistory) *Store {
 			data := h.f.storeBytes()
-			data[len(fileMagic)+1] = 2
+			binary.BigEndian.PutUint16(data[len(fileMagic):], laterVersion)
 			require.NoError(t, os.WriteFile(h.f.storePath(), data, 0o600))
 			return h.f.open(nil)
 		}, ResetKeyNone},

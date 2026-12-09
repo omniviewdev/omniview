@@ -35,6 +35,7 @@ func lockedOperations(store *Store) map[string]func() error {
 		"Put":        func() error { return store.Put(ctx, record("new", "alpha", KindCredential, "new-secret")) },
 		"Delete":     func() error { return store.Delete(ctx, "one") },
 		"EraseOwner": func() error { return store.EraseOwner(ctx, "alpha") },
+		"Reown":      func() error { _, err := store.Reown(ctx); return err },
 	}
 }
 
@@ -146,7 +147,7 @@ func TestLockedKindMismatchWhenTheFileWasKeyedByAnotherKindOfCustody(t *testing.
 }
 
 func TestLockedUnsupportedVersionWhateverFollowsTheVersion(t *testing.T) {
-	for _, version := range []uint16{0, 2, 3, 0x0100, 0xffff} {
+	for _, version := range []uint16{0, laterVersion, laterVersion + 1, 0x0100, 0xffff} {
 		f := populated(t)
 		data := f.storeBytes()
 		binary.BigEndian.PutUint16(data[len(fileMagic):], version)
@@ -155,7 +156,8 @@ func TestLockedUnsupportedVersionWhateverFollowsTheVersion(t *testing.T) {
 		requireLocked(t, f, f.reopen(), LockedUnsupportedVersion, ErrUnsupportedVersion)
 	}
 	f := populated(t)
-	future := append([]byte(fileMagic), 0, 2, 'a', 'n', 'y', 't', 'h', 'i', 'n', 'g')
+	future := binary.BigEndian.AppendUint16([]byte(fileMagic), laterVersion)
+	future = append(future, 'a', 'n', 'y', 't', 'h', 'i', 'n', 'g')
 	future = append(future, make([]byte, minFileBytes)...)
 	require.NoError(t, os.WriteFile(f.storePath(), future, 0o600))
 	requireLocked(t, f, f.reopen(), LockedUnsupportedVersion, ErrUnsupportedVersion)
