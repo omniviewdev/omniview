@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createElement, useEffect } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as Kit from '@omniviewdev/kit';
 import { LinkProvider } from '@omniviewdev/kit';
 import { createTabsStore, type TabsStore } from '../../shell';
@@ -12,16 +12,25 @@ import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../pl
 import { createLinkHandler } from '../../plugins/host/links';
 import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, requestOf } from '../route';
-import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, PLUGIN, recording, refusal, settle, wireNode } from '../testing';
+import { answerRows, catalogOf, COMPLETE, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, PLUGIN, recording, refusal, settle, TIP_NAMES, wireNode } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 import { createFollowerDouble } from '../../testing/followerDouble';
-import { expectNoProse } from '../../testing/prose';
+import { expectNoProse, watchTips, type TipWatch } from '../../testing/prose';
 
 // The Advanced view of the page over a host whose every answer the test gives: what each state of a statement draws, what pressing a control does, and what the table makes of each kind of cell. The editor and the table are the kit's parts, tested in the
 // kit: here they are stand-ins that show what the page gave them (the text and what it is for, the markers, the key that runs; the columns, the rows and the sort).
 
 /** What the editor stand-in was last given to complete with: the page's completion, which the kit's editor asks at the caret. */
 const offered = vi.hoisted(() => ({ completion: undefined as Kit.EditorCompletion | undefined }));
+
+// Every tip the view sets, in whatever state a test takes it through, is a name: at most three words, and a second line only for a shortcut. The editor is the kit's, and its tips are not the page's.
+let tips: TipWatch | undefined;
+beforeEach(() => {
+  tips = watchTips(document.body, { within: '[data-panes]', names: TIP_NAMES, ignore: ['textarea', '[data-ov-part="code-editor"]'] });
+});
+afterEach(() => {
+  expect(tips?.stop(), 'every tip on the page is a name').toEqual([]);
+});
 
 vi.mock('@omniviewdev/kit', async (importOriginal) => {
   const kit = await importOriginal<typeof Kit>();
@@ -220,8 +229,10 @@ describe('the statement and its toolbar', () => {
     expect(editor().dataset.completing).toBe('true');
     expect(screen.getByText('Read-only')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Run' })).toHaveAccessibleDescription('Write a statement to run it.');
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveAccessibleDescription('No statement is running.');
+    expect(screen.getByRole('button', { name: 'Run' })).toHaveAccessibleDescription('Empty statement');
+    expect(screen.getByRole('button', { name: 'Run' }).getAttribute('data-ov-tip')).toMatch(/^Run\n(⌘↵|Ctrl\+Enter)$/u);
+    expect(screen.getByRole('button', { name: 'Run' }).getAttribute('data-ov-tip-shortcut')).toMatch(/^(⌘↵|Ctrl\+Enter)$/u);
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull();
     expect(result().getByText('Run a statement')).toBeDefined();
   });
 
@@ -452,7 +463,7 @@ describe('what is recorded, beside the statement', () => {
     });
     const pane = within(screen.getByRole('complementary', { name: 'What is recorded' }));
 
-    expect(pane.getByRole('img', { name: /^Out of date/u }).getAttribute('data-ov-tip')).toContain('couldn’t be read again');
+    expect(pane.getByRole('img', { name: /^Out of date/u })).toHaveAccessibleDescription(expect.stringContaining('couldn’t be read again'));
     expect(pane.getByRole('list', { name: 'Kinds' })).toBeDefined();
     await act(async () => {
       await userEvent.setup().click(pane.getByRole('button', { name: 'Try again' }));
@@ -464,9 +475,9 @@ describe('what is recorded, beside the statement', () => {
     await advanced(undefined, catalogOf({ truncation: { truncated: true, causes: ['rows'] }, coverage: { ...COMPLETE, partial: true } }));
     const pane = within(screen.getByRole('complementary', { name: 'What is recorded' }));
 
-    expect(pane.getByRole('img', { name: /^Cut/u }).getAttribute('data-ov-tip')).toContain('The list holds the first 2: more are recorded.');
-    expect(pane.getByRole('img', { name: /^Partly observed/u }).getAttribute('data-ov-tip')).toContain('Part of what is recorded was not observed');
-    expect(pane.getByRole('img', { name: /^Not recorded/u }).getAttribute('data-ov-tip')).toContain('Not recorded yet: selects.');
+    expect(pane.getByRole('img', { name: /^Cut/u })).toHaveAccessibleDescription(expect.stringContaining('The list holds the first 2: more are recorded.'));
+    expect(pane.getByRole('img', { name: /^Partly observed/u })).toHaveAccessibleDescription(expect.stringContaining('Part of what is recorded was not observed'));
+    expect(pane.getByRole('img', { name: /^Not recorded/u })).toHaveAccessibleDescription(expect.stringContaining('Not recorded yet: selects.'));
   });
 });
 
@@ -493,14 +504,14 @@ describe('what came of a statement', () => {
 
     expect(line.getByText('3')).toBeDefined();
     expect(line.getByText('rows')).toBeDefined();
-    expect(line.getByRole('img', { name: /^Complete/u }).getAttribute('data-ov-tip')).toContain('Nothing was left out.');
+    expect(line.getByRole('img', { name: /^Complete/u })).toHaveAccessibleDescription(expect.stringContaining('Nothing was left out.'));
     expect(within(screen.getByRole('group', { name: 'Statement read' })).getByText('Read in 0 ms')).toBeDefined();
   });
 
   it('says a statement that matched nothing ran and matched nothing, and says so differently when the answer is not complete', async () => {
     const made = await advanced();
     await ran(made, answerRows([['n.name', 'string']], []));
-    expect(result().getByText('No rows')).toBeDefined();
+    expect(result().getByText('No match')).toBeDefined();
     expect(result().getByText('The statement ran, and nothing matched.').closest('[hidden]')).not.toBeNull();
 
     await ran(made, answerRows([['n.name', 'string']], [], { meta: { complete: false, truncated: ['scan'] } }));
@@ -514,11 +525,11 @@ describe('what came of a statement', () => {
     const line = within(screen.getByRole('group', { name: 'Statement result' }));
     const count = line.getByText('1+').closest('[data-ov-part="item"]');
     expect(count?.getAttribute('data-ov-tone')).toBe('warning');
-    expect(count?.getAttribute('data-ov-tip')).toContain('A step of the statement stopped at its limit on rows');
+    expect(count?.getAttribute('data-ov-tip')).toBe('Row limit');
     expect(line.queryByRole('img', { name: /^Cut/u })).toBeNull();
-    expect(line.getByRole('img', { name: /^Partly observed/u }).getAttribute('data-ov-tip')).toContain('Widget was not observed for part of the time');
+    expect(line.getByRole('img', { name: /^Not observed/u })).toHaveAccessibleDescription(expect.stringContaining('Widget was not observed for part of the time'));
     const limit = line.getByRole('img', { name: 'Limit: 1' });
-    expect(limit.getAttribute('data-ov-tip')).toContain('The statement says LIMIT');
+    expect(limit).toHaveAccessibleDescription(expect.stringContaining('The statement says LIMIT'));
     expect(limit.textContent).toBe('1');
   });
 
@@ -539,7 +550,7 @@ describe('what came of a statement', () => {
 
     write('MATCH (n)\nRETURN n');
     expect(JSON.parse(editor().dataset.markers ?? 'null')).toEqual([]);
-    expect(screen.getByRole('img', { name: /^Out of date/u }).getAttribute('data-ov-tip')).toContain('The statement was changed after it ran.');
+    expect(screen.getByRole('img', { name: /^Out of date/u })).toHaveAccessibleDescription(expect.stringContaining('The statement was changed after it ran.'));
     expect(result().getByText('Line 2:1. Expected RETURN.')).toBeDefined();
   });
 
@@ -704,8 +715,8 @@ describe('the cells of an answer', () => {
     await ran(made, cells([['token', 'label'], ['missing', 'label'], ['plain', 'string'], ['list', 'list']], [{ withheld: true }, null, null, { list: [{ string: 'a' }, { withheld: true }] }]));
     const table = within(result().getByRole('table'));
 
-    expect(table.getByRole('img', { name: 'By name only' })).toBeDefined();
-    expect(table.getByRole('img', { name: 'No such label' })).toBeDefined();
+    expect(table.getByRole('img', { name: 'Value not kept' })).toBeDefined();
+    expect(table.getByRole('img', { name: 'No label' })).toBeDefined();
     expect(table.getByRole('img', { name: 'No value' })).toBeDefined();
     expect(table.getByText('[a, Recorded by name only]')).toBeDefined();
   });
@@ -718,7 +729,7 @@ describe('the cells of an answer', () => {
 
     expect(table.getByText('Sprocket s1 runs on Widget w1', { exact: false })).toBeDefined();
     expect(table.getAllByRole('cell')[0]?.textContent).toBe('Sprocket s1 (checkout) runs on Widget w1 (checkout)');
-    expect(table.getByRole('img', { name: 'Unknown value' })).toBeDefined();
+    expect(table.getByRole('img', { name: 'Can’t show' })).toBeDefined();
   });
 
   it('say a relationship that has words in those words, once, from the resource that holds it, and one that has none by the word of its type', async () => {
@@ -731,7 +742,7 @@ describe('the cells of an answer', () => {
     expect(table.getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['Sprocket s1 (checkout) owned by Widget w1 (checkout)', 'Widget w1 (checkout) owns Sprocket s1 (checkout)']);
   });
 
-  it('say where a resource is after its name, muted, so that two resources of one kind and one name are told apart, and say its whole address in the tip of its cell', async () => {
+  it('say where a resource is after its name, muted, so that two resources of one kind and one name are told apart, and say its kind by its token in the tip of its cell', async () => {
     const made = await advanced();
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1', 'region=north')], edges: [] } }));
     const north = result().getByRole('link', { name: 'Widget w1 (north)' }).closest('td')?.textContent;
@@ -741,26 +752,26 @@ describe('the cells of an answer', () => {
 
     expect(north).toBe('w1 Widget (north)');
     expect(south?.textContent).toBe('w1 Widget (south)');
-    expect(south?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Widget w1\nKind: widgets\nRegion: south');
+    expect(south?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Kind: widgets');
   });
 
-  it('say a resource that is in no scope by its kind alone, and still say its address in the tip', async () => {
+  it('say a resource that is in no scope by its kind alone, and still say its kind token in the tip', async () => {
     const made = await advanced();
     await ran(made, cells([['n', 'node']], [{ node: 0 }], { graph: { nodes: [wireNode('widgets', 'w1', '')], edges: [] } }));
     const cell = result().getByRole('link', { name: 'Widget w1' }).closest('td');
 
     expect(cell?.textContent).toBe('w1 Widget');
-    expect(cell?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Widget w1\nKind: widgets');
+    expect(cell?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Kind: widgets');
   });
 
-  it('say where each end of a relationship is, and the whole address of both ends in the tip of its cell', async () => {
+  it('say where each end of a relationship is, and draw no tip on its cell', async () => {
     const made = await advanced();
     const declared = { src: 'a', dst: 'b', src_ref: wireNode('sprockets', 's1', 'region=north').ref, dst_ref: wireNode('widgets', 'w1', 'region=south').ref, type: 'owns', label: 'owned by', inverse: true };
     await ran(made, cells([['r', 'edge']], [{ edge: 0 }], { graph: { nodes: [], edges: [declared] } }));
     const cell = within(result().getByRole('table')).getAllByRole('cell')[0];
 
     expect(cell?.textContent).toBe('Sprocket s1 (north) owned by Widget w1 (south)');
-    expect(cell?.querySelector('[data-ov-tip]')?.getAttribute('data-ov-tip')).toBe('Sprocket s1\nKind: sprockets\nRegion: north\n\nWidget w1\nKind: widgets\nRegion: south');
+    expect(cell?.querySelector('[data-ov-tip]')).toBeNull();
   });
 });
 
@@ -775,9 +786,10 @@ describe('the times of an answer that are only bounds', () => {
     await ran(made, answerRows([['n', 'node']], [[{ node: 0 }], [{ node: 1 }]], { graph: { nodes: [gapped('w1'), wireNode('widgets', 'w2')], edges: [] } }));
     const cells = within(result().getByRole('table')).getAllByRole('cell');
 
-    const mark = within(cells[0] ?? document.body).getByRole('img', { name: /^Began between .+ and .+$/u });
+    const mark = within(cells[0] ?? document.body).getByRole('img', { name: /^Began ~ .+ – .+$/u });
     expect(mark.textContent).toBe('~');
-    expect(mark.getAttribute('data-ov-tip')).toMatch(/^Began between .+ and .+\nFound after a gap in what was observed/u);
+    expect(mark.getAttribute('data-ov-tip')).toMatch(/^Began ~ .+ – .+$/u);
+    expect(mark).toHaveAccessibleDescription(expect.stringContaining('Found after a gap in what was observed'));
     expect(mark.hasAttribute('tabindex')).toBe(false);
     expect(within(cells[1] ?? document.body).queryByRole('img')).toBeNull();
   });
@@ -788,7 +800,7 @@ describe('the times of an answer that are only bounds', () => {
     await ran(made, answerRows([['r', 'edge']], [[{ edge: 0 }]], { graph: { nodes: [], edges: [owns] } }));
 
     const mark = within(within(result().getByRole('table')).getAllByRole('cell')[0] ?? document.body).getByRole('img');
-    expect(mark.getAttribute('aria-label')).toMatch(/^Began between .+ and .+\. Ended between .+ and .+$/u);
+    expect(mark.getAttribute('aria-label')).toMatch(/^Began ~ .+ – .+, Ended ~ .+ – .+$/u);
   });
 
   it('count how many of the resources of a list, a map or a path were found after a gap, in one mark', async () => {
@@ -806,7 +818,7 @@ describe('the times of an answer that are only bounds', () => {
 
     const mark = line.getByRole('img', { name: 'Times are ranges: 2' });
     expect(mark.textContent).toBe('~2');
-    expect(mark.getAttribute('data-ov-tip')).toContain('so its time is known only to lie between two moments');
+    expect(mark).toHaveAccessibleDescription(expect.stringContaining('so its time is known only to lie between two moments'));
     expect(line.getByRole('img', { name: /^Complete/u })).toBeDefined();
     expect(screen.queryByText(GENERAL)).toBeNull();
     expect(document.body.textContent).not.toContain('first complete listing');
@@ -820,20 +832,20 @@ describe('the times of an answer that are only bounds', () => {
 
     const mark = line.getByRole('img', { name: 'Times are ranges' });
     expect(mark.textContent).toBe('~');
-    expect(mark.getAttribute('data-ov-tip')).toContain('A cell of a time can’t say which');
+    expect(mark).toHaveAccessibleDescription(expect.stringContaining('A cell of a time can’t say which'));
     expectNoProse(document.body, { ignore: 'textarea' });
 
     await ran(made, answerRows([['n.valid_from', 'timestamp']], [[{ time: '2026-11-17T02:14:00.000000Z' }]]));
     expect(within(screen.getByRole('group', { name: 'Statement result' })).queryByRole('img', { name: /^Times are ranges/u })).toBeNull();
   });
 
-  it('say both sentences in the tip of the one mark when rows are counted and a bare instant is a bound too', async () => {
+  it('say both sentences in the description of the one mark when rows are counted and a bare instant is a bound too', async () => {
     const made = await advanced();
     await ran(made, answerRows([['n', 'node'], ['n.valid_from', 'timestamp']], [[{ node: 0 }, { time: '2026-11-17T02:14:00.000000Z' }]], { graph: { nodes: [gapped('w1')], edges: [] }, meta: { bounded_instants: true } }));
 
-    const tip = within(screen.getByRole('group', { name: 'Statement result' })).getByRole('img', { name: 'Times are ranges: 1' }).getAttribute('data-ov-tip') ?? '';
-    expect(tip).toContain('so its time is known only to lie between two moments');
-    expect(tip).toContain('A cell of a time can’t say which');
+    const mark = within(screen.getByRole('group', { name: 'Statement result' })).getByRole('img', { name: 'Times are ranges: 1' });
+    expect(mark).toHaveAccessibleDescription(expect.stringContaining('so its time is known only to lie between two moments'));
+    expect(mark).toHaveAccessibleDescription(expect.stringContaining('A cell of a time can’t say which'));
   });
 
   it('are not read from an answer whose mark is not what the seam says: the whole answer is unreadable, and none of it is drawn', async () => {

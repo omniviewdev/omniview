@@ -295,6 +295,32 @@ describe('TooltipHost', () => {
       expect(host().textContent).toBe('Resources');
     });
 
+    it('draws the shortcut line of a tip as a key after its name, and the whole tip is still the text of the body', () => {
+      mount(
+        <button type="button" {...tip('Run', { shortcut: '\u2318\u21b5' })}>
+          Run
+        </button>,
+      );
+      const trigger = document.querySelector('button')!;
+      layout(trigger, { left: 400, top: 300, width: 100, height: 28 });
+      hover(trigger);
+      expect(host().textContent).toBe('Run\n\u2318\u21b5');
+      const key = host().querySelector('kbd');
+      expect(key?.textContent).toBe('\u2318\u21b5');
+      expect(key?.hasAttribute('data-ov-tip-key')).toBe(true);
+    });
+
+    it('draws a second line that is not a shortcut as plain text: only a trigger that names its chord gets a key', () => {
+      mount(
+        <button type="button" data-ov-tip={'Run\n\u2318\u21b5'}>
+          Run
+        </button>,
+      );
+      hover(document.querySelector('button')!);
+      expect(host().textContent).toBe('Run\n\u2318\u21b5');
+      expect(host().querySelector('kbd')).toBeNull();
+    });
+
     it('ignores a touch: a finger has no hover', () => {
       mount(<button type="button" {...tip('Refresh list')}>Refresh</button>);
       pointer('pointerover', document.querySelector('button')!, null, 'touch');

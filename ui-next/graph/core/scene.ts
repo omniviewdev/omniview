@@ -178,7 +178,7 @@ export function sceneOf(read: GraphHistoryNeighbourhood, options: SceneOptions):
       sublabel: place === '' ? undefined : place,
       step: Math.abs(node.depth),
       state,
-      stateLabel: state === 'present' ? undefined : node.unresolved ? stateWords.unresolved.label(node.state) : stateWords.label(node.state, node.unobserved),
+      stateLabel: state === 'present' ? undefined : node.unresolved ? stateWords.unresolved : stateWords.label(node.state, node.unobserved),
       live: node.state === 'live',
       visual: visualOf(node.resource),
       ...(mark === undefined ? {} : { mark }),

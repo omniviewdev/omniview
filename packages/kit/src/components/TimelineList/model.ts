@@ -290,7 +290,7 @@ function gapFace(row: HistoryGap, context: FaceContext): GapFace {
   // A span whose ends are not instants is still a gap: it says what the caller said, and that changes in it are unknown.
   const detail = stamps === undefined ? joinSentences(sentence(row.reason), GAP_MEANING) : gapDetail(stamps.from, stamps.to, row.reason);
   const name = stamps === undefined ? joinSentences(`${title}.`, detail) : gapName(stamps.from, stamps.to, duration, row.reason);
-  return { kind: 'gap', clock, title: gapLabel(duration), tip: gapTip(stamps, duration, row.reason), name, copy: `${title} \u00b7 ${detail}` };
+  return { kind: 'gap', clock, title: gapLabel(duration), tip: gapTip(stamps, duration), name, copy: `${title} \u00b7 ${detail}` };
 }
 
 function startFace(row: HistoryStart, context: FaceContext): StartFace {
@@ -301,7 +301,7 @@ function startFace(row: HistoryStart, context: FaceContext): StartFace {
     kind: 'start',
     clock: count === undefined ? '?' : clockText(civilAt(count, context.zone), true),
     title: START_TITLE,
-    tip: startTip(stamp, row.text),
+    tip: startTip(stamp),
     name: stamp === undefined ? joinSentences(`${START_TITLE}.`, detail) : startName(stamp, row.text),
     copy: [stamp, START_TITLE, detail].filter((part): part is string => part !== undefined && part !== '').join(' \u00b7 '),
   };

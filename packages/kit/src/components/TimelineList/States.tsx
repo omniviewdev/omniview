@@ -111,7 +111,7 @@ export function Footer({ text, partial, gaps, note, actions }: FooterProps) {
       ) : (
         <span className={styles.counts}>
           {count}
-          <Badge icon="eye-off" count={gaps} tone="warning" label={GAPS.label} detail={GAPS.detail} />
+          <Badge icon="eye-off" count={gaps} tone="warning" label={GAPS.label} description={GAPS.description} />
         </span>
       )}
       {hasEnd ? (

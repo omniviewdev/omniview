@@ -139,12 +139,12 @@ describe('Notice', () => {
 });
 
 describe('a Notice with a description', () => {
-  it('draws none of it: a screen reader reads it after the title, and it is the tip of the notice', () => {
+  it('draws none of it: a screen reader reads it after the title, and it is not a tip, since a tip is a name', () => {
     const { container } = render(<Notice title="Dec 7, 20:02" description="This is a past state of the graph, not what is there now." actions={<button type="button">Back to live</button>} />);
     const root = container.firstElementChild as HTMLElement;
 
     expect(root.textContent?.replace('This is a past state of the graph, not what is there now.', '')).toBe('Dec 7, 20:02Back to live');
-    expect(root.getAttribute('data-ov-tip')).toBe('This is a past state of the graph, not what is there now.');
+    expect(root.hasAttribute('data-ov-tip')).toBe(false);
     const described = root.getAttribute('aria-describedby') ?? '';
     expect(document.getElementById(described)?.hasAttribute('hidden')).toBe(true);
     expect(document.getElementById(described)?.textContent).toBe('This is a past state of the graph, not what is there now.');

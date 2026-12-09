@@ -10,8 +10,8 @@ import { RecordedFacts } from './RecordedFacts';
 import { Screen } from './States';
 
 // The pane of the History view that says one version: when it began and ended, what changed from the version before it (a comparison of two versions, never of the graph), and what was recorded in it. A version found after a gap is not dated: its time is a
-// range, drawn with a `~`. What a version does not hold (the relationships of the resource) is said by the Guide of the view, and the way to see them is the button. Where there is no comparison to draw (the first version, a sensitive kind, a version whose
-// predecessor was not read) the pane draws a glyph and two words, and the sentence is its tip. Reading is the model's; this draws what it holds.
+// range, drawn with a `~`. What a version does not hold (the relationships of the resource) is in the Legend, and the way to see them is the button. Where there is no comparison to draw (the first version, a sensitive kind, a version whose
+// predecessor was not read) the pane draws a glyph and two words, and the sentence is its accessible description. Reading is the model's; this draws what it holds.
 
 type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readonly say: Say; readonly timeZone: string | undefined };
 
@@ -20,13 +20,13 @@ function Comparison({ model, state, say, timeZone, detail }: Props & { readonly 
   switch (compare.kind) {
     case 'first':
       return (
-        <Screen compact detail={HISTORY.pane.marks.first.detail}>
+        <Screen compact description={HISTORY.pane.marks.first.description}>
           <EmptyState compact icon="history" title={HISTORY.pane.marks.first.label} />
         </Screen>
       );
     case 'sensitive':
       return (
-        <Screen compact detail={HISTORY.pane.marks.sensitive.detail}>
+        <Screen compact description={HISTORY.pane.marks.sensitive.description}>
           <EmptyState compact icon="shield" title={HISTORY.pane.marks.sensitive.label} />
         </Screen>
       );
@@ -34,7 +34,7 @@ function Comparison({ model, state, say, timeZone, detail }: Props & { readonly 
       const { versions } = state.history;
       const more = versions.kind === 'ready' && versions.more.kind === 'available';
       return (
-        <Screen compact detail={HISTORY.pane.marks.unread.detail}>
+        <Screen compact description={HISTORY.pane.marks.unread.description}>
           <EmptyState
             compact
             icon="circle-dashed"

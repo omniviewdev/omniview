@@ -21,7 +21,6 @@ export const WORDS = {
   partlyObserved: 'Partly observed',
   notObserved: 'Not observed',
   beforeStart: 'Before history starts',
-  historyStartsDetail: 'Nothing earlier was recorded.',
   coverageUnknown: 'Coverage unknown',
   changes: 'Changes',
   undatedChanges: 'Found after a gap, time unknown',

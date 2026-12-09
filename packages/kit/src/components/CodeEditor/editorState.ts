@@ -166,7 +166,7 @@ export type CodeEditorProps = {
   readonly onDismiss?: (() => void) | undefined;
   /** Problems the caller found, drawn in the text and listed in the problem navigator. They describe the text as it was when the caller found them: the first edit a person makes clears them, and the caller supplies new ones for the new text. Pass a new array to replace them. */
   readonly markers?: readonly CodeEditorMarker[] | undefined;
-  /** Command or Control and Enter while the editor has the focus and no composition is in progress: the person asks to run what they wrote. */
+  /** Command or Control and Enter while the editor has the focus and no composition is in progress: the person asks to run what they wrote. `runChord()` writes the chord for a control that offers the same. */
   readonly onRun?: (() => void) | undefined;
   /** What the caller offers at the caret, for a language it defines: a view of what is in memory now, called for each request. Without it the editor offers nothing. */
   readonly completion?: EditorCompletion | undefined;

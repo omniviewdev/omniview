@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { Activity, createElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MenuHost } from '@omniviewdev/kit';
 import type { GraphHistoryNeighbourhood } from '@omniviewdev/runtime/models';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
 import { createTabsStore, type TabsStore } from '../../shell';
@@ -13,7 +14,7 @@ import { Published } from '../../plugins/host/published';
 import { createFollowerDouble, type FollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse } from '../../testing/prose';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
-import { address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, neighbourhood, node, PLUGIN, REQUEST, settle, version, versions, type FakeHistory } from '../testing';
+import { address, catalogOf, changePage, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, info, installDialog, neighbourhood, node, PLUGIN, REQUEST, settle, version, versions, type FakeHistory } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page, whole, over a host that counts every call and answers when the test says. Its timers are the window's own (`setTimeout`) under the fake clock of the test: ten minutes pass with the host saying nothing, and what the page does in them is counted.
@@ -97,7 +98,7 @@ function mount(params: Record<string, string> = paramsOf(REQUEST)): Mounted {
   const tabs: TabsStore = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
   tabs.open({ route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params } }, { how: 'new' });
   const tabId = tabs.getSnapshot().order[0] ?? '';
-  const body = (mode: 'visible' | 'hidden') => <Activity mode={mode}>{createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}</Activity>;
+  const body = (mode: 'visible' | 'hidden') => <MenuHost><Activity mode={mode}>{createElement(page.Page, { tabs, tabId, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections, openSettings: vi.fn() })}</Activity></MenuHost>;
   const view = render(body('visible'));
   return {
     history,
@@ -369,7 +370,7 @@ describe('the Graph page, while it updates', () => {
     expect(pictureOf(made.container).places).toEqual(first.places);
   });
 
-  it('keeps what is selected, and what is hovered, and the popover that is open, through a refresh', async () => {
+  it('keeps what is selected, and what is hovered, and the Legend that is open, through a refresh', async () => {
     const made = await explored(paramsOf(REQUEST), around(range(0, 12)));
     await act(async () => {
       screen.getByRole('group', { name: /^Graph, / }).focus();
@@ -393,24 +394,25 @@ describe('the Graph page, while it updates', () => {
     });
     expect(raised()).toContain(hovered);
 
-    // The popover is in the top layer, which the test environment draws as hidden: it is found by its label, and it is the same element after the refresh, opened as it was.
-    const guide = (): HTMLElement | undefined => screen.getAllByRole('dialog', { hidden: true }).find((dialog) => dialog.getAttribute('aria-label') === 'About this page');
-    const trigger = (): HTMLElement => screen.getByRole('button', { name: 'About this page' });
+    installDialog();
+    // The Legend sheet is in the top layer, which the test environment draws as hidden: it is found by its label, and it is the same element after the refresh, opened as it was.
+    const legend = (): HTMLElement | undefined => screen.queryAllByRole('dialog', { name: 'Legend', hidden: true })[0];
     await act(async () => {
-      fireEvent.click(trigger());
+      fireEvent.click(screen.getByRole('button', { name: 'More' }), { detail: 1 });
       await settle();
     });
-    const opened = guide();
-    const expanded = trigger().getAttribute('aria-expanded');
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Legend', hidden: true }), { detail: 1 });
+      await settle();
+    });
+    const opened = legend();
     expect(opened).toBeDefined();
-    expect(expanded).toBe('true');
 
     await updated(made, around(range(0, 20)), 2_000);
 
     expect(made.container.querySelector('svg g[data-ov-centre="true"]')?.getAttribute('data-ov-selected'), 'what is selected stays selected').toBe('true');
     expect(raised(), 'what is hovered stays hovered').toContain(hovered);
-    expect(guide(), 'the popover is the one that was opened').toBe(opened);
-    expect(trigger().getAttribute('aria-expanded'), 'and it is still open').toBe('true');
+    expect(legend(), 'the Legend is the one that was opened').toBe(opened);
   });
 
   it('draws no mark that the graph is updated for a refresh that is over before it has lasted 400 ms, and draws it once, for at least 600 ms, for one that lasts longer', async () => {

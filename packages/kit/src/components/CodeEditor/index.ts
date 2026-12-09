@@ -17,3 +17,5 @@ export type {
   EditorToken,
   EditorTokenizer,
 } from './editorState';
+export { runChord } from './runChord';
+export type { RunChordScope } from './runChord';

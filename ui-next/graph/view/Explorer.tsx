@@ -5,7 +5,7 @@ import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { finderMarksOf, foundRowOf, kindStateMark, problemLine, recordedKinds, recordedMarksOf, recordedOf, withoutAccess, type Say } from '../core/present';
 import { addressKeyOf } from '../route';
-import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, typeStateWord } from '../words';
+import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, typeStateLabel } from '../words';
 import { Catalogue } from './Catalogue';
 import { ChangesPane, CompareCounts } from './Compare';
 import { Marks } from './Marks';
@@ -30,6 +30,16 @@ function optionsOf(state: GraphSnapshot): { readonly value: string; readonly opt
   return { value: current === undefined ? '' : choiceValue(current), options: listed.map((choice) => ({ value: choiceValue(choice), label: choice.name })) };
 }
 
+/** Recording, as the rail says it: the vocabulary's static dot and the word (the dot that pulses is Live, which follows now; the play glyph is Run). The dot names it, for the tip and for assistive technology, so the word is not read twice. */
+function Recording({ children }: { readonly children: string }) {
+  return (
+    <span className={styles.recording} data-graph-part="recording">
+      <Badge icon="dot" tone="success" label={children} focusable={false} />
+      <span aria-hidden="true">{children}</span>
+    </span>
+  );
+}
+
 /**
  * What the host does with the connection, in a word: it follows from the access and from what the host does with each kind, and says nothing while the access is still being read or has failed. It says "Recording" only of a connection whose kinds
  * are all recorded, and how many of them are when some are not.
@@ -40,10 +50,10 @@ function RecordingStatus({ state }: { readonly state: GraphSnapshot }) {
     case 'ready': {
       const { recorded, meant } = recordedKinds(access.recording);
       if (recorded === meant) {
-        return <Status role="running">{CONNECTION.recording}</Status>;
+        return <Recording>{CONNECTION.recording}</Recording>;
       }
 
-      return recorded === 0 ? <Status role="progress">{CONNECTION.starting}</Status> : <Status role="running">{CONNECTION.recordingSome(recorded, meant)}</Status>;
+      return recorded === 0 ? <Status role="progress">{CONNECTION.starting}</Status> : <Recording>{CONNECTION.recordingSome(recorded, meant)}</Recording>;
     }
 
     case 'starting':
@@ -244,7 +254,7 @@ function Filters({ model, state }: PaneProps) {
       label: FILTERS.relationships,
       items: [
         ...scene.relationshipFacets.map((facet) => ({ id: facet.id, label: facet.label, checked: facet.checked, count: facet.count })),
-        ...access.recording.unrecordedRelationships.map((type) => ({ id: `unrecorded:${type}`, label: relationshipTitle(type), checked: false, mark: { icon: 'eye-off', label: FILTERS.notRecorded, detail: FILTERS.notRecordedReason } as const, disabledReason: FILTERS.notRecordedReason })),
+        ...access.recording.unrecordedRelationships.map((type) => ({ id: `unrecorded:${type}`, label: relationshipTitle(type), checked: false, mark: { icon: 'eye-off', label: FILTERS.notRecorded, description: FILTERS.notRecordedReason } as const, disabledReason: FILTERS.notRecorded })),
       ],
     },
   ];
@@ -282,14 +292,14 @@ function Recorded({ state, say }: { readonly state: GraphSnapshot; readonly say:
         {recorded.kinds.length === 0 ? (
           <p className={styles.note}>{RECORDED.nothing}</p>
         ) : (
-          <ListRows label={RECORDED.kinds} rows={recorded.kinds.map((kind) => ({ id: kind.id, title: kind.label, tip: typeStateWord(kind.state), meta: <Marks marks={recordedMarksOf(kind, say)} focusable={false} /> }))} />
+          <ListRows label={RECORDED.kinds} rows={recorded.kinds.map((kind) => ({ id: kind.id, title: kind.label, tip: typeStateLabel(kind.state), meta: <Marks marks={recordedMarksOf(kind, say)} focusable={false} /> }))} />
         )}
         {recorded.unrecorded.length === 0 ? null : (
           <>
             <Text as="h4" variant="title">
               {RECORDED.unrecorded}
             </Text>
-            <ListRows label={RECORDED.unrecorded} rows={recorded.unrecorded.map((type) => ({ id: type, title: relationshipTitle(type), meta: <Badge icon="eye-off" label={FILTERS.notRecorded} detail={FILTERS.notRecordedReason} focusable={false} /> }))} />
+            <ListRows label={RECORDED.unrecorded} rows={recorded.unrecorded.map((type) => ({ id: type, title: relationshipTitle(type), meta: <Badge icon="eye-off" label={FILTERS.notRecorded} description={FILTERS.notRecordedReason} focusable={false} /> }))} />
           </>
         )}
       </div>
