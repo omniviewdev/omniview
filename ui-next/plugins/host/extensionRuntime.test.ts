@@ -13,7 +13,7 @@ const PASSED = ['connectionVisualKey', 'coverageUnitsOf', 'folderVisualKey', 'is
 /** The window's visuals, as they are: the host resolves them for the window, not for a plugin. */
 const WINDOW = ['useVisual', 'useWatchedVisual', 'visualSource'];
 /** Owner-page capabilities that never reach a contribution. */
-const WITHHELD = ['createHistoryDouble', 'extensionRootOf', 'pluginData', 'resolveResourceSchema'];
+const WITHHELD = ['callAction', 'createHistoryDouble', 'extensionRootOf', 'pluginData', 'resolveResourceSchema'];
 
 function entry() {
   const stream = (): { close: ReturnType<typeof vi.fn> } => ({ close: vi.fn(async () => Promise.resolve()) });
