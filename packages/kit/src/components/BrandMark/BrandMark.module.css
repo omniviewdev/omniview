@@ -1,0 +1,48 @@
+@layer ov.components {
+  /* The box of a kind's tile (KindTile.module.css), so that a mark and a glyph take the same place in a row: a fixed square, centred on the capitals of the words around it. */
+  .root {
+    display: inline-flex;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .root[data-ov-size='24'] {
+    width: 24px;
+    height: 24px;
+    vertical-align: calc((1cap - 20px) / 2);
+  }
+
+  .root[data-ov-size='20'] {
+    width: 20px;
+    height: 20px;
+    vertical-align: calc((1cap - 16px) / 2);
+  }
+
+  .root[data-ov-size='16'] {
+    width: 16px;
+    height: 16px;
+    vertical-align: calc((1cap - 16px) / 2);
+  }
+
+  /* The artwork keeps its own proportions and is never stretched, cropped, recoloured or given an effect. */
+  .onDark,
+  .onLight {
+    display: block;
+    object-fit: contain;
+  }
+
+  /* The owner's one-colour version for a dark surface is the default; the version for a light surface takes over in the themes whose colour scheme is light (a test holds this list to the themes). */
+  .onLight {
+    display: none;
+  }
+
+  :global(:is([data-ov-theme='light'], [data-ov-theme='solarized-light'], [data-ov-theme='high-contrast-light'])) .onDark {
+    display: none;
+  }
+
+  :global(:is([data-ov-theme='light'], [data-ov-theme='solarized-light'], [data-ov-theme='high-contrast-light'])) .onLight {
+    display: block;
+  }
+}

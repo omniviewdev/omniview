@@ -260,3 +260,15 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+The brand marks of this package (src/components/BrandMark/artwork/) are the owners' own artwork, unaltered and drawn at the size of a glyph, in the owners' one-colour
+versions. They are trademarks of their owners, shown to say that a kind of credential is for that brand's product. Each is here under the owner's published
+guideline, which docs/ui-next/brand-marks/<brand>.md names with the rules followed. No copyright licence for the artwork is granted to anyone by this package, and the
+package implies no affiliation with, or endorsement by, any owner.
+
+6. PostgreSQL elephant logo (Slonik), the one-colour blue and the one-colour white versions, unaltered.
+   Source: https://wiki.postgresql.org/wiki/Logo
+     PostgreSQL_logo.1color_blue.svg   sha256 ecb961c8aa4a3c70a1ebdcc538992c13c3874aec00baa5598e0421f3d632f6c0
+     PostgreSQL_logo.1color_white.svg  sha256 485f67262d0ed5938878e84fa36b55d2a8683b7acdd0344f9211d71f8e0b7eff
+   Guideline: https://www.postgresql.org/about/policies/trademarks/ (Trademark Policy, last updated November 20, 2024).
+   Postgres, PostgreSQL and the Slonik Logo are trademarks or registered trademarks of the PostgreSQL Community Association of Canada, and used with their permission.

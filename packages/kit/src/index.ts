@@ -7,6 +7,7 @@
 export * from './components/AccessChip';
 export * from './components/Avatar';
 export * from './components/Badge';
+export * from './components/BrandMark';
 export * from './components/Button';
 export * from './components/CardGrid';
 export * from './components/ChangeList';
