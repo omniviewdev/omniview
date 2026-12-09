@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bindingsOf, credentialsOf, eventOf, EVENTS, pluginsOf, statusOf } from './read';
+import { bindAnswerOf, bindingsOf, credentialsOf, eventOf, EVENTS, pluginsOf, statusOf } from './read';
 
 // What the page keeps of what the service answers: the members it names and no others, words as the host promised or `unknown`, text bounded and cleaned.
 
@@ -136,5 +136,22 @@ describe('eventOf: the five events of the host', () => {
     expect(eventOf(EVENTS.lease, null)).toBeUndefined();
     expect(eventOf('credential/other', { pluginID: 'p' })).toBeUndefined();
     expect(JSON.stringify(eventOf(EVENTS.changed, { pluginID: 'p', credentialID: 'c', change: 'created', label: SENTINEL, handle: SENTINEL }))).not.toContain(SENTINEL);
+  });
+});
+
+describe('bindAnswerOf: what the host answered of a change of a binding', () => {
+  it('reads the word for what became of the connection, whether it stopped first, and the error of a restart that failed as the host sent it', () => {
+    const restart = { type: 'omniview:credential/store-unavailable', title: 'Credential unavailable', status: 424, code: 'CREDENTIAL_TARGET_MISMATCH', detail: 'x' };
+    expect(bindAnswerOf({ result: 'restarted', stoppedMeanwhile: false, restart })).toEqual({ result: 'restarted', stopped: false, restart });
+    expect(bindAnswerOf({ result: 'next-start', stoppedMeanwhile: true })).toEqual({ result: 'next-start', stopped: true, restart: undefined });
+    expect(bindAnswerOf({ result: 'unchanged', stoppedMeanwhile: false, restart: null })).toEqual({ result: 'unchanged', stopped: false, restart: undefined });
+  });
+
+  it('says unknown for a word of a newer host and for an answer that is none, and drops any member it does not name', () => {
+    expect(bindAnswerOf({ result: 'deferred', stoppedMeanwhile: false }).result).toBe('unknown');
+    expect(bindAnswerOf(null)).toEqual({ result: 'unknown', stopped: false, restart: undefined });
+    expect(bindAnswerOf('restarted')).toEqual({ result: 'unknown', stopped: false, restart: undefined });
+    expect(JSON.stringify(bindAnswerOf({ result: 'next-start', stoppedMeanwhile: false, credential: SENTINEL, material: SENTINEL }))).not.toContain(SENTINEL);
+    expect(Object.keys(bindAnswerOf({ result: 'next-start', secret: SENTINEL })).sort()).toEqual(['restart', 'result', 'stopped']);
   });
 });

@@ -1,14 +1,15 @@
 import type { ResetOutcome } from './reset';
-import type { PanelTone, Row, StorePanel } from './types';
+import type { ChangeOutcome, PanelTone, Row, StorePanel } from './types';
 import { PAGE, RESET } from './words';
 
 // What the main area of the page is: the list, its skeleton while the first read is on its way, or ONE centred panel (a glyph, a title, one short line and, if there is one, the action that leads out of it) when there is no list to draw: the store
-// cannot be used, a read waits on the keychain, nothing is there yet, or every read failed. A panel takes the place of the list; it is not a banner over one. Pure: a function of what the store holds.
+// cannot be used, a read waits on the keychain, nothing is there yet, or every read failed. A panel takes the place of the list; it is not a banner over one. So does how a change of a binding ended, until the person is done with it: what became of the
+// connection, or why the host refused. Pure: a function of what the store holds.
 
-export type PanelAction = 'retry' | 'stop' | 'reset';
+export type PanelAction = 'retry' | 'stop' | 'reset' | 'done';
 
 export type Panel = {
-  readonly id: 'store' | 'reset' | 'resetFailed' | 'waiting' | 'stopped' | 'unreachable' | 'unlisted' | 'plugins' | 'empty' | 'failed';
+  readonly id: 'store' | 'reset' | 'resetFailed' | 'changed' | 'waiting' | 'stopped' | 'unreachable' | 'unlisted' | 'plugins' | 'empty' | 'failed';
   readonly tone: PanelTone;
   readonly title: string;
   /** One short line, or empty. */
@@ -37,6 +38,8 @@ export type BodyFacts = {
   readonly cancelled: boolean;
   /** How the last reset a person confirmed ended, until a person asks for a read. */
   readonly reset: ResetOutcome | undefined;
+  /** How the last change of a binding a person confirmed ended, until the person is done with it or asks for a read. */
+  readonly change: ChangeOutcome | undefined;
   readonly rows: readonly Row[];
 };
 
@@ -72,6 +75,10 @@ export function bodyOf(facts: BodyFacts): Body {
 
   if (store !== undefined) {
     return panel('store', store.tone, { title: store.title }, store.recovery === 'clears' ? 'retry' : store.resettable ? 'reset' : undefined, { line: store.line, reason: store.reason, recovery: store.recovery });
+  }
+
+  if (facts.change !== undefined) {
+    return panel('changed', facts.change.tone, { title: facts.change.title }, 'done', { line: facts.change.line });
   }
 
   if (facts.statusFailed && credentials.length === 0) {

@@ -14,16 +14,37 @@ export type EntryType = {
   readonly fields: readonly EntryField[];
 };
 
-export type Declared = { readonly types: readonly EntryType[]; readonly maxLabel: number };
+/** A slot of the plugin's connections, by the name the host's calls name it, and the ids of the types it takes exactly. */
+export type SlotDeclaration = { readonly name: string; readonly accepts: readonly string[] };
+
+export type Declared = { readonly types: readonly EntryType[]; readonly slots: readonly SlotDeclaration[]; readonly maxLabel: number };
 
 const MAX_TYPES = 64;
 const MAX_FIELDS = 32;
+/** A connection is bound through at most 32 slots (`credential_attach.go`); the type ids a slot takes are a few. */
+const MAX_SLOTS = 32;
+/** The most types a slot may accept: the SDK's `MaxTypes` (64), so that a valid slot loses none. */
+const MAX_ACCEPTS = 64;
 /** The host's longest label, in bytes, for a host that does not say. */
 const DEFAULT_LABEL = 256;
 
 const positive = (value: unknown): number => (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : 0);
 
-/** The types of a plugin's declarations, bounded and cleaned: no type or field without a name, a bounded count of each. A plugin that is not loaded or declares nothing has none. */
+/** The slots of a plugin's declarations, bounded and cleaned: no slot without a name, each once, in the order the plugin declares them. */
+function slotsOf(wire: WireDeclarations | null | undefined): readonly SlotDeclaration[] {
+  const seen = new Set<string>();
+  return (wire?.slots ?? []).slice(0, MAX_SLOTS).flatMap((slot): SlotDeclaration[] => {
+    const name = plain(slot.name, BOUNDS.slot);
+    if (name === '' || seen.has(name)) {
+      return [];
+    }
+
+    seen.add(name);
+    return [{ name, accepts: [...new Set((slot.accepts ?? []).slice(0, MAX_ACCEPTS).map((id) => plain(id, BOUNDS.type)).filter((id) => id !== ''))] }];
+  });
+}
+
+/** The types and the slots of a plugin's declarations, bounded and cleaned: no type, field or slot without a name, a bounded count of each. A plugin that is not loaded or declares nothing has none. */
 export function declaredOf(wire: WireDeclarations | null | undefined): Declared {
   const types = (wire?.types ?? []).slice(0, MAX_TYPES).flatMap((type): EntryType[] => {
     const id = plain(type.id, BOUNDS.type);
@@ -37,7 +58,7 @@ export function declaredOf(wire: WireDeclarations | null | undefined): Declared 
     });
     return [{ id, word: entryOf(TYPE_WORDS, id) ?? id, fields }];
   });
-  return { types, maxLabel: positive(wire?.maxLabelBytes) || DEFAULT_LABEL };
+  return { types, slots: slotsOf(wire), maxLabel: positive(wire?.maxLabelBytes) || DEFAULT_LABEL };
 }
 
 /** What a person typed: the label, and the text of each field by its name. A `Map`, because a field's name is the plugin's text and `constructor`, `toString` and `__proto__` are names an object already has. */

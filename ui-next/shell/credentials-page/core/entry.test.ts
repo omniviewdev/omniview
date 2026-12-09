@@ -17,6 +17,15 @@ const WIRE: WireDeclarations = {
 /** What a person typed, by the name of the field. */
 const typed = (label: string, values: ReadonlyArray<readonly [string, string]> = []): Draft => ({ label, values: new Map(values) });
 
+describe('the slots a plugin declares: every type a slot accepts, whole', () => {
+  it('keeps up to 64 accepted types, as the SDK admits, and each type id whole up to the SDK\'s 512 bytes, so that two ids that differ only far along stay two', () => {
+    const ids = Array.from({ length: 64 }, (_, index) => `atlas.t${String(index + 1).padStart(2, '0')}/v1`);
+    expect(declaredOf({ reason: '', maxLabelBytes: 0, types: [], slots: [{ name: 'api', accepts: [...ids, 'atlas.t65/v1'] }] }).slots[0]?.accepts).toEqual(ids);
+    const long = (tail: string): string => `atlas.${'a'.repeat(122)}${tail}/v1`;
+    expect(declaredOf({ reason: '', maxLabelBytes: 0, types: [], slots: [{ name: 'api', accepts: [long('b'), long('c')] }] }).slots[0]?.accepts).toEqual([long('b'), long('c')]);
+  });
+});
+
 describe('what a person may enter, from what the plugin declares', () => {
   it('names a canonical type by the host\'s word and any other by its id, and offers every type: one with a field of several lines too, with what the form needs to draw it', () => {
     expect(declaredOf(WIRE).types.map(({ id, word }) => ({ id, word }))).toEqual([
@@ -28,9 +37,26 @@ describe('what a person may enter, from what the plugin declares', () => {
   });
 
   it('has no type for a plugin that is not loaded, the host\'s longest label when it says none, and drops what has no name', () => {
-    expect(declaredOf({ reason: 'not-loaded', maxLabelBytes: 0, types: [] })).toEqual({ types: [], maxLabel: 256 });
-    expect(declaredOf(null)).toEqual({ types: [], maxLabel: 256 });
+    expect(declaredOf({ reason: 'not-loaded', maxLabelBytes: 0, types: [] })).toEqual({ types: [], slots: [], maxLabel: 256 });
+    expect(declaredOf(null)).toEqual({ types: [], slots: [], maxLabel: 256 });
     expect(declaredOf({ ...WIRE, types: [{ id: ' ', fields: [] }, { id: 'a/v1', fields: [field(''), field('ok')] }] }).types).toMatchObject([{ id: 'a/v1', fields: [{ name: 'ok' }] }]);
+  });
+
+  it('reads the slots a plugin declares, in its order: each once by its name, with the ids of the types it takes, cleaned and bounded', () => {
+    const slots = declaredOf({
+      ...WIRE,
+      slots: [
+        { name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1', 'core.bearer/v1'] },
+        { name: ' ', accepts: ['core.bearer/v1'] },
+        { name: 'api', accepts: ['core.opaque/v1'] },
+        { name: 'deploy', accepts: null },
+        { name: 'odd\u202e name', accepts: ['  ', 'vendor.k/v1'] },
+      ],
+    }).slots;
+    expect(slots).toEqual([{ name: 'api', accepts: ['core.bearer/v1', 'core.basic/v1'] }, { name: 'deploy', accepts: [] }, { name: 'odd name', accepts: ['vendor.k/v1'] }]);
+    expect(declaredOf({ ...WIRE, slots: Array.from({ length: 40 }, (_, index) => ({ name: `slot-${String(index)}`, accepts: [] })) }).slots).toHaveLength(32);
+    expect(declaredOf({ ...WIRE, slots: null }).slots).toEqual([]);
+    expect(declaredOf(WIRE).slots).toEqual([]);
   });
 
   it('asks for the label and each required field, counts bytes and not characters, and says nothing of an optional field left empty', () => {

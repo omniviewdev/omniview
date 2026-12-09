@@ -134,6 +134,9 @@ export const UNNAMED_CREDENTIAL = 'Unnamed credential';
  * Why the host refused to start a connection on a credential, by the host's code (`apperror/resource.go`): a title and one line of what to do. The host's own sentences are longer than a line that is safe to show, so the window's connection store keeps the code
  * and the page words it. Codes of the store's state (`CREDENTIAL_STORE_UNREADABLE`, `CREDENTIAL_REMOVAL_LIST_UNUSABLE`) are the page's panel, not a connection's.
  */
+/** The host's code for a connection that did not start because the server it reports is not the one that was approved: binding the credential it uses again is the person's answer (`credential_binding.go`). */
+export const TARGET_MISMATCH = 'CREDENTIAL_TARGET_MISMATCH';
+
 export const REFUSALS: Readonly<Record<string, { readonly label: string; readonly line: string }>> = {
   CREDENTIAL_AUDIENCE_MISMATCH: { label: 'Not valid for this server', line: 'Use another credential, or point the connection at the server it was issued for.' },
   CREDENTIAL_TARGET_MISMATCH: { label: 'Approved for another server', line: 'If the new server is right, bind the credential again to approve it.' },
@@ -165,6 +168,54 @@ export const ENTRY = Object.freeze({
   unusable: 'The credential store cannot be used now.',
 });
 
+/**
+ * The change of a binding: the sheet's titles and verbs, its fields, how the change applies, and what the main area says of how it ended (a title and one short line, as every state of this page is). The host says what became of the connection by a fixed word, `unchanged`,
+ * `next-start` or `restarted`, and, when the restart it was asked for failed, by its own error: the page words each, and the line of a failed restart is the host's code in the page's words (`REFUSALS`).
+ */
+export const BIND = Object.freeze({
+  open: 'Bind',
+  bind: { title: 'Bind credential', confirm: 'Bind' },
+  change: { title: 'Change credential', confirm: 'Change' },
+  clear: { title: 'Clear credential', confirm: 'Clear' },
+  /** Binding a credential onto a slot that holds another one replaces it: the button says so. */
+  replace: { confirm: 'Replace' },
+  /** The host counts a bind of the credential a slot holds already as an approval of the server its connection reports now (`credential_binding.go`): the one answer to a connection refused for a target that changed. */
+  approve: { confirm: 'Approve', line: 'Approves the server this connection reports now.' },
+  same: { line: 'Already bound to this credential.', off: 'It is bound to this credential already.' },
+  /** What the chosen slot holds now, said before anything is changed. */
+  now: {
+    credential: (name: string): string => `Now: ${name}. Binding replaces it.`,
+    gone: 'Now: a credential that is gone. Binding replaces it.',
+    unreadable: 'Now: a credential Omniview cannot read. Binding replaces it.',
+  },
+  /** A slot that is bound to another credential than the sheet showed: another window changed it. Nothing is changed over it. */
+  moved: { line: 'Changed meanwhile.', now: (name: string): string => `Now: ${name}.`, none: 'Nothing is bound now.', off: 'The slot changed meanwhile.' },
+  field: { connection: 'Connection', slot: 'Slot', credential: 'Credential' },
+  pick: { connection: 'Choose a connection', slot: 'Choose a slot', credential: 'Choose a credential' },
+  choose: { connection: 'Choose a connection.', slot: 'Choose a slot.', credential: 'Choose a credential.' },
+  reading: 'Reading what this plugin declares…',
+  unread: 'Couldn\'t read what this plugin declares. Close this and try again.',
+  apply: { label: 'Apply', next: 'At next start', now: 'Now', off: 'The connection is not running.' },
+  warn: { bind: 'Stops the connection and starts it again on this credential.', clear: 'Stops the connection and starts it again with none.' },
+  none: { slot: 'No slot of this plugin takes this type.', declared: 'This plugin no longer declares this slot.', connection: 'The window lists no connection of this plugin.', credential: 'No credential of this plugin fits this slot.', stopped: 'This plugin is not running.' },
+  outcome: {
+    unchanged: { bind: { title: 'Nothing changed', line: 'It was bound this way already.' }, clear: { title: 'Nothing changed', line: 'Nothing was bound there.' } },
+    next: { bind: { title: 'Bound', line: 'The connection uses it from its next start.' }, clear: { title: 'Cleared', line: 'The connection has none from its next start.' } },
+    stopped: { bind: { title: 'Saved', line: 'The connection stopped first. It uses it when started.' }, clear: { title: 'Saved', line: 'The connection stopped first. It starts with none.' } },
+    restarted: { bind: { title: 'Restarted', line: 'The connection restarted on this credential.' }, clear: { title: 'Restarted', line: 'The connection restarted with none.' } },
+    saved: { title: 'Saved', line: 'The host did not say when it applies.' },
+    failed: { title: 'Saved, but it didn\'t start', line: 'The connection did not start.' },
+    refused: { bind: 'Couldn\'t bind', clear: 'Couldn\'t clear' },
+    /** A bind that took a slot off another credential names both: the one it has now and the one it had. Each name is cut (`bindings.ts`), so a title and one line stay short. */
+    replaced: {
+      next: { title: 'Replaced', line: (to: string, from: string): string => `${to} replaces ${from} from its next start.` },
+      stopped: { title: 'Saved', line: (to: string, from: string): string => `${to} replaces ${from}. The connection stopped first.` },
+      restarted: { title: 'Restarted', line: (to: string, from: string): string => `${to} replaced ${from}. The connection restarted.` },
+      failed: (why: string, to: string, from: string): string => `${why}. ${to} replaced ${from}.`,
+    },
+  },
+});
+
 /** The reset of the credential store: its action, the phrase a person types, the dialog and what the main area says of how it ended. The message is the host's own wording of what the reset erases (`resetErases`, `credential_service_errors.go`). */
 export const RESET = Object.freeze({
   action: 'Reset store',
@@ -189,4 +240,5 @@ export const PAGE = Object.freeze({
   stopped: { title: 'Stopped waiting', hint: 'No credentials were read.' },
   failed: { title: 'Couldn\'t read credentials' },
   select: { title: 'Select a credential', hint: 'Its details appear here.' },
+  done: 'Done',
 });

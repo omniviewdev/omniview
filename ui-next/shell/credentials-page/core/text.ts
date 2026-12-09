@@ -4,8 +4,8 @@ import { line } from '../../core/notices/text';
 // it enters the page's store, by the shell's own text gate (`line`: terminal escapes removed whole, control, format and bidirectional characters gone, white space collapsed, cut with an ellipsis), and is drawn only as text: never as markup,
 // a link, an `id` or a style. A sentence of the host's is fixed text, and goes through the same gate where it may carry a name.
 
-/** How much of each text a cell, a row and a pane can hold. */
-export const BOUNDS = Object.freeze({ label: 200, plugin: 80, type: 128, slot: 128, candidate: 128, issuer: 128, id: 64, sentence: 480 });
+/** How much of each text a cell, a row and a pane can hold. A type's id is compared whole to find the slots that take a credential, so its bound is the SDK's `MaxTypeIDBytes` (512), never shorter. */
+export const BOUNDS = Object.freeze({ label: 200, plugin: 80, type: 512, slot: 128, candidate: 128, issuer: 128, id: 64, sentence: 480 });
 
 /** `value` as one plain line of at most `max` characters; empty for anything that is not text. */
 export const plain = (value: unknown, max: number): string => line(value, max);

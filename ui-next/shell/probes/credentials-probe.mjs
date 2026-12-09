@@ -7,8 +7,8 @@
 //   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture (OMNIVIEW_UI=next) into a temp dir (or BUILD_CACHE), serves it, probes it
 //
 //   FIXTURE_DIST=<dir>        probe an existing build                FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      REPORT=<file>   the report as JSON
-//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, multiline, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
-//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed), of the entry forms (entry-form, entry-replace, entry-rename) and of a key and a certificate entered (entry-ssh-key, entry-certificate)
+//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, multiline, bind, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
+//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed), of the entry forms (entry-form, entry-replace, entry-rename), of a key and a certificate entered (entry-ssh-key, entry-certificate) and of binding (bind-sheet, bind-replace, bind-replaced, bind-moved, bind-now, bind-done, bind-failed, bind-clear)
 //   DUMP=1                    prints what the probe read of each scene
 //   NEGATIVE_CONTROL=<name>   perturbs the loaded page right before the probe reads it and runs ONE section in Chromium, twice: without the perturbation (the assertion the control is named for must hold) and with it (it must fail,
 //                             and nothing else but what follows from it); "detected" and exit 0 when it did, "NOT DETECTED" and exit 1 when it did not. Each perturbation is the fault ONE assertion is there to see:
@@ -39,6 +39,10 @@
 //                               secret-shown     a secret field of the entry form is drawn as plain text                                         -> scene.entry
 //                               key-shown        the covered field of a key holds the key's text, not bullets                                    -> scene.multiline
 //                               key-narrow       the sheet that enters a key is 440 px wide, not 640                                             -> scene.multiline
+//                               now-silent       the warning that Now restarts the connection is not drawn                                       -> scene.bind
+//                               holds-silent     the sheet does not say what the chosen slot holds, which a bind replaces                        -> scene.bind
+//                               moved-silent     the sheet does not say that another window changed the slot it was opened on                   -> scene.bind
+//                               now-open         Now is offered for a connection that does not run                                               -> scene.bind
 //                               rail-floating    the rail's bottom group follows the last plugin entry instead of standing at the track's end -> rail.pinned
 //                               rail-narrow      the bottom group's cell is 32 px wide, not the track's 40                                      -> rail.cell
 //                               rail-no-tip      the bottom group's cell has no tip                                                             -> rail.tip
@@ -65,6 +69,7 @@
 //   scene.delete      Delete in the detail of a credential asks first, in a dialog that names it and is inside the window; one nothing uses is confirmed in one press, one that connections use asks for its name before Delete works; Cancel asks the host nothing, and the confirmed deletion reaches the host once and takes the credential off the list
 //   scene.entry       the forms that enter a credential, replace what one holds and rename it: each opens in a sheet inside the window; the new credential's lists every declared type (one with fields of several lines too), draws a secret field masked and the others as text, never has the secret anywhere in the page, and sends the host the material once; replacing says every required field is entered again; renaming starts from the credential's own name
 //   scene.multiline   a key and a certificate, which have fields of several lines: the sheet is the 640 px one and inside the window; a field of several lines fills the sheet and shows six lines and the size line under it; a key pasted with the keys (the engine's own paste) is covered (the field holds bullets and line breaks, never the key, which is in no field or markup of the page), the size line says its lines and bytes against the host's 65,536, and Create sends the host what was pasted (LF line endings), once; a certificate chain is a text area that keeps what is typed; Escape in the covered field empties it and the form with it, and leaves the sheet open; a paste past the limit is refused whole, with its words, and nothing goes in
+//   scene.bind        a credential bound to a slot of a connection, one that replaces another, and a slot cleared: the sheet is inside the window, offers the connections of the plugin by name (no key of one anywhere in the page) and only the slots that take the credential's type; a slot that holds a credential is said before it is replaced ("Now: ci-token. Binding replaces it.") and the button says Replace; it applies at the next start, and Now is off for a connection that does not run and on for one that does, where choosing it says in a warning that it restarts the connection; the host is asked once with what was chosen; a Change that another window made stale says so, is off, and asks the host nothing; each change ends as one centred panel in the main area with Done (bound, replaced with both names, saved but not started with why, cleared), with no list and no detail; a binding whose credential is gone is cleared from the line of its connection, and leaves the list
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
 //   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
@@ -72,7 +77,7 @@
 //   rail.tip          the entry is named by a tip that opens at once
 //   rail.keys         Tab from the plugins' tab stop reaches the entry (it is a Tab stop of its own, one), and Shift+Tab goes back to the plugins
 //   rail.open         from another page the entry opens the Credentials page in the tab, and pressed again it opens no second tab; the pointer over the entry fills it with the hover fill, and the keyboard focus draws the ring
-//   a11y.axe          axe-core finds no violation in the page, in every scene
+//   a11y.axe          axe-core finds no violation in the page, in every scene, nor with the sheet that binds a credential open and with the panel that says it is bound
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
 //   idle.calls        the service is asked nothing in 3 s of an idle page
@@ -102,7 +107,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,multiline,rail').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,multiline,bind,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -240,6 +245,25 @@ Object.assign(CONTROLS, {
   // The covered field of a key is the part's and holds bullets: one that holds the key's text has put the key in the page.
   'key-shown': { section: 'multiline', scenes: ['filled'], named: 'scene.multiline', allowed: ['scene.multiline'], plant: async (page) => page.evaluate((text) => { const area = document.querySelector('dialog[data-cu-part="entry"] textarea[data-ov-masked]'); if (area !== null) area.value = text; }, MULTILINE_KEY) },
   'key-narrow': { section: 'multiline', scenes: ['filled'], named: 'scene.multiline', allowed: ['scene.multiline'], plant: style('dialog[data-cu-part="entry"] [data-ov-part="frame"] { inline-size: 440px !important; }') },
+  // A bind that takes a slot off its credential says so before it does: a sheet that does not say what the slot holds has made the replacement silent.
+  'holds-silent': { section: 'bind', scenes: ['filled'], named: 'scene.bind', allowed: ['scene.bind'], plant: style('[data-cu-part="holds"] { display: none !important; }') },
+  // A change that another window made under an open sheet is said and not made over: a sheet that does not say it has let the person revert it unknowing.
+  'moved-silent': { section: 'bind', scenes: ['filled'], named: 'scene.bind', allowed: ['scene.bind'], plant: style('[data-cu-part="moved"] { display: none !important; }') },
+  // Now restarts the connection, and the sheet says so where it is chosen: one that draws no warning has hidden the cost.
+  'now-silent': { section: 'bind', scenes: ['filled'], named: 'scene.bind', allowed: ['scene.bind'], plant: style('[data-cu-part="apply-warning"] { display: none !important; }') },
+  // Now is offered only for a connection that runs: the sheet that offers it for one that does not has made the restart a trap.
+  'now-open': {
+    section: 'bind',
+    scenes: ['filled'],
+    named: 'scene.bind',
+    allowed: ['scene.bind'],
+    plant: async (page) => page.evaluate(() => {
+      const open = () => {
+        for (const radio of document.querySelectorAll('dialog[data-cu-part="bind"] [role="radio"][aria-disabled="true"]')) radio.removeAttribute('aria-disabled');
+      };
+      new MutationObserver(open).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-disabled'] });
+    }),
+  },
 });
 const FOOTER_CELL = '[data-shell-part="railFooter"]';
 Object.assign(CONTROLS, {
@@ -323,7 +347,7 @@ const READ = () => {
     detailScroll: scrolls(detail),
     doc: { sw: document.documentElement.scrollWidth, iw: window.innerWidth },
     wide: wide.slice(0, 5),
-    state: state === null ? null : { box: rect(state), text: text(state), tone: state.getAttribute('data-cu-tone'), id: state.getAttribute('data-cu-state'), buttons: [...state.querySelectorAll('button')].map((button) => text(button)), glyph: state.querySelector('svg') !== null },
+    state: state === null ? null : { box: rect(state), text: text(state), title: text(state.querySelector('[data-ov-part="title"]')), hint: text(state.querySelector('[data-ov-part="hint"]')), tone: state.getAttribute('data-cu-tone'), id: state.getAttribute('data-cu-state'), buttons: [...state.querySelectorAll('button')].map((button) => text(button)), glyph: state.querySelector('svg') !== null },
     hasTable: document.querySelector('[role="region"][aria-label="Credentials"]') !== null,
     hasSearch: document.querySelector('[data-cu-page] input[type="search"]') !== null,
     title: text(document.querySelector('[data-cu-page] h1')),
@@ -1243,6 +1267,237 @@ async function multilineSection(browser, engine, viewportName, viewport, origin,
   return out;
 }
 
+const BIND_DIALOG = 'dialog[data-cu-part="bind"]';
+
+/** What the sheet that binds, changes or clears a slot says and holds now, or null when it is not open: its frame in the window, its title and words, each select with its options and what it holds, how Apply stands (each option: chosen, off), the warning of Now and its height, what the chosen slot holds now (and how tall that is), the notice that the slot changed meanwhile, the label of its confirm and whether it is off, the facts it only reads, and whether a connection's key is anywhere in the page. */
+const BIND_READ = (selector) => {
+  const dialog = document.querySelector(selector);
+  if (dialog === null || !dialog.hasAttribute('open')) return null;
+  const frame = (dialog.querySelector('[data-ov-part="frame"]') ?? dialog).getBoundingClientRect();
+  const text = (element) => (element === null ? '' : (element.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const note = (part) => {
+    const element = dialog.querySelector(`[data-cu-part="${part}"]`);
+    return element === null ? null : { text: text(element), h: Math.round(element.getBoundingClientRect().height) };
+  };
+  const primary = dialog.querySelector('[data-ov-part="primary"]');
+  return {
+    iw: window.innerWidth,
+    ih: window.innerHeight,
+    frame: { x: Math.round(frame.left), y: Math.round(frame.top), r: Math.round(frame.right), b: Math.round(frame.bottom), w: Math.round(frame.width) },
+    title: text(dialog.querySelector('h2')),
+    text: text(dialog),
+    selects: [...dialog.querySelectorAll('select')].map((select) => ({ label: (select.labels?.[0]?.textContent ?? '').replace(/\s+/g, ' ').trim(), value: select.value, options: [...select.options].filter((option) => option.value !== '').map((option) => (option.textContent ?? '').trim()) })),
+    radios: [...dialog.querySelectorAll('[role="radio"]')].map((radio) => ({ label: (radio.textContent ?? '').trim(), chosen: radio.getAttribute('aria-checked') === 'true', off: radio.getAttribute('aria-disabled') === 'true' })),
+    warning: note('apply-warning'),
+    holds: note('holds'),
+    moved: note('moved'),
+    confirm: text(primary),
+    facts: [...dialog.querySelectorAll('dt')].map((term) => [text(term), text(term.nextElementSibling)]),
+    confirmOff: primary !== null && primary.getAttribute('aria-disabled') === 'true',
+    leaked: /value="(production|staging|review|sandbox|registry)"/.test(document.documentElement.outerHTML),
+  };
+};
+
+/** What the host was asked by one of the page's changes of a binding, as `plugin:connection:slot:credential:apply`. */
+const asked = async (page, name) => page.evaluate((call) => window.__twin.calls.filter((entry) => entry.name === call).map((entry) => `${entry.plugin}:${entry.connection}:${entry.slot}:${entry.credential ?? ''}:${entry.apply}`), name);
+
+/** The main area once a change ended: what the page reads of it, and how far its panel is from the middle of its island. */
+async function changedPanel(page) {
+  await page.waitForSelector('[data-cu-state="changed"]', { timeout: 4000 }).catch(() => undefined);
+  await sleep(150);
+  const view = await page.evaluate(READ);
+  const where = view.state;
+  const across = where === null || view.list === null ? 99 : Math.abs(where.box.x + where.box.w / 2 - (view.list.x + view.list.w / 2));
+  const down = where === null || view.list === null ? 0 : (where.box.y + where.box.h / 2 - view.list.y) / view.list.h;
+  return { ...view, across, down };
+}
+
+/** What is wrong with the panel that says how a change ended, against what it should say: one centred panel, a title and one short line and Done, and no list and no detail. */
+const ends = (view, want) => {
+  const lacks = [];
+  if (view.state === null || view.state.id !== 'changed') return [`the main area says ${JSON.stringify(view.state?.id ?? null)} (wanted the change's panel)`];
+  if (view.state.tone !== want.tone || want.words.some((word) => !view.state.text.includes(word))) lacks.push(`the panel is ${view.state.tone} and says "${view.state.text}" (wanted ${want.tone}, saying ${JSON.stringify(want.words)})`);
+  if (JSON.stringify(view.state.buttons) !== '["Done"]') lacks.push(`its actions are ${JSON.stringify(view.state.buttons)} (wanted Done)`);
+  if (view.hasTable || view.detail !== null) lacks.push(`the list is ${view.hasTable ? 'drawn' : 'gone'} and the detail is ${view.detail === null ? 'gone' : 'drawn'} (wanted both gone: the panel takes their place)`);
+  if (view.across > 3 || view.down < 0.3 || view.down > 0.7) lacks.push(`the panel is ${Math.round(view.across)} px from the middle of its island and ${Math.round(view.down * 100)} percent of the way down (wanted 3 px at most, and between 30 and 70 percent)`);
+  // A title and one short line: what the line says is the credentials it names, which a person or a plugin called, so the line is measured as such (the title 32 characters at most, the line 80).
+  if (view.state.title.length > 32 || view.state.hint.length > 80 || view.title !== 'Credentials') lacks.push(`the panel's title is ${view.state.title.length} characters and its line ${view.state.hint.length}, and the header says "${view.title}" (wanted 32 and 80 at most, and Credentials)`);
+  return lacks;
+};
+
+/**
+ * Binding a credential to a slot of a connection, replacing what a slot holds, and clearing one: the sheet's choices (the connections by name and only the slots that take the type), what the chosen slot holds now (a bind that replaces a credential says so, and its button says Replace), Apply (at the next start unless Now is chosen,
+ * which only a connection that runs offers and which says it restarts it), the host asked once with what was chosen, a Change that another window made stale (said, and not made over it), and how each change ends, as one centred panel in the main area with Done: bound, replaced (both named), saved but not started (with why), cleared.
+ */
+async function bindSection(browser, engine, viewportName, viewport, origin, plant, axe) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled');
+  const sheet = page.locator(BIND_DIALOG);
+  const read = async () => page.evaluate(BIND_READ, BIND_DIALOG);
+  const arrives = async () => page.waitForSelector(`${BIND_DIALOG}[open]`, { timeout: 4000 }).then(() => true, () => false);
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const inWindow = (view) => view.frame.w > 200 && view.frame.x >= -1 && view.frame.y >= -1 && view.frame.r <= view.iw + 1 && view.frame.b <= view.ih + 1;
+  // A press that a fault may have made impossible fails the assertion and does not hang the run.
+  const tried = async (locator) => locator.click({ timeout: 3000 }).then(() => true, () => false);
+  const detailButton = async (credential, name) => {
+    if (!(await page.evaluate(SELECT, credential))) return false;
+    await sleep(150);
+    if (!(await tried(page.locator('[data-cu-part="detail"]').getByRole('button', { name, exact: true })))) return false;
+    return arrives();
+  };
+  const done = async () => {
+    await page.locator('[data-cu-state="changed"]').getByRole('button', { name: 'Done', exact: true }).click();
+    await page.waitForSelector('[role="region"][aria-label="Credentials"]', { timeout: 4000 }).catch(() => undefined);
+    await sleep(250);
+  };
+  const axeFail = async (what) => {
+    const found = await axeOf(page, axe);
+    if (found.length > 0) fail('a11y.axe', `${what}: ${found.map((violation) => `${violation.id} (${violation.impact}, ${violation.nodes} nodes, first ${violation.first})`).join('; ')}`);
+  };
+  try {
+    for (const error of errors) fail('page.error', `bind: ${error}`);
+    if (plant !== undefined) await plant(page);
+    // A: ci-token to a slot nothing is bound to. The choices are the connections of its plugin by name and the slots that take a bearer token; nothing is said of what the slot holds; it applies at the next start, and Now is off for a connection that does not run.
+    if (!(await detailButton('ci-token', 'Bind'))) fail('scene.bind', 'the sheet is not open after Bind was pressed in the detail of ci-token');
+    else {
+      const first = await read();
+      const lacks = [];
+      const connections = first?.selects.find((select) => select.label.startsWith('Connection'));
+      const slots = first?.selects.find((select) => select.label.startsWith('Slot'));
+      if (first === null || first.title !== 'Bind credential' || !inWindow(first) || first.frame.w !== 440) lacks.push(`the sheet is ${JSON.stringify(first?.frame)} in a window of ${first?.iw} x ${first?.ih}, titled "${first?.title}" (wanted Bind credential, 440 px wide, inside the window)`);
+      if ([...(connections?.options ?? [])].sort().join() !== 'Production,Review apps,Sandbox,Staging' || slots?.options.join() !== 'api,deploy') lacks.push(`the choices are ${JSON.stringify(first?.selects)} (wanted the four connections of Atlas Deploy by name, in any order, and the slots api and deploy, the ones that take a bearer token)`);
+      if (first?.leaked === true) lacks.push('a connection\'s key is in the markup of the page (wanted nowhere)');
+      await sheet.getByLabel(/^Connection/).selectOption({ label: 'Review apps' });
+      await sheet.getByLabel(/^Slot/).selectOption({ label: 'deploy' });
+      await sleep(150);
+      const free = await read();
+      const next = free?.radios.find((radio) => radio.label.startsWith('At next start'));
+      const now = free?.radios.find((radio) => radio.label.startsWith('Now'));
+      if (next === undefined || !next.chosen || now === undefined || !now.off || free?.warning !== null || free.confirmOff || free.confirm !== 'Bind' || free.holds !== null) lacks.push(`Apply is ${JSON.stringify(free?.radios)}, the warning is ${JSON.stringify(free?.warning)}, the slot says ${JSON.stringify(free?.holds)} and the button is "${free?.confirm}" ${free?.confirmOff ? 'off' : 'on'} (wanted At next start chosen and Now off for a connection that does not run, no warning, nothing said of what the slot holds because it holds nothing, and Bind on)`);
+      if (lacks.length > 0) fail('scene.bind', lacks.join('; '));
+      await axeFail('the sheet that binds, open');
+      await shot('bind-sheet');
+      await sheet.getByRole('button', { name: 'Bind', exact: true }).click();
+      const view = await changedPanel(page);
+      const sent = await asked(page, 'bind');
+      const problems = ends(view, { tone: 'info', words: ['Bound', 'The connection uses it from its next start.'] });
+      if (sent.join() !== 'atlas:review:deploy:cr-ci-token:next-start' || (await read()) !== null) problems.push(`the host was asked ${JSON.stringify(sent)} (wanted once: atlas:review:deploy:cr-ci-token:next-start) and the sheet is ${(await read()) === null ? 'gone' : 'open'} (wanted gone)`);
+      if (problems.length > 0) fail('scene.bind', `after Bind: ${problems.join('; ')}`);
+      await axeFail('the panel that says the slot is bound');
+      await shot('bind-done');
+      await done();
+      const listed = (await page.evaluate(SELECT, 'ci-token')) && (await page.evaluate(DETAIL_READ)).lists.some((list) => list.name === 'What uses this credential' && list.items.some((item) => item.includes('Review apps')));
+      if (!listed) fail('scene.bind', 'after Done the list is not back, or the detail of ci-token does not say that Review apps uses it (wanted both)');
+    }
+
+    // B: dev-login onto a slot that holds ci-token: the sheet says what the slot holds, its button says Replace, and the panel names both credentials.
+    if (!(await detailButton('dev-login', 'Bind'))) fail('scene.bind', 'the sheet is not open after Bind was pressed in the detail of dev-login');
+    else {
+      await sheet.getByLabel(/^Connection/).selectOption({ label: 'Staging' });
+      await sleep(150);
+      const view = await read();
+      const holding = 'Now: ci-token. Binding replaces it.';
+      if (view === null || view.holds === null || view.holds.text !== holding || view.holds.h < 16 || view.confirm !== 'Replace' || view.confirmOff) fail('scene.bind', `the slot says ${JSON.stringify(view?.holds)} and the button is "${view?.confirm}" ${view?.confirmOff ? 'off' : 'on'} (wanted "${holding}" drawn, and Replace on: a bind that takes a slot off its credential says so)`);
+      await shot('bind-replace');
+      if (!(await tried(sheet.getByRole('button', { name: 'Replace', exact: true })))) fail('scene.bind', 'Replace could not be pressed');
+      else {
+        const ended = await changedPanel(page);
+        const problems = ends(ended, { tone: 'info', words: ['Replaced', 'dev-login replaces ci-token from its next start.'] });
+        const sent = await asked(page, 'bind');
+        if (sent.slice(1).join() !== 'atlas:staging:api:cr-dev-login:next-start') problems.push(`the host was asked ${JSON.stringify(sent.slice(1))} (wanted once more: atlas:staging:api:cr-dev-login:next-start)`);
+        if (problems.length > 0) fail('scene.bind', `after Replace: ${problems.join('; ')}`);
+        await shot('bind-replaced');
+        await done();
+      }
+    }
+
+    // C: a Change that another window made stale: another window binds the slot while the sheet is open; the sheet says so and the Change is not made over it.
+    const before = (await asked(page, 'bind')).length;
+    if (!(await page.evaluate(SELECT, 'ci-token'))) fail('scene.bind', 'no row "ci-token" to show in the detail');
+    else {
+      await sleep(150);
+      const opened = await tried(page.locator('[data-cu-part="detail"]').getByRole('button', { name: 'Change Production, slot api', exact: true })) && (await arrives());
+      if (!opened) fail('scene.bind', 'the sheet is not open after Change was pressed on the line of Production, slot api, in the detail of ci-token');
+      else {
+        await sheet.getByLabel(/^Credential/).selectOption({ label: 'deploy token' });
+        await sleep(100);
+        const fresh = await read();
+        if (fresh === null || fresh.moved !== null || fresh.confirm !== 'Change' || fresh.confirmOff) fail('scene.bind', `the Change sheet says ${JSON.stringify(fresh?.moved)} and its button is "${fresh?.confirm}" ${fresh?.confirmOff ? 'off' : 'on'} before anything moved (wanted nothing said, and Change on for another credential)`);
+        await page.evaluate(() => window.__twin.client.bind('atlas', 'production', 'api', 'cr-active', 'next-start'));
+        await sleep(800);
+        const stale = await read();
+        const moved = 'Changed meanwhile. Now: deploy token.';
+        if (stale === null || stale.moved === null || stale.moved.text !== moved || stale.moved.h < 16 || !stale.confirmOff) fail('scene.bind', `after another window bound the slot the sheet says ${JSON.stringify(stale?.moved)} and its button is ${stale?.confirmOff ? 'off' : 'on'} (wanted "${moved}" drawn and Change off: it is not made over the other window's change)`);
+        await shot('bind-moved');
+        await page.evaluate((selector) => document.querySelector(`${selector} [data-ov-part="primary"]`)?.click(), BIND_DIALOG);
+        await sleep(300);
+        const sent = await asked(page, 'bind');
+        if (sent.length !== before + 1 || sent[sent.length - 1] !== 'atlas:production:api:cr-active:next-start') fail('scene.bind', `the host was asked ${JSON.stringify(sent.slice(before))} after the other window's change and a press of Change (wanted only the other window's: atlas:production:api:cr-active:next-start)`);
+        await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+        await sleep(250);
+      }
+    }
+
+    // D: Now, for a connection that runs, restarts it, and says so before; the host cannot start it on this credential: the change is saved and the panel says why, and names both credentials.
+    await page.evaluate(() => window.__twin.set({ running: [['atlas', 'production']], restarts: { 'atlas/production': 'CREDENTIAL_TARGET_MISMATCH' } }));
+    if (!(await detailButton('dev-login', 'Bind'))) fail('scene.bind', 'the sheet is not open after Bind was pressed in the detail of dev-login, the second time');
+    else {
+      await sheet.getByLabel(/^Connection/).selectOption({ label: 'Production' });
+      await sleep(100);
+      const before2 = await read();
+      if (before2?.radios.find((radio) => radio.label.startsWith('Now'))?.off !== false || before2.warning !== null) fail('scene.bind', `Apply is ${JSON.stringify(before2?.radios)} and the warning is ${JSON.stringify(before2?.warning)} for a connection that runs (wanted Now on, and no warning until it is chosen)`);
+      await sheet.getByRole('radio', { name: 'Now', exact: true }).click();
+      await sleep(150);
+      const view = await read();
+      const warning = 'Stops the connection and starts it again on this credential.';
+      if (view === null || view.warning === null || view.warning.text !== warning || view.warning.h < 16 || view.radios.find((radio) => radio.label.startsWith('Now'))?.chosen !== true) fail('scene.bind', `after Now was chosen the warning is ${JSON.stringify(view?.warning)} and Apply is ${JSON.stringify(view?.radios)} (wanted the warning "${warning}" drawn, and Now chosen)`);
+      await shot('bind-now');
+      if (!(await tried(sheet.getByRole('button', { name: 'Replace', exact: true })))) fail('scene.bind', 'Replace could not be pressed, for Now');
+      else {
+        const ended = await changedPanel(page);
+        const problems = ends(ended, { tone: 'warning', words: ['Saved, but it didn\'t start', 'Approved for another server. dev-login replaced deploy token.'] });
+        const sent = await asked(page, 'bind');
+        if (sent.length !== before + 2 || sent[sent.length - 1] !== 'atlas:production:api:cr-dev-login:now') problems.push(`the host was asked ${JSON.stringify(sent.slice(before + 1))} (wanted once more: atlas:production:api:cr-dev-login:now)`);
+        if (problems.length > 0) fail('scene.bind', `after Replace with Now: ${problems.join('; ')}`);
+        await shot('bind-failed');
+        await done();
+      }
+    }
+
+    // E: a binding whose credential is gone is cleared from its connection's line: the sheet names what it clears, and the host is asked once.
+    if (!(await page.evaluate(SELECT, 'Missing credential'))) fail('scene.bind', 'no row "Missing credential" to show in the detail');
+    else {
+      await sleep(150);
+      await page.locator('[data-cu-part="detail"]').getByRole('button', { name: 'Clear Unlisted connection, slot api', exact: true }).click();
+      if (!(await arrives())) fail('scene.bind', 'the sheet is not open after Clear was pressed on the line of the connection that uses Missing credential');
+      else {
+        const view = await read();
+        const lacks = [];
+        if (view === null || view.title !== 'Clear credential' || !inWindow(view) || view.facts.map((fact) => fact.join(': ')).join() !== 'Connection: Unlisted connection,Slot: api') lacks.push(`the sheet is titled "${view?.title}" and reads ${JSON.stringify(view?.facts)} (wanted Clear credential, inside the window, naming the connection Unlisted connection and the slot api)`);
+        if (lacks.length > 0) fail('scene.bind', lacks.join('; '));
+        await shot('bind-clear');
+        await sheet.getByRole('button', { name: 'Clear', exact: true }).click();
+        const ended = await changedPanel(page);
+        const problems = ends(ended, { tone: 'info', words: ['Cleared', 'The connection has none from its next start.'] });
+        const cleared = await asked(page, 'unbind');
+        if (cleared.join() !== 'atlas:legacy:api::next-start') problems.push(`the host was asked to clear ${JSON.stringify(cleared)} (wanted once: atlas:legacy:api::next-start)`);
+        if (problems.length > 0) fail('scene.bind', `after Clear: ${problems.join('; ')}`);
+        await done();
+        if (await page.evaluate(SELECT, 'Missing credential')) fail('scene.bind', 'after the clear Missing credential is still on the list (wanted gone)');
+      }
+    }
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 const DELETE_DIALOG = 'dialog[data-cu-part="delete-dialog"]';
 
 /** What the delete dialog says and holds now, or null when it is not open: its frame in the window, its title, its words, its field for the name (when it has one, by its accessible name: its own label, what labels it by reference, or the label element that is for it) and whether Delete is off. */
@@ -1336,7 +1591,7 @@ async function deleteSection(browser, engine, viewportName, viewport, origin, pl
 
 const dist = buildFixture();
 const { server, origin } = await serveFixtures(dist);
-const axe = wants('a11y') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
+const axe = wants('a11y') || wants('bind') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
 const uptime = execFileSync('uptime', { encoding: 'utf8' }).trim();
 console.log(`uptime: ${uptime}`);
 const report = { uptime, runs: {} };
@@ -1495,6 +1750,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'delete') return deleteSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'entry') return entrySection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'multiline') return multilineSection(browser, engine, viewportName, viewport, origin, plant);
+  if (section === 'bind') return bindSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'rail') return railSection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }
