@@ -150,7 +150,7 @@ function processRow(process: WkPerfProcess): KeyValueRow {
 /** A section of the detail: its title and the count of what it lists, and the list when there is anything in it. A section with nothing in it is its heading and a zero. */
 function Section({ title, rows }: { readonly title: string; readonly rows: readonly ListRow[] }) {
   return (
-    <SectionCard title={title} level={3} meta={String(rows.length)}>
+    <SectionCard title={title} level={3} count={rows.length}>
       {rows.length === 0 ? undefined : <ListRows label={title} rows={rows} />}
     </SectionCard>
   );
@@ -169,7 +169,7 @@ export function WkPerfPanel({ store }: { readonly store: WkPerfStore }) {
           <Section title="Clients" rows={live.clients.map((client) => clientRow(live, client))} />
           <Section title="Captures" rows={live.captures.map((capture) => captureRow(live, capture))} />
           {live.processes.length === 0 ? null : (
-            <SectionCard title="Processes" level={3} meta={String(live.processes.length)} pad>
+            <SectionCard title="Processes" level={3} count={live.processes.length} pad>
               <KeyValue rows={live.processes.map(processRow)} labelWidth={96} />
             </SectionCard>
           )}

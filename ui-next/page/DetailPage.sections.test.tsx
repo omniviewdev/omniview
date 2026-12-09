@@ -87,6 +87,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('the count of a section', () => {
+  it('is the kit\'s count box beside the title and not a word of the heading, and a section without one draws none', () => {
+    render(page([{ ...details, count: 7 }, recent]));
+
+    expect(section('details').querySelector('[data-ov-part="count-box"]')).toHaveTextContent('7');
+    expect(section('details').querySelector('[data-ov-part="meta"]')).toBeNull();
+    expect(section('recent').querySelector('[data-ov-part="count-box"]')).toBeNull();
+  });
+});
+
 describe('a section whose cell throws', () => {
   it('says that it failed in its own card, in the page\'s words and none of the plugin\'s, and the header, the summary and the other sections stay', () => {
     render(page([details, bays, recent]));

@@ -1,4 +1,4 @@
-import { Button, FacetLabel, Icon, IconButton, ListFilterBar, Pending, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
+import { Button, Count, FacetLabel, Icon, IconButton, ListFilterBar, Pending, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ListFilterCatalog, ListFilterField, ListFilterSource } from './definition';
 import styles from './FilterListToolbar.module.css';
@@ -209,7 +209,7 @@ function OptionCount({ id, count, partial }: {
   readonly partial: boolean | undefined;
 }) {
   return count === undefined ? null : (
-    <span className={styles.count} id={id} data-ov-part="option-count" aria-hidden="true">{partial ? `${count} loaded` : count}</span>
+    <span className={styles.count} id={id} data-ov-part="option-count" aria-hidden="true"><Count value={count} />{partial ? ' loaded' : null}</span>
   );
 }
 

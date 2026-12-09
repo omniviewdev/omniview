@@ -51,10 +51,11 @@
     white-space: nowrap;
   }
 
-  /* A column is as wide as its mark or its name, whichever is more, and its name is centred over its marks. */
+  /* A column is as wide as its mark or its name, whichever is more, and its name is centred over its marks. A head has 8 px of air at each side, so that the head of one glyph or one upright name is 32 px wide, which is a column of one
+     mark (24 px at the least, with 4 px of air at each side in its cell): the columns of a matrix are never closer than that. */
   .column {
     padding-block: var(--ov-spacing-4);
-    padding-inline: var(--ov-spacing-6);
+    padding-inline: var(--ov-spacing-8);
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     text-align: center;
@@ -68,26 +69,33 @@
     white-space: nowrap;
   }
 
-  /* Upright names: the text is turned by its writing mode and by a half turn, so that it reads from the bottom up and ends over its marks; it stays text. The length of the text is its inline size, which in this writing
-     mode is the height: 96 px at most, cut at its end. It sits on the bottom of its cell, not on a baseline. A glyph in it is turned back, and stands upright over the name. */
-  .table[data-ov-vertical='true'] .heading {
-    display: inline-block;
-    max-inline-size: 96px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    transform: rotate(180deg);
-    vertical-align: bottom;
-    writing-mode: vertical-rl;
-  }
-
   .glyph {
     display: inline-flex;
+    flex: none;
     align-items: center;
   }
 
-  .table[data-ov-vertical='true'] .glyph {
-    display: inline-block;
+  /* Upright names: the heading is a column of its two pieces, centred on one axis, the glyph at the bottom over the marks and the text above it, 8 px apart. Only the text is turned, by its writing mode and by a half turn, so that it
+     reads from the bottom up and ends over its marks; it stays text, and the glyph stays upright and in the middle of the text's line, not on its baseline. The length of the text is its inline size, which in this writing mode is
+     the height: 96 px at most. A name that is longer is cut by the kit's middle cut, which fills the 96 px: its start gives way with an ellipsis and its end stays whole, so that names that begin alike are told apart. A link around
+     it is a block, so that it is as long as the name's box and the cut has that length to cut to. */
+  .table[data-ov-vertical='true'] .heading {
+    display: inline-flex;
+    flex-direction: column-reverse;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    vertical-align: bottom;
+  }
+
+  .table[data-ov-vertical='true'] .headingText {
+    max-inline-size: 96px;
+    overflow: hidden;
     transform: rotate(180deg);
+    writing-mode: vertical-rl;
+  }
+
+  .table[data-ov-vertical='true'] .headingText > [data-ov-part='link'] {
+    display: block;
   }
 
   /* A row: as high as a row of a list at the density in force, with a hairline under it and the hover of a row. The hover is a layer over each cell's own fill, so that the sticky name keeps its opaque surface. */
@@ -119,7 +127,7 @@
   }
 
   .cell {
-    padding-inline: var(--ov-spacing-2);
+    padding-inline: var(--ov-spacing-4);
     text-align: center;
     white-space: nowrap;
   }

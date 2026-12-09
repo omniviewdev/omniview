@@ -1,5 +1,6 @@
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Count } from '../Count';
 import { Icon, type IconName } from '../Icon';
 import styles from './Tabs.module.css';
 
@@ -8,7 +9,7 @@ export type TabsItem = {
   readonly label: string;
   /** A glyph before the label. */
   readonly icon?: IconName | undefined;
-  /** A number after the label, muted: how many things the section holds. Zero is a value. */
+  /** A number after the label, in the count box of the kit: how many things the section holds. Zero is a value. */
   readonly count?: number | undefined;
 };
 
@@ -100,9 +101,10 @@ export function Tabs({ label, tabs, selected, onSelect, id, ...rest }: TabsProps
             {tab.icon === undefined ? null : <Icon name={tab.icon} />}
             {tab.label}
             {tab.count === undefined ? null : (
-              <span className={styles.count} data-ov-part="tab-count">
-                {` ${tab.count}`}
-              </span>
+              <>
+                {' '}
+                <Count value={tab.count} />
+              </>
             )}
           </button>
         );

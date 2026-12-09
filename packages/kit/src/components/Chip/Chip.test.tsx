@@ -31,14 +31,16 @@ describe('Chip', () => {
       expect(screen.queryByRole('button')).toBeNull();
     });
 
-    it('puts a count after the text as the bold value of a key and a value, in one text', () => {
+    it('puts a count after the text in the count box of the kit, a key and its value in one text', () => {
       const { container } = render(<Chip count={80}>Running</Chip>);
       const chip = container.firstElementChild as HTMLElement;
       expect(chip.textContent).toBe('Running 80');
-      expect(chip.querySelectorAll('b')).toHaveLength(1);
-      expect(chip.querySelector('b')?.textContent).toBe('80');
-      // The words before the value keep their trailing space, as the mock draws it.
-      expect(chip.firstChild?.textContent).toBe('Running ');
+      expect(chip.querySelectorAll('[data-ov-part="count-box"]')).toHaveLength(1);
+      expect(chip.querySelector('[data-ov-part="count-box"]')?.textContent).toBe('80');
+      expect(chip.querySelector('b')).toBeNull();
+      // The words and the box are apart by a space of their own, which a flex line does not draw and a reader hears.
+      expect(chip.firstChild?.textContent).toBe('Running');
+      expect(chip.childNodes[1]?.textContent).toBe(' ');
     });
 
     it('prints a count of zero: zero is a value, not an absent one', () => {
@@ -114,16 +116,16 @@ describe('Chip', () => {
       expect(chip.getAttribute('aria-pressed')).toBe('true');
     });
 
-    it('is a button, a span for its text and a b for its count: three elements', () => {
+    it('is a button, a span for its text and the count box: three elements', () => {
       const { container } = render(
         <Chip onClick={() => undefined} pressed={false} count={3}>
           Failed
         </Chip>,
       );
       const chip = screen.getByRole('button');
-      expect([...chip.querySelectorAll('*')].map((child) => child.tagName)).toEqual(['SPAN', 'B']);
+      expect([...chip.querySelectorAll('*')].map((child) => child.getAttribute('data-ov-part') ?? child.tagName)).toEqual(['SPAN', 'count-box']);
       expect(container.querySelectorAll('*')).toHaveLength(3);
-      expect(chip.querySelector('span')?.firstChild?.textContent).toBe('Failed ');
+      expect(chip.querySelector('span')?.firstChild?.textContent).toBe('Failed');
     });
   });
 
@@ -385,8 +387,9 @@ describe('the Chip stylesheet', () => {
     expect(rule('.root[data-ov-shape=\'action\']:hover')).toEqual({ 'background-image': 'linear-gradient(var(--ov-hover-row), var(--ov-hover-row))' });
   });
 
-  it('prints a count in the plain text colour and the regular weight', () => {
-    expect(rule('.root b')).toMatchObject({ color: 'var(--ov-fg)', 'font-weight': '400' });
+  it('paints no count of its own: the count is the box of the kit, which keeps the code face off it and its size when the words are cut', () => {
+    expect(css).not.toMatch(/\.root b\b|\.root > b\b/u);
+    expect(css).toContain(':not(svg, [data-ov-part=\'count-box\'])');
   });
 
   it('lets the text of a toggle or a removable chip give way to the line with an ellipsis, inside the chip', () => {

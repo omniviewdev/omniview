@@ -310,6 +310,7 @@ describe('the chain: an issued credential and the credentials it reads', () => {
     press('Show details of deploy token');
     const inputs = within(detailOf()).getByRole('list', { name: 'Credentials this credential reads' });
     expect(within(inputs).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['vault loginNeeds attention \u00b7 Input login']);
+    expect(within(detailOf()).getByRole('heading', { level: 3, name: 'Inputs' }).closest('[data-cu-part="inputs"]')?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent('1');
     fireEvent.click(within(inputs).getByRole('button'));
     expect(within(detailOf()).getByRole('heading', { level: 2, name: 'vault login' })).toBeInTheDocument();
     expect(within(detailOf()).getByText('Plugin', { selector: 'dt' }).nextElementSibling?.textContent).toBe('Delta Vault');
@@ -321,7 +322,7 @@ describe('the chain: an issued credential and the credentials it reads', () => {
     const detail = within(detailOf());
     const used = detail.getByRole('list', { name: 'What uses this credential' });
     expect(within(used).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['build tokenRenewing \u00b7 Input login', 'deploy tokenActive \u00b7 Input login', 'preview tokenRequesting \u00b7 Input login']);
-    expect(detail.getByRole('heading', { level: 3, name: 'Used by' }).closest('[data-cu-part="used-by"]')).toHaveTextContent('3');
+    expect(detail.getByRole('heading', { level: 3, name: 'Used by' }).closest('[data-cu-part="used-by"]')?.querySelector('[data-ov-part="count-box"]')).toHaveTextContent('3');
     expect(detail.getByText('Its target rejected it. Replace it.')).toBeInTheDocument();
     fireEvent.click(within(used).getByRole('button', { name: /^deploy token/ }));
     expect(within(detailOf()).getByRole('heading', { level: 2, name: 'deploy token' })).toBeInTheDocument();

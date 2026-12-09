@@ -74,29 +74,29 @@ function SectionView({ section }: { readonly section: DetailSection }) {
         {action.label}
       </Button>
     );
-  const meta = section.count === undefined ? undefined : String(section.count);
+  const { count } = section;
   switch (section.kind) {
     case 'kv':
       return (
-        <SectionCard title={section.title} meta={meta} actions={actions} pad data-detail-section={section.id}>
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
           <KeyValue rows={section.rows} columns={section.columns} labelWidth={section.labelWidth} />
         </SectionCard>
       );
     case 'table':
       return (
-        <SectionCard title={section.title} meta={meta} actions={actions} data-detail-section={section.id}>
+        <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
           <DataTable label={section.title} rows={section.rows} getRowKey={section.getRowKey} columns={section.columns} lines={section.lines} groupStart={section.groupStart} rowsAreImmutable />
         </SectionCard>
       );
     case 'tags':
       return (
-        <SectionCard title={section.title} meta={meta} actions={actions} pad data-detail-section={section.id}>
+        <SectionCard title={section.title} count={count} actions={actions} pad data-detail-section={section.id}>
           <TagList label={section.title} items={section.items} visible={section.visible} />
         </SectionCard>
       );
     case 'list':
       return (
-        <SectionCard title={section.title} meta={meta} actions={actions} data-detail-section={section.id}>
+        <SectionCard title={section.title} count={count} actions={actions} data-detail-section={section.id}>
           <ListRows label={section.title} rows={section.rows} />
         </SectionCard>
       );

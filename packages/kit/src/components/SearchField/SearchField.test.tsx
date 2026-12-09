@@ -220,6 +220,30 @@ describe('SearchField', () => {
   });
 });
 
+describe('a row-size SearchField', () => {
+  it('is the standard field unless it is asked to be a row, and says it on its box', () => {
+    const { container, rerender } = render(field());
+    expect(container.firstElementChild?.hasAttribute('data-ov-size')).toBe(false);
+    rerender(field({ size: 'row' }));
+    expect(container.firstElementChild).toHaveProperty('dataset.ovSize', 'row');
+    rerender(field({ size: 'standard' }));
+    expect(container.firstElementChild?.hasAttribute('data-ov-size')).toBe(false);
+  });
+
+  it('keeps everything else of the field: its name, its hint, its clear button and its count lane', () => {
+    render(field({ size: 'row', value: 'web', count: '3 of 12' }));
+    expect(screen.getByRole('searchbox', { name: 'Search items' }).getAttribute('placeholder')).toBe('Search items');
+    expect(screen.getByRole('button', { name: 'Clear search' })).toBeTruthy();
+    expect(document.querySelector('[data-ov-lane]')?.textContent).toBe('3 of 12');
+  });
+
+  it('is typed to the sizes it has', () => {
+    // @ts-expect-error there is no size between the two
+    const odd: SearchFieldProps = { label: 'Search items', value: '', onValueChange: () => undefined, size: 'compact' };
+    expect(odd).toBeDefined();
+  });
+});
+
 describe('a pending SearchField', () => {
   it('keeps its place and takes the focus and text as always, says it is busy, and is drawn unavailable', () => {
     const onValueChange = vi.fn();
@@ -258,7 +282,7 @@ describe('the examples of SearchField', () => {
   const entries = Object.entries(examples) as Array<[string, ComponentType]>;
 
   it('has an example for the empty field, a typed one, the count lane and the invalid state', () => {
-    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'Invalid', 'Pending', 'WithCount', 'WithText'].sort());
+    expect(entries.map(([name]) => name).sort()).toEqual(['Default', 'Invalid', 'Pending', 'Row', 'WithCount', 'WithText'].sort());
   });
 
   for (const [name, Example] of entries) {
@@ -294,6 +318,12 @@ describe('the SearchField stylesheet', () => {
     expect(root.position).toBe('relative');
     expect(root.flex).toBe('1 1 220px');
     expect(root['min-width']).toBe('min(160px, 100%)');
+  });
+
+  it('is the row of a lane when it is asked to be: the row target high, a narrower start, never under 140 px, with its glyph and button inside it', () => {
+    expect(rule('.root[data-ov-size=\'row\']')).toMatchObject({ flex: '0 1 200px', 'min-width': 'min(140px, 100%)' });
+    expect(rule('.root[data-ov-size=\'row\'] .input')).toMatchObject({ height: 'var(--ov-row-target)', 'min-height': 'var(--ov-row-target)', 'padding-block': '0' });
+    expect(rule('.root[data-ov-size=\'row\'] .input')['font-size']).toBeUndefined();
   });
 
   it('is the mock\'s field: the control height, a 1 px control border, the control radius, the inline fill, 13/16 type, the glyph\'s room at the start', () => {

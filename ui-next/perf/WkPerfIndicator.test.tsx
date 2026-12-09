@@ -201,8 +201,10 @@ describe('the detail it opens', () => {
     fireEvent.click(trigger());
 
     const panel = screen.getByRole('dialog');
-    const sections = within(panel).getAllByRole('heading', { level: 3 }).map((heading) => heading.closest('[data-ov-part="section-card"]')?.querySelector('[data-ov-part="meta"]')?.textContent);
-    expect(sections).toEqual(['1:01', '0', '0']);
+    const headings = within(panel).getAllByRole('heading', { level: 3 });
+    const partOf = (part: string) => headings.map((heading) => heading.closest('[data-ov-part="section-card"]')?.querySelector(`[data-ov-part="${part}"]`)?.textContent);
+    expect(partOf('meta')).toEqual(['1:01', undefined, undefined]);
+    expect(partOf('count-box')).toEqual([undefined, '0', '0']);
     expect(within(panel).queryByRole('list')).toBeNull();
     expect(within(panel).queryByText('Processes')).toBeNull();
   });

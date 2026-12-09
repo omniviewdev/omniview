@@ -62,6 +62,19 @@ describe('SectionCard', () => {
     expect(container.querySelector('[data-ov-part="meta"]')).toBeNull();
   });
 
+  it('puts a count after the title in the count box of the kit, in the same group and before the meta, and prints zero', () => {
+    const { container, rerender } = render(<SectionCard title="Environment" count={9} meta="default" />);
+    const box = container.querySelector('[data-ov-part="count-box"]')!;
+    expect(box.textContent).toBe('9');
+    expect(box.previousElementSibling).toBe(screen.getByRole('heading'));
+    expect(box.nextElementSibling).toBe(container.querySelector('[data-ov-part="meta"]'));
+    expect(box.parentElement).toBe(screen.getByRole('heading').parentElement);
+    rerender(<SectionCard title="Environment" count={0} />);
+    expect(container.querySelector('[data-ov-part="count-box"]')?.textContent).toBe('0');
+    rerender(<SectionCard title="Environment" />);
+    expect(container.querySelector('[data-ov-part="count-box"]')).toBeNull();
+  });
+
   it('puts the actions at the end of the lane, after the group of title and meta, and draws none when there are none', () => {
     const { container, rerender } = render(<SectionCard title="Replicas" actions={<button type="button">View all</button>} />);
     const lane = container.querySelector('[data-ov-part="lane"]')!;
@@ -100,12 +113,14 @@ describe('SectionCard', () => {
     expect(container.querySelector('[data-ov-part="body"]')?.textContent).toBe('0');
   });
 
-  it('has the elements it says: root, lane, group, heading; a meta, an actions group and a body each add one', () => {
+  it('has the elements it says: root, lane, group, heading; a meta, a count, an actions group and a body each add one', () => {
     expect(count(<SectionCard title="Details" />)).toBe(4);
     expect(count(<SectionCard title="Details" meta="3" />)).toBe(5);
+    expect(count(<SectionCard title="Details" count={3} />)).toBe(5);
     expect(count(<SectionCard title="Details" actions="x" />)).toBe(5);
     expect(count(<SectionCard title="Details">x</SectionCard>)).toBe(5);
     expect(count(<SectionCard title="Details" meta="3" actions="x">x</SectionCard>)).toBe(7);
+    expect(count(<SectionCard title="Details" count={3} meta="3" actions="x">x</SectionCard>)).toBe(8);
   });
 
   it('passes data-* attributes through and nothing else', () => {
@@ -123,7 +138,7 @@ describe('SectionCard', () => {
     // Types only: these are never rendered.
     const accepted: SectionCardProps[] = [
       { title: 'Details' },
-      { title: 'Details', level: 3, meta: '3', actions: <button type="button">x</button>, pad: true, children: 'x' },
+      { title: 'Details', level: 3, meta: '3', count: 3, actions: <button type="button">x</button>, pad: true, children: 'x' },
       { title: 'Details', level: undefined, meta: undefined, pad: undefined },
     ];
     // @ts-expect-error className is not a prop of a kit part
@@ -138,9 +153,11 @@ describe('SectionCard', () => {
     const elementTitle: SectionCardProps = { title: <b>Details</b> };
     // @ts-expect-error a meta is text
     const numberMeta: SectionCardProps = { title: 'Details', meta: 3 };
+    // @ts-expect-error a count is a number: words are the meta
+    const wordsCount: SectionCardProps = { title: 'Details', count: '3' };
     // @ts-expect-error a section has a title
     const untitled: SectionCardProps = {};
-    expect([accepted, withClass, withStyle, levelOne, levelFive, elementTitle, numberMeta, untitled]).toHaveLength(8);
+    expect([accepted, withClass, withStyle, levelOne, levelFive, elementTitle, numberMeta, wordsCount, untitled]).toHaveLength(9);
   });
 
   it('collapses on its own: the toggle is a button with aria-expanded and aria-controls, the body unmounts while closed, the lane stays', () => {
@@ -198,6 +215,8 @@ type Row = {
   /** The names of the buttons in the lane: each one is a Tab stop. */
   readonly buttons?: readonly string[];
   readonly meta?: string;
+  /** The count in the box after the title, as it reads. */
+  readonly count?: string;
   readonly padded?: boolean;
   /** Whether a body is drawn at all, and the tables in it. */
   readonly body: boolean;
@@ -206,21 +225,24 @@ type Row = {
 
 const MATRIX: Readonly<Record<string, Row>> = {
   TitleOnly: { headings: ['H2 Details'], body: false },
-  WithMeta: { headings: ['H2 Replicas'], meta: '3', body: false },
+  WithCount: { headings: ['H2 Replicas'], count: '3', body: false },
+  WithMeta: { headings: ['H2 Usage'], meta: 'last 24 hours', body: false },
   WithAction: { headings: ['H2 Usage'], buttons: ['Metrics'], body: false },
-  WithMetaAndAction: { headings: ['H2 Replicas'], meta: '3', buttons: ['Search replicas', 'View all'], body: false },
+  WithCountAndAction: { headings: ['H2 Replicas'], count: '3', buttons: ['Search replicas', 'View all'], body: false },
+  WithSearchAndFilter: { headings: ['H2 Settings'], count: '9', buttons: ['Source: All 9'], body: true, tables: 1 },
+  WithSearchAndFilterNarrow: { headings: ['H2 Settings'], count: '9', buttons: ['Source: All 9'], body: true, tables: 1 },
   PaddedBody: { headings: ['H2 Details'], padded: true, body: true },
   PaddedText: { headings: ['H2 Description'], padded: true, body: true },
-  FlushTable: { headings: ['H2 Conditions'], meta: '2', body: true, tables: 1 },
-  LevelThree: { headings: ['H3 Containers'], meta: '2', padded: true, body: true },
+  FlushTable: { headings: ['H2 Conditions'], count: '2', body: true, tables: 1 },
+  LevelThree: { headings: ['H3 Containers'], count: '2', padded: true, body: true },
   LevelFour: { headings: ['H4 Init containers'], padded: true, body: true },
-  LongTitle: { headings: ['H2 Recent warnings from the orders-api rollout in the north-yard group'], meta: '12', buttons: ['Events'], body: false },
+  LongTitle: { headings: ['H2 Recent warnings from the orders-api rollout in the north-yard group'], count: '12', buttons: ['Events'], body: false },
   CollapsibleOpen: { headings: ['H2 Members'], buttons: ['Collapse Members'], padded: true, body: true },
   CollapsibleClosed: { headings: ['H2 Members'], buttons: ['Expand Members'], body: false },
-  CollapsibleClosedWithMeta: { headings: ['H2 Group A'], meta: '3', buttons: ['Expand Group A'], body: false },
-  CollapsibleWithMenu: { headings: ['H2 Group A'], meta: '3', buttons: ['Actions for Group A', 'Collapse Group A'], padded: true, body: true },
-  CollapsibleControlled: { headings: ['H2 Members'], meta: '3', buttons: ['Collapse Members'], padded: true, body: true },
-  LabelsSection: { headings: ['H2 Labels'], meta: '3', padded: true, body: true },
+  CollapsibleClosedWithCount: { headings: ['H2 Group A'], count: '3', buttons: ['Expand Group A'], body: false },
+  CollapsibleWithMenu: { headings: ['H2 Group A'], count: '3', buttons: ['Actions for Group A', 'Collapse Group A'], padded: true, body: true },
+  CollapsibleControlled: { headings: ['H2 Members'], count: '3', buttons: ['Collapse Members'], padded: true, body: true },
+  LabelsSection: { headings: ['H2 Labels'], count: '3', padded: true, body: true },
 };
 
 describe('SectionCard examples: the a11y matrix', () => {
@@ -254,6 +276,7 @@ describe('SectionCard examples: the a11y matrix', () => {
       }
 
       expect(card.querySelector('[data-ov-part="meta"]')?.textContent).toBe(row.meta);
+      expect(card.querySelector('[data-ov-part="lane"] [data-ov-part="count-box"]')?.textContent).toBe(row.count);
       const body = card.querySelector('[data-ov-part="body"]');
       expect(body !== null).toBe(row.body);
       if (body !== null) {
@@ -304,18 +327,23 @@ describe('the SectionCard stylesheet', () => {
     expect(root['font-feature-settings']).toBe('var(--ov-font-features)');
   });
 
-  it('makes the lane 28 px at the least, 6 px above and below, with a 1 px subtle rule under it, the commands at the end, 8 px apart', () => {
+  it('makes the lane 28 px at the least, 6 px above and below, with a 1 px subtle rule under it, and lets it wrap: the commands go under the title when the lane has no room for both', () => {
     expect(rule('.lane')).toMatchObject({
       display: 'flex',
+      'flex-wrap': 'wrap',
       'box-sizing': 'border-box',
       'align-items': 'center',
-      'justify-content': 'space-between',
       gap: 'var(--ov-spacing-8)',
       'min-width': '0',
       'min-height': '28px',
       padding: 'var(--ov-spacing-6) 0',
       'border-bottom': '1px solid var(--ov-border-subtle)',
     });
+    expect(rule('.lane')).not.toHaveProperty('justify-content');
+  });
+
+  it('gives the title and what follows it the room that is left, and the commands wrap under them only when less than 12 rem is left for them', () => {
+    expect(rule('.lane > [data-ov-part=\'group\']')).toMatchObject({ flex: '1 1 12rem', 'min-width': '0' });
   });
 
   it('draws the heading 13/16 at weight 600 with no margin, one line, clipped with an ellipsis', () => {
@@ -344,12 +372,14 @@ describe('the SectionCard stylesheet', () => {
     });
   });
 
-  it('lays the commands out in a row, 8 px apart, that never shrinks and takes the row padding of its buttons back', () => {
+  it('lays the commands out in a row, 8 px apart, at the end of the lane, that gives way before the lane wraps and takes the row padding of its buttons back', () => {
     expect(rule('.actions')).toMatchObject({
       display: 'flex',
-      flex: '0 0 auto',
+      flex: '0 1 auto',
       'align-items': 'center',
       gap: 'var(--ov-spacing-8)',
+      'min-width': '0',
+      'margin-inline-start': 'auto',
       'margin-block': 'calc(-1 * var(--ov-row-pad))',
     });
   });

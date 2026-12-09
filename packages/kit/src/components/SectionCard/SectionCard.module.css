@@ -18,16 +18,23 @@
     line-height: var(--ov-lh-16);
   }
 
+  /* The lane wraps: the title and what follows it take the room that is left, down to 12 rem, and the commands go under them only when less than that is left for them. A long title is clipped with an ellipsis
+     while the commands keep their place beside it; a search field and a filter of the section, which are wider than a button, go under a title in a narrow lane and stay at its end. */
   .lane {
     display: flex;
+    flex-wrap: wrap;
     box-sizing: border-box;
     align-items: center;
-    justify-content: space-between;
     gap: var(--ov-spacing-8);
     min-width: 0;
     min-height: 28px;
     padding: var(--ov-spacing-6) 0;
     border-bottom: 1px solid var(--ov-border-subtle);
+  }
+
+  .lane > [data-ov-part='group'] {
+    flex: 1 1 12rem;
+    min-width: 0;
   }
 
   .heading {
@@ -55,9 +62,11 @@
 
   .actions {
     display: flex;
-    flex: 0 0 auto;
+    flex: 0 1 auto;
     align-items: center;
     gap: var(--ov-spacing-8);
+    min-width: 0;
+    margin-inline-start: auto;
     /* stylelint-disable-next-line declaration-property-value-allowed-list -- the row padding is the density token, not a step of the spacing scale */
     margin-block: calc(-1 * var(--ov-row-pad));
   }

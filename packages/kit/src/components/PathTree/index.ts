@@ -1,2 +1,2 @@
 export { PathTree } from './PathTree';
-export type { PathTreeProps, PathTreeRow } from './PathTree';
+export type { PathTreeColumn, PathTreeProps, PathTreeRow } from './PathTree';

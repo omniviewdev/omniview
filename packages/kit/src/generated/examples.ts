@@ -13,6 +13,7 @@ import * as chipRowModule from '../components/ChipRow/ChipRow.examples';
 import * as codeEditorModule from '../components/CodeEditor/CodeEditor.examples';
 import * as collectionFooterModule from '../components/CollectionFooter/CollectionFooter.examples';
 import * as confirmDialogModule from '../components/ConfirmDialog/ConfirmDialog.examples';
+import * as countModule from '../components/Count/Count.examples';
 import * as dataTableModule from '../components/DataTable/DataTable.examples';
 import * as dataTableParityModule from '../components/DataTable/DataTable.parity.examples';
 import * as dataViewModule from '../components/DataView/DataView.examples';
@@ -74,6 +75,7 @@ import * as rovingGroupModule from '../components/RovingGroup/RovingGroup.exampl
 import * as searchFieldModule from '../components/SearchField/SearchField.examples';
 import * as secretInputModule from '../components/SecretInput/SecretInput.examples';
 import * as sectionCardModule from '../components/SectionCard/SectionCard.examples';
+import * as sectionGridModule from '../components/SectionGrid/SectionGrid.examples';
 import * as segmentedControlModule from '../components/SegmentedControl/SegmentedControl.examples';
 import * as selectModule from '../components/Select/Select.examples';
 import * as sensitiveValueModule from '../components/SensitiveValue/SensitiveValue.examples';
@@ -115,6 +117,7 @@ export const partExamples = {
   CodeEditor: codeEditorModule,
   CollectionFooter: collectionFooterModule,
   ConfirmDialog: confirmDialogModule,
+  Count: countModule,
   DataTable: dataTableModule,
   DataTableParity: dataTableParityModule,
   DataView: dataViewModule,
@@ -176,6 +179,7 @@ export const partExamples = {
   SearchField: searchFieldModule,
   SecretInput: secretInputModule,
   SectionCard: sectionCardModule,
+  SectionGrid: sectionGridModule,
   SegmentedControl: segmentedControlModule,
   Select: selectModule,
   SensitiveValue: sensitiveValueModule,

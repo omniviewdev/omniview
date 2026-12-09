@@ -247,6 +247,14 @@
     text-align: end;
   }
 
+  /* The count of a facet's value is the kit's count box (a `Count`), at the end of the row in a column of the width of a figure, so that the boxes of the values of one dimension end at one edge. */
+  .facetCount {
+    display: flex;
+    flex: 0 0 auto;
+    justify-content: flex-end;
+    min-width: 48px;
+  }
+
   /* The line after the list: it is loading, it did not load, there is no row, or there is more than the list holds. */
   .tail {
     display: flex;

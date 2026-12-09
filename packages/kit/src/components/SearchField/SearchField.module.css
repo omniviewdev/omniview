@@ -145,4 +145,35 @@
     outline: 2px solid var(--ov-accent);
     outline-offset: 0;
   }
+
+  /* The row size: the field of a dense lane, such as the heading of a section beside its filter. The row target high (24 px, 22 px in compact density) with the type of the standard field, a narrower start (200 px, never under 140 px), a clear
+     button that stands inside the field's edge (4 px less than the field), and a lane of less width: a short result ("3 of 12") is what a lane this size carries. */
+  .root[data-ov-size='row'] {
+    --_lane: calc(72px * var(--ov-text-scale));
+
+    flex: 0 1 200px;
+    min-width: min(140px, 100%);
+  }
+
+  .root[data-ov-size='row'] .input {
+    height: var(--ov-row-target);
+    min-height: var(--ov-row-target);
+    padding-block: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the room of the 20 px clear button and its 2 px edge and air: outside the spacing scale */
+    padding-inline-end: 24px;
+  }
+
+  .root[data-ov-size='row'][data-ov-counted='true'] .input {
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the clear button's room, 4 px of air and the lane: a width, not a step of the spacing scale */
+    padding-inline-end: calc(24px + 4px + var(--_lane));
+  }
+
+  .root[data-ov-size='row'] .lane {
+    inset-inline-end: 24px;
+  }
+
+  .root[data-ov-size='row'] .clear {
+    width: calc(var(--ov-row-target) - 4px);
+    height: calc(var(--ov-row-target) - 4px);
+  }
 }

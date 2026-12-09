@@ -24,7 +24,7 @@ export type MatrixMark = {
 export type MatrixHeader = {
   /** Names the row or the column to `cell`, and keys it. Unique among the rows, or among the columns. */
   readonly id: string;
-  /** The name, in one line: a row's is cut in the middle, a column's at its end (a column with a long name is turned upright). */
+  /** The name, in one line: cut in the middle when it is too long, so that its end stays (a column with a long name is turned upright). */
   readonly label: string;
   /** Where the name goes: it is a link to the destination, through the window's `LinkProvider`. Absent: text. */
   readonly to?: LinkTarget | undefined;
@@ -105,8 +105,9 @@ function RowName({ header }: { readonly header: MatrixHeader }) {
   );
 }
 
-/** The name of a column: its glyph, when it has one, and its text or a link, which the column turns upright when any column name is long. */
+/** The name of a column: its glyph, when it has one, and its text or a link, which the column turns upright when any column name is long and then cuts in the middle (`MiddleEllipsis`) with the whole name as its tip. The glyph and the text are two pieces of one heading: only the text is turned, so that the glyph stays upright on the text's axis. */
 function ColumnName({ header, upright }: { readonly header: MatrixHeader; readonly upright: boolean }) {
+  const name = upright ? <MiddleEllipsis {...dataAttributes(tip(header.label))}>{header.label}</MiddleEllipsis> : header.label;
   return (
     <span {...dataAttributes(upright ? tip(header.label) : {})} className={styles.heading} data-ov-part="heading">
       {header.visual === undefined ? null : (
@@ -114,7 +115,9 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
           <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />
         </span>
       )}
-      {header.to === undefined ? header.label : <Link to={header.to}>{header.label}</Link>}
+      <span className={styles.headingText} data-ov-part="heading-text">
+        {header.to === undefined ? name : <Link to={header.to}>{name}</Link>}
+      </span>
     </span>
   );
 }
@@ -122,8 +125,8 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
 /**
  * Rows and columns are things, and each cell is one mark of how a row relates to a column (a glyph with a short text, in a state), or a dash for none. It is a table that is as wide as its content and scrolls, with
  * the row names kept in view, in a region that a keyboard can scroll; a mark is an image named by its words and has its words as its tip; a cell with more than three marks counts the rest. A column name longer than twelve
- * characters turns every column name upright, so that the columns stay as narrow as their marks. Row and column names may be links and may have a glyph. It draws nothing without a row or a column. Props are closed: no
- * `className`, no `style`; `data-*` passes through.
+ * characters turns every column name upright, so that the columns stay as narrow as their marks; an upright name that does not fit 96 px is cut in the middle, so that its end stays, and has the whole name as its tip. Row and
+ * column names may be links and may have a glyph. It draws nothing without a row or a column. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
 export function Matrix({ label, corner, rows, columns, cell, ...rest }: MatrixProps): ReactElement | null {
   if (rows.length === 0 || columns.length === 0) {

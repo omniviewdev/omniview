@@ -46,6 +46,19 @@ describe('FilterList', () => {
     expect(screen.getByRole('checkbox', { name: 'Selects Not recorded yet' })).toBeDefined();
   });
 
+  it('draws the count of a choice in the count box of the kit, at the end of its row, and no box when the count is not known', () => {
+    render(<FilterList label="Filters" groups={GROUPS} onChange={() => undefined} />);
+
+    const widgets = screen.getByRole('checkbox', { name: 'Widgets 12' }).closest('label') as HTMLElement;
+    const boxes = widgets.querySelectorAll('[data-ov-part="count-box"]');
+    expect(boxes).toHaveLength(1);
+    expect(boxes[0]?.textContent).toBe('12');
+    expect(widgets.lastElementChild?.contains(boxes[0] ?? null)).toBe(true);
+    expect(screen.getByRole('checkbox', { name: 'Gadgets 0' }).closest('label')?.querySelector('[data-ov-part="count-box"]')?.textContent).toBe('0');
+    expect(screen.getByRole('checkbox', { name: 'Selects Not recorded yet' }).closest('label')?.querySelector('[data-ov-part="count-box"]')).toBeNull();
+    expect(widgets.querySelector('[data-ov-part="count"]')).toBeNull();
+  });
+
   it('reports the group, the choice and the state asked for when a box or its text is pressed, and changes nothing itself', () => {
     const onChange = vi.fn();
     render(<FilterList label="Filters" groups={GROUPS} onChange={onChange} />);

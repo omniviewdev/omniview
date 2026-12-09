@@ -28,6 +28,8 @@ export type SearchFieldProps = {
    * applies it when the collection can be searched. Absent, the field takes it from the `DataView` it sits in.
    */
   readonly pending?: boolean | undefined;
+  /** `standard` is the field of a toolbar, the control height. `row` is the field of a dense lane, such as the heading of a section beside its filter: the row target high (24 px, 22 px in compact density), a narrower start, never under 140 px. */
+  readonly size?: 'standard' | 'row' | undefined;
 } & DataAttributes;
 
 /**
@@ -36,7 +38,7 @@ export type SearchFieldProps = {
  * submits it. It is one tab stop: the clear button is for the pointer, Escape is the keyboard's way. Props are closed: no `className`,
  * no `style`, no `title`; `data-*` passes through to the input.
  */
-export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, pending: ownPending, ...rest }: SearchFieldProps) {
+export function SearchField({ label, placeholder, value, onValueChange, onSubmit, count, invalid, pending: ownPending, size = 'standard', ...rest }: SearchFieldProps) {
   const pending = usePending(ownPending);
   const input = useRef<HTMLInputElement>(null);
   const laneId = useId();
@@ -59,7 +61,7 @@ export function SearchField({ label, placeholder, value, onValueChange, onSubmit
   };
 
   return (
-    <div className={styles.root} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined}>
+    <div className={styles.root} data-ov-size={size === 'row' ? 'row' : undefined} data-ov-counted={counted ? 'true' : undefined} data-ov-pending={pending ? '' : undefined}>
       <Icon name="search" />
       <input
         {...dataAttributes(rest)}

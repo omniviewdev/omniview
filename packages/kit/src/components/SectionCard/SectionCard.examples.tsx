@@ -1,12 +1,15 @@
-import { Button, IconButton, KeyValue, SectionCard, TagList } from '@omniviewdev/kit';
+import { Button, IconButton, KeyValue, QuickFilters, SearchField, SectionCard, TagList } from '@omniviewdev/kit';
 import { useState } from 'react';
 import styles from './SectionCard.examples.module.css';
 
 /** A title and nothing else: the lane is 29 px, a 28 px lane and its 1 px rule. A section with no body draws no body. */
 export const TitleOnly = () => <SectionCard title="Details" />;
 
-/** A muted fragment after the title: a count, or the scope the section is about. */
-export const WithMeta = () => <SectionCard title="Replicas" meta="3" />;
+/** A count after the title, in the count box of the kit: how many the section holds. */
+export const WithCount = () => <SectionCard title="Replicas" count={3} />;
+
+/** A muted fragment after the title: the scope the section is about. A number of things is a count. */
+export const WithMeta = () => <SectionCard title="Usage" meta="last 24 hours" />;
 
 /** A command at the end of the lane: a ghost button of the row size, which keeps the lane at its height. */
 export const WithAction = () => (
@@ -20,11 +23,11 @@ export const WithAction = () => (
   />
 );
 
-/** The fragment and the commands together: the fragment follows the title, the commands trail, 8 px apart. */
-export const WithMetaAndAction = () => (
+/** The count and the commands together: the count follows the title, the commands trail, 8 px apart. */
+export const WithCountAndAction = () => (
   <SectionCard
     title="Replicas"
-    meta="3"
+    count={3}
     actions={
       <>
         <IconButton icon="search" label="Search replicas" variant="ghost" size="row" />
@@ -34,6 +37,68 @@ export const WithMetaAndAction = () => (
       </>
     }
   />
+);
+
+const SETTINGS = [
+  { name: 'LOG_LEVEL', value: 'info', source: 'defaults' },
+  { name: 'CACHE_DIR', value: '/var/cache/app', source: 'inline' },
+  { name: 'REGION', value: 'north-1', source: 'inline' },
+];
+
+const SOURCES = [
+  { id: 'defaults', label: 'defaults', count: 2 },
+  { id: 'inline', label: 'Inline', count: 6 },
+  { id: 'file', label: 'app-settings.yaml', count: 1 },
+];
+
+function SearchableSettings() {
+  const [query, setQuery] = useState('');
+  const [source, setSource] = useState<string | null>(null);
+  return (
+    <SectionCard
+      title="Settings"
+      count={9}
+      actions={
+        <>
+          <SearchField label="Search settings" size="row" value={query} onValueChange={setQuery} />
+          <QuickFilters compact label="Source" total={9} filters={SOURCES} selected={source} onSelect={setSource} />
+        </>
+      }
+    >
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Value</th>
+            <th scope="col">Source</th>
+          </tr>
+        </thead>
+        <tbody>
+          {SETTINGS.filter((setting) => setting.name.toLowerCase().includes(query.toLowerCase())).map((setting) => (
+            <tr key={setting.name}>
+              <td>{setting.name}</td>
+              <td>{setting.value}</td>
+              <td>{setting.source}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </SectionCard>
+  );
+}
+
+/** The search and the filter of a section sit on its heading line, at the end of the lane, both of the row size: the lane keeps its height. The filter is one button that opens a menu, in place of a strip of chips. */
+export const WithSearchAndFilter = () => (
+  <div className={styles.full}>
+    <SearchableSettings />
+  </div>
+);
+
+/** Where the lane has no room for the title and the search and the filter, they go under the title and stay at its end. */
+export const WithSearchAndFilterNarrow = () => (
+  <div className={styles.narrow}>
+    <SearchableSettings />
+  </div>
 );
 
 /** A padded body: key-value rows, chips and text sit on the section's inset, 12 px above and below. */
@@ -60,7 +125,7 @@ export const PaddedText = () => (
 
 /** A table sits flush: no `pad`, so its rows run the full width of the section under the rule. */
 export const FlushTable = () => (
-  <SectionCard title="Conditions" meta="2">
+  <SectionCard title="Conditions" count={2}>
     <table className={styles.table}>
       <thead>
         <tr>
@@ -87,7 +152,7 @@ export const FlushTable = () => (
 
 /** The same look at the next level: a section below a section of the page is an h3, and an h4 below that. */
 export const LevelThree = () => (
-  <SectionCard title="Containers" level={3} meta="2" pad>
+  <SectionCard title="Containers" level={3} count={2} pad>
     Two containers run in each replica.
   </SectionCard>
 );
@@ -104,7 +169,7 @@ export const LongTitle = () => (
   <div className={styles.narrow}>
     <SectionCard
       title="Recent warnings from the orders-api rollout in the north-yard group"
-      meta="12"
+      count={12}
       actions={
         <Button variant="ghost" size="row">
           Events
@@ -117,7 +182,7 @@ export const LongTitle = () => (
 /** The Labels section of a page's aside: chips in a padded body, the count in the lane, in the 342 px column. */
 export const LabelsSection = () => (
   <div className={styles.narrow}>
-    <SectionCard title="Labels" meta="3" pad>
+    <SectionCard title="Labels" count={3} pad>
       <TagList
         label="Labels"
         items={[
@@ -145,8 +210,8 @@ export const CollapsibleClosed = () => (
 );
 
 /** The count stays in the lane when the section is closed. */
-export const CollapsibleClosedWithMeta = () => (
-  <SectionCard title="Group A" meta="3" collapse={{}} pad>
+export const CollapsibleClosedWithCount = () => (
+  <SectionCard title="Group A" count={3} collapse={{}} pad>
     Three members belong to this group.
   </SectionCard>
 );
@@ -155,7 +220,7 @@ export const CollapsibleClosedWithMeta = () => (
 export const CollapsibleWithMenu = () => (
   <SectionCard
     title="Group A"
-    meta="3"
+    count={3}
     collapse={{ defaultOpen: true }}
     actions={<IconButton icon="ellipsis" label="Actions for Group A" variant="ghost" size="row" />}
     pad
@@ -168,7 +233,7 @@ export const CollapsibleWithMenu = () => (
 export const CollapsibleControlled = () => {
   const [open, setOpen] = useState(true);
   return (
-    <SectionCard title="Members" meta="3" collapse={{ open, onOpenChange: setOpen }} pad>
+    <SectionCard title="Members" count={3} collapse={{ open, onOpenChange: setOpen }} pad>
       Three members belong to this group.
     </SectionCard>
   );

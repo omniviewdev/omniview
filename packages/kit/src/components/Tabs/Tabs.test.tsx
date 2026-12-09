@@ -109,15 +109,17 @@ describe('Tabs', () => {
       }
     });
 
-    it('draws a count as a muted span after the label, with a leading space, and the tab reads as both', () => {
+    it('draws a count in the box of the kit after the label, with a space between, and the tab reads as both', () => {
       render(<Harness />);
       const face = tab('Items 3');
-      const countSpan = face.querySelector('[data-ov-part="tab-count"]');
-      expect(countSpan?.tagName).toBe('SPAN');
-      expect(countSpan?.textContent).toBe(' 3');
+      const counted = face.querySelector('[data-ov-part="count-box"]');
+      expect(counted?.tagName).toBe('SPAN');
+      expect(counted?.textContent).toBe('3');
       expect(face.firstChild?.textContent).toBe('Items');
-      expect(face.querySelectorAll('[data-ov-part="tab-count"]')).toHaveLength(1);
-      expect(tab('Overview').querySelector('[data-ov-part="tab-count"]')).toBeNull();
+      expect(face.lastElementChild).toBe(counted);
+      expect(face.querySelectorAll('[data-ov-part="count-box"]')).toHaveLength(1);
+      expect(tab('Overview').querySelector('[data-ov-part="count-box"]')).toBeNull();
+      expect(face.querySelector('[data-ov-part="tab-count"]')).toBeNull();
     });
 
     it('prints a count of zero: zero is a value', () => {
@@ -563,13 +565,13 @@ describe('the Tabs stylesheet', () => {
     expect(css).not.toMatch(/:focus\s*[{,]/);
   });
 
-  it('prints the count in the face\'s own type, muted, in tabular figures', () => {
-    expect(rule('.count')).toEqual({ color: 'var(--ov-fg-muted)', 'font-variant-numeric': 'tabular-nums' });
+  it('leaves the count to its own part: the face paints no count of its own, so that a count is one box everywhere', () => {
+    expect(css).not.toMatch(/\.count/u);
   });
 
   it('never fades a state with opacity, and takes its paint from tokens', () => {
     expect(css).not.toMatch(/opacity\s*:/);
-    for (const token of ['--ov-fg', '--ov-fg-muted', '--ov-hover-toolbar', '--ov-tab-bg', '--ov-tab-border', '--ov-accent', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
+    for (const token of ['--ov-fg', '--ov-hover-toolbar', '--ov-tab-bg', '--ov-tab-border', '--ov-accent', '--ov-icon', '--ov-radius-tab', '--ov-control-height']) {
       expect(css, token).toContain(`var(${token})`);
     }
   });
