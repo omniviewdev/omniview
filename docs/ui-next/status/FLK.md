@@ -81,3 +81,66 @@ Other numbers:
 ### Backend catalog
 
 - TANGENTIAL (plugin, `ResolveTarget` and `Enumerate`): a return across connections reads every sidebar count again, 29 ResolveTarget and 29 Enumerate in one burst (S4, S5), about 870 KB. Interim: the plan's R and K1 slices.
+
+## M1: re-measure, tune, document
+
+### How it was measured
+
+- Paired runs, one host beside the other on the same kind cluster (`kind-kind`, 20 Pods, contexts `kind-kind` and `flk-second`, the seam's `fixture-a-ok` installed for S5), each scenario one run at a time, alternating which host goes first:
+  - before: host `origin/main` 9e253fc44 (the branch's base after the rebase) with plugin b490aa9b, port 34115;
+  - after: host e497418b2 (the branch with every slice) with plugin 7d51631d on vendor ebb2ca63 (re-vendored from e497418b2), port 34116.
+- Runs: 5 of S1 and S4 to S10, 3 of S2 and S3, 2 of S11. Medians; times in ms from the click, `blank` and `hold` in animation frames. Load averages 13 to 39 over the runs (each file's `uptime`).
+- The M1 fixes below landed after these runs (the D9 target, the eviction order, the hold marks): none of them changes what S1 to S11 do inside their windows; S7's eviction is measured apart.
+- Files: `/tmp/flk/m1/{main,new}-all.{json,md}` (merged, analysed with the analysis as it is now), `/tmp/flk/run-m1.sh`, `/tmp/flk/pair.sh` (not in the repository).
+
+### Before and after
+
+| Case | Before | After | Budget (plan 4.3) |
+|---|---|---|---|
+| S1 first visits: Pods, Deployments, ReplicaSets | rows 215 / 50 / 48; blank 12 / 2 / 2; count blinks 1 / 2 / 2; calls 9 / 8 / 8 | rows 21 / 15 / 49; blank 0; blinks 0; hold 0 / 0 / 2; calls 1 / 1 / 5 (the first two are the Overview's lingering views) | cold: blinks 0, blank 0, no Catalog or CheckConnection: met |
+| S1 warm revisits (steps 4, 5) | rows 15; blinks 1; footer "Refreshing…" flash 1; calls 5 / 3 | rows 15; blinks 0; flashes 0; calls 2 / 1 (`SaveState`, `Heartbeat`) | 0 data calls: met. `calls.total` 0: not met, the session save of every navigation |
+| S2 Pods after 120 s idle | rows 115; blank 6; 7 calls (the view opened again), 45 events | rows 14; blank 0; 2 calls (`ListConnections` past its 30 s, `SaveState`), 0 events | met for data calls |
+| S3 eight tab reveals | blinks 1 to 2; blank up to 1; footer flash on each tab A reveal, which opens its view again (9 calls, 58 events) | blinks 0; blank 0; flashes 0; 2 calls each (`binding.GetSnapshot`, `SaveState`); tab A after 120 s idle 3 | met for data calls |
+| S4 six switches across connections | rows 166; blank 9; 29 blinks; 75 calls (CheckConnection, Catalog, 29 ResolveTarget, 29 Enumerate, OpenSourceView) | rows 13 to 15; blank 0; 0 blinks; 9 calls (scope values watch, connection metadata, session), no CheckConnection, Catalog, ResolveTarget or view | met |
+| S5 back to the Kubernetes tab (3 times) | rows 167; blank 9; 29 blinks; 71 calls | rows 13 to 14; blank 0; 0 blinks; 6 calls | met. The fixture plugin's own count blinks once on its tab in both builds (its sidebar keeps no answers) |
+| S6 rest 200 ms / S6' no rest | rows 49 / 48 | rows 18 / 48 | 100 ms gain: not measurable here, a cold load of a 20-object kind takes 48 ms |
+| S7 sweep 40 / 120 ms a row | 0 / 0 calls | 0 / 4 OpenSourceView (median); a sweep of 20 cold rows (`/tmp/flk/s7-linger.mjs`) opened 19 views, the last closed 32 s after the sweep (2 s release, 30 s linger) | met (at most 2 slots, each view closed within its 30 s) |
+| S8 palette Enter on Deployments | rows 187; blank 11; 9 calls | rows 20; blank 0; 1 call | met |
+| S9 Pod detail after a 200 ms rest, then Back | detail rows 180, blank 10; Back rows 17, 6 calls, 1 flash | detail rows 19, blank 0; Back rows 15, 4 calls (scope values watch, visuals, session), 0 flashes | Back: 0 data calls, met |
+| S10 cold IngressClasses / Pods / ConfigMaps | blank 2 / 5 / 4; rows - / 104 / 81 | blank 0; hold 2 / 0 / 4; rows - / 16 / 83 | cold fast: skeleton 0, old page to content: met |
+| S11 R-b on vs off: 8 kinds, Home, 300 s under churn | WebContent CPU 2.52 / 2.39 %; JS heap max 32.6 / 33.3 MB; host 0.28 / 0.27 %; plugin 0.04 %; 0 events/s | 2.38 / 2.54 %; 29.1 / 29.1 MB; host 1.46 / 1.51 %; plugin 0.98 / 1.03 %; 5.5 events/s | heap +150 MB, WebContent +3, host +2 points: met (host +1.2) |
+
+Root causes the after runs show: none of RC1, RC3, RC4, RC6, RC7, RC8. RC2's one remaining signature is the fixture plugin's count above. Skeleton frames are 0 in both builds: no load reached 250 ms on this cluster.
+
+### Tuning (D1, D4)
+
+- R-b stays at `VIEW_LINGER_MS` 300 000, `MAX_LINGERING_VIEWS` 16, `MAX_LINGERING_RECORDS` 10 000, `PREFETCH_VIEW_LINGER_MS` 30 000: S11 holds every budget. The cost is the lingering views' updates: host +1.2 and plugin +1.0 CPU points at 5.5 events a second (a two-Pod Deployment restarted every 10 s); it grows with the churn of the kinds left, not with their size.
+- Heap per lingering record (`/tmp/flk/mem-probe.mjs`: 1,048 ConfigMaps of about 5.2 KB, the median Pod here is 5.3 KB): 7.5 MB (before) and 8.2 MB (after) for the view, about 7.5 KB a record, so `MAX_LINGERING_RECORDS` bounds the pool near 80 MB of objects of that size, under the 150 MB budget.
+- Eviction order (new, from S7): a sweep released a speculative view per row, and past the cap the view released longest ago closed, which was a list the person had left. Speculative views now close first.
+- `PAGE_HOLD_MS` stays 250 (D4): every hold in the after runs ended on its page's settle after 2 to 4 frames, none at the deadline.
+
+### D9: the target after 5 minutes
+
+A resolved target went stale 5 minutes after its resolution, so a page on screen longer than that resolved it again when it came back or its tab was revealed: no data while it resolved, a new target ID, so a new view and the whole snapshot. The host checks every read of a target against the route's current catalog and authority (`OpenSourceView` and `Enumerate` answer RESET_REQUIRED when it is not current; the target ID is a membership label it does not admit), and the key carries the connection generation. The time-based re-resolution therefore guarded nothing (rule 9): a target is now kept for its generation (`staleTime: Infinity`, `gcTime: VIEW_LINGER_MS`); explicit refetch (a page's Retry) and invalidation are unchanged.
+
+### Seam (`ui-next/plugins/e2e`), Chromium, each phase alone
+
+- On `origin/main` 9e253fc44 (`/tmp/flk-main`): `healthy` (`seam.check.mjs:1272` reads a global `System.get` that the per-load registry of a16ea0c85 removed), `rail` (the two plugins that did not load are listed in the other order), `palette` (five more host commands than the list: Open Accessible Scrollback, Show extension slots, Extensions, Credentials, Dev plugins) and `connection` (the strict locator finds the tab strip's tab and the bottom panel's Terminal tool tab, not a staged page) fail. They fail the same on the branch: pre-existing, not ours, not fixed.
+- On the branch, every phase from `healthy` to `terminal` was run (`/tmp/flk/seam/h-chromium/summary.txt`): the same four fail, and so does `settings`, which fails the same on `origin/main` (the check's list of the sheet's rows has no `Tab labels`, which #1008 added): pre-existing too. Every other phase passed. The phases after `terminal` and WebKit were not run.
+
+### D8
+
+Not wired. One run of the whole check takes about 12 minutes (S1 and S4 to S10 about 120 s together, S2 131 s, S3 142 s, S11 319 s). A budgeted subset (S1, S4, S9, S10: about 60 s) would fit, but the check reports numbers and fails on none, the nightly cluster job has one kubeconfig context, and its plugin pin (8a92d07b) has none of K1 to K4, so the budgets would fail there until the plugin pull request merges and the pin moves.
+
+### Native wkperf
+
+Not run. It is feasible: the profiling tools (`/tmp/perf-tools/bin`) and a development profile of the PERF-list run exist, copied to `/tmp/flk/nh` with a prelude and a runner (`/tmp/flk/native/`), but the run needs `task build:wkperf`, new artifact evidence for the plugin binary (the SDK floor is now v0.34.0) and a capture per scenario, and the step's budget ran out before it. The `page.hold` marks are covered by `PageHost.test.tsx` only.
+
+### Not verified
+
+- The kind load lab (1k and 5k Pods): its containers are stopped. Skeleton fade, `skeletonFlashes` and the S6 gain need loads over 250 ms.
+- WebKit, the strip, shell, rail and detail probes, and the Pods cluster check.
+
+### Dev tools
+
+`/tmp/flk/pair.sh`, `/tmp/flk/run-m1.sh`, `/tmp/flk/s7-linger.mjs`, `/tmp/flk/mem-probe.mjs`, `/tmp/flk/seam-loop.sh`, `/tmp/flk/native/` (not in the repository).
