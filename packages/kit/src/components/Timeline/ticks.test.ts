@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { niceTicks } from './ticks';
+
+describe('niceTicks', () => {
+  it.each([
+    [[0, 160], [0, 50, 100, 150]],
+    [[0, 30], [0, 10, 20, 30]],
+    [[0, 10], [0, 5, 10]],
+    [[0, 100], [0, 50, 100]],
+    [[0, 120], [0, 50, 100]],
+    [[0, 40], [0, 20, 40]],
+    [[0, 60], [0, 20, 40, 60]],
+    [[10, 20], [10, 15, 20]],
+    [[0, 1], [0, 0.5, 1]],
+    [[0, 0.3], [0, 0.1, 0.2, 0.3]],
+    [[0, 100000], [0, 50000, 100000]],
+  ] as const)('stands on 1, 2 and 5 times a power of ten, at most four of them, for %j', ([from, to], expected) => {
+    expect(niceTicks(from, to)).toEqual(expected);
+  });
+
+  it('never gives more than four ticks, whatever the range', () => {
+    for (const [from, to] of [[0, 7], [3, 91], [0, 1234567], [-50, 50], [0, 0.0042], [1e9, 1e9 + 77]] as const) {
+      const ticks = niceTicks(from, to);
+      expect(ticks.length).toBeLessThanOrEqual(4);
+      expect(ticks.length).toBeGreaterThan(0);
+      for (const tick of ticks) {
+        expect(tick).toBeGreaterThanOrEqual(from);
+        expect(tick).toBeLessThanOrEqual(to);
+      }
+    }
+  });
+
+  it('gives no tick for a range that is not a range', () => {
+    expect(niceTicks(5, 5)).toEqual([]);
+    expect(niceTicks(9, 3)).toEqual([]);
+    expect(niceTicks(Number.NaN, 3)).toEqual([]);
+    expect(niceTicks(0, Number.POSITIVE_INFINITY)).toEqual([]);
+  });
+});

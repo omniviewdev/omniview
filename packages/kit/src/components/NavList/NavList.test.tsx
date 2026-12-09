@@ -1,0 +1,285 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import { useState, type ReactElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
+import { NavList, navListTabId, type NavListGroup, type NavListProps } from './NavList';
+import * as examples from './NavList.examples';
+
+const GROUPS: readonly NavListGroup[] = [
+  { id: 'lead', items: [{ id: 'all', label: 'Whole set' }] },
+  {
+    id: 'steps',
+    label: 'Setup steps',
+    order: 'sequence',
+    items: [
+      { id: 'fetch', label: 'fetch', status: { role: 'healthy', label: 'Done' } },
+      { id: 'build', label: 'build', status: { role: 'error', label: 'Failed' }, detail: '→ fetch' },
+    ],
+  },
+  {
+    id: 'units',
+    label: 'Units',
+    items: [
+      { id: 'web', label: 'web', marks: [{ icon: 'pin', label: 'Pinned' }, { icon: 'lock', label: 'Read only' }, { icon: 'repeat', label: 'Dropped third' }] },
+      { id: 'worker', label: 'worker', visual: { fallback: 'server' } },
+      { id: 'wasm', label: 'wasm' },
+    ],
+  },
+];
+
+const noop = () => undefined;
+const list = (props: Partial<NavListProps> = {}) => (
+  <NavList label="Parts" groups={GROUPS} selected="all" onSelect={noop} controls="panel" {...props} />
+);
+const tabs = () => screen.getAllByRole('tab');
+const tab = (name: RegExp | string) => screen.getByRole('tab', { name });
+
+describe('NavList structure', () => {
+  it('is one vertical tablist that names the panel each tab switches', () => {
+    render(list());
+    const tablist = screen.getByRole('tablist', { name: 'Parts' });
+    expect(tablist.getAttribute('aria-orientation')).toBe('vertical');
+    expect(tabs()).toHaveLength(6);
+    for (const item of tabs()) {
+      expect(item.getAttribute('aria-controls')).toBe('panel');
+    }
+    expect(tab('Whole set').getAttribute('id')).toBe(navListTabId('panel', 'all'));
+    expect(tab('Whole set').getAttribute('aria-selected')).toBe('true');
+    expect(tabs().filter((item) => item.getAttribute('aria-selected') === 'true')).toHaveLength(1);
+  });
+
+  it('puts a group name and a step number in the name of a tab, and every fact of the row after the label', () => {
+    render(list());
+    expect(tab('Setup steps: Step 1: fetch, Done')).toBeTruthy();
+    expect(tab('Setup steps: Step 2: build, → fetch, Failed')).toBeTruthy();
+    expect(tab('Units: web, Pinned, Read only')).toBeTruthy();
+    expect(tab('Whole set')).toBeTruthy();
+  });
+
+  it('draws a heading for a group that has a label and none for a lead item', () => {
+    const { container } = render(list());
+    const headings = [...container.querySelectorAll('[data-ov-part="heading"]')].map((node) => node.textContent);
+    expect(headings).toEqual(['Setup steps', 'Units']);
+  });
+
+  it('numbers the steps of a sequence from 1 and joins them with a line, which neither end of it has', () => {
+    const { container } = render(list());
+    const steps = [...container.querySelectorAll('[data-ov-order="sequence"] [role="tab"]')];
+    expect(steps.map((item) => item.querySelector('[data-ov-part="step"]')?.textContent)).toEqual(['1', '2']);
+    expect(steps.map((item) => item.getAttribute('data-ov-join'))).toEqual(['after', 'before']);
+    expect(container.querySelectorAll('[data-ov-part="step"]')).toHaveLength(2);
+  });
+
+  it('shows at most two marks and names each by its label', () => {
+    const { container } = render(list());
+    const marks = container.querySelectorAll('[role="tab"][aria-label^="Units: web"] [data-ov-part="mark"]');
+    expect(marks).toHaveLength(2);
+    expect([...marks].map((mark) => mark.getAttribute('data-ov-tip'))).toEqual(['Pinned', 'Read only']);
+  });
+
+  it('draws the glyph of the role of a state, with the word as its tip, and none for a bare yes or no', () => {
+    const { container } = render(list({ groups: [{ id: 'g', items: [
+      { id: 'a', label: 'a', status: { role: 'running', label: 'Running' } },
+      { id: 'b', label: 'b', status: { role: 'healthy', label: 'Yes' } },
+    ] }], selected: 'a' }));
+    const glyphs = [...container.querySelectorAll('[data-ov-part="status"]')];
+    expect(glyphs).toHaveLength(1);
+    expect(glyphs[0]?.getAttribute('data-ov-tip')).toBe('Running');
+    expect(glyphs[0]?.getAttribute('data-ov-role')).toBe('running');
+    expect(glyphs[0]?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('play');
+    expect(tab('b, Yes')).toBeTruthy();
+  });
+
+  it('draws the fallback glyph of a visual, and a second line for a detail', () => {
+    const { container } = render(list());
+    expect(tab('Units: worker').querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('server');
+    expect(container.querySelector('[data-ov-part="detail"]')?.textContent).toBe('→ fetch');
+  });
+
+  it('draws nothing for no group and no item', () => {
+    const { container, rerender } = render(list({ groups: [] }));
+    expect(container.firstChild).toBeNull();
+    rerender(list({ groups: [{ id: 'empty', label: 'Empty', items: [] }] }));
+    expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('NavList keyboard', () => {
+  it('has one Tab stop, the selected tab, and the first when the selection names no tab', () => {
+    const { rerender } = render(list({ selected: 'worker' }));
+    expect(tabs().map((item) => item.tabIndex)).toEqual([-1, -1, -1, -1, 0, -1]);
+    rerender(list({ selected: 'missing' }));
+    expect(tabs().map((item) => item.tabIndex)).toEqual([0, -1, -1, -1, -1, -1]);
+  });
+
+  it('moves the focus with the arrows across groups, wraps at the ends, and selects what it focuses', () => {
+    const onSelect = vi.fn();
+    render(list({ selected: 'web', onSelect }));
+    const web = tab(/^Units: web/u);
+    web.focus();
+    fireEvent.keyDown(web, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(tab('Units: worker'));
+    expect(onSelect).toHaveBeenLastCalledWith('worker');
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(web);
+    expect(onSelect).toHaveBeenLastCalledWith('web');
+
+    fireEvent.keyDown(web, { key: 'End' });
+    expect(document.activeElement).toBe(tab('Units: wasm'));
+    expect(onSelect).toHaveBeenLastCalledWith('wasm');
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(tab('Whole set'));
+    expect(onSelect).toHaveBeenLastCalledWith('all');
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(tab('Units: wasm'));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'Home' });
+    expect(document.activeElement).toBe(tab('Whole set'));
+  });
+
+  it('does not report a selection that is already made', () => {
+    const onSelect = vi.fn();
+    render(list({ selected: 'all', onSelect }));
+    fireEvent.click(tab('Whole set'));
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(tab('Units: worker'));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('worker');
+  });
+
+  it('leaves a key that something else took, a chord and the horizontal arrows alone', () => {
+    const onSelect = vi.fn();
+    render(list({ onSelect }));
+    const first = tab('Whole set');
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowDown', ctrlKey: true });
+    fireEvent.keyDown(first, { key: 'ArrowDown', metaKey: true });
+    fireEvent.keyDown(first, { key: 'ArrowDown', altKey: true });
+    fireEvent.keyDown(first, { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(first, { key: 'ArrowRight' });
+    fireEvent.keyDown(first, { key: 'ArrowLeft' });
+    fireEvent.keyDown(first, { key: 'Enter' });
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(first);
+  });
+
+  it('moves to the next label that starts with what is typed, and cycles on a repeated letter', () => {
+    const onSelect = vi.fn();
+    render(list({ selected: 'all', onSelect }));
+    const first = tab('Whole set');
+    first.focus();
+    fireEvent.keyDown(first, { key: 'w' });
+    expect(document.activeElement).toBe(tab(/^Units: web/u));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'w' });
+    expect(document.activeElement).toBe(tab('Units: worker'));
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'w' });
+    expect(document.activeElement).toBe(tab('Units: wasm'));
+    expect(onSelect).toHaveBeenLastCalledWith('wasm');
+  });
+
+  it('extends a typed prefix inside one second and starts over after it', () => {
+    vi.useFakeTimers();
+    try {
+      render(list({ selected: 'all' }));
+      const first = tab('Whole set');
+      first.focus();
+      fireEvent.keyDown(first, { key: 'w' });
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'a' });
+      expect(document.activeElement).toBe(tab('Units: wasm'));
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'f' });
+      expect(document.activeElement).toBe(tab(/^Setup steps: Step 1: fetch/u));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('NavList as a controlled part', () => {
+  it('follows the caller: the selection is the caller\'s, and a tab lets go of the stop when another is selected', () => {
+    function Host(): ReactElement {
+      const [selected, setSelected] = useState('all');
+      return list({ selected, onSelect: setSelected });
+    }
+    render(<Host />);
+    fireEvent.click(tab('Units: worker'));
+    expect(tab('Units: worker').getAttribute('aria-selected')).toBe('true');
+    expect(tab('Whole set').getAttribute('aria-selected')).toBe('false');
+    expect(tab('Units: worker').tabIndex).toBe(0);
+    expect(tab('Whole set').tabIndex).toBe(-1);
+  });
+
+  it('passes data attributes through but owns the role, the name and the styling', () => {
+    const Loose = NavList as unknown as (props: Record<string, unknown>) => ReactElement;
+    render(<Loose label="Parts" groups={GROUPS} selected="all" onSelect={noop} controls="panel" data-testid="probe" className="restyled" style={{ width: 1 }} role="list" aria-label="Other" />);
+    const root = screen.getByTestId('probe');
+    expect(root.getAttribute('role')).toBe('tablist');
+    expect(root.getAttribute('aria-label')).toBe('Parts');
+    expect(root.getAttribute('class')).not.toContain('restyled');
+    expect(root.hasAttribute('style')).toBe(false);
+  });
+
+  it('requires a name, the groups, the selection, a handler and the panel, and nothing that restyles it', () => {
+    // @ts-expect-error the list needs its accessible name
+    const noLabel: NavListProps = { groups: [], selected: '', onSelect: noop, controls: 'p' };
+    // @ts-expect-error the list names the panel it switches
+    const noControls: NavListProps = { label: 'a', groups: [], selected: '', onSelect: noop };
+    // @ts-expect-error a state is one of the closed roles
+    const badRole: NavListGroup = { id: 'g', items: [{ id: 'a', label: 'a', status: { role: 'broken', label: 'Broken' } }] };
+    // @ts-expect-error a consumer cannot restyle a kit part
+    const styled: NavListProps = { label: 'a', groups: [], selected: '', onSelect: noop, controls: 'p', style: { width: 1 } };
+    expect([noLabel, noControls, badRole, styled]).toHaveLength(4);
+  });
+});
+
+describe('the NavList examples', () => {
+  it('render, and axe finds no violation in any of them', async () => {
+    for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
+      const { container, unmount } = render(<Example />);
+      const group = screen.getAllByRole('tablist');
+      expect(group.length, name).toBeGreaterThan(0);
+      const result = await axe.run(container, { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } });
+      expect(result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`), name).toEqual([]);
+      unmount();
+    }
+  });
+
+  it('switch the panel an example shows when a tab is selected', () => {
+    render(<examples.Sequence />);
+    const first = within(screen.getByRole('tablist')).getAllByRole('tab')[0];
+    expect(first).toBeTruthy();
+    const second = within(screen.getByRole('tablist')).getAllByRole('tab')[1];
+    fireEvent.click(second as HTMLElement);
+    expect(second?.getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(second?.id);
+  });
+});
+
+const css = await readFile(path.join(import.meta.dirname, 'NavList.module.css'), 'utf8');
+
+describe('the NavList stylesheet', () => {
+  it('writes only into the component layer', () => {
+    expect(cssRules(css).every(({ context }) => context[0] === '@layer ov.components')).toBe(true);
+  });
+
+  it('gives a row the density row height, and paints a selected row with the tab roles', () => {
+    expect(declarationsOf(css, '.item')).toMatchObject({ 'min-block-size': 'var(--ov-row-height)' });
+    expect(declarationsOf(css, '.item[data-ov-selected=\'true\']')).toMatchObject({
+      'border-color': 'var(--ov-tab-border)',
+      'background-color': 'var(--ov-tab-bg)',
+    });
+    expect(declarationsOf(css, '.item:focus-visible')).toMatchObject({ 'outline-offset': '-2px' });
+  });
+
+  it('draws the step marker as a circle and the join as a line of the control edge', () => {
+    expect(declarationsOf(css, '.step')).toMatchObject({ 'border-radius': '50%' });
+    expect(declarationsOf(css, '.item[data-ov-join=\'after\']::after')).toMatchObject({ 'background-color': 'var(--ov-border-control)' });
+    expect(declarationsOf(css, '.item[data-ov-join=\'before\']::before')).toMatchObject({ 'background-color': 'var(--ov-border-control)' });
+  });
+});
