@@ -16,7 +16,7 @@ import type {
 import { useSyncExternalStore } from 'react';
 import { GRAPH_PAGE, NO_REQUEST, paramsOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
-import { isRecorded, type RecordedState } from '../../shell/settings/model/recordedConnections';
+import { recordsConnection, type RecordedState, type RecordedStore } from '../../shell/settings/model/recordedConnections';
 
 // The plugin's side of the history handle (contract/v1.ts, `ContextV1.history`): what a plugin's pages ask of the window's resource history, made for ONE plugin and ONE of its connections. The history is the host's (`GraphHistoryClient`,
 // `backend/pkg/graphhistory`); this only binds it. It is the one place a plugin's page reaches the history, and what keeps a plugin to its own: no request has a member that names a plugin or a connection, and every read is made for the plugin and the
@@ -38,11 +38,8 @@ export type HistorySource = {
   readonly changes: GraphHistoryFollower;
   /** The connection's plugin, asked for the authority that is current for the kind of a resource (`ResourceClient.ResolveTarget`). */
   readonly authority: AuthorityClient;
-  /** The connections the window records: the store of the setting, read while something listens. */
-  readonly recorded: {
-    readonly getSnapshot: () => RecordedState;
-    readonly subscribe: (listener: () => void) => () => void;
-  };
+  /** The connections the window records: the store of the setting, read while something listens, and what it remembers of the notice that recording began. */
+  readonly recorded: Pick<RecordedStore, 'getSnapshot' | 'subscribe' | 'markNoticed'>;
   /** Whether this build has a history at all. */
   // graph-history: remove at publication
   readonly offered: HistoryOffered;
@@ -188,7 +185,7 @@ export function historyHostsOf(source: HistorySource, open: (route: { readonly c
     getSnapshot: source.recorded.getSnapshot,
     handleOf: (state, plugin, connection) => {
       // graph-history: remove at publication (`source.offered()`): once every build has a history, only the setting decides.
-      if (connection === undefined || connection === '' || !source.offered() || state.phase !== 'ready' || !isRecorded(state.recorded, { plugin, connection })) {
+      if (connection === undefined || connection === '' || !source.offered() || state.phase !== 'ready' || !recordsConnection(state, { plugin, connection })) {
         return undefined;
       }
 

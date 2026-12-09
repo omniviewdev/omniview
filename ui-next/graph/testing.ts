@@ -30,6 +30,7 @@ import type { PageMemory } from '../page';
 import type { ConnectionsState } from '../plugins/host/connections';
 import type { HostConnection } from '../plugins/host/connections';
 import type { RecordedState } from '../shell/settings/model/recordedConnections';
+import { recordedState } from '../shell/settings/model/testing';
 import type { Json } from '../shell/core/tabs/types';
 import { createGraphModel, type GraphModel, type GraphModelDeps } from './core/model';
 import { CARRIERS_STATEMENT } from './core/carriers';
@@ -375,8 +376,8 @@ export function fakeConnections(initial: readonly HostConnection[] = [connection
   };
 }
 
-export function fakeRecorded(initial: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> = [{ plugin: PLUGIN, connection: CONNECTION }], on = true) {
-  let state: RecordedState = { phase: 'ready', recorded: initial, on };
+export function fakeRecorded(initial: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> = [{ plugin: PLUGIN, connection: CONNECTION }], on = true, mode: RecordedState['mode'] = 'chosen') {
+  let state: RecordedState = recordedState(initial, { on, mode });
   const listeners = new Set<() => void>();
   const written: Array<{ readonly plugin: string; readonly connection: string; readonly on: boolean }> = [];
   const set = (next: RecordedState): void => {
@@ -397,7 +398,11 @@ export function fakeRecorded(initial: ReadonlyArray<{ readonly plugin: string; r
       },
       record: async (entry: { readonly plugin: string; readonly connection: string }, on: boolean) => {
         written.push({ ...entry, on });
-        set({ phase: 'ready', recorded: on ? [...state.recorded, entry] : state.recorded.filter((held) => held.connection !== entry.connection), on: state.on });
+        // The switch writes the list the mode uses: the chosen ones to record, or the ones left out not to.
+        const key = state.mode === 'all' ? 'excluded' : 'chosen';
+        const listed = state.mode === 'all' ? !on : on;
+        const without = state[key].filter((held) => held.connection !== entry.connection);
+        set({ ...state, [key]: listed ? [...without, entry] : without });
       },
     },
     set,
@@ -421,11 +426,11 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly memory?: unknown; readonly nowMs?: number } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly recordMode?: RecordedState['mode']; readonly memory?: unknown; readonly nowMs?: number } = {}) {
   const host = fakeHistory();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
-  const recorded = fakeRecorded(options.recorded, options.historyOn);
+  const recorded = fakeRecorded(options.recorded, options.historyOn, options.recordMode);
   const memory = fakeMemory(options.memory);
   let now = options.nowMs ?? 1_700_000_000_000;
   let monotonic = 0;

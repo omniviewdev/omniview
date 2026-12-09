@@ -28,6 +28,14 @@
     min-inline-size: 0;
   }
 
+  /* The mode control, at the end of the line of the title. */
+  .mode {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    margin-inline-start: auto;
+  }
+
   /* The name of a connection a person removed: struck, as the kit strikes a thing that is gone in its rows, and muted by its text. */
   .removed {
     text-decoration: line-through;

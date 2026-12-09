@@ -3,8 +3,8 @@ import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChang
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v1';
 import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { PageMemory } from '../../page';
-import type { ConnectionsStore, HostConnection } from '../../plugins/host/connections';
-import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
+import type { ConnectionsStore } from '../../plugins/host/connections';
+import { recordsConnection, type RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { Json, Params } from '../../shell/core/tabs/types';
 import { addressKeyOf, MAX_DEPTH, paramsOf, requestOf, sameRequest, type GraphPageView, type GraphRequest, type IgnoredParam } from '../route';
 import { relationshipWord, STATEMENT } from '../words';
@@ -564,10 +564,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return { kind: 'loading' };
     }
 
-    const isRecorded = (connection: HostConnection): boolean => list.recorded.some((entry) => entry.plugin === connection.plugin && entry.connection === connection.key);
-    const choices = known.connections.map((connection): Choice => ({ plugin: connection.plugin, key: connection.key, name: connection.name, connected: connection.state === 'connected', recorded: isRecorded(connection) }));
+    const choices = known.connections.map((connection): Choice => ({ plugin: connection.plugin, key: connection.key, name: connection.name, connected: connection.state === 'connected', recorded: recordsConnection(list, { plugin: connection.plugin, connection: connection.key }) }));
     const current = choices.find((choice) => choice.plugin === request.plugin && choice.key === request.connection);
-    return { kind: 'ready', choices, current, recordedCount: list.recorded.length };
+    // Nothing is recorded when the person chose none, or when every connection there is was left out: a window with no connection yet has left none out.
+    const nothingRecorded = list.mode === 'all' ? choices.length > 0 && choices.every((choice) => !choice.recorded) : list.chosen.length === 0;
+    return { kind: 'ready', choices, current, nothingRecorded };
   };
 
   const candidates = (view: ConnectionsView): readonly Choice[] => (view.kind === 'ready' ? view.choices.filter((choice) => choice.recorded && choice.connected) : []);
@@ -583,7 +584,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       }
 
       const open = candidates(view);
-      return open.length > 1 ? { kind: 'choose' } : open.length === 1 ? { kind: 'loading' } : { kind: 'none', why: view.recordedCount === 0 ? 'nothing-recorded' : 'none-connected' };
+      return open.length > 1 ? { kind: 'choose' } : open.length === 1 ? { kind: 'loading' } : { kind: 'none', why: view.nothingRecorded ? 'nothing-recorded' : 'none-connected' };
     }
 
     if (info.kind === 'failed') {

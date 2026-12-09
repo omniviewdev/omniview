@@ -500,6 +500,7 @@ func main() {
 			coresettings.Appearance.ID:      coresettings.MigrateAppearanceValues,
 			coresettings.Terminal.ID:        coresettings.MigrateTerminalValues,
 			coresettings.ResourceVisuals.ID: coresettings.MigrateResourceVisuals(visualAssets),
+			coresettings.GraphHistory.ID:    coresettings.MigrateGraphHistoryValues,
 		},
 		Guards: map[string]settingsservice.Guard{
 			coresettings.ResourceVisualsConfiguration: coresettings.GuardResourceVisuals(visualAssets),

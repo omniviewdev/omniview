@@ -1,0 +1,46 @@
+@layer ov.shell {
+  /* The gauge: a glyph, the meter of the size limit, the days it keeps and the mark of its level, on one line that wraps when the room is short. A history that is near its limit or at it takes the edge of the state. */
+  .gauge {
+    display: flex;
+    flex-wrap: wrap;
+    min-inline-size: 0;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    padding: var(--ov-spacing-8);
+    border: 1px solid var(--ov-border-subtle);
+    border-radius: var(--ov-radius-control);
+  }
+
+  .gauge[data-ov-level='near'] {
+    border-color: var(--ov-warning-border);
+  }
+
+  .gauge[data-ov-level='at'] {
+    border-color: var(--ov-error-border);
+  }
+
+  .glyph {
+    display: inline-flex;
+    flex: none;
+  }
+
+  /* The meter takes what the days and the mark leave. */
+  .meter {
+    display: flex;
+    flex: 1 1 14rem;
+    min-inline-size: 0;
+  }
+
+  /* What a connection holds, in two columns of a width of their own, so that the rows of a list put them in line: the count with its bar, and the day its history begins. */
+  .figures {
+    display: grid;
+    grid-template-columns: 10.5rem 7.5rem;
+    align-items: center;
+    column-gap: var(--ov-spacing-12);
+    min-inline-size: 0;
+  }
+
+  .figures > * {
+    min-inline-size: 0;
+  }
+}

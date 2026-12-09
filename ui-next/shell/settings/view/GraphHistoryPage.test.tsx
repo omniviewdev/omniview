@@ -1,6 +1,6 @@
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import type { GraphHistoryConnectionClear, GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { expectNoProse } from '../../../testing/prose';
 import { category, hostSnapshot, setting } from '../model/testing';
@@ -46,8 +46,16 @@ const clearing = (connection: string, rest: Partial<GraphHistoryConnectionClear>
 });
 
 const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
-  setting('enabled', 'toggle', 'Enabled', 'Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, the connections chosen below are recorded, and Omniview keeps the watched kinds of each in memory for as long as the connection is open.', true),
-  setting('connections', 'text', 'Recorded connections', 'The connections whose history is recorded, none until turned on. Managed with the list on this page.', '[]'),
+  setting('enabled', 'toggle', 'Enabled', 'Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, connections are recorded as Record says, and Omniview keeps the watched kinds of each in memory for as long as the connection is open.', true),
+  setting('record', 'text', 'Record', 'Which connections are recorded while they are connected: all of them, or only the ones chosen in the list. Managed with the control on this page.', 'all', {
+    options: [
+      { value: 'all', label: 'All', description: 'Records every connection while it is connected, except the ones left out.' },
+      { value: 'chosen', label: 'Chosen', description: 'Records only the connections turned on in the list.' },
+    ],
+  }),
+  setting('excluded', 'text', 'Left-out connections', 'The connections that are not recorded while Record is All. Managed with the list on this page.', '[]'),
+  setting('connections', 'text', 'Recorded connections', 'The connections that are recorded while Record is Chosen, none until turned on. Managed with the list on this page.', '[]'),
+  setting('noticed', 'toggle', 'Recording notice', 'Whether the notice that recording began was shown. Kept by the window, and not drawn on this page.', false),
   setting('neighbourhoodDepth', 'integer', 'Graph depth', 'Steps around a resource shown when a graph opens, from 1 to 5. A view can go further or stay closer.', 2),
   setting('retentionDays', 'integer', 'Retention (days)', 'Days of history kept, from 1 to 3650. Older history is deleted a little at a time.', 365),
   setting('maxSizeMiB', 'integer', 'Size limit (MiB)', 'The most disk the history may use, from 64 to 1048576. Over it, the oldest history is deleted first, even if it is newer than the days it is kept for.', 2048),
@@ -59,17 +67,16 @@ const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
   }),
 ]);
 
-const snapshot = (pace = 'live'): HostSnapshot => {
+const snapshot = (pace = 'live', mode = 'all'): HostSnapshot => {
   const base = hostSnapshot();
-  const { connections, promptness } = history.settings;
-  const recorded = JSON.stringify(['c1', 'c2', 'c3', 'c4', 'c5'].map((connection) => ({ plugin: 'acme', connection })));
+  const { record, promptness } = history.settings;
   return {
     ...base,
     categories: {
       ...base.categories,
       graphHistory: {
         ...history,
-        settings: { ...history.settings, ...(connections === undefined ? {} : { connections: { ...connections, value: recorded } }), ...(promptness === undefined ? {} : { promptness: { ...promptness, value: pace } }) },
+        settings: { ...history.settings, ...(record === undefined ? {} : { record: { ...record, value: mode } }), ...(promptness === undefined ? {} : { promptness: { ...promptness, value: pace } }) },
       },
     },
   };
@@ -105,13 +112,31 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
       RecordLoss: async () => ({ unreadable: MARCH }),
       Compact: async () => undefined,
       CompactionCost: async () => ({ fileBytes: 14_000_000_000, neededBytes: 28_000_000_000, freeBytes: 21_000_000_000, freeKnown: true }),
-      Info: async (request: { readonly route: { readonly connection: string } }) => ({
-        available: true,
-        usage: { fileBytes: 0, logBytes: 0, usedBytes: 0, freeBytes: 0, historyStart: '' },
-        historyStart: MARCH,
-        settings: [],
-        neighbourhoodDepth: 2,
-        recording: { connected: true, environment: true, unrecordedRelationships: [], types: [{ type: 'acme::Widget', state: request.route.connection === 'c3' ? 'stopped' : request.route.connection === 'c2' ? 'noEnvironment' : 'recording', partial: false }] },
+      // The history holds 1.9 GiB of the 2 GiB it may, since March, so it is near its limit; c5 is not connected.
+      Info: async (request: { readonly route: { readonly connection: string } }) => {
+        const usage = { fileBytes: 0, logBytes: 0, usedBytes: 1900 * 1_048_576, freeBytes: 0, historyStart: MARCH };
+        const { connection } = request.route;
+        if (connection === '') {
+          return { available: true, usage, historyStart: '', settings: [], neighbourhoodDepth: 2 };
+        }
+
+        return {
+          available: true,
+          usage,
+          historyStart: connection === 'c5' ? '' : MARCH,
+          settings: [],
+          neighbourhoodDepth: 2,
+          recording: { connected: connection !== 'c5', environment: connection !== 'c5', unrecordedRelationships: [], types: [{ type: 'acme::Widget', state: connection === 'c3' ? 'stopped' : connection === 'c2' ? 'noEnvironment' : 'recording', partial: false }] },
+        };
+      },
+      // c1 holds most of the resources that are counted.
+      Catalog: async (request: { readonly target: { readonly route: { readonly connection: string } } }) => ({
+        types: [{ name: 'acme::Widget', count: request.target.route.connection === 'c1' ? 9_000 : 250 }],
+        relationships: [],
+        labelKeys: [],
+        coverage: { partial: false, unobserved: [], unobservedTotal: 0, historyStart: '', beforeHistoryStart: false },
+        truncation: { truncated: false, causes: [] },
+        settled: '',
       }),
     },
     ResourceClient: {
@@ -182,6 +207,45 @@ describe('the Resource history page', () => {
     // The clearing that failed so many times that it may be stopped offers Stop beside Retry, in the row of its connection.
     expect(within(rowOf('Connection c2')).getByRole('button', { name: 'Stop' })).toHaveAccessibleDescription('Stop clearing the recorded history of Connection c2');
     expect(within(rowOf('Connection c2')).getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expectNoProse(page);
+  });
+  it('draws how it records and how much it holds as one control, a bar and marks of a few words, and carries no row of its own for the mode or the lists', async () => {
+    await mount({ page: 'graphHistory', first: async () => snapshot() });
+
+    const page = document.querySelector<HTMLElement>('[data-settings-page-id="graphHistory"]');
+    if (page === null) {
+      throw new Error('the page is not drawn');
+    }
+
+    // The mode is the control of the connections section, and the lists and the memory of the notice are managed there too: none is a row of the generic form (a row's label is a text of its own; the help of another row may name the mode).
+    const rows = page.querySelector<HTMLElement>('[data-settings-part="rows"]');
+    if (rows === null) {
+      throw new Error('the rows are not drawn');
+    }
+
+    expect(await screen.findByRole('radiogroup', { name: 'Record' })).toBeInTheDocument();
+    expect(screen.getAllByRole('radiogroup')).toHaveLength(2);
+    for (const label of ['Record', 'Left-out connections', 'Recorded connections', 'Recording notice']) {
+      expect(within(rows).queryByText(label), label).toBeNull();
+    }
+
+    // The history is near its limit (1.9 of 2 GiB, since March), and one connection holds most of the resources that are counted.
+    const gauge = await waitFor(() => {
+      const found = page.querySelector<HTMLElement>('[data-ov-part="usage"]');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(gauge).toHaveAttribute('data-ov-level', 'near');
+    expect(within(gauge).getByRole('img', { name: 'Near limit' })).toBeInTheDocument();
+    const large = await waitFor(() => {
+      const marks = page.querySelectorAll('[data-settings-part="large"]');
+      expect(marks).toHaveLength(1);
+      return marks[0] as HTMLElement;
+    });
+    expect(large.closest('li')).toHaveTextContent('Connection c1');
+    // The connection that is not connected has dashes in place of its figures.
+    const c5 = within(screen.getByRole('list', { name: 'Connections of acme' })).getByText('Connection c5').closest('li');
+    expect(c5?.querySelector('[data-ov-part="figures"]')).toHaveTextContent('—');
     expectNoProse(page);
   });
   it('draws how promptly the history is written as one segmented control of two glyphs and two words, whose sentences are tips, in each state, and saves the choice', async () => {

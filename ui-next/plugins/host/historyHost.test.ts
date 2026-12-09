@@ -16,6 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { NO_REQUEST, requestOf } from '../../graph/route';
 import type { Params } from '../../shell/core/tabs/types';
 import type { RecordedState } from '../../shell/settings/model/recordedConnections';
+import { recordedState } from '../../shell/settings/model/testing';
 import { createFollowerDouble } from '../../testing/followerDouble';
 import { historyHostsOf, useHistory, type HistorySource } from './historyHost';
 
@@ -92,10 +93,12 @@ const flush = async (): Promise<void> => {
 type Setting = {
   readonly getSnapshot: () => RecordedState;
   readonly subscribe: (listener: () => void) => () => void;
+  /** The handle never tells a person that recording began: that is the window's notice, which this does not draw. */
+  readonly markNoticed: () => Promise<void>;
   readonly set: (next: RecordedState) => void;
 };
 
-function setting(initial: RecordedState = { phase: 'ready', recorded: [{ plugin: PLUGIN, connection: NORTH }], on: true }): Setting {
+function setting(initial: RecordedState = recordedState([{ plugin: PLUGIN, connection: NORTH }])): Setting {
   let state = initial;
   const listeners = new Set<() => void>();
   return {
@@ -106,6 +109,7 @@ function setting(initial: RecordedState = { phase: 'ready', recorded: [{ plugin:
         listeners.delete(listener);
       };
     },
+    markNoticed: async () => undefined,
     set: (next) => {
       state = next;
       for (const listener of [...listeners]) {
@@ -135,8 +139,24 @@ const must = (handle: HistoryHostV1 | undefined): HistoryHostV1 => {
 };
 
 describe('when the window has a history handle for a page', () => {
+  it('follows the mode: every connection has one in all but the ones left out, and only the chosen ones in chosen', () => {
+    const left = [{ plugin: PLUGIN, connection: NORTH }];
+    const recorded = setting(recordedState([], { mode: 'all' }));
+    const window = made({ recorded });
+    expect(window.handle(), 'nothing is chosen and nothing is left out').toBeDefined();
+    expect(window.handle('south')).toBeDefined();
+
+    recorded.set(recordedState([], { mode: 'all', excluded: left }));
+    expect(window.handle(), 'left out: the page offers no view of what is not recorded').toBeUndefined();
+    expect(window.handle('south')).toBeDefined();
+
+    recorded.set(recordedState(left, { mode: 'chosen', excluded: left }));
+    expect(window.handle(), 'chosen: the list of connections left out says nothing').toBeDefined();
+    expect(window.handle('south')).toBeUndefined();
+  });
+
   it('has one for a connection that is recorded, and none for any other, for a window with no history in its build, and while the setting is not known', () => {
-    const recorded = setting({ phase: 'ready', recorded: [{ plugin: PLUGIN, connection: NORTH }], on: true });
+    const recorded = setting(recordedState([{ plugin: PLUGIN, connection: NORTH }]));
     const window = made({ recorded });
     expect(window.handle()).toBeDefined();
     expect(window.handle('south')).toBeUndefined();
@@ -146,8 +166,8 @@ describe('when the window has a history handle for a page', () => {
     expect(window.handle(NORTH, 'other-plugin')).toBeUndefined();
 
     expect(made({ offered: false, recorded }).handle()).toBeUndefined();
-    expect(made({ recorded: setting({ phase: 'loading', recorded: [], on: true }) }).handle()).toBeUndefined();
-    expect(made({ recorded: setting({ phase: 'failed', recorded: [{ plugin: PLUGIN, connection: NORTH }], on: true }) }).handle()).toBeUndefined();
+    expect(made({ recorded: setting(recordedState([], { phase: 'loading' })) }).handle()).toBeUndefined();
+    expect(made({ recorded: setting(recordedState([{ plugin: PLUGIN, connection: NORTH }], { phase: 'failed' })) }).handle()).toBeUndefined();
   });
 
   it('is made once for a plugin and a connection and given again as it was, and is frozen with every member', () => {
@@ -162,24 +182,24 @@ describe('when the window has a history handle for a page', () => {
   });
 
   it('appears and goes as the person turns recording on and off, for the page that reads it as an external store', () => {
-    const recorded = setting({ phase: 'ready', recorded: [], on: true });
+    const recorded = setting(recordedState([]));
     const window = made({ recorded });
     const { result } = renderHook(() => useHistory(window.hosts, PLUGIN, NORTH));
     expect(result.current).toBeUndefined();
 
     act(() => {
-      recorded.set({ phase: 'ready', recorded: [{ plugin: PLUGIN, connection: NORTH }], on: true });
+      recorded.set(recordedState([{ plugin: PLUGIN, connection: NORTH }]));
     });
     expect(result.current).toBeDefined();
     const handle = result.current;
 
     act(() => {
-      recorded.set({ phase: 'ready', recorded: [{ plugin: PLUGIN, connection: NORTH }, { plugin: PLUGIN, connection: 'south' }], on: true });
+      recorded.set(recordedState([{ plugin: PLUGIN, connection: NORTH }, { plugin: PLUGIN, connection: 'south' }]));
     });
     expect(result.current).toBe(handle);
 
     act(() => {
-      recorded.set({ phase: 'ready', recorded: [], on: true });
+      recorded.set(recordedState([]));
     });
     expect(result.current).toBeUndefined();
   });
@@ -263,7 +283,7 @@ describe('a read is about the plugin and the connection the handle was made for'
   });
 
   it('keeps one handle to its own connection when the same plugin is read in another', async () => {
-    const recorded = setting({ phase: 'ready', recorded: [{ plugin: PLUGIN, connection: NORTH }, { plugin: PLUGIN, connection: 'south' }], on: true });
+    const recorded = setting(recordedState([{ plugin: PLUGIN, connection: NORTH }, { plugin: PLUGIN, connection: 'south' }]));
     const window = made({ recorded });
     void must(window.handle(NORTH)).coverage({});
     void must(window.handle('south')).coverage({});
@@ -444,7 +464,7 @@ describe('listening to the history of the page\'s connection', () => {
   });
 
   it('is told of its own connection and of no other, and a handle of another connection follows that one', () => {
-    const window = made({ recorded: setting({ phase: 'ready', recorded: [{ plugin: PLUGIN, connection: NORTH }, { plugin: PLUGIN, connection: 'south' }], on: true }) });
+    const window = made({ recorded: setting(recordedState([{ plugin: PLUGIN, connection: NORTH }, { plugin: PLUGIN, connection: 'south' }])) });
     const north: unknown[] = [];
     const south: unknown[] = [];
     must(window.handle(NORTH)).onChange((change) => north.push(change));

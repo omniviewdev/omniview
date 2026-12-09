@@ -1,3 +1,4 @@
+import type { RecordedConnection, RecordedState } from './recordedConnections';
 import type { SettingsSession } from './session';
 import { HOST_SCOPE, type HostCategory, type HostCommit, type HostOption, type HostSetting, type HostSettingType, type HostSnapshot, type HostValidation, type SettingsClient, type SettingsPlugin, type SettingsRequest, type SettingsScope, type SettingsWindowClient } from './types';
 
@@ -30,6 +31,11 @@ export function setting(id: string, type: HostSettingType, label: string, descri
 
 export function category(id: string, label: string, description: string, icon: string, settings: readonly HostSetting[]): HostCategory {
   return { id, label, description, icon, settings: Object.fromEntries(settings.map((entry) => [entry.id, entry])) };
+}
+
+/** What the store of recorded connections holds when the host has been read: the connections a person chose are recorded (the mode is `chosen`, which is how recording was before it had one), the history is on and the notice was shown. */
+export function recordedState(chosen: readonly RecordedConnection[] = [], rest: Partial<RecordedState> = {}): RecordedState {
+  return { phase: 'ready', mode: 'chosen', chosen, excluded: [], on: true, noticed: true, limitMiB: undefined, ...rest };
 }
 
 const file = { enabled: true, allowFolders: false, multiple: false, extensions: [] as readonly string[], relative: false };

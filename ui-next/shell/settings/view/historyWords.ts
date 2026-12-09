@@ -17,6 +17,8 @@ export const GUIDE = {
   recording: 'Recording',
   recordingRows: {
     what: 'The host records how the resources of a connection and their relationships change while it is connected, so that you can look back at them.',
+    all: 'All: every connection is recorded while it is connected, except the ones you turn off.',
+    chosen: 'Chosen: only the connections you turn on are recorded.',
     access: 'A connection is recorded, and read, only as far as its own access reaches: a kind of resource it cannot read is left out.',
     notListed: 'Not listed: no plugin lists the connection now. It stays here until you turn it off.',
     removed: 'Removed connection: the connection was removed, and what it recorded is still in the history. Clear history is in its menu, and the row goes when that history is cleared. Its switch, when it has one, is still on: recording goes on if the connection comes back, until you turn it off.',
@@ -24,7 +26,7 @@ export const GUIDE = {
     cannotRecord: 'Can’t record: recording is on, but the host can’t record any kind of the connection, so history can’t start.',
   },
   recordingNotes: {
-    off: 'Nothing is recorded until you turn a connection on.',
+    off: 'In Chosen, nothing is recorded until you turn a connection on.',
     shown: 'Of the kinds it can read it shows everything recorded of them, including what other connections to the same system recorded and what was recorded before its own access began.',
   },
   older: 'Older details',
@@ -50,6 +52,17 @@ export const GUIDE = {
     shared: 'Also clears for: a choice to clear is a choice for the connections the question names, because they have the same history.',
     more: 'More: the small button of a row opens what can be done to its history. Clear history is there.',
     lost: 'Record lost: the host could not read what it had recorded of your choices and moved it aside. Choices about older details and clearings that were under way may have been lost.',
+  },
+  usage: 'Size limit',
+  usageRows: {
+    gauge: 'What the history uses of its size limit. Past the limit, the oldest history is deleted first.',
+    kept: 'The days the limit keeps, estimated from how much the history holds over the days it holds. Shown after two days.',
+    near: 'Near limit: the history is over 80% of its limit, or would reach it within 14 days at that rate.',
+    at: 'At limit: the oldest history is being deleted to stay under the limit.',
+    large: 'Large: a connection that holds over half the resources recorded, while the history is near its limit.',
+    resources: 'Resources: how many a connection has now, and its share of all that are counted. Read while it is connected.',
+    since: 'Since: the day the connection’s own history begins.',
+    size: 'The size of one connection’s history is not measured. Turn a connection off, or clear its history, to free room.',
   },
   disk: 'Free disk space',
   diskRows: {
@@ -278,6 +291,31 @@ export const CONNECTIONS = {
   toggleUnlisted: (connection: string, plugin: string): string => `Record history of ${connection} of ${plugin}`,
   unlistedGroup: 'Recorded connections no plugin lists',
   removedGroup: 'Removed connections',
+} as const;
+
+/** The mode control of the connections list: one setting with two values. A tip is a name of at most three words; what each does is in the guide. */
+export const RECORD = {
+  label: 'Record',
+  all: { label: 'All', tip: 'Every connection' },
+  chosen: { label: 'Chosen', tip: 'Only chosen' },
+} as const;
+
+/** How full the history is, and what each connection holds: numbers and marks, and no sentence. A tip is a name of at most three words, and the sentences are the guide's. */
+export const USAGE = {
+  /** The name of the meter, and of the line it stands on. */
+  meter: 'Size limit',
+  used: 'Used',
+  near: 'Near limit',
+  at: 'At limit',
+  /** The tip of the days the limit keeps. */
+  kept: 'Days kept',
+  resources: 'Resources',
+  since: 'Since',
+  /** The share of the resources that are counted, beside the count. */
+  share: 'Share',
+  large: 'Large',
+  /** The dash of a figure the host does not say: a connection that is not connected has no count and no start. */
+  notKnown: 'Not known',
 } as const;
 
 /** The compaction row: two numbers beside the button, and a tip for what the numbers are. */

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
 import { addressKeyOf } from '../route';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
+import { recordedState } from '../../shell/settings/model/testing';
 import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FIND_ROUND_PAGES, HISTORY_PAGE, MAX_NODES } from './model';
 
 // Every transition of the Graph page's model, over a host whose each answer the test gives: the reads it starts and with what, what it draws while they run and after, and what a person's choice does to the route and to the memory of the tab.
@@ -249,7 +250,7 @@ describe('the access to a connection’s history', () => {
 
   it('is asked again when the connection connects or recording is turned on, and keeps the last answer drawn until the new one comes', async () => {
     const made = await opened();
-    made.recorded.set({ phase: 'ready', recorded: [], on: true });
+    made.recorded.set(recordedState([]));
 
     expect(made.host.calls.info).toHaveLength(2);
     expect(made.model.getSnapshot().access.kind).toBe('ready');
@@ -282,6 +283,27 @@ describe('which connection the page is about', () => {
     made.model.chooseConnection(PLUGIN, 'south');
     expect(made.routes.at(-1)).toEqual({ params: { plugin: PLUGIN, connection: 'south' }, how: 'push' });
     expect(made.host.calls.info.map((call) => call.request.route)).toEqual([{ connection: 'south' }]);
+  });
+
+  it('offers every connection that is connected when the mode records all of them with none chosen, and not the one that was left out', () => {
+    const made = world({ params: {}, connections: [connection('north'), connection('south')], recorded: [], recordMode: 'all' });
+    made.attach();
+    expect(made.model.getSnapshot().access).toEqual({ kind: 'choose' });
+
+    made.recorded.set(recordedState([], { mode: 'all', excluded: [{ plugin: PLUGIN, connection: 'south' }] }));
+
+    expect(made.model.getSnapshot().request.connection, 'north is the only one left to record, and is adopted').toBe('north');
+  });
+
+  it('says in all that nothing is recorded only when every connection was left out, and that none is connected when the window has none', () => {
+    const left = world({ params: {}, connections: [connection('north')], recorded: [], recordMode: 'all' });
+    left.recorded.set(recordedState([], { mode: 'all', excluded: [{ plugin: PLUGIN, connection: 'north' }] }));
+    left.attach();
+    expect(left.model.getSnapshot().access).toEqual({ kind: 'none', why: 'nothing-recorded' });
+
+    const empty = world({ params: {}, connections: [], recorded: [], recordMode: 'all' });
+    empty.attach();
+    expect(empty.model.getSnapshot().access).toEqual({ kind: 'none', why: 'none-connected' });
   });
 
   it('says why none can be offered: nothing records, or what does is not connected, or the connections could not be listed', () => {
