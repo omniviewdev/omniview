@@ -51,7 +51,8 @@ describe('deriveDetailModel: the header and the strip are the route\'s and the d
   it('shows a progress word and the kind as its fact while the object is on its way, so the identity line is there from the first frame', () => {
     const loading = model(source({ kind: 'loading' }));
 
-    expect(loading.state).toEqual({ role: 'progress', label: 'Loading' });
+    expect(loading.loading).toBe(true);
+    expect(loading.state).toBeUndefined();
     expect(loading.facts).toEqual([{ text: 'Widget' }]);
     expect(loading.commands).toBeUndefined();
     expect(loading.body).toEqual({ kind: 'loading', label: 'lathe-4' });
@@ -236,7 +237,17 @@ describe('deriveDetailModel: the states', () => {
     const early = model(source({ kind: 'ready' }));
 
     expect(early.body.kind).toBe('loading');
-    expect(early.state).toEqual({ role: 'progress', label: 'Loading' });
+    expect(early.loading).toBe(true);
+    expect(early.state).toBeUndefined();
+  });
+
+  it('is loading only while the object is on its way: not once it is shown, and not for a read that ended without it', () => {
+    expect(model(source({ kind: 'ready' }, view())).loading).toBe(false);
+    expect(model(source({ kind: 'failed', message: 'The read timed out.' }, view())).loading).toBe(false);
+    expect(model(source({ kind: 'failed', message: 'The read timed out.' })).loading).toBe(false);
+    expect(model(source({ kind: 'not-found' })).loading).toBe(false);
+    expect(model(source({ kind: 'denied' })).loading).toBe(false);
+    expect(model(source({ kind: 'not-found' })).state).toBeUndefined();
   });
 
   it('hands the plugin\'s own operation to the header, and nothing when it has none', () => {

@@ -1,4 +1,4 @@
-import { Button, LinkProvider, Notice, type LinkHandler } from '@omniviewdev/kit';
+import { Button, LinkProvider, Notice, PENDING_DELAY_MS, SLOW_PENDING_MS, type LinkHandler } from '@omniviewdev/kit';
 import { PluginContext, type NotificationOptions } from '@omniviewdev/runtime';
 import type { ExtensionRootV1 } from '@omniviewdev/runtime/ui/v1';
 // The runtime's own context object, by the path the build resolves `@omniviewdev/runtime` to (`vite.config.ts`, `resolve.alias`): the package's entry does not export it, and the hooks of the curated entry read this one.
@@ -107,12 +107,12 @@ function Loading({ visit, onTimeout, onShown }: { readonly visit: Visit; readonl
       if (!demand.signal.aborted) {
         setMessage('Loading view…');
       }
-    }, Math.max(0, 200 - elapsed));
+    }, Math.max(0, PENDING_DELAY_MS - elapsed));
     const slow = setTimeout(() => {
       if (!demand.signal.aborted) {
         setMessage('Still loading view…');
       }
-    }, Math.max(0, 1000 - elapsed));
+    }, Math.max(0, SLOW_PENDING_MS - elapsed));
     const expire = onTimeout && setTimeout(() => {
       onTimeout(demand);
     }, Math.max(0, EXTENSION_DEADLINE_MS - elapsed));

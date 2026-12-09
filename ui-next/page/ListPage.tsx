@@ -1,4 +1,4 @@
-import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, useMenu, type CollectionFooterProps, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
+import { Button, DataView, PageHeader, SearchField, WorkspaceToolbar, useMenu, usePendingVisible, type CollectionFooterProps, type DataTableSort, type DataViewProps, type DataViewState, type MenuItem, type MenuSource, type PageHeaderCommands, type PageHeaderProps } from '@omniviewdev/kit';
 import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { cleanText } from '../shell/core/fields/text';
 import { fitsUtf8, isPlainObject } from '../shell/core/tabs/json';
@@ -210,6 +210,8 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
     return Array.isArray(kept) && kept.every((id: unknown): id is string => typeof id === 'string') ? kept : undefined;
   });
   const [recoveryProblem, setRecoveryProblem] = useState<string>();
+  // The footer says the rows kept are read again only for a read that has run for the pending delay, and for the minimum after: a revalidation that is quick draws nothing.
+  const refreshingWord = usePendingVisible(source.refreshing);
   const [localLegacyScope, setLocalLegacyScope] = useState<string>();
   const { rows } = source;
   const { access, received, enumeration, contextKey } = source.filtering;
@@ -424,7 +426,7 @@ function FilterList<TRow>({ kind: _kind, definition, source, ownerKey, legacyFil
       shown: match.rows.length,
       total: partial || match.unavailable ? { kind: 'unknown', loaded: rows.length } : { kind: 'exact', value: rows.length },
       // Rows kept beside a failure say `Load failed` (slice 1a, the states table of 1.4); the footer has no action to retry with, so Refresh is the retry, and uses the source's own when it has one.
-      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure !== undefined ? { text: 'Load failed' } : source.refreshing ? { text: 'Refreshing…', busy: true } : undefined,
+      status: match.unavailable ? { text: 'Some loaded rows could not be checked against the applied filters.' } : failure !== undefined ? { text: 'Load failed' } : refreshingWord ? { text: 'Refreshing…', busy: true } : undefined,
     };
   }
 

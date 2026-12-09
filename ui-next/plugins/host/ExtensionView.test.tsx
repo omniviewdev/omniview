@@ -1,4 +1,4 @@
-import { LinkProvider } from '@omniviewdev/kit';
+import { LinkProvider, PENDING_DELAY_MS, SLOW_PENDING_MS } from '@omniviewdev/kit';
 import type * as RuntimeApi from '@omniviewdev/runtime/api';
 import { QueryClient, QueryClientContext, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -360,12 +360,21 @@ describe('selected owner sidebar Body', () => {
     const status = screen.getByRole('status');
     expect(status).toBeEmptyDOMElement();
     expect(screen.getByRole('group', { name: 'View content' })).toHaveAttribute('aria-busy', 'true');
+    // The words wait for the kit's pending delay (250 ms) and its slow mark (1 s), the same two as every other indicator.
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(200);
+      await vi.advanceTimersByTimeAsync(PENDING_DELAY_MS - 1);
+    });
+    expect(status).toBeEmptyDOMElement();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
     expect(status).toHaveTextContent('Loading view…');
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(800);
+      await vi.advanceTimersByTimeAsync(SLOW_PENDING_MS - PENDING_DELAY_MS - 1);
+    });
+    expect(status).toHaveTextContent('Loading view…');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
     });
     expect(status).toHaveTextContent('Still loading view…');
     await act(async () => {

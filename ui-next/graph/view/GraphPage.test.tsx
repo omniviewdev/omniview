@@ -440,6 +440,15 @@ describe('the Graph page', () => {
     expect(screen.getByRole('checkbox', { name: 'owns 2' })).toBeDefined();
   });
 
+  it('holds the word of a resource\'s details that are on their way in the pending part, so that a quick read never flashes it', async () => {
+    const made = mount();
+    await ready(made);
+    await selectCentre();
+
+    const details = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(details.getByText('Reading…').closest('[data-ov-part="pending"]')).not.toBeNull();
+  });
+
   it('draws a label whose value is not recorded by its key alone, behind a lock, and never as no label', async () => {
     const made = mount();
     await ready(made);
@@ -1022,6 +1031,14 @@ describe('the Graph page: the comparison of two times', () => {
     });
     return made;
   }
+
+  it('holds the word of the two versions that are on their way in the pending part', async () => {
+    await comparing();
+    await selectCentre();
+
+    const pane = within(screen.getByRole('complementary', { name: 'Details' }));
+    expect(pane.getByText('Reading…').closest('[data-ov-part="pending"]')).not.toBeNull();
+  });
 
   it('lists the changes between the two times beside the graph, counts what was added, removed and changed, and draws no note of what is compared', async () => {
     await comparing();

@@ -484,10 +484,62 @@ describe('the filter list through the real toolbar and table', () => {
     expect(screen.getAllByRole('checkbox').length).toBeGreaterThan(0);
   });
 
-  it('says it is refreshing in the footer, beside the rows it keeps, while a list is read again', () => {
-    render(<ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing: true }} />);
-    expect(names()).toHaveLength(5);
-    expect(screen.getByText('Refreshing…')).toBeVisible();
+  describe('the footer\'s "Refreshing…"', () => {
+    const footerStatus = () => screen.queryByText('Refreshing…');
+    const refreshingPage = (refreshing: boolean) => <ListPage kind="filter-list" definition={DEFINITION} source={{ ...source(), refreshing }} />;
+    const advance = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+
+    it('says it is refreshing in the footer, beside the rows it keeps, once a list has been read again for 250 ms', () => {
+      render(refreshingPage(true));
+      expect(names()).toHaveLength(5);
+      expect(footerStatus()).toBeNull();
+      advance(249);
+      expect(footerStatus()).toBeNull();
+      advance(1);
+      expect(footerStatus()).toBeVisible();
+    });
+
+    it('says nothing for a read of the rows kept that ends before 250 ms', () => {
+      const { rerender } = render(refreshingPage(true));
+      advance(200);
+      rerender(refreshingPage(false));
+      advance(1000);
+      expect(footerStatus()).toBeNull();
+    });
+
+    it('stays 300 ms once shown, and is gone after that', () => {
+      const { rerender } = render(refreshingPage(true));
+      advance(260);
+      expect(footerStatus()).toBeVisible();
+      rerender(refreshingPage(false));
+      expect(footerStatus()).toBeVisible();
+      advance(289);
+      expect(footerStatus()).toBeVisible();
+      advance(1);
+      expect(footerStatus()).toBeNull();
+    });
+  });
+
+  describe('the pickers\' loading words', () => {
+    it('are held by the pending part, so that a suggestion that comes at once never flashes them', () => {
+      render(<ListPage kind="filter-list" definition={METADATA} source={source()} />);
+      press('Add filter');
+      toggleField('node');
+      expect(screen.getByText('Loading values…').closest('[data-ov-part="pending"]')).not.toBeNull();
+      settleHints();
+      expect(screen.queryByText('Loading values…')).toBeNull();
+    });
+
+    it('hold the keys\' word the same way', () => {
+      render(<ListPage kind="filter-list" definition={METADATA} source={source()} />);
+      press('Add filter');
+      toggleField('labels');
+      expect(screen.getByText('Loading keys…').closest('[data-ov-part="pending"]')).not.toBeNull();
+    });
   });
 
   it('keeps descriptions and counts separate from option names before and after counts arrive', () => {

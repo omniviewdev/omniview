@@ -1,4 +1,4 @@
-import { adjacentChange, Badge, Button, ChangeList, Chip, DiffView, EmptyState, InspectorPanel, isRangePresetValue, Notice, Status, TimeRange, Toggle, type BadgeProps, type InspectorPanelRow } from '@omniviewdev/kit';
+import { adjacentChange, Badge, Button, ChangeList, Chip, DiffView, EmptyState, InspectorPanel, isRangePresetValue, Notice, Pending, Status, TimeRange, Toggle, type BadgeProps, type InspectorPanelRow } from '@omniviewdev/kit';
 import { versionsCompare } from '../core/history';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { compareMarksOf, presetOptionsOf, typeDetailsOf, type Say } from '../core/present';
@@ -157,7 +157,7 @@ function Versions({ model, state, timeZone, type }: Omit<Props, 'say'> & { reado
   }
 
   if (detail.kind === 'loading') {
-    return <Status role="progress">{INSPECTOR.loading}</Status>;
+    return <Pending><Status role="progress">{INSPECTOR.loading}</Status></Pending>;
   }
 
   if (detail.kind === 'failed') {

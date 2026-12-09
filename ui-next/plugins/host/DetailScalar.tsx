@@ -1,4 +1,4 @@
-import { Button, KeyValue, SectionCard } from '@omniviewdev/kit';
+import { Button, KeyValue, PENDING_DELAY_MS, SectionCard, SLOW_PENDING_MS } from '@omniviewdev/kit';
 import { useCallback, useLayoutEffect, useMemo, useReducer, useState, useSyncExternalStore } from 'react';
 import type { DetailScope } from './detailScope';
 import { EXTENSION_INPUT_CHANGED, type ExtensionBinding, type ExtensionDemand, type ExtensionPlacement } from './extensionAuthority';
@@ -37,12 +37,12 @@ function ScalarAnswer({ scope, invocation, label, onRetry }: { readonly scope: D
       if (current()) {
         setWaiting('Loading…');
       }
-    }, 200);
+    }, PENDING_DELAY_MS);
     const slow = setTimeout(() => {
       if (current()) {
         setWaiting('Still loading…');
       }
-    }, 1000);
+    }, SLOW_PENDING_MS);
     void settled.then(result => {
       clearTimeout(announce);
       clearTimeout(slow);

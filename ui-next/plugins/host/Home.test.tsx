@@ -514,7 +514,10 @@ describe('while the connections are not known', () => {
 
     const region = connections();
     expect(within(region).getByRole('heading', { level: 2, name: 'Connections' })).toBeInTheDocument();
-    expect(within(region).getByText('Reading connections…')).toHaveAttribute('data-ov-tone', 'muted');
+    const word = within(region).getByText('Reading connections…');
+    // The word is in the page from the start and the stylesheet shows it after the pending delay, so a read that is quick never flashes it.
+    expect(word).toHaveAttribute('data-ov-part', 'pending');
+    expect(word.closest('p')).toHaveAttribute('data-ov-tone', 'muted');
     expect(region).toHaveAttribute('aria-busy', 'true');
     expect(within(region).queryByText('Connections could not be read.')).toBeNull();
     expect(within(region).queryAllByRole('button')).toHaveLength(0);
