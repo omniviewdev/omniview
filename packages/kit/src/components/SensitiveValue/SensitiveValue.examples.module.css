@@ -16,6 +16,11 @@
     gap: var(--ov-spacing-8);
   }
 
+  .table {
+    width: 100%;
+    max-width: 480px;
+  }
+
   /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take 2 cells. */
   [data-example^='SensitiveValue/'] {
     grid-column: span 2;
