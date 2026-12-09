@@ -19,7 +19,7 @@ import { installPopover, teardown } from '../notices/testing';
 import type { WireCredential, WireDeclarations, WireStatus } from './core/types';
 import { createCredentialsPage } from './CredentialsPage';
 import { COALESCE_MS, WAIT_MS } from './store';
-import { bound, connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import { bound, connection, createTwin, ENGINE_LOGIN, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, stored, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // The Credentials page over the in-memory service: what it draws for each state of the store and of a credential, what a person can do on it (choose a row, search, filter, sort, read again, stop waiting) and what it never does. It is the host's list page
 // with this page's columns and filters, a quick-view panel for the detail, and one centred panel in place of the list when there is no list to draw. jsdom lays nothing out, so the table's region gets the size a browser would give it.
@@ -1277,8 +1277,9 @@ describe('entering a credential', () => {
     return sheetOf('New credential');
   };
 
-  const typeOf = (sheet: HTMLElement, id: string): void => {
-    choose(within(sheet).getByRole('combobox', { name: /^Type/ }), typeTitle(id));
+  /** Chooses a type of the plugin by its title, which a row names with whose type it is: the SDK's types are built in, any other is the plugin's. */
+  const typeOf = (sheet: HTMLElement, id: string, plugin = 'Atlas Deploy'): void => {
+    choose(within(sheet).getByRole('combobox', { name: /^Type/ }), `${typeTitle(id)} ${id.startsWith('core.') ? 'Built in' : `From ${plugin}`}`);
   };
 
   /** What a plugin that keeps AWS credentials declares for them: the SDK's canonical type, whose field names are names and not words. */
@@ -1303,7 +1304,7 @@ describe('entering a credential', () => {
     fireEvent.click(within(sheet).getByRole('combobox', { name: /^Type/ }));
     const list = screen.getByRole('listbox', { name: /^Type/ });
     for (const title of ['Bearer token', 'Username and password', 'X.509 certificate', 'SSH key', 'SSH certificate']) {
-      expect(within(list).getByRole('option', { name: title })).not.toHaveAttribute('aria-disabled');
+      expect(within(list).getByRole('option', { name: `${title} Built in` })).not.toHaveAttribute('aria-disabled');
     }
 
     // A type is known by its title and its glyph, and never by its id.
@@ -1471,6 +1472,95 @@ describe('entering a credential', () => {
     fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
     expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Enter token.');
     expect(writes(twin, 'create')).toEqual([]);
+  });
+
+  /** What the plugin declares: a type of its own with the words it wants a form to say (`ENGINE_LOGIN`), and another with none. */
+  const PRESENTED: WireDeclarations = {
+    reason: '',
+    maxLabelBytes: 256,
+    types: [ENGINE_LOGIN, { id: 'atlas.plain/v1', fields: [{ name: 'address', secret: false, required: true, format: 'url', multiline: false, maxBytes: 0 }] }],
+  };
+  const ENGINE = 'Engine login From Atlas Deploy';
+
+  it('draws what a plugin declares of a type in its own words: the title, what it is for and whose it is, the sections, for each field the label, what it is for and an example, the values of a field in a select, a field with an order first; and a secret with its lock and none of an example or a default', async () => {
+    await drawn({ ...filled(NOW), declarations: { atlas: PRESENTED } });
+    const sheet = await openNew();
+    choose(within(sheet).getByRole('combobox', { name: /^Type/ }), ENGINE);
+    const type = within(sheet).getByRole('combobox', { name: /^Type/ });
+    expect(type).toHaveTextContent('Engine login');
+    // What the type is for, and whose it is, stay in view once the list has closed.
+    expect(type).toHaveAccessibleDescription(/^Signs in to an engine\. From Atlas Deploy\.\s*$/);
+    expect(within(sheet).getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Credential', 'Server', 'Sign in']);
+    expect([...sheet.querySelectorAll('label')].map((label) => label.textContent)).toEqual(['Plugin*', 'Type*', 'Name*', 'Engine*', 'Server address*', 'Access token*']);
+    expect(boxOf(sheet, /^Server address/)).toHaveAttribute('placeholder', 'https://host:8200');
+    expect(boxOf(sheet, /^Server address/)).toHaveAccessibleDescription(/^Where the engine listens\.\s*$/);
+    const engine = boxOf(sheet, /^Engine/);
+    expect(engine.tagName).toBe('SELECT');
+    expect([...(engine as HTMLSelectElement).options].map((option) => option.textContent)).toEqual(['Choose a value', 'Key-value', 'Database']);
+    expect(boxOf(sheet, /^Access token/)).toHaveAttribute('type', 'password');
+    expect(boxOf(sheet, /^Access token/)).toHaveAccessibleDescription(/From your account page\./);
+    expect(sheet.innerHTML).not.toContain('never-an-example');
+    expect(sheet.innerHTML).not.toContain('never-a-default');
+  });
+
+  it('starts a type from the defaults that it declares and another type from its own: what was typed for the one is not carried to the other, and no secret starts from a default', async () => {
+    await drawn({ ...filled(NOW), declarations: { atlas: PRESENTED } });
+    const sheet = await openNew();
+    const types = (): HTMLElement => within(sheet).getByRole('combobox', { name: /^Type/ });
+    choose(types(), ENGINE);
+    expect(boxOf(sheet, /^Server address/)).toHaveValue('https://127.0.0.1:8200');
+    expect(boxOf(sheet, /^Engine/)).toHaveValue('kv');
+    expect(boxOf(sheet, /^Access token/)).toHaveValue('');
+    fireEvent.change(boxOf(sheet, /^Server address/), { target: { value: 'https://typed.example' } });
+    typeOf(sheet, 'atlas.plain/v1');
+    expect(boxOf(sheet, /^Address/)).toHaveValue('');
+    choose(types(), ENGINE);
+    expect(boxOf(sheet, /^Server address/)).toHaveValue('https://127.0.0.1:8200');
+  });
+
+  it('sends what the form started from with what was typed: the defaults are the material\'s values, and the secret is only what the person typed', async () => {
+    const { twin } = await drawn({ ...filled(NOW), declarations: { atlas: PRESENTED } });
+    const sheet = await openNew();
+    choose(within(sheet).getByRole('combobox', { name: /^Type/ }), ENGINE);
+    fireEvent.change(boxOf(sheet, /^Name/), { target: { value: 'engine login' } });
+    fireEvent.change(boxOf(sheet, /^Access token/), { target: { value: SECRET } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(writes(twin, 'create')).toMatchObject([{ plugin: 'atlas', type: 'atlas.engine/v1', label: 'engine login', material: { address: 'https://127.0.0.1:8200', engine: 'kv', token: SECRET } }]);
+  });
+
+  it('keeps a value that the credential holds and the type does not offer among the choices of its field, so that the select says the value that is sent', async () => {
+    const base = filled(NOW);
+    const world: World = {
+      ...base,
+      declarations: { atlas: PRESENTED },
+      credentials: { ...base.credentials, atlas: [stored({ id: 'cr-engine', label: 'engine login', type: 'atlas.engine/v1' })] },
+      plain: { atlas: { 'cr-engine': { engine: 'legacy', address: 'https://old.example' } } },
+    };
+    await drawn(world);
+    press('Show details of engine login');
+    fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
+    await flush();
+    const sheet = sheetOf('Replace values');
+    expect(boxOf(sheet, /^Server address/)).toHaveValue('https://old.example');
+    expect(boxOf(sheet, /^Engine/)).toHaveValue('legacy');
+    expect([...(boxOf(sheet, /^Engine/) as HTMLSelectElement).options].map((option) => option.textContent)).toEqual(['Choose a value', 'Key-value', 'Database', 'legacy']);
+  });
+
+  it('lets a field that may be left empty return to empty among the values it offers, and asks for a value where one is required', async () => {
+    const pick = (name: string, required: boolean) => ({ name, secret: false, required, format: '', multiline: false, maxBytes: 0, choices: [{ value: 'a', label: 'Alpha' }, { value: 'b', label: 'Beta' }] });
+    await drawn({ ...filled(NOW), declarations: { atlas: { reason: '', maxLabelBytes: 256, types: [{ id: 'atlas.pick/v1', fields: [pick('first', true), pick('second', false)] }] } } });
+    const sheet = await openNew();
+    typeOf(sheet, 'atlas.pick/v1');
+    const first = boxOf(sheet, /^First/) as HTMLSelectElement;
+    const second = boxOf(sheet, /^Second/) as HTMLSelectElement;
+    expect([...first.options].map((option) => option.textContent)).toEqual(['Choose a value', 'Alpha', 'Beta']);
+    expect([...second.options].map((option) => option.textContent)).toEqual(['None', 'Alpha', 'Beta']);
+    fireEvent.change(second, { target: { value: 'b' } });
+    expect(second).toHaveValue('b');
+    fireEvent.change(second, { target: { value: '' } });
+    expect(second).toHaveValue('');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Name it.');
   });
 
   // A field's name is the plugin's text, and the SDK takes any lower-case name: `constructor` and `toString` are names every object has, and `__proto__` is one it cannot be given.
@@ -1841,6 +1931,40 @@ describe('the marks of the plugins', () => {
     expect(drawnBy(within(list).getByRole('option', { name: 'Delta Vault' }))).toBe('lock');
     fireEvent.click(within(list).getByRole('option', { name: 'Delta Vault' }));
     expect(drawnBy(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }))).toBe('lock');
+  });
+
+  it('says in every row of the Type list whose the type is, in words and in a mark: a type of the SDK\'s is built in, a plugin\'s has the plugin\'s mark and name, so that a plugin\'s type titled like a built-in one does not read as it', async () => {
+    plugins = marked();
+    const SAME_TITLE: WireDeclarations = {
+      reason: '',
+      maxLabelBytes: 256,
+      types: [
+        { id: 'core.aws-credentials/v1', origin: 'core', owner: '', title: 'AWS credentials', fields: [] },
+        { id: 'atlas.aws/v1', origin: 'plugin', owner: 'atlas', title: 'AWS credentials', fields: [] },
+      ],
+    };
+    await drawn({ ...filled(NOW), declarations: { atlas: SAME_TITLE } });
+    press('New credential');
+    await flush();
+    fireEvent.click(within(sheetOf('New credential')).getByRole('combobox', { name: /^Plugin/ }));
+    fireEvent.click(within(screen.getByRole('listbox', { name: /^Plugin/ })).getByRole('option', { name: 'Atlas Deploy' }));
+    await flush();
+    const types = (): HTMLElement => within(sheetOf('New credential')).getByRole('combobox', { name: /^Type/ });
+    const rowsOf = (): HTMLElement => {
+      fireEvent.click(types());
+      return screen.getByRole('listbox', { name: /^Type/ });
+    };
+
+    // The two rows have the one title and tell themselves apart by the words and the mark beside it.
+    expect(within(rowsOf()).getAllByRole('option').map((row) => row.querySelector('[data-ov-part="option-label"]')?.textContent)).toEqual(['AWS credentials', 'AWS credentials']);
+    expect(drawnBy(within(screen.getByRole('listbox', { name: /^Type/ })).getByRole('option', { name: 'AWS credentials Built in' }))).toBe('server');
+    expect(drawnBy(within(screen.getByRole('listbox', { name: /^Type/ })).getByRole('option', { name: 'AWS credentials From Atlas Deploy' }))).toBe(IMAGE);
+    fireEvent.click(within(screen.getByRole('listbox', { name: /^Type/ })).getByRole('option', { name: 'AWS credentials From Atlas Deploy' }));
+    expect(drawnBy(types())).toBe(IMAGE);
+    expect(types()).toHaveAccessibleDescription(/^From Atlas Deploy\.\s*$/);
+    fireEvent.click(within(rowsOf()).getByRole('option', { name: 'AWS credentials Built in' }));
+    expect(drawnBy(types())).toBe('server');
+    expect(types()).toHaveAccessibleDescription(/^Built in\.\s*$/);
   });
 });
 

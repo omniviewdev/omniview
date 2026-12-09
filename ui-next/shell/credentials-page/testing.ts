@@ -109,6 +109,30 @@ const DECLARED: Readonly<Record<string, Declarations>> = {
   borealis: { reason: '', maxLabelBytes: 256, types: [{ id: 'core.opaque/v1', fields: [field('value', true)] }], slots: [{ name: 'login', accepts: ['core.opaque/v1'] }] },
 };
 
+/** What the host adds to a declaration as it tells it: whose each type is (`origin`: the SDK's canonical types are `core`, any other is the plugin's, which `owner` names). A type that says so already is told as it is. */
+const told = (plugin: string, declared: Declarations): Declarations => ({
+  ...declared,
+  types: declared.types.map((type) => (type.id.startsWith('core.') ? { origin: 'core', owner: '', ...type } : { origin: 'plugin', owner: plugin, ...type })),
+});
+
+/**
+ * A type that a plugin declares with the words it wants a form to say (`credential.presentation.v1`), as the fakevault fixture of the host declares one: a title and what it is for, two sections, and for each field a label, what it is for, an example, a default, the values it
+ * offers and an order. The secret has an example and a default too, which the host does not tell and the page never draws.
+ */
+export const ENGINE_LOGIN: Declarations['types'][number] = {
+  id: 'atlas.engine/v1',
+  origin: 'plugin',
+  owner: 'atlas',
+  title: 'Engine login',
+  description: 'Signs in to an engine.',
+  groups: [{ name: 'server', title: 'Server', collapsed: false }, { name: 'signin', title: 'Sign in', collapsed: false }],
+  fields: [
+    field('address', false, { label: 'Server address', help: 'Where the engine listens.', placeholder: 'https://host:8200', group: 'server', default: 'https://127.0.0.1:8200', order: 2, format: 'url', maxBytes: 0 }),
+    field('engine', false, { label: 'Engine', group: 'server', default: 'kv', choices: [{ value: 'kv', label: 'Key-value' }, { value: 'db', label: 'Database' }], order: 1, format: '', maxBytes: 0 }),
+    field('token', true, { label: 'Access token', help: 'From your account page.', placeholder: 'never-an-example', group: 'signin', default: 'never-a-default', format: '', maxBytes: 0 }),
+  ],
+};
+
 /**
  * The issuers the plugins declare, when the world says nothing: an issuer that makes a bearer token from a login the person entered, with a typed parameter it requires and one it does not; one that makes an X.509 certificate with none; and two the host does not
  * serve (it may ask a person, and it revokes what it makes). A plugin that is not running declares none.
@@ -270,7 +294,7 @@ export function createTwin(initial: World): Twin {
   const running = (plugin: string): boolean => world.plugins.some((candidate) => candidate.id === plugin && candidate.running);
 
   /** What a plugin declares: its types and slots, and nothing while it is not running (the host says it is not loaded). */
-  const declarationsOf = (plugin: string): Declarations => (running(plugin) ? (world.declarations?.[plugin] ?? DECLARED[plugin] ?? NO_TYPES) : { ...NO_TYPES, reason: 'not-loaded' });
+  const declarationsOf = (plugin: string): Declarations => (running(plugin) ? told(plugin, world.declarations?.[plugin] ?? DECLARED[plugin] ?? NO_TYPES) : { ...NO_TYPES, reason: 'not-loaded' });
 
   /**
    * What a change of a binding comes to, as the host answers it: the binding is saved and the windows are told; one that was as asked already is `unchanged`; a connection that runs is restarted when the change applies now (`restarted`), and that restart may fail with the
@@ -736,5 +760,7 @@ export function worlds(now: number): Readonly<Record<string, World>> {
     // A store whose file is damaged: only a person ends it.
     damaged: { ...empty, status: unusable('damaged', 'user') },
     filled: filled(now),
+    // A plugin that declares a type of its own with the words it wants a form to say, and another titled like the SDK's AWS type: the Type list says which is which.
+    presented: { ...filled(now), declarations: { atlas: { reason: '', maxLabelBytes: 256, types: [...(DECLARED.atlas?.types ?? []), ENGINE_LOGIN, { id: 'atlas.aws/v1', origin: 'plugin', owner: 'atlas', title: 'AWS credentials', fields: [field('key', true)] }] } } },
   };
 }

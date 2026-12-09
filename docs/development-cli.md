@@ -970,8 +970,7 @@ with no vault and no cloud account. It is laid out as the other fixtures are
 (`e2e/fixtures/testbench`, `workspace-probe`): its own Go module, a `plugin.yaml`
 that declares the `credential` capability, `pkg/main.go` and its tests. It requires the
 plugin SDK at the floor that a development workspace admits (`devsdk.FloorVersion`,
-currently `v0.35.0`; its `go.mod` and `go.sum` move with the floor), and the workspace
-reported `fakevault: requires v0.35.0, resolved v0.35.0 (verified)`. It starts only in an
+currently `v0.35.0`; its `go.mod` and `go.sum` move with the floor). It starts only in an
 isolated development workspace, as `testbench` does (it refuses to run without the
 workspace file and state directory variables that the host sets).
 
@@ -1079,6 +1078,11 @@ writes its certificate to.
     #   fakevault: requires v0.34.0, resolved v0.34.0 (verified)
     #   kubernetes: requires v0.34.0, resolved v0.34.0 (verified)
     ```
+
+    That was recorded while the floor was `v0.34.0`. The floor is `v0.35.0` now: the host
+    and `fakevault` require it, and a plugin pinned below it, as the `kubernetes`
+    branch of this run was, is refused until it runs `go get
+    github.com/omniviewdev/plugin-sdk@v0.35.0`.
 
 3. **Run.** `credentials issuers` and `credentials candidates`, and `candidates` for a
     plugin that does not run:

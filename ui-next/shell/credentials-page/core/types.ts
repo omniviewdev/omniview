@@ -58,11 +58,46 @@ export type CredentialEvent =
   | { readonly kind: 'status'; readonly status: WireStatus }
   | { readonly kind: 'reset' };
 
-/** What `GetCredentialDeclarations` answers of a plugin: the types a person may enter, each with its fields (the SDK declares no label for a field and no display name for a type), the slots of its connections, each with the ids of the types it takes, and the longest label the host keeps, in bytes. `reason` says why there are no types while the plugin is not loaded. */
+/** A value a person may pick for a field, and the name a form shows for it (`credential.presentation.v1`). */
+export type WireChoice = { readonly value: string; readonly label: string };
+
+/**
+ * One field of a type, as `GetCredentialDeclarations` answers it. `label` to `choices` are the field's presentation (`credential.presentation.v1`): the words of the type's owner (the SDK's for a canonical type, the plugin's for the rest), each empty when the owner states none.
+ * They are optional here so that an answer that has none (a host that does not tell it) is read as no words, and the page falls back to its own.
+ */
+export type WireField = {
+  readonly name: string;
+  readonly secret: boolean;
+  readonly required: boolean;
+  readonly format: string;
+  readonly multiline: boolean;
+  readonly maxBytes: number;
+  readonly label?: string | undefined;
+  readonly help?: string | undefined;
+  readonly placeholder?: string | undefined;
+  readonly group?: string | undefined;
+  readonly default?: string | undefined;
+  readonly order?: number | undefined;
+  readonly choices?: readonly WireChoice[] | null | undefined;
+};
+
+/** One type a person may enter: its fields, and its own presentation (`title`, `description`, the sections of its form) with whose words they are (`origin`: `core` for the SDK's, `plugin` for the plugin's own, which `owner` names by its id). */
+export type WireType = {
+  readonly id: string;
+  readonly fields: readonly WireField[];
+  readonly origin?: string | undefined;
+  readonly owner?: string | undefined;
+  readonly title?: string | undefined;
+  readonly description?: string | undefined;
+  readonly groups?: ReadonlyArray<{ readonly name: string; readonly title: string; readonly collapsed: boolean }> | null | undefined;
+};
+
+/** What `GetCredentialDeclarations` answers of a plugin: the plugin, the types a person may enter, each with its fields and the words a form shows for them, the slots of its connections, each with the ids of the types it takes, and the longest label the host keeps, in bytes. `reason` says why there are no types while the plugin is not loaded. */
 export type WireDeclarations = {
+  readonly plugin?: string | undefined;
   readonly reason: string;
   readonly maxLabelBytes: number;
-  readonly types: ReadonlyArray<{ readonly id: string; readonly fields: ReadonlyArray<{ readonly name: string; readonly secret: boolean; readonly required: boolean; readonly format: string; readonly multiline: boolean; readonly maxBytes: number }> }>;
+  readonly types: readonly WireType[];
   readonly slots?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null }> | null | undefined;
 };
 

@@ -181,14 +181,23 @@ export const ENTRY = Object.freeze({
     field: (name: string): string => `Enter ${name}.`,
     long: (name: string): string => `${name} is too long.`,
   },
+  /** Whose a type is, beside its title where a person chooses it (`originOf`): the SDK's types are built in; a plugin's are said by the plugin. */
+  origin: {
+    core: 'Built in',
+    plugin: (name: string): string => (name === '' ? 'From a plugin' : `From ${name}`),
+  },
   noPlugin: 'No plugin that keeps credentials is running.',
   unusable: 'The credential store cannot be used now.',
 });
 
-/** What the form that enters a credential says besides the fields a plugin declares: the mark of a secret (a glyph, never a word under the label) and the name of the group of the fields that may be left empty. */
+/** What the form that enters a credential says besides the fields a plugin declares: the mark of a secret (a glyph, never a word under the label) and the names of the sections of a type that declares none: what must be entered, and what may be left empty. */
 export const FORM = Object.freeze({
   secret: { icon: 'lock', label: 'Secret', detail: 'Hidden as you type it, and never shown again.' } as const,
+  values: 'Values',
   optional: 'Optional',
+  /** What a select of the values that a field offers says while none is chosen, and what its list calls the empty choice of a field that may be left empty. */
+  choose: 'Choose a value',
+  none: 'None',
 });
 
 /**
