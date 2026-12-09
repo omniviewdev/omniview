@@ -813,8 +813,11 @@ func (s *ingestSource) finish(err error) ingestAction {
 	case action == ingestStop:
 		s.conn.ingest.fail(err)
 	default:
-		s.conn.ingest.log.Warnw(s.ctx, "graph history stopped following a type", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection,
-			"type", s.typ.typ, "errorClass", telemetryutil.ErrorClass(err))
+		// A person who is removing the connection is why the plugin refuses what the source reads of it: that is the end of the removal, and no warning.
+		if !s.conn.removing.Load() {
+			s.conn.ingest.log.Warnw(s.ctx, "graph history stopped following a type", "pluginID", s.conn.key.pluginID, "connectionID", s.conn.key.connection,
+				"type", s.typ.typ, "errorClass", telemetryutil.ErrorClass(err))
+		}
 		if errors.Is(err, errIngestCatalogChanged) {
 			s.conn.wake()
 		}

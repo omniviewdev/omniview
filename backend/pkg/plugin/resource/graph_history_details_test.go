@@ -533,7 +533,7 @@ func TestDetailsRecordSetsAsideAFileItCannotReadAndStartsWithoutOne(t *testing.T
 	for name, text := range map[string]string{
 		"not json":                               `{"version":1,`,
 		"trailing text":                          valid + ` {}`,
-		"another version":                        strings.Replace(valid, `"version":1`, `"version":3`, 1),
+		"another version":                        strings.Replace(valid, `"version":1`, `"version":4`, 1),
 		"an unknown field":                       strings.Replace(valid, `"mode":"sensitive"`, `"mode":"sensitive","extra":1`, 1),
 		"a mode that is none":                    strings.Replace(valid, `"mode":"sensitive"`, `"mode":"loud"`, 1),
 		"a state that is none":                   strings.Replace(valid, `"awaiting"`, `"waiting"`, 1),

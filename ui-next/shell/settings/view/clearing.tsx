@@ -20,14 +20,29 @@ import { whenText } from './olderDetailsView';
 /** What tells a connection from every other connection of every plugin. It is written as data, not joined, so that no id can run into another, and it is safe as the key of a menu. */
 const keyOf = (plugin: string, connection: string): string => JSON.stringify([plugin, connection]);
 
-/** What a choice came to. `changed` is the host's refusal of a choice about a history that other connections share by now. */
-type Outcome = 'saved' | 'changed' | 'failed';
+/**
+ * What a choice came to. `changed` is the host's refusal of a choice about a history that other connections share by now. `going` is its refusal of a stop of a clearing that went on since the person looked, because the loop tried
+ * it again and a step succeeded: nothing was chosen, nothing changed in what the connections share, and the list the host is asked again says what the row is.
+ */
+type Outcome = 'saved' | 'changed' | 'going' | 'failed';
+
+/** The outcome of a choice the host refused, from the code it refused it with. */
+const refusedAs = (code: string | undefined): Outcome => {
+  if (code === 'RESET_REQUIRED') {
+    return 'changed';
+  }
+
+  return code === 'CONFLICT' ? 'going' : 'failed';
+};
 
 /** What a person chose and is asked to confirm: to clear the history of a connection, or to stop a clearing that cannot go on. The row as the person saw it is kept: what is sent is what the dialog showed. */
 type Choice = { readonly kind: 'clear' | 'stop'; readonly entry: GraphHistoryConnectionClear };
 
 /** A history that can be cleared now: the host knows it, and it is not being cleared. */
 const offered = (entry: GraphHistoryConnectionClear | undefined): entry is GraphHistoryConnectionClear => entry !== undefined && entry.clearable && entry.state !== 'clearing';
+
+/** A connection a person removed whose history the host keeps: what a window lists it by, under the name it had, or its id when the host kept none. */
+export type RemovedConnection = { readonly plugin: string; readonly connection: string; readonly name: string };
 
 export type Clearing = {
   /** The small control of a row that opens its menu, where Clear history is: nothing when the host knows no history of the connection that can be cleared now, or it is being cleared. */
@@ -36,6 +51,8 @@ export type Clearing = {
   readonly line: (plugin: string, connection: string, name: string) => ReactNode;
   /** The mark of the section when the host could not read its record of choices and clearings: nothing when it could. */
   readonly lost: ReactNode;
+  /** The connections a person removed whose history the host keeps and that no plugin lists: one a plugin lists again is listed, in its row and in every dialog, and is not among them. */
+  readonly removed: readonly RemovedConnection[];
   /** The one banner of a choice, or nothing. */
   readonly notice: ReactNode;
   /** The confirm dialog while a person is choosing, else nothing. */
@@ -62,10 +79,10 @@ function ClearCompaction({ connection, compact, cost, serial, onCompacted }: { r
 }
 
 /**
- * The clearing of the histories of the connections a page lists. `client` is the host's service; absent, nothing is offered and nothing is asked. `nameOf` names a connection by its plugin and id, for the dialog and for assistive technology;
+ * The clearing of the histories of the connections a page lists. `client` is the host's service; absent, nothing is offered and nothing is asked. `nameOf` is the name a plugin gave a connection, or undefined when no plugin lists it, which is what tells a connection that was removed from one that was added again;
  * `compact` and `cost` are the compaction's, for a history that was cleared, or stopped, and may still hold what was deleted in its files.
  */
-export function useClearing(client: GraphHistoryClearClient | undefined, nameOf: (plugin: string, connection: string) => string, compact: () => Promise<void>, cost: CompactionCostSource, changes: GraphHistoryFollower): Clearing {
+export function useClearing(client: GraphHistoryClearClient | undefined, nameOf: (plugin: string, connection: string) => string | undefined, compact: () => Promise<void>, cost: CompactionCostSource, changes: GraphHistoryFollower): Clearing {
   const [entries, setEntries] = useState<ReadonlyMap<string, GraphHistoryConnectionClear>>(new Map());
   const [serial, setSerial] = useState(0);
   const [choice, setChoice] = useState<Choice>();
@@ -164,7 +181,7 @@ export function useClearing(client: GraphHistoryClearClient | undefined, nameOf:
       return 'saved';
     } catch (error) {
       setSerial((n) => n + 1);
-      return parseAppError(error).code === 'RESET_REQUIRED' ? 'changed' : 'failed';
+      return refusedAs(parseAppError(error).code);
     }
   };
 
@@ -224,7 +241,25 @@ export function useClearing(client: GraphHistoryClearClient | undefined, nameOf:
     `${offeredKeys.join('|')}\u0000${blocked ?? ''}`,
   );
 
-  const named = (plugin: string, connection: string): ChoiceConnection => ({ key: keyOf(plugin, connection), name: nameOf(plugin, connection), id: connection });
+  /** Whether a connection was removed and no plugin lists it. The host's record says a connection was removed until it records again, and a connection a plugin lists again is listed, in its row and in every dialog, whatever the record says. */
+  const goneOf = (plugin: string, connection: string): boolean => entries.get(keyOf(plugin, connection))?.gone === true && nameOf(plugin, connection) === undefined;
+
+  /** The name the dialog says of a connection: its plugin's, or the one a removed connection had when it was removed, and its id when it has neither. */
+  const labelOf = (plugin: string, connection: string): string => {
+    const listed = nameOf(plugin, connection);
+    if (listed !== undefined) {
+      return listed;
+    }
+
+    const held = entries.get(keyOf(plugin, connection));
+    return held?.gone === true && held.name !== '' ? held.name : connection;
+  };
+
+  const named = (plugin: string, connection: string): ChoiceConnection => ({ key: keyOf(plugin, connection), name: labelOf(plugin, connection), id: connection, gone: goneOf(plugin, connection) });
+  const removed = [...entries.values()]
+    .filter(({ pluginID, connection }) => goneOf(pluginID, connection))
+    .map(({ pluginID, connection, name }): RemovedConnection => ({ plugin: pluginID, connection, name: name === '' ? connection : name }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.connection.localeCompare(b.connection));
   return {
     menu: (plugin, connection, name) => {
       const key = keyOf(plugin, connection);
@@ -273,6 +308,7 @@ export function useClearing(client: GraphHistoryClearClient | undefined, nameOf:
       );
     },
     lost: lostAt === '' ? null : <Badge icon="status-warning" tone="warning" label={CLEAR.lost.label} detail={CLEAR.lost.detail(whenText(lostAt))} />,
+    removed,
     notice:
       notice === undefined ? null : (
         <Notice
@@ -296,7 +332,7 @@ export function useClearing(client: GraphHistoryClearClient | undefined, nameOf:
           connection={named(choice.entry.pluginID, choice.entry.connection)}
           plugin={choice.entry.pluginID}
           histories={choice.entry.histories}
-          deleted={choice.entry.removed}
+          begun={choice.entry.begun}
           shared={choice.entry.also.map(({ pluginID, connection }) => named(pluginID, connection))}
           saving={saving === 'dialog'}
           error={failure}

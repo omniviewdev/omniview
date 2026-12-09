@@ -577,6 +577,20 @@ describe('the Graph page while the host has not started to record', () => {
     expect(screen.queryByText('Not recording')).toBeNull();
   });
 
+  it('says in the pane, once, that the history is being cleared, in the one word and with the glyph of a clearing, and not that it is starting or that nothing was recorded yet', async () => {
+    const made = mount();
+    await act(async () => {
+      made.history.calls.info[0]?.resolve(info({ recording: recording({ environment: false, clearing: true, types: [{ type: 'widgets', state: 'starting', partial: false }] }) }));
+      await settle();
+    });
+
+    expect(screen.getAllByText('Clearing'), 'the pane says it, and the rail does not say it twice').toHaveLength(1);
+    expect(screen.queryByText('Starting')).toBeNull();
+    expect(screen.queryByText('Nothing recorded yet')).toBeNull();
+    expect(screen.queryByText('Not recording')).toBeNull();
+    expect(document.querySelector('[data-ov-glyph="loader-circle"]')).not.toBeNull();
+  });
+
   it('says in the pane that it records when the connection is connected, and that it does not record when history is off', async () => {
     const away = mount();
     await act(async () => {

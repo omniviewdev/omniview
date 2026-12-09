@@ -69,10 +69,13 @@ const entry = (connection: string, rest: Partial<GraphHistoryConnectionClear> = 
   histories: 1,
   also: [],
   removed: 0,
+  begun: false,
   finished: '',
   stoppable: false,
   stopping: false,
   compacted: false,
+  gone: false,
+  name: '',
   ...rest,
 });
 const shares = (...connections: string[]) => connections.map((connection) => ({ pluginID: 'acme', connection }));
@@ -287,7 +290,7 @@ describe('clearing the history of a connection from its row', () => {
   });
 
   it('offers Stop beside Retry once the host says the clearing may be stopped, asks in a dialog that says the history is left partly deleted, and sends the stop only when it is confirmed', async () => {
-    const client = clientOf([entry('east', { state: 'clearing', removed: 40, failure: 'unavailable', stoppable: true, also: shares('west') })]);
+    const client = clientOf([entry('east', { state: 'clearing', removed: 40, begun: true, failure: 'unavailable', stoppable: true, also: shares('west') })]);
     const { container } = shown(client);
 
     const stop = await screen.findByRole('button', { name: 'Stop' });
@@ -324,7 +327,7 @@ describe('clearing the history of a connection from its row', () => {
     expectNoProse(container);
   });
 
-  it('says that nothing was deleted yet when the person stops a clearing that has deleted none, and keeps the dialog open with the reason when the stop could not be saved', async () => {
+  it('says that nothing was deleted yet when the person stops a clearing whose history has answered no step, and keeps the dialog open with the reason when the stop could not be saved', async () => {
     const client = clientOf([entry('east', { state: 'clearing', removed: 0, failure: 'unavailable', stoppable: true })]);
     client.stop.mockRejectedValue(new Error('UNAVAILABLE'));
     shown(client);
@@ -338,6 +341,41 @@ describe('clearing the history of a connection from its row', () => {
 
     expect(await screen.findByText('The choice could not be saved.')).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Stop clearing' })).toBeInTheDocument();
+  });
+
+  it('does not say that nothing was deleted once the history answered a step, though the count is zero: it may have deleted rows, and the stop leaves it partly deleted', async () => {
+    shown(clientOf([entry('east', { state: 'clearing', removed: 0, begun: true, failure: 'unavailable', stoppable: true })]));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop clearing' });
+
+    expect(within(dialog).getByText('The history is left partly deleted.')).toBeInTheDocument();
+    expect(within(dialog).queryByText('Nothing was deleted yet, so the history is left as it was.')).toBeNull();
+    expect(within(dialog).getByText('What was deleted stays deleted, and what is left is read again.')).toBeInTheDocument();
+  });
+
+  it('closes the dialog of a stop without a word when the host says the clearing went on since the person looked, and the row shows it going on, since nothing changed in what the connections share', async () => {
+    const client = clientOf([entry('east', { state: 'clearing', removed: 40, failure: 'unavailable', stoppable: true })]);
+    client.stop.mockRejectedValue({ code: 'CONFLICT', title: 'Conflict', message: 'The clearing is going on: it may be stopped when it cannot go on.' });
+    const { container } = shown(client);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Stop' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Stop clearing' });
+    // The loop tried the clearing again meanwhile, and a step succeeded: the host says what it holds to the next look.
+    client.list.mockResolvedValue([entry('east', { state: 'clearing', removed: 90 })]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Stop' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    expect(screen.queryByText('History changed'), 'the connections that share the history did not change, and nothing says so').toBeNull();
+    expect(container.querySelector('[data-ov-part="notice"]')).toBeNull();
+    await waitFor(() => {
+      expect(rowOf('East cluster').querySelector('[data-ov-part="deleted"]')).toHaveTextContent('90 deleted');
+    });
+    expect(screen.queryByRole('button', { name: 'Stop' }), 'it is going on, and is not one to stop').toBeNull();
+    expect(screen.getByRole('img', { name: 'Clearing' })).toBeInTheDocument();
+    expectNoProse(container);
   });
 
   it('draws a clearing that was stopped as partly cleared, with what it deleted and when, the compaction beside it while the files may hold it, and a Clear in its menu', async () => {
@@ -469,6 +507,110 @@ describe('clearing the history of a connection from its row', () => {
 
     cleanup();
     expect(follower.listening()).toEqual({ changes: 0, live: 0 });
+  });
+
+  it('lists a connection that was removed, by the name it had, with the menu that clears its history and no switch, and names it in the dialog of a connection that shares the history', async () => {
+    const client = clientOf([entry('west', { also: shares('gone') }), entry('gone', { gone: true, name: 'Old cluster', also: shares('west') })]);
+    const { container } = shown(client);
+    await controls();
+
+    const row = rowOf('Old cluster');
+    expect(within(screen.getByRole('list', { name: 'Removed connections' })).getByText('Old cluster')).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: 'Removed' })).toBeInTheDocument();
+    expect(within(row).queryByRole('switch'), 'nothing can record for a connection that was removed').toBeNull();
+    expect(within(row).getByText('acme')).toBeInTheDocument();
+    expectNoProse(container);
+
+    // The dialog of the connection that shares the history names the removed one by its name and its id, with the glyph of a connection that is gone, and not by the id alone.
+    const shared = await chooseClear('West cluster');
+    const sharers = within(shared).getByRole('group', { name: 'Also clears for' });
+    expect(sharers).toHaveTextContent('Old cluster (gone)');
+    expect(sharers.querySelector('[data-ov-glyph="circle-dashed"]')).not.toBeNull();
+    expect(sharers.querySelector('[data-ov-glyph="server"]')).toBeNull();
+    fireEvent.click(within(shared).getByRole('button', { name: 'Cancel' }));
+
+    // Its own menu clears it, for the connections the dialog showed, and the dialog says that it was removed.
+    const dialog = await chooseClear('Old cluster');
+    expect(within(dialog).getByText('Old cluster (gone)')).toBeInTheDocument();
+    expect(dialog).toHaveTextContent('Removed connection');
+    expect(within(dialog).getByRole('group', { name: 'Also clears for' })).toHaveTextContent('West cluster');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear' }));
+    await waitFor(() => {
+      expect(client.clear).toHaveBeenCalledExactlyOnceWith({ target: targetOf('gone'), also: shares('west') });
+    });
+  });
+
+  it('draws a removed connection once, as removed, though it is still among the recorded connections, and one that a plugin lists again as listed', async () => {
+    const stillRecorded: RecordedClient = {
+      ...recorded,
+      snapshot: async (): Promise<HostSnapshot> => ({
+        categories: { graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [setting('connections', 'text', 'Recorded connections', '', '[{"plugin":"acme","connection":"west"},{"plugin":"acme","connection":"gone"}]')]) },
+      }),
+    };
+    const client = clientOf([entry('gone', { gone: true, name: 'Old cluster' }), entry('east', { gone: true, name: 'Back again' })]);
+    render(
+      <MenuHost>
+        <GraphHistoryConnections level="h3" settings={stillRecorded} connections={names} access={unread} clear={client} compact={async () => undefined} cost={roomy} />
+      </MenuHost>,
+    );
+    await controls();
+
+    expect(screen.getAllByText('Old cluster')).toHaveLength(1);
+    expect(screen.queryByRole('img', { name: 'Not listed' }), 'it is not one of the recorded connections that no plugin lists: it was removed').toBeNull();
+    expect(screen.queryByText('Back again'), 'East is listed by its plugin again, so it is drawn as listed, by the name its plugin gives it').toBeNull();
+    expect(within(rowOf('East cluster')).getByRole('switch')).toBeInTheDocument();
+    expect(within(rowOf('Old cluster')).getByRole('switch', { name: 'Record history of Old cluster' }), 'it is still among the recorded ones, so it records at once if it comes back, and its switch is there to turn that off').toBeInTheDocument();
+    expect(within(rowOf('East cluster')).queryByRole('img', { name: 'Removed' })).toBeNull();
+  });
+
+  it('draws a connection that a plugin lists again as listed in its own dialog and in the dialogs of the connections that share its history, whatever the host says of it until it records again', async () => {
+    shown(clientOf([entry('west', { also: shares('east') }), entry('east', { gone: true, name: 'Back again', also: shares('west') })]));
+    await controls();
+
+    const shared = await chooseClear('West cluster');
+    const sharers = within(shared).getByRole('group', { name: 'Also clears for' });
+    expect(sharers, 'by the name its plugin gives it, with no id and no mark of a connection that is gone').toHaveTextContent(/^Also clears forEast cluster$/);
+    expect(sharers.querySelector('[data-ov-glyph="server"]')).not.toBeNull();
+    expect(sharers.querySelector('[data-ov-glyph="circle-dashed"]')).toBeNull();
+    fireEvent.click(within(shared).getByRole('button', { name: 'Cancel' }));
+
+    const own = await chooseClear('East cluster');
+    expect(own).toHaveTextContent('East cluster');
+    expect(own).toHaveTextContent('Connection');
+    expect(own).not.toHaveTextContent('Removed connection');
+    expect(own).not.toHaveTextContent('Back again');
+  });
+
+  it('tells a connection that was removed from one of the same name that is there, by the glyph of a removed connection and by its id, in the dialog of a connection that shares the history with both', async () => {
+    const client = clientOf([
+      entry('west', { also: shares('east', 'gone') }),
+      entry('east', { also: shares('gone', 'west') }),
+      entry('gone', { gone: true, name: 'East cluster', also: shares('east', 'west') }),
+    ]);
+    shown(client);
+    await controls();
+
+    const dialog = await chooseClear('West cluster');
+
+    const live = within(dialog).getByText('East cluster (east)').closest('[data-ov-shape="static"]');
+    const removed = within(dialog).getByText('East cluster (gone)').closest('[data-ov-shape="static"]');
+    expect(live?.querySelector('[data-ov-glyph="server"]'), 'the one that is there keeps the glyph of a connection').not.toBeNull();
+    expect(removed?.querySelector('[data-ov-glyph="circle-dashed"]'), 'the one that was removed has the glyph of a removed one').not.toBeNull();
+    const alone = clientOf([entry('west', { also: shares('gone') }), entry('gone', { gone: true, name: 'East cluster', also: shares('west') })]);
+    cleanup();
+    shown(alone);
+    await controls();
+    expect(within(await chooseClear('West cluster')).getByRole('group', { name: 'Also clears for' }), 'a removed connection is told by its id even when no other connection of the dialog has its name').toHaveTextContent('East cluster (gone)');
+  });
+
+  it('says what is being done to the history of a removed connection while it is cleared, with no menu to clear it again', async () => {
+    const { container } = shown(clientOf([entry('gone', { gone: true, name: 'Old cluster', state: 'clearing', removed: 300 })]));
+
+    expect(await screen.findByRole('img', { name: 'Clearing' })).toBeInTheDocument();
+    const row = rowOf('Old cluster');
+    expect(within(row).queryByRole('button', { name: /^More about / })).toBeNull();
+    expect(row.querySelector('[data-ov-part="deleted"]')).toHaveTextContent('300 deleted');
+    expectNoProse(container);
   });
 
   it('offers nothing and asks nothing of the host when it is given no service to clear with', async () => {

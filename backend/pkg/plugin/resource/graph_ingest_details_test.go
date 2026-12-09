@@ -173,8 +173,8 @@ func TestIngestForgetsAConnectionAPersonRemoved(t *testing.T) {
 	})
 	require.Eventually(t, func() bool { _, found := detailsEntryOf(rig.ingest.details, "p1", "conn-1", "pods"); return found }, 10*time.Second, time.Millisecond)
 
-	rig.ingest.connectionRemoved("p1", "conn-1")
-	(*GraphIngest)(nil).connectionRemoved("p1", "conn-1")
+	rig.ingest.connectionRemoved("p1", "conn-1", "Connection one")
+	(*GraphIngest)(nil).connectionRemoved("p1", "conn-1", "")
 
 	_, found := detailsEntryOf(rig.ingest.details, "p1", "conn-1", "pods")
 	assert.False(t, found, "what the record says of a connection that is gone is no longer said")

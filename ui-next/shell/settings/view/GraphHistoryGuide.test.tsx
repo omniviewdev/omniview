@@ -41,6 +41,7 @@ describe('GraphHistoryGuide', () => {
       'Sensitive:',
       'No access:',
       'Can’t record:',
+      'Removed connection:',
       // The clearing of a history: what is deleted while it goes on, what stopped it, what is left in the files, whom a choice is for, where the choice is made, and what a lost record may have lost.
       'Clearing:',
       'Clearing paused:',

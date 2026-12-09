@@ -35,10 +35,13 @@ const clearing = (connection: string, rest: Partial<GraphHistoryConnectionClear>
   histories: 1,
   also: [],
   removed: 0,
+  begun: false,
   finished: '',
   stoppable: false,
   stopping: false,
   compacted: false,
+  gone: false,
+  name: '',
   ...rest,
 });
 
@@ -95,6 +98,7 @@ vi.mock('@omniviewdev/runtime/api', async (importOriginal) => {
         clearing('c3', { state: 'cleared', removed: 12, finished: MARCH, clearable: false }),
         clearing('c4', { state: 'cleared', removed: 40, finished: MARCH, compacted: true, also: [{ pluginID: 'acme', connection: 'c1' }] }),
         clearing('c5', { state: 'stopped', removed: 40, finished: MARCH }),
+        clearing('c6', { gone: true, name: 'Old cluster' }),
       ],
       ClearHistory: async () => clearing('c1', { state: 'clearing' }),
       RecordLoss: async () => ({ unreadable: MARCH }),
@@ -160,7 +164,7 @@ describe('the Resource history page', () => {
     expect(tinted).toEqual(['awaiting']);
     expect(page.querySelector('[data-ov-part="older-row"][data-ov-state="removing"] [data-ov-glyph="pause"]')).not.toBeNull();
     // Every state of the clearing is a line under its connection's row, and the rows that can be cleared have the small control that opens their menu: a mark for each state and no sentence (`expectNoProse(page)` above holds them all).
-    expect(await screen.findAllByRole('button', { name: /^More about / }), 'the history that was cleared and records again can be cleared, as the one nothing was chosen for, and the one that was stopped').toHaveLength(3);
+    expect(await screen.findAllByRole('button', { name: /^More about / }), 'the history that was cleared and records again can be cleared, as the one nothing was chosen for, the one that was stopped, and the one of a connection that was removed').toHaveLength(4);
     expect(screen.queryByRole('button', { name: 'Clear' }), 'no row has a button of its own for it').toBeNull();
     expect([...page.querySelectorAll('[data-ov-part="clear-line"]')].map((line) => line.getAttribute('data-ov-state'))).toEqual(['clearing', 'cleared', 'cleared', 'stopped']);
     expect(page.querySelector('[data-ov-part="clear-line"][data-ov-state="clearing"] [data-ov-glyph="pause"]')).not.toBeNull();
@@ -168,6 +172,9 @@ describe('the Resource history page', () => {
     expect(screen.getByRole('img', { name: 'Partly cleared' })).toBeInTheDocument();
     // The record the host lost is one mark on the section.
     expect(await screen.findAllByRole('img', { name: 'Record lost' })).toHaveLength(1);
+    // A connection that was removed keeps its history, and is listed as removed, by the name it had, with the menu that clears it.
+    expect(within(screen.getByRole('list', { name: 'Removed connections' })).getByText('Old cluster')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More about Old cluster' })).toBeInTheDocument();
     const connections = screen.getByRole('list', { name: 'Connections of acme' });
     const rowOf = (name: string): HTMLElement => within(connections).getByText(name).closest('li') ?? connections;
     expect(within(rowOf('Connection c1')).getByRole('button', { name: 'More about Connection c1' })).toBeInTheDocument();

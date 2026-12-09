@@ -1110,6 +1110,13 @@ export class GraphHistoryConnectionClear {
     "removed": number;
 
     /**
+     * Begun is true when the history has answered a step of the clearing, so that rows of it may have been deleted whatever Removed says: a step may
+     * answer that it deleted none and that more is left, and the count of a step between two is not saved before the next step is. A clearing that has
+     * not begun has deleted nothing, and stopping it leaves the history as it was.
+     */
+    "begun": boolean;
+
+    /**
      * Finished is the instant the host finished clearing the history. It is empty until the state is cleared.
      */
     "finished": graphhistory$0.Instant;
@@ -1137,6 +1144,18 @@ export class GraphHistoryConnectionClear {
      */
     "compacted": boolean;
 
+    /**
+     * Gone is true when a person removed the connection and the host keeps a history it recorded into: its plugin no longer lists it, and a window lists
+     * it as removed, under the name it had, until that history is cleared and no other connection has it. A window that lists the connection itself,
+     * because it was added again, draws it as listed.
+     */
+    "gone": boolean;
+
+    /**
+     * Name is what the connection was called when it was removed. It is empty for a connection that was not, and for one the host knew no name of.
+     */
+    "name": string;
+
     /** Creates a new GraphHistoryConnectionClear instance. */
     constructor($$source: Partial<GraphHistoryConnectionClear> = {}) {
         if (!("pluginID" in $$source)) {
@@ -1160,6 +1179,9 @@ export class GraphHistoryConnectionClear {
         if (!("removed" in $$source)) {
             this["removed"] = 0;
         }
+        if (!("begun" in $$source)) {
+            this["begun"] = false;
+        }
         if (!("finished" in $$source)) {
             this["finished"] = "";
         }
@@ -1171,6 +1193,12 @@ export class GraphHistoryConnectionClear {
         }
         if (!("compacted" in $$source)) {
             this["compacted"] = false;
+        }
+        if (!("gone" in $$source)) {
+            this["gone"] = false;
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
         }
 
         Object.assign(this, $$source);
@@ -2438,6 +2466,14 @@ export class GraphHistoryRecording {
     "cleared": graphhistory$0.Instant;
 
     /**
+     * Clearing is true while a person's choice to clear the history the connection records into is waiting or being done and the connection has no
+     * other history to read: Environment is false then, and no kind of the connection is recorded, until the host has finished. A window says it in place of
+     * "starting": the history is not starting, it is being cleared, and records again when it has been. A connection with another history that is not being
+     * cleared says Environment and not this, and is read from that one.
+     */
+    "clearing": boolean;
+
+    /**
      * Types says, for each type the host decided about, whether it records it, and why not when it does not.
      */
     "types": GraphHistoryRecordedType[];
@@ -2459,6 +2495,9 @@ export class GraphHistoryRecording {
         if (!("cleared" in $$source)) {
             this["cleared"] = "";
         }
+        if (!("clearing" in $$source)) {
+            this["clearing"] = false;
+        }
         if (!("types" in $$source)) {
             this["types"] = [];
         }
@@ -2473,14 +2512,14 @@ export class GraphHistoryRecording {
      * Creates a new GraphHistoryRecording instance from a string or object.
      */
     static createFrom($$source: any = {}): GraphHistoryRecording {
-        const $$createField3_0 = $$createType57;
-        const $$createField4_0 = $$createType5;
+        const $$createField4_0 = $$createType57;
+        const $$createField5_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("types" in $$parsedSource) {
-            $$parsedSource["types"] = $$createField3_0($$parsedSource["types"]);
+            $$parsedSource["types"] = $$createField4_0($$parsedSource["types"]);
         }
         if ("unrecordedRelationships" in $$parsedSource) {
-            $$parsedSource["unrecordedRelationships"] = $$createField4_0($$parsedSource["unrecordedRelationships"]);
+            $$parsedSource["unrecordedRelationships"] = $$createField5_0($$parsedSource["unrecordedRelationships"]);
         }
         return new GraphHistoryRecording($$parsedSource as Partial<GraphHistoryRecording>);
     }

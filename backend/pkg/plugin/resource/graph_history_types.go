@@ -60,6 +60,11 @@ type GraphHistoryRecording struct {
 	// the host kept a record of it. A window that reads it compares it with what it read before: a different instant says that what the
 	// window holds of the history is gone, and that the history is what the connection records from then on.
 	Cleared graphhistory.Instant `json:"cleared"`
+	// Clearing is true while a person's choice to clear the history the connection records into is waiting or being done and the connection has no
+	// other history to read: Environment is false then, and no kind of the connection is recorded, until the host has finished. A window says it in place of
+	// "starting": the history is not starting, it is being cleared, and records again when it has been. A connection with another history that is not being
+	// cleared says Environment and not this, and is read from that one.
+	Clearing bool `json:"clearing"`
 	// Types says, for each type the host decided about, whether it records it, and why not when it does not.
 	Types []GraphHistoryRecordedType `json:"types"`
 	// UnrecordedRelationships lists the relationship types the plugin declares of which the host records no edge: the ones

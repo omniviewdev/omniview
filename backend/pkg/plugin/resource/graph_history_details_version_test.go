@@ -2,6 +2,7 @@ package resource
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,10 +26,27 @@ func versionOneFile(t *testing.T, record *GraphHistoryDetailsRecord) []byte {
 	require.NoError(t, err)
 	var fields map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(raw, &fields))
-	for _, added := range []string{"clears", "histories", "overflowed", "unreadableAt"} {
+	for _, added := range []string{"clears", "histories", "overflowed", "unreadableAt", "removed"} {
 		delete(fields, added)
 	}
 	fields["version"] = json.RawMessage("1")
+	earlier, err := json.Marshal(fields)
+	require.NoError(t, err)
+	return earlier
+}
+
+// versionTwoFile is the file as a host wrote it before it kept removed connections: the same document, of version 2, with none of them.
+func versionTwoFile(t *testing.T, record *GraphHistoryDetailsRecord) []byte {
+	t.Helper()
+	record.mu.Lock()
+	document := record.documentLocked()
+	record.mu.Unlock()
+	raw, err := json.Marshal(document)
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &fields))
+	delete(fields, "removed")
+	fields["version"] = json.RawMessage("2")
 	earlier, err := json.Marshal(fields)
 	require.NoError(t, err)
 	return earlier
@@ -70,6 +88,26 @@ func TestAFileOfTheEarlierVersionIsReadAndTheNextWriteIsOfTheCurrentOne(t *testi
 	assert.Empty(t, again.unreadableSince(), "a file of the earlier version that was read is no record that was lost")
 }
 
+func TestAFileOfTheVersionBeforeRemovedConnectionsIsReadWithItsClearingsAndHistoriesAndTheNextWriteIsOfTheCurrentOne(t *testing.T) {
+	record, root := newDetails(t)
+	recordsInto(record, "acme", "east", "env-1", GraphHistoryDetailsRecorded, "secrets")
+	require.NoError(t, record.claimClear("acme", "east", nil, detailsAt(0)))
+	require.NoError(t, root.WriteFile(graphHistoryDetailsFile, versionTwoFile(t, record), graphHistoryDetailsMode))
+	require.Equal(t, graphHistoryDetailsVersionClears, versionOnDisk(t, root))
+
+	reopened := NewGraphHistoryDetailsRecord(root, logging.NewNop())
+
+	assert.True(t, reopened.clearingIn("env-1"), "the clearing of the earlier version is read: a clearing that was under way is not lost by the new host")
+	assert.Equal(t, []graphhistory.Environment{"env-1"}, historiesKnown(reopened, "acme", "east"), "and the histories a connection recorded into")
+	assert.Equal(t, []string{graphHistoryDetailsFile}, detailsFileNames(t, root), "and the file is not set aside")
+	assert.Empty(t, reopened.unreadableSince())
+
+	reopened.forget("acme", "east", "East cluster", detailsAt(1))
+
+	assert.Equal(t, graphHistoryDetailsVersion, versionOnDisk(t, root), "the next write is of the current version")
+	assert.True(t, clearOfConnection(NewGraphHistoryDetailsRecord(root, logging.NewNop()), "acme", "east").Gone, "which keeps what the earlier version could not")
+}
+
 func TestARecordThatCannotBeReadIsMovedAsideAndTheNewOneSaysWhenItWasFoundAndKeepsSaying(t *testing.T) {
 	root := appstate.NewTestService(t).RootDir()
 	require.NoError(t, root.WriteFile(graphHistoryDetailsFile, []byte(`{"version":1,`), graphHistoryDetailsMode))
@@ -106,6 +144,22 @@ func TestAFileThatIsOfAVersionTheHostDoesNotReadOrHoldsWhatItsVersionCouldNotIsM
 		},
 		"the earlier version with an overflow":                    func(d *detailsDocument) { d.Version, d.Overflowed = 1, []graphhistory.Environment{"env-1"} },
 		"the earlier version with an instant the record was lost": func(d *detailsDocument) { d.Version, d.UnreadableAt = 1, "1700000000000000" },
+		"the version before removed connections with a removed connection": func(d *detailsDocument) {
+			d.Version, d.Removed = graphHistoryDetailsVersionClears, []detailsRemoved{{Plugin: "acme", Connection: "east", Name: "East", At: "1700000000000000"}}
+		},
+		"the earlier version with a removed connection": func(d *detailsDocument) {
+			d.Version, d.Removed = graphHistoryDetailsVersionEarlier, []detailsRemoved{{Plugin: "acme", Connection: "east", Name: "East", At: "1700000000000000"}}
+		},
+		"a removed connection whose name is longer than a name may be": func(d *detailsDocument) {
+			d.Removed = []detailsRemoved{{Plugin: "acme", Connection: "east", Name: strings.Repeat("n", graphhistory.MaxNameBytes+1), At: "1700000000000000"}}
+		},
+		"a removed connection that is listed twice": func(d *detailsDocument) {
+			one := detailsRemoved{Plugin: "acme", Connection: "east", Name: "East", At: "1700000000000000"}
+			d.Removed = []detailsRemoved{one, one}
+		},
+		"a removed connection with no instant": func(d *detailsDocument) {
+			d.Removed = []detailsRemoved{{Plugin: "acme", Connection: "east", Name: "East", At: ""}}
+		},
 	} {
 		record, root := newDetails(t)
 		recordsInto(record, "acme", "east", "env-1", GraphHistoryDetailsRecorded, "secrets")

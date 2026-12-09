@@ -191,6 +191,8 @@ export type GraphHistoryConnectionClear = {
   readonly also: readonly GraphHistoryCoveredConnection[];
   /** The number of rows deleted of the history so far, or in all when the host has finished. */
   readonly removed: number;
+  /** True when the history has answered a step of the clearing, so that it may have deleted rows whatever `removed` says: a step may answer that it deleted none and that more is left, and the count of a step between two is not saved before the next step is. A clearing that has not begun has deleted nothing, and stopping it leaves the history as it was. */
+  readonly begun: boolean;
   /** The instant the host finished clearing the history. Empty until the state is `cleared`. */
   readonly finished: GraphHistoryInstant;
   /** Why a clearing that is not finished stopped. Absent when it did not. */
@@ -201,6 +203,10 @@ export type GraphHistoryConnectionClear = {
   readonly stopping: boolean;
   /** True when the history was compacted after the clearing ended, so that what was deleted is gone from its files too. */
   readonly compacted: boolean;
+  /** True when a person removed the connection and the host keeps a history it recorded into: its plugin no longer lists it, and a window lists it as removed, under `name`, until that history is cleared and no other connection has it. A window that lists the connection itself, because it was added again, draws it as listed. */
+  readonly gone: boolean;
+  /** What the connection was called when it was removed. Empty for a connection that was not, and for one the host knew no name of. */
+  readonly name: string;
 };
 
 /** A person's choice to clear the history a connection recorded into. `also` names the other connections that were shown as sharing it: every one that has it, and no other, or the host refuses the choice and deletes nothing. */
@@ -240,6 +246,8 @@ export type GraphHistoryRecording = {
   readonly environment: boolean;
   /** The instant the person chose to clear the history this connection records into, while it is being cleared and after; empty when none was chosen. A window that drew what it read from the history before this instant draws it no more: the history holds what was recorded since. While the history is being cleared `environment` is false. */
   readonly cleared?: GraphHistoryInstant;
+  /** True while a person's choice to clear the history this connection records into is waiting or being done and the connection has no other history to read: `environment` is false then, and no kind of the connection is recorded, until the host has finished. Say it in place of "starting": the history is not starting, it is being cleared, and records again when it has been. A connection with another history that is not being cleared says `environment`, not this, and is read from that one. */
+  readonly clearing?: boolean;
   readonly types: readonly GraphHistoryRecordedType[];
   /** The relationship types the plugin declares of which the host records no edge: selectors, and ones the plugin resolves itself. */
   readonly unrecordedRelationships: readonly string[];

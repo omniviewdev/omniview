@@ -39,10 +39,13 @@ import (
 const (
 	// graphHistoryDetailsFile is the file of the state root that holds the record.
 	graphHistoryDetailsFile = "graph-history-details.json"
-	// graphHistoryDetailsVersion is the version of the file the host writes. It reads this version and the one before it, and writes this one the
-	// next time it saves, so a file of the earlier version needs no step of its own. Another version is not read: the file is moved aside, as one that
+	// graphHistoryDetailsVersion is the version of the file the host writes. It reads this version and the two before it, and writes this one the
+	// next time it saves, so a file of an earlier version needs no step of its own. Another version is not read: the file is moved aside, as one that
 	// cannot be read is, which is what a build that knows an earlier version of the file does with this one.
-	graphHistoryDetailsVersion = 2
+	graphHistoryDetailsVersion = 3
+	// graphHistoryDetailsVersionClears is the version a host wrote before it kept the connections a person removed that had recorded into a history.
+	// A file of it holds none of them, and a file that says it is of this version and holds some is not one a host wrote.
+	graphHistoryDetailsVersionClears = 2
 	// graphHistoryDetailsVersionEarlier is the version a host wrote before it kept which histories a connection recorded into and the clearings of
 	// them. A file of it holds none of that, and a file that says it is of this version and holds some is not one a host wrote.
 	graphHistoryDetailsVersionEarlier = 1
@@ -62,6 +65,8 @@ const (
 	graphHistoryDetailsHistories = 4096
 	// graphHistoryDetailsOverflowed is how many histories the record keeps that it could not name every connection of.
 	graphHistoryDetailsOverflowed = graphHistoryDetailsHistories
+	// graphHistoryDetailsRemoved is how many removed connections the record keeps with the histories they recorded into (see detailsRemoved).
+	graphHistoryDetailsRemoved = 256
 	// graphHistoryDetailsClears is how many histories the record keeps a clearing of: one for each, the last. A history that is cleared
 	// again replaces its entry, and past the limit the entries that ended are dropped, the oldest first.
 	graphHistoryDetailsClears = 1024
@@ -170,6 +175,8 @@ type detailsDocument struct {
 	Clears      []detailsClear             `json:"clears"`
 	Histories   []detailsHistory           `json:"histories"`
 	Overflowed  []graphhistory.Environment `json:"overflowed"`
+	// Removed are the connections a person removed that had recorded into a history, which stay until the history is cleared.
+	Removed []detailsRemoved `json:"removed"`
 	// UnreadableAt is the instant the host found the record before this one unreadable and began this one, which it moved the old one aside from. A clearing
 	// that was under way, and a choice about older details, may have been lost with it.
 	UnreadableAt graphhistory.Instant `json:"unreadableAt,omitempty"`
@@ -221,6 +228,8 @@ type GraphHistoryDetailsRecord struct {
 	notify func()
 	// changed says that the record changed under the lock that is held: unlock tells notify.
 	changed bool
+	// removed is the connections a person removed that still have a pair with a history, by the connection: what a window lists them by. It is in the file.
+	removed map[detailsCover]detailsRemoved
 }
 
 // NewGraphHistoryDetailsRecord opens the record in the state root. A file that cannot be read is moved aside, never copied:
@@ -230,7 +239,7 @@ func NewGraphHistoryDetailsRecord(root *appstate.ScopedRoot, log logging.Logger)
 	record := &GraphHistoryDetailsRecord{
 		root: root, log: log, mu: sync.Mutex{}, entries: make(map[detailsKey]*detailsEntry), questions: make(map[populationKey]*detailsQuestion),
 		clears: make(map[graphhistory.Environment]*detailsClear), histories: make(map[detailsHistory]struct{}), compactedAt: "", clearingNow: atomic.Pointer[clearingSet]{},
-		overflowed: make(map[graphhistory.Environment]struct{}), untracked: false, unreadableAt: "", notify: nil, changed: false,
+		overflowed: make(map[graphhistory.Environment]struct{}), untracked: false, unreadableAt: "", notify: nil, changed: false, removed: make(map[detailsCover]detailsRemoved),
 	}
 	if root == nil {
 		return record
@@ -239,6 +248,7 @@ func NewGraphHistoryDetailsRecord(root *appstate.ScopedRoot, log logging.Logger)
 		record.entries, record.questions, record.clears, record.compactedAt = make(map[detailsKey]*detailsEntry), make(map[populationKey]*detailsQuestion), make(map[graphhistory.Environment]*detailsClear), ""
 		record.histories = make(map[detailsHistory]struct{})
 		record.overflowed = make(map[graphhistory.Environment]struct{})
+		record.removed = make(map[detailsCover]detailsRemoved)
 		// The host cannot know which histories were being cleared, and it does not hold them all closed on the chance: it says that the record was lost.
 		record.unreadableAt = graphhistory.InstantOf(time.Now())
 		_, quarantineErr := root.Quarantine(graphHistoryDetailsFile)
@@ -273,31 +283,58 @@ func (d *GraphHistoryDetailsRecord) load() error {
 	if len(raw) > graphHistoryDetailsFileBytes {
 		return errDetailsRecord
 	}
+	repaired, err := d.adopt(raw)
+	if err != nil {
+		return err
+	}
+	if repaired > 0 {
+		// What was repaired is written as it is now, so that the next start reads what this host would have written.
+		d.log.Warnw(context.Background(), "graph history repaired its record of clearings that had ended", "repaired", repaired)
+		d.saveQuietLocked()
+	}
+	return nil
+}
+
+// adopt takes the record that the bytes of a file hold, and says how many clearings it repaired (see detailsClear.repaired). A record it cannot read is
+// refused whole, and the one the host has is as it was.
+func (d *GraphHistoryDetailsRecord) adopt(raw []byte) (int, error) {
 	var document detailsDocument
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
-	if err = decoder.Decode(&document); err != nil {
-		return err
+	if err := decoder.Decode(&document); err != nil {
+		return 0, err
 	}
-	if _, err = decoder.Token(); !errors.Is(err, io.EOF) {
-		return errDetailsRecord
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return 0, errDetailsRecord
+	}
+	repaired := 0
+	for i := range document.Clears {
+		if document.Clears[i].repaired() {
+			repaired++
+		}
 	}
 	entries, questions, clears, err := recordOf(&document)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	histories, err := historiesOf(&document)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	overflowed, err := overflowedOf(&document)
 	if err != nil {
-		return err
+		return 0, err
+	}
+	removed, err := removedOf(&document)
+	if err != nil {
+		return 0, err
 	}
 	d.entries, d.questions, d.clears, d.histories, d.overflowed, d.compactedAt = entries, questions, clears, histories, overflowed, document.CompactedAt
 	d.unreadableAt = document.UnreadableAt
+	d.removed = removed
+	d.pruneRemovedLocked()
 	d.publishClearingLocked()
-	return nil
+	return repaired, nil
 }
 
 // recordOf checks a document and returns what it holds.
@@ -342,14 +379,16 @@ func recordOf(document *detailsDocument) (map[detailsKey]*detailsEntry, map[popu
 	return entries, questions, clears, nil
 }
 
-// readableVersion reports whether the host reads a document of its version: the current one, and the one before it, which had none of what the clearings
-// added.
+// readableVersion reports whether the host reads a document of its version: the current one, and the ones before it, which had none of what the later
+// versions added.
 func readableVersion(document *detailsDocument) bool {
 	switch document.Version {
 	case graphHistoryDetailsVersion:
 		return true
+	case graphHistoryDetailsVersionClears:
+		return len(document.Removed) == 0
 	case graphHistoryDetailsVersionEarlier:
-		return len(document.Clears) == 0 && len(document.Histories) == 0 && len(document.Overflowed) == 0 && document.UnreadableAt == ""
+		return len(document.Clears) == 0 && len(document.Histories) == 0 && len(document.Overflowed) == 0 && document.UnreadableAt == "" && len(document.Removed) == 0
 	}
 	return false
 }
@@ -415,6 +454,7 @@ func (d *GraphHistoryDetailsRecord) documentLocked() detailsDocument {
 	document := detailsDocument{
 		Version: graphHistoryDetailsVersion, CompactedAt: d.compactedAt, Connections: make([]detailsConnection, 0, len(byConnection)), Questions: make([]detailsQuestion, 0, len(d.questions)),
 		Clears: make([]detailsClear, 0, len(d.clears)), Histories: make([]detailsHistory, 0, len(d.histories)), Overflowed: environmentsOf(d.overflowed), UnreadableAt: d.unreadableAt,
+		Removed: make([]detailsRemoved, 0, len(d.removed)),
 	}
 	for pair, types := range byConnection {
 		slices.SortFunc(types, func(a, b detailsEntry) int { return cmp.Compare(a.Type, b.Type) })
@@ -439,6 +479,12 @@ func (d *GraphHistoryDetailsRecord) documentLocked() detailsDocument {
 	slices.SortFunc(document.Histories, func(a, b detailsHistory) int {
 		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection), cmp.Compare(a.Environment, b.Environment))
 	})
+	for _, one := range d.removed {
+		document.Removed = append(document.Removed, one)
+	}
+	slices.SortFunc(document.Removed, func(a, b detailsRemoved) int {
+		return cmp.Or(cmp.Compare(a.Plugin, b.Plugin), cmp.Compare(a.Connection, b.Connection))
+	})
 	return document
 }
 
@@ -458,7 +504,7 @@ func (d *GraphHistoryDetailsRecord) withinLimitsLocked() bool {
 	for key := range d.entries {
 		connections[[2]string{key.plugin, key.connection}]++
 	}
-	if len(connections) > graphHistoryDetailsConnections || len(d.questions) > graphHistoryDetailsQuestions || len(d.clears) > graphHistoryDetailsClears || len(d.histories) > graphHistoryDetailsHistories || len(d.overflowed) > graphHistoryDetailsOverflowed {
+	if len(connections) > graphHistoryDetailsConnections || len(d.questions) > graphHistoryDetailsQuestions || len(d.clears) > graphHistoryDetailsClears || len(d.histories) > graphHistoryDetailsHistories || len(d.overflowed) > graphHistoryDetailsOverflowed || len(d.removed) > graphHistoryDetailsRemoved {
 		return false
 	}
 	for _, types := range connections {
@@ -506,7 +552,9 @@ func (d *GraphHistoryDetailsRecord) trimLocked() bool {
 			changed = true
 		}
 	}
-	return d.trimClearsLocked() || changed
+	removed := d.trimRemovedLocked()
+	cleared := d.trimClearsLocked()
+	return removed || cleared || changed
 }
 
 func comparePopulations(a, b populationKey) int {

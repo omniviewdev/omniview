@@ -204,7 +204,7 @@ func graphHistoryLocator(target GraphHistoryTarget, provider string, environment
 // recording says what the host records of a connection whose recording is on, for Info. It reads what the connection
 // decided last and what its sources are doing, and starts nothing.
 func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecording {
-	recording := &GraphHistoryRecording{Connected: false, Environment: false, Cleared: "", Types: []GraphHistoryRecordedType{}, UnrecordedRelationships: []string{}}
+	recording := &GraphHistoryRecording{Connected: false, Environment: false, Cleared: "", Clearing: false, Types: []GraphHistoryRecordedType{}, UnrecordedRelationships: []string{}}
 	if g == nil {
 		return recording
 	}
@@ -216,6 +216,8 @@ func (g *GraphIngest) recording(pluginID, connection string) *GraphHistoryRecord
 	outdated := held.planOutdated()
 	recording.Connected = true
 	recording.Environment, recording.Cleared = g.openEnvironment(handles), g.clearedIn(handles)
+	// A connection that has a history that is open reads it, whatever is done to another history it has: it is not one whose history is being cleared.
+	recording.Clearing = !recording.Environment && g.clearingAny(handles)
 	for _, t := range plan.types {
 		state := GraphHistoryTypeStarting
 		var older *GraphHistoryOlderDetails

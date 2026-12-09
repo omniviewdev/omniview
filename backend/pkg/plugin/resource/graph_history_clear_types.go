@@ -48,6 +48,10 @@ type GraphHistoryConnectionClear struct {
 	Also []GraphHistoryCoveredConnection `json:"also"`
 	// Removed is the number of rows the host has deleted of the history so far, or in all when it has finished.
 	Removed int `json:"removed"`
+	// Begun is true when the history has answered a step of the clearing, so that rows of it may have been deleted whatever Removed says: a step may
+	// answer that it deleted none and that more is left, and the count of a step between two is not saved before the next step is. A clearing that has
+	// not begun has deleted nothing, and stopping it leaves the history as it was.
+	Begun bool `json:"begun"`
 	// Finished is the instant the host finished clearing the history. It is empty until the state is cleared.
 	Finished graphhistory.Instant `json:"finished"`
 	// Failure says why a clearing that is not finished stopped, and is empty when it did not.
@@ -61,6 +65,12 @@ type GraphHistoryConnectionClear struct {
 	// Compacted is true when the history was compacted after the clearing ended, so that what was deleted is gone from its files too.
 	// Until then it may remain there, in pages that the history reuses, and a person who wants it gone from the disk compacts the history.
 	Compacted bool `json:"compacted"`
+	// Gone is true when a person removed the connection and the host keeps a history it recorded into: its plugin no longer lists it, and a window lists
+	// it as removed, under the name it had, until that history is cleared and no other connection has it. A window that lists the connection itself,
+	// because it was added again, draws it as listed.
+	Gone bool `json:"gone"`
+	// Name is what the connection was called when it was removed. It is empty for a connection that was not, and for one the host knew no name of.
+	Name string `json:"name"`
 }
 
 // GraphHistoryClearRequest is a person's choice to clear the history a connection records into. The connections it names are the ones

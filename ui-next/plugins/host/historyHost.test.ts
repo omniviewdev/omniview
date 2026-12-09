@@ -357,6 +357,25 @@ describe('what the handle tells of the history', () => {
     expect(window.asked[0]?.request).toEqual({ pluginID: PLUGIN, route: { connection: NORTH } });
   });
 
+  it('tells a plugin that the history of its connection is being cleared, in what is recorded of the connection, so that it does not say the history is starting', async () => {
+    const window = made();
+    const handle = must(window.handle());
+    const read = handle.info();
+    await flush();
+    const recording = { connected: true, environment: false, cleared: '5', clearing: true, types: [], unrecordedRelationships: [] } as const;
+    window.asked[0]?.answer.resolve({
+      available: true,
+      version: 'implementation 10',
+      usage: { fileBytes: 10, logBytes: 1, usedBytes: 11, freeBytes: 100, historyStart: '5' },
+      historyStart: '5',
+      settings: [],
+      neighbourhoodDepth: 2,
+      recording,
+    } as never);
+
+    expect(await read).toEqual({ available: true, historyStart: '5', neighbourhoodDepth: 2, recording });
+  });
+
   it('says why the history cannot be served when it cannot', async () => {
     const window = made();
     const handle = must(window.handle());

@@ -231,6 +231,27 @@ func TestGraphHistoryTrimsAHistoryYoungerThanItsRetentionFromItsFirstWrite(t *te
 	assert.Equal(t, graphhistory.InstantOf(retention), empty.backend.requests[0].Horizon, "a history that has recorded nothing has no start to reckon a share from")
 }
 
+// Removing a connection ends what its history covers and deletes none of it, and the last state seen of what it recorded does not expire: that the retention
+// has deleted everything that ended before the removal does not say that nothing of the connection is left, so it stays listed under its name.
+func TestARemovedConnectionStaysListedWithItsNameWhenTheRetentionHasDeletedWhatEndedBeforeItsRemoval(t *testing.T) {
+	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
+	details := NewGraphHistoryDetailsRecord(nil, logging.NewNop())
+	rig.ingest.details = details
+	now := maintenanceNow()
+	recordsInto(details, "acme", "east", "env-shared", GraphHistoryDetailsRecorded, "secrets")
+	recordsInto(details, "acme", "west", "env-shared", GraphHistoryDetailsRecorded, "secrets")
+	details.forget("acme", "east", "East cluster", now.AddDate(0, 0, -400))
+	rig.backend.script = []graphhistory.ExpireResult{{Removed: 10, More: false}}
+
+	rig.service.trim(context.Background())
+
+	require.Equal(t, []string{"expire"}, rig.backend.called(), "the control: the deletion of what the retention keeps ran to its end")
+	listed := details.clearListing()
+	assert.True(t, isListed(listed, "acme", "east"), "what it recorded is not gone because it was removed long ago")
+	assert.Equal(t, "East cluster", clearListed(listed, "acme", "east").Name)
+	assert.Len(t, clearListed(listed, "acme", "west").Also, 1, "and a connection that shares its history is told of it")
+}
+
 func TestGraphHistoryLetsTheSinkRecordAgainAfterItFreedRoom(t *testing.T) {
 	rig := newMaintenanceRig(t, maintenanceSettings{retentionDays: 30, maxSize: 1 << 30}, invocation.NewScope(invocation.TrustedUI))
 	rig.backend.usage = graphhistory.Usage{UsedBytes: 1, HistoryStart: graphhistory.InstantOf(maintenanceNow().AddDate(0, 0, -90))}

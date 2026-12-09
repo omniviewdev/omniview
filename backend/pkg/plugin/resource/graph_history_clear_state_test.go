@@ -468,7 +468,6 @@ func TestAFileWhoseClearingsTheHostCouldNotHaveWrittenIsMovedAsideAndTheHostStar
 		"a failure that is not one":       func() []detailsClear { c := valid(); c.Failure = "sad"; return []detailsClear{c} },
 		"a clearing that ended with none": func() []detailsClear { c := ended(); c.Finished = ""; return []detailsClear{c} },
 		"a clearing under way that ended": func() []detailsClear { c := valid(); c.Finished = "1700000000000002"; return []detailsClear{c} },
-		"a clearing that ended failing":   func() []detailsClear { c := ended(); c.Failure = GraphHistoryRemovalFailed; return []detailsClear{c} },
 		"one history twice":               func() []detailsClear { return []detailsClear{valid(), ended()} },
 		"a cover with no connection": func() []detailsClear {
 			c := valid()
@@ -557,8 +556,9 @@ func TestAClearingOutlivesTheConnectionThatChoseItAndTheRecordForgetsOnlyTheConn
 	recordsInto(record, "acme", "west", "env-1", GraphHistoryDetailsRecorded, "secrets")
 	require.NoError(t, record.claimClear("acme", "east", coversOf("acme/west"), detailsAt(0)))
 
-	record.forget("acme", "east")
-	record.forget("acme", "west")
+	record.forget("acme", "east", "East cluster", detailsAt(1))
+	record.forget("acme", "west", "West cluster", detailsAt(1))
+	assert.Len(t, record.clearListing(), 2, "the removed connections are listed while the history they recorded is being cleared")
 
 	assert.True(t, record.clearingIn("env-1"), "a connection that a person removed meanwhile changes nothing of the clearing of its history")
 	pass, pending := record.nextClear(nil)
@@ -595,11 +595,13 @@ func TestTheRecordKeepsWhichHistoriesAConnectionRecordedIntoWhateverItsRecording
 	assert.True(t, reopened.clearingIn("env-1"))
 	assert.True(t, reopened.clearingIn("env-2"))
 
-	reopened.forget("acme", "east")
-	assert.Empty(t, historiesKnown(reopened, "acme", "east"), "a connection that is removed is forgotten")
-	assert.Empty(t, reopened.clearListing(), "and listed no more")
+	reopened.forget("acme", "east", "East cluster", detailsAt(2))
+	assert.Equal(t, []graphhistory.Environment{"env-1", "env-2"}, historiesKnown(reopened, "acme", "east"), "a connection that is removed keeps the histories it recorded into: they are there to clear")
+	removed := clearOfConnection(reopened, "acme", "east")
+	assert.True(t, removed.Gone)
+	assert.Equal(t, "East cluster", removed.Name)
 	assert.True(t, reopened.clearingIn("env-1"), "while what was chosen for its history goes on")
-	assert.Empty(t, historiesKnown(NewGraphHistoryDetailsRecord(root, logging.NewNop()), "acme", "east"), "and a restart does not bring it back")
+	assert.Equal(t, removed, clearOfConnection(NewGraphHistoryDetailsRecord(root, logging.NewNop()), "acme", "east"), "and a restart does not forget it")
 }
 
 func TestAClearingEndsWhatTheRecordKnowsOfTheHistoryAndKeepsWhatItSaysForTheConnectionsItWasFor(t *testing.T) {

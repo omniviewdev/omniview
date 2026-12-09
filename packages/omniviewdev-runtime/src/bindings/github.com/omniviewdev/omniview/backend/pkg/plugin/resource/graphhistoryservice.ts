@@ -260,8 +260,8 @@ export function Statement(request: $models.GraphHistoryStatementRequest): $Cance
  * written before it returns, and the history stays closed until the loop has told the history to abandon the clearing and it has answered, which
  * is at once when it can and at the first look when it cannot, so that a history that still hides what it holds is never opened to the host's reads.
  * Then the history is open again as it is: what the clearing had deleted stays deleted, what it had not is read, and recording goes on, which the
- * record says as a clearing that stopped, with the count of what was deleted. A clearing that is going on, or none, is refused. It answers what stands of
- * the connection after the choice.
+ * record says as a clearing that stopped, with the count of what was deleted. A clearing that is going on is refused as a conflict, and none as not found.
+ * It answers what stands of the connection after the choice.
  */
 export function StopClearing(target: $models.GraphHistoryTarget): $CancellablePromise<$models.GraphHistoryConnectionClear> {
     return $Call.ByID(4008518267, target).then(($result: any) => {

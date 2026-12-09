@@ -188,12 +188,33 @@ func TestAStopThatIsAskedBeforeTheClearingHasFailedEnoughIsRefusedAndChangesNoth
 
 	_, err := rig.service.StopClearing(ctx, clearRequestOf("acme", "east").Target)
 
-	assert.Equal(t, "RESET_REQUIRED", codeOf(t, err), "the window looked at a clearing that has failed since")
+	assert.Equal(t, "CONFLICT", codeOf(t, err), "the clearing went on since the window looked: that is not a change of the connections that share the history, and a window does not say so")
 	assert.False(t, rig.state(t, "env-1").Stop)
 	_, err = rig.service.StopClearing(ctx, clearRequestOf("acme", "west").Target)
 	assert.Equal(t, "NOT_FOUND", codeOf(t, err), "and a connection with no clearing has none to stop")
 	_, err = rig.service.StopClearing(ctx, clearRequestOf("acme", "").Target)
 	assert.Equal(t, "INVALID_REQUEST", codeOf(t, err))
+}
+
+func TestAStopConfirmedAfterTheLoopTriedTheClearingAgainAndItWentOnIsRefusedAsAConflictAndChangesNothing(t *testing.T) {
+	rig := clearingThatFailed(t, graphHistoryClearStopAfter)
+	ctx := context.Background()
+	listed, err := rig.service.ListClearable(ctx)
+	require.NoError(t, err)
+	require.True(t, listed[0].Stoppable, "the window offered Stop")
+	// The loop tries the clearing again on its own, as it does after a wait, and the step succeeds, before the person confirms.
+	pass, found := rig.details.nextClear(nil)
+	require.True(t, found)
+	require.True(t, stepClear(rig.details, pass, 50, false, rig.clock.Now()))
+	for len(rig.service.maintenance.wake) > 0 {
+		<-rig.service.maintenance.wake
+	}
+
+	_, err = rig.service.StopClearing(ctx, clearRequestOf("acme", "east").Target)
+
+	assert.Equal(t, "CONFLICT", codeOf(t, err), "the clearing goes on, which is not what a window says of a change of the connections that share the history")
+	assert.False(t, rig.state(t, "env-1").Stop, "and nothing was chosen")
+	assert.Empty(t, rig.service.maintenance.wake, "nor the loop woken")
 }
 
 func TestAStopIsMadeWhileTheHistoryIsUnavailableAndTheHistoryIsAbandonedWhenItCanBe(t *testing.T) {
@@ -278,4 +299,76 @@ func TestOnlyAWindowOfTheHostMayStopAClearing(t *testing.T) {
 		assert.False(t, rig.state(t, "env-1").Stop, name+": and nothing was chosen")
 		assert.Empty(t, rig.service.maintenance.wake, name+": nor the loop woken")
 	}
+}
+
+func TestAClearingThatAPersonStoppedBeforeItDeletedARowLeavesTheHistoryAsItWasAndNoConnectionIsToldOfAClearing(t *testing.T) {
+	record, root := newDetails(t)
+	recordsInto(record, "acme", "east", "env-1", GraphHistoryDetailsRecorded, "pods")
+	recordsInto(record, "acme", "west", "env-1", GraphHistoryDetailsRecorded, "pods")
+	require.NoError(t, record.claimClear("acme", "east", coversOf("acme/west"), detailsAt(0)))
+	record.clearFailedAll()
+	require.NoError(t, record.claimStop("acme", "east"))
+	pass, found := record.nextClear(nil)
+	require.True(t, found)
+	require.True(t, pass.stop)
+
+	require.Equal(t, steppedKept, record.clearStopped(pass, detailsAt(5)))
+
+	assert.False(t, record.clearingIn("env-1"), "the history is open again")
+	for _, name := range []string{"east", "west"} {
+		view := clearOfConnection(record, "acme", name)
+		assert.Equal(t, GraphHistoryClearIdle, view.State, name+": nothing was deleted, so the history is as it was, and no state says otherwise")
+		assert.Zero(t, view.Removed, name)
+		assert.Empty(t, view.Finished, name)
+		assert.False(t, view.Stoppable, name)
+		assert.True(t, view.Clearable, name+": and a person may still choose to clear it")
+		assert.Equal(t, 1, view.Histories, name)
+	}
+	held, kept := clearStateOf(record, "env-1")
+	require.True(t, kept, "the record keeps the attempt for itself")
+	assert.Equal(t, GraphHistoryClearStopped, held.State)
+	assert.Equal(t, record.clearListing(), NewGraphHistoryDetailsRecord(root, logging.NewNop()).clearListing(), "and a restart says the same")
+
+	require.NoError(t, record.claimClear("acme", "east", coversOf("acme/west"), detailsAt(6)), "a person who chooses again begins a clearing of its own")
+	assert.Equal(t, GraphHistoryClearing, clearOfConnection(record, "acme", "east").State)
+}
+
+func TestAClearingThatAPersonStoppedAfterAStepWasAnsweredIsToldOfWhateverItsCountSays(t *testing.T) {
+	record, _ := newDetails(t)
+	recordsInto(record, "acme", "east", "env-1", GraphHistoryDetailsRecorded, "pods")
+	require.NoError(t, record.claimClear("acme", "east", nil, detailsAt(0)))
+	pass, found := record.nextClear(nil)
+	require.True(t, found)
+	// The first step answers that it deleted none and that more is left, which the history may; later steps deleted rows whose counts a restart lost.
+	require.True(t, stepClear(record, pass, 0, false, detailsAt(1)))
+	record.clearFailedAll()
+	require.NoError(t, record.claimStop("acme", "east"))
+	next, found := record.nextClear(nil)
+	require.True(t, found)
+	require.True(t, next.stop)
+	require.Equal(t, steppedKept, record.clearStopped(next, detailsAt(5)))
+
+	view := clearOfConnection(record, "acme", "east")
+
+	assert.Equal(t, GraphHistoryClearStopped, view.State, "a step was answered, so rows may have been deleted, whatever the count says")
+	assert.Zero(t, view.Removed)
+	assert.Equal(t, graphhistory.InstantOf(detailsAt(5)), view.Finished)
+	assert.True(t, view.Clearable, "and a person may choose to clear it again")
+}
+
+// A person who is asked whether to stop a clearing is told that nothing was deleted only when it is so, and the count says no such thing: a step may answer
+// that it deleted none and that more is left. So the listing says whether the history has answered a step.
+func TestAClearingSaysItHasBegunOnceTheHistoryAnsweredAStepWhateverTheCountSays(t *testing.T) {
+	record, _ := newDetails(t)
+	recordsInto(record, "acme", "east", "env-1", GraphHistoryDetailsRecorded, "pods")
+	require.NoError(t, record.claimClear("acme", "east", nil, detailsAt(0)))
+	assert.False(t, clearOfConnection(record, "acme", "east").Begun, "chosen, and the history was not asked to delete anything yet")
+
+	pass, found := record.nextClear(nil)
+	require.True(t, found)
+	require.True(t, stepClear(record, pass, 0, false, detailsAt(1)))
+
+	view := clearOfConnection(record, "acme", "east")
+	assert.True(t, view.Begun, "the history answered a step, which may have deleted rows whatever it counted")
+	assert.Zero(t, view.Removed)
 }

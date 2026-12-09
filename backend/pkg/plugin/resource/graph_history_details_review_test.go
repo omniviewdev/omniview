@@ -375,7 +375,7 @@ func TestAConnectionThatAPersonRemovedIsNoLongerNamedInTheQuestionsItCovered(t *
 	record.observe("acme", "west", seenIn("env-1", GraphHistoryDetailsSensitive), detailsAt(11))
 	require.Len(t, record.olderOf("acme", "east", "secrets").Also, 1, "the control: each connection names the other")
 
-	record.forget("acme", "west")
+	record.forget("acme", "west", "", detailsAt(30))
 
 	east := record.olderOf("acme", "east", "secrets")
 	require.NotNil(t, east, "the question is about the history, and the details are still in it")

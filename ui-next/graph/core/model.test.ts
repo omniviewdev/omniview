@@ -87,6 +87,20 @@ describe('the access to a connection’s history', () => {
     expect(starting.host.calls.neighbourhood).toHaveLength(0);
   });
 
+  it('says the history is being cleared, and not that it is starting, while the host says a person chose to clear it, and asks again until it is open', async () => {
+    const made = await opened({}, info({ recording: recording({ environment: false, clearing: true, cleared: '1772366400000000' }) }));
+    expect(made.model.getSnapshot().access.kind).toBe('clearing');
+    expect(made.host.calls.neighbourhood).toHaveLength(0);
+
+    made.timers.tick(1);
+    expect(made.host.calls.info, 'it asks again every few seconds, as it does while a history starts').toHaveLength(2);
+    made.host.calls.info[1]?.resolve(info());
+    await settle();
+
+    expect(made.model.getSnapshot().access.kind).toBe('ready');
+    expect(made.host.calls.neighbourhood).toHaveLength(1);
+  });
+
   it('asks again every few seconds while the history is starting, and reads the graph when it has started', async () => {
     const made = await opened({}, info({ recording: recording({ environment: false }) }));
     made.timers.tick(1);

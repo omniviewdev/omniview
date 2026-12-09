@@ -152,6 +152,11 @@ func (s *GraphHistoryService) maintain(ctx context.Context, done chan struct{}) 
 			// A clearing or a removal gave the loop back after its budget: the retention and the size limit were looked at, and it goes on after the shortest pause.
 			wait = graphHistoryPauseLeast
 		}
+		// A clearing whose last look failed is tried again on its own, sooner than the next look and after longer each time it fails again (see
+		// graphHistoryClearRetryFirst): a lock or a slow disk goes away without a person pressing Retry.
+		if retry := s.details().clearRetryIn(); retry > 0 && retry < wait {
+			wait = retry
+		}
 	}
 }
 

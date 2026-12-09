@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/omniviewdev/omniview/backend/pkg/graphhistory"
@@ -49,6 +50,12 @@ type ingestConnection struct {
 	// environment the history named for each. They say what a read may reach and what Info tells a window.
 	plan    ingestPlan
 	handles map[string]graphhistory.Environment
+	// removing is set while a person removes the connection: what its sources read is then refused, which is the end of the removal and no warning.
+	removing atomic.Bool
+	// noting is held while a decision of the connection tells the record of the details what it decided, and by the removal while it takes the connection out of
+	// the record: a decision that was under way when the connection was removed is finished with the record before the removal forgets the connection, or finds the
+	// connection ended and writes nothing, so it never puts back what the removal forgot.
+	noting sync.Mutex
 }
 
 // newConnection prepares the work for a connection. The caller starts it.
@@ -57,7 +64,7 @@ func (g *GraphIngest) newConnection(key ingestConnectionKey) *ingestConnection {
 	return &ingestConnection{
 		ingest: g, key: key, ctx: ctx, cancel: cancel, poke: make(chan struct{}, 1), mu: sync.Mutex{}, revision: "", outdated: false,
 		sources: make(map[string]*ingestSource), environments: make(map[string]graphhistory.Environment), retired: make(map[string][]string),
-		plan: ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, handles: nil,
+		plan: ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, handles: nil, removing: atomic.Bool{}, noting: sync.Mutex{},
 	}
 }
 
@@ -389,6 +396,12 @@ func (c *ingestConnection) noteDetails(plan ingestPlan, environments map[string]
 	for _, t := range plan.types {
 		seen = append(seen, detailsSeen{typ: t.typ, name: clampText(plan.names[t.typ], graphhistory.MaxNameBytes), environment: environments[t.typ], mode: t.details})
 	}
+	c.noting.Lock()
+	defer c.noting.Unlock()
+	// A connection that ended while it decided, as one does when a person removes it, tells the record nothing: the record forgot it, or is about to.
+	if c.ctx.Err() != nil {
+		return
+	}
 	c.ingest.details.observe(c.key.pluginID, c.key.connection, seen, c.ingest.recordedNow())
 }
 
@@ -404,12 +417,43 @@ func (g *GraphIngest) recordedNow() time.Time {
 	return g.clock.Now()
 }
 
-// connectionRemoved says that a person removed a connection: the record forgets it, so that no question names it.
-func (g *GraphIngest) connectionRemoved(pluginID, connection string) {
+// connectionRemoving says that a person is removing a connection: its sources end with what the plugin then says of a connection it no longer has,
+// which is the end of the removal and no warning to write for each type the connection followed.
+func (g *GraphIngest) connectionRemoving(pluginID, connection string) {
 	if g == nil {
 		return
 	}
-	g.details.forget(pluginID, connection)
+	if held := g.connection(pluginID, connection); held != nil {
+		held.removing.Store(true)
+	}
+}
+
+// connectionKept says that the removal failed: the connection is as it was, and what ends its sources is something to warn of again.
+func (g *GraphIngest) connectionKept(pluginID, connection string) {
+	if g == nil {
+		return
+	}
+	if held := g.connection(pluginID, connection); held != nil {
+		held.removing.Store(false)
+	}
+}
+
+// connectionRemoved says that a person removed a connection, and what it was called: the record forgets it, so that no question names it, and keeps the
+// histories it recorded into, listed under that name, for as long as they are there to clear. One line says that the ingest stopped following it, at the level of
+// what happened: a person's choice, and said once the removal is known to have succeeded.
+func (g *GraphIngest) connectionRemoved(pluginID, connection, name string) {
+	if g == nil {
+		return
+	}
+	// A removed connection is not connected: the work of the ingest for it ends. A decision of it that is under way finishes with the record before it is
+	// forgotten, or finds the connection ended and writes nothing (see noteDetails), so nothing it decides after the removal takes the connection back.
+	held := g.connectionStopped(pluginID, connection)
+	if held != nil {
+		g.log.Infow(context.Background(), "graph history stopped following a connection that was removed", "pluginID", pluginID, "connectionID", connection)
+		held.noting.Lock()
+		defer held.noting.Unlock()
+	}
+	g.details.forget(pluginID, connection, name, g.clock.Now())
 }
 
 // sendsDetailsIn reports whether a source of any connection records the details of a type in a history, as of the plan it was started

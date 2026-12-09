@@ -94,6 +94,8 @@ export type Access =
   | { readonly kind: 'not-connected' }
   /** Recording is on, and the host has not named the connection's environment yet: nothing can be read. */
   | { readonly kind: 'starting' }
+  /** Recording is on, and a person chose to clear the history the connection records into: it is closed to every read until the host has finished, which is not what "starting" says. */
+  | { readonly kind: 'clearing' }
   /** Recording is on, and the host follows no kind with this connection: each kind it planned is one it will not record, or one the connection's own access does not let it read. Nothing is recorded with the connection, and what other connections to the same system recorded is not read with it, so nothing will be shown until that changes. The kinds are listed with their state. */
   | { readonly kind: 'unrecordable'; readonly recording: GraphHistoryRecording }
   | { readonly kind: 'ready'; readonly recording: GraphHistoryRecording; readonly historyStart: string; readonly depth: number };
