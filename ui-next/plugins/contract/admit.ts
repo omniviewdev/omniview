@@ -197,6 +197,15 @@ function checkCustomPage(page: Readonly<Record<string, unknown>>, at: string, pr
   if (!isComponent(page.Body)) {
     problems.push(`${at}.Body is not a component`);
   }
+
+  checkPrefetch(page, at, problems);
+}
+
+/** The prefetch hook of any kind of page is optional; a member that is there must be a function, or the host would call what is not one. */
+function checkPrefetch(page: Readonly<Record<string, unknown>>, at: string, problems: Problems): void {
+  if (page.usePrefetch !== undefined && !isFunction(page.usePrefetch)) {
+    problems.push(`${at}.usePrefetch is not a function`);
+  }
 }
 
 /** A detail page's list is a list page of this contribution: its crumb and its sidebar entry would lead nowhere otherwise. */
@@ -253,6 +262,8 @@ function checkPage(page: unknown, at: string, problems: Problems): void {
   if (!isFunction(page.usePage)) {
     problems.push(`${at}.usePage is not a function`);
   }
+
+  checkPrefetch(page, at, problems);
 
   const definition = page.definition;
   if (!isRecord(definition)) {

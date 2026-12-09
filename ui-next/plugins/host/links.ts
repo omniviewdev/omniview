@@ -1,5 +1,6 @@
 import type { LinkHandler, LinkTarget } from '@omniviewdev/kit';
-import { dispositionOf, type TabsStore } from '../../shell';
+import { dispositionOf, normaliseRoute, type TabsStore } from '../../shell';
+import { routeKeyOf, type Prefetcher } from './prefetch';
 import { addressOf } from './route';
 
 // What a link inside a plugin's page does (the kit's `Link`, which asks its `LinkProvider`): the address it shows, and where it opens. A link names a page of the plugin it is in and that page's
@@ -15,6 +16,8 @@ export type LinkHost = {
   readonly plugin: string;
   /** The connection the page is read in, when it has one. */
   readonly connection: string | undefined;
+  /** Where a person's intent to open a link goes (the window's prefetcher). Absent: the link reports none. */
+  readonly intent?: Prefetcher['intent'] | undefined;
 };
 
 /** The parameters a target opens with: the page's connection first, and the target's own after it, so a target can name another connection. */
@@ -24,12 +27,22 @@ export const paramsOfTarget = (target: LinkTarget, connection: string | undefine
 });
 
 /** The handler a page's links are given. It holds the page's plugin and connection, not the tab model's state, so it changes only when the page moves. */
-export function createLinkHandler({ tabs, platform, plugin, connection }: LinkHost): LinkHandler {
+export function createLinkHandler({ tabs, platform, plugin, connection, intent }: LinkHost): LinkHandler {
   return {
     hrefOf: (target) => addressOf({ plugin, page: target.page, params: paramsOfTarget(target, connection) }),
     onOpen: (target, activation) => {
       // The model's answer is not the link's to report: a refusal (the plugin cannot serve it) or a window (there is none) changes nothing, and the page stays where it is.
       tabs.open({ route: { plugin, contribution: target.page, params: paramsOfTarget(target, connection) } }, { how: dispositionOf(activation, { platform }), source: 'link' });
     },
+    // The route a click would open, in the tab model's canonical form: one key for one route, whatever order its parameters were written in.
+    onIntent:
+      intent === undefined
+        ? undefined
+        : (target, phase) => {
+          const route = normaliseRoute({ plugin, contribution: target.page, params: paramsOfTarget(target, connection) });
+          if (route !== undefined) {
+            intent(`link:${routeKeyOf(route)}`, route, 'link', phase);
+          }
+        },
   };
 }
