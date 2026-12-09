@@ -1,4 +1,4 @@
-import { createContext, useContext, type MouseEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './Link.module.css';
 
@@ -20,6 +20,11 @@ export type LinkHandler = {
   readonly hrefOf: (target: LinkTarget) => string;
   /** The link was chosen: a click (the modifiers say how), a middle click, Enter on the focused link. */
   readonly onOpen: (target: LinkTarget, activation: LinkActivation) => void;
+  /**
+   * The person is about to open the target (`on`: the pointer rests on the link, or the keyboard focuses it) or no longer is (`off`: the pointer leaves, focus leaves). A touch is
+   * not an intent: it never reports. The link keeps no state and no timer for it: how long an intent must last before the host acts is the host's to say.
+   */
+  readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off') => void) | undefined;
 };
 
 const LinkContext = createContext<LinkHandler | null>(null);
@@ -91,6 +96,28 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     }
   };
 
+  // What the person is about to open, for a host that prepares it (the kit keeps no state and no timer: how long an intent lasts before the host acts is the host's). A touch has no hover to rest on.
+  const { onIntent } = handler;
+  const onPointerEnter = (event: PointerEvent<HTMLAnchorElement>) => {
+    if (event.pointerType !== 'touch') {
+      onIntent?.(to, 'on');
+    }
+  };
+
+  const onPointerLeave = (event: PointerEvent<HTMLAnchorElement>) => {
+    if (event.pointerType !== 'touch') {
+      onIntent?.(to, 'off');
+    }
+  };
+
+  const onFocus = () => {
+    onIntent?.(to, 'on');
+  };
+
+  const onBlur = () => {
+    onIntent?.(to, 'off');
+  };
+
   return (
     <a
       {...dataAttributes(rest)}
@@ -102,6 +129,10 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
       onClick={onClick}
       onAuxClick={onAuxClick}
       onMouseDown={onMouseDown}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      onFocus={onFocus}
+      onBlur={onBlur}
     >
       {children}
     </a>

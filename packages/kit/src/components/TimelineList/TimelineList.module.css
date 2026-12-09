@@ -385,19 +385,35 @@
     white-space: nowrap;
   }
 
-  /* The skeleton of the first read: static bars in the shape of the rows (a time, a mark and a line), with no shimmer. It appears 250 ms after it mounts, so a
-     read that is fast never flashes one, and at once when the person asked for less motion. */
+  /* The skeleton of the first read: static bars in the shape of the rows (a time, a mark and a line), with no shimmer. It appears 250 ms after it mounts, with a 150 ms fade, so a
+     read that is fast never flashes one; under reduced motion the 250 ms stays and the fade goes. */
   .skeleton {
     flex: 1 1 auto;
     min-width: 0;
   }
 
   :where(:root:not([data-ov-motion='reduced'])) .skeleton {
-    visibility: hidden;
-    animation: reveal 0s linear 250ms forwards;
+    animation: reveal-fade 150ms ease-out 250ms both;
   }
 
-  @keyframes reveal {
+  @keyframes reveal-fade {
+    from {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    to {
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+
+  :where(:root[data-ov-motion='reduced']) .skeleton {
+    visibility: hidden;
+    animation: reveal-step 0s linear 250ms forwards;
+  }
+
+  @keyframes reveal-step {
     to {
       visibility: visible;
     }
@@ -405,8 +421,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     :where(:root:not([data-ov-motion='normal'])) .skeleton {
-      visibility: visible;
-      animation: none;
+      visibility: hidden;
+      animation: reveal-step 0s linear 250ms forwards;
     }
   }
 

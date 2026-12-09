@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fireEvent, render, screen } from '@testing-library/react';
-import type { ComponentType, ReactElement } from 'react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { Profiler, type ComponentType, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { rootWrites } from '../../../scripts/rootWrites.ts';
@@ -264,6 +264,93 @@ const MATRIX: Readonly<Record<string, Row>> = {
   ShortInNarrowBox: { links: ['orders-api'], text: 'orders-api' },
   ReportsItsActivation: { links: ['orders-api'], text: 'orders-apiNothing opened yet.' },
 };
+
+describe('Link intent', () => {
+  type Phase = 'on' | 'off';
+  const intentOf = () => {
+    const onIntent = vi.fn<(target: LinkTarget, phase: Phase) => void>();
+    const parts = handlerOf();
+    const handler: LinkHandler = { ...parts.handler, onIntent };
+    return { handler, onIntent };
+  };
+
+  function renderIntent(handler: LinkHandler) {
+    const view = render(
+      <LinkProvider handler={handler}>
+        <Link to={TARGET}>orders-api</Link>
+      </LinkProvider>,
+    );
+    return { ...view, link: screen.getByRole('link', { name: 'orders-api' }) };
+  }
+
+  it('says on when the pointer rests on the link and off when it leaves, with the link\'s target', () => {
+    const { handler, onIntent } = intentOf();
+    const { link } = renderIntent(handler);
+    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on']]);
+    fireEvent.pointerLeave(link, { pointerType: 'mouse' });
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on'], [TARGET, 'off']]);
+  });
+
+  it('says on when the keyboard focuses the link and off when focus leaves it', () => {
+    const { handler, onIntent } = intentOf();
+    const { link } = renderIntent(handler);
+    act(() => {
+      link.focus();
+    });
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on']]);
+    act(() => {
+      link.blur();
+    });
+    expect(onIntent.mock.calls).toEqual([[TARGET, 'on'], [TARGET, 'off']]);
+  });
+
+  it('says nothing for a touch: a finger is not an intent to open, and it has no hover to rest on', () => {
+    const { handler, onIntent } = intentOf();
+    const { link } = renderIntent(handler);
+    fireEvent.pointerEnter(link, { pointerType: 'touch' });
+    fireEvent.pointerLeave(link, { pointerType: 'touch' });
+    expect(onIntent).not.toHaveBeenCalled();
+  });
+
+  it('is not needed: a handler without it gives a link that still works, and the anchor carries no extra attribute', () => {
+    const { handler, onOpen } = handlerOf();
+    const { link } = renderIntent(handler);
+    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    act(() => {
+      link.focus();
+    });
+    fireEvent.click(link, { button: 0 });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(link.getAttributeNames().sort()).toEqual(['class', 'data-ov-part', 'href']);
+  });
+
+  it('renders nothing for a hover: the link keeps no state, so resting on it and leaving it commit no render', () => {
+    const { handler } = intentOf();
+    let commits = 0;
+    const view = render(
+      <Profiler
+        id="link"
+        onRender={() => {
+          commits += 1;
+        }}
+      >
+        <LinkProvider handler={handler}>
+          <Link to={TARGET}>orders-api</Link>
+        </LinkProvider>
+      </Profiler>,
+    );
+    const link = view.getByRole('link', { name: 'orders-api' });
+    const before = commits;
+    fireEvent.pointerEnter(link, { pointerType: 'mouse' });
+    fireEvent.pointerLeave(link, { pointerType: 'mouse' });
+    act(() => {
+      link.focus();
+      link.blur();
+    });
+    expect(commits).toBe(before);
+  });
+});
 
 describe('Link examples: the a11y matrix', () => {
   it('has a row for every example, and an example for every row', () => {

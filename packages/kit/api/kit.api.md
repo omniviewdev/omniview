@@ -1896,6 +1896,7 @@ export type LinkActivation = {
 export type LinkHandler = {
     readonly hrefOf: (target: LinkTarget) => string;
     readonly onOpen: (target: LinkTarget, activation: LinkActivation) => void;
+    readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off') => void) | undefined;
 };
 
 // @public (undocumented)
@@ -2738,6 +2739,26 @@ export type PathTreeRow = {
     readonly tip?: string | undefined;
 };
 
+// @public
+export function Pending(input: PendingProps): JSX.Element;
+
+// @public
+export const PENDING_DELAY_MS = 250;
+
+// @public
+export const PENDING_MIN_VISIBLE_MS = 300;
+
+// @public (undocumented)
+export type PendingProps = {
+    readonly children: ReactNode;
+} & DataAttributes;
+
+// @public (undocumented)
+export type PendingVisibleOptions = {
+    readonly delayMs?: number | undefined;
+    readonly minVisibleMs?: number | undefined;
+};
+
 // Warning: (ae-forgotten-export) The symbol "Mark" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -3147,6 +3168,9 @@ export type SliderProps = {
     readonly readOnly?: boolean | undefined;
     readonly disabledReason?: string | undefined;
 } & DataAttributes;
+
+// @public
+export const SLOW_PENDING_MS = 1000;
 
 // @public
 export type SortableAxis = 'block' | 'inline';
@@ -3859,6 +3883,9 @@ export function useHoverCard(content: HoverCardContent | undefined): HoverCardAt
 
 // @public
 export function useMenu(definition: MenuDefinition, revision?: unknown): string;
+
+// @public
+export function usePendingVisible(pending: boolean, input?: PendingVisibleOptions): boolean;
 
 // @public
 export function useSortable(options: SortableOptions): RefCallback<HTMLElement>;

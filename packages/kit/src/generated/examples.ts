@@ -58,6 +58,7 @@ import * as numberInputModule from '../components/NumberInput/NumberInput.exampl
 import * as pageHeaderModule from '../components/PageHeader/PageHeader.examples';
 import * as pagedPickerModule from '../components/PagedPicker/PagedPicker.examples';
 import * as pathTreeModule from '../components/PathTree/PathTree.examples';
+import * as pendingModule from '../components/Pending/Pending.examples';
 import * as pluginIconModule from '../components/PluginIcon/PluginIcon.examples';
 import * as popoverModule from '../components/Popover/Popover.examples';
 import * as problemListModule from '../components/ProblemList/ProblemList.examples';
@@ -159,6 +160,7 @@ export const partExamples = {
   PageHeader: pageHeaderModule,
   PagedPicker: pagedPickerModule,
   PathTree: pathTreeModule,
+  Pending: pendingModule,
   PluginIcon: pluginIconModule,
   Popover: popoverModule,
   ProblemList: problemListModule,

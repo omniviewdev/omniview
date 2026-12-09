@@ -59,6 +59,7 @@ export * from './components/NumberInput';
 export * from './components/PageHeader';
 export * from './components/PagedPicker';
 export * from './components/PathTree';
+export * from './components/Pending';
 export * from './components/PluginIcon';
 export * from './components/Popover';
 export * from './components/ProblemList';

@@ -1,0 +1,197 @@
+import { act, render } from '@testing-library/react';
+import { StrictMode, useEffect, type ReactElement } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PENDING_DELAY_MS, PENDING_MIN_VISIBLE_MS, SLOW_PENDING_MS, usePendingVisible } from './pending';
+
+type Options = Parameters<typeof usePendingVisible>[1];
+
+/** Draws the hook's answer and tells the test, in order, every answer that was drawn: one entry for each commit. */
+function Probe({ pending, options, seen }: { readonly pending: boolean; readonly options?: Options; readonly seen: boolean[] }): ReactElement {
+  const visible = usePendingVisible(pending, options);
+  useEffect(() => {
+    seen.push(visible);
+  });
+  return <span data-visible={String(visible)} />;
+}
+
+const visibleNow = (container: HTMLElement) => container.querySelector('span')?.getAttribute('data-visible') === 'true';
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('the pending convention', () => {
+  it('is 250 ms before an indicator shows, 300 ms once it shows, and a second before a wait is called slow', () => {
+    expect(PENDING_DELAY_MS).toBe(250);
+    expect(PENDING_MIN_VISIBLE_MS).toBe(300);
+    expect(SLOW_PENDING_MS).toBe(1000);
+  });
+});
+
+describe('usePendingVisible', () => {
+  it('shows nothing, and renders nothing more, for a wait shorter than the delay', () => {
+    const seen: boolean[] = [];
+    const { container, rerender } = render(<Probe pending={false} seen={seen} />);
+    rerender(<Probe pending seen={seen} />);
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS - 1);
+    });
+    rerender(<Probe pending={false} seen={seen} />);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(visibleNow(container)).toBe(false);
+    // three commits, all of the parent's own (idle, pending, idle): the hook caused none, and nothing was ever shown
+    expect(seen).toEqual([false, false, false]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('shows after the delay and hides once the wait ends and the minimum is spent: two commits of its own, for any long wait', () => {
+    const seen: boolean[] = [];
+    const { container, rerender } = render(<Probe pending={false} seen={seen} />);
+    rerender(<Probe pending seen={seen} />);
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    expect(visibleNow(container)).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(visibleNow(container)).toBe(true);
+    rerender(<Probe pending={false} seen={seen} />);
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    expect(visibleNow(container)).toBe(false);
+    // idle, pending, [show], still pending (no commit while it waits), ended, [hide]: the hook's own commits are the two flips
+    expect(seen.filter((value, index) => index > 0 && value !== seen[index - 1])).toHaveLength(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('keeps a shown indicator for its minimum when the wait ends early, then hides it', () => {
+    const { container, rerender } = render(<Probe pending={false} seen={[]} />);
+    rerender(<Probe pending seen={[]} />);
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    expect(visibleNow(container)).toBe(true);
+
+    act(() => {
+      vi.advanceTimersByTime(40);
+    });
+    rerender(<Probe pending={false} seen={[]} />);
+    expect(visibleNow(container)).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(PENDING_MIN_VISIBLE_MS - 40 - 1);
+    });
+    expect(visibleNow(container)).toBe(true);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(visibleNow(container)).toBe(false);
+  });
+
+  it('counts the minimum from the moment it showed, not from the end of the wait', () => {
+    const { container, rerender } = render(<Probe pending={false} seen={[]} />);
+    rerender(<Probe pending seen={[]} />);
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS + PENDING_MIN_VISIBLE_MS + 10);
+    });
+    rerender(<Probe pending={false} seen={[]} />);
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+    expect(visibleNow(container)).toBe(false);
+  });
+
+  it('stays shown, with no flicker, when the wait comes back while the minimum is held', () => {
+    const seen: boolean[] = [];
+    const { container, rerender } = render(<Probe pending={false} seen={seen} />);
+    rerender(<Probe pending seen={seen} />);
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    rerender(<Probe pending={false} seen={seen} />);
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    rerender(<Probe pending seen={seen} />);
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(visibleNow(container)).toBe(true);
+    expect(seen.slice(seen.indexOf(true))).not.toContain(false);
+  });
+
+  it('takes the delay and the minimum from the options: no minimum hides it with the wait, a longer delay waits longer', () => {
+    const none: Options = { delayMs: 1000, minVisibleMs: 0 };
+    const { container, rerender } = render(<Probe pending={false} options={none} seen={[]} />);
+    rerender(<Probe pending options={none} seen={[]} />);
+    act(() => {
+      vi.advanceTimersByTime(999);
+    });
+    expect(visibleNow(container)).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(visibleNow(container)).toBe(true);
+    rerender(<Probe pending={false} options={none} seen={[]} />);
+    // the very commit that ends the wait already draws nothing: there is no minimum to hold
+    expect(visibleNow(container)).toBe(false);
+  });
+
+  it('starts no timer while idle, and none for a re-render of a wait that is already counted', () => {
+    const { rerender } = render(<Probe pending={false} seen={[]} />);
+    expect(vi.getTimerCount()).toBe(0);
+    rerender(<Probe pending seen={[]} />);
+    expect(vi.getTimerCount()).toBe(1);
+    rerender(<Probe pending seen={[]} />);
+    expect(vi.getTimerCount()).toBe(1);
+  });
+
+  it('clears its timer when it unmounts, while it waits and while it holds', () => {
+    const waiting = render(<Probe pending seen={[]} />);
+    expect(vi.getTimerCount()).toBe(1);
+    waiting.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+
+    const holding = render(<Probe pending seen={[]} />);
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS);
+    });
+    holding.rerender(<Probe pending={false} seen={[]} />);
+    expect(vi.getTimerCount()).toBe(1);
+    holding.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('is the same in strict mode, which runs every effect twice', () => {
+    const { container, rerender } = render(
+      <StrictMode>
+        <Probe pending seen={[]} />
+      </StrictMode>,
+    );
+    act(() => {
+      vi.advanceTimersByTime(PENDING_DELAY_MS - 1);
+    });
+    expect(visibleNow(container)).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(visibleNow(container)).toBe(true);
+    rerender(
+      <StrictMode>
+        <Probe pending={false} seen={[]} />
+      </StrictMode>,
+    );
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    expect(visibleNow(container)).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
