@@ -1,6 +1,6 @@
 import { Field, FormActions, Notice, SectionCard, SecretInput, Select, Sheet, TextArea, TextInput, type SelectOption } from '@omniviewdev/kit';
 import { useEffect, useState } from 'react';
-import { materialOf, problemsOf, reasonOf, withoutSecrets, type Declared } from './core/entry';
+import { materialOf, problemsOf, reasonOf, withoutSecrets, withPlain, type Declared } from './core/entry';
 import type { Row } from './core/types';
 import { ENTRY } from './core/words';
 import type { CredentialsStore } from './store';
@@ -10,7 +10,7 @@ import type { CredentialsStore } from './store';
 // keeps it out of the page until Show), each held to the byte limit the type declares and keeping a paste as the field holds it (line endings are LF, as a textarea holds them). What a person types lives in this component's state while the form is open and is sent in the one call that keeps it: it goes to
 // no query, no mutation hook, no draft, no log, and the form is no buffer of a secret: once the host refuses, the name and what is not secret stay and the secrets are dropped (the person types them again), another type starts with nothing typed, and
 // Escape in a secret that holds text empties the box and the form with it. What was typed is kept by the field's name in a `Map` (a name is the plugin's text, and `constructor` and `__proto__` are names objects have). Replacing replaces everything a
-// credential holds (the host checks the new material against the type as a new credential's), so every required field is entered again.
+// credential holds (the host checks the new material against the type as a new credential's), so every secret is entered again, and the fields that are no secret start from what the credential holds (`GetCredentialPlainFields`: the host reads them from its record).
 
 export type EntryMode =
   | { readonly kind: 'create' }
@@ -21,7 +21,7 @@ type EntrySheetProps = {
   readonly mode: EntryMode;
   /** The plugins a new credential may be kept for. */
   readonly offering: ReadonlyArray<{ readonly id: string; readonly name: string }>;
-  readonly store: Pick<CredentialsStore, 'create' | 'declared' | 'rename' | 'replace'>;
+  readonly store: Pick<CredentialsStore, 'create' | 'declared' | 'plain' | 'rename' | 'replace'>;
   readonly onClose: () => void;
 };
 
@@ -73,6 +73,26 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   const withFields = mode.kind !== 'rename';
   const ready = declared ?? undefined;
   const type = ready?.types.find((candidate) => candidate.id === typeId);
+
+  // A replacement starts from what the credential holds of the fields that are no secret: asked once the type is known, for the one credential. A read that fails leaves the form as it was, and what a person typed meanwhile stays.
+  const replacing = mode.kind === 'replace' ? mode.row.id : undefined;
+  const replacedType = replacing === undefined ? undefined : type;
+  useEffect(() => {
+    if (replacing === undefined || replacedType === undefined) {
+      return undefined;
+    }
+
+    let live = true;
+    void store.plain(plugin, replacing).then((plain) => {
+      if (live && plain !== undefined) {
+        setValues((current) => withPlain(current, replacedType, plain));
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [plugin, replacing, replacedType, store]);
+
   const problems = problemsOf(withFields ? type : undefined, { label, values }, ready?.maxLabel ?? LABEL_BYTES, labelled);
   const options: SelectOption[] = (ready?.types ?? []).map((candidate) => ({ value: candidate.id, label: candidate.word }));
   // The first thing to do, in the order the form is drawn: choose the plugin, wait for what it declares, choose the type, then the name and each required field.

@@ -111,6 +111,25 @@ func (s *CredentialService) ListCredentials(ctx context.Context, pluginID string
 	return infos, nil
 }
 
+// GetCredentialPlainFields answers the values of the fields of the plugin's credential that its type declares to be no secret (a
+// server, a user name, a region), by name, so that the form that replaces the credential's material starts from them. No secret
+// field is in it: a field that the type declares a secret now is not, whatever it was when the credential was made, and the value of
+// a field that the type does not declare is not. It is read from the record, which a list is not, so it is asked for one credential
+// at a time, by a person who is about to replace its material. The plugin must be running, because what it declares says which
+// fields are no secret (a plugin that is not is refused with the code of that), and a credential that a plugin issues has none.
+func (s *CredentialService) GetCredentialPlainFields(ctx context.Context, pluginID, credentialID string) (map[string]string, error) {
+	stored, err := s.stored()
+	if err != nil {
+		return nil, err
+	}
+	plain, err := stored.PlainFields(ctx, pluginID, credentialhost.CredentialID(credentialID))
+	s.refreshStatus(ctx)
+	if err != nil {
+		return nil, s.failure(err)
+	}
+	return plain, nil
+}
+
 // CreateCredential keeps a credential that a user entered for the plugin, and answers what is known of it without its material. The
 // type must be one that GetCredentialDeclarations lists, the label 1 to 256 bytes of printable text, and the material the text of the
 // fields of the type, each of which is required unless the type says that it is not. The plugin must be running, because what it

@@ -140,6 +140,8 @@ export type World = {
   readonly damaged?: Readonly<Record<string, readonly string[]>> | undefined;
   /** What each plugin lets a person enter; absent, the twin's own table. A plugin that is not running declares nothing: the host says it is not loaded. */
   readonly declarations?: Readonly<Record<string, Declarations>> | undefined;
+  /** What the host holds of the fields that each credential's type declares no secret, by `plugin`, then credential id: what `GetCredentialPlainFields` answers. The twin answers it as it is given (a test can give a secret field, which the page must not show); absent, nothing. */
+  readonly plain?: Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, string>>>>>> | undefined;
   /** The connections that run, as `[plugin, connection]` pairs: a change of a binding that applies now restarts these, and only these. */
   readonly running?: ReadonlyArray<readonly [string, string]> | undefined;
   /** The connections whose restart the host fails, by `plugin/connection`, with the code of the error it answers with. */
@@ -151,7 +153,7 @@ export type World = {
 };
 
 export type Call = {
-  readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe';
+  readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'plainFields' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe';
   readonly plugin?: string | undefined;
   readonly connection?: string | undefined;
   readonly id?: string | undefined;
@@ -354,6 +356,7 @@ export function createTwin(initial: World): Twin {
       }),
     // What the plugin lets a person enter: its types and slots, and nothing while it is not running (the host says it is not loaded).
     declarations: async (plugin, signal) => serve({ name: 'declarations', plugin }, signal, () => declarationsOf(plugin)),
+    plainFields: async (plugin, id, signal) => serve({ name: 'plainFields', plugin, id }, signal, () => world.plain?.[plugin]?.[id] ?? {}),
     // The host keeps what a person entered, checks it against the type as a new credential's, and tells the windows.
     create: async (plugin, request) =>
       serve({ name: 'create', plugin, type: request.type, label: request.label, material: request.material }, new AbortController().signal, () => {

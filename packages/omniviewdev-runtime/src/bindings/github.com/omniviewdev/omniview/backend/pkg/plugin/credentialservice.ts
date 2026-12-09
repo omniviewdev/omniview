@@ -113,13 +113,27 @@ export function GetCredentialDeclarations(pluginID: string): $CancellablePromise
 }
 
 /**
+ * GetCredentialPlainFields answers the values of the fields of the plugin's credential that its type declares to be no secret (a
+ * server, a user name, a region), by name, so that the form that replaces the credential's material starts from them. No secret
+ * field is in it: a field that the type declares a secret now is not, whatever it was when the credential was made, and the value of
+ * a field that the type does not declare is not. It is read from the record, which a list is not, so it is asked for one credential
+ * at a time, by a person who is about to replace its material. The plugin must be running, because what it declares says which
+ * fields are no secret (a plugin that is not is refused with the code of that), and a credential that a plugin issues has none.
+ */
+export function GetCredentialPlainFields(pluginID: string, credentialID: string): $CancellablePromise<{ [_ in string]?: string }> {
+    return $Call.ByID(2473121876, pluginID, credentialID).then(($result: any) => {
+        return $$createType3($result);
+    });
+}
+
+/**
  * GetCredentialStoreStatus says whether a credential can be entered now: usable, or not with a fixed reason and whether it clears by
  * itself (retry) or needs a person (user). It creates no file. The store is read as every use of it reads it, and the answer is the
  * state that the host sees now; a change of it is told by EventCredentialStoreStatusChanged.
  */
 export function GetCredentialStoreStatus(): $CancellablePromise<$models.CredentialStoreStatus> {
     return $Call.ByID(150924766).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -132,7 +146,7 @@ export function GetCredentialStoreStatus(): $CancellablePromise<$models.Credenti
  */
 export function ListCredentialBindings(pluginID: string, connectionID: string): $CancellablePromise<$models.CredentialBindingView[]> {
     return $Call.ByID(1563411541, pluginID, connectionID).then(($result: any) => {
-        return $$createType5($result);
+        return $$createType6($result);
     });
 }
 
@@ -146,7 +160,7 @@ export function ListCredentialBindings(pluginID: string, connectionID: string): 
  */
 export function ListCredentialCandidates(issuerPlugin: string, issuer: string): $CancellablePromise<$models.CredentialCandidate[]> {
     return $Call.ByID(3392641053, issuerPlugin, issuer).then(($result: any) => {
-        return $$createType7($result);
+        return $$createType8($result);
     });
 }
 
@@ -157,7 +171,7 @@ export function ListCredentialCandidates(issuerPlugin: string, issuer: string): 
  */
 export function ListCredentialIssuers(): $CancellablePromise<$models.CredentialIssuer[]> {
     return $Call.ByID(4043091513).then(($result: any) => {
-        return $$createType9($result);
+        return $$createType10($result);
     });
 }
 
@@ -172,7 +186,7 @@ export function ListCredentialIssuers(): $CancellablePromise<$models.CredentialI
  */
 export function ListCredentials(pluginID: string): $CancellablePromise<$models.CredentialInfo[]> {
     return $Call.ByID(4224960456, pluginID).then(($result: any) => {
-        return $$createType10($result);
+        return $$createType11($result);
     });
 }
 
@@ -226,7 +240,7 @@ export function ReplaceCredentialMaterial(pluginID: string, credentialID: string
  */
 export function ResetCredentialStore(erase: $models.CredentialStoreErasure): $CancellablePromise<$models.CredentialStoreStatus> {
     return $Call.ByID(2677352825, erase).then(($result: any) => {
-        return $$createType3($result);
+        return $$createType4($result);
     });
 }
 
@@ -239,7 +253,7 @@ export function ResetCredentialStore(erase: $models.CredentialStoreErasure): $Ca
  */
 export function ResetIssuedCredential(pluginID: string, credentialID: string): $CancellablePromise<$models.IssuedCredentialReset> {
     return $Call.ByID(1493728205, pluginID, credentialID).then(($result: any) => {
-        return $$createType11($result);
+        return $$createType12($result);
     });
 }
 
@@ -262,12 +276,13 @@ export function SetCredentialBinding(pluginID: string, connectionID: string, slo
 const $$createType0 = $models.CredentialBindingResult.createFrom;
 const $$createType1 = $models.CredentialInfo.createFrom;
 const $$createType2 = $models.CredentialDeclarations.createFrom;
-const $$createType3 = $models.CredentialStoreStatus.createFrom;
-const $$createType4 = $models.CredentialBindingView.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $models.CredentialCandidate.createFrom;
-const $$createType7 = $Create.Array($$createType6);
-const $$createType8 = $models.CredentialIssuer.createFrom;
-const $$createType9 = $Create.Array($$createType8);
-const $$createType10 = $Create.Array($$createType1);
-const $$createType11 = $models.IssuedCredentialReset.createFrom;
+const $$createType3 = $Create.Map($Create.Any, $Create.Any);
+const $$createType4 = $models.CredentialStoreStatus.createFrom;
+const $$createType5 = $models.CredentialBindingView.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $models.CredentialCandidate.createFrom;
+const $$createType8 = $Create.Array($$createType7);
+const $$createType9 = $models.CredentialIssuer.createFrom;
+const $$createType10 = $Create.Array($$createType9);
+const $$createType11 = $Create.Array($$createType1);
+const $$createType12 = $models.IssuedCredentialReset.createFrom;

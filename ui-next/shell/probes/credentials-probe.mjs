@@ -40,6 +40,7 @@
 //                               refusal-hidden   the notice of a refused connection under the credential's Used by is not drawn                -> scene.refusal
 //                               delete-hidden    the delete dialog is not drawn when Delete is pressed                                          -> scene.delete
 //                               secret-shown     a secret field of the entry form is drawn as plain text                                         -> scene.entry
+//                               replace-stale    the form that replaces a credential says every required field is entered again                  -> scene.entry
 //                               key-shown        the covered field of a key holds the key's text, not bullets                                    -> scene.multiline
 //                               key-narrow       the sheet that enters a key is 440 px wide, not 640                                             -> scene.multiline
 //                               now-silent       the warning that Now restarts the connection is not drawn                                       -> scene.bind
@@ -280,6 +281,23 @@ Object.assign(CONTROLS, {
   'chain-hidden': { section: 'scenes', scenes: ['filled'], named: 'scene.chain', allowed: ['scene.chain'], plant: style('[data-cu-part="inputs"] { display: none !important; }') },
   'refusal-hidden': { section: 'refusal', scenes: ['filled'], named: 'scene.refusal', allowed: ['scene.refusal'], plant: style('[data-cu-part="refusal"] { display: none !important; }') },
   'delete-hidden': { section: 'delete', scenes: ['filled'], named: 'scene.delete', allowed: ['scene.delete'], plant: style('dialog[data-cu-part="delete-dialog"] { display: none !important; }') },
+  // The form that replaces a credential says what it asks for: a note that says every required field is entered again, where the fields that are no secret start from what the credential holds, has the person retype what is there.
+  'replace-stale': {
+    section: 'entry',
+    scenes: ['filled'],
+    named: 'scene.entry',
+    allowed: ['scene.entry'],
+    plant: async (page) =>
+      page.evaluate(() => {
+        const rewrite = () => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            if (node.nodeValue?.includes('Enter the secrets again')) node.nodeValue = node.nodeValue.replace('Enter the secrets again', 'Enter every required field again');
+          }
+        };
+        new MutationObserver(rewrite).observe(document.body, { childList: true, subtree: true, characterData: true });
+      }),
+  },
   'secret-shown': { section: 'entry', scenes: ['filled'], named: 'scene.entry', allowed: ['scene.entry'], plant: async (page) => page.evaluate(() => { for (const input of document.querySelectorAll('dialog[data-cu-part="entry"] input[type="password"]')) input.type = 'text'; }) },
   // The covered field of a key is the part's and holds bullets: one that holds the key's text has put the key in the page.
   'key-shown': { section: 'multiline', scenes: ['filled'], named: 'scene.multiline', allowed: ['scene.multiline'], plant: async (page) => page.evaluate((text) => { const area = document.querySelector('dialog[data-cu-part="entry"] textarea[data-ov-masked]'); if (area !== null) area.value = text; }, MULTILINE_KEY) },
@@ -1256,12 +1274,12 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
       }
     }
 
-    // Replacing says every required field is entered again.
+    // Replacing says the secrets are entered again, and the fields that are no secret start from what the credential holds.
     if (!(await detailButton('ci-token', 'Replace values'))) fail('scene.entry', 'the sheet is not open after Replace values was pressed in the detail of ci-token');
     else {
       const view = await read();
-      if (view === null || view.title !== 'Replace values' || !inWindow(view) || !view.text.includes('Replaces everything it holds. Enter every required field again') || view.inputs.some((input) => input.type === 'password' && input.value !== '')) {
-        fail('scene.entry', `the replace sheet is ${JSON.stringify(view)} (wanted titled Replace values, inside the window, saying that every required field is entered again, with empty secrets)`);
+      if (view === null || view.title !== 'Replace values' || !inWindow(view) || !view.text.includes('Replaces everything it holds. Enter the secrets again') || view.inputs.some((input) => input.type === 'password' && input.value !== '')) {
+        fail('scene.entry', `the replace sheet is ${JSON.stringify(view)} (wanted titled Replace values, inside the window, saying that the secrets are entered again, with empty secrets)`);
       }
 
       await shot('entry-replace');

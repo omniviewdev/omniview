@@ -132,6 +132,8 @@ export type CredentialsClient = {
   readonly remove: (plugin: string, id: string) => Promise<void>;
   /** `GetCredentialDeclarations`: what the plugin lets a person enter, by type, with the fields of each; none, and the reason, while the plugin is not loaded or declares nothing. */
   readonly declarations: (plugin: string, signal: AbortSignal) => Promise<WireDeclarations | null>;
+  /** `GetCredentialPlainFields`: the values, by name, of the fields of one stored credential that its type declares no secret, read from its record (a list reads none) for the form that replaces its material. Rejects with the host's error. */
+  readonly plainFields: (plugin: string, id: string, signal: AbortSignal) => Promise<Readonly<Record<string, string | undefined>>>;
   /** `CreateCredential`: keeps a credential a person entered for the plugin; the material is the text of the fields of the type, and goes nowhere else. Rejects with the host's error. */
   readonly create: (plugin: string, request: { readonly type: string; readonly label: string; readonly material: Readonly<Record<string, string>> }) => Promise<void>;
   /** `ReplaceCredentialMaterial`: replaces everything a stored credential holds, checked against its type as a new credential's is. Rejects with the host's error. */
