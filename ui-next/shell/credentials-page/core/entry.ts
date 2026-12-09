@@ -1,25 +1,51 @@
 import { BOUNDS, plain } from './text';
-import type { ChangeOutcome, WireDeclarations } from './types';
+import type { ChangeOutcome, WireDeclarations, WireType } from './types';
 import { fieldLabel, inSentence, typeTitle } from './titles';
-import { DELETE, ENTRY } from './words';
+import { DELETE, ENTRY, FORM } from './words';
 
-// What a person may enter, read from what the plugin declares (`GetCredentialDeclarations`): the types, each with its fields. A declaration has no label for a field and no display name for a type, so the form titles a type (`titles.ts`: the host's word for a
-// canonical one, else its id read as words) and labels a field by its name read as words. What a person types lives in the form's state while it is open, and nowhere else: nothing here keeps, logs or echoes a value.
+// What a person may enter, read from what the plugin declares (`GetCredentialDeclarations`): the types, each with its fields and the words a form shows for them (`credential.presentation.v1`). The words come from the first of three places: what the
+// declaration says (the SDK's English for a canonical type, the plugin's own for the rest, cleaned and bounded here as every text of a plugin's is), else this page's own (`titles.ts`: its table for the host's types, else the id of a type or the name of a field read
+// as words). What a person types lives in the form's state while it is open, and nowhere else: nothing here keeps, logs or echoes a value.
+
+/** A value a person may pick for a field, with the name the form shows for it. */
+export type EntryChoice = { readonly value: string; readonly label: string };
 
 export type EntryField = {
   readonly name: string;
-  /** What a person calls it: its name read as words ("Access key ID"), or the name itself where two fields of the type would read alike. */
+  /** What a person calls it: the declared label, else its name read as words ("Access key ID"), or the name itself where two fields of the type would read alike. */
   readonly label: string;
   readonly secret: boolean;
   readonly required: boolean;
   readonly multiline: boolean;
   readonly maxBytes: number;
+  /** One line that says what to enter, or empty. */
+  readonly help: string;
+  /** An example of a value, or empty: shown where the field is empty and never sent. */
+  readonly placeholder: string;
+  /** The name of the section of the type that the field is in, or empty. */
+  readonly group: string;
+  /** What the form starts the field with: never for a secret or a multiline field, whatever the host said. */
+  readonly initial: string;
+  /** From 1, puts the field before those of its section that have none; 0 is none. */
+  readonly order: number;
+  /** The values the form offers for the field, none for a secret or a multiline field, whatever the host said. */
+  readonly choices: readonly EntryChoice[];
 };
+
+/** A section of the form of a type, in the order a form shows it. */
+export type EntryGroup = { readonly name: string; readonly title: string; readonly collapsed: boolean };
 
 export type EntryType = {
   readonly id: string;
-  /** What a person calls it: the host's word for a canonical type, else its id read as words. */
+  /** What a person calls it: the declared title, else the host's word for a canonical type, else its id read as words. */
   readonly word: string;
+  /** One line that says what it is for, or empty. */
+  readonly description: string;
+  /** Whose words they are: the plugin's own (a form says which plugin beside them), or the SDK's. */
+  readonly origin: 'plugin' | 'core';
+  /** The plugin that declares a plugin's type, by its id; empty for the SDK's. */
+  readonly owner: string;
+  readonly groups: readonly EntryGroup[];
   readonly fields: readonly EntryField[];
 };
 
@@ -53,18 +79,62 @@ function slotsOf(wire: WireDeclarations | null | undefined): readonly SlotDeclar
   });
 }
 
-/** The fields with their labels: each name read as words, and the name itself for the fields whose labels would otherwise be the same, so that no two fields of a form read alike. */
-function labelled(fields: ReadonlyArray<Omit<EntryField, 'label'>>): readonly EntryField[] {
-  const labels = fields.map((field) => fieldLabel(field.name));
-  return fields.map((field, index) => ({ ...field, label: labels.filter((label) => label === labels[index]).length > 1 ? field.name : (labels[index] ?? field.name) }));
+/** The bounds of what a plugin may declare for a person to read, which are the SDK's (`credential.presentation.v1`): the page keeps the same, and cuts what is beyond them. */
+const SAY = { title: 64, label: 64, description: 256, help: 256, placeholder: 128, initial: 256, value: 128, group: 64 } as const;
+const MAX_CHOICES = 32;
+const MAX_GROUPS = 8;
+
+/**
+ * No two fields of a form read alike: a field whose label another field has too keeps its name for a label, and the labels that leaves are asked again, until no two are the same (a name that is another field's label is no way out of a clash). A field whose label is its
+ * name is left as it is: it has no other to keep.
+ */
+function distinct(fields: readonly EntryField[]): readonly EntryField[] {
+  const next = fields.map((field) => (field.label !== field.name && fields.some((other) => other !== field && other.label === field.label) ? { ...field, label: field.name } : field));
+  return next.some((field, index) => field !== fields[index]) ? distinct(next) : fields;
 }
 
 /**
- * A refusal of the host that names a field says its name in quotes (`The field "access_key_id" is required.`, the sentences of `credential_service_errors.go`): a person reads what the form draws, the field's label. Only a name that the
- * type declares is changed, at every mention of it, and a field that is its own label (two fields whose labels would read alike keep their names) is said as the host said it.
+ * A refusal of the host that names a field says its name in quotes (`The field "access_key_id" is required.`, the sentences of `credential_service_errors.go`): a person reads what the form draws, the field's label. Only a name that the type declares is changed,
+ * at every mention of it, and a field that is its own label (two fields whose labels would read alike keep their names) is said as the host said it. The sentence is read once: a label that is the name of another field is not changed again into that field's label.
  */
 export function inLabels(text: string, fields: readonly EntryField[]): string {
-  return fields.reduce((said, field) => (field.label === field.name ? said : said.replaceAll(`"${field.name}"`, () => `"${field.label}"`)), text);
+  const said = new Map(fields.filter((field) => field.label !== field.name).map((field): [string, string] => [`"${field.name}"`, `"${field.label}"`]));
+  if (said.size === 0) {
+    return text;
+  }
+
+  const quoted = new RegExp([...said.keys()].map((name) => name.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')).join('|'), 'gu');
+  return text.replace(quoted, (found) => said.get(found) ?? found);
+}
+
+function fieldsOf(fields: WireType['fields'] | null | undefined): readonly EntryField[] {
+  return distinct((fields ?? []).slice(0, MAX_FIELDS).flatMap((field): EntryField[] => {
+    const name = plain(field.name, BOUNDS.slot);
+    if (name === '') {
+      return [];
+    }
+
+    // A default and choices belong to a control that a secret or a multiline field has not: the page keeps none for one, whatever it was told.
+    const plainField = !field.secret && !field.multiline;
+    const choices = !plainField ? [] : (field.choices ?? []).slice(0, MAX_CHOICES).flatMap((choice): EntryChoice[] => {
+      const value = plain(choice.value, SAY.value);
+      return value === '' ? [] : [{ value, label: plain(choice.label, SAY.label) || value }];
+    });
+    return [{
+      name,
+      label: plain(field.label, SAY.label) || fieldLabel(name),
+      secret: field.secret,
+      required: field.required,
+      multiline: field.multiline,
+      maxBytes: positive(field.maxBytes),
+      help: plain(field.help, SAY.help),
+      placeholder: plain(field.placeholder, SAY.placeholder),
+      group: plain(field.group, SAY.group),
+      initial: plainField ? plain(field.default, SAY.initial) : '',
+      order: positive(field.order),
+      choices,
+    }];
+  }));
 }
 
 /** The types and the slots of a plugin's declarations, bounded and cleaned: no type, field or slot without a name, a bounded count of each. A plugin that is not loaded or declares nothing has none. */
@@ -75,13 +145,71 @@ export function declaredOf(wire: WireDeclarations | null | undefined): Declared 
       return [];
     }
 
-    const fields = (type.fields ?? []).slice(0, MAX_FIELDS).flatMap((field): Array<Omit<EntryField, 'label'>> => {
-      const name = plain(field.name, BOUNDS.slot);
-      return name === '' ? [] : [{ name, secret: field.secret, required: field.required, multiline: field.multiline, maxBytes: positive(field.maxBytes) }];
+    const seen = new Set<string>();
+    const groups = (type.groups ?? []).slice(0, MAX_GROUPS).flatMap((group): EntryGroup[] => {
+      const name = plain(group.name, SAY.group);
+      if (name === '' || seen.has(name)) {
+        return [];
+      }
+
+      seen.add(name);
+      return [{ name, title: plain(group.title, SAY.title) || name, collapsed: group.collapsed }];
     });
-    return [{ id, word: typeTitle(id), fields: labelled(fields) }];
+    // Whose words they are: the host says (`origin`); a type that it does not say is read as a plugin's, so that a form never hides who declared what it shows.
+    const origin = type.origin === 'core' ? 'core' : 'plugin';
+    return [{
+      id,
+      word: plain(type.title, SAY.title) || typeTitle(id),
+      description: plain(type.description, SAY.description),
+      origin,
+      owner: origin === 'core' ? '' : plain(type.owner, BOUNDS.plugin) || plain(wire?.plugin, BOUNDS.plugin),
+      groups,
+      fields: fieldsOf(type.fields),
+    }];
   });
   return { types, slots: slotsOf(wire), maxLabel: positive(wire?.maxLabelBytes) || DEFAULT_LABEL };
+}
+
+/** What a form starts a type with: the default of each field that has one, by the field's name. */
+export function startOf(type: EntryType | undefined): ReadonlyMap<string, string> {
+  return new Map((type?.fields ?? []).filter((field) => field.initial !== '').map((field): [string, string] => [field.name, field.initial]));
+}
+
+/** A section of the form as it is drawn: a title, and its fields in the order a person reads them. The name tells the sections of a form apart. */
+export type EntrySection = { readonly name: string; readonly title: string; readonly collapsed: boolean; readonly fields: readonly EntryField[] };
+
+/**
+ * The fields of a type in the sections a form shows them in. A type that declares sections: the fields that name none of them first, then each section in the order the type declares them. A type that declares none: what must be entered, then what may be left
+ * empty. Within a section the fields that state an order come first, the lowest first, and the others follow in the order they were declared (a base's before a subtype's, which is how the host lists them). A section with no field is not drawn.
+ */
+export function sectionsOf(type: EntryType | undefined): readonly EntrySection[] {
+  const fields = type?.fields ?? [];
+  const groups = type?.groups ?? [];
+  const inOrder = (these: readonly EntryField[]): readonly EntryField[] => [
+    ...these.filter((field) => field.order > 0).sort((a, b) => a.order - b.order),
+    ...these.filter((field) => field.order === 0),
+  ];
+  if (groups.length === 0) {
+    const entered = fields.filter((field) => field.required);
+    return [
+      { name: '', title: FORM.values, collapsed: false, fields: inOrder(entered) },
+      { name: 'optional', title: entered.length === 0 ? FORM.values : FORM.optional, collapsed: false, fields: inOrder(fields.filter((field) => !field.required)) },
+    ].filter((section) => section.fields.length > 0);
+  }
+
+  const named = new Set(groups.map((group) => group.name));
+  return [
+    { name: '', title: FORM.values, collapsed: false, fields: inOrder(fields.filter((field) => !named.has(field.group))) },
+    ...groups.map((group) => ({ ...group, fields: inOrder(fields.filter((field) => field.group === group.name)) })),
+  ].filter((section) => section.fields.length > 0);
+}
+
+/**
+ * Whose a type is, in the words that stand beside its title where a person chooses it: built in, or a plugin's, by the plugin's name where the form knows it (else its id). A plugin may title its own type as it likes, so what a title says is never what says whose it is:
+ * a type that a plugin calls "AWS credentials" is not read as the built-in one.
+ */
+export function originOf(type: EntryType, plugins: ReadonlyArray<{ readonly id: string; readonly name: string }>): string {
+  return type.origin === 'core' ? ENTRY.origin.core : ENTRY.origin.plugin(plugins.find((plugin) => plugin.id === type.owner)?.name ?? type.owner);
 }
 
 /** What a person typed: the label, and the text of each field by its name. A `Map`, because a field's name is the plugin's text and `constructor`, `toString` and `__proto__` are names an object already has. */

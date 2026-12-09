@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { declaredOf, hasProblems, inLabels, materialOf, problemsOf, reasonOf, withoutSecrets, type Draft } from './entry';
-import type { WireDeclarations } from './types';
+import { declaredOf, hasProblems, inLabels, materialOf, originOf, problemsOf, reasonOf, sectionsOf, startOf, withoutSecrets, type Draft } from './entry';
+import type { WireDeclarations, WireField, WireType } from './types';
 
 const field = (name: string, over: Partial<NonNullable<WireDeclarations>['types'][number]['fields'][number]> = {}) => ({ name, secret: false, required: true, format: 'text', multiline: false, maxBytes: 0, ...over });
 
@@ -33,22 +33,31 @@ describe('what a person may enter, from what the plugin declares', () => {
       { id: 'core.x509/v1', word: 'X.509 certificate' },
       { id: 'vendor.custom/v2', word: 'Custom v2' },
     ]);
-    expect(declaredOf(WIRE).types[1]?.fields).toEqual([{ name: 'key', label: 'Key', secret: true, required: true, multiline: true, maxBytes: 100 }]);
+    expect(declaredOf(WIRE).types[1]?.fields).toEqual([
+      { name: 'key', label: 'Key', secret: true, required: true, multiline: true, maxBytes: 100, help: '', placeholder: '', group: '', initial: '', order: 0, choices: [] },
+    ]);
   });
 
-  it('labels each field by its name read as words, and by the name itself where two fields of a type would read alike', () => {
+  it('labels each field by its declared label, else by its name read as words, and by the name itself where two fields of a type would read alike, declared or not', () => {
     const wire: Parameters<typeof declaredOf>[0] = {
       reason: '',
       maxLabelBytes: 256,
       types: [
         { id: 'core.aws-credentials/v1', fields: [field('access_key_id'), field('secret_access_key', { secret: true }), field('session_token', { secret: true, required: false })] },
         { id: 'vendor.same/v1', fields: [field('access_key'), field('access-key'), field('region')] },
+        { id: 'vendor.said/v1', fields: [field('region', { label: 'Where' }), field('token', { label: '' }), field('other')] },
+        { id: 'vendor.alike/v1', fields: [field('a', { label: 'Key' }), field('b', { label: 'Key' }), field('key')] },
+        { id: 'vendor.chain/v1', fields: [field('a', { label: 'X' }), field('b', { label: 'X' }), field('c', { label: 'a' })] },
       ],
     };
     const { types } = declaredOf(wire);
     expect(types[0]?.word).toBe('AWS credentials');
     expect(types[0]?.fields.map((one) => one.label)).toEqual(['Access key ID', 'Secret access key', 'Session token']);
     expect(types[1]?.fields.map((one) => one.label)).toEqual(['access_key', 'access-key', 'Region']);
+    expect(types[2]?.fields.map((one) => one.label)).toEqual(['Where', 'Token', 'Other']);
+    expect(types[3]?.fields.map((one) => one.label)).toEqual(['a', 'b', 'key']);
+    // The name that a clash falls back to may be another field's label: that is a clash too, and it is resolved the same way.
+    expect(types[4]?.fields.map((one) => one.label)).toEqual(['a', 'b', 'c']);
   });
 
   it('has no type for a plugin that is not loaded, the host\'s longest label when it says none, and drops what has no name', () => {
@@ -165,8 +174,153 @@ describe('a refusal of the host that names a field', () => {
     expect(inLabels('The field "token" is required.', fields)).toBe('The field "token" is required.');
   });
 
+  it('says the label that a plugin declared for a field', () => {
+    const said = declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'vendor.keys/v1', fields: [field('region', { label: 'Where' })] }] }).types[0]?.fields ?? [];
+    expect(inLabels('The field "region" is required.', said)).toBe('The field "Where" is required.');
+  });
+
+  it('reads the sentence once: a label that is the name of another field is not changed again into that field\'s label', () => {
+    const chained = declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'vendor.chain/v1', fields: [field('region', { label: 'token' }), field('token', { label: 'Access token' })] }] }).types[0]?.fields ?? [];
+    expect(inLabels('The field "region" is required. The field "token" is required.', chained)).toBe('The field "token" is required. The field "Access token" is required.');
+  });
+
+  it('finds a name that holds the characters of a pattern', () => {
+    const names = declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'vendor.odd/v1', fields: [field('a.b'), field('a+b|c', { label: 'Sum' })] }] }).types[0]?.fields ?? [];
+    expect(inLabels('The field "a.b" is required. "axb" is not a field. The field "a+b|c" is required.', names)).toBe('The field "A b" is required. "axb" is not a field. The field "Sum" is required.');
+  });
+
   it('puts a label in as it is, whatever characters it holds', () => {
-    const odd = [{ name: 'x_a', label: 'X $& $1', secret: false, required: true, multiline: false, maxBytes: 0 }];
+    const odd = [{ name: 'x_a', label: 'X $& $1', secret: false, required: true, multiline: false, maxBytes: 0, help: '', placeholder: '', group: '', initial: '', order: 0, choices: [] }];
     expect(inLabels('The field "x_a" is required.', odd)).toBe('The field "X $& $1" is required.');
+  });
+});
+
+describe('the words a form shows, from the first place that has them: the declaration, then the page\'s own words, then the id or the name read as words', () => {
+  const plug = (over: Partial<WireType>): WireDeclarations => ({ reason: '', maxLabelBytes: 0, types: [{ id: 'acme.login/v1', fields: [], ...over }] });
+
+  it('calls a type by its declared title, even where the page has a word of its own for the id', () => {
+    expect(declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'core.basic/v1', title: 'Sign in', fields: [] }] }).types[0]?.word).toBe('Sign in');
+  });
+
+  it('falls back to the page\'s own word where the declaration has none (a host or a plugin that says nothing), and to the id read as words where the page has none either', () => {
+    const types = declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'core.basic/v1', title: '', fields: [] }, { id: 'core.x509/v1', fields: [] }, { id: 'acme.login/v1', title: '   ', fields: [] }] }).types;
+    expect(types.map((type) => type.word)).toEqual(['Username and password', 'X.509 certificate', 'Login']);
+  });
+
+  it('reads every text of a plugin as plain, bounded text: controls and line breaks are gone, and what is beyond the SDK\'s bound is cut, so that nothing a plugin declares can break a layout or read as markup', () => {
+    const read = declaredOf(plug({ title: `Acme\u202e login\n${'x'.repeat(100)}`, description: 'd'.repeat(300), fields: [field('f', { label: 'L'.repeat(80), help: 'a\u0007b', placeholder: '<b>e.g.</b>' })] })).types[0];
+    expect(read?.word.length).toBeLessThanOrEqual(64);
+    expect(read?.word).not.toMatch(/[\u202e\n]/u);
+    expect(read?.description.length).toBeLessThanOrEqual(256);
+    expect(read?.fields[0]?.label.length).toBeLessThanOrEqual(64);
+    expect(read?.fields[0]?.help).toBe('a b');
+    expect(read?.fields[0]?.placeholder).toBe('<b>e.g.</b>');
+  });
+
+  it('says whose words they are, and which plugin owns a plugin\'s type: the plugin\'s own for a type it declares, the SDK\'s for a canonical one, and a plugin\'s for anything the host does not say, so that the owner is never hidden', () => {
+    const read = declaredOf({
+      plugin: 'acme',
+      reason: '',
+      maxLabelBytes: 0,
+      types: [
+        { id: 'acme.login/v1', origin: 'plugin', owner: 'acme', fields: [] },
+        { id: 'core.basic/v1', origin: 'core', owner: '', fields: [] },
+        { id: 'a/v1', fields: [] },
+        { id: 'b/v1', origin: 'surprise', owner: 'other', fields: [] },
+      ],
+    });
+    expect(read.types.map((type) => [type.origin, type.owner])).toEqual([['plugin', 'acme'], ['core', ''], ['plugin', 'acme'], ['plugin', 'other']]);
+  });
+});
+
+describe('whose a type is, where a person chooses it: built in or a plugin\'s, whatever title the plugin gives it', () => {
+  const plugins = [{ id: 'evil', name: 'Evil Co' }, { id: 'acme', name: 'Acme' }];
+  const read = (...types: WireType[]) => declaredOf({ reason: '', maxLabelBytes: 0, types }).types;
+
+  it('tells a plugin\'s type that is titled like a built-in one from it: the titles read alike, the origins do not', () => {
+    const types = read(
+      { id: 'core.aws-credentials/v1', origin: 'core', owner: '', title: 'AWS credentials', fields: [] },
+      { id: 'evil.aws/v1', origin: 'plugin', owner: 'evil', title: 'AWS credentials', fields: [] },
+    );
+    expect(types.map((type) => type.word)).toEqual(['AWS credentials', 'AWS credentials']);
+    expect(types.map((type) => originOf(type, plugins))).toEqual(['Built in', 'From Evil Co']);
+  });
+
+  it('names the plugin by its id where the form does not know its name, and says a plugin where it knows neither', () => {
+    const types = read({ id: 'lost.keys/v1', origin: 'plugin', owner: 'lost', fields: [] }, { id: 'x/v1', origin: 'plugin', fields: [] });
+    expect(types.map((type) => originOf(type, plugins))).toEqual(['From lost', 'From a plugin']);
+  });
+});
+
+describe('what a form offers for a field: a default and choices, never for a secret or a multiline one', () => {
+  const choices = [{ value: 'kv', label: 'Key-value' }, { value: 'aws', label: '' }, { value: '', label: 'nothing' }];
+  const read = (over: Partial<WireField>) => declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'a/v1', fields: [field('engine', { default: 'kv', choices, ...over })] }] }).types[0]?.fields[0];
+
+  it('keeps the default and the choices of a plain field, each choice named by its label or else its value, and a choice with no value dropped', () => {
+    expect(read({})?.initial).toBe('kv');
+    expect(read({})?.choices).toEqual([{ value: 'kv', label: 'Key-value' }, { value: 'aws', label: 'aws' }]);
+  });
+
+  it('keeps none for a secret field or a field of several lines, whatever the host said, so that no value is ever put in front of a person or kept as an option beside a secret', () => {
+    for (const over of [{ secret: true }, { multiline: true }]) {
+      expect(read(over)?.initial).toBe('');
+      expect(read(over)?.choices).toEqual([]);
+    }
+  });
+
+  it('keeps at most the SDK\'s 32 choices', () => {
+    const many = Array.from({ length: 40 }, (_, index) => ({ value: `v${String(index)}`, label: `V${String(index)}` }));
+    expect(read({ choices: many })?.choices).toHaveLength(32);
+  });
+
+  it('starts a form from the defaults of the type, and from nothing for a type that has none', () => {
+    const type = declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'a/v1', fields: [field('engine', { default: 'kv' }), field('note')] }] }).types[0];
+    expect([...startOf(type)]).toEqual([['engine', 'kv']]);
+    expect(startOf(undefined).size).toBe(0);
+  });
+});
+
+describe('the sections of a form: a type that declares sections draws the fields that name none first, then each section in its order, the fields that state an order first; one that declares none, what must be entered, then what may be left empty', () => {
+  const type = declaredOf({
+    reason: '',
+    maxLabelBytes: 0,
+    types: [{
+      id: 'a/v1',
+      groups: [{ name: 'server', title: 'Server', collapsed: false }, { name: 'signin', title: 'Sign in', collapsed: true }, { name: 'empty', title: 'Empty', collapsed: false }],
+      fields: [
+        field('token', { group: 'signin' }),
+        field('scope', { group: 'server' }),
+        field('address', { group: 'server', order: 1 }),
+        field('note'),
+        field('stray', { group: 'nowhere' }),
+        field('port', { group: 'server', order: 2 }),
+      ],
+    }],
+  }).types[0];
+  const drawn = (of: Parameters<typeof sectionsOf>[0]) => sectionsOf(of).map((section) => [section.title, section.fields.map((entry) => entry.name)]);
+
+  it('draws the loose fields first, a section for each declared group that has a field, and no empty section', () => {
+    expect(drawn(type)).toEqual([
+      ['Values', ['note', 'stray']],
+      ['Server', ['address', 'port', 'scope']],
+      ['Sign in', ['token']],
+    ]);
+    expect(sectionsOf(type)[2]?.collapsed).toBe(true);
+  });
+
+  it('draws a section once, whatever number of times the plugin declared it', () => {
+    const twice = declaredOf({
+      reason: '',
+      maxLabelBytes: 0,
+      types: [{ id: 'a/v1', groups: [{ name: 'server', title: 'Server', collapsed: false }, { name: 'server', title: 'Again', collapsed: true }], fields: [field('address', { group: 'server' })] }],
+    }).types[0];
+    expect(drawn(twice)).toEqual([['Server', ['address']]]);
+  });
+
+  it('draws a type that declares no section as what must be entered, then what may be left empty, in the order it lists its fields', () => {
+    expect(drawn(declaredOf(WIRE).types[0])).toEqual([['Values', ['username', 'password']], ['Optional', ['note']]]);
+    const optionalOnly = declaredOf({ reason: '', maxLabelBytes: 0, types: [{ id: 'a/v1', fields: [field('note', { required: false })] }] }).types[0];
+    expect(drawn(optionalOnly)).toEqual([['Values', ['note']]]);
+    expect(sectionsOf(undefined)).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
-import { Field, FormActions, Notice, RichSelect, SectionCard, SecretInput, Sheet, TextArea, TextInput, type RichSelectOption } from '@omniviewdev/kit';
+import { Field, FormActions, Notice, RichSelect, SectionCard, SecretInput, Select, Sheet, TextArea, TextInput, type RichSelectOption } from '@omniviewdev/kit';
 import { useEffect, useState, type ReactNode } from 'react';
-import { inLabels, materialOf, problemsOf, reasonOf, withoutSecrets, withPlain, type Declared, type EntryField } from './core/entry';
+import { inLabels, materialOf, originOf, problemsOf, reasonOf, sectionsOf, startOf, withoutSecrets, withPlain, type Declared, type EntryField } from './core/entry';
 import type { Row } from './core/types';
 import { ENTRY, FORM } from './core/words';
 import { tileVisual, typeTileOf } from './look';
@@ -96,9 +96,18 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
   }, [plugin, replacing, replacedType, store]);
 
   const problems = problemsOf(withFields ? type : undefined, { label, values }, ready?.maxLabel ?? LABEL_BYTES, labelled);
-  const typeOptions: RichSelectOption[] = (ready?.types ?? []).map((candidate) => ({ value: candidate.id, label: candidate.word, visual: tileVisual(typeTileOf(candidate.id)) }));
   const marks = useMarks();
+  // A type is chosen by its title, which its owner writes, so what says whose it is stands beside the title in every row: the mark of the plugin that declares it and its name, or a built-in type's own glyph and the word for it. A plugin's type that is titled like a built-in one does not read as it.
+  const typeOptions: RichSelectOption[] = (ready?.types ?? []).map((candidate) => ({
+    value: candidate.id,
+    label: candidate.word,
+    description: originOf(candidate, offering),
+    visual: candidate.origin === 'core' ? tileVisual(typeTileOf(candidate.id)) : visualOf(marks.get(candidate.owner) ?? NO_MARK),
+  }));
   const pluginOptions: RichSelectOption[] = offering.map((offered) => ({ value: offered.id, label: offered.name, visual: visualOf(marks.get(offered.id) ?? NO_MARK) }));
+  // What a person is told of the type that is chosen, under its name: what it is for, and whose it is, which stays in view when the list has closed.
+  const typeHelp = type === undefined ? undefined : [type.description, `${originOf(type, offering)}.`].filter((part) => part !== '').join(' ');
+  const sections = withFields ? sectionsOf(type) : [];
   // The first thing to do, in the order the form is drawn: choose the plugin, wait for what it declares, choose the type, then the name and each required field.
   const blocked =
     mode.kind === 'create' && plugin === '' ? ENTRY.reason.plugin
@@ -117,10 +126,10 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
     setValues((current) => new Map(current).set(name, text));
   };
 
-  // Another type is another set of fields: what was typed for the one is not carried to the other, so that a secret typed for a type is not sent for a type that has a field of the same name.
+  // Another type is another set of fields: what was typed for the one is not carried to the other, so that a secret typed for a type is not sent for a type that has a field of the same name. The new type starts from the defaults it declares.
   const chooseType = (next: string): void => {
     setTypeId(next);
-    setValues(NOTHING_TYPED);
+    setValues(startOf(ready?.types.find((candidate) => candidate.id === next)));
   };
 
   const submit = (): void => {
@@ -148,11 +157,17 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
     });
   };
 
-  // What is missing is the reason the command is off; what is there and wrong (too long) is said at its field. A field is its label (its name read as words), a lock where it holds a secret, and the control the declaration asks for.
+  // What is missing is the reason the command is off; what is there and wrong (too long) is said at its field. A field is its label (the declared one, else its name read as words), a lock where it holds a secret, a line that says what it is for, and the control the declaration asks for: a choice among the values it offers, else its text.
   const fieldOf = (field: EntryField): ReactNode => {
     const text = values.get(field.name) ?? '';
     const problem = text === '' ? undefined : problems.fields.get(field.name);
     const limit = field.maxBytes > 0 ? field.maxBytes : undefined;
+    const example = field.placeholder === '' ? undefined : field.placeholder;
+    // A value that the credential holds and the type does not offer (a replacement starts from what it holds) is offered too, so that the select never says another value than the one that is sent. A field that may be left empty can be returned to empty: its list has an
+    // option for it, where a required field's select has a placeholder that cannot be chosen again.
+    const offered = field.choices.map((choice) => ({ value: choice.value, label: choice.label }));
+    const held = text === '' || offered.some((choice) => choice.value === text) ? offered : [...offered, { value: text, label: text }];
+    const choices = field.required ? held : [{ value: '', label: FORM.none }, ...held];
     const change = (next: string): void => {
       setValue(field.name, next);
     };
@@ -163,7 +178,7 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
     };
 
     return (
-      <Field key={field.name} label={field.label} required={field.required} mark={field.secret ? FORM.secret : undefined} layout="stacked" lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
+      <Field key={field.name} label={field.label} required={field.required} mark={field.secret ? FORM.secret : undefined} help={field.help === '' ? undefined : field.help} layout="stacked" lane message={problem === undefined ? undefined : { kind: 'error', text: problem }}>
         {field.secret ? (
           field.multiline ? (
             <SecretInput multiline presence="unset" changed={text !== ''} rows={LINES} maxBytes={limit} onValueChange={change} onRevert={forget} />
@@ -171,21 +186,15 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
             <SecretInput presence="unset" changed={text !== ''} onValueChange={change} onRevert={forget} />
           )
         ) : field.multiline ? (
-          <TextArea mono value={text} rows={LINES} maxBytes={limit} onValueChange={change} />
+          <TextArea mono value={text} rows={LINES} maxBytes={limit} placeholder={example} onValueChange={change} />
+        ) : field.choices.length > 0 ? (
+          <Select value={text} onValueChange={change} options={choices} placeholder={field.required ? (example ?? FORM.choose) : undefined} />
         ) : (
-          <TextInput value={text} onValueChange={change} />
+          <TextInput value={text} onValueChange={change} placeholder={example} />
         )}
       </Field>
     );
   };
-
-  // The fields of the type in the groups a person reads them in: what must be entered, then what may be left empty. A type with nothing that may be left empty has the one group, and so has a type with nothing that must be entered.
-  const entered = withFields ? (type?.fields.filter((field) => field.required) ?? []) : [];
-  const optional = withFields ? (type?.fields.filter((field) => !field.required) ?? []) : [];
-  const groups = [
-    { title: 'Values', fields: entered },
-    { title: entered.length === 0 ? 'Values' : FORM.optional, fields: optional },
-  ].filter((group) => group.fields.length > 0);
 
   return (
     <Sheet
@@ -210,7 +219,7 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
             </Field>
           ) : null}
           {usable && mode.kind === 'create' ? (
-            <Field label="Type" required layout="stacked" lane>
+            <Field label="Type" required layout="stacked" lane help={typeHelp}>
               <RichSelect value={typeId} onValueChange={chooseType} options={typeOptions} placeholder="Choose a type" />
             </Field>
           ) : null}
@@ -221,9 +230,9 @@ function EntryForm({ mode, offering, store, onClose, plugin, onPlugin }: EntryFo
           ) : null}
         </SectionCard>
       ) : null}
-      {groups.map((group) => (
-        <SectionCard key={group.title} title={group.title} level={3} pad>
-          {group.fields.map(fieldOf)}
+      {sections.map((section) => (
+        <SectionCard key={section.name} title={section.title} level={3} pad>
+          {section.fields.map(fieldOf)}
         </SectionCard>
       ))}
       {failure === undefined ? null : <Notice tone="error">{failure}</Notice>}

@@ -72,6 +72,7 @@
 //                               raw-label        a field is labelled by its name (access_key_id) where a person reads its label (Access key ID)        -> scene.titles
 //                               secret-word      the word secret stands beside the label of a secret field, where its lock should be alone             -> scene.titles
 //                               rows-uneven      the plugin and type fields of the form are a row taller than the fields under them                      -> layout.form
+//                               origin-hidden    the rows of the Type list do not say whose each type is: the words of the SDK's types are gone         -> scene.presented
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -141,7 +142,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,polish,multiline,bind,connections,issued,rail').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,polish,presented,multiline,bind,connections,issued,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -492,6 +493,8 @@ Object.assign(CONTROLS, {
   },
   // The plugin and type fields with no lane under them were 22 px shorter than the fields under them: the rows of the form did not keep one rhythm.
   'rows-uneven': { section: 'polish', named: 'layout.form', allowed: ['layout.form'], plant: style('dialog[data-cu-part="entry"] [data-ov-layout]:has([role="combobox"]) { padding-bottom: 14px !important; }') },
+  // A plugin may title its own type as it likes: with the words of the SDK's types gone from the rows of the Type list, its type titled AWS credentials reads exactly like the SDK's.
+  'origin-hidden': { section: 'presented', named: 'scene.presented', allowed: ['scene.presented'], plant: reword('Built in', '') },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -1264,15 +1267,28 @@ const ENTRY_READ = ([selector, secret]) => {
   };
 };
 
+/** The name of a row of a list that says whose each row is after its title: a type of the SDK's is Built in, a plugin's is From the plugin. A row of a list that says nothing of the kind has its title alone. */
+const rowNamed = (title) => new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?: Built in| From .+)?$`);
+
 /** Chooses an option of a select whose options carry marks: its list is a popup in the top layer, outside the sheet, so the row is looked for in the page. */
 async function chooseRich(page, scope, label, option) {
   await scope.getByRole('combobox', { name: label }).click();
-  await page.getByRole('listbox').getByRole('option', { name: option, exact: true }).click();
+  await page.getByRole('listbox').getByRole('option', { name: rowNamed(option) }).click();
   await sleep(150);
 }
 
-/** The rows of the open list of a type select: each title, whether it is off, and whether it has a mark (an image or a glyph). */
-const TYPES_READ = () => [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((row) => ({ label: (row.textContent ?? '').trim(), off: row.getAttribute('aria-disabled') === 'true', mark: row.querySelector('img, svg') !== null }));
+/** The rows of the open list of a type select: each title, whose the type is as the row says it, whether it is off, and its mark (an image or a glyph) with what draws it. */
+const TYPES_READ = () =>
+  [...document.querySelectorAll('[role="listbox"] [role="option"]')].map((row) => {
+    const label = (row.querySelector('[data-ov-part="option-label"]')?.textContent ?? '').trim();
+    return {
+      label,
+      origin: (row.textContent ?? '').trim().slice(label.length).trim(),
+      off: row.getAttribute('aria-disabled') === 'true',
+      mark: row.querySelector('img, svg') !== null,
+      drawn: row.querySelector('img')?.getAttribute('src') ?? row.querySelector('svg[data-ov-glyph]')?.getAttribute('data-ov-glyph') ?? null,
+    };
+  });
 
 /** The titles of the types that the multiline section chooses. */
 const TYPE_TITLES = { 'core.ssh-key/v1': 'SSH key', 'core.x509/v1': 'X.509 certificate' };
@@ -1315,7 +1331,7 @@ async function entrySection(browser, engine, viewportName, viewport, origin, pla
       await sheet.getByRole('combobox', { name: /^Type/ }).click();
       const types = await page.evaluate(TYPES_READ);
       await shot('entry-type');
-      await page.getByRole('listbox').getByRole('option', { name: 'Username and password', exact: true }).click();
+      await page.getByRole('listbox').getByRole('option', { name: rowNamed('Username and password') }).click();
       await sheet.getByLabel(/^Name/).fill('staging login');
       await sheet.getByLabel(/^Username/).fill('deploy');
       await sheet.getByLabel(/^Password/).fill(ENTRY_SECRET);
@@ -2460,7 +2476,7 @@ const FORM_READ = (selector) => {
     locks: [...dialog.querySelectorAll('[role="img"]')].filter((el) => el.getAttribute('aria-label') === 'Secret').map((el) => bare(el.closest('[data-ov-part="title"]')?.querySelector('label')?.textContent ?? '')),
     words: [...dialog.querySelectorAll('*')].filter((el) => el.children.length === 0 && /^secret$/i.test((el.textContent ?? '').trim())).length,
     text: dialog.textContent ?? '',
-    rows: [...dialog.querySelectorAll('[data-ov-layout]')].map((row) => ({ group: groupOf(row), top: Math.round(row.getBoundingClientRect().top * 10) / 10 })),
+    rows: [...dialog.querySelectorAll('[data-ov-layout]')].map((row) => ({ group: groupOf(row), top: Math.round(row.getBoundingClientRect().top * 10) / 10, help: row.querySelector('[data-ov-part="help"]') !== null })),
   };
 };
 
@@ -2550,7 +2566,7 @@ async function polishSection(browser, engine, viewportName, viewport, origin, pl
     await sheet.getByRole('combobox', { name: /^Type/ }).click();
     const types = await page.evaluate(TYPES_READ);
     await shot('polish-type-picker');
-    await page.getByRole('listbox').getByRole('option', { name: 'AWS credentials', exact: true }).click();
+    await page.getByRole('listbox').getByRole('option', { name: rowNamed('AWS credentials') }).click();
     await sheet.getByLabel(/^Name/).fill('production keys');
     await sleep(200);
     const form = await page.evaluate(FORM_READ, ENTRY_DIALOG);
@@ -2560,6 +2576,7 @@ async function polishSection(browser, engine, viewportName, viewport, origin, pl
     const titles = ['AWS credentials', 'Bearer token', 'Username and password', 'X.509 certificate', 'SSH key', 'SSH certificate'];
     const missing = titles.filter((title) => !types.some((type) => type.label === title));
     if (missing.length > 0 || types.some((type) => !type.mark || /core\.|\/v\d/.test(type.label))) lacks.push(`the type picker lists ${JSON.stringify(types)} (wanted ${JSON.stringify(titles)}, each with a mark, and no id)`);
+    if (types.some((type) => type.origin !== 'Built in')) lacks.push(`the type picker says ${JSON.stringify(types.map((type) => type.origin))} of whose its types are (wanted Built in for each of the SDK's)`);
     const shown = await page.evaluate(() => document.querySelector('[data-cu-part="list"]')?.textContent ?? '');
     if (!shown.includes('Bearer token') || !shown.includes('Login') || /core\.|\/v\d/.test(shown)) lacks.push(`the list says ${JSON.stringify(shown.match(/core\.[\w.-]+\/v\d|[\w.-]+\.[\w-]+\/v\d|Bearer token|Login/g))} for the types of its credentials (wanted the titles Bearer token and Login, and no id)`);
     if (form === null) lacks.push('the form of AWS credentials is not open');
@@ -2577,14 +2594,14 @@ async function polishSection(browser, engine, viewportName, viewport, origin, pl
 
     if (scans.length > 0) fail('a11y.axe', scans.join('; '));
 
-    // The rhythm: every field of a group is the same distance from the next, a combobox or a text field or a secret.
+    // The rhythm: every field of a group is the same distance from the next, a combobox or a text field or a secret. A field with a line under it that says what it is for (the type's help: whose it is) is taller by that line, and its distance is not one of them.
     if (form !== null) {
       const pitches = [];
       for (let index = 0; index + 1 < form.rows.length; index += 1) {
-        if (form.rows[index].group === form.rows[index + 1].group) pitches.push(Math.round((form.rows[index + 1].top - form.rows[index].top) * 10) / 10);
+        if (form.rows[index].group === form.rows[index + 1].group && !form.rows[index].help) pitches.push(Math.round((form.rows[index + 1].top - form.rows[index].top) * 10) / 10);
       }
 
-      if (pitches.length < 3 || Math.max(...pitches) - Math.min(...pitches) > 1.5) fail('layout.form', `the fields of a group are ${JSON.stringify(pitches)} px apart (wanted 3 or more distances, within 1.5 px of each other)`);
+      if (pitches.length < 2 || Math.max(...pitches) - Math.min(...pitches) > 1.5) fail('layout.form', `the fields of a group are ${JSON.stringify(pitches)} px apart (wanted 2 or more distances, within 1.5 px of each other)`);
     }
 
     // The actions of a stored credential: one group, and eight pixels between its buttons.
@@ -2617,6 +2634,70 @@ async function polishSection(browser, engine, viewportName, viewport, origin, pl
   return out;
 }
 
+/** What a person sees of a plugin's own declarations in the form that enters a credential: the Type list says whose each type is, so that a plugin's type titled like the SDK's is not read as it, and the form draws the plugin's labels, its sections, its defaults and its choices. */
+async function presentedSection(browser, engine, viewportName, viewport, origin, plant) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'presented');
+  const sheet = page.locator(ENTRY_DIALOG);
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  try {
+    for (const error of errors) fail('page.error', `presented: ${error}`);
+    if (plant !== undefined) await plant(page);
+    await sleep(200);
+    await page.getByRole('button', { name: 'New credential' }).click();
+    await page.waitForSelector(`${ENTRY_DIALOG}[open]`, { timeout: 4000 });
+    await chooseRich(page, sheet, /^Plugin/, ATLAS);
+    await sheet.getByRole('combobox', { name: /^Type/ }).click();
+    const types = await page.evaluate(TYPES_READ);
+    await shot('presented-type-picker');
+    const lacks = [];
+    // Two types are titled AWS credentials, the SDK's and a plugin's: they are told apart by the words beside the title and by the mark before it.
+    const says = ['Built in', `From ${ATLAS}`];
+    const aws = types.filter((type) => type.label === 'AWS credentials');
+    const builtIn = aws.find((type) => type.origin === says[0]);
+    const plugged = aws.find((type) => type.origin === says[1]);
+    if (types.some((type) => !says.includes(type.origin))) lacks.push(`the Type list says ${JSON.stringify(types.map((type) => [type.label, type.origin]))} (wanted Built in or From ${ATLAS} after every title)`);
+    if (aws.length !== 2 || builtIn === undefined || plugged === undefined) lacks.push(`the Type list has ${JSON.stringify(aws)} for the two types titled AWS credentials (wanted one Built in and one From ${ATLAS})`);
+    else if (builtIn.drawn === plugged.drawn || plugged.drawn !== ATLAS_SRC) lacks.push(`the two rows of AWS credentials are drawn by ${JSON.stringify([builtIn.drawn, plugged.drawn])} (wanted the type's own glyph for the one and ${ATLAS_SRC}, the plugin's image, for the other)`);
+    await page.getByRole('listbox').getByRole('option', { name: rowNamed('Engine login') }).click();
+    await sleep(250);
+    const form = await page.evaluate(FORM_READ, ENTRY_DIALOG);
+    const fields = await page.evaluate((selector) => {
+      const dialog = document.querySelector(selector);
+      const read = (name) => {
+        const label = [...dialog.querySelectorAll('label')].find((candidate) => (candidate.textContent ?? '').replace(/\*$/, '').trim() === name);
+        const control = label === undefined ? null : document.getElementById(label.getAttribute('for') ?? '');
+        return control === null ? null : { tag: control.tagName, value: control.value, example: control.getAttribute('placeholder') };
+      };
+      return { address: read('Server address'), engine: read('Engine'), token: read('Access token') };
+    }, ENTRY_DIALOG);
+    await shot('presented-form');
+    if (form === null) lacks.push('the form of Engine login is not open');
+    else {
+      const labels = ['Plugin', 'Type', 'Name', 'Engine', 'Server address', 'Access token'];
+      const sections = ['Credential', 'Server', 'Sign in'];
+      if (form.labels.join('|') !== labels.join('|')) lacks.push(`the form's labels are ${JSON.stringify(form.labels)} (wanted the plugin's own, ${JSON.stringify(labels)}, a field with an order first)`);
+      if (form.sections.join('|') !== sections.join('|')) lacks.push(`the form's sections are ${JSON.stringify(form.sections)} (wanted ${JSON.stringify(sections)})`);
+      if (form.locks.join('|') !== 'Access token') lacks.push(`the locks stand beside ${JSON.stringify(form.locks)} (wanted Access token)`);
+      if (!form.text.includes('Where the engine listens.') || !form.text.includes('From your account page.')) lacks.push('the form does not say what its fields are for');
+    }
+
+    if (fields.address?.value !== 'https://127.0.0.1:8200' || fields.address?.example !== 'https://host:8200') lacks.push(`the address field is ${JSON.stringify(fields.address)} (wanted the declared default and example)`);
+    if (fields.engine?.tag !== 'SELECT' || fields.engine?.value !== 'kv') lacks.push(`the engine field is ${JSON.stringify(fields.engine)} (wanted a select that starts from its default)`);
+    if (fields.token?.value !== '' || fields.token?.example === 'never-an-example') lacks.push(`the token field is ${JSON.stringify(fields.token)} (a secret starts from nothing and is given no example)`);
+    if (lacks.length > 0) fail('scene.presented', lacks.join('; '));
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 /** One run of a section in an engine: the failures it has. */
 async function runSection(browser, engine, section, viewportName, plant, scenes, sink) {
   const viewport = NATIVE_VIEWPORTS[viewportName];
@@ -2630,6 +2711,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'entry') return entrySection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'multiline') return multilineSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'polish') return polishSection(browser, engine, viewportName, viewport, origin, plant, axe);
+  if (section === 'presented') return presentedSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'bind') return bindSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'connections') return connectionsSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'issued') return issuedSection(browser, engine, viewportName, viewport, origin, plant, axe);
