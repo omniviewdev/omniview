@@ -149,6 +149,7 @@ describe('Timeline windows', () => {
     draw({ domain, rows: [{ id: 'a', label: 'A', spans, marks }] });
     return { spans: parts('span'), marks: parts('mark') };
   };
+
   const BRACKET = { from: 10, to: 60, label: 'Window', shape: 'bracket' } as const;
 
   it('is capped by the glyph that stands at its end: its line ends in it, and the glyph knows it is at an end', () => {

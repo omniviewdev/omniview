@@ -1855,6 +1855,18 @@ export type KindTileSize = 16 | 20 | 24;
 export type KindTileTone = 'neutral' | 'orange' | 'green' | 'blue' | 'purple' | 'pink' | 'red' | 'teal';
 
 // @public
+export function LevelMeter(input: LevelMeterProps): JSX.Element;
+
+// @public (undocumented)
+export type LevelMeterProps = {
+    readonly label: string;
+    readonly level: number;
+    readonly max: number;
+    readonly caption: string;
+    readonly tone?: ChipTone | undefined;
+} & DataAttributes;
+
+// @public
 export function Line(input: LineProps): JSX.Element;
 
 // @public
@@ -2171,6 +2183,34 @@ export type MarkdownProps = {
     readonly source: string;
     readonly label?: string | undefined;
     readonly onOpenLink?: ((url: string) => void) | undefined;
+} & DataAttributes;
+
+// @public
+export function Matrix(input: MatrixProps): ReactElement | null;
+
+// @public (undocumented)
+export type MatrixHeader = {
+    readonly id: string;
+    readonly label: string;
+    readonly to?: LinkTarget | undefined;
+    readonly visual?: VisualRef | undefined;
+};
+
+// @public (undocumented)
+export type MatrixMark = {
+    readonly label: string;
+    readonly icon?: IconName | undefined;
+    readonly text?: string | undefined;
+    readonly tone?: ChipTone | undefined;
+};
+
+// @public (undocumented)
+export type MatrixProps = {
+    readonly label: string;
+    readonly corner: string;
+    readonly rows: readonly MatrixHeader[];
+    readonly columns: readonly MatrixHeader[];
+    readonly cell: (row: string, column: string) => MatrixMark | readonly MatrixMark[] | null;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -2681,6 +2721,23 @@ export type PageOperationState = 'queued' | 'running' | 'paused' | 'succeeded' |
 // @public
 export function parseInstant(text: string): bigint | undefined;
 
+// @public
+export function PathTree(input: PathTreeProps): ReactElement | null;
+
+// @public (undocumented)
+export type PathTreeProps = {
+    readonly label: string;
+    readonly rows: readonly PathTreeRow[];
+} & DataAttributes;
+
+// @public (undocumented)
+export type PathTreeRow = {
+    readonly path: string;
+    readonly lead?: ReactNode;
+    readonly trail?: ReactNode;
+    readonly tip?: string | undefined;
+};
+
 // Warning: (ae-forgotten-export) The symbol "Mark" needs to be exported by the entry point index.d.ts
 //
 // @public
@@ -3035,6 +3092,23 @@ export type SelectProps = {
 
 // @public
 export type SelectWidth = 'normal' | 'fill';
+
+// @public
+export function SensitiveValue(input: SensitiveValueProps): ReactElement;
+
+// @public
+export type SensitiveValueEncoding = 'text' | 'base64';
+
+// @public (undocumented)
+export type SensitiveValueProps = {
+    readonly label: string;
+    readonly size?: number | undefined;
+    readonly reveal?: ((signal: AbortSignal) => Promise<string>) | undefined;
+    readonly encoding?: SensitiveValueEncoding | undefined;
+    readonly unavailable?: string | undefined;
+    readonly resetKey: string;
+    readonly mono?: boolean | undefined;
+} & DataAttributes;
 
 // @public
 export function Sheet(input: SheetProps): JSX.Element;
@@ -3625,6 +3699,7 @@ export type TimelineMark = {
 // @public (undocumented)
 export type TimelineProps = {
     readonly label: string;
+    readonly caption?: string | undefined;
     readonly domain: readonly [number, number];
     readonly format: (value: number) => string;
     readonly unit?: string | undefined;

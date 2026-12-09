@@ -14,7 +14,7 @@ export type TimelineSpan = {
   /** What the span is, in words ("Initial delay"): a part of the row's name and the span's tip. */
   readonly label: string;
   readonly tone?: ChipTone | DataColor | undefined;
-  /** `bar` (default): a stretch of work. `hatch`: a wait, stripes of the colour. `bracket`: a window, drawn under the line of the row, open above. */
+  /** `bar` (default): a stretch of work. `hatch`: a wait, stripes of the colour. `bracket`: a window, drawn as a line through the middle of the row with a wall at each end, on the line of the ticks it counts and of the marks of the row. A mark that stands at its end caps it. */
   readonly shape?: 'bar' | 'hatch' | 'bracket' | undefined;
   /** It is still going on past `to`: from `to` the bar fades out toward the end of the domain. */
   readonly open?: boolean | undefined;
@@ -25,7 +25,7 @@ export type TimelineMark = {
   readonly at: number;
   /** What the mark is, in words: a part of the row's name and the mark's tip. */
   readonly label: string;
-  /** A glyph of the registry. Without one the mark is a small diamond. */
+  /** A glyph of the registry. Without one the mark is a small diamond. A mark that stands at the end of a `bracket` of its row caps it: the line of the window ends in the mark, which stays centred on its place. */
   readonly icon?: IconName | undefined;
   readonly tone?: ChipTone | undefined;
 };
@@ -59,6 +59,8 @@ export type TimelineRow = {
 export type TimelineProps = {
   /** Names the timeline ("Start"). */
   readonly label: string;
+  /** Words for the eye in the empty cell of the axis row, left of the ticks, on the line of the ticks: the name of a group of rows ("Start", "Run"). They are not read, because the timeline is named by `label`: say the same words. A caption longer than the label column is cut at its end, whole in its tip. */
+  readonly caption?: string | undefined;
   /** The start and the end of the axis, in the unit of the rows' spans, marks and cadence. */
   readonly domain: readonly [number, number];
   /** The text of a tick: its number, with no unit ("30"). The unit is `unit`, drawn once, after the last tick. */
@@ -112,6 +114,40 @@ function cadenceOf(cadence: TimelineCadence, domain: readonly [number, number], 
   return { from: scale(first), size: (gaps * every * 100) / (end - start), gaps };
 }
 
+/** How near two places on the axis are one place, in percent of its length: a hundredth, which is far under a pixel of any lane, and takes arithmetic's 0.30000000000000004 for 0.3. */
+const SAME_PLACE = 0.01;
+
+/** What caps a window: a glyph (12 px) or a diamond (7 px, turned). */
+type Cap = 'glyph' | 'diamond';
+
+type Ends = { readonly caps: ReadonlyArray<Cap | undefined>; readonly edges: readonly boolean[] };
+
+/**
+ * What stands at the end of each window (`bracket`) of a row: the window's cap, the larger of the marks at its end, and for each mark whether it is at the end of a window. A place is compared on the axis, after the cut
+ * to the domain, so that a window and a mark that the domain cuts to its end are at one place; a window's end is its later side whichever is given first.
+ */
+function endsOf(row: TimelineRow, scale: Scale): Ends {
+  const marks = row.marks ?? [];
+  const at = marks.map((mark) => scale(mark.at));
+  const edges = marks.map(() => false);
+  const caps = (row.spans ?? []).map((span) => {
+    if (span.shape !== 'bracket') {
+      return undefined;
+    }
+
+    const end = scale(Math.max(span.from, span.to));
+    let cap: Cap | undefined;
+    marks.forEach((mark, index) => {
+      if (Math.abs((at[index] ?? 0) - end) < SAME_PLACE) {
+        edges[index] = true;
+        cap = mark.icon === undefined ? (cap ?? 'diamond') : 'glyph';
+      }
+    });
+    return cap;
+  });
+  return { caps, edges };
+}
+
 /** What a screen reader says for a row: its label and chip, then each thing it draws, then its value. */
 function nameOf(row: TimelineRow): string {
   const head = row.meta === undefined ? row.label : `${row.label}, ${row.meta}`;
@@ -120,11 +156,12 @@ function nameOf(row: TimelineRow): string {
 }
 
 /**
- * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a bracket, a repeating check as a line of ticks. The axis is the domain's, with three to five ticks on 1, 2 and 5 times a power of ten,
+ * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a line with a wall at each end, a repeating check as a line of ticks. The axis is the domain's, with three to five ticks on 1, 2 and 5 times a power of ten,
  * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image named by its label and everything it draws, so the numbers are read once, by words. Nothing outside the domain is
- * drawn outside the lane. A `now` line crosses every row. Props are closed: no `className`, no `style`; `data-*` passes through.
+ * drawn outside the lane. A `now` line crosses every row. A window is on the line of the ticks and the marks of its row, and a mark that stands at its end caps it: the line ends in the glyph. A `caption` is the name of the group, in the empty cell of the axis row. Props are
+ * closed: no `className`, no `style`; `data-*` passes through.
  */
-export function Timeline({ label, domain, format, unit, rows, now, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
+export function Timeline({ label, caption, domain, format, unit, rows, now, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
   const scale = scaleOf(domain);
   const ticks = niceTicks(domain[0], domain[1]);
   const hasMeta = rows.some((row) => row.meta !== undefined);
@@ -149,6 +186,11 @@ export function Timeline({ label, domain, format, unit, rows, now, labelWidth = 
           ))}
         </span>
       </div>
+      {caption === undefined ? null : (
+        <span className={styles.caption} data-ov-part="caption" data-ov-clip="" aria-hidden="true">
+          {caption}
+        </span>
+      )}
       <div className={styles.axis} data-ov-part="axis" aria-hidden="true">
         <span className={styles.lane}>
           {ticks.map((tick, index) => {
@@ -163,6 +205,7 @@ export function Timeline({ label, domain, format, unit, rows, now, labelWidth = 
       </div>
       {rows.map((row) => {
         const cadence = row.cadence === undefined ? undefined : cadenceOf(row.cadence, domain, scale);
+        const { caps, edges } = endsOf(row, scale);
         return (
           <div key={row.id} className={styles.row} role="img" aria-label={nameOf(row)} data-ov-part="row" data-ov-row={row.id}>
             <span className={styles.label} data-ov-part="label" data-ov-clip="">
@@ -200,6 +243,7 @@ export function Timeline({ label, domain, format, unit, rows, now, labelWidth = 
                         data-ov-shape={span.shape ?? 'bar'}
                         data-ov-tone={span.tone}
                         data-ov-open={span.open === true ? 'true' : undefined}
+                        data-ov-capped={caps[index]}
                         style={{ '--_from': round(start), '--_size': round(end - start) }}
                       />
                       {span.open === true && end < 100 ? (
@@ -209,7 +253,7 @@ export function Timeline({ label, domain, format, unit, rows, now, labelWidth = 
                   );
                 })}
                 {row.marks?.map((mark, index) => (
-                  <span key={index} {...dataAttributes(tip(mark.label))} className={styles.mark} data-ov-part="mark" data-ov-tone={mark.tone} style={{ '--_at': round(scale(mark.at)) }}>
+                  <span key={index} {...dataAttributes(tip(mark.label))} className={styles.mark} data-ov-part="mark" data-ov-tone={mark.tone} data-ov-edge={edges[index] ? 'end' : undefined} style={{ '--_at': round(scale(mark.at)) }}>
                     {mark.icon === undefined ? null : <Icon name={mark.icon} size={12} />}
                   </span>
                 ))}

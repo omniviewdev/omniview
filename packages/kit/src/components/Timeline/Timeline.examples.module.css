@@ -8,6 +8,15 @@
     max-width: 640px;
   }
 
+  /* Timelines stacked: 16 px apart, so that the axis of one is nearer its own rows than the rows of the one above. */
+  .stack {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    width: 100%;
+    max-width: 640px;
+  }
+
   /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take 3 cells. */
   [data-example^='Timeline/'] {
     grid-column: span 3;

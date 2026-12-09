@@ -1,4 +1,4 @@
-import { Text, Timeline, type TimelineRow } from '@omniviewdev/kit';
+import { Timeline, type TimelineRow } from '@omniviewdev/kit';
 import styles from './Timeline.examples.module.css';
 
 const number = (value: number) => String(value);
@@ -52,15 +52,48 @@ const SEVERAL: ReadonlyArray<{ readonly label: string; readonly rows: readonly T
   },
 ];
 
-/** Timelines stacked with one label width, one chip width and each its own axis: the lanes start and end at the same places, so equal times stand at equal places. */
+/** Timelines stacked with one label width, one chip width and each its own axis: the lanes start and end at the same places, so equal times stand at equal places. Each is named by a caption, in the empty cell of its axis row, on the line of its ticks. */
 export const SeveralAxes = () => (
-  <div className={styles.frame}>
+  <div className={styles.stack}>
     {SEVERAL.map((entry) => (
-      <div key={entry.label} className={styles.frame}>
-        <Text variant="title">{entry.label}</Text>
-        <Timeline label={entry.label} domain={[0, 30]} format={number} unit="s" labelWidth={96} rows={entry.rows} />
-      </div>
+      <Timeline key={entry.label} label={entry.label} caption={entry.label} domain={[0, 30]} format={number} unit="s" labelWidth={96} rows={entry.rows} />
     ))}
+  </div>
+);
+
+/**
+ * A window is a line through the middle of the row with a wall at each end, on the line of its ticks and its marks. A mark that stands at its end caps it: the line ends in the glyph, which stays at its place (the first row). A window that nothing
+ * caps has both walls (the second), and a mark at its start sits on the line (the third: the signal at 5 s, then the kill at the end of the window).
+ */
+export const Windows = () => (
+  <div className={styles.frame}>
+    <Timeline
+      label="Run"
+      caption="Run"
+      domain={[0, 60]}
+      format={number}
+      unit="s"
+      rows={[
+        {
+          id: 'check',
+          label: 'Check',
+          meta: 'GET :8080 /live',
+          spans: [{ from: 0, to: 10, label: 'Initial delay 10 s', shape: 'hatch' }, { from: 10, to: 40, label: 'Window 30 s', shape: 'bracket', tone: 'warning' }],
+          cadence: { from: 10, every: 10, label: 'Every 10 s' },
+          marks: [{ at: 40, label: 'Restart', icon: 'rotate-cw', tone: 'error' }],
+          value: '30 s',
+        },
+        { id: 'ready', label: 'Ready', meta: 'TCP :8080', spans: [{ from: 5, to: 25, label: 'Window 20 s', shape: 'bracket' }], cadence: { from: 5, every: 5, label: 'Every 5 s' }, value: '20 s' },
+        {
+          id: 'stop',
+          label: 'Stop',
+          meta: 'SIGTERM',
+          spans: [{ from: 0, to: 50, label: 'Grace 50 s', shape: 'bracket', tone: 'info' }],
+          marks: [{ at: 5, label: 'Signal', tone: 'warning' }, { at: 50, label: 'Killed', icon: 'close', tone: 'error' }],
+          value: '50 s',
+        },
+      ]}
+    />
   </div>
 );
 
