@@ -493,7 +493,7 @@ func TestAPluginInstalledAgainOverAnUnreadableStoreCannotReadWhatTheOldOneLeft(t
 			// The other plugin owes nothing: it is given its view, and the unreadable store answers it.
 			kept, err := s.records.OwnerView(ctx, keptPlugin)
 			require.NoError(t, err)
-			_, err = kept.List(ctx, "")
+			_, err = kept.List(ctx)
 			require.ErrorIs(t, err, credentialstore.ErrLocked)
 			assert.Equal(t, []string{uninstalledPlugin}, owedOnDisk(t, s.root()))
 
@@ -501,7 +501,7 @@ func TestAPluginInstalledAgainOverAnUnreadableStoreCannotReadWhatTheOldOneLeft(t
 			s.custody = s.restore()
 			view, err := s.records.OwnerView(ctx, uninstalledPlugin)
 			require.NoError(t, err)
-			summaries, err := view.List(ctx, "")
+			summaries, err := view.List(ctx)
 			require.NoError(t, err)
 			assert.Empty(t, summaries, "the plugin sees none of what its predecessor left")
 			_, err = view.Get(ctx, "second")
@@ -785,7 +785,7 @@ func TestAStoreThatWasResetByHandOwesNothing(t *testing.T) {
 
 	require.NoError(t, err, "there is no record to inherit")
 	assert.Empty(t, owedOnDisk(t, s.root()))
-	require.NoError(t, view.Put(ctx, credentialstore.Record{ID: "fresh", Kind: credentialstore.KindCredential}.WithSecret([]byte("fresh-secret"))))
+	require.NoError(t, view.Put(ctx, credentialstore.Record{ID: "fresh", Kind: credentialstore.KindBinding}.WithSecret([]byte("fresh-secret"))))
 	assert.Equal(t, []string{"fresh"}, recordIDs(t, s.f.open(t, s.f.custody), uninstalledPlugin))
 }
 
@@ -876,7 +876,7 @@ func TestAViewHeldAcrossAnUninstallSettlesBeforeItReads(t *testing.T) {
 	ctx := context.Background()
 	view, err := s.records.OwnerView(ctx, uninstalledPlugin)
 	require.NoError(t, err)
-	require.NoError(t, view.Put(ctx, credentialstore.Record{ID: "late", Kind: credentialstore.KindCredential}.WithSecret([]byte("late-secret"))))
+	require.NoError(t, view.Put(ctx, credentialstore.Record{ID: "late", Kind: credentialstore.KindBinding}.WithSecret([]byte("late-secret"))))
 	s.custody, s.restore = unreadableStoreRows()[1].damage(t, s.f)
 	_, err = s.f.pm.UninstallPlugin(uninstalledPlugin)
 	require.NoError(t, err)
@@ -911,7 +911,7 @@ func TestTwoAccessesOfAnOwnerThatIsOwedAnErasureSettleItOnce(t *testing.T) {
 			defer wg.Done()
 			view, err := s.records.OwnerView(ctx, uninstalledPlugin)
 			if err == nil {
-				record := credentialstore.Record{ID: "new-" + strconv.Itoa(i), Kind: credentialstore.KindCredential}
+				record := credentialstore.Record{ID: "new-" + strconv.Itoa(i), Kind: credentialstore.KindBinding}
 				err = view.Put(ctx, record.WithSecret([]byte("secret")))
 			}
 			failures <- err
@@ -939,13 +939,13 @@ func TestAnOwnersViewIsTheOwnersAlone(t *testing.T) {
 	other, err := s.records.OwnerView(ctx, keptPlugin)
 	require.NoError(t, err)
 
-	forged := credentialstore.Record{ID: "forged", Owner: keptPlugin, Kind: credentialstore.KindCredential}
+	forged := credentialstore.Record{ID: "forged", Owner: keptPlugin, Kind: credentialstore.KindBinding}
 	require.NoError(t, flux.Put(ctx, forged.WithSecret([]byte("forged-secret"))))
 
 	assert.Equal(t, []string{"forged", "second", "token-" + owedSentinel}, recordIDs(t, s.f.open(t, s.custody), uninstalledPlugin),
 		"a record is the view's owner's, whatever owner it names")
 	assert.Equal(t, []string{"kept-token"}, recordIDs(t, s.f.open(t, s.custody), keptPlugin))
-	summaries, err := flux.List(ctx, "")
+	summaries, err := flux.List(ctx)
 	require.NoError(t, err)
 	assert.Len(t, summaries, 3)
 	record, err := other.Get(ctx, "kept-token")
@@ -1285,7 +1285,7 @@ func TestOwedKillHelperProcess(t *testing.T) {
 	pm, custody := ownedHostOver(t, svc)
 	store, err := credentialstore.Open(context.Background(), svc.RootDir(), custody, time.Now)
 	require.NoError(t, err)
-	record := credentialstore.Record{ID: "token-" + owedSentinel, Owner: uninstalledPlugin, Kind: credentialstore.KindCredential}
+	record := credentialstore.Record{ID: "token-" + owedSentinel, Owner: uninstalledPlugin, Kind: credentialstore.KindBinding}
 	require.NoError(t, store.Put(context.Background(), record.WithSecret([]byte("flux-secret"))))
 	installLoadedUIPluginAs(t, pm, uninstalledPlugin)
 	// The key goes, and is kept where the parent puts it back from.

@@ -43,23 +43,23 @@ func TestTheManagersStoredCredentialsAreTheLeaseSourceOfItsBindsAndAreCheckedAga
 	require.True(t, ok, "the lease source of every bind is the router of the host's two sources")
 	require.Same(t, stored, router.stored, "and the credentials that a user entered are what it gets their leases from")
 	enter := NewCredential{Type: tokenOf(credentialPluginID), Label: "the token", Material: tokenMaterial("secret-1")}
-	_, err := stored.Create(t.Context(), credentialPluginID, enter)
-	require.ErrorIs(t, err, ErrCredentialPluginNotBound, "a plugin that has no bind has no declarations to check a credential against")
+	_, err := stored.Create(t.Context(), enter)
+	require.Equal(t, invalidBy(StoredReasonType, ""), err, "a plugin that has no bind declares no type that a credential is entered of")
 
 	_, err = pm.LoadPlugin(credentialPluginID, nil)
 	require.NoError(t, err)
-	id, err := stored.Create(t.Context(), credentialPluginID, enter)
+	id, err := stored.Create(t.Context(), enter)
 	require.NoError(t, err, "the declarations that its bind pinned are what a credential is checked against")
-	_, err = stored.Create(t.Context(), credentialPluginID, NewCredential{
+	_, err = stored.Create(t.Context(), NewCredential{
 		Type: tokenOf(credentialPluginID), Label: "the token", Material: material(map[string]string{"token": "t", "other": "x"}),
 	})
 	require.ErrorIs(t, err, ErrCredentialInvalid)
 
 	require.NoError(t, pm.UnloadPlugin(credentialPluginID))
 	pm.credentialBinds.stopping.Wait()
-	_, err = stored.Create(t.Context(), credentialPluginID, enter)
-	require.ErrorIs(t, err, ErrCredentialPluginNotBound, "the pin goes with the bind")
-	infos, err := stored.List(t.Context(), credentialPluginID)
+	_, err = stored.Create(t.Context(), enter)
+	require.Equal(t, invalidBy(StoredReasonType, ""), err, "the pin goes with the bind")
+	infos, err := stored.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, infos, 1, "and what was entered stays")
 	require.Equal(t, id, infos[0].ID)
@@ -118,12 +118,12 @@ func TestTheStoreFileComesWithTheFirstCredentialAndNotBefore(t *testing.T) {
 	ctx := t.Context()
 	require.Equal(t, []string{credentialStoreFile + ".lock"}, credentialFilesOf(t, f.svc.Root()), "an open store has only its lock file")
 
-	infos, err := f.stored.List(ctx, storedPluginA)
+	infos, err := f.stored.List(ctx)
 	require.NoError(t, err)
 	require.Empty(t, infos)
 	_, err = f.lease(storedPluginA, "nothing")
 	require.Error(t, err)
-	require.ErrorIs(t, f.stored.Delete(ctx, storedPluginA, "nothing"), ErrCredentialNotFound)
+	require.ErrorIs(t, f.stored.Delete(ctx, "nothing"), ErrCredentialNotFound)
 	require.Equal(t, []string{credentialStoreFile + ".lock"}, credentialFilesOf(t, f.svc.Root()), "reading and deleting what is not there write nothing")
 
 	f.createToken(storedPluginA, "secret-1")

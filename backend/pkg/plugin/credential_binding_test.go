@@ -158,7 +158,7 @@ func (f *bindingFixture) restart() {
 
 func (f *bindingFixture) create(plugin, typeID string, m credential.Material) credentialhost.CredentialID {
 	f.t.Helper()
-	id, err := f.pm.StoredCredentials().Create(f.t.Context(), plugin, NewCredential{Type: typeID, Label: "a credential", Material: m})
+	id, err := f.pm.StoredCredentials().Create(f.t.Context(), NewCredential{Type: typeID, Label: "a credential", Material: m})
 	require.NoError(f.t, err)
 	return id
 }
@@ -217,7 +217,7 @@ func (f *bindingFixture) summaries(plugin string) []credentialstore.Summary {
 	f.t.Helper()
 	view, err := f.records.OwnerView(f.t.Context(), plugin)
 	require.NoError(f.t, err)
-	summaries, err := view.List(f.t.Context(), credentialstore.KindBinding)
+	summaries, err := view.List(f.t.Context())
 	require.NoError(f.t, err)
 	return summaries
 }
@@ -261,8 +261,8 @@ func TestABindingIsRefusedForEachRuleItBreaksAndNothingIsChanged(t *testing.T) {
 			func(err error) { requireReason(t, err, BindingReasonSlot) }},
 		"a credential that is not there": {connection, api, absent,
 			func(err error) { require.ErrorIs(t, err, ErrCredentialNotFound) }},
-		"a credential of another plugin, which is told as one that is not there": {connection, api, foreign,
-			func(err error) { require.ErrorIs(t, err, ErrCredentialNotFound) }},
+		"a credential of a type that another plugin declares, which the slot does not take": {connection, api, foreign,
+			func(err error) { requireReason(t, err, BindingReasonType) }},
 		"no credential": {connection, api, "",
 			func(err error) { require.ErrorIs(t, err, ErrCredentialNotFound) }},
 		"a type that the slot does not take": {connection, bindingSlotNarrow, token,
@@ -364,16 +364,19 @@ func TestBindingsAreSavedToTheStoreSealedAndTheNextRunOfTheHostReadsThemAndAttac
 	require.Empty(t, f.listed(bindingPluginA, two))
 }
 
-func TestAPluginCannotBindAnotherPluginsCredentialOrReachItsBindings(t *testing.T) {
+// A credential is the host's, so a plugin binds it whichever plugin the form that entered it belonged to, when its slot takes the type; the
+// bindings are the plugin's own, and the door hands one plugin's to no other.
+func TestTwoPluginsBindOneCredentialAndEachHasItsOwnBindings(t *testing.T) {
 	f := newBindingFixture(t)
 	f.install(bindingPluginA, bindingInventory(bindingPluginA))
 	f.install(bindingPluginB, bindingInventory(bindingPluginB))
 	tokenA, tokenB := f.createToken(bindingPluginA, "secret-a"), f.createToken(bindingPluginB, "secret-b")
+	bearer := f.create(bindingPluginA, credential.TypeBearer, tokenMaterial("secret-shared"))
 	shared := bindingConnection("shared")
 
 	f.set(bindingPluginA, shared, api, tokenA)
 	_, err := f.pm.SetCredentialBinding(t.Context(), bindingPluginB, shared, api, tokenA, BindingApplyAtNextStart)
-	require.ErrorIs(t, err, ErrCredentialNotFound, "the id of another plugin's credential is told as one that was never there")
+	requireReason(t, err, BindingReasonType)
 
 	require.Empty(t, f.listed(bindingPluginB, shared), "a binding of the same connection ID under another plugin is not this plugin's")
 	require.NoError(t, f.attach(bindingPluginB, shared, 0))
@@ -388,11 +391,18 @@ func TestAPluginCannotBindAnotherPluginsCredentialOrReachItsBindings(t *testing.
 	require.Equal(t, tokenA, f.listed(bindingPluginA, shared)[0].Credential)
 	require.Equal(t, tokenB, f.listed(bindingPluginB, shared)[0].Credential)
 
+	// One credential of a type that both plugins take is bound by both, each under a binding of its own.
+	other := bindingConnection("other")
+	f.set(bindingPluginA, other, api, bearer)
+	f.set(bindingPluginB, other, api, bearer)
+	require.Equal(t, bearer, f.table(bindingPluginA, other)[api])
+	require.Equal(t, bearer, f.table(bindingPluginB, other)[api])
+
 	// The door does not hand one plugin's bindings to another: the view of B holds B's and no others.
 	for _, summary := range f.summaries(bindingPluginB) {
 		require.Equal(t, bindingPluginB, summary.Owner)
 	}
-	require.Len(t, f.summaries(bindingPluginB), 1)
+	require.Len(t, f.summaries(bindingPluginB), 2)
 	view, err := f.records.OwnerView(t.Context(), bindingPluginB)
 	require.NoError(t, err)
 	_, err = view.Get(t.Context(), bindingRecordID(bindingPluginA, shared))
@@ -413,7 +423,7 @@ func TestACredentialThatIsDeletedWhileItIsBoundLeavesItsBindingAndFailsTheStarts
 	require.NoError(t, f.attach(bindingPluginA, one, 0), "a set that is current is left alone")
 	require.Len(t, f.attached(bindingPluginA), 1)
 
-	require.NoError(t, f.pm.StoredCredentials().Delete(t.Context(), bindingPluginA, token), "a credential that is bound can be deleted")
+	require.NoError(t, f.pm.StoredCredentials().Delete(t.Context(), token), "a credential that is bound can be deleted")
 
 	require.Len(t, f.listed(bindingPluginA, one), 1, "and the binding stays, naming a credential that is gone")
 	require.True(t, f.pm.BindsCredentialSources(bindingPluginA, one))

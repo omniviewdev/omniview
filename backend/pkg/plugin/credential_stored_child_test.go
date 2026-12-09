@@ -78,7 +78,7 @@ func (c *storedChild) enter(typeID, label string, m credential.Material) credent
 // replace is the user's replacement of the material of a credential, and what the credential's revision is then.
 func (c *storedChild) replace(id credentialhost.CredentialID, m credential.Material) uint64 {
 	c.t.Helper()
-	revision, err := c.f.stored.Replace(c.t.Context(), credentialPluginID, id, m)
+	revision, err := c.f.stored.Replace(c.t.Context(), id, m)
 	require.NoError(c.t, err)
 	return revision
 }
@@ -122,7 +122,7 @@ func TestAPluginIsToldThatACredentialItReadIsGoneAndIsServedNothingOverTheSDKsAd
 	c.bindTo(id)
 	require.Equal(t, []string{"start conn-1=ok", "watch conn-1=ok:1:ACTIVE"}, c.must("start conn-1", "watch conn-1"))
 
-	require.NoError(t, c.f.stored.Delete(t.Context(), credentialPluginID, id))
+	require.NoError(t, c.f.stored.Delete(t.Context(), id))
 
 	require.Equal(t, []string{"recv conn-1=ok:2:UNBOUND"}, c.must("recv conn-1"), "the plugin is told that it is gone, at the next revision")
 	require.Equal(t, "get conn-1=err:credential-required", c.must("get conn-1")[0],
@@ -142,19 +142,20 @@ func TestARejectionByThePluginMarksTheCredentialAndOnlyAReplacementServesItAgain
 	// The target rejected the lease at revision 1, which is the current one: the credential needs attention, at revision 2.
 	require.Equal(t, []string{"invalidate conn-1=ok"}, c.must("invalidate conn-1"))
 	require.Equal(t, []string{"recv conn-1=ok:2:NEEDS_INTERACTION"}, c.must("recv conn-1"))
+	require.True(t, c.f.stored.Rejected(credentialPluginID, id), "the plugin's grant needs attention")
 	info := c.f.info(credentialPluginID, id)
-	require.Equal(t, CredentialNeedsAttention, info.Status)
-	require.EqualValues(t, 2, info.Revision)
+	require.Equal(t, CredentialReady, info.Status, "and the credential is the host's: no plugin's rejection writes it")
+	require.EqualValues(t, 1, info.Revision)
 	require.Equal(t, "get conn-1=err:reauthentication-required", c.must("get conn-1")[0],
 		"the host does not serve it again, and the plugin is told that a sign-in is needed")
 	require.Equal(t, "get conn-1=err:reauthentication-required", c.must("get conn-1")[0], "however often it asks")
 
 	// The same report again, which the host drops, and its revision does not move.
 	require.Equal(t, []string{"invalidate conn-1=ok"}, c.must("invalidate conn-1"))
-	require.EqualValues(t, 2, c.f.info(credentialPluginID, id).Revision, "a rejection cannot loop")
+	require.EqualValues(t, 1, c.f.info(credentialPluginID, id).Revision, "a rejection cannot loop")
 
-	// The user replaces the material: the credential is served again, at the next revision.
-	require.EqualValues(t, 3, c.replace(id, tokenMaterial("secret-2")))
+	// The user replaces the material: the credential is served again, at a revision above the one that the grant was rejected at.
+	require.EqualValues(t, 2, c.replace(id, tokenMaterial("secret-2")))
 	require.Equal(t, []string{"recv conn-1=ok:3:ACTIVE", "get conn-1=ok:3:" + digestOf("secret-2")}, c.must("recv conn-1", "get conn-1"))
 	require.Equal(t, CredentialReady, c.f.info(credentialPluginID, id).Status)
 }
@@ -211,7 +212,7 @@ func TestACredentialOfTheAWSTypeIsEnteredForASlotThatAcceptsItAndServedAsTheSDKC
 	require.Len(t, c.source.made[1].fields, 2, "and the one that is optional is not there when it was not entered")
 	c.source.mu.Unlock()
 
-	_, err := c.f.stored.Create(t.Context(), credentialPluginID, NewCredential{
+	_, err := c.f.stored.Create(t.Context(), NewCredential{
 		Type: credential.TypeAWSCredentials, Label: "no secret", Material: credential.Material{"access_key_id": []byte(secret)},
 	})
 	var invalid *CredentialInvalidError
@@ -226,7 +227,7 @@ func TestWhatAUserMayEnterIsWhatThePluginDeclaredOrAcceptsAndCheckedAgainstItsRe
 	c := startStoredChild(t)
 	ctx := t.Context()
 	create := func(typeID string, m credential.Material) error {
-		_, err := c.f.stored.Create(ctx, credentialPluginID, NewCredential{Type: typeID, Label: "l", Material: m})
+		_, err := c.f.stored.Create(ctx, NewCredential{Type: typeID, Label: "l", Material: m})
 		return err
 	}
 	login, jwt := credentialPluginID+".login/v1", credentialPluginID+".jwt/v1"
@@ -259,7 +260,7 @@ func TestWhatAUserMayEnterIsWhatThePluginDeclaredOrAcceptsAndCheckedAgainstItsRe
 			require.Equal(t, row.field, invalid.Field)
 		})
 	}
-	infos, err := c.f.stored.List(ctx, credentialPluginID)
+	infos, err := c.f.stored.List(ctx)
 	require.NoError(t, err)
 	require.Len(t, infos, 5, "and what was refused was not kept")
 }

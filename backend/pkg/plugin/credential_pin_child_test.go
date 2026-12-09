@@ -6,8 +6,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-
-	"github.com/omniviewdev/omniview/internal/credentialstore"
 )
 
 // The pin of a binding (credential_pin.go) with a real consumer process and the real controller: the plugin tells the host the server that
@@ -74,7 +72,7 @@ func TestAnIssuedCredentialIsServedToAConnectionWithinItsAudienceAndRefusedToOne
 
 	view, err := ic.records.OwnerView(t.Context(), credentialPluginID)
 	require.NoError(t, err)
-	summaries, err := view.List(t.Context(), credentialstore.KindBinding)
+	summaries, err := view.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, summaries, 1)
 	require.Equal(t, "1", summaries[0].Meta["format"], "nothing was pinned")

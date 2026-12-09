@@ -13,26 +13,28 @@ import (
 	"github.com/omniviewdev/plugin-sdk/pkg/credential"
 )
 
-// A binding says that a slot of a plugin, for one of its connections, is served by one credential that a user entered for that
-// plugin (credential_stored.go). A connection has a binding for each of the slots that its plugin's declarations define, a slot
-// has at most one credential, and one credential may serve any number of connections and slots. A binding is host metadata, the
-// ids of the plugin, the connection, the slot and the credential, and holds no material, no handle and no reference: the
-// references that a plugin presents are minted when the set of a connection is attached at its start (credential_attach.go), and
-// are none of the binding's.
+// A binding says that a slot of a plugin, for one of its connections, is served by one credential of the host (credential_stored.go), which
+// a person chose for that slot and let the plugin read. A connection has a binding for each of the slots that its plugin's declarations
+// define, a slot has at most one credential, and one credential may serve any number of connections and slots, of any number of plugins. A
+// binding is host metadata, the ids of the plugin, the connection, the slot and the credential, and holds no material, no handle and no
+// reference: the references that a plugin presents are minted when the set of a connection is attached at its start
+// (credential_attach.go), and are none of the binding's. The binding is the grant: it is the one record that says that this plugin may read
+// that credential, it belongs to the plugin and goes with it when the plugin is uninstalled, and the credential does not.
 //
 // What a slot takes. The SDK's slots take types and nothing else: a slot names the exact type IDs that it accepts, and the SDK
 // refuses a lease whose type is not one of them, never guessing at a subtype. It does not look at who issued the lease. A
 // credential that a user entered is served as a lease of its own type, issued by the issuer that the host reserves under the
 // plugin's ID (storedLeaseIssuer), which no declaration can take (bindIssuerReserved), so it fits a slot by its type alone, as a
-// lease of any issuer does: a slot that lists only the plugin's own types takes the credentials of those types and no other, and
-// one that lists a canonical type takes the credentials of that type. The rule is applied when a binding is set and again at
-// every start (credentialTypesOf, slotAccepts), against the declarations that the plugin's current bind pinned.
+// lease of any issuer does: a slot that lists a type takes the credentials of that type and no other, whichever plugin declared the
+// type. The rule is applied when a binding is set and again at every start (admitCredential, bindingsAdmitted, slotAccepts), against
+// the declarations that the plugin's current bind pinned, and once more when a lease is served, on the lease's own type
+// (credentialRouter).
 //
 // Where bindings live (credential_binding_records.go). In the credential store, through the one door to a plugin's records, as
-// records of their own kind. So they are erased with the plugin at its uninstall; while an uninstall's erasure is owed and cannot
-// be settled the door refuses them (ErrErasureOwed) as it refuses the plugin's credentials, and a plugin installed again under the
-// ID never reads what the one before it bound; and they are unreadable while the store is locked, which is as it is for the
-// credentials they name, and a locked store serves no lease.
+// records of their own kind, and the credentials that they name are the host's, in the same store (credential_owed.go). So they are
+// erased with the plugin at its uninstall, and the credentials stay; while an uninstall's erasure is owed and cannot
+// be settled the door refuses them (ErrErasureOwed), and a plugin installed again under the ID never reads what the one before it bound;
+// and they are unreadable while the store is locked, which is as it is for the credentials they name, and a locked store serves no lease.
 //
 // What a start needs of them. A connection is never started as one that is bound to nothing because the host could not find out
 // whether it is bound. The SDK has no notion of a slot that must be served: a plugin whose slot overrides something that it can
@@ -291,6 +293,26 @@ func (pm *pluginManager) CredentialBindings(ctx context.Context, pluginID, conne
 	return listed, nil
 }
 
+// CheckCredentialBinding says whether SetCredentialBinding would admit the binding of the plugin's slot to the credential now, and changes
+// nothing: it is the check that the change makes under the gate (admitCredential), read without it, so that what the service asks before it
+// puts a grant to a person is the host's own rule and not a copy of it. The answer is one moment's, and the change checks again. It
+// answers what a change answers for a binding that is refused: ErrCredentialPluginNotBound, a CredentialBindingError, ErrCredentialNotFound,
+// or a store's refusal, each a fixed code.
+func (pm *pluginManager) CheckCredentialBinding(ctx context.Context, pluginID, slot string, id credentialhost.CredentialID) error {
+	stored := pm.credentialBinds.stored
+	if stored == nil {
+		return &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
+	}
+	if id == "" {
+		return ErrCredentialNotFound
+	}
+	host, err := stored.records.HostView(ctx)
+	if err != nil {
+		return storedFailure(err)
+	}
+	return pm.admitCredential(ctx, host, pluginID, slot, id)
+}
+
 // changeBinding is SetCredentialBinding and ClearCredentialBinding: an empty id clears the slot. The connection's writers take turns
 // (bindingLocks); each writes the records with nothing of the controller held, and then puts the change in the table under the
 // registration of the connection, or has that done for it when its caller gives up while it waits (applyBinding). A change that an
@@ -406,6 +428,10 @@ func (pm *pluginManager) writeBinding(
 	if err != nil {
 		return none, storedFailure(err)
 	}
+	host, err := stored.records.HostView(ctx)
+	if err != nil {
+		return none, storedFailure(err)
+	}
 	if err = pm.readBindings(ctx, stored, pluginID); err != nil {
 		return none, storedFailure(err)
 	}
@@ -420,9 +446,12 @@ func (pm *pluginManager) writeBinding(
 		if _, bound := pm.pinnedCredentialDeclarations(pluginID); !bound {
 			return none, ErrCredentialPluginNotBound
 		}
-	} else if err = pm.admitCredential(ctx, view, pluginID, slot, id); err != nil {
+	} else if err = pm.admitCredential(ctx, host, pluginID, slot, id); err != nil {
 		return none, err
 	}
+	// A person's change of the slot, whatever it comes to, ends what a target's rejection of the credential that it was served stopped:
+	// the person chose what it is served from now on (StoredCredentials.unreject).
+	stored.unreject(pluginID, connectionID, slot)
 	dropped, _ := b.marks(pluginID)
 	current := b.boundTo(pluginID, connectionID)
 	next := maps.Clone(current)
@@ -452,31 +481,30 @@ func (pm *pluginManager) writeBinding(
 }
 
 // admitCredential checks a binding against the plugin's bind and the store, under the gate: the plugin must be bound, its pinned
-// declarations must define the slot, and the credential must be one that the plugin has, of a type that the slot takes. A recipe
-// of a credential that a plugin issues must name an issuer plugin that is installed: it is not running at every moment, and the
-// start of a connection bound to it asks that (bindingsAdmitted), but a recipe whose plugin is gone is a credential that is not there.
+// declarations must define the slot, and the credential must be one that the host has, of a type that the slot takes, read by its id
+// and no other. A recipe of a credential that a plugin issues must name an issuer plugin that is installed: it is not running at every
+// moment, and the start of a connection bound to it asks that (bindingsAdmitted), but a recipe whose plugin is gone is a credential that
+// is not there. That the plugin may read the credential, which is the person's grant, is not asked here: the service asked it before it
+// called (credential_grant.go), and this record is what lets it be read.
 func (pm *pluginManager) admitCredential(
-	ctx context.Context, view *OwnerRecords, pluginID, slot string, id credentialhost.CredentialID,
+	ctx context.Context, host *OwnerRecords, pluginID, slot string, id credentialhost.CredentialID,
 ) error {
 	inventory, err := pm.admitSlot(pluginID, slot)
 	if err != nil {
 		return err
 	}
-	typesOf, recipes, damaged, err := credentialTypesOf(ctx, view)
+	found, err := credentialAt(ctx, host, id)
 	if err != nil {
 		return storedFailure(err)
 	}
-	if _, isDamaged := damaged[id]; isDamaged {
-		return storedFailure(credentialstore.ErrRecordDamaged)
-	}
-	typeID, found := typesOf[id]
 	switch {
-	case !found:
+	case found.finding == credentialDamaged:
+		return storedFailure(credentialstore.ErrRecordDamaged)
+	case found.finding == credentialGone:
 		return ErrCredentialNotFound
-	case !slotAccepts(inventory, slot, typeID):
+	case !slotAccepts(inventory, slot, found.typeID):
 		return &CredentialBindingError{Reason: BindingReasonType}
-	}
-	if recipe, issued := recipes[id]; issued && !pm.pluginKnown(recipe.issuerPlugin) {
+	case found.finding == credentialRecipe && !pm.pluginKnown(found.recipe.issuerPlugin):
 		return ErrCredentialNotFound
 	}
 	return nil
@@ -672,7 +700,7 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 		return nil
 	}
 	return b.readRecords(ctx, func() error {
-		admitted, err := pm.bindingsAdmitted(ctx, stored, pluginID, process.declarations, desired)
+		admitted, err := pm.bindingsAdmitted(ctx, stored, process.declarations, desired)
 		switch {
 		case err != nil:
 			// A caller that gave up is told so, as readRecords tells it; a credential that fails authentication is told as the

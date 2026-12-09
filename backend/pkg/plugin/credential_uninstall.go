@@ -3,6 +3,7 @@ package plugin
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -129,6 +130,9 @@ type CredentialRecords struct {
 	// ids of the keys that the files it erased named, and the repeat deletes them only through that handle. A repeat on another handle finds
 	// the directory empty and deletes none of them. It is nil when no reset is unfinished.
 	unfinished recordStore
+	// legacyClean says that the store was listed once and holds no record of kind credential that a plugin owns (legacyLocked). It is
+	// guarded by mu, and the reset of the store, which erases everything, takes it back.
+	legacyClean bool
 	// unbind is the list of the records of bindings that are owed a removal, and loose the removals that could not be put on it, which
 	// are kept for this run (credential_unbind.go). unbindMu guards both and is a leaf: it is held for the file operations of the list
 	// and for nothing else, never while the store, the key custody or another lock is waited for, so that a removal is written down
@@ -147,11 +151,12 @@ type CredentialRecords struct {
 	// the manager drops what it holds of the plugin's bindings there (SetCredentialRecords). It is set before plugin operations begin,
 	// and is nil for records that no manager holds.
 	erased func(pluginID string)
-	// deleted is called with the owner and the ID of a record that the store deleted through the door (OwnerRecords.Delete), or deleted
-	// and owes its last steps for, whichever caller deleted it, a record that fails authentication included: what the host holds of a
-	// credential that a plugin issues is forgotten there (newIssuedCredentials). It is not called for a record that was not deleted. It
-	// is set before plugin operations begin, and is nil for records that nothing holds a credential of.
-	deleted func(owner, id string)
+	// deleted is called with the ID of a credential or a recipe that the store deleted through the host's view (OwnerRecords.Delete), or
+	// deleted and owes its last steps for, whichever caller deleted it, a record that fails authentication included: what the host holds of
+	// a credential, which a recipe may read as an input, or of a credential that a plugin issues, is forgotten there (newIssuedCredentials).
+	// It is not called for a record that was not deleted, or for a binding. It is set before plugin operations begin, and is nil for
+	// records that nothing holds a credential of.
+	deleted func(id string)
 	// observed counts the reads of the store's status that could tell (credential_status.go), under mu: the order in which the store
 	// was looked at.
 	observed uint64
@@ -216,21 +221,22 @@ func NewCredentialRecords(
 			}
 			return store, nil
 		},
-		custody:    custody,
-		logger:     logger,
-		mu:         writeGate{once: sync.Once{}, slot: nil},
-		resets:     atomic.Uint64{},
-		unfinished: nil,
-		observed:   0,
-		owed:       owedList{root: root, fault: nil, unsynced: false, bindings: false},
-		unbindMu:   sync.Mutex{},
-		unbind:     owedList{root: nil, fault: nil, unsynced: false, bindings: false},
-		loose:      nil,
-		holds:      nil,
-		holdsKnown: false,
-		writes:     writeGate{once: sync.Once{}, slot: nil},
-		erased:     nil,
-		deleted:    nil,
+		custody:     custody,
+		logger:      logger,
+		mu:          writeGate{once: sync.Once{}, slot: nil},
+		resets:      atomic.Uint64{},
+		unfinished:  nil,
+		legacyClean: false,
+		observed:    0,
+		owed:        owedList{root: root, fault: nil, unsynced: false, bindings: false},
+		unbindMu:    sync.Mutex{},
+		unbind:      owedList{root: nil, fault: nil, unsynced: false, bindings: false},
+		loose:       nil,
+		holds:       nil,
+		holdsKnown:  false,
+		writes:      writeGate{once: sync.Once{}, slot: nil},
+		erased:      nil,
+		deleted:     nil,
 	}
 }
 
@@ -253,9 +259,10 @@ func (c *CredentialRecords) OnPluginUninstalled(ctx context.Context, pluginID st
 	}
 	err = c.erase(ctx, store, pluginID)
 	if err == nil || errors.Is(err, credentialstore.ErrInvalid) {
-		// ErrInvalid is the store's refusal of an owner it cannot name: the one argument EraseOwner has. A plugin ID
-		// that is not 1 to credentialstore.MaxOwnerBytes of its alphabet can own no record, so nothing is owed. What the plugin was
-		// owed for the records of its bindings ends with its records, for records that a manager holds.
+		// ErrInvalid is the store's refusal of an owner it cannot name: the one argument EraseOwner has, and what eraseOwnerOf answers for the
+		// host's own owner, which no plugin is. A plugin ID that is not 1 to credentialstore.MaxOwnerBytes of its alphabet can own no
+		// record, so nothing is owed. What the plugin was owed for the records of its bindings ends with its records, for records that a
+		// manager holds.
 		if c.erased != nil {
 			c.endUnbinds(pluginID)
 		}
@@ -289,7 +296,7 @@ func (c *CredentialRecords) erase(ctx context.Context, store recordStore, plugin
 		return err
 	}
 	defer c.leaveWrites()
-	err := store.EraseOwner(ctx, pluginID)
+	err := eraseOwnerOf(ctx, store, pluginID)
 	if err == nil {
 		err = eraseIssuedBy(ctx, store, pluginID)
 	}
@@ -297,6 +304,17 @@ func (c *CredentialRecords) erase(ctx context.Context, store recordStore, plugin
 		c.erased(pluginID)
 	}
 	return err
+}
+
+// eraseOwnerOf has the store erase the records of the owner, for the uninstall of a plugin and for what an uninstall left owed. The host's own
+// owner (credentialstore.HostOwner) is no plugin: its records are the host's credentials and the recipes of the credentials that plugins
+// issue, which no uninstall erases, so it is refused as the store refuses an owner that it cannot name (ErrInvalid), and nothing is erased,
+// whatever ID reaches this point. The door refuses it in the same way (OwnerView).
+func eraseOwnerOf(ctx context.Context, store recordStore, owner string) error {
+	if owner == credentialstore.HostOwner {
+		return fmt.Errorf("%w: owner", credentialstore.ErrInvalid)
+	}
+	return store.EraseOwner(ctx, owner)
 }
 
 // resetCount is the number of resets that have erased the store: what an operation that may owe an erasure reads before it looks at
@@ -316,6 +334,10 @@ func (c *CredentialRecords) record(pluginID string) error {
 // it. It waits for the list for as long as its holders take, whatever has become of the caller's context: an erasure that is owed is
 // put on the list, or the caller says that it could not be (a rollback cannot be retried from a marker).
 func (c *CredentialRecords) recordSince(pluginID string, since uint64) error {
+	if pluginID == credentialstore.HostOwner {
+		// The host's own owner is no plugin's: nothing is owed over it, and it is never put on a list that an erasure is made from.
+		return fmt.Errorf("%w: owner", credentialstore.ErrInvalid)
+	}
 	c.mu.hold()
 	defer c.mu.leave()
 	if c.resets.Load() != since {

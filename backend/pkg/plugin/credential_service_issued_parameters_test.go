@@ -139,7 +139,7 @@ func TestTheValuesOfARecipeAreReadFromItsRecordForTheListAndARecipeThatCannotBeR
 	typed := f.create(recipeWith(values))
 	vanishing := f.create(recipeWith(map[string]string{"role": "gone"}))
 
-	listed, err := f.issued.List(ctx, issuedConsumer)
+	listed, err := f.issued.List(ctx)
 
 	require.NoError(t, err)
 	require.Len(t, listed, 3)
@@ -150,7 +150,7 @@ func TestTheValuesOfARecipeAreReadFromItsRecordForTheListAndARecipeThatCannotBeR
 	require.Nil(t, byID[plain].Parameters, "a recipe that has none has none, and its record is not read for them")
 	require.Equal(t, values, byID[typed].Parameters)
 
-	view, err := f.records.OwnerView(ctx, issuedConsumer)
+	view, err := f.records.HostView(ctx)
 	require.NoError(t, err)
 	record, meta, err := f.issued.fetch(ctx, view, typed)
 	require.NoError(t, err)
@@ -163,7 +163,7 @@ func TestTheValuesOfARecipeAreReadFromItsRecordForTheListAndARecipeThatCannotBeR
 	require.NoError(t, view.Put(ctx, damaged))
 	f.records.leaveWrites()
 
-	listed, err = f.issued.List(ctx, issuedConsumer)
+	listed, err = f.issued.List(ctx)
 
 	require.NoError(t, err)
 	byID = make(map[credentialhost.CredentialID]IssuedCredentialInfo, len(listed))
@@ -172,9 +172,9 @@ func TestTheValuesOfARecipeAreReadFromItsRecordForTheListAndARecipeThatCannotBeR
 	}
 	require.Len(t, byID, 3, "the recipe is listed")
 	require.Nil(t, byID[typed].Parameters, "and its values are not known")
-	_, err = f.issued.Info(ctx, issuedConsumer, typed)
+	_, err = f.issued.Info(ctx, typed)
 	require.ErrorIs(t, err, ErrCredentialNotFound, "it is not read whole, and so it is served to nothing")
-	require.NoError(t, f.stored.Delete(ctx, issuedConsumer, typed), "and it can be deleted")
+	require.NoError(t, f.stored.Delete(ctx, typed), "and it can be deleted")
 
 	hooked := &hookedStore{}
 	f.front = func(store *credentialstore.Store) recordStore {
@@ -189,7 +189,7 @@ func TestTheValuesOfARecipeAreReadFromItsRecordForTheListAndARecipeThatCannotBeR
 		return next()
 	}, nil)
 
-	listed, err = f.issued.List(ctx, issuedConsumer)
+	listed, err = f.issued.List(ctx)
 
 	require.NoError(t, err, "a recipe that was deleted meanwhile is not an error of the list")
 	require.Len(t, listed, 1)

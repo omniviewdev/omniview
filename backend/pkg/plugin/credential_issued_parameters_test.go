@@ -136,7 +136,7 @@ func TestARecipeOfSixteenValuesOfTheLongestSizeFitsTheStoreAndIsReadBackWhole(t 
 
 	id := f.create(recipeWith(values))
 
-	view, err := f.records.OwnerView(t.Context(), issuedConsumer)
+	view, err := f.records.HostView(t.Context())
 	require.NoError(t, err)
 	_, meta, err := f.issued.fetch(t.Context(), view, id)
 	require.NoError(t, err)
@@ -268,9 +268,9 @@ func TestAHostThatPredatesParametersRefusesTheRecipeThatHasThemAndNoOther(t *tes
 	typed := f.create(recipeWith(map[string]string{"role": "view"}))
 	entered := f.createToken(issuedConsumer, "entered-secret")
 
-	view, err := f.records.OwnerView(t.Context(), issuedConsumer)
+	view, err := f.records.HostView(t.Context())
 	require.NoError(t, err)
-	summaries, err := view.ListWithDamaged(t.Context(), credentialstore.KindCredential)
+	summaries, err := view.ListWithDamaged(t.Context())
 	require.NoError(t, err, "the store reads, with the record in it")
 	require.Equal(t, credentialstore.Ready, f.store.State())
 	read := map[credentialhost.CredentialID]string{}
@@ -303,7 +303,7 @@ func TestAHostThatPredatesParametersRefusesTheRecipeThatHasThemAndNoOther(t *tes
 
 	// This host lists both as recipes, and the other as it lists any credential that was entered.
 	require.ElementsMatch(t, []credentialhost.CredentialID{plain, typed}, f.recipesOf(issuedConsumer))
-	listed, err := f.stored.List(t.Context(), issuedConsumer)
+	listed, err := f.stored.List(t.Context())
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	require.Equal(t, entered, listed[0].ID)
@@ -369,9 +369,9 @@ func TestTheIssuerIsAskedWithExactlyTheValuesThatTheRecipeWasMadeWithOnEveryIssu
 		require.Equal(t, "ttl60s", request.CandidateKey)
 		require.True(t, request.Silent)
 	}
-	info, err := f.issued.Info(t.Context(), issuedConsumer, id)
+	info, err := f.issued.Info(t.Context(), id)
 	require.NoError(t, err)
-	require.Equal(t, IssuedLeaseActive, f.issued.LeaseOf(info).State)
+	require.Equal(t, IssuedLeaseActive, f.issued.LeaseOf(issuedConsumer, info).State)
 }
 
 // A recipe that the issuer answers for good, because it refused what it was asked, is parked as the failure that it is: a person is told
@@ -389,17 +389,17 @@ func TestAnAnswerOfAnIssuerThatParksTheRecipeIsToldByWhatParkedItAndAResetMakesT
 			f := newIssuedFixture(t)
 			f.client.issue = func(credential.IssueRequest) (credential.IssueResult, error) { return nil, tc.err }
 			id := f.create(goodRecipe())
-			info, err := f.issued.Info(t.Context(), issuedConsumer, id)
+			info, err := f.issued.Info(t.Context(), id)
 			require.NoError(t, err)
-			require.Equal(t, IssuedLease{State: IssuedLeaseIdle, Failure: IssuedFailureNone}, f.issued.LeaseOf(info))
+			require.Equal(t, IssuedLease{State: IssuedLeaseIdle, Failure: IssuedFailureNone}, f.issued.LeaseOf(issuedConsumer, info))
 
 			_, err = f.issued.Cache().Lease(t.Context(), who(issuedConsumer), id)
 
 			require.Equal(t, credentialhost.ErrSignInRequired, err, "a plugin is told the same whatever it was")
-			require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Failure: tc.word}, f.issued.LeaseOf(info), "a person is told which")
+			require.Equal(t, IssuedLease{State: IssuedLeaseNeedsAttention, Failure: tc.word}, f.issued.LeaseOf(issuedConsumer, info), "a person is told which")
 			require.True(t, f.issued.Reset(issuedConsumer, id))
 			require.Eventually(t, func() bool { return len(f.client.asked()) == 2 }, issuedBackstop, 5*time.Millisecond, "and the host asks again")
-			require.Eventually(t, func() bool { return f.issued.LeaseOf(info).Failure == tc.word }, issuedBackstop, 5*time.Millisecond,
+			require.Eventually(t, func() bool { return f.issued.LeaseOf(issuedConsumer, info).Failure == tc.word }, issuedBackstop, 5*time.Millisecond,
 				"and is refused the same again")
 		})
 	}
@@ -533,8 +533,8 @@ func TestAnIssuerThatRefusesTheValuesOfARecipeParksItRefusedAndOneThatNeedsAPers
 		return err == nil && len(lines) == 3
 	}, issuedBackstop, 5*time.Millisecond, "when it asks, and is refused again")
 	require.Eventually(t, func() bool {
-		info, err := ic.pm.IssuedCredentials().Info(context.Background(), credentialPluginID, refused)
-		return err == nil && ic.pm.IssuedCredentials().LeaseOf(info).Failure == IssuedFailureRefused
+		info, err := ic.pm.IssuedCredentials().Info(context.Background(), refused)
+		return err == nil && ic.pm.IssuedCredentials().LeaseOf(credentialPluginID, info).Failure == IssuedFailureRefused
 	}, issuedBackstop, 5*time.Millisecond)
 	ic.requireNothingLeaked()
 }
