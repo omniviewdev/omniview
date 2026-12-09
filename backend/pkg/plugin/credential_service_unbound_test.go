@@ -27,7 +27,7 @@ func TestAPluginThatIsNotRunningWithCredentialSupportIsRefusedAlikeWhetherItIsSt
 	installPluginFixture(t, f.pm, declaresNone, nil, true)
 	f.load(declaresNone)
 	events := &testRecordingEmitter{}
-	svc := NewCredentialService(f.pm, events)
+	svc := NewCredentialService(f.pm, events, nil)
 	replacement := materialOf(t, map[string]string{"token": "secret-2"})
 
 	type call struct {

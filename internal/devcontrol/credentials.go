@@ -345,7 +345,7 @@ func credentialExit(code string) int {
 		return credentialInvalidExit
 	case "CREDENTIAL_NOT_FOUND", "CREDENTIAL_PLUGIN_NOT_BOUND", "CREDENTIAL_ISSUER_NOT_RUNNING", "credentials_unavailable":
 		return credentialMissingExit
-	case "CREDENTIAL_TIMEOUT":
+	case "CREDENTIAL_TIMEOUT", "CREDENTIAL_GRANT_UNANSWERED":
 		return credentialTimeoutExit
 	default:
 		return credentialFailureExit

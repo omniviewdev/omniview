@@ -29,7 +29,7 @@ func (m *issuerManager) IssuedCredentials() *plugin.IssuedCredentials { return n
 
 func newIssuerFixture(t *testing.T, issuers ...plugin.CredentialIssuer) (*plugin.CredentialService, *devcontrol.Client) {
 	t.Helper()
-	service := plugin.NewCredentialService(&issuerManager{credentialManager: &credentialManager{}, issuers: issuers}, &recordingEmitter{})
+	service := plugin.NewCredentialService(&issuerManager{credentialManager: &credentialManager{}, issuers: issuers}, &recordingEmitter{}, nil)
 	return service, startCredentialRoute(t, service)
 }
 

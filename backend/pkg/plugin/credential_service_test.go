@@ -178,6 +178,16 @@ func TestEveryReasonIsToldWithItsOwnCodeAndASentence(t *testing.T) {
 		remember(code, sentinel.Error())
 		check(sentinel, otherWords(code), "")
 	}
+	for sentinel, code := range map[error]string{
+		ErrCredentialGrantDenied:          "CREDENTIAL_GRANT_DENIED",
+		ErrCredentialGrantNoWindow:        "CREDENTIAL_GRANT_NO_WINDOW",
+		ErrCredentialGrantUnanswered:      "CREDENTIAL_GRANT_UNANSWERED",
+		ErrCredentialGrantBusy:            "CREDENTIAL_GRANT_BUSY",
+		ErrCredentialGrantRefusedRecently: "CREDENTIAL_GRANT_REFUSED_RECENTLY",
+	} {
+		remember(code, sentinel.Error())
+		check(sentinel, otherWords(code), "")
+	}
 	remember("CREDENTIAL_BINDING_APPLY_INVALID", "the choice of when a binding applies")
 	require.Equal(t, "CREDENTIAL_OPERATION_FAILED", otherWords("").code)
 }
@@ -263,7 +273,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 			for _, cleared := range []bool{false, true} {
 				manager := &scriptedManager{outcome: row.outcome, err: row.err}
 				events := &testRecordingEmitter{}
-				service := NewCredentialService(manager, events)
+				service := NewCredentialService(manager, events, nil)
 				var result CredentialBindingResult
 				var err error
 				change := BindingChangeSet
@@ -295,7 +305,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 	}
 
 	manager := &scriptedManager{outcome: BindingOutcome{Applied: BindingRestarted, Restart: restart}}
-	service := NewCredentialService(manager, &testRecordingEmitter{})
+	service := NewCredentialService(manager, &testRecordingEmitter{}, nil)
 	result, err := service.SetCredentialBinding(t.Context(), "plugin", "conn", "api", "cred", BindingApplyModeNow)
 	require.NoError(t, err)
 	require.Equal(t, BindingResultRestarted, result.Result)
@@ -310,7 +320,7 @@ func TestWhatAChangeOfABindingComesToIsToldToTheUserAndTheWindows(t *testing.T) 
 // A choice of when a binding applies that is not one of the two is refused before the manager is asked.
 func TestAChoiceOfWhenABindingAppliesThatIsNotOneOfTheTwoIsRefused(t *testing.T) {
 	manager := &scriptedManager{}
-	service := NewCredentialService(manager, &testRecordingEmitter{})
+	service := NewCredentialService(manager, &testRecordingEmitter{}, nil)
 	for _, apply := range []BindingApplyMode{"", "later", "NOW"} {
 		_, err := service.SetCredentialBinding(t.Context(), "plugin", "conn", "api", "cred", apply)
 		require.Equal(t, "CREDENTIAL_BINDING_APPLY_INVALID", asAppError(t, err).Code)
@@ -359,7 +369,7 @@ func TestTheTypesThatHoldMaterialPrintNoneOfIt(t *testing.T) {
 // already told, and that gets to be told later, says nothing new. It is told to nobody, and it does not replace what was told.
 func TestAStatusThatWasReadBeforeOneThatWasToldIsNeverToldAfterIt(t *testing.T) {
 	events := &testRecordingEmitter{}
-	service := NewCredentialService(&scriptedManager{}, events)
+	service := NewCredentialService(&scriptedManager{}, events, nil)
 	usable := CredentialStoreStatus{Usable: true, Reason: "", Recovery: StoreRecoveryNone}
 	locked := CredentialStoreStatus{Usable: false, Reason: StoredReasonCustodyLocked, Recovery: StoreRecoveryRetry}
 

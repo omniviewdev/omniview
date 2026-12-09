@@ -6,8 +6,9 @@
  * credentials that a plugin's connections authenticate with, and binds them to the slots of those connections. Material goes in
  * through it (CreateCredential, ReplaceCredentialMaterial) and never comes out: every answer is metadata, ids and fixed codes, and
  * the one type that holds material (CredentialMaterial) renders as a fixed word whatever prints it. The service decides nothing that the
- * manager's API does not: it checks nothing of its own, and tells each refusal of that API as a typed apperror.AppError with a stable
- * code and a sentence that says what to do next (credential_service_errors.go).
+ * manager's API does not: it checks nothing of its own, except that it asks a person before a plugin is let to read a credential that it
+ * has no grant of (credential_grant.go), and it tells each refusal of that API as a typed apperror.AppError with a stable code and a
+ * sentence that says what to do next (credential_service_errors.go).
  * 
  * What it is given to know, and how a form is built from it:
  * 
@@ -18,12 +19,13 @@
  *  3. CreateCredential, ReplaceCredentialMaterial, RenameCredential and DeleteCredential change what is stored, ListCredentials says
  *     what is.
  *  4. SetCredentialBinding and ClearCredentialBinding bind a connection's slot to a credential, and say when the connection takes
- *     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone.
+ *     it; ListCredentialBindings says what is bound, and which bindings name a credential that is gone. A bind that lets a plugin
+ *     read a credential that it has no grant of is put to a person first, in a dialog of the host's own (credential_grant.go).
  *  5. ResetCredentialStore erases every stored credential and binding of every plugin on this installation, the way out of a store
  *     that cannot be used for a reason that only a person ends. It must be asked for by name.
  *  6. ListCredentialIssuers, ListCredentialCandidates, CreateIssuedCredential and ResetIssuedCredential keep the credentials that a
  *     plugin issues (credential_service_issued.go), which ListCredentials lists beside the ones that were entered, and which are bound
- *     to a slot and deleted as those are.
+ *     to a slot and deleted as those are. The credentials that an issuer reads for one are put to a person as a bind is.
  * 
  * Events (credential_service_events.go) say when to read again.
  * 
@@ -81,7 +83,10 @@ export function CreateCredential(pluginID: string, request: $models.CreateCreden
  * it asks for, but not with a renewal, which the SDK gives no field for.
  * Nothing is issued: the issuer is asked for a lease when a connection that is bound to the credential starts (SetCredentialBinding),
  * and the host renews the lease before it ends. A store that cannot be used refuses it with the code of its reason, and nothing is
- * written.
+ * written. A credential that the request names for an input and that the issuer's plugin has no grant of yet is put to a person first,
+ * as SetCredentialBinding puts a bind, and nothing is written unless the person allows it (CREDENTIAL_GRANT_DENIED,
+ * CREDENTIAL_GRANT_NO_WINDOW, CREDENTIAL_GRANT_UNANSWERED, CREDENTIAL_GRANT_BUSY and CREDENTIAL_GRANT_REFUSED_RECENTLY refuse it); every
+ * credential that a plugin can name has its grant today, so nobody is asked.
  */
 export function CreateIssuedCredential(pluginID: string, request: $models.CreateIssuedCredentialRequest): $CancellablePromise<$models.CredentialInfo> {
     return $Call.ByID(2853484130, pluginID, request).then(($result: any) => {
@@ -264,7 +269,13 @@ export function ResetIssuedCredential(pluginID: string, credentialID: string): $
  * that runs and starts it on the binding at once, unless it has stopped by then, for whatever reason (the result says so:
  * stoppedMeanwhile). A binding that was saved as it is asked already is applied to a connection that runs on another set all the same
  * (the result is then "restarted"). The binding is saved whatever the restart comes to. A plugin that is not running with credential
- * support has its bindings changed by neither this nor ClearCredentialBinding (CREDENTIAL_PLUGIN_NOT_BOUND).
+ * support has its bindings changed by neither this nor ClearCredentialBinding (CREDENTIAL_PLUGIN_NOT_BOUND). A plugin that has no grant
+ * of the credential yet is not bound to it until a person allows it, in a dialog that the host shows and no page can answer: the call
+ * waits for the answer, and a no, a host with no window to ask in, a question that nobody answers in time, a question that is not put
+ * because another stands, and one that is not put because the person said no to the pair a moment ago are refused
+ * (CREDENTIAL_GRANT_DENIED, CREDENTIAL_GRANT_NO_WINDOW, CREDENTIAL_GRANT_UNANSWERED, CREDENTIAL_GRANT_BUSY,
+ * CREDENTIAL_GRANT_REFUSED_RECENTLY) with nothing changed. Every credential that a plugin can name has its grant today, so nobody is
+ * asked.
  */
 export function SetCredentialBinding(pluginID: string, connectionID: string, slot: string, credentialID: string, apply: $models.BindingApplyMode): $CancellablePromise<$models.CredentialBindingResult> {
     return $Call.ByID(2385724176, pluginID, connectionID, slot, credentialID, apply).then(($result: any) => {
