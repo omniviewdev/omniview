@@ -35,6 +35,7 @@ const page = <button type="button">Inside the page</button>;
 type Extras = {
   readonly tabs?: TabsStore;
   readonly onChoose?: (id: string, event: unknown) => void;
+  readonly onSidebarIntent?: (id: string, phase: 'on' | 'off') => void;
   readonly onNewTab?: () => void;
   readonly onSelectRail?: (id: string) => void;
   readonly onCloseWindow?: () => void;
@@ -42,7 +43,7 @@ type Extras = {
 };
 
 const shellOf = (value: ShellRegistration, tabs: TabsStore, extras: Extras = {}) => (
-  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} onCloseWindow={extras.onCloseWindow} statusItems={extras.statusItems} />
+  <Shell registration={value} tabs={tabs} renderPage={() => page} empty={null} onChoose={extras.onChoose} onSidebarIntent={extras.onSidebarIntent} onNewTab={extras.onNewTab} onSelectRail={extras.onSelectRail} onCloseWindow={extras.onCloseWindow} statusItems={extras.statusItems} />
 );
 
 /** The shell over the real tab model; `again` hands it another registration, keeping the tabs and the state under them. */
@@ -436,6 +437,21 @@ describe('the sidebar tree', () => {
     await user.click(screen.getByRole('treeitem', { name: 'Group' }));
     await user.keyboard('{Enter}');
     expect(onChoose).toHaveBeenCalledTimes(3);
+  });
+
+  it('tells the host which entry the pointer rests on or the focus is on, in which way, and when it stops, and never for a group', async () => {
+    const user = userEvent.setup();
+    const onSidebarIntent = vi.fn();
+    renderShell(registration, { onSidebarIntent });
+
+    await user.hover(screen.getByRole('treeitem', { name: 'Gadgets' }));
+    await user.unhover(screen.getByRole('treeitem', { name: 'Gadgets' }));
+    await user.hover(screen.getByRole('treeitem', { name: 'Group' }));
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
+    });
+
+    expect(onSidebarIntent.mock.calls).toEqual([['gadgets', 'on', 'pointer'], ['gadgets', 'off', 'pointer'], ['widgets', 'on', 'focus']]);
   });
 
   it('leaves the current entry to the host: choosing one selects nothing until the screen registers the page it opened', async () => {

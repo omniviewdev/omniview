@@ -1,0 +1,74 @@
+import { PENDING_DELAY_MS, SLOW_PENDING_MS } from '@omniviewdev/kit';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DetailScope } from './detailScope';
+import { DetailFact } from './DetailScalar';
+import type { ExtensionBinding, ExtensionPlacement } from './extensionAuthority';
+import type { ExtensionFeatureResult } from './extensionFeature';
+
+// The wait of an extension's fact says "Loading…" and then "Still loading…" in the live region, at the kit's two marks and nowhere sooner: a fact that comes back quickly says nothing.
+
+const feature = vi.hoisted(() => ({ evaluate: vi.fn() }));
+vi.mock('./extensionFeature', () => ({ evaluateExtensionFeature: feature.evaluate }));
+
+const placement = 'overview-section' as unknown as ExtensionPlacement;
+const binding = {} as unknown as ExtensionBinding;
+
+function scope(): DetailScope {
+  const demand = { signal: new AbortController().signal, generation: 1, binding };
+  const authority = {
+    beginDemand: () => demand,
+    endDemand: () => undefined,
+    current: () => true,
+    eligible: () => [binding],
+  };
+  return { authority, current: () => true } as unknown as DetailScope;
+}
+
+const status = () => screen.getByRole('status', { name: 'Fact' });
+
+const advance = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  feature.evaluate.mockReset();
+});
+
+describe('the wait of an extension\'s fact', () => {
+  it('says nothing for a wait shorter than the pending delay, then "Loading…", then "Still loading…" at the slow mark', async () => {
+    feature.evaluate.mockReturnValue(new Promise<ExtensionFeatureResult>(() => undefined));
+    render(<DetailFact scope={scope()} placement={placement} binding={binding} label="Fact" />);
+    await advance(0);
+
+    await advance(PENDING_DELAY_MS - 1);
+    expect(status()).toBeEmptyDOMElement();
+    await advance(1);
+    expect(status()).toHaveTextContent('Loading…');
+    await advance(SLOW_PENDING_MS - PENDING_DELAY_MS - 1);
+    expect(status()).toHaveTextContent('Loading…');
+    await advance(1);
+    expect(status()).toHaveTextContent('Still loading…');
+  });
+
+  it('says nothing at all when the fact comes back before the delay', async () => {
+    const answer = Promise.withResolvers<ExtensionFeatureResult>();
+    feature.evaluate.mockReturnValue(answer.promise);
+    render(<DetailFact scope={scope()} placement={placement} binding={binding} label="Fact" />);
+    await advance(100);
+    answer.resolve({ label: 'Bay', value: 'north' });
+    await advance(0);
+    await advance(2000);
+
+    expect(screen.getByText('north')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Fact' })).toBeEmptyDOMElement();
+  });
+});

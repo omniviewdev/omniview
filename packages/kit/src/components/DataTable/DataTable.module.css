@@ -288,17 +288,33 @@
   }
 
   /* The placeholder rows of a table that is loading: static bars in real rows, so the table keeps its height and its columns when the rows arrive. They
-     appear 250 ms after they mount, so a fast read never flashes them, and at once when the person asked for less motion (the first-load skeleton's rule). */
+     appear 250 ms after they mount, with a 150 ms fade, so a fast read never flashes them; under reduced motion the 250 ms stays and the fade goes (the first-load skeleton's rule). */
   .cell[data-ov-align='end'] > [data-ov-bar] {
     margin-inline-start: auto;
   }
 
   :where(:root:not([data-ov-motion='reduced'])) .table[data-ov-loading] > tbody {
-    visibility: hidden;
-    animation: reveal 0s linear 250ms forwards;
+    animation: reveal-fade 150ms ease-out 250ms both;
   }
 
-  @keyframes reveal {
+  @keyframes reveal-fade {
+    from {
+      opacity: 0;
+      visibility: hidden;
+    }
+
+    to {
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+
+  :where(:root[data-ov-motion='reduced']) .table[data-ov-loading] > tbody {
+    visibility: hidden;
+    animation: reveal-step 0s linear 250ms forwards;
+  }
+
+  @keyframes reveal-step {
     to {
       visibility: visible;
     }
@@ -306,8 +322,8 @@
 
   @media (prefers-reduced-motion: reduce) {
     :where(:root:not([data-ov-motion='normal'])) .table[data-ov-loading] > tbody {
-      visibility: visible;
-      animation: none;
+      visibility: hidden;
+      animation: reveal-step 0s linear 250ms forwards;
     }
   }
 

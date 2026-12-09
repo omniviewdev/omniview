@@ -95,6 +95,11 @@ function useItems({ plugin, route, panel }: ContextV1): ListPageViewV1<Connectio
   return { frame: itemsFrame(connection), source };
 }
 
+/** The warm-up of the list (P1): the host mounts it while a person shows intent to open the page, and it reads what `useItems` reads, the connections, and nothing else. */
+function usePrefetchItems({ plugin, route }: ContextV1): void {
+  useChosenConnection(plugin, route.connection);
+}
+
 export const connectionItemsPage = {
   kind: 'list',
   definition: {
@@ -106,6 +111,7 @@ export const connectionItemsPage = {
     searchText: (row) => `${row.name} ${row.connection}`.toLowerCase(),
   },
   usePage: useItems,
+  usePrefetch: usePrefetchItems,
 } satisfies ListPageV1<ConnectionItem>;
 
 /** What a check reads on `window.__fixtureOverview`: how many times the overview's own Refresh asked the plugin to read the page again (the data is static, so the call is what there is to count). */

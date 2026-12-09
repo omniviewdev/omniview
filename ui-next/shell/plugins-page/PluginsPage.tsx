@@ -2,7 +2,7 @@ import { ConfirmDialog, Text } from '@omniviewdev/kit';
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { pageMemoryOf } from '../../plugins/host/pageMemory';
+import { usePageMemory } from '../../plugins/host/pageMemory';
 import type { EventSource } from '../../plugins/host/lifecycle';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { openExternal } from '../../plugins/host/openExternal';
@@ -123,6 +123,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
 }) {
   const queryClient = useQueryClient();
   const { store } = useNotices();
+  const memory = usePageMemory(tabs, tabId);
   const [model] = useState(() =>
     createPluginsModel({
       read: deps.read,
@@ -134,7 +135,7 @@ function PluginsPageView({ tabs, tabId, plugins, onRetry, openPlugin, canOpenPlu
       fail: (failure) => {
         reportFailure(store, failure);
       },
-      memory: pageMemoryOf(tabs, tabId),
+      memory,
     }),
   );
   useEffect(() => model.attach(), [model]);

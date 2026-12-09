@@ -482,6 +482,36 @@ describe('admit: the overview page (a minor addition to version 1)', () => {
   });
 });
 
+
+// The prefetch hook is a minor addition to version 1 (P1; the rule is at the head of `v1.ts`): every kind of page may carry an optional `usePrefetch`, the read-only warm-up of what `usePage` reads, which the host mounts while a person shows intent. A bundle written before it has none and is admitted and drawn as before.
+describe('admit: usePrefetch (a minor addition to version 1)', () => {
+  const field = { kind: 'string', id: 'node', label: 'Node', suggest: 'observed', visual: { icon: 'server', tone: 'blue' }, description: 'Filter widgets by placement.', read: () => undefined };
+  const kinds: ReadonlyArray<readonly [string, (patch: Loose) => Loose]> = [
+    ['a list page', (patch) => page(patch)],
+    ['a filter list page', (patch) => page({ kind: 'filter-list', definition: definition({ filters: { fields: [field], primary: 'node' } }), ...patch })],
+    ['a detail page', (patch) => detailPage(patch)],
+    ['an overview page', (patch) => overviewPage(patch)],
+    ['a custom page', (patch) => customPage(patch)],
+  ];
+  const pagesOf = (widgets: Loose): Loose => ({ widgets: page(), widget: detailPage(), overview: overviewPage(), landing: customPage(), extra: widgets });
+
+  it.each(kinds)('admits %s with a prefetch hook, and with none', (_name, make) => {
+    expect(problemsOf(contribution({ pages: pagesOf(make({ usePrefetch: () => undefined })) }))).toEqual([]);
+    expect(problemsOf(contribution({ pages: pagesOf(make({ usePrefetch: undefined })) }))).toEqual([]);
+  });
+
+  it.each(kinds)('refuses %s whose prefetch hook is not a function, by name', (_name, make) => {
+    expect(problemsOf(contribution({ pages: pagesOf(make({ usePrefetch: 'warm' })) }))).toContain('pages.extra.usePrefetch is not a function');
+  });
+
+  it('hands back the plugin\'s own hook untouched', () => {
+    const usePrefetch = (): undefined => undefined;
+    const result = admit(exportsOf(contribution({ pages: { widgets: page({ usePrefetch }) } })));
+
+    expect(result.ok && result.contribution.pages.widgets?.usePrefetch).toBe(usePrefetch);
+  });
+});
+
 // The custom page and the landing were added to contract version 1 as a minor addition (KL2; the rule is at the head of `v1.ts`): a page the plugin draws itself, read in a connection or in none, and the page a plugin opens at when no connection is named. What a bundle written
 // before them said is read as before (the tests above are unchanged but for the two words that list the kinds), and what a host that lacks them meets is a refusal by name, which the words of the test below that names the kind are.
 const Body = (): null => null;

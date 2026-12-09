@@ -3,14 +3,21 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { boot, cloudPage } from '../core/tabs/testing';
 import { Shell } from '../Shell';
+import { useReportSettled } from './settle';
 
 // Back and Forward walk the history of the tab on screen. The model is the real one over the fixture world's invented plugins; a page says only which page it is.
+
+// A page that draws at once, so the tab shows it in the commit that moves it: what these tests ask of the pages is where Back and Forward lead, not how long the shell holds the page that was there (`PageHost.test.tsx`).
+function Page({ name }: { readonly name: string }) {
+  useReportSettled(true);
+  return <p>{`page ${name}`}</p>;
+}
 
 function mount() {
   const h = boot({ home: false });
   const [first, second] = h.openAll(['alpha', 'other']);
   h.store.goto(1);
-  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <p>{`page ${location.route.kind === 'extension-view' ? location.route.offer : location.route.contribution}`}</p>} empty={null} />);
+  render(<Shell registration={{ plugin: { name: 'Cloud' } }} tabs={h.store} renderPage={({ location }) => <Page name={location.route.kind === 'extension-view' ? location.route.offer : location.route.contribution} />} empty={null} />);
   return { h, first: first, second: second, user: userEvent.setup() };
 }
 

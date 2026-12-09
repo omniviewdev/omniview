@@ -37,6 +37,7 @@ vi.mock('../../activity/context', () => ({ useNotifications: () => ({ notify: vi
 
 import { useConnection } from './useConnection';
 import { useConnectionReadiness } from './useConnectionReadiness';
+import { resetConnectionReadinessForTests } from '../../connection/connectionReadiness';
 
 const options = { pluginID: 'kubernetes', connectionID: 'opaque/cluster/id' };
 const queryKey = [options.pluginID, 'connection', 'detail', options.connectionID];
@@ -56,7 +57,11 @@ beforeEach(() => {
     });
   transport.remove.mockReset().mockResolvedValue(undefined);
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  // The connection lingers after each test; the next one starts from a window that never saw it.
+  resetConnectionReadinessForTests();
+});
 
 function setup() {
   const client = new QueryClient({

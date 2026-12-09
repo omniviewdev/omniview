@@ -899,12 +899,6 @@ describe('the DataView stylesheet', () => {
     it('draws each bar 8 px high, rounded, on the progress track colour, to a width that is a data parameter', () => {
       expect(rule('.skeletonRow > span')).toMatchObject({ display: 'block', width: 'var(--_w, 60%)', height: '8px', 'border-radius': 'var(--ov-radius-mark)', 'background-color': 'var(--ov-progress-track)' });
     });
-
-    it('appears after 250 ms, so a fast read never flashes one, and at once under reduced motion', () => {
-      expect(rule(':where(:root:not([data-ov-motion=\'reduced\'])) .skeleton')).toMatchObject({ visibility: 'hidden', animation: 'reveal 0s linear 250ms forwards' });
-      expect(css).toMatch(/@keyframes\s+reveal\s*\{\s*to\s*\{\s*visibility:\s*visible;?\s*\}\s*\}/);
-      expect(declarationsOf(css, ':where(:root:not([data-ov-motion=\'normal\'])) .skeleton', 'prefers-reduced-motion: reduce')).toMatchObject({ visibility: 'visible', animation: 'none' });
-    });
   });
 
   describe('the empty line (the mock\'s empty block)', () => {

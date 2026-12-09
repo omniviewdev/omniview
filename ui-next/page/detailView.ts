@@ -22,8 +22,10 @@ export type DetailModel = {
   readonly heading: string;
   /** The key of the object's own visual, only while the object is on screen. */
   readonly visual: string | undefined;
-  /** The identity line's state chip: the object's own once it is read, a progress word while it is on its way. */
+  /** The identity line's state chip: the object's own once it is read. None while it is on its way: the progress word is `LOADING_STATE`, which the page draws once the wait has run long enough (`loading`). */
   readonly state: PageHeaderState | undefined;
+  /** Whether the object is on its way: its source is loading, or says ready and has no view yet. */
+  readonly loading: boolean;
   /** The identity line's facts: never none while there is no state, so the line is there from the first frame. */
   readonly facts: readonly PageHeaderFact[];
   /** The plugin's commands: only for an object that is on screen. */
@@ -43,8 +45,8 @@ export type DetailModel = {
 /** What the person asked of the page: the tab they chose. */
 export type DetailQuery = { readonly tab: string | undefined };
 
-/** The progress word of the identity line while the object is on its way. */
-const LOADING_STATE: PageHeaderState = { role: 'progress', label: 'Loading' };
+/** The progress word of the identity line while the object is on its way: the page draws it only after the pending delay, so a quick read never flashes it. */
+export const LOADING_STATE: PageHeaderState = { role: 'progress', label: 'Loading' };
 
 /** A view is on screen while the object is read, and after a failure that came once it was: a failure does not take away what was shown. `not-found` and `denied` do. */
 function shownView(source: DetailSource): DetailView | undefined {
@@ -121,6 +123,7 @@ function offeredTabs(definition: DetailPageDefinition, view: DetailView | undefi
 export function deriveDetailModel(definition: DetailPageDefinition, params: RouteParams, source: DetailSource, query: DetailQuery): DetailModel {
   const name = nameOf(definition, params);
   const view = shownView(source);
+  const loading = view === undefined && (source.state.kind === 'loading' || source.state.kind === 'ready');
   const offered = offeredTabs(definition, view);
   const selected = offered.some((tab) => tab.id === query.tab) ? (query.tab ?? '') : (offered[0]?.id ?? '');
   const facts = view?.facts !== undefined && view.facts.length > 0 ? view.facts : view?.state === undefined ? [{ text: definition.kind }] : [];
@@ -128,7 +131,8 @@ export function deriveDetailModel(definition: DetailPageDefinition, params: Rout
     name,
     heading: headingOf(definition, params),
     visual: view?.visual,
-    state: view === undefined ? (source.state.kind === 'loading' || source.state.kind === 'ready' ? LOADING_STATE : undefined) : view.state,
+    state: view?.state,
+    loading,
     facts,
     commands: view?.commands,
     operation: view?.operation,

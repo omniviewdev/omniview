@@ -3,7 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type * as WailsRuntime from '@wailsio/runtime';
-import type { EditorSchemaResult, SchemaRequest } from '@omniviewdev/runtime';
+import { resetConnectionReadinessForTests, type EditorSchemaResult, type SchemaRequest } from '@omniviewdev/runtime';
 import { schemaRegistry } from './schemaRegistry';
 import { useSchemaRegistration } from './useSchemaRegistration';
 
@@ -119,6 +119,9 @@ afterEach(async () => {
   }
 
   schemaRegistry.unregisterPlugin('provider');
+  // A connection outlives its last observer and keeps following its lifecycle events: forget it before the listeners go, or the next test inherits a store whose
+  // subscription is to a listener that no longer exists.
+  resetConnectionReadinessForTests();
   native.listeners.clear();
   await flushMicrotasks();
 });

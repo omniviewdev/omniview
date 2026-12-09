@@ -1,4 +1,4 @@
-import { Badge, Button, EmptyState, InspectorPanel, Notice, ResourceChip, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
+import { Badge, Button, EmptyState, InspectorPanel, Notice, Pending, ResourceChip, Status, Text, type InspectorPanelRow } from '@omniviewdev/kit';
 import type { Details, EdgeInspector, NodeInspector } from '../core/inspector';
 import type { GraphModel, GraphSnapshot } from '../core/model';
 import { inspectorMark, typeDetailsOf, whenText, type Say } from '../core/present';
@@ -14,7 +14,7 @@ type Props = { readonly model: GraphModel; readonly state: GraphSnapshot; readon
 
 function DetailsState({ model, details }: { readonly model: GraphModel; readonly details: Details | undefined }) {
   if (details === undefined || details.kind === 'loading') {
-    return <Status role="progress">{INSPECTOR.loading}</Status>;
+    return <Pending><Status role="progress">{INSPECTOR.loading}</Status></Pending>;
   }
 
   if (details.kind === 'failed') {

@@ -1,4 +1,4 @@
-import { Button, Icon, KindTile, Line, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
+import { Button, Icon, KindTile, Line, Pending, ResourceGlyph, RovingGroup, SearchField, Stack, Status, Text, ViewFrame, menuTrigger, type IconName, type KindTileTone, type StatusRole } from '@omniviewdev/kit';
 import { memo, useRef, useState, type KeyboardEvent } from 'react';
 import type { ModifierEvent } from '../../shell';
 import { scoreCandidate, wordsOf } from '../../shell/core/palette/match';
@@ -310,7 +310,7 @@ function Side({ recent, groups, menu, state, onOpen, onRetry }: SideProps) {
           </Text>
           {state === 'loading' ? (
             <Text as="p" variant="caption" tone="muted">
-              Reading connections…
+              <Pending>Reading connections…</Pending>
             </Text>
           ) : null}
           {state === 'failed' ? (

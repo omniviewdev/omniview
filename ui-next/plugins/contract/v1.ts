@@ -243,6 +243,8 @@ export type { ShellAccent, ShellScopeFace } from '../../shell';
 // it. (2) Every bundle written before it is admitted and drawn as before. (3) A host that predates it draws the face's own `text` and fills in no `scope`: a plugin that reads an absent `scope` as every value is what it was. The host holds the choice for a connection, in every tab of the window, and reads the
 // values of a dimension from the plugin's backend itself (the SDK's scope values), so a plugin draws no picker and keeps no choice. The host never tells an empty `oneOf`: nothing chosen is `any`.
 //
+// The prefetch hook (P1) is minor, on the terms of the optional members above: EVERY kind of page (`list`, `filter-list`, `detail`, `overview`, `custom`) gains ONE NEW optional member, `usePrefetch(context)`, a read-only warm-up of what the page's `usePage` (a custom page's Body) will read. The host mounts it, in a slot that draws nothing and inside its own error boundary, while a person shows intent to open the page (the pointer rests on its sidebar entry or a link, the keyboard focuses one, a palette row is highlighted) and unmounts it whenever it likes: at most two at once, two seconds after the intent ends, at once when the page opens. The plugin warms by calling the same data hooks `usePage` calls, with the same arguments, so that the keys, reference counts and cancellation are the page's own and the click finds what was read. It must not connect, record, publish counts, open sessions or write, and it draws nothing. It gets the context the page would get, minus `panel`, `history` and `deleteResources`. (1) Nothing that exists is removed, renamed or given another meaning. (2) Every bundle written before it is admitted and drawn as before (`admit.test.ts` keeps one such bundle). (3) Rule (3) cannot be kept by the letter, as for `panel`: a host that predates it admits a bundle that has one and never calls it, which merely means it does not prefetch; the member changes nothing a page draws. Admission refuses a `usePrefetch` that is present and not a function, by name.
+//
 // The target menus of a header command (action-target-menus) are minor, on the terms of the subject of a page: the commands of a page's header (`ListPageDefinition.commands`, `DetailView.commands`, the kit's `PageHeaderCommands`) gain ONE NEW optional member of a command, `menu`, and an entry of their overflow menu a second form, `items`.
 // A command that acts on one of several targets (a feed or a console of one of several workers) gives them as `menu`, the kit Menu's items: groups under a label, a glyph, a state text as `metadata` and, for a target that cannot be used, `disabled` as the reason (its tip, read as its description). Its button is then a menu button, a chevron after its label, and a
 // press opens the targets where it called `onSelect`; the target that is chosen runs its own `onSelect`, which the host guards as it guards a command's (a throw or a rejection is the plugin's failure notice, with a way to ask for the same target again). A command with a `disabledReason` keeps its chevron and opens nothing. An overflow entry with `items` and no `onSelect`
@@ -432,6 +434,8 @@ export type ListPageV1<TRow> = {
   readonly kind: 'list';
   readonly definition: ListPageDefinition<TRow>;
   readonly usePage: (context: ContextV1) => ListPageViewV1<TRow>;
+  /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
+  readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
 /** A list hook's answer with evidence of current authority and coverage. Frame and menu outlets work as on `list`. */
@@ -447,6 +451,8 @@ export type FilterListPageV1<TRow> = {
   readonly kind: 'filter-list';
   readonly definition: ListFilterDefinition<TRow>;
   readonly usePage: (context: ContextV1) => ListFilterPageViewV1<TRow>;
+  /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
+  readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
 /**
@@ -473,6 +479,8 @@ export type DetailPageV1 = {
   readonly kind: 'detail';
   readonly definition: DetailPageDefinition;
   readonly usePage: (context: ContextV1) => DetailPageViewV1;
+  /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
+  readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
 /**
@@ -506,6 +514,8 @@ export type OverviewPageV1 = {
   readonly kind: 'overview';
   readonly definition: OverviewPageDefinition;
   readonly usePage: (context: ContextV1) => DetailPageViewV1;
+  /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
+  readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
 /**
@@ -745,6 +755,8 @@ export type CustomPageV1 = {
   /** For a page of scope `plugin` (LH8, the paragraph at the head of this file): the name of the route parameter that holds the key of the one connection of THIS plugin the page is about. The host says that connection by its name in the page's tabs, so two tabs of the page differ, and follows a rename by itself. Ignored on a page of scope `connection`. */
   readonly subject?: string | undefined;
   readonly Body: ComponentType<{ readonly context: CustomPageContextV1 }>;
+  /** A read-only warm-up of what `usePage` reads (the paragraph at the head of this file): the host mounts it while a person shows intent to open the page, and unmounts it whenever it likes. It must not connect, record, publish counts, open sessions or write, and it draws nothing. */
+  readonly usePrefetch?: ((context: ContextV1) => void) | undefined;
 };
 
 /**

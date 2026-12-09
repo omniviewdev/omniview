@@ -144,6 +144,9 @@ describe('the connections fixture\'s bundle', () => {
     expect(Object.keys(contributionV1.pages)).toEqual(['overview', 'items']);
     expect(contributionV1.pages.overview.kind).toBe('overview');
     expect(contributionV1.pages.items.kind).toBe('list');
+    // The list warms what its page reads (P1), and the overview, which has no hook of the kind, is as it was.
+    expect(contributionV1.pages.items.usePrefetch).toBeTypeOf('function');
+    expect(contributionV1.pages.overview).not.toHaveProperty('usePrefetch');
   });
 });
 

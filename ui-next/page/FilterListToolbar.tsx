@@ -1,4 +1,4 @@
-import { Button, FacetLabel, Icon, IconButton, ListFilterBar, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
+import { Button, FacetLabel, Icon, IconButton, ListFilterBar, Pending, SearchField, tip, type ListFilterBarField, type ListFilterBarRule } from '@omniviewdev/kit';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ListFilterCatalog, ListFilterField, ListFilterSource } from './definition';
 import styles from './FilterListToolbar.module.css';
@@ -249,6 +249,7 @@ function ValueEditor<TRow>({ context, field, slotKey, selected, onChange, onValu
   const any = `Any ${field.label.toLowerCase()}`;
   const canUseDraft = reason === undefined && searchable && draft !== '' && !chosen.has(draft);
   const canUseEmpty = slotKey !== undefined && reason === undefined && draft === '' && !options.some(({ value }) => value === '');
+  const waiting = reason === undefined && pending && options.length === 0;
   const status = reason ?? (pending ? (options.length === 0 ? 'Loading values…' : undefined) : hints?.more ? 'More matches · keep typing'
     : options.length !== 0 ? undefined : hints?.partial ? 'No suggested values yet'
       : draft.trim() === '' ? 'No suggested values' : 'No matching suggestions');
@@ -341,7 +342,7 @@ function ValueEditor<TRow>({ context, field, slotKey, selected, onChange, onValu
           );
         })}
       </div>
-      {status === undefined ? null : <p role="status" className={styles.status}>{status}</p>}
+      {status === undefined ? null : <p role="status" className={styles.status}>{waiting ? <Pending>{status}</Pending> : status}</p>}
       <Problem message={problem} />
     </div>
   );
@@ -453,6 +454,7 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
   const keys = hints?.options.filter(({ value }) =>
     !clauses.some(({ key }) => key === value) && allowedKeyMode(field, value) !== undefined) ?? EMPTY;
   const canUseDraft = draft !== '' && reason === undefined && !clauses.some(({ key }) => key === draft) && allowedKeyMode(field, draft) !== undefined;
+  const waiting = reason === undefined && pending && (clauses.length === 0 || draft !== '');
   const status = reason ?? (pending ? (clauses.length === 0 || draft !== '' ? 'Loading keys…' : undefined) : hints?.more ? 'More matches · keep typing'
     : keys.length !== 0 ? undefined : hints?.partial ? 'No suggested keys yet'
       : draft === '' ? 'No suggested keys' : 'No matching keys');
@@ -549,7 +551,7 @@ function KeyedEditor<TRow>({ context, field, slots, changeSlot }: {
           </div>
         </>
       ) : null}
-      {status === undefined ? null : <p role="status" className={styles.status}>{status}</p>}
+      {status === undefined ? null : <p role="status" className={styles.status}>{waiting ? <Pending>{status}</Pending> : status}</p>}
       <Problem message={problem?.message} />
     </div>
   );

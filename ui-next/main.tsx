@@ -11,6 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { WindowAppearance } from './appearance';
 import { TooltipStress } from './parts/TooltipStress';
+import { ProfiledWindow } from './perf/perfMark';
 import { attachWkPerf, WkPerfCommit, wkperfStatusItem } from './perf/wkperf';
 import { PluginHostScreen } from './plugins';
 import { createQueryClient } from './queryClient';
@@ -74,13 +75,15 @@ function Screen() {
 // One delegated action menu and one tooltip per window, shared by every screen, and the window's visuals for every `ResourceGlyph` (the shell's and the plugins'): the store the backend feeds.
 wkperf?.mark('js.react.render.request');
 createRoot(document.getElementById('root')!).render(
-  <QueryClientProvider client={queryClient}>
-    <VisualSourceProvider source={visualSource}>
-      <MenuHost>
-        <Screen />
-      </MenuHost>
-    </VisualSourceProvider>
-    <TooltipHost />
-    {wkperf && <WkPerfCommit recorder={wkperf} />}
-  </QueryClientProvider>,
+  <ProfiledWindow>
+    <QueryClientProvider client={queryClient}>
+      <VisualSourceProvider source={visualSource}>
+        <MenuHost>
+          <Screen />
+        </MenuHost>
+      </VisualSourceProvider>
+      <TooltipHost />
+      {wkperf && <WkPerfCommit recorder={wkperf} />}
+    </QueryClientProvider>
+  </ProfiledWindow>,
 );

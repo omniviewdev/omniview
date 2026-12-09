@@ -1,16 +1,38 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { KeepAlive, TabRoute } from '../core/tabs';
+import postcss from 'postcss';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import type { KeepAlive, TabRoute, TabsStore } from '../core/tabs';
 import { boot, cloudPage } from '../core/tabs/testing';
 import { Shell } from '../Shell';
+import { useDrawnPage, usePageLocation, type DrawnPage } from './drawn';
+import { PAGE_HOLD_MS, useReportSettled } from './settle';
 
 // The page host draws the pages of the tabs the model says are mounted. Every page here is the same invented one, keyed by the page it was opened for: a counter with state, and an
 // interval that is the stand-in for a subscription. The effects it logs are what React's Activity releases when a page is hidden.
 
 const log: string[] = [];
 const ticks: Record<string, number> = {};
+
+// The page host's stylesheet, as text: jsdom lays nothing out and paints nothing, so what it says of a page is asserted here and what the browser paints from it is the probes' (as the kit does, `pendingMotion.test.ts`).
+const css = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'PageHost.module.css'), 'utf8');
+
+/** The declarations the stylesheet gives `selector`, from every rule that names it, the later winning. */
+function declared(selector: string): Readonly<Record<string, string>> {
+  const found: Record<string, string> = {};
+  postcss.parse(css).walkRules((rule) => {
+    if (rule.selectors.includes(selector)) {
+      rule.walkDecls((declaration) => {
+        found[declaration.prop] = declaration.value;
+      });
+    }
+  });
+  return found;
+}
 
 function pageName(route: TabRoute): string {
   if (route.kind === 'extension-view') {
@@ -22,6 +44,8 @@ function pageName(route: TabRoute): string {
 
 function Page({ name }: { readonly name: string }) {
   const [count, setCount] = useState(0);
+  // These pages draw at once: what they are asked for is a page drawn from scratch, with no hold (the hold has its own tests below).
+  useReportSettled(true);
   useEffect(() => {
     log.push(`on ${name}`);
     const timer = setInterval(() => {
@@ -461,5 +485,410 @@ describe('a page that draws its scroller anew when it comes back', () => {
       expect(again).not.toBe(list);
       expect(again.scrollTop).toBe(120);
     });
+  });
+});
+
+describe('holding the page a tab leaves while the page it moves to loads', () => {
+  const marks: string[] = [];
+
+  // A page that says when it settled: at once (`0`), after that many milliseconds, or never.
+  function Loading({ name, settleAfter }: { readonly name: string; readonly settleAfter: number | undefined }) {
+    const [done, setDone] = useState(settleAfter === 0);
+    useEffect(() => {
+      marks.push(`on ${name}`);
+      return () => {
+        marks.push(`off ${name}`);
+      };
+    }, [name]);
+    useEffect(() => {
+      if (settleAfter === undefined || settleAfter === 0) {
+        return undefined;
+      }
+
+      const timer = setTimeout(() => {
+        setDone(true);
+      }, settleAfter);
+      return () => {
+        clearTimeout(timer);
+      };
+    }, [settleAfter]);
+    useReportSettled(done);
+    return <p data-probe={name}>{`page ${name}`}</p>;
+  }
+
+  // What a page is told of where it was drawn (`usePageLocation`), and the page host's answer to whether the tab is at it (`useDrawnPage`), as each page's last commit had them, by the page's name.
+  const drawnBy = new Map<string, DrawnPage | null>();
+  function Place({ store, id }: { readonly store: TabsStore; readonly id: string }) {
+    const drawn = useDrawnPage();
+    const location = usePageLocation(store, id);
+    const name = location === undefined ? '' : pageName(location.route);
+    useLayoutEffect(() => {
+      drawnBy.set(name, drawn);
+    });
+    return <i data-place={name} />;
+  }
+
+  type Layout = 'document' | 'pane' | 'frame' | 'split';
+  type HoldOptions = { readonly pageKey?: Parameters<typeof Shell>[0]['pageKey']; readonly layout?: Layout; readonly layouts?: Readonly<Record<string, Layout>> };
+
+  // The window as the product's host draws it: what it registers follows the tab on screen, in the render that moves the tab (`layouts`: the layout of each page, by its name).
+  function Window({ store, settleAfter, options }: { readonly store: TabsStore; readonly settleAfter: Readonly<Record<string, number | undefined>>; readonly options: HoldOptions }) {
+    const location = useSyncExternalStore(store.subscribe, () => {
+      const state = store.getSnapshot();
+      return state.active === null ? undefined : state.tabs[state.active]?.location;
+    });
+    const layout = options.layouts === undefined || location === undefined ? options.layout : options.layouts[pageName(location.route)];
+    return (
+      <Shell
+        registration={{ plugin: { name: 'Cloud' }, ...(layout ? { layout } : {}) }}
+        tabs={store}
+        renderPage={({ id, location: at }) => (
+          <>
+            <Loading name={pageName(at.route)} settleAfter={settleAfter[pageName(at.route)]} />
+            <Place store={store} id={id} />
+          </>
+        )}
+        {...(options.pageKey ? { pageKey: options.pageKey } : {})}
+        empty={null}
+      />
+    );
+  }
+
+  function hold(settleAfter: Readonly<Record<string, number | undefined>> = {}, options: HoldOptions = {}) {
+    vi.useFakeTimers();
+    marks.length = 0;
+    drawnBy.clear();
+    const h = boot({ home: false });
+    const ids = h.openAll(['alpha', 'other']);
+    const [id, other] = ids;
+    moving = id ?? '';
+    h.store.goto(1);
+    const view = render(<Window store={h.store} settleAfter={settleAfter} options={options} />);
+    // The window drawn again with what the host gives it then: a host gives a new `pageKey` on each render.
+    const redraw = (next: HoldOptions) => {
+      view.rerender(<Window store={h.store} settleAfter={settleAfter} options={next} />);
+    };
+
+    return { h, id: id ?? '', other: other ?? '', redraw };
+  }
+
+  // What the tab that moves draws: its own slot, since the other tab's page is in the document too.
+  let moving = '';
+  const slotOfMoving = () => document.querySelector<HTMLElement>(`[data-page-slot][data-tab-id="${moving}"]`);
+  const layer = (role: string) => slotOfMoving()?.querySelector<HTMLElement>(`[data-page-layer="${role}"]`) ?? null;
+  const probe = (name: string) => slotOfMoving()?.querySelector<HTMLElement>(`[data-probe="${name}"]`) ?? null;
+  const go = (h: ReturnType<typeof boot>, id: string, page: string) => {
+    act(() => {
+      h.store.navigate(id, cloudPage(page));
+    });
+  };
+
+  const wait = (ms: number) => {
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  };
+
+  it('keeps the old page on screen and draws the new one beside it, hidden and inert, in the same commit that moves the tab', () => {
+    const { h, id } = hold({ beta: undefined });
+    go(h, id, 'beta');
+
+    expect(layer('held')).toContainElement(probe('alpha'));
+    expect(layer('held')).not.toHaveAttribute('inert');
+    expect(layer('held')).not.toHaveAttribute('aria-hidden');
+    const staged = layer('staged');
+    expect(staged).toContainElement(probe('beta'));
+    expect(staged).toHaveAttribute('inert');
+    expect(staged).toHaveAttribute('aria-hidden', 'true');
+    // The page it holds runs: it has its effects, so it starts loading while it waits.
+    expect(marks).toEqual(['on alpha', 'on beta']);
+  });
+
+  it('shows the new page when the hold ends, and not before, without drawing it again: the element and the state it had while hidden are the ones that are shown', () => {
+    const { h, id } = hold({ beta: undefined });
+    go(h, id, 'beta');
+    const element = probe('beta');
+
+    wait(PAGE_HOLD_MS - 1);
+    expect(layer('held')).not.toBeNull();
+    wait(1);
+
+    expect(layer('held')).toBeNull();
+    expect(layer('staged')).toBeNull();
+    expect(probe('alpha')).toBeNull();
+    expect(probe('beta')).toBe(element);
+    expect(layer('shown')).toContainElement(element);
+    expect(layer('shown')).not.toHaveAttribute('inert');
+    expect(layer('shown')).not.toHaveAttribute('aria-hidden');
+    expect(marks).toEqual(['on alpha', 'on beta', 'off alpha']);
+  });
+
+  it('shows the new page at once when it reports that it settled, before any timer', () => {
+    const { h, id } = hold({ beta: 0 });
+    go(h, id, 'beta');
+
+    expect(layer('staged')).toBeNull();
+    expect(probe('alpha')).toBeNull();
+    expect(layer('shown')).toContainElement(probe('beta'));
+    expect(marks).toEqual(['on alpha', 'on beta', 'off alpha']);
+  });
+
+  it('shows the new page when it settles inside the hold, and the timer that was running does nothing more', () => {
+    const { h, id } = hold({ beta: 100 });
+    go(h, id, 'beta');
+    const element = probe('beta');
+
+    wait(99);
+    expect(layer('held')).not.toBeNull();
+    wait(1);
+    expect(layer('held')).toBeNull();
+    expect(probe('beta')).toBe(element);
+    wait(PAGE_HOLD_MS);
+    expect(probe('beta')).toBe(element);
+    expect(marks).toEqual(['on alpha', 'on beta', 'off alpha']);
+  });
+
+  it('does not take the settling of the page that is being held for the settling of the page that waits', () => {
+    const { h, id } = hold({ alpha: 100, beta: undefined });
+    go(h, id, 'beta');
+
+    wait(150);
+    expect(layer('held')).toContainElement(probe('alpha'));
+    expect(layer('staged')).toContainElement(probe('beta'));
+  });
+
+  it('marks the hold on the profiling build\'s timeline: its start, and its end with how long it held and whether its deadline ended it', () => {
+    vi.stubGlobal('OMNIVIEW_WKPERF_BUILD', true);
+    const timeline = vi.fn<(stage: string, detail?: Record<string, number>) => void>();
+    const probed = window as Window & { __omniviewWKPerf?: { mark: typeof timeline } };
+    probed.__omniviewWKPerf = { mark: timeline };
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+      delete probed.__omniviewWKPerf;
+    });
+    const { h, id } = hold({ beta: 100, gamma: undefined });
+    // The profiler's clock is the page's: it moves with the fake one.
+    vi.spyOn(performance, 'now').mockImplementation(() => Date.now());
+
+    go(h, id, 'beta');
+    wait(100);
+    go(h, id, 'gamma');
+    wait(PAGE_HOLD_MS);
+
+    expect(timeline.mock.calls.filter(([stage]) => stage.startsWith('page.hold.'))).toEqual([
+      ['page.hold.start', undefined],
+      ['page.hold.end', { deadline: 0, ms: 100 }],
+      ['page.hold.start', undefined],
+      ['page.hold.end', { deadline: 1, ms: PAGE_HOLD_MS }],
+    ]);
+  });
+
+  it('replaces the page that waits when the tab moves again: the one in between is never shown, and the hold keeps its first deadline, so a chain of moves never keeps the old page up longer than the hold', () => {
+    const { h, id } = hold({ beta: undefined, gamma: undefined });
+    go(h, id, 'beta');
+    wait(200);
+    go(h, id, 'gamma');
+
+    expect(probe('beta')).toBeNull();
+    expect(layer('held')).toContainElement(probe('alpha'));
+    expect(layer('staged')).toContainElement(probe('gamma'));
+    expect(marks).toEqual(['on alpha', 'on beta', 'off beta', 'on gamma']);
+
+    wait(PAGE_HOLD_MS - 200 - 1);
+    expect(layer('held')).toContainElement(probe('alpha'));
+    wait(1);
+    expect(probe('alpha')).toBeNull();
+    expect(layer('shown')).toContainElement(probe('gamma'));
+    expect(marks).toEqual(['on alpha', 'on beta', 'off beta', 'on gamma', 'off alpha']);
+  });
+
+  it('stops holding when the tab comes back to the page that is held: that page stays, as it was, and the one that waited goes', () => {
+    const { h, id } = hold({ beta: undefined });
+    go(h, id, 'beta');
+    const element = probe('alpha');
+    act(() => {
+      h.store.back(id);
+    });
+
+    expect(layer('staged')).toBeNull();
+    expect(layer('held')).toBeNull();
+    expect(probe('beta')).toBeNull();
+    expect(probe('alpha')).toBe(element);
+  });
+
+  it('swaps at once when the tab is no longer on screen: a hidden page holds nothing', () => {
+    const { h, id, other } = hold({ beta: undefined });
+    go(h, id, 'beta');
+    act(() => {
+      h.store.activate(other);
+    });
+
+    const slot = document.querySelector(`[data-page-slot][data-tab-id="${id}"]`);
+    expect(slot?.querySelector('[data-probe="alpha"]')).toBeNull();
+    expect(slot?.querySelector('[data-probe="beta"]')).not.toBeNull();
+    expect(slot?.querySelector('[data-page-layer="staged"]')).toBeNull();
+    expect(slot?.querySelector('[data-page-layer="held"]')).toBeNull();
+  });
+
+  it('swaps at once for a tab that is not on screen when it moves', () => {
+    const { h, other } = hold({ beta: undefined });
+    go(h, other, 'beta');
+
+    const slot = document.querySelector(`[data-page-slot][data-tab-id="${other}"]`);
+    expect(slot?.querySelector('[data-probe="other"]')).toBeNull();
+    expect(slot?.querySelector('[data-probe="beta"]')).not.toBeNull();
+  });
+
+  it('does not hold a page that follows its route: the same page key is the same page, given the new location', () => {
+    const { h, id } = hold({}, { pageKey: ({ location }) => pageName(location.route).slice(0, 1) });
+    go(h, id, 'albatross');
+
+    expect(layer('staged')).toBeNull();
+    expect(layer('held')).toBeNull();
+    expect(probe('alpha')).toBeNull();
+    expect(probe('albatross')).not.toBeNull();
+  });
+
+  it('does not hold when the tab is reloaded: the page is drawn again from scratch, in its place and alone', () => {
+    const { h, id } = hold({ alpha: undefined });
+    act(() => {
+      h.store.reload(id);
+    });
+
+    expect(layer('held')).toBeNull();
+    expect(layer('staged')).toBeNull();
+    expect(slotOfMoving()?.querySelectorAll('[data-probe="alpha"]')).toHaveLength(1);
+    expect(marks).toEqual(['on alpha', 'off alpha', 'on alpha']);
+  });
+
+  it('does not hold when the page key changes and the route does not (the page\'s plugin came ready): the page is drawn again in its place, never beside itself', () => {
+    let ready = false;
+    const pageKey = ({ location }: { readonly location: { readonly key: string } }) => `${location.key}${ready ? '|ready' : ''}`;
+    const { redraw } = hold({ alpha: undefined }, { pageKey });
+    ready = true;
+    redraw({ pageKey: (tab) => pageKey(tab) });
+
+    expect(layer('held')).toBeNull();
+    expect(layer('staged')).toBeNull();
+    expect(slotOfMoving()?.querySelectorAll('[data-probe="alpha"]')).toHaveLength(1);
+    expect(marks).toEqual(['on alpha', 'off alpha', 'on alpha']);
+  });
+
+  it('keeps holding when the page that waits is drawn again for its own route (a reload while it loads), and keeps the first deadline', () => {
+    const { h, id } = hold({ beta: undefined });
+    go(h, id, 'beta');
+    wait(100);
+    act(() => {
+      h.store.reload(id);
+    });
+
+    expect(layer('held')).toContainElement(probe('alpha'));
+    expect(layer('staged')).toContainElement(probe('beta'));
+    wait(PAGE_HOLD_MS - 100);
+    expect(layer('held')).toBeNull();
+    expect(layer('shown')).toContainElement(probe('beta'));
+  });
+
+  it('leaves the offset of the region where it was while it holds, and puts the new page at the top when it shows it', () => {
+    const { h, id } = hold({ beta: undefined });
+    const region = document.querySelector<HTMLElement>('[data-shell-part="page"]')!;
+    let top = 0;
+    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => (top = value) });
+    top = 240;
+    fireEvent.scroll(region);
+
+    go(h, id, 'beta');
+    expect(top).toBe(240);
+    wait(PAGE_HOLD_MS);
+    expect(top).toBe(0);
+  });
+
+  it('leaves the offset of the region where it was while it holds, though the page it moves to has another layout', () => {
+    const { h, id } = hold({ beta: undefined }, { layouts: { alpha: 'document', beta: 'pane', other: 'document' } });
+    const region = document.querySelector<HTMLElement>('[data-shell-part="page"]')!;
+    let top = 0;
+    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => (top = value) });
+    top = 240;
+    fireEvent.scroll(region);
+
+    go(h, id, 'beta');
+    expect(top).toBe(240);
+    wait(PAGE_HOLD_MS);
+    expect(top).toBe(0);
+  });
+
+  it('keeps the layout of the page it holds on its slot and on the region, and lays out the page that waits in that page\'s own', () => {
+    const { h, id } = hold({ beta: undefined }, { layouts: { alpha: 'document', beta: 'pane', other: 'document' } });
+    const region = document.querySelector<HTMLElement>('[data-shell-part="page"]');
+    go(h, id, 'beta');
+
+    expect(slotOfMoving()).toHaveAttribute('data-layout', 'document');
+    expect(region).toHaveAttribute('data-layout', 'document');
+    expect(region).toHaveProperty('tabIndex', 0);
+    expect(layer('staged')).toHaveAttribute('data-layout', 'pane');
+    wait(PAGE_HOLD_MS);
+    expect(slotOfMoving()).toHaveAttribute('data-layout', 'pane');
+    expect(region).toHaveAttribute('data-layout', 'pane');
+    expect(region).not.toHaveAttribute('tabindex');
+  });
+
+  it('keeps the island clear while it holds a page that draws its own islands, and only while it does', () => {
+    const { h, id } = hold({ beta: undefined, gamma: undefined }, { layouts: { alpha: 'pane', beta: 'pane', gamma: 'split', other: 'pane' } });
+    const island = screen.getByRole('main');
+    go(h, id, 'gamma');
+    expect(island).not.toHaveAttribute('data-split');
+    wait(PAGE_HOLD_MS);
+    expect(island).toHaveAttribute('data-split');
+
+    go(h, id, 'beta');
+    expect(layer('held')).toContainElement(probe('gamma'));
+    expect(island).toHaveAttribute('data-split');
+    wait(PAGE_HOLD_MS);
+    expect(island).not.toHaveAttribute('data-split');
+  });
+
+  it('keeps no layer of its own for the page that is not held: one page, one element, as the page host always drew it', () => {
+    hold({});
+
+    expect(layer('shown')).toContainElement(probe('alpha'));
+    expect(slotOfMoving()?.querySelectorAll('[data-page-layer]')).toHaveLength(1);
+  });
+
+  it('gives each page the location it was drawn for: the page the tab left reads its own while it is held, and the page that waits reads the new one', () => {
+    const { h, id } = hold({ beta: undefined });
+    go(h, id, 'beta');
+
+    expect(layer('held')?.querySelector('[data-place]')).toHaveAttribute('data-place', 'alpha');
+    expect(layer('staged')?.querySelector('[data-place]')).toHaveAttribute('data-place', 'beta');
+  });
+
+  it('tells a page whether the tab is at it at the moment it asks: not once the tab moved to another page, and still after the tab moved within a page that follows its route, before anything is drawn again', () => {
+    const { h, id } = hold({ beta: undefined }, { pageKey: ({ location }) => pageName(location.route).slice(0, 1) });
+    const alpha = drawnBy.get('alpha');
+    act(() => {
+      h.store.navigate(id, cloudPage('albatross'));
+      expect(alpha?.current()).toBe(true);
+      h.store.navigate(id, cloudPage('beta'));
+      expect(alpha?.current()).toBe(false);
+    });
+
+    expect(layer('held')).toContainElement(probe('alpha'));
+    expect(drawnBy.get('beta')?.current()).toBe(true);
+    expect(drawnBy.get('alpha')?.current()).toBe(false);
+  });
+
+  it('hides the page that waits so that nothing inside it can show itself: it is transparent, which no part inside can undo (the kit\'s pending reveal turns `visibility` back on)', () => {
+    expect(declared('.layer[data-page-layer=\'staged\']')).toMatchObject({ visibility: 'hidden', opacity: '0', 'pointer-events': 'none' });
+  });
+
+  it('lays out the page that waits in its own layout, and nothing of the layout of the page that is held reaches it', () => {
+    expect(declared('.layer[data-page-layer=\'staged\'][data-layout=\'pane\']')).toMatchObject({ display: 'flex', 'flex-direction': 'column', 'padding-block-end': '0' });
+    expect(declared('.layer[data-page-layer=\'staged\'][data-layout=\'frame\']')).toMatchObject({ display: 'flex', 'flex-direction': 'column', 'padding-inline': '0' });
+    const staged: string[] = [];
+    postcss.parse(css).walkRules((rule) => {
+      staged.push(...rule.selectors.filter((selector) => selector.includes('[data-page-layer=\'staged\']')));
+    });
+    expect(staged.filter((selector) => selector.includes('.content['))).toEqual([]);
   });
 });

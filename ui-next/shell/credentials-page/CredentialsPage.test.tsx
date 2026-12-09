@@ -2112,7 +2112,7 @@ describe('the slots of each connection', () => {
   it('is taken back to the credentials by the page\'s own entry, the rail\'s key or the palette\'s command, which tell the page through the tab\'s memory since the tab does not move: what the list keeps there stays', async () => {
     const { page } = await openSlots();
     expect(slotsTable()).toBeInTheDocument();
-    const memory = pageMemoryOf(tabs, 't1');
+    const memory = pageMemoryOf(tabs, 't1', () => true);
     // The list keeps its own things in the same memory (its search, its filters): a side written beside them leaves them.
     memory.write({ ...(memory.read() as Record<string, unknown>), search: 'kept' });
     act(() => {

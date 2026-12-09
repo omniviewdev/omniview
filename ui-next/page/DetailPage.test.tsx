@@ -90,6 +90,57 @@ describe('the frame (one scroll region)', () => {
   });
 });
 
+describe('the identity line\'s progress word', () => {
+  // The word is drawn after the delay of the pending convention, and the object's own state takes its place at once, with no minimum: a load that is quick shows no chip at all.
+  const chip = (container: HTMLElement) => container.querySelector('[data-ov-part="view-frame-header"] [data-ov-role="progress"]');
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it('is not drawn for a wait shorter than 250 ms, and is drawn when the wait goes on', () => {
+    const { container } = render(page(source({ kind: 'loading' }, undefined)));
+    act(() => {
+      vi.advanceTimersByTime(249);
+    });
+    expect(chip(container)).toBeNull();
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(chip(container)).not.toBeNull();
+    expect(chip(container)).toHaveTextContent('Loading');
+  });
+
+  it('is never drawn by an object that arrives before the delay, and the header still says its kind', () => {
+    const { container, rerender } = render(page(source({ kind: 'loading' }, undefined)));
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    rerender(page(source({ kind: 'ready' })));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(chip(container)).toBeNull();
+    expect(screen.getByText('Running')).toBeInTheDocument();
+  });
+
+  it('is replaced by the object\'s own state in the commit that has it, with no minimum', () => {
+    const { container, rerender } = render(page(source({ kind: 'loading' }, undefined)));
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
+    expect(chip(container)).not.toBeNull();
+    rerender(page(source({ kind: 'ready' })));
+    expect(chip(container)).toBeNull();
+    expect(screen.getByText('Running')).toBeInTheDocument();
+  });
+
+  it('shows the kind as the identity line while it waits, so the line is there from the first frame', () => {
+    render(page(source({ kind: 'loading' }, undefined)));
+    expect(screen.getAllByText('Widget').length).toBeGreaterThan(0);
+  });
+});
+
 describe('a read that fails after the object was shown', () => {
   it('keeps what was shown and says so in the header\'s slot, with the plugin\'s Retry', () => {
     const retry = vi.fn();

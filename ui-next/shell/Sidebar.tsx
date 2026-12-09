@@ -4,7 +4,7 @@ import type { ModifierEvent } from './core/tabs';
 import type { TreeMemory } from './core/tree';
 import type { ShellSidebar } from './registration';
 import styles from './Sidebar.module.css';
-import { Tree } from './Tree';
+import { Tree, type TreeIntent } from './Tree';
 
 type SidebarProps = {
   /** Absent while the plugin's frame is on its way: the region is there, at its rectangle, with no title and no tree. */
@@ -17,6 +17,8 @@ type SidebarProps = {
   readonly onOpen: ((owner: string | undefined, open: readonly string[]) => void) | undefined;
   /** What the window remembers of its sidebars' trees: the tree of this entry recalls its groups there when it mounts, so a plugin that stopped and was loaded again shows them as they were left. Absent: the tree forgets with its screen. */
   readonly memory?: TreeMemory | undefined;
+  /** An entry may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), and which of the two it was. Told as the tree tells it. */
+  readonly onIntent?: TreeIntent | undefined;
 };
 
 /**
@@ -24,7 +26,7 @@ type SidebarProps = {
  * yet: ch12 SB1 puts a search above any tree of more than 12 nodes, and the actions have nothing to act on. While the frame is pending it is the same
  * element, busy and empty, so the entries arrive in it without anything moving. Kit part it should become: ToolHeader.
  */
-export function Sidebar({ sidebar, owner, onChoose, onOpen, memory }: SidebarProps) {
+export function Sidebar({ sidebar, owner, onChoose, onOpen, memory, onIntent }: SidebarProps) {
   const report = useCallback(
     (open: readonly string[]) => {
       onOpen?.(owner, open);
@@ -38,7 +40,7 @@ export function Sidebar({ sidebar, owner, onChoose, onOpen, memory }: SidebarPro
       <div className={styles.header} data-shell-part="sidebarHeader">
         {sidebar === undefined ? null : <Text as="h2" variant="title">{sidebar.title}</Text>}
       </div>
-      {sidebar === undefined ? null : <Tree key={treeKey} label={sidebar.label} nodes={sidebar.nodes} auxiliary={sidebar.auxiliary} open={sidebar.open} current={sidebar.current} accent={sidebar.accent} memory={memory} memoryKey={treeKey} onChoose={onChoose} onOpenChange={onOpen === undefined ? undefined : report} />}
+      {sidebar === undefined ? null : <Tree key={treeKey} label={sidebar.label} nodes={sidebar.nodes} auxiliary={sidebar.auxiliary} open={sidebar.open} current={sidebar.current} accent={sidebar.accent} memory={memory} memoryKey={treeKey} onChoose={onChoose} onOpenChange={onOpen === undefined ? undefined : report} onIntent={onIntent} />}
     </nav>
   );
 }

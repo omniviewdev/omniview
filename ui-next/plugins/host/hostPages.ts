@@ -19,7 +19,7 @@ export const HOME_ROUTE: Route = { plugin: HOST_PLUGIN, contribution: HOME_PAGE_
 /** What the window gives a host page when it draws it in a tab. */
 export type HostPageProps = {
   readonly tabs: TabsStore;
-  /** The tab the page is drawn in: where it keeps what the person chose (`pageMemoryOf`). */
+  /** The tab the page is drawn in: where it keeps what the person chose (`usePageMemory`). */
   readonly tabId: TabId;
   /** The window's plugin store: what each plugin's interface came to (the entries the rail reads). */
   readonly plugins: PluginSource;
@@ -62,7 +62,7 @@ export type HostPageDefinition = {
    */
   readonly titleOf?: ((route: Route) => string) | undefined;
   /**
-   * The page follows its tab's route: a change of the route's parameters (by the page itself, Back, Forward or a link) is the same page given new ones, which it reads with `useLocation`, and not another page drawn from scratch (`pageKeyOf`). Absent: another route is another page.
+   * The page follows its tab's route: a change of the route's parameters (by the page itself, Back, Forward or a link) is the same page given new ones, which it reads with `usePageLocation`, and not another page drawn from scratch (`pageKeyOf`). Absent: another route is another page.
    */
   readonly followsRoute?: boolean | undefined;
   /**

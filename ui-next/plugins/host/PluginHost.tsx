@@ -1,10 +1,12 @@
 import { ErrorBody, LinkProvider, ViewFrame, type PageOperation } from '@omniviewdev/kit';
+import { ResourcePrefetchScope } from '@omniviewdev/runtime';
 import { SaveFileDialog, WriteFileContent } from '@omniviewdev/runtime/api';
 import { Suspense, useCallback, useContext, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { useTabLabelsSetting } from '../../appearance';
-import { DetailPage, headingOf, ListPage, recallOffered, rememberOffered, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
+import { DetailPage, headingOf, ListPage, recallOffered, rememberOffered, type DetailSource, type ListFilterSource, type ListPageProps, type ListSource, type PageMemory } from '../../page';
 import { checkListFilterMemory, clearListFilterMemory } from '../../page/listFilters';
 import { ListStatusPage } from '../../page/ListPage';
+import { perfMark } from '../../perf/perfMark';
 import {
   browserSave,
   createLogStreams,
@@ -34,12 +36,14 @@ import {
   TERMINAL_TOOL,
   TERMINAL_TOOL_ID,
   Shell,
+  useReportSettled,
   type Contributions,
   type LoadedNotices,
   type LoadedSession,
   type LogStreams,
   type ModifierEvent,
   type PageTab,
+  type PaletteStore,
   type PanelBindings,
   type PanelSession,
   type PanelStore,
@@ -61,6 +65,7 @@ import {
   type TabsStore,
 } from '../../shell';
 import type { ExtensionViewRoute, History, NavigationOrigin, TabRoute } from '../../shell/core/tabs';
+import type { PaletteState } from '../../shell/core/palette';
 import { createActivityFeed, type ActivityFeed, type SourceResolver } from '../../shell/panel/activity';
 import type { ToolBadges } from '../../shell/panel/badge';
 import { createOperations, OperationsBody, OPERATIONS_TOOL, OPERATIONS_TOOL_ID, type Operations } from '../../shell/panel/operations';
@@ -69,8 +74,8 @@ import type { OpenSubject } from '../../shell/panel/subject';
 import { pluginsPage } from '../../shell/plugins-page';
 import { credentialsPage } from '../../shell/credentials-page';
 import { openable } from '../contract/admit';
-import { currentOf, leafOf, readTarget } from '../contract/sidebarTargets';
-import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FilterListPageV1, FrameV1, ListPageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
+import { currentOf, leafOf, readTarget, type LeafTarget } from '../contract/sidebarTargets';
+import type { ConnectionSettingsV1, ConnectionsHostV1, ContextV1, ContributionV1, CustomPageContextV1, CustomPageV1, FilterListPageV1, FrameV1, ListPageV1, PageV1, PanelHostV1, ScopeDimensionV1, ScopeSelectionV1, SidebarContextV1, SidebarNodeV1, SidebarV1 } from '../contract/v1';
 import { canRetry } from '../loader/failure';
 import { ContributionBoundary } from './ContributionBoundary';
 import { useOwnerOutlets } from './DetailOutlets';
@@ -106,14 +111,15 @@ import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
-import { pageMemoryOf, type TabPageMemory } from './pageMemory';
+import { usePageMemory, type TabPageMemory } from './pageMemory';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
 import { ListWithMenus } from './ListWithMenus';
 import { useListSelectionCommands } from './listSelectionCommands';
 import { useCustomMenus } from './pageMenus';
-import { PlaceholderPage } from './PlaceholderPage';
+import { PlaceholderPage, type PlaceholderPageProps } from './PlaceholderPage';
+import { createPrefetcher, PrefetchHost, routeKeyOf, type IntentSource, type Prefetcher, type ResolvedPrefetch } from './prefetch';
 import { QuickView } from './QuickView';
 import { sameLoad, type PluginEntry } from './pluginStore';
 import { Published } from './published';
@@ -268,6 +274,8 @@ type Host = {
   readonly opened: Published<string>;
   /** The window's command palette: the shell draws it, and the window attaches it to the models once it is on screen (`palette.ts`). */
   readonly palette: HostPalette;
+  /** What a person's intent to open a page warms in this window (`createWarmup`): the prefetcher, how an intent reaches it, and what the palette, the tabs and the plugins do to it. */
+  readonly warmup: Warmup;
   /** The window's toasts: the store the shell draws, and the one source that feeds it, a plugin's command that failed (`notices.ts`). The window attaches it to the models once it is on screen. */
   readonly notices: HostNotices;
   /** The window's slot overlay switch: whether it numbers the places plugins may extend, which the Extensions page, the palette and the chord turn. Off at start, and kept nowhere (`slotSwitch.ts`). */
@@ -386,6 +394,165 @@ function sidebarPageRoute(entry: PluginEntry | undefined, route: TabRoute | unde
 }
 
 /**
+ * Prefetch on intent (`prefetch.tsx`) for this window: the prefetcher, and the answers it asks of the window. A person who rests the pointer on a sidebar entry or on a link, or highlights a row of the palette, is about to open a route. The route is completed as the tab model
+ * completes an open from the tab on screen (`Contributions.complete`), so the page that opens finds what was read under its own keys. It is warmed only where that is safe: the plugin is ready, the page has a `usePrefetch`, no tab that is on screen or kept alive is at the route (that
+ * page holds its own reads), and the connection it is read in is connected (a warm-up never connects). The hook is called with the context the page would be given, without what a page acts through: its panel, its history and its delete.
+ */
+type Warmup = {
+  readonly prefetcher: Prefetcher;
+  /** Whoever holds `key` is about to open `route` (the one they name now), or no longer is (`undefined`). */
+  readonly intent: (key: string, route: Route | undefined, source: IntentSource) => void;
+  /** The hook and the context of a route to warm, for the slot that warms it. */
+  readonly resolve: (route: Route) => ResolvedPrefetch | undefined;
+  /** Follows the palette's highlighted row, the tabs and the plugins, for as long as the window is on screen. Answers the function that ends it, which lets every warm-up go. */
+  readonly attach: (palette: PaletteStore) => () => void;
+};
+
+type WarmupDeps = {
+  readonly plugins: PluginSource;
+  readonly tabs: TabsStore;
+  readonly contributions: Contributions;
+  readonly connections: HostConnections | undefined;
+  /** What the person chose in each connection (SC1): the context of a warm-up is told it as the page's is. */
+  readonly selection: ScopeSelectionStore | undefined;
+  readonly connectionsHosts: (plugin: string) => ConnectionsHostV1;
+};
+
+/** What opening a route is called to the tab model, by what showed the intent to open it: the `source` that `Contributions.complete` is asked with. */
+const OPENED_BY: Readonly<Record<IntentSource, string>> = { pointer: 'sidebar', focus: 'sidebar', palette: 'search', link: 'link', 'link-focus': 'link' };
+
+/** What an intent that ends names: the prefetcher reads its key and nothing else. */
+const NOWHERE: Route = { plugin: '', contribution: '', params: NO_PARAMS };
+
+/**
+ * The place the palette would open now: the row Enter acts on, when it can be opened and the person has said which they mean, by typing something or by moving to a row. The row the palette starts on, before either, is nobody's choice,
+ * and a person who opens it to run a command is not about to open that page.
+ */
+function highlighted(state: PaletteState): Route | undefined {
+  if (!state.open || !(state.focused || state.query.trim() !== '')) {
+    return undefined;
+  }
+
+  const row = state.rows[state.activeIndex];
+  return row === undefined || row.inert || row.availability.state === 'unavailable' ? undefined : row.route;
+}
+
+function createWarmup({ plugins, tabs, contributions, connections, selection, connectionsHosts }: WarmupDeps): Warmup {
+  const connectionSettings = connectionSettingsOf(connectionsHosts);
+  const activeRoute = (): TabRoute | undefined => {
+    const state = tabs.getSnapshot();
+    return state.active === null ? undefined : state.tabs[state.active]?.location.route;
+  };
+
+  // The page a route opens, found as `HostPage` finds it, when its plugin is ready and the page has a warm-up.
+  const warmPage = (route: Route) => {
+    const entry = plugins.getSnapshot().find((candidate) => candidate.id === route.plugin);
+    if (entry?.phase !== 'ready') {
+      return undefined;
+    }
+
+    const name = pageOf(entry.contribution, route);
+    const page = entry.contribution.pages[name];
+    return page?.usePrefetch === undefined ? undefined : { entry, name, page, usePrefetch: page.usePrefetch };
+  };
+
+  // A warm-up never connects: a page that is read in a connection is warmed while that connection is connected. A window that knows no connections (a test of another part) warms as it is.
+  const reachable = (route: Route, page: PageV1): boolean => {
+    if (connections === undefined || readsNoConnection(page)) {
+      return true;
+    }
+
+    const key = panelConnectionOf(route, choiceOf(connections, route.plugin));
+    return key !== undefined && connections.store.getSnapshot().connections.some((row) => row.plugin === route.plugin && row.key === key && row.state === 'connected');
+  };
+
+  const eligible = (route: Route): boolean => {
+    const found = warmPage(route);
+    return found !== undefined && reachable(route, found.page);
+  };
+
+  const resolve = (route: Route): ResolvedPrefetch | undefined => {
+    const found = warmPage(route);
+    if (found === undefined || !reachable(route, found.page)) {
+      return undefined;
+    }
+
+    const { entry, name, page, usePrefetch } = found;
+    // The context the page is given (`ListData`, `DetailContribution`, `OverviewContribution`, `CustomContribution`), without its panel, its history and its delete: what is chosen in the connection the page is read in, and the parameters of a page that has an object or a place of its own.
+    const readIn = readsNoConnection(page) ? undefined : panelConnectionOf(route, choiceOf(connections, entry.id));
+    const { scopes } = entry.contribution;
+    const chosen = selection === undefined || readIn === undefined || scopes === undefined || scopes.length === 0 ? undefined : selection.get(entry.id, readIn, scopes);
+    const named = page.kind === 'detail' || page.kind === 'custom';
+    const context: ContextV1 = {
+      plugin: entry.id,
+      route: { page: name, connection: page.kind === 'custom' && page.scope === 'plugin' ? undefined : connectionOf(route), params: named ? textParamsOf(route) : NO_PARAMS },
+      ...(named ? { settings: { connection: connectionSettings(entry.id) } } : {}),
+      ...(chosen === undefined ? {} : { scope: chosen }),
+    };
+    return { usePrefetch, context };
+  };
+
+  // Whether a tab that is on screen or kept alive is at the route: its page holds its own reads, and a second copy would only compete with it.
+  const mounted = (key: string): boolean => {
+    const state = tabs.getSnapshot();
+    return tabs.selectors.mounted(state).some((id) => {
+      const at = state.tabs[id]?.location.route;
+      return at !== undefined && at.kind !== 'extension-view' && routeKeyOf(at) === key;
+    });
+  };
+
+  const prefetcher = createPrefetcher({ hidden: () => document.hidden, mounted, eligible });
+
+  const intent: Warmup['intent'] = (key, route, source) => {
+    // The route a click would open: as the tab model completes it from the tab on screen, and in its canonical form, so that one key is one route and the page that opens is the page that was warmed. An open the plugin would refuse is no intent.
+    const { complete } = contributions;
+    const completed = route === undefined ? undefined : complete === undefined ? route : complete(route, { from: activeRoute(), source: OPENED_BY[source] });
+    const to = normaliseRoute(completed);
+    if (to === undefined) {
+      perfMark('prefetch.off');
+      prefetcher.intent(key, NOWHERE, source, 'off');
+      return;
+    }
+
+    perfMark('prefetch.on');
+    prefetcher.intent(key, to, source, 'on');
+  };
+
+  const attach = (palette: PaletteStore): (() => void) => {
+    const stops = [
+      palette.subscribeTo(highlighted, (route) => {
+        intent('palette', route, 'palette');
+      }, (a, b) => a === b || (a !== undefined && b !== undefined && routeKeyOf(a) === routeKeyOf(b))),
+      // A page that opened holds what it read, in the same commit its warm-up is let go in, so the view it acquired is handed over and not closed.
+      tabs.subscribe(() => {
+        for (const { key } of prefetcher.getSnapshot()) {
+          if (mounted(key)) {
+            prefetcher.opened(key);
+          }
+        }
+      }),
+      // A plugin that is not ready any more, or whose page has no warm-up now, is not warmed: the warm-up of the plugin that was is let go.
+      plugins.subscribe(() => {
+        for (const { key, route } of prefetcher.getSnapshot()) {
+          if (!eligible(route)) {
+            prefetcher.opened(key);
+          }
+        }
+      }),
+    ];
+    return () => {
+      for (const stop of stops) {
+        stop();
+      }
+
+      prefetcher.dispose();
+    };
+  };
+
+  return { prefetcher, intent, resolve, attach };
+}
+
+/**
  * The tab model, the panel, the rail's choice and the command palette of a window, over its plugins, from the session when there is one. They live as long as the window does. A part the session has
  * nothing for starts as it does with no session: no tab (the empty window), a closed panel, no rail entry chosen.
  */
@@ -482,6 +649,12 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     return undefined;
   };
 
+  // The connections' hosts are made once, for the pages and for the warm-ups of them (`createWarmup`).
+  const connectionsHosts = connectionsHostsOf(connections, verbs, () => {
+    openHostPage(navigation.tabs, credentialsPage, 'connection');
+  });
+  const warmup = createWarmup({ plugins, tabs, contributions, connections, selection: scopes?.saved.store, connectionsHosts });
+
   return {
     frames,
     inspectors: new Inspectors(),
@@ -514,9 +687,8 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     slots,
     connections,
     scopes: scopes && { selection: scopes.saved.store, values: scopes.values },
-    connectionsHosts: connectionsHostsOf(connections, verbs, () => {
-      openHostPage(navigation.tabs, credentialsPage, 'connection');
-    }),
+    connectionsHosts,
+    warmup,
     verbs,
     deletes: createResourceDeletes(notices.store),
     problems,
@@ -767,6 +939,42 @@ type ListProps = {
   readonly plugins: PluginSource;
 };
 
+/**
+ * Whether a list draws more than its skeleton, so that the page it replaces can go (`useReportSettled`): rows, a failure, the whole set when it has none, and of a source that gives evidence its reply or its refusal. A source that is read in part and has nothing yet is loading
+ * (`deriveListView`, `FilterList`), and a page that waits for it shows the page before, not an empty body.
+ */
+function listSettled<TRow>(source: ListSource<TRow>, filtering: boolean): boolean {
+  if (source.rows.length > 0 || source.state.kind === 'failed') {
+    return true;
+  }
+
+  if (!filtering) {
+    return source.state.kind === 'ready' && source.complete;
+  }
+
+  // A source that gives no valid evidence is the page's own error, which is drawn at once.
+  if (!isFilterListSource(source)) {
+    return true;
+  }
+
+  const { access, received } = source.filtering;
+  return received !== 'none' || access === 'denied' || (access === 'unavailable' && source.state.kind !== 'loading');
+}
+
+/** Whether a detail or overview page draws more than its loading body (`deriveDetailModel`): the object, or what became of it. A source that says ready and has no view yet is still on its way. */
+function detailSettled({ state, view }: DetailSource): boolean {
+  return state.kind === 'ready' ? view !== undefined : state.kind !== 'loading';
+}
+
+/**
+ * What a page that draws a state of its own, with nothing to wait for, renders beside it: the tab shows the page at once (`useReportSettled`). A component of its own and not a call in the page's body, because `ListContribution` reads what its tab kept while it renders
+ * (`memory.read()`), which the React Compiler leaves alone as long as it only decides what is drawn; a hook that is given a value derived from it makes the compiler keep that value from the first render, and the page would then be as old as that.
+ */
+function Settled(): null {
+  useReportSettled(true);
+  return null;
+}
+
 /** Check saved filters before dispatching either list hook, including a legacy list after a bundle rollback. */
 function ListContribution(props: ListProps) {
   const { entry, page: pageId, memory } = props;
@@ -782,21 +990,27 @@ function ListContribution(props: ListProps) {
       : checkListFilterMemory(kept) && memory.boundLegacyFilterScope(kept) === undefined;
   }, [kept, memory, page]);
   if (!valid) {
-    return <ListStatusPage definition={page.definition} state={{
-      kind: 'error',
-      title: 'Unavailable filter',
-      message: retry.problem ?? 'This plugin version cannot apply the saved filters.',
-      action: { label: 'Clear saved filters', onSelect: () => {
-        const cleared = clearListFilterMemory(memory.read());
-        if (cleared.kind === 'rejected') {
-          setRetry({ revision: retry.revision, problem: 'The saved filters could not be cleared within the tab state limit.' });
-          return;
-        }
+    // What the tab kept that this page cannot apply is its own state, drawn at once.
+    return (
+      <>
+        <Settled />
+        <ListStatusPage definition={page.definition} state={{
+          kind: 'error',
+          title: 'Unavailable filter',
+          message: retry.problem ?? 'This plugin version cannot apply the saved filters.',
+          action: { label: 'Clear saved filters', onSelect: () => {
+            const cleared = clearListFilterMemory(memory.read());
+            if (cleared.kind === 'rejected') {
+              setRetry({ revision: retry.revision, problem: 'The saved filters could not be cleared within the tab state limit.' });
+              return;
+            }
 
-        memory.write(cleared.value);
-        setRetry({ revision: retry.revision + 1 });
-      } },
-    }} />;
+            memory.write(cleared.value);
+            setRetry({ revision: retry.revision + 1 });
+          } },
+        }} />
+      </>
+    );
   }
 
   return <ListData key={`${page.kind}:${entry.generation ?? ''}`} {...props} list={page} />;
@@ -817,6 +1031,8 @@ function ListData<TRow>({ entry, route, page: pageId, list: page, frames, panelH
   const view = page.usePage(context);
   const { frame } = view;
   const source = view.source;
+  // The tab shows this page in place of the one before it when it draws more than its skeleton (`useReportSettled`), and not before.
+  useReportSettled(listSettled(source, page.kind === 'filter-list'));
   // Keyed by the plugin's generation, so a plugin that reloads never reads what the old one offered.
   const listKey = useMemo(() => readIn === undefined ? undefined : JSON.stringify([entry.id, entry.generation ?? '', readIn, pageId, chosen ?? null]), [entry.id, entry.generation, readIn, pageId, chosen]);
   const { refresh, refreshing, state } = source;
@@ -1021,6 +1237,7 @@ function DetailContribution({ entry, route, page: pageId, frames, names, tabs, t
     readIn !== undefined && identity !== undefined && deletes.wasRequested(entry, readIn, identity)
   ));
   const { refresh, refreshing, state, view } = source;
+  useReportSettled(detailSettled(source));
   useLayoutEffect(() => {
     bind(state.kind === 'ready' && view !== undefined ? { ready: !refreshing, scope: chosen, key, refresh } : null);
   }, [bind, state.kind, view, refreshing, chosen, key, refresh]);
@@ -1096,6 +1313,7 @@ function OverviewContribution({ entry, route, page: pageId, frames, names, tabs,
   // The page of a scope has no parameters of its own (`RouteV1.params`): what an address adds to a route to it is not an identity the page reads, so its hook is told none.
   const context = useMemo<ContextV1>(() => ({ plugin: entry.id, route: { page: pageId, connection, params: NO_PARAMS }, panel: panelHost, ...(history === undefined ? {} : { history }), ...(chosen === undefined ? {} : { scope: chosen }) }), [entry.id, pageId, connection, panelHost, history, chosen]);
   const { scope, source, unsaved } = page.usePage(context);
+  useReportSettled(detailSettled(source));
   useDraftFlag(tabs, tabId, location, unsaved);
   const guardedCommands = useGuardedHeader(source.view?.commands, entry.id);
   const { definition } = page;
@@ -1189,6 +1407,8 @@ function CustomContribution({ entry, route, page: pageId, frames, names, tabs, t
 
   const connection = page.scope === 'plugin' ? undefined : connectionOf(route);
   const chosen = useScope(selection, entry.id, readIn, entry.contribution.scopes);
+  // The plugin draws the whole page and says nothing of what it waits for: the page is settled when it is drawn.
+  useReportSettled(true);
   const params = useMemo(() => textParamsOf(route), [route]);
   const { contribution } = entry;
   // The connection the route names, which this page was drawn for: the page is another page when it changes (`pageKeyOf`), and a call that finds the tab in another is not this page's.
@@ -1353,6 +1573,8 @@ type HostPageProps = {
   /** What the person chose in each connection (SC1), told to the pages of a connection. Absent: the window keeps no choice. */
   readonly selection: ScopeSelectionStore | undefined;
   readonly deletes: ResourceDeletes;
+  /** Whoever holds `key` is about to open `route` (`createWarmup`): the pointer resting on a link of a page says so, and what the link opens is read ahead. */
+  readonly intent: Warmup['intent'];
 };
 
 type OwnerStateProps = Pick<HostPageProps, 'inventory' | 'pluginName' | 'onRetry' | 'onRetryInventory'> & {
@@ -1446,6 +1668,12 @@ function MountedLocation({ entry, route, host, tabId, inventory, pluginName, onR
   </>;
 }
 
+/** The page the host draws for a state of a plugin or of its page (`PlaceholderPage`), which settles with it: a state that waits for something (the plugin is loading) holds the page before it for as long as the tab does, one that does not is shown at once. */
+function StatePage({ title, state, empty }: PlaceholderPageProps) {
+  useReportSettled(state.kind !== 'loading');
+  return <PlaceholderPage title={title} state={state} empty={empty} />;
+}
+
 function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPageProps, 'tabs' | 'tabId' | 'location'> & {
   readonly title: string;
   readonly retry: () => void;
@@ -1467,7 +1695,7 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
       live = false;
     };
   }, [tabs, tabId, location]);
-  return <PlaceholderPage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />;
+  return <StatePage title={title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />;
 }
 
 /**
@@ -1475,17 +1703,21 @@ function FailedPluginPage({ tabs, tabId, location, title, retry }: Pick<HostPage
  * way (a tab restored from a session is drawn before any plugin is known), says the list could not be read when it could not, and says the plugin is not installed, or is turned off, when the
  * list was read and the plugin is not in it. The tab stays in every case: the plugin may come back, and the tab is the user's.
  */
-function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, historyHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes }: HostPageProps) {
+function HostPage({ entries, route, tabId, location, pluginName, frames, names, tabs, platform, inventory, onRetry, onRetryInventory, panelHosts, historyHosts, connectionsHosts, source, connections, openPlugin, canOpenPlugin, slots, settings, inspectors, selection, deletes, intent }: HostPageProps) {
   // What the page asks of the bottom panel is bound to the connection it is read in, which is the route's or, when the route names none, the plugin's only one (`usePanelConnection`).
   const panelConnection = usePanelConnection(connections, route);
   // The links of the page open where the page is: its plugin, and the connection it is read in. The handler changes only when the page moves.
   const connection = connectionOf(route);
-  const handler = useMemo(() => createLinkHandler({ tabs, platform, plugin: route.plugin, connection }), [tabs, platform, route.plugin, connection]);
-  // What a page keeps is the tab's `pageState`: the same object for as long as the tab is, so the page's own hooks may depend on it.
-  const memory = useMemo(() => pageMemoryOf(tabs, tabId), [tabs, tabId]);
+  const handler = useMemo(() => createLinkHandler({ tabs, platform, plugin: route.plugin, connection, intent: (key, to, source, phase) => {
+    intent(key, phase === 'on' ? to : undefined, source);
+  } }), [tabs, platform, route.plugin, connection, intent]);
+  // What a page keeps is the `pageState` of the tab's entry it is drawn for (`usePageMemory`): the same object for as long as the page is, so the page's own hooks may depend on it. A page the tab left, held on screen while the next one loads, reads its own and writes nothing.
+  const memory = usePageMemory(tabs, tabId);
   const connectionSettings = useMemo(() => connectionSettingsOf(connectionsHosts), [connectionsHosts]);
   // A page of the host's own, in a boundary of its own so that a page that throws loses itself and nothing of the window.
   const hosted = hostPageOf(route);
+  // A page of the host's own draws at once. A page of a plugin says for itself when it has drawn (`useReportSettled` in each of them, and `StatePage` for the state a plugin is in).
+  useReportSettled(hosted !== undefined);
   if (hosted !== undefined) {
     return (
       <ContributionBoundary name={`host page ${hosted.id}`} resetKey={hosted.id} fallback={(retry) => <PlaceholderPage title={hosted.title} state={{ kind: 'failed', message: 'This page failed to display.', retry }} />}>
@@ -1529,28 +1761,28 @@ function UnavailableOwner({ entry, plugin, pluginName, inventory, onRetry, onRet
   if (entry === undefined) {
     const title = pluginName === '' ? plugin : pluginName;
     if (inventory === 'loading') {
-      return <PlaceholderPage title={title} state={{ kind: 'loading' }} />;
+      return <StatePage title={title} state={{ kind: 'loading' }} />;
     }
 
     if (inventory === 'failed') {
-      return <PlaceholderPage title={title} state={{ kind: 'failed', message: 'The list of installed plugins could not be read.', retry: onRetryInventory }} />;
+      return <StatePage title={title} state={{ kind: 'failed', message: 'The list of installed plugins could not be read.', retry: onRetryInventory }} />;
     }
 
-    return <PlaceholderPage title={title} state={{ kind: 'failed', message: 'This plugin is not installed, or is turned off.' }} />;
+    return <StatePage title={title} state={{ kind: 'failed', message: 'This plugin is not installed, or is turned off.' }} />;
   }
 
   if (entry.phase === 'loading') {
-    return <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} />;
+    return <StatePage title={entry.name} state={{ kind: 'loading' }} />;
   }
 
   if (entry.phase === 'failed') {
     // A plugin that is reloading is the mock's starting plugin (ch16 S89, PO1): nothing failed and there is nothing to retry, so its tab keeps its route and draws the loading state until the plugin runs again.
     if (entry.failure.kind === 'unloaded' && entry.failure.cause === 'reloaded') {
-      return <PlaceholderPage title={entry.name} state={{ kind: 'loading' }} />;
+      return <StatePage title={entry.name} state={{ kind: 'loading' }} />;
     }
 
     return (
-      <PlaceholderPage
+      <StatePage
         title={entry.name}
         state={{
           kind: 'failed',
@@ -1875,6 +2107,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   // The palette remembers the places the user goes to and keeps its list up to date while it is open, for as long as the window is on screen. Closed, it costs nothing.
   useEffect(() => host.palette.attach(), [host]);
 
+  // What a person is about to open is warmed while the window is on screen: the palette's highlighted row is followed, and a warm-up is let go when its page opens, its plugin changes or the window goes (`createWarmup`).
+  useEffect(() => host.warmup.attach(host.palette.store), [host]);
+
   // The connections stay current for as long as the window is on screen: read once, then again when the host says one changed or one started (`connections/store.ts`). Absent: nothing is read.
   useEffect(() => host.connections?.store.attach(), [host]);
 
@@ -2043,6 +2278,20 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
   const scopeConnected = knownConnections === undefined || knownConnections.connections.some((row) => row.plugin === scopePlugin && row.key === scopeIn && row.state === 'connected');
   useScopeFollow(host.scopes?.values, scopePlugin, scopeConnected ? scopeIn : undefined, scopeDrawn);
 
+  // What the entry opens (KL5): the page its id names, as it always did, or the page and the parameters it names, or one of the plugin's connections. It is read among what the sidebar draws: what the hook answered, else the skeleton.
+  const targetOf = (id: string): LeafTarget | undefined => {
+    const leaf = leafOf(published ?? (shown?.phase === 'ready' ? shown.contribution.sidebar.nodes : []), id);
+    const read = leaf && readTarget(leaf);
+    if ((!read || !('target' in read)) && id.startsWith(VIEW_NODE_PREFIX)) {
+      return undefined;
+    }
+
+    return read && 'target' in read ? read.target : { kind: 'page' as const, page: id, params: NO_PARAMS };
+  };
+
+  // The route an entry that opens a page opens: the page and its parameters, in the connection the plugin was last used in when the tab on screen is another plugin's.
+  const pageRouteOf = (plugin: string, target: Extract<LeafTarget, { readonly kind: 'page' }>): Route => ({ plugin, contribution: target.page, params: carried === undefined ? target.params : { ...target.params, connection: carried } });
+
   const choose = (id: string, event: ModifierEvent | undefined): void => {
     if (railPlugin === undefined) {
       return;
@@ -2067,21 +2316,30 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       return;
     }
 
-    // What the entry opens (KL5): the page its id names, as it always did, or the page and the parameters it names, or one of the plugin's connections. It is read among what the sidebar draws: what the hook answered, else the skeleton.
-    const leaf = leafOf(published ?? (shown?.phase === 'ready' ? shown.contribution.sidebar.nodes : []), id);
-    const read = leaf && readTarget(leaf);
-    if ((!read || !('target' in read)) && id.startsWith(VIEW_NODE_PREFIX)) {
+    const target = targetOf(id);
+    if (target === undefined) {
       return;
     }
 
-    const target = read && 'target' in read ? read.target : { kind: 'page' as const, page: id, params: NO_PARAMS };
     if (target.kind === 'connection') {
       // As Home's rows and the palette open one: the host starts the connection first, and a start that fails or an open the window refuses is told in a notice. The modifiers of the click pick the tab as they do for a page.
       host.openers.sidebar({ kind: 'connection', plugin: railPlugin, connection: target.key }, event);
       return;
     }
 
-    userTabs.open({ route: { plugin: railPlugin, contribution: target.page, params: carried === undefined ? target.params : { ...target.params, connection: carried } } }, { how: dispositionOf(event, { platform }), source: 'sidebar' });
+    userTabs.open({ route: pageRouteOf(railPlugin, target) }, { how: dispositionOf(event, { platform }), source: 'sidebar' });
+  };
+
+  // The pointer rests on an entry of the sidebar, or the focus is on one (`on`), or neither is any more (`off`): the page the entry opens is warmed (`createWarmup`). The tree says which of the two it was: the pointer's wait is the shorter of the two, and the two
+  // are intents of their own, so that the pointer that leaves does not end the one of the focus that stays. An entry of a view of an extension, a connection or a group opens no page of the plugin.
+  const onSidebarIntent = (id: string, phase: 'on' | 'off', source: 'pointer' | 'focus'): void => {
+    let route: Route | undefined;
+    if (phase === 'on' && railPlugin !== undefined && !mount.group?.leaves.some((leaf) => leaf.node.id === id)) {
+      const target = targetOf(id);
+      route = target?.kind === 'page' ? pageRouteOf(railPlugin, target) : undefined;
+    }
+
+    host.warmup.intent(`sidebar:${id}:${source}`, route, source);
   };
 
   // An open that names no connection waits for the list of connections when it has not come back (rule R4): the plugin is never opened on a connection nobody chose, and a press that comes first is answered when the list is known. A plugin that
@@ -2308,6 +2566,7 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
         <SidebarFacts plugin={shown.id} generation={shown.generation} visit={origin} route={railRoute} useOutletContext={sidebar.useOutletContext} open={host.sidebarOpen}
           panelHost={panelHosts(shown.id, bare ? undefined : railConnection)} connections={host.connectionsHosts(shown.id)} selection={host.scopes?.selection} dimensions={shown.contribution.scopes} readIn={bare ? undefined : railConnection} provide={mount.provide} clear={mount.clear} />
       ) : null}
+      <PrefetchHost prefetcher={host.warmup.prefetcher} resolve={host.warmup.resolve} Scope={ResourcePrefetchScope} />
       <Shell
         registration={registrationOf({ entries, coming, waiting, held, route, lane, inspector, frame, rail, failed, hidden, railPlugin, nodes: verifiedTree ? published : undefined, bare, group: mount.group })}
         tabs={userTabs}
@@ -2341,11 +2600,13 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
               inspectors={host.inspectors}
               selection={host.scopes?.selection}
               deletes={host.deletes}
+              intent={host.warmup.intent}
             />
           )}
         empty={emptyOf({ entries, coming, inventory, onRetryInventory, onOpen: open, plugins, connections: hostConnections })}
         onChoose={choose}
         onSidebarOpen={host.reportSidebarOpen}
+        onSidebarIntent={onSidebarIntent}
         onSelectRail={selectRail}
         onSelectRailFooter={selectRailFooter}
         onMoveRail={arrangement?.onMove}

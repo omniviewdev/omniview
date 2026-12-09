@@ -18,13 +18,14 @@ import {
   type PageHeaderProps,
   type PageOperation,
   type TabsProps,
+  usePendingVisible,
   ViewFrame,
 } from '@omniviewdev/kit';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import styles from './DetailPage.module.css';
 import type { DetailPageDefinition, DetailSection, DetailSource, DetailTabContent } from './detailDefinition';
 import type { RouteParams } from './detailIdentity';
-import { deriveDetailModel, overviewColumns, type DetailBody } from './detailView';
+import { deriveDetailModel, LOADING_STATE, overviewColumns, type DetailBody } from './detailView';
 import { keepDetailTab, keptDetailTab } from './kept';
 import type { PageMemory } from './memory';
 import { refreshReason } from './refresh';
@@ -203,6 +204,8 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
   const root = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => memory?.read());
   const model = deriveDetailModel(definition, params, source, { tab: chosen });
+  // The progress word waits for the pending delay, so an object that is read quickly never flashes it; the object's own state replaces it, so it has no minimum to stay.
+  const loadingWord = usePendingVisible(model.loading, { minVisibleMs: 0 });
   const feedback = useRefreshFeedback({ title: model.heading, refresh: source.refresh, failed: source.state.kind === 'failed' });
   const waiting = model.body.kind === 'loading';
   const regionLabel = `${definition.kind} content`;
@@ -253,7 +256,7 @@ export function DetailPage({ definition, params, source, memory, renderStrip, ex
       <PageHeader
         title={model.heading}
         tile={model.visual === undefined ? definition.tile : { ...definition.tile, visual: model.visual }}
-        state={model.state}
+        state={model.loading && loadingWord ? LOADING_STATE : model.state}
         facts={model.facts}
         commands={commands}
         extendMenu={extendMenu}

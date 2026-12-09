@@ -35,7 +35,10 @@ vi.mock('../useResolvedPluginId', () => ({
 
 import { useConnectionReadiness } from './useConnectionReadiness';
 import {
+  READINESS_FRESH_MS,
+  READINESS_LINGER_MS,
   requireConnectionReady,
+  resetConnectionReadinessForTests,
   startConnectionWithReadiness,
   stopConnectionWithReadiness,
   withConnectionReady,
@@ -64,7 +67,11 @@ beforeEach(() => {
   transport.start.mockReset().mockResolvedValue(status('CONNECTED'));
   transport.stop.mockReset().mockResolvedValue({ id: 'cluster' });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  resetConnectionReadinessForTests();
+  vi.useRealTimers();
+});
 
 describe('useConnectionReadiness', () => {
   it('shares checks and explicit starts across consumers without auto-connecting', async () => {
@@ -174,11 +181,53 @@ describe('useConnectionReadiness', () => {
     expect(result.current.phase).toBe('disconnected');
   });
 
-  it('releases listeners and checks again on remount without trusting stale readiness', async () => {
+  it('asks nothing for a remount within READINESS_FRESH_MS of the last answer, and keeps connected and the generation', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    transport.check.mockResolvedValueOnce(status('CONNECTED'));
+    const first = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(first.result.current.phase).toBe('connected'));
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+    first.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_FRESH_MS - 1_000); });
+    const second = renderHook(() => useConnectionReadiness(options));
+    expect(second.result.current.phase).toBe('connected');
+    await act(async () => {});
+    expect(transport.check).toHaveBeenCalledTimes(1);
+    expect(second.result.current.phase).toBe('connected');
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+  });
+
+  it('keeps connected and the generation for a remount later in the linger, and checks once in the background without showing `checking`', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    transport.check.mockResolvedValueOnce(status('CONNECTED'));
+    const first = renderHook(() => useConnectionReadiness(options));
+    await waitFor(() => expect(first.result.current.phase).toBe('connected'));
+    const generation = getConnectionReadinessGeneration(options.pluginID, options.connectionID);
+    first.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS - 1_000); });
+    const pending = deferred();
+    transport.check.mockReturnValue(pending.promise);
+    const phases: string[] = [];
+    const second = renderHook(() => {
+      const readiness = useConnectionReadiness(options);
+      phases.push(readiness.phase);
+      return readiness;
+    });
+    await waitFor(() => expect(transport.check).toHaveBeenCalledTimes(2));
+    await act(async () => pending.resolve(status('CONNECTED')));
+    expect(second.result.current.phase).toBe('connected');
+    // Every render of the remount, the first one included, showed the connection connected: no `checking` in between.
+    expect(new Set(phases)).toEqual(new Set(['connected']));
+    expect(getConnectionReadinessGeneration(options.pluginID, options.connectionID)).toBe(generation);
+  });
+
+  it('releases listeners once the linger ends, and checks again on remount without trusting stale readiness', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     transport.check.mockResolvedValueOnce(status('CONNECTED'));
     const first = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(first.result.current.phase).toBe('connected'));
     first.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS); });
     expect([...transport.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
     const pending = deferred();
     transport.check.mockReturnValue(pending.promise);
@@ -199,13 +248,15 @@ describe('useConnectionReadiness', () => {
     expect(transport.check).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores an abandoned mount check after a fresh mount checks the same ID', async () => {
+  it('ignores an abandoned mount check once the linger ended and a fresh mount checks the same ID', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     const abandoned = deferred();
     const fresh = deferred();
     transport.check.mockReturnValueOnce(abandoned.promise).mockReturnValueOnce(fresh.promise);
     const first = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(transport.check).toHaveBeenCalledTimes(1));
     first.unmount();
+    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS); });
     const second = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(transport.check).toHaveBeenCalledTimes(2));
     await act(async () => abandoned.resolve(status('CONNECTED')));
@@ -257,7 +308,7 @@ describe('useConnectionReadiness', () => {
     expect(transport.start).not.toHaveBeenCalled();
   });
 
-  it('checks active connections on focus, but stops listening after unsubscribe', async () => {
+  it('checks active connections on focus, but not one that nobody observes', async () => {
     const { result, unmount } = renderHook(() => useConnectionReadiness(options));
     await waitFor(() => expect(result.current.phase).toBe('disconnected'));
     transport.check.mockResolvedValue(status('CONNECTED'));
@@ -316,6 +367,7 @@ describe('imperative connection readiness', () => {
   });
 
   it.each(['connection/status', 'plugin/crash'])('rejects detached I/O invalidated by %s while retaining event listeners', async (event) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     transport.check.mockResolvedValue(status('CONNECTED'));
     const pending = deferred<string>();
     const operation = vi.fn(() => pending.promise);
@@ -327,6 +379,8 @@ describe('imperative connection readiness', () => {
     pending.resolve('stale data');
     await outcome;
     expect(transport.check).toHaveBeenCalledTimes(1);
+    // The connection lingers after its last operation, and with it the listeners, until the linger ends.
+    act(() => { vi.advanceTimersByTime(READINESS_LINGER_MS); });
     expect([...transport.listeners.values()].every((listeners) => listeners.size === 0)).toBe(true);
   });
 

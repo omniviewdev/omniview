@@ -524,6 +524,55 @@ describe('source views', () => {
       view.close();
     });
 
+    it('schedules no delivery for a view nobody listens to, and a listener that comes later reads what it missed', async () => {
+      useTimers();
+      const view = await openSourceView('plugin', request);
+      // A view that lingers released keeps following its source: a frame and a timer for each change would be paid for nobody.
+      event('one', '1', 'snapshot', { records: [record('a')] });
+      event('one', '2', 'snapshotEnd', { status });
+      event('one', '3', 'changes', { upserts: [record('b')] });
+      event('one', '4', 'status', { status: { ...status, state: 'snapshotting' } });
+      event('one', '5', 'reset', { reset: { reason: 'sourceReset', message: 'Source reset' } });
+      expect(frame).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+
+      const listener = vi.fn();
+      view.subscribe(listener);
+      expect([...view.getSnapshot().records.keys()]).toEqual(['a', 'b']);
+      expect(view.getSnapshot().status?.state).toBe('snapshotting');
+      event('two', '1', 'snapshot', { records: [record('c')] });
+      event('two', '2', 'snapshotEnd', { status });
+      expect(frame).toBeDefined();
+      runFrame();
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect([...view.getSnapshot().records.keys()]).toEqual(['c']);
+      view.close();
+    });
+
+    it('schedules nothing more once its last listener leaves, and delivers to a listener that arrives before a scheduled delivery runs', async () => {
+      useTimers();
+      const view = await openSourceView('plugin', request);
+      const first = vi.fn();
+      const stop = view.subscribe(first);
+      event('one', '1', 'snapshotEnd', { status });
+      runFrame();
+      expect(first).toHaveBeenCalledTimes(1);
+
+      stop();
+      vi.advanceTimersByTime(MIN_DELIVERY_INTERVAL_MS);
+      event('one', '2', 'changes', { upserts: [record('a')] });
+      expect(frame).toBeUndefined();
+      expect(vi.getTimerCount()).toBe(0);
+
+      const second = vi.fn();
+      view.subscribe(second);
+      event('one', '3', 'changes', { upserts: [record('b')] });
+      runFrame();
+      expect(second).toHaveBeenCalledTimes(1);
+      expect(first).toHaveBeenCalledTimes(1);
+      view.close();
+    });
+
     it('delivers on the next frame once the interval has elapsed', async () => {
       useTimers();
       const view = await openSourceView('plugin', request);
@@ -571,5 +620,34 @@ describe('source views', () => {
       runFrame();
       expect(listener).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('a source view\'s record count', () => {
+  it('is how many records the view lists now, read without handing out a snapshot', async () => {
+    const view = await openSourceView('plugin', request);
+    expect(view.recordCount()).toBe(0);
+    event('one', '1', 'snapshot', { records: [record('a'), record('b')] });
+    // staged members are not listed yet
+    expect(view.recordCount()).toBe(0);
+    event('one', '2', 'snapshotEnd', { status });
+    expect(view.recordCount()).toBe(2);
+    event('one', '3', 'changes', { upserts: [record('c')], removes: [{ key: 'a', addressKey: 'a' }] });
+    expect(view.recordCount()).toBe(2);
+    event('one', '4', 'changes', { removes: [{ key: 'b', addressKey: 'b' }, { key: 'c', addressKey: 'c' }] });
+    expect(view.recordCount()).toBe(0);
+    expect(view.recordCount()).toBe(view.getSnapshot().records.size);
+    view.close();
+  });
+
+  it('is zero once a failure leaves the view listing none', async () => {
+    const view = await openSourceView('plugin', request);
+    event('one', '1', 'snapshot', { records: [record('protected')] });
+    event('one', '2', 'snapshotEnd', { status });
+    expect(view.recordCount()).toBe(1);
+    event('one', '3', 'status', { status: { ...status, state: 'failed', count: { kind: 'unknown' }, error: { code: 'GRANT_DENIED', title: '', message: 'Source session failed.' } } });
+    expect(view.recordCount()).toBe(0);
+    expect(view.recordCount()).toBe(view.getSnapshot().records.size);
+    view.close();
   });
 });

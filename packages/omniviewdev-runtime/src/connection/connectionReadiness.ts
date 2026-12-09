@@ -8,6 +8,19 @@ import type { Connection, ConnectionStatus } from '../bindings/github.com/omnivi
 import { parseAppError } from '../errors/parseAppError';
 import { ErrorTypes, type AppError } from '../errors/types';
 import { observeFrontendOperation, recordFrontendSpan } from '../telemetry/frontendSpans';
+import { VIEW_LINGER_MS } from '../resource/v2/sourceViewLimits';
+
+/**
+ * How long a connection's readiness outlives its last observer: its snapshot and generation, with the lifecycle events still followed,
+ * so that a page that returns within it finds the catalog, target and views of the same generation. One linger with the source views.
+ */
+export const READINESS_LINGER_MS = VIEW_LINGER_MS;
+
+/**
+ * A page that returns to a lingering connection that a check, a start or a lifecycle event confirmed less than this long ago asks
+ * nothing: the events cover what changes. Past it, the return checks in the background.
+ */
+export const READINESS_FRESH_MS = 30_000;
 
 type ReadinessTransition = 'check' | 'start' | 'retry' | 'invalidate';
 
@@ -42,12 +55,19 @@ type Entry = {
   operation?: Operation;
   starts: Set<number>;
   stop?: Promise<Connection>;
+  /** Set while nobody observes the entry: it lingers until this timer forgets it. */
+  idle?: ReturnType<typeof setTimeout>;
+  /** When a check or a start last answered, or a lifecycle event last said, what the connection is. */
+  heardAt?: number;
 };
 
 // JSON tuples keep plugin IDs and opaque connection IDs separate, including slashes.
 const entries = new Map<string, Entry>();
 const unavailablePlugins = new Map<string, string>();
 let activeUsers = 0;
+let idleEntries = 0;
+// Bumped by the test reset: a release of what was retained before it has nothing left to release.
+let resets = 0;
 let cancelEvents: (() => void)[] = [];
 let generation = 0;
 const checking: Snapshot = { phase: 'checking' };
@@ -177,6 +197,7 @@ function listen() {
         ? failureSnapshot(data.error, entry.snapshot.connection)
         : statusSnapshot({ status: data.status as ConnectionStatus['status'], error: '', details: '' }, entry.snapshot.connection);
       // Events outrank responses from checks/starts that began before this event.
+      entry.heardAt = Date.now();
       invalidate(entry, snapshot, data.status === 'CONNECTED');
     }),
     Events.On('plugin/crash', ({ data }) => invalidatePlugin(data.pluginID, data.error || 'The plugin stopped unexpectedly.')),
@@ -201,27 +222,47 @@ function listen() {
   }
 }
 
+function stopIfUnused() {
+  if (activeUsers || idleEntries) return;
+  for (const cancel of cancelEvents) cancel();
+  cancelEvents = [];
+  unavailablePlugins.clear();
+}
+
 function retain(entry: Entry) {
+  if (entry.idle !== undefined) {
+    clearTimeout(entry.idle);
+    entry.idle = undefined;
+    idleEntries--;
+  }
   entries.set(entry.key, entry);
   entry.users++;
   activeUsers++;
   listen();
+  const retainedAt = resets;
   return () => {
+    if (retainedAt !== resets) return;
     entry.users--;
     activeUsers--;
-    if (!entry.users) {
+    if (entry.users) return;
+    // Nobody observes it now. It keeps its snapshot and its generation, and the events keep it current, until the linger ends:
+    // within it only a lifecycle event or an answer that says the connection changed moves the generation.
+    idleEntries++;
+    entry.idle = setTimeout(() => {
+      entry.idle = undefined;
+      idleEntries--;
       invalidate(entry, checking);
       if (entries.get(entry.key) === entry) entries.delete(entry.key);
-    }
-    if (!activeUsers) {
-      for (const cancel of cancelEvents) cancel();
-      cancelEvents = [];
-      unavailablePlugins.clear();
-    }
+      stopIfUnused();
+    }, READINESS_LINGER_MS);
   };
 }
 
-function run(entry: Entry, kind: Operation['kind'], background = false, transition: ReadinessTransition = kind): Promise<ConnectionStatus> {
+/**
+ * A `background` check keeps a connected entry's snapshot until its answer. A `resume` check keeps any entry's snapshot: an entry that
+ * is observed again within its linger shows what it showed, which the events kept current, and the check catches what nobody announced.
+ */
+function run(entry: Entry, kind: Operation['kind'], background: boolean | 'resume' = false, transition: ReadinessTransition = kind): Promise<ConnectionStatus> {
   if (entry.stop) return Promise.reject(new Error('Connection is disconnecting. Wait for it to stop before connecting.'));
   const unavailable = unavailablePlugins.get(entry.pluginID);
   if (unavailable) {
@@ -231,7 +272,7 @@ function run(entry: Entry, kind: Operation['kind'], background = false, transiti
   // Checks also join an explicit start. Explicit starts supersede existing checks.
   if (entry.operation && (kind === 'check' || entry.operation.kind === 'start')) return entry.operation.promise;
   const version = ++entry.version;
-  if (!background || entry.snapshot.phase !== 'connected') {
+  if (background !== 'resume' && (!background || entry.snapshot.phase !== 'connected')) {
     publish(entry, { phase: kind === 'start' ? 'connecting' : 'checking', connection: entry.snapshot.connection });
   }
   if (kind === 'start') entry.starts.add(version);
@@ -242,10 +283,16 @@ function run(entry: Entry, kind: Operation['kind'], background = false, transiti
       : CheckConnection(entry.pluginID, entry.connectionID);
   })
     .then((status) => {
-      if (entry.version === version) publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection));
+      if (entry.version === version) {
+        entry.heardAt = Date.now();
+        publish(entry, statusSnapshot(status, status.connection ?? entry.snapshot.connection));
+      }
       return status;
     }, (error: unknown) => {
-      if (entry.version === version) publish(entry, failureSnapshot(error, entry.snapshot.connection));
+      if (entry.version === version) {
+        entry.heardAt = Date.now();
+        publish(entry, failureSnapshot(error, entry.snapshot.connection));
+      }
       throw error;
     })
     .finally(() => {
@@ -256,16 +303,24 @@ function run(entry: Entry, kind: Operation['kind'], background = false, transiti
   return observeFrontendOperation('frontend.connection.readiness', { plugin_id: entry.pluginID, transition }, promise);
 }
 
-/** Internal hook adapter. Inactive snapshots never reuse an earlier mount's readiness. */
+/**
+ * Internal hook adapter. A connection nobody observes keeps its readiness for READINESS_LINGER_MS, and a mount within it shows that
+ * readiness at once. Unless a check or a lifecycle event confirmed it within READINESS_FRESH_MS, the mount checks it in the background.
+ * After the linger a mount checks afresh, never trusting an earlier mount's readiness.
+ */
 export function connectionReadinessStore(pluginID: string, connectionID: string) {
   return {
     getSnapshot: () => getEntry(pluginID, connectionID).snapshot,
     subscribe: (listener: () => void) => {
       const entry = getEntry(pluginID, connectionID);
       const first = entry.users === 0;
+      const lingering = entry.idle !== undefined;
+      // An entry that waits for a check (`checking`) is never fresh.
+      const fresh = lingering && entry.snapshot.phase !== 'checking'
+        && entry.heardAt !== undefined && Date.now() - entry.heardAt < READINESS_FRESH_MS;
       const release = retain(entry);
       entry.listeners.add(listener);
-      if (first) void run(entry, 'check').catch(() => {});
+      if (first && !fresh) void run(entry, 'check', lingering && 'resume').catch(() => {});
       return () => {
         entry.listeners.delete(listener);
         release();
@@ -391,4 +446,21 @@ export function invalidateConnectionReadiness(pluginID: string, connectionID: st
   recordReadinessInvalidation(pluginID);
   invalidate(entry, { phase: removed ? 'not-found' : 'checking', connection: removed ? undefined : entry.snapshot.connection });
   if (!removed && entry.users) void run(entry, 'check').catch(() => {});
+}
+
+/**
+ * Tests only: forget every connection and its linger, and stop listening, as a new window starts. Suites that share this module call
+ * it after each test. A release of what was retained before the reset does nothing, so a page that unmounts after it changes no count.
+ */
+export function resetConnectionReadinessForTests() {
+  resets++;
+  for (const entry of entries.values()) {
+    clearTimeout(entry.idle);
+    // An answer to an operation started before the reset is not published.
+    entry.version++;
+  }
+  entries.clear();
+  activeUsers = 0;
+  idleEntries = 0;
+  stopIfUnused();
 }

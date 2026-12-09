@@ -1,11 +1,17 @@
 import { Icon, ResourceGlyph, Status, Text, tip } from '@omniviewdev/kit';
-import { useLayoutEffect, useState, type KeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { countText, type CountText } from './core/count';
 import { platformOf } from './core/chords';
 import { dispositionOf, type ModifierEvent } from './core/tabs';
 import { expandedIds, hasNode, press, revealed, startingOpen, stopOf, toggled, visibleRows, type TreeMemory } from './core/tree';
 import type { ShellAccent, ShellCount, ShellRowStatus, ShellSidebar, ShellTreeNode } from './registration';
 import styles from './Tree.module.css';
+
+/** Which of the two an intent is: the pointer resting on an entry, or the focus on it. */
+type IntentHow = 'pointer' | 'focus';
+
+/** What the tree tells its host of the pointer and the focus on an entry (`TreeProps.onIntent`). */
+export type TreeIntent = (id: string, phase: 'on' | 'off', how: IntentHow) => void;
 
 type TreeProps = {
   readonly label: string;
@@ -32,6 +38,13 @@ type TreeProps = {
    * Absent: nobody listens.
    */
   readonly onOpenChange?: ((open: readonly string[]) => void) | undefined;
+  /**
+   * The pointer rests on an entry or leaves it (a mouse or a pen, never a touch), or the focus arrives at it or leaves it: the entry's id, `on` or `off`, and which of the two it was (`pointer` or `focus`, two intents of their own: a focus waits longer than a pointer that
+   * rests, and the pointer that leaves does not end the focus that stays). An entry that may be chosen soon, told before it is: the host may get its page ready. It says nothing of groups, starts no timer here, and a hover draws nothing: the host does the timing.
+   * The tree remembers only what it has told `on` and not `off`: a tree that goes away (its sidebar built again, its plugin stopped) with the pointer or the focus on an entry gets no leave and no blur, so it says `off` for each of them then, to the function it said `on` to.
+   * Absent: nobody listens.
+   */
+  readonly onIntent?: TreeIntent | undefined;
 };
 
 type RowProps = {
@@ -53,6 +66,7 @@ type RowProps = {
   readonly onToggle: (id: string) => void;
   readonly onFocusRow: (id: string) => void;
   readonly onChoose: ((id: string, event: ModifierEvent | undefined) => void) | undefined;
+  readonly onIntent: TreeIntent | undefined;
 };
 
 /**
@@ -102,8 +116,10 @@ function StatusBadge({ role, label }: ShellRowStatus) {
 }
 
 // A row is named by its text, the label, the count and the badge's label (WCAG 2.5.3: the name contains the visible text), and so a screen reader hears "Label 89", for an approximate count "Label about 89", and for a badge "Label 89 Needs sign-in".
-function Row({ id, label, icon, visual, count, status, tone, level, position, setSize, expandable, expanded, selected, isStop, auxiliary, onToggle, onFocusRow, onChoose }: RowProps) {
+function Row({ id, label, icon, visual, count, status, tone, level, position, setSize, expandable, expanded, selected, isStop, auxiliary, onToggle, onFocusRow, onChoose, onIntent }: RowProps) {
   const text = count === undefined ? undefined : countText(count);
+  // Intent is told for an entry, never for a group (a group opens no page), and by what the pointer and the focus do: nothing is kept here, so resting on a row draws nothing and renders nothing.
+  const intent = expandable ? undefined : onIntent;
   return (
     <li
       role="treeitem"
@@ -120,6 +136,20 @@ function Row({ id, label, icon, visual, count, status, tone, level, position, se
       aria-selected={selected}
       onFocus={() => {
         onFocusRow(id);
+        intent?.(id, 'on', 'focus');
+      }}
+      onBlur={intent === undefined ? undefined : () => {
+        intent(id, 'off', 'focus');
+      }}
+      onPointerEnter={intent === undefined ? undefined : (event) => {
+        if (event.pointerType !== 'touch') {
+          intent(id, 'on', 'pointer');
+        }
+      }}
+      onPointerLeave={intent === undefined ? undefined : (event) => {
+        if (event.pointerType !== 'touch') {
+          intent(id, 'off', 'pointer');
+        }
       }}
       onMouseDown={auxiliary ? (event) => {
         if (dispositionOf(event, { platform: platformOf(navigator) }) === 'background') {
@@ -168,13 +198,21 @@ type TreeState = { readonly open: ReadonlySet<string>; readonly stop: string | u
 const NO_GROUPS: ReadonlySet<string> = new Set();
 
 /**
+ * What a tree has told its host the pointer or the focus is on and has not told it left, for each entry and way, with the function it was told to: the host makes its function again with every render of the window, and what ends an intent
+ * is said to the one that began it.
+ */
+type Told = Map<string, { readonly id: string; readonly how: IntentHow; readonly told: TreeIntent }>;
+
+const toldOf = (kept: RefObject<Told | null>): Told => (kept.current ??= new Map());
+
+/**
  * The tree view of a sidebar: a roving tab stop on the current entry, the WAI-ARIA tree view keys (core/tree.ts holds every rule), and a
  * click on a group to open or close it. What a user opened or closed lives here, survives the screen registering again, and (with a `memory`) survives the tree going away and coming back: the groups
  * are the user's, and a plugin that stopped and was loaded again, or a rail that went to another entry and returned, shows them as they were left.
  * Choosing an entry (a click, Enter or Space) tells the host which one; the tree does not move the current entry itself: the host registers the page
  * it opened, and that entry becomes current. Kit part it should become: Tree.
  */
-export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange }: TreeProps) {
+export function Tree({ label, nodes, auxiliary, open, current, accent, memory, memoryKey = label, onChoose, onOpenChange, onIntent }: TreeProps) {
   const [state, setState] = useState<TreeState>(() => {
     const recalled = memory?.recall(memoryKey);
     return { open: recalled?.open ?? revealed(nodes, open ?? [], current), stop: undefined, seeded: recalled?.seeded ?? NO_GROUPS };
@@ -231,6 +269,35 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
     setState((before) => (before.stop === id ? before : { ...before, stop: id }));
   };
 
+  // The intent of an entry, told as the rows tell it, and remembered until it ends. The tree that goes away with the pointer or the focus on an entry (its sidebar built again, its plugin stopped) gets no leave and no blur: what it has not ended ends then.
+  const told = useRef<Told | null>(null);
+  const report = onIntent === undefined ? undefined : (id: string, phase: 'on' | 'off', how: IntentHow) => {
+    const kept = toldOf(told);
+    const key = `${how}\u0000${id}`;
+    if (phase === 'on') {
+      kept.set(key, { id, how, told: onIntent });
+      onIntent(id, 'on', how);
+      return;
+    }
+
+    const held = kept.get(key);
+    if (held !== undefined) {
+      kept.delete(key);
+      held.told(id, 'off', how);
+    }
+  };
+
+  useEffect(() => {
+    const kept = toldOf(told);
+    return () => {
+      for (const { id, how, told: onEnd } of kept.values()) {
+        onEnd(id, 'off', how);
+      }
+
+      kept.clear();
+    };
+  }, []);
+
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     if (event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) {
       return;
@@ -278,6 +345,7 @@ export function Tree({ label, nodes, auxiliary, open, current, accent, memory, m
           onToggle={onToggle}
           onFocusRow={onFocusRow}
           onChoose={onChoose}
+          onIntent={report}
         />
       ))}
     </ul>
