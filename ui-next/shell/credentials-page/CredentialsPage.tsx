@@ -5,11 +5,12 @@ import { pageMemoryOf } from '../../plugins/host/pageMemory';
 import { BindSheet, type BindMode } from './BindSheet';
 import type { CredentialsClient } from './core/types';
 import { ENTRY, PAGE } from './core/words';
+import { ConnectionsView } from './ConnectionsView';
 import { CredentialsList } from './CredentialsList';
 import styles from './CredentialsPage.module.css';
 import { Detail } from './Detail';
 import { EntrySheet, type EntryMode } from './EntrySheet';
-import { useCredentials } from './hooks';
+import { useCredentials, useSlotDeclarations } from './hooks';
 import { ResetDialog } from './ResetDialog';
 import { StatePanel } from './StatePanel';
 import { createCredentialsStore, type ConnectionSource, type Schedule } from './store';
@@ -41,6 +42,9 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
   const [asking, setAsking] = useState(false);
   const [entry, setEntry] = useState<EntryMode | undefined>(undefined);
   const [binding, setBinding] = useState<BindMode | undefined>(undefined);
+  // The two sides of the same facts: the credentials, and the slots of each connection. The page opens on the credentials.
+  const [side, setSide] = useState<'credentials' | 'connections'>('credentials');
+  const declarations = useSlotDeclarations(store, snapshot.offering, side === 'connections');
   const { body } = snapshot;
   // The dialog is open while the person is asked, and only where a reset may be made (a state that only a reset ends, or a reset that failed), and while the reset runs, whatever the host says of the store meanwhile: it goes when the reset ended (the main area
   // says how). Confirming hands the dialog to the store's `resetting`, so that it never shows its question again between the two.
@@ -55,12 +59,25 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
   // A new credential needs a store that can be used and a running plugin that keeps credentials.
   const newReason = snapshot.status?.usable === false ? ENTRY.unusable : snapshot.offering.length === 0 ? ENTRY.noPlugin : undefined;
 
+  const showCredentials = useCallback((): void => {
+    setSide('credentials');
+  }, []);
+  const showConnections = useCallback((): void => {
+    setSide('connections');
+  }, []);
+
   return (
     <div className={styles.page} data-cu-page="" data-cu-body={body.kind}>
-      <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
-        {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} covered={dialog || entry !== undefined || binding !== undefined} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} />}
-      </div>
-      {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} />}
+      {body.kind === 'list' && side === 'connections' ? (
+        <ConnectionsView snapshot={snapshot} store={store} memory={memory} declarations={declarations} onBind={setBinding} onCredentials={showCredentials} />
+      ) : (
+        <>
+          <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
+            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} covered={dialog || entry !== undefined || binding !== undefined} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onConnections={showConnections} />}
+          </div>
+          {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} />}
+        </>
+      )}
       {dialog ? (
         <ResetDialog
           pending={snapshot.resetting}

@@ -16,7 +16,8 @@ import type { CredentialsStore } from './store';
 // changes a credential but its actions: Replace values and Rename (the form of `EntrySheet`) and Delete (which asks first: `DeleteDialog`); and nothing changes a binding but Bind, and Change and Clear on the line of a connection that uses the credential
 // (the form of `BindSheet`).
 
-const statusOf = (face: Face): PageHeaderState => (face.role === 'progress' ? { role: 'progress', label: face.word } : { role: face.role, label: face.word });
+/** A state's face as the header of a panel says it. */
+export const statusOf = (face: Face): PageHeaderState => (face.role === 'progress' ? { role: 'progress', label: face.word } : { role: face.role, label: face.word });
 
 /** When a lease ends, as the page's one age clock reads it, with the exact instant. The state's word is the host's and is not computed from this. */
 function Expiry({ at }: { readonly at: number }) {
@@ -139,7 +140,7 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
             onClick={(event) => {
               // The sheet gives the focus back to what opened it, which must hold it when it opens: a Mac browser does not focus a button that was pressed.
               event.currentTarget.focus();
-              onBind({ kind: 'change', row, use });
+              onBind({ kind: 'change', plugin: row.plugin, meta: row.label, use, current: row });
             }}
           />
         )}
@@ -149,7 +150,7 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
           label={named(BIND.clear.confirm)}
           onClick={(event) => {
             event.currentTarget.focus();
-            onBind({ kind: 'clear', row, use });
+            onBind({ kind: 'clear', plugin: row.plugin, meta: row.label, use, current: row });
           }}
         />
       </>

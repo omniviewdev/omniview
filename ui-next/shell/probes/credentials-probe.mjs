@@ -7,8 +7,8 @@
 //   node ui-next/shell/probes/credentials-probe.mjs     builds the fixture (OMNIVIEW_UI=next) into a temp dir (or BUILD_CACHE), serves it, probes it
 //
 //   FIXTURE_DIST=<dir>        probe an existing build                FONT_DELAY_MS=40   as a runner serves fonts      ENGINES=webkit,chromium      VIEWPORTS=1440x900,1280x800      REPORT=<file>   the report as JSON
-//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, multiline, bind, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
-//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed), of the entry forms (entry-form, entry-replace, entry-rename), of a key and a certificate entered (entry-ssh-key, entry-certificate) and of binding (bind-sheet, bind-replace, bind-replaced, bind-moved, bind-now, bind-done, bind-failed, bind-clear)
+//   SECTIONS=<list>           scenes, a11y, keyboard, idle, live, reset, refusal, delete, entry, multiline, bind, connections, rail (default: all; keyboard, idle and live run at the first viewport only: they do not depend on it; reset runs its five flows at the first viewport and the one of a damaged store at the others)
+//   SHOTS=<dir>               writes a screenshot of every scene in every engine and viewport the run draws, as <scene>-<engine>-<viewport>.png, and of the reset's dialog, of the store once reset and of a reset that failed (reset-dialog, reset-done, reset-failed), of the entry forms (entry-form, entry-replace, entry-rename), of a key and a certificate entered (entry-ssh-key, entry-certificate) and of binding (bind-sheet, bind-replace, bind-replaced, bind-moved, bind-now, bind-done, bind-failed, bind-clear) and of the connections' side (connections-list, connections-choose)
 //   DUMP=1                    prints what the probe read of each scene
 //   NEGATIVE_CONTROL=<name>   perturbs the loaded page right before the probe reads it and runs ONE section in Chromium, twice: without the perturbation (the assertion the control is named for must hold) and with it (it must fail,
 //                             and nothing else but what follows from it); "detected" and exit 0 when it did, "NOT DETECTED" and exit 1 when it did not. Each perturbation is the fault ONE assertion is there to see:
@@ -43,6 +43,8 @@
 //                               holds-silent     the sheet does not say what the chosen slot holds, which a bind replaces                        -> scene.bind
 //                               moved-silent     the sheet does not say that another window changed the slot it was opened on                   -> scene.bind
 //                               now-open         Now is offered for a connection that does not run                                               -> scene.bind
+//                               choose-hidden    the Choose… button of a slot's detail is not drawn                                              -> scene.connections
+//                               key-drawn        a connection's key is in an attribute of the connections' list                                  -> scene.connections
 //                               rail-floating    the rail's bottom group follows the last plugin entry instead of standing at the track's end -> rail.pinned
 //                               rail-narrow      the bottom group's cell is 32 px wide, not the track's 40                                      -> rail.cell
 //                               rail-no-tip      the bottom group's cell has no tip                                                             -> rail.tip
@@ -70,6 +72,7 @@
 //   scene.entry       the forms that enter a credential, replace what one holds and rename it: each opens in a sheet inside the window; the new credential's lists every declared type (one with fields of several lines too), draws a secret field masked and the others as text, never has the secret anywhere in the page, and sends the host the material once; replacing says every required field is entered again; renaming starts from the credential's own name
 //   scene.multiline   a key and a certificate, which have fields of several lines: the sheet is the 640 px one and inside the window; a field of several lines fills the sheet and shows six lines and the size line under it; a key pasted with the keys (the engine's own paste) is covered (the field holds bullets and line breaks, never the key, which is in no field or markup of the page), the size line says its lines and bytes against the host's 65,536, and Create sends the host what was pasted (LF line endings), once; a certificate chain is a text area that keeps what is typed; Escape in the covered field empties it and the form with it, and leaves the sheet open; a paste past the limit is refused whole, with its words, and nothing goes in
 //   scene.bind        a credential bound to a slot of a connection, one that replaces another, and a slot cleared: the sheet is inside the window, offers the connections of the plugin by name (no key of one anywhere in the page) and only the slots that take the credential's type; a slot that holds a credential is said before it is replaced ("Now: ci-token. Binding replaces it.") and the button says Replace; it applies at the next start, and Now is off for a connection that does not run and on for one that does, where choosing it says in a warning that it restarts the connection; the host is asked once with what was chosen; a Change that another window made stale says so, is off, and asks the host nothing; each change ends as one centred panel in the main area with Done (bound, replaced with both names, saved but not started with why, cleared), with no list and no detail; a binding whose credential is gone is cleared from the line of its connection, and leaves the list
+//   scene.connections the connections' side (the header's Connections command): the slots of each connection by name, with what is bound to each and a state (Not bound where nothing is, Missing, Damaged), the page's title and a command back to the credentials, a 360 px detail of the first slot, no key of a connection in the markup; choosing a credential for a slot nothing is bound to opens the sheet that binds (the connection and the slot read, only what the slot takes offered), asks the host once, says it in the main area, and the slot is bound when Done is pressed
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
 //   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
@@ -77,7 +80,7 @@
 //   rail.tip          the entry is named by a tip that opens at once
 //   rail.keys         Tab from the plugins' tab stop reaches the entry (it is a Tab stop of its own, one), and Shift+Tab goes back to the plugins
 //   rail.open         from another page the entry opens the Credentials page in the tab, and pressed again it opens no second tab; the pointer over the entry fills it with the hover fill, and the keyboard focus draws the ring
-//   a11y.axe          axe-core finds no violation in the page, in every scene, nor with the sheet that binds a credential open and with the panel that says it is bound
+//   a11y.axe          axe-core finds no violation in the page, in every scene, nor with the sheet that binds a credential open, with the panel that says it is bound, and on the connections' side
 //   keyboard.order    from Refresh, Tab reaches the search, Add filter, the three pinned filters, the table, the headers that sort and then the control of the first row, in that order; Enter on a row's control puts that credential in the detail
 //   idle.listeners    while the page is on screen the service has one listener of its events, one of the inventory and one of the connection coming back
 //   idle.calls        the service is asked nothing in 3 s of an idle page
@@ -107,7 +110,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../../..');
 const engineNames = (process.env.ENGINES ?? Object.keys(ENGINES).join(',')).split(',');
 const viewportNames = (process.env.VIEWPORTS ?? Object.keys(NATIVE_VIEWPORTS).join(',')).split(',');
-const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,multiline,bind,rail').split(',');
+const SECTIONS = (process.env.SECTIONS ?? 'scenes,a11y,keyboard,idle,live,reset,refusal,delete,entry,multiline,bind,connections,rail').split(',');
 const wants = (name) => SECTIONS.includes(name);
 const SHOTS = process.env.SHOTS ?? '';
 const DUMP = process.env.DUMP === '1';
@@ -251,6 +254,10 @@ Object.assign(CONTROLS, {
   'moved-silent': { section: 'bind', scenes: ['filled'], named: 'scene.bind', allowed: ['scene.bind'], plant: style('[data-cu-part="moved"] { display: none !important; }') },
   // Now restarts the connection, and the sheet says so where it is chosen: one that draws no warning has hidden the cost.
   'now-silent': { section: 'bind', scenes: ['filled'], named: 'scene.bind', allowed: ['scene.bind'], plant: style('[data-cu-part="apply-warning"] { display: none !important; }') },
+  // A slot nothing is bound to is chosen for from its detail: a detail with no Choose… leaves the person nowhere.
+  'choose-hidden': { section: 'connections', scenes: ['filled'], named: 'scene.connections', allowed: ['scene.connections'], plant: style('[data-cu-part="detail"] [data-cu-part="actions"] button { display: none !important; }') },
+  // A connection's key is what the host is asked by and is drawn nowhere: one in an attribute is in the page.
+  'key-drawn': { section: 'connections', scenes: ['filled'], named: 'scene.connections', allowed: ['scene.connections'], plant: async (page) => page.evaluate(() => document.querySelector('[data-cu-part="list"]').setAttribute('data-connection', 'staging')) },
   // Now is offered only for a connection that runs: the sheet that offers it for one that does not has made the restart a trap.
   'now-open': {
     section: 'bind',
@@ -1498,6 +1505,143 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
   return out;
 }
 
+const SLOT_ROWS = [
+  'Main registry, slot login',
+  'Production, slot api',
+  'Production, slot deploy',
+  'Review apps, slot api',
+  'Review apps, slot deploy',
+  'Sandbox',
+  'Sandbox, slot api',
+  'Sandbox, slot deploy',
+  'Staging, slot api',
+  'Staging, slot deploy',
+  'Unlisted connection, slot api',
+];
+
+/** The connections' side as the page shows it: every row of its table (read by scrolling the table through), the page's title and commands, the boxes of the list and the detail, the detail's words and whether a connection's key is anywhere in the markup. Null when the side is not on screen. */
+const SLOTS_READ = async () => {
+  const region = document.querySelector('[role="region"][aria-label="Connections"]');
+  if (region === null) return null;
+  const frame = async () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  const text = (element) => (element === null ? '' : (element.innerText ?? '').replace(/\s+/g, ' ').trim());
+  const scroller = [region, ...region.querySelectorAll('*')].find((element) => element.scrollHeight > element.clientHeight + 1 && ['auto', 'scroll'].includes(getComputedStyle(element).overflowY)) ?? region;
+  const seen = new Map();
+  const take = () => {
+    for (const row of region.querySelectorAll('tr')) {
+      const label = row.querySelector('button[aria-label^="Show details of "]')?.getAttribute('aria-label');
+      if (label !== null && label !== undefined) seen.set(label.slice('Show details of '.length), text(row));
+    }
+  };
+  scroller.scrollTop = 0;
+  await frame();
+  take();
+  for (let step = 0; step < 60 && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1; step += 1) {
+    scroller.scrollTop += Math.max(40, scroller.clientHeight - 60);
+    await frame();
+    take();
+  }
+
+  scroller.scrollTop = 0;
+  await frame();
+  const rect = (element) => (element === null ? null : (({ x, y, width, height, right }) => ({ x: Math.round(x), y: Math.round(y), w: Math.round(width), h: Math.round(height), r: Math.round(right) }))(element.getBoundingClientRect()));
+  const detail = document.querySelector('[data-cu-part="detail"]');
+  return {
+    rows: [...seen],
+    title: text(document.querySelector('[data-cu-page] h1')),
+    buttons: [...document.querySelectorAll('[data-cu-page] button')].map((button) => button.getAttribute('aria-label') ?? text(button)),
+    list: rect(document.querySelector('[data-cu-part="list"]')),
+    detail: rect(detail),
+    detailLabel: detail?.getAttribute('aria-label') ?? '',
+    detailHeading: text(detail === null ? null : detail.querySelector('h2')),
+    detailText: text(detail),
+    actions: [...(detail?.querySelectorAll('[data-cu-part="actions"] button') ?? [])].map((button) => text(button)),
+    doc: { sw: document.documentElement.scrollWidth, iw: window.innerWidth },
+    leaked: /(production|staging|review|sandbox|legacy)/.test(document.documentElement.outerHTML),
+  };
+};
+
+/** The connections' side: the slots of each connection by name with what is bound to each, and choosing a credential for a slot nothing is bound to (the sheet, the host asked once, the main area saying it is bound, and the slot bound when Done is pressed). */
+async function connectionsSection(browser, engine, viewportName, viewport, origin, plant, axe) {
+  const { out, fail } = reporter(`${engine} ${viewportName}`);
+  const { page, context, errors } = await scenePage(browser, origin, viewport, 'filled');
+  const sheet = page.locator(BIND_DIALOG);
+  const read = async () => page.evaluate(SLOTS_READ);
+  const arrives = async () => page.waitForSelector(`${BIND_DIALOG}[open]`, { timeout: 4000 }).then(() => true, () => false);
+  const shot = async (name) => {
+    if (SHOTS === '') return;
+    mkdirSync(SHOTS, { recursive: true });
+    await page.mouse.move(1, 1);
+    await page.screenshot({ path: path.join(SHOTS, `${name}-${engine}-${viewportName}.png`) });
+  };
+  const show = async (label) => {
+    await page.locator('[role="region"][aria-label="Connections"]').getByRole('button', { name: `Show details of ${label}`, exact: true }).click({ timeout: 4000 });
+    await sleep(200);
+  };
+  try {
+    for (const error of errors) fail('page.error', `connections: ${error}`);
+    await page.getByRole('button', { name: 'Connections', exact: true }).click();
+    await page.waitForSelector('[role="region"][aria-label="Connections"] tbody tr, [role="region"][aria-label="Connections"] [data-ov-part="row"]', { timeout: 4000 }).catch(() => undefined);
+    await sleep(500);
+    if (plant !== undefined) await plant(page);
+    const view = await read();
+    const lacks = [];
+    if (view === null) fail('scene.connections', 'the connections\' table is not on the page after Connections was pressed');
+    else {
+      const rows = new Map(view.rows);
+      if (view.rows.map(([label]) => label).join('|') !== SLOT_ROWS.join('|')) lacks.push(`the rows are ${JSON.stringify(view.rows.map(([label]) => label))} (wanted ${JSON.stringify(SLOT_ROWS)})`);
+      for (const [label, words] of [['Production, slot api', ['ci-token', 'Ready']], ['Review apps, slot deploy', ['Not bound']], ['Unlisted connection, slot api', ['Missing']], ['Sandbox', ['Damaged']]]) {
+        if (words.some((word) => !(rows.get(label) ?? '').includes(word))) lacks.push(`the row "${label}" says "${rows.get(label)}" (wanted ${JSON.stringify(words)})`);
+      }
+
+      if (view.title !== 'Connections' || !view.buttons.includes('Credentials') || view.buttons.includes('New credential')) lacks.push(`the page's title is "${view.title}" and its buttons are ${JSON.stringify(view.buttons.slice(0, 6))} (wanted Connections, with a command back to the Credentials and no New credential)`);
+      if (view.detail === null || view.list === null || view.detail.w !== 360 || view.list.r > view.detail.x || view.detail.h < 300 || view.doc.sw > view.doc.iw) lacks.push(`the list is ${JSON.stringify(view.list)}, the detail ${JSON.stringify(view.detail)} and the document ${JSON.stringify(view.doc)} (wanted a 360 px detail right of the list, 300 px tall at least, and no sideways scroll)`);
+      if (view.detailLabel !== 'Slot details' || view.detailHeading !== 'Main registry') lacks.push(`the detail is "${view.detailLabel}" of "${view.detailHeading}" (wanted the slot details of the first row, Main registry)`);
+      if (view.leaked) lacks.push('a connection\'s key is in the markup of the page (wanted nowhere: only its name)');
+      if (lacks.length > 0) fail('scene.connections', lacks.join('; '));
+      const violations = await axeOf(page, axe);
+      if (violations.length > 0) fail('a11y.axe', `the connections' side: ${violations.map((violation) => `${violation.id} (${violation.impact}, ${violation.nodes} nodes, first ${violation.first})`).join('; ')}`);
+      await shot('connections-list');
+    }
+
+    // Choosing a credential for a slot nothing is bound to: the detail's Choose…, the sheet that binds, one call, the panel, and the slot bound after Done.
+    await show('Review apps, slot deploy');
+    const detail = await read();
+    if (detail === null || detail.detailHeading !== 'Review apps' || detail.actions.join() !== 'Choose…') fail('scene.connections', `the detail of Review apps, slot deploy is "${detail?.detailHeading}" with the actions ${JSON.stringify(detail?.actions)} (wanted Review apps, with Choose… alone: nothing is bound to clear)`);
+    else {
+      const chosen = await page.locator('[data-cu-part="detail"]').getByRole('button', { name: 'Choose…', exact: true }).click({ timeout: 3000 }).then(() => true, () => false);
+      if (!chosen || !(await arrives())) fail('scene.connections', `the sheet is not open after Choose… was pressed in the detail of Review apps, slot deploy (the button ${chosen ? 'was' : 'could not be'} pressed)`);
+      else {
+        const sheetView = await page.evaluate(BIND_READ, BIND_DIALOG);
+        const credentials = sheetView?.selects.find((select) => select.label.startsWith('Credential'));
+        const problems = [];
+        if (sheetView === null || sheetView.title !== 'Bind credential' || sheetView.facts.map((fact) => fact.join(': ')).join() !== 'Connection: Review apps,Slot: deploy' || sheetView.frame.w !== 440) problems.push(`the sheet is "${sheetView?.title}" reading ${JSON.stringify(sheetView?.facts)}, ${sheetView?.frame.w} px wide (wanted Bind credential, 440 px, reading the connection Review apps and the slot deploy)`);
+        if (credentials === undefined || !credentials.options.includes('ci-token') || credentials.options.includes('dev-login')) problems.push(`the credentials offered are ${JSON.stringify(credentials?.options)} (wanted those the slot deploy takes: ci-token among them, dev-login not)`);
+        if (sheetView?.leaked === true) problems.push('a connection\'s key is in the markup of the page (wanted nowhere)');
+        if (problems.length > 0) fail('scene.connections', problems.join('; '));
+        await shot('connections-choose');
+        await sheet.getByLabel(/^Credential/).selectOption({ label: 'ci-token' });
+        await sleep(100);
+        await sheet.getByRole('button', { name: 'Bind', exact: true }).click();
+        const ended = await changedPanel(page);
+        const wrong = ends(ended, { tone: 'info', words: ['Bound', 'The connection uses it from its next start.'] });
+        const sent = await asked(page, 'bind');
+        if (sent.join() !== 'atlas:review:deploy:cr-ci-token:next-start') wrong.push(`the host was asked ${JSON.stringify(sent)} (wanted once: atlas:review:deploy:cr-ci-token:next-start)`);
+        if (wrong.length > 0) fail('scene.connections', `after Bind: ${wrong.join('; ')}`);
+        await page.locator('[data-cu-state="changed"]').getByRole('button', { name: 'Done', exact: true }).click();
+        await page.waitForSelector('[role="region"][aria-label="Connections"]', { timeout: 4000 }).catch(() => undefined);
+        await sleep(400);
+        const after = await read();
+        if (after === null || !(new Map(after.rows).get('Review apps, slot deploy') ?? '').includes('ci-token')) fail('scene.connections', `after Done the connections' side is ${after === null ? 'not on the page' : `"${new Map(after.rows).get('Review apps, slot deploy')}" for Review apps, slot deploy`} (wanted it back, with ci-token bound to that slot)`);
+      }
+    }
+  } finally {
+    await context.close();
+  }
+
+  return out;
+}
+
 const DELETE_DIALOG = 'dialog[data-cu-part="delete-dialog"]';
 
 /** What the delete dialog says and holds now, or null when it is not open: its frame in the window, its title, its words, its field for the name (when it has one, by its accessible name: its own label, what labels it by reference, or the label element that is for it) and whether Delete is off. */
@@ -1591,7 +1735,7 @@ async function deleteSection(browser, engine, viewportName, viewport, origin, pl
 
 const dist = buildFixture();
 const { server, origin } = await serveFixtures(dist);
-const axe = wants('a11y') || wants('bind') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
+const axe = wants('a11y') || wants('bind') || wants('connections') || CONTROL !== '' ? readFileSync(AXE, 'utf8') : '';
 const uptime = execFileSync('uptime', { encoding: 'utf8' }).trim();
 console.log(`uptime: ${uptime}`);
 const report = { uptime, runs: {} };
@@ -1751,6 +1895,7 @@ async function runSection(browser, engine, section, viewportName, plant, scenes,
   if (section === 'entry') return entrySection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'multiline') return multilineSection(browser, engine, viewportName, viewport, origin, plant);
   if (section === 'bind') return bindSection(browser, engine, viewportName, viewport, origin, plant, axe);
+  if (section === 'connections') return connectionsSection(browser, engine, viewportName, viewport, origin, plant, axe);
   if (section === 'rail') return railSection(browser, engine, viewportName, viewport, origin, plant);
   return liveSection(browser, engine, viewportName, viewport, origin);
 }

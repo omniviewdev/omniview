@@ -216,6 +216,23 @@ export const BIND = Object.freeze({
   },
 });
 
+/**
+ * The connection-first view: the slots of each connection, and what each is bound to. A slot that nothing is bound to is not an error (a plugin may find its credential itself), so it is idle, in the words of a state, and the filter that finds it is "Needs
+ * binding". The names of the two commands that go from one view to the other are the views' own.
+ */
+export const SLOTS = Object.freeze({
+  title: 'Connections',
+  nouns: { one: 'Slot', other: 'Slots' },
+  open: 'Connections',
+  leave: 'Credentials',
+  none: { label: 'Not bound', face: { role: 'stopped', word: 'Not bound' } as const satisfies Face },
+  filter: { label: 'State', needs: 'Needs binding', problem: 'Problems', ready: 'Ready' },
+  facts: { plugin: 'Plugin', connection: 'Connection', slot: 'Slot', takes: 'Takes', credential: 'Credential' },
+  actions: { choose: 'Choose…', clear: 'Clear' },
+  select: { title: 'Select a slot', hint: 'Its details appear here.' },
+  reading: 'Reading the slots of each plugin…',
+});
+
 /** The reset of the credential store: its action, the phrase a person types, the dialog and what the main area says of how it ended. The message is the host's own wording of what the reset erases (`resetErases`, `credential_service_errors.go`). */
 export const RESET = Object.freeze({
   action: 'Reset store',

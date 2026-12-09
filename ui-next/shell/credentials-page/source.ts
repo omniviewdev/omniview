@@ -1,4 +1,5 @@
 import type { ListFilterSource } from '../../page';
+import type { SlotRow } from './core/slots';
 import type { Row } from './core/types';
 import type { CredentialsSnapshot, CredentialsStore } from './store';
 
@@ -23,5 +24,27 @@ export function sourceOf(snapshot: CredentialsSnapshot, store: Pick<CredentialsS
     refreshing: snapshot.reading,
     refresh,
     filtering: { contextKey: CONTEXT, received: snapshot.loaded ? 'snapshot' : 'none', enumeration: 'exhausted', access: snapshot.stale ? 'stale' : 'readable' },
+  };
+}
+
+/** The identity of the connections' list for the page's saved filters. */
+export const SLOT_CONTEXT = 'connections';
+
+/**
+ * The same store as the source of the connections' list: the rows are the slots of each connection (`core/slots.ts`), which need what each plugin declares, so the list is loading until the declarations are read as well. Nothing here is a banner over the list either.
+ */
+export function slotSourceOf(snapshot: CredentialsSnapshot, rows: readonly SlotRow[], declared: boolean, store: Pick<CredentialsStore, 'refresh'>): ListFilterSource<SlotRow> {
+  const failed = snapshot.statusFailed || snapshot.inventory === 'failed';
+  const refresh = async (): Promise<void> => store.refresh();
+  const known = snapshot.loaded && declared;
+  return {
+    state: !known ? { kind: 'loading' } : failed ? { kind: 'failed', retry: () => {
+      void refresh();
+    } } : { kind: 'ready' },
+    rows,
+    complete: known,
+    refreshing: snapshot.reading,
+    refresh,
+    filtering: { contextKey: SLOT_CONTEXT, received: known ? 'snapshot' : 'none', enumeration: 'exhausted', access: snapshot.stale ? 'stale' : 'readable' },
   };
 }
