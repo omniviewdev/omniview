@@ -1214,6 +1214,51 @@ async function sensitiveInTable(page, where) {
     await reveal(at);
     await check('shown', at)();
   }
+
+  // The focus ring of the part's controls is whole in a row: a cell of a flexible column clips (`overflow: hidden`), and in a row as tall as its button the ring (2 px, 2 px off the button) was cut to two vertical bars (WebKit, plugin #370).
+  // The controls are reached by Tab, as a keyboard reaches them, so that the ring is the one `:focus-visible` draws; the ring's box must lie inside every ancestor of the control, up to the region, that clips what it overflows.
+  await scrollTo(0);
+  const row = region.locator('tbody > tr[data-ov-index="4"]');
+  await row.getByRole('button', { name: /^Reveal / }).click();
+  await row.locator('[data-ov-part="sensitive-value"][data-ov-state="revealed"]').waitFor({ timeout: 4000 });
+  // The sequential starting point is the button before the row's: the next Tab stops are the row's own, in the order of the keyboard.
+  await region.locator('tbody > tr[data-ov-index="3"]').getByRole('button').first().focus();
+  const rings = [];
+  for (let press = 0; press < 80 && rings.length < 3; press += 1) {
+    // WebKit on macOS leaves buttons out of the Tab order unless the system asks for it; Alt+Tab reaches them.
+    await page.keyboard.press(where.startsWith('webkit') ? 'Alt+Tab' : 'Tab');
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement;
+      const own = el.closest('tr[data-ov-index="4"]');
+      if (own === null) return undefined;
+      const region = el.closest('[role="region"]');
+      const style = getComputedStyle(el);
+      const grow = el.matches(':focus-visible') ? parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) : undefined;
+      const box = el.getBoundingClientRect();
+      const clipped = [];
+      for (let node = el.parentElement; node !== null && node !== region; node = node.parentElement) {
+        const at = getComputedStyle(node);
+        const x = at.overflowX !== 'visible';
+        const y = at.overflowY !== 'visible';
+        if (!x && !y) continue;
+        const edge = node.getBoundingClientRect();
+        clipped.push({ node: node.tagName.toLowerCase() + (node.className ? '.' + String(node.className).split(' ')[0] : ''), x, y, left: edge.left + node.clientLeft, right: edge.left + node.clientLeft + node.clientWidth, top: edge.top + node.clientTop, bottom: edge.top + node.clientTop + node.clientHeight });
+      }
+      return { name: el.getAttribute('aria-label') ?? el.tagName, grow, box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom }, clipped, inside: el.closest('[data-ov-part="sensitive-value"]') !== null };
+    });
+    if (ring === undefined) { if (rings.length > 0) break; else continue; }
+    rings.push(ring);
+  }
+  if (rings.length !== 3) fail(where, `${example}: Tab reached ${rings.length} of the 3 controls of a shown value (Hide, the field, Copy)`);
+  for (const ring of rings) {
+    if (ring.grow === undefined) { fail(where, `${example}: ${ring.name} has the focus from the keyboard and not :focus-visible`); continue; }
+    if (ring.name.startsWith('Hide') || ring.name.startsWith('Copy')) {
+      for (const clip of ring.clipped) {
+        const cut = [clip.x && ring.box.left - ring.grow < clip.left - 0.5 ? 'start' : '', clip.x && ring.box.right + ring.grow > clip.right + 0.5 ? 'end' : '', clip.y && ring.box.top - ring.grow < clip.top - 0.5 ? 'top' : '', clip.y && ring.box.bottom + ring.grow > clip.bottom + 0.5 ? 'bottom' : ''].filter(Boolean);
+        if (cut.length > 0) fail(where, `${example}: the focus ring of ${ring.name} is cut at its ${cut.join(', ')} by ${clip.node}`);
+      }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
