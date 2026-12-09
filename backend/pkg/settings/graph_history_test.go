@@ -54,7 +54,9 @@ func TestAProfileThatChoseConnectionsKeepsOnlyThoseThroughStartsAndTheChangeOfMo
 	saved, err := store.LoadCategory("graphHistory")
 	require.NoError(t, err)
 	require.Equal(t, "chosen", saved["record"], "the migration is stored")
-	require.Equal(t, historyChosenList, saved["connections"])
+	chosen, ok := saved["connections"].(string)
+	require.True(t, ok, "the list is stored as text")
+	require.JSONEq(t, historyChosenList, chosen, "the connections it chose are kept as they were")
 	require.EqualValues(t, 30, saved["retentionDays"], "what else it stored is kept")
 
 	again := historyService(t, store)
