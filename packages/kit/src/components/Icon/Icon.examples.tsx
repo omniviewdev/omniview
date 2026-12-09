@@ -26,8 +26,8 @@ export const Status = () => (
 const ALL: readonly IconName[] = [
   'activity', 'archive', 'arrow-down', 'arrow-down-to-line', 'arrow-left', 'arrow-right', 'arrow-up', 'arrow-up-wide-narrow', 'beaker', 'bell', 'bell-off', 'blocks', 'bookmark', 'box',
   'boxes', 'brick-wall', 'calendar-clock', 'case-sensitive', 'check', 'check-check', 'chevron-down', 'chevron-right', 'chevron-up', 'circle', 'circle-check', 'circle-dashed', 'circle-half', 'circle-minus',
-  'clipboard-check', 'clock', 'close', 'code', 'columns', 'copy', 'cpu', 'database', 'dot', 'download', 'ellipsis', 'eraser', 'external-link', 'eye', 'eye-off', 'file-cog', 'filter-x', 'flask-conical',
-  'folder', 'folder-plus', 'folder-tree', 'gauge', 'globe', 'grip-vertical', 'hard-drive', 'hard-drive-download', 'history', 'hourglass', 'house', 'info', 'key-round', 'layers', 'layout-grid',
+  'clipboard-check', 'clock', 'close', 'cloud', 'code', 'columns', 'copy', 'cpu', 'database', 'dot', 'download', 'ellipsis', 'eraser', 'external-link', 'eye', 'eye-off', 'file-cog', 'filter-x', 'flask-conical',
+  'folder', 'folder-plus', 'folder-tree', 'gauge', 'git-branch', 'globe', 'grip-vertical', 'hard-drive', 'hard-drive-download', 'history', 'hourglass', 'house', 'info', 'key-round', 'layers', 'layout-grid',
   'layout-list', 'layout-template', 'list-filter', 'list-ordered', 'loader', 'loader-circle', 'lock', 'log-in', 'minus', 'network', 'package', 'paintbrush', 'panel-bottom', 'panel-right-open',
   'paste', 'pause', 'pencil', 'pin', 'play', 'plug', 'plus', 'power', 'power-off', 'puzzle', 'refresh', 'regex', 'repeat', 'rocket', 'rotate-ccw', 'rotate-cw', 'ruler', 'scaling',
   'scroll-text', 'search', 'search-x', 'select-all', 'server', 'server-cog', 'settings', 'settings-2', 'shield', 'shield-check', 'ship', 'sliders-horizontal', 'split', 'square-terminal',

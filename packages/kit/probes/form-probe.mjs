@@ -1,6 +1,6 @@
-// The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput, TextArea) on the real ui-next parts page, in WebKit and
+// The form probe: the kit's form parts (Field, TextInput, NumberInput, Toggle, Select, SecretInput, TextArea) and ChoiceCards on the real ui-next parts page, in WebKit and
 // Chromium, at 1440 x 900 and 1280 x 800, compared with the design mock's settings form (mock-form.json, measured by mock-form-measure.mjs from the
-// case table of form-cases.mjs) and judged by their own rules. Twelve sections:
+// case table of form-cases.mjs) and judged by their own rules. Thirteen sections:
 //
 //   parity     every case of form-cases.mjs against the mock, in Void and in Light: rectangles to half a pixel in y and in height and a pixel in x
 //              and in width, every colour, border, padding, font and outline exactly; the states each case names are measured with real focus and
@@ -23,6 +23,9 @@
 //   rowtip     the whole description is the tooltip while it is cut and none while it fits (a real pointer on the real description, in each engine).
 //   richselect RichSelect (the select whose options carry marks) keeps what the native select has, with real key presses in each engine: it is a Tab stop with the plain Tab key (WebKit leaves a button that names no tabindex out of the Tab
 //              order), and typing the start of an option's words goes to the option, closed (it chooses it, the list stays shut, an option that cannot be chosen is passed over) and open (the active row moves; Enter chooses).
+//   choicecards ChoiceCards (the gallery of cards, a radiogroup) keeps the keys of one, with real key presses in each engine: ONE Tab stop (the chosen card, else the first) and Tab leaves it; the arrows move to the next and previous card across the groups, wrap, and choose
+//              the card they reach; Home and End go to the ends; Space chooses; Enter chooses and goes on; a card that cannot be chosen is aria-disabled, says why, is reached by the arrows and is never chosen; the chosen card has its ring and the focus its own;
+//              choosing moves nothing, the cards of a row are as tall as the tallest, and in a narrow box they are one column.
 //
 // Run (the kit and ui-next must be built: DIST=<dir> reuses a build of ui-next, otherwise one is made):
 //   node packages/kit/probes/form-probe.mjs
@@ -43,7 +46,7 @@ import { CASES, ROW_ROOM, THEMES, differences, readCase } from './form-cases.mjs
 const here = path.dirname(fileURLToPath(import.meta.url));
 const reference = JSON.parse(readFileSync(path.join(here, 'mock-form.json'), 'utf8'));
 const AXE = process.env.AXE ?? createRequire(import.meta.url).resolve('axe-core/axe.min.js');
-const PARTS = ['Field', 'TextInput', 'TextArea', 'NumberInput', 'Toggle', 'Select', 'SecretInput'];
+const PARTS = ['Field', 'TextInput', 'TextArea', 'NumberInput', 'Toggle', 'Select', 'SecretInput', 'ChoiceCards'];
 const NINE = ['void', 'dark', 'light', 'obsidian', 'carbon', 'solarized-dark', 'solarized-light', 'high-contrast-dark', 'high-contrast-light'];
 const SIZES = { '1440x900': { width: 1440, height: 900 }, '1280x800': { width: 1280, height: 800 } };
 const engines = (process.env.ENGINES ?? 'webkit,chromium').split(',');
@@ -821,6 +824,127 @@ async function richSelect(page, where, theme, engine) {
   if (!closed) await page.keyboard.press('Escape');
 }
 
+// ---- choicecards -------------------------------------------------------------------------------------------------------------
+/**
+ * ChoiceCards, the gallery of cards, keeps the keys of the radiogroup it is: it is ONE Tab stop (the chosen card, else the first) and Tab leaves it; the arrows move to the next and the previous card in the order of the page, across the groups, wrap, and choose
+ * the card they reach; Home and End go to the ends; Space chooses; Enter chooses and goes on. Choosing a card moves nothing, the chosen card has a ring of its own and the focus a ring of its own, the cards of a row are as tall as the tallest, the check is
+ * inside its card, and in a box of 240 px the cards are one column. A card that cannot be chosen is aria-disabled, says why in place of its line, is reached by the arrows and is never chosen (it is the last thing read: it needs a card to be there).
+ */
+async function choiceCards(page, where, theme, engine) {
+  const NONE = 'NoneChosen';
+  const LOCKED = 'OneUnavailable';
+  const group = (name) => example(`ChoiceCards/${name}`, '[role="radiogroup"]');
+  const radios = (name) => `${group(name)} [role="radio"]`;
+  const said = async (name) => ((await page.locator(example(`ChoiceCards/${name}`, '[role="status"]')).first().textContent()) ?? '').trim();
+  /** What each card of a gallery is and where it is. */
+  const read = async (name) =>
+    page.evaluate((selector) => {
+      const round = (n) => Math.round(n * 100) / 100;
+      return [...document.querySelectorAll(selector)].map((card) => {
+        const box = card.getBoundingClientRect();
+        const check = card.querySelector('[data-ov-part="check"]')?.getBoundingClientRect();
+        const style = getComputedStyle(card);
+        return {
+          title: card.querySelector('[data-ov-clip]')?.textContent ?? '',
+          line: card.querySelector('[data-ov-part="line"]')?.textContent ?? '',
+          checked: card.getAttribute('aria-checked'),
+          tab: card.tabIndex,
+          disabled: card.getAttribute('aria-disabled'),
+          tip: card.getAttribute('data-ov-tip'),
+          focused: card === document.activeElement,
+          box: { x: round(box.x + window.scrollX), y: round(box.y + window.scrollY), w: round(box.width), h: round(box.height) },
+          inside: check === undefined ? null : check.left >= box.left - 0.5 && check.right <= box.right + 0.5 && check.top >= box.top - 0.5 && check.bottom <= box.bottom + 0.5,
+          edge: style.borderTopColor,
+          ring: style.boxShadow,
+          outline: `${style.outlineStyle} ${style.outlineWidth}`,
+        };
+      });
+    }, radios(name));
+  const at = async (name) => (await read(name)).findIndex((card) => card.focused);
+  const stops = (cards) => cards.flatMap((card, index) => (card.tab === 0 ? [index] : []));
+  const first = page.locator(radios(NONE)).first();
+  const titles = (await read(NONE)).map((card) => card.title);
+
+  // One Tab stop: the first card when none is chosen, and the chosen one when one is.
+  const fresh = await read(NONE);
+  check(same([0], stops(fresh)), where, 'choicecards/stop', `${NONE}: the Tab stops are cards ${JSON.stringify(stops(fresh))}, wanted only the first`);
+  const kept = await read('OneChosen');
+  const chosen = kept.findIndex((card) => card.checked === 'true');
+  check(chosen >= 0 && same([chosen], stops(kept)), where, 'choicecards/stop', `OneChosen: the Tab stops are cards ${JSON.stringify(stops(kept))}, wanted only the chosen one (${chosen})`);
+
+  // Tab leaves the group, and Shift+Tab comes back to its stop.
+  await first.focus();
+  await page.keyboard.press('Tab');
+  const outside = await page.evaluate((selector) => !document.activeElement?.closest(selector), group(NONE));
+  check(outside, where, 'choicecards/tab', 'Tab from a card stays in the group of cards');
+  await page.keyboard.press('Shift+Tab');
+  const back = await at(NONE);
+  check(back === 0, where, 'choicecards/tab', `Shift+Tab comes back to card ${back}, wanted the Tab stop, the first`);
+
+  // The arrows choose the card they move to, in the order of the page, across the groups, and wrap; Home and End go to the ends.
+  await first.focus();
+  for (const [key, want] of [['ArrowRight', 1], ['ArrowDown', 2], ['ArrowDown', 3], ['End', 4], ['ArrowRight', 0], ['ArrowLeft', 4], ['ArrowUp', 3], ['Home', 0]]) {
+    await page.keyboard.press(key);
+    const now = await at(NONE);
+    const line = await said(NONE);
+    check(now === want && line.startsWith(`Chosen: ${titles[want]}.`), where, 'choicecards/arrows', `${key} goes to card ${now} and the line says "${line}", wanted card ${want} chosen ("${titles[want]}")`);
+  }
+
+  // The focus has a ring of its own, after the keys.
+  const ringOfFocus = ((await read(NONE)).find((card) => card.focused) ?? {}).outline;
+  check(ringOfFocus === 'solid 2px', where, 'choicecards/focus', `the card the keys moved to has outline "${ringOfFocus}", wanted "solid 2px"`);
+
+  // Space chooses, and Enter chooses and goes on; neither needs the arrows.
+  await page.locator(radios(NONE)).nth(2).focus();
+  await page.keyboard.press('Space');
+  const afterSpace = await said(NONE);
+  check(afterSpace.startsWith(`Chosen: ${titles[2]}.`), where, 'choicecards/space', `Space on card 2 leaves "${afterSpace}", wanted "${titles[2]}" chosen`);
+  await page.locator(radios(NONE)).nth(1).focus();
+  await page.keyboard.press('Enter');
+  const afterEnter = await said(NONE);
+  check(afterEnter === `Chosen: ${titles[1]}. Opened: ${titles[1]}.`, where, 'choicecards/enter', `Enter on card 1 leaves "${afterEnter}", wanted it chosen and opened ("${titles[1]}")`);
+
+  // Choosing moves nothing; the chosen card has a ring of its own; the check is inside its card; the cards of a row are as tall as the tallest; two cards of a group stand in a row.
+  const before = await read(NONE);
+  await page.locator(radios(NONE)).nth(3).click();
+  const after = await read(NONE);
+  const moved = before.flatMap((card, index) => (same(card.box, after[index]?.box) ? [] : [index]));
+  check(moved.length === 0, where, 'choicecards/stay', `choosing card 3 moved or resized cards ${JSON.stringify(moved)}`);
+  const heights = new Map();
+  for (const card of after) heights.set(Math.round(card.box.y), [...(heights.get(Math.round(card.box.y)) ?? []), card.box.h]);
+  const uneven = [...heights.values()].filter((row) => Math.max(...row) - Math.min(...row) > 0.5).length;
+  check(uneven === 0, where, 'choicecards/row', `${uneven} rows have cards that are not as tall as the tallest of the row`);
+  check(after.every((card) => card.inside !== false), where, 'choicecards/check', 'the check mark of the chosen card is outside its box');
+  check(Math.abs((after[0]?.box.y ?? 0) - (after[1]?.box.y ?? 1)) < 1 && (after[1]?.box.x ?? 0) > (after[0]?.box.x ?? 0), where, 'choicecards/columns', 'the two cards of the first group do not stand side by side in a wide box');
+  const ringed = after.find((card) => card.checked === 'true');
+  const plain = after.find((card) => card.checked === 'false' && card.disabled === null);
+  check(ringed !== undefined && plain !== undefined && ringed.edge !== plain.edge && ringed.ring !== 'none', where, 'choicecards/ring', `the chosen card has edge ${ringed?.edge} and ring ${ringed?.ring}, an unchosen one edge ${plain?.edge}: wanted a ring of its own`);
+  const narrow = await read('NarrowContainer');
+  const columns = new Set(narrow.map((card) => Math.round(card.box.x))).size;
+  check(narrow.length > 1 && columns === 1, where, 'choicecards/narrow', `in a box of 240 px the cards are in ${columns} columns, wanted one`);
+
+  // A card that cannot be chosen: it is aria-disabled and says why in its line and its tip; the arrows reach it, and nothing chooses it.
+  const locked = await read(LOCKED);
+  const card = locked.findIndex((entry) => entry.disabled === 'true');
+  check(card >= 0, where, 'choicecards/unavailable-exposed', `${LOCKED}: no card is aria-disabled`);
+  if (card < 0) return;
+  const REASON = 'No running plugin takes this.';
+  check(locked[card]?.line === REASON && locked[card]?.tip === REASON, where, 'choicecards/unavailable-reason', `the card that cannot be chosen says "${locked[card]?.line}" and has the tip "${locked[card]?.tip}", wanted "${REASON}" in both`);
+  const holds = (await said(LOCKED)).split('.')[0];
+  await page.locator(radios(LOCKED)).nth(card - 1).focus();
+  await page.keyboard.press('ArrowRight');
+  const reached = await at(LOCKED);
+  check(reached === card, where, 'choicecards/arrows-unavailable', `ArrowRight onto the card that cannot be chosen focuses card ${reached}, wanted ${card}`);
+  // The rest does not need the arrows: the card is focused as it is, and then pressed.
+  await page.locator(radios(LOCKED)).nth(card).focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  // Playwright takes an aria-disabled button for one that cannot be pressed and refuses to click it: the click is forced, because a person's would not be refused.
+  await page.locator(radios(LOCKED)).nth(card).click({ force: true });
+  const stays = await said(LOCKED);
+  check(stays.startsWith(holds) && stays.endsWith('Opened: none.') && (await read(LOCKED))[card]?.checked === 'false', where, 'choicecards/unavailable-chosen', `after Space, Enter and a click on the card that cannot be chosen the line says "${stays}", wanted it as it was ("${holds}", nothing opened)`);
+}
+
 // ---- row ---------------------------------------------------------------------------------------------------------------------
 /** Page side (self-contained): the boxes, relative to the row, of the parts of the row examples named, and what the lane and the slot hold. */
 function readRows(names) {
@@ -1072,6 +1196,14 @@ const CONTROLS = {
   'rich-tab-stop': { section: 'richselect', says: /richselect\/tab:/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example^="RichSelect/"] [role="combobox"]').forEach((select) => select.setAttribute('tabindex', '-1'))), fault: 'a RichSelect that is no Tab stop' },
   'rich-closed-typing': { section: 'richselect', says: /richselect\/closed:/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key.length === 1 && event.target instanceof Element && event.target.closest('[role="combobox"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'a closed RichSelect that takes no typing' },
   'rich-open-typing': { section: 'richselect', says: /richselect\/open:/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key.length === 1 && event.target instanceof Element && event.target.closest('[role="listbox"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'an open list of one choice that takes no typing' },
+  'cards-tab-stop': { section: 'choicecards', says: /choicecards\/(?:stop|tab)\b/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example^="ChoiceCards/"] [role="radio"]').forEach((card) => card.setAttribute('tabindex', '0'))), fault: 'a gallery whose every card is a Tab stop' },
+  'cards-arrows': { section: 'choicecards', says: /choicecards\/arrows\b/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key.startsWith('Arrow') && event.target instanceof Element && event.target.closest('[role="radiogroup"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'a gallery whose arrows move nothing' },
+  'cards-enter': { section: 'choicecards', says: /choicecards\/enter\b/, plant: (page) => page.evaluate(() => document.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.target instanceof Element && event.target.closest('[role="radiogroup"]') !== null) event.stopImmediatePropagation(); }, true)), fault: 'a gallery whose Enter goes on with nothing' },
+  'cards-ring': { section: 'choicecards', says: /choicecards\/ring\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"][aria-checked="true"] { box-shadow: none; border-color: var(--ov-border-subtle); }'), fault: 'a chosen card with no ring of its own: only its fill and a check mark say it is chosen' },
+  'cards-focus': { section: 'choicecards', says: /choicecards\/focus\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"]:focus-visible { outline: none; }'), fault: 'a card the keys moved to with no focus ring' },
+  'cards-stay': { section: 'choicecards', says: /choicecards\/stay\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"][aria-checked="true"] { padding-block: var(--ov-spacing-24); }'), fault: 'a chosen card that grows: choosing it moves the cards under it' },
+  'cards-row': { section: 'choicecards', says: /choicecards\/row\b/, plant: style('[data-example^="ChoiceCards/"] [role="radio"] { align-self: start; }'), fault: 'cards that are not as tall as the tallest of their row' },
+  'cards-unavailable': { section: 'choicecards', says: /choicecards\/unavailable-exposed\b/, plant: (page) => page.evaluate(() => document.querySelectorAll('[data-example="ChoiceCards/OneUnavailable"] [aria-disabled="true"]').forEach((card) => card.removeAttribute('aria-disabled'))), fault: 'a card that cannot be chosen and is not exposed as unavailable' },
   'mono-font': { section: 'parity', cases: ['face-mono'], says: /parity\/face-mono\/face: font/, plant: style('[data-example="TextInput/Mono"] input { font-family: var(--ov-font-ui); }'), fault: 'a code-face field drawn in the interface face' },
   'secret-attribute': {
     section: 'secret',
@@ -1248,7 +1380,7 @@ const CONTROLS = {
 };
 
 // ---- the run ---------------------------------------------------------------------------------------------------------------
-const SECTIONS = { parity, states, secret, mask, multiline, keyboard, richselect: richSelect, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
+const SECTIONS = { parity, states, secret, mask, multiline, keyboard, richselect: richSelect, choicecards: choiceCards, themes, axe: axeRun, row: rowGeometry, rowstay: rowStays, rowtip: rowTip };
 const wants = (section) => only === null || only.test(section);
 const seconds = {};
 const timed = async (section, run) => {
@@ -1272,7 +1404,7 @@ async function runAll(partsUrl) {
 
       await setTheme(page, 'void');
       const where = `${engine}@${viewport}/void`;
-      for (const name of ['states', 'themes', 'secret', 'mask', 'multiline', 'keyboard', 'richselect', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
+      for (const name of ['states', 'themes', 'secret', 'mask', 'multiline', 'keyboard', 'richselect', 'choicecards', 'row', 'rowstay', 'rowtip']) if (wants(name)) await timed(name, () => SECTIONS[name](page, where, 'void', engine));
       for (const message of errors) fail(`${engine}@${viewport}`, 'page', `error: ${message}`);
       await context.close();
     }
