@@ -142,6 +142,23 @@ export function withoutSecrets(values: ReadonlyMap<string, string>, type: EntryT
   return new Map([...values].filter(([name]) => !secret.has(name)));
 }
 
+/** What the host answered as the values of the plain fields, by name: text, and not empty. */
+export function plainOf(wire: Readonly<Record<string, string | undefined>>): ReadonlyMap<string, string> {
+  return new Map(Object.entries(wire).flatMap(([name, value]) => (typeof value === 'string' && value !== '' ? [[name, value]] : [])));
+}
+
+/**
+ * What the form that replaces a credential starts from: what the host holds of the fields the type declares no secret, under what a person has typed already, which stays. A field that the type declares a secret, or does not declare, is never taken, whatever the host
+ * answered: the page does not rely on the host to leave a secret out of what it shows.
+ */
+export function withPlain(values: ReadonlyMap<string, string>, type: EntryType | undefined, plain: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  const taken = (type?.fields ?? []).flatMap((field): Array<[string, string]> => {
+    const value = plain.get(field.name);
+    return field.secret || value === undefined ? [] : [[field.name, value]];
+  });
+  return new Map([...taken, ...values]);
+}
+
 /** The longest a credential's name is in the line of a confirmation: the line stays short whatever a person called it, and the list has the name whole. */
 const NAME_LINE = 60;
 

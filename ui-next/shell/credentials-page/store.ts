@@ -1,7 +1,7 @@
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
 import type { ConnectionsState, ConnectionsStore } from '../../plugins/host/connections';
 import { faceOf } from '../../plugins/host/connections/words';
-import { declaredOf, savedOutcome, type Declared } from './core/entry';
+import { declaredOf, plainOf, savedOutcome, type Declared } from './core/entry';
 import { failureOf } from './core/errors';
 import { bodyOf, type Body } from './core/body';
 import { outcomeOf, type Replaced, type Verb } from './core/bindings';
@@ -119,6 +119,8 @@ export type CredentialsStore = {
   readonly remove: (plugin: string, id: string) => Promise<string | undefined>;
   /** What the plugin lets a person enter: its types, with their fields. `undefined` when the host could not say; it never rejects. */
   readonly declared: (plugin: string) => Promise<Declared | undefined>;
+  /** The values of the fields of a stored credential that its type declares no secret, as the host holds them now: what the form that replaces its material starts from. `undefined` when the host could not say (the form starts empty, as it does for a secret); it never rejects. */
+  readonly plain: (plugin: string, id: string) => Promise<ReadonlyMap<string, string> | undefined>;
   /** A person confirmed a new credential (the page asks only through its form). Resolves with `undefined` once the host kept it (the window says so in a short confirmation), and with one line of why not otherwise; never rejects. What was sent is kept nowhere. */
   readonly create: (plugin: string, type: string, label: string, material: Readonly<Record<string, string>>) => Promise<string | undefined>;
   /** A person confirmed the replacement of everything a stored credential holds: the same answer as `create`. */
@@ -892,6 +894,13 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     declared: async (plugin) => {
       try {
         return declaredOf(await client.declarations(plugin, new AbortController().signal));
+      } catch {
+        return undefined;
+      }
+    },
+    plain: async (plugin, id) => {
+      try {
+        return plainOf(await client.plainFields(plugin, id, new AbortController().signal));
       } catch {
         return undefined;
       }

@@ -166,7 +166,7 @@ export function deleteMessage(issued: boolean, uses: number, readers: number): s
 /** The form that enters a credential, replaces what one holds, or renames it: the title and verb of each, what the window says once it is done (a title; its line is the credential's name), and the words of its states. */
 export const ENTRY = Object.freeze({
   create: { title: 'New credential', confirm: 'Create', done: 'Created' },
-  replace: { title: 'Replace values', confirm: 'Replace', done: 'Values replaced', note: 'Replaces everything it holds. Enter every required field again: the old values are not kept or shown.', untyped: 'Its type is not one this plugin declares now, so its values cannot be replaced here.' },
+  replace: { title: 'Replace values', confirm: 'Replace', done: 'Values replaced', note: 'Replaces everything it holds. Enter the secrets again: the old ones are not kept or shown, and what is not secret starts from what it holds.', untyped: 'Its type is not one this plugin declares now, so its values cannot be replaced here.' },
   rename: { title: 'Rename credential', confirm: 'Rename', done: 'Renamed' },
   reading: 'Reading what this plugin lets you enter…',
   unread: 'Couldn\'t read what this plugin lets you enter. Close this and try again.',

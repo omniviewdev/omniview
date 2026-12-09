@@ -389,6 +389,37 @@ func (s *StoredCredentials) Info(ctx context.Context, pluginID string, id creden
 	}), nil
 }
 
+// PlainFields returns the values of the fields of the plugin's credential that its type declares to be no secret (a server, a user
+// name, a region), so that a form that replaces the material can start from them. They are read from the record as a replacement
+// reads it, which is why List does not say them: a list reads no secret. What is returned is what the declarations that the plugin
+// has pinned now say is no secret, and not what they said when the credential was made: a field that its type declares a secret now
+// is not returned, and nor is a field that the type does not declare or one that holds no value. The values are copies, and the
+// value of a secret field is never put into one. A plugin that has no bind now cannot say which fields are no secret, and is refused
+// with ErrCredentialPluginNotBound; a credential that the plugin does not have, or has no longer, is ErrCredentialNotFound.
+func (s *StoredCredentials) PlainFields(ctx context.Context, pluginID string, id credentialhost.CredentialID) (map[string]string, error) {
+	inventory, bound := s.pinned(pluginID)
+	if !bound {
+		return nil, ErrCredentialPluginNotBound
+	}
+	view, err := s.records.OwnerView(ctx, pluginID)
+	if err != nil {
+		return nil, storedFailure(err)
+	}
+	stored, err := s.load(ctx, view, id)
+	if err != nil {
+		return nil, storedFailure(err)
+	}
+	defer stored.wipe()
+	schema, _ := enterableFields(inventory, stored.meta.typeID)
+	plain := make(map[string]string, len(schema))
+	for _, field := range schema {
+		if value := stored.material[field.Name]; !field.Secret && len(value) > 0 {
+			plain[field.Name] = string(value)
+		}
+	}
+	return plain, nil
+}
+
 // Create stores a credential for the plugin and returns its id. The type must be one that the plugin declares or accepts, and
 // the material must be what the type declares and fit the store. A plugin that has no credential bind now (it is not loaded, or
 // declares nothing) cannot be checked against, and is refused with ErrCredentialPluginNotBound before anything is written. The id

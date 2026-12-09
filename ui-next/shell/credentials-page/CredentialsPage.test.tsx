@@ -1447,7 +1447,7 @@ describe('entering a credential', () => {
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
     const sheet = sheetOf('Replace values');
-    expect(sheet).toHaveTextContent('Replaces everything it holds. Enter every required field again');
+    expect(sheet).toHaveTextContent('Replaces everything it holds. Enter the secrets again');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter token.');
     expect(writes(twin, 'replace')).toEqual([]);
@@ -1458,6 +1458,43 @@ describe('entering a credential', () => {
     expect(screen.queryByRole('dialog', { name: 'Replace values' })).toBeNull();
     expect(twin.world().credentials.atlas?.find((credential) => credential.label === 'ci-token')?.revision).toBe(revision + 1);
     expect(document.body.innerHTML).not.toContain(SECRET);
+  });
+
+  it('starts a replacement from what the host holds of the fields that are no secret and leaves every secret empty, though the host answered one: the Replace goes with what is there and what was typed', async () => {
+    const base = filled(NOW);
+    const { twin } = await drawn({ ...base, plain: { atlas: { 'cr-dev-login': { username: 'ada@example.test', password: 'a-secret-the-host-should-not-have-sent' } } } });
+    press('Show details of dev-login');
+    fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
+    await flush();
+    const sheet = sheetOf('Replace values');
+    expect(boxOf(sheet, /^username/)).toHaveValue('ada@example.test');
+    expect(boxOf(sheet, /^password/)).toHaveValue('');
+    expect(document.body.innerHTML).not.toContain('a-secret-the-host-should-not-have-sent');
+    expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription('Enter password.');
+    fireEvent.change(boxOf(sheet, /^password/), { target: { value: SECRET } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
+    await flush();
+    expect(writes(twin, 'replace')).toMatchObject([{ plugin: 'atlas', material: { username: 'ada@example.test', password: SECRET } }]);
+  });
+
+  it('leaves the form empty when the host cannot say what it holds, and keeps what a person typed over what the host says late', async () => {
+    const base = filled(NOW);
+    const { twin } = await drawn({ ...base, plain: { atlas: { 'cr-dev-login': { username: 'ada@example.test' } } } });
+    twin.fail('plainFields', 'atlas', new Error('refused'));
+    press('Show details of dev-login');
+    fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
+    await flush();
+    expect(boxOf(sheetOf('Replace values'), /^username/)).toHaveValue('');
+    fireEvent.click(within(sheetOf('Replace values')).getByRole('button', { name: 'Cancel' }));
+    twin.fail('plainFields', 'atlas', undefined);
+    twin.hold('plainFields', 'atlas');
+    fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
+    await flush();
+    const sheet = sheetOf('Replace values');
+    fireEvent.change(boxOf(sheet, /^username/), { target: { value: 'typed@example.test' } });
+    twin.release();
+    await flush();
+    expect(boxOf(sheet, /^username/)).toHaveValue('typed@example.test');
   });
 
   it('renames a stored credential from its own name, and the list shows the new one', async () => {
@@ -1632,7 +1669,7 @@ describe('entering a credential', () => {
     fireEvent.click(within(detailOf()).getByRole('button', { name: 'Replace values' }));
     await flush();
     const sheet = sheetOf('Replace values');
-    expect(sheet).toHaveTextContent('Replaces everything it holds. Enter every required field again');
+    expect(sheet).toHaveTextContent('Replaces everything it holds. Enter the secrets again');
     fireEvent.click(within(sheet).getByRole('button', { name: 'Replace' }));
     expect(within(sheet).getByRole('button', { name: 'Replace' })).toHaveAccessibleDescription(/^Enter /);
     expect(writes(twin, 'replace')).toEqual([]);

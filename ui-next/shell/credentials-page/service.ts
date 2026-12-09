@@ -50,6 +50,10 @@ export const credentialsClient: CredentialsClient = {
     signal.throwIfAborted();
     return abortable(CredentialService.GetCredentialDeclarations(plugin), signal);
   },
+  plainFields: async (plugin, id, signal) => {
+    signal.throwIfAborted();
+    return abortable(CredentialService.GetCredentialPlainFields(plugin, id), signal);
+  },
   // What a person entered goes to the host in the one call that keeps it, and nowhere else: this seam holds none of it once the call is made.
   create: async (plugin, request) => {
     await CredentialService.CreateCredential(plugin, request);
