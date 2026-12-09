@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { formatFailures, RATCHET, ratchetFailures, scanText, scanTrees } from './vocabulary.mjs';
+import { BRAND_KIND_ALLOWANCE, BRAND_MARK_ALLOWANCE, formatFailures, isAllowed, RATCHET, ratchetFailures, scanText, scanTrees } from './vocabulary.mjs';
 
 describe('the real trees', () => {
   it('hold no plugin vocabulary beyond the ratchet in the host, kit or page declarations', () => {
@@ -58,6 +58,59 @@ describe('scanText', () => {
   it('has no escape comment: the markers of the old scaffolding exempt nothing', () => {
     const text = ['// SCAFFOLDING(N19): begin', 'Pods and kubectl', '// SCAFFOLDING(N19): end'].join('\n');
     expect(scanText(text, 'x.ts').map((hit) => [hit.line, hit.word])).toEqual([[2, 'Pods'], [2, 'kubectl']]);
+  });
+});
+
+describe('the brand mark allowance', () => {
+  const hit = (file, word) => ({ file, line: 1, word });
+  const mark = 'packages/kit/src/components/BrandMark/marks.ts';
+
+  it('lets the brand name stand in the files of the brand marks, and in the page line that maps a kind to one', () => {
+    for (const file of [mark, 'packages/kit/src/components/BrandMark/artwork/index.ts', 'packages/kit/api/kit.api.md', 'ui-next/shell/credentials-page/core/brands.ts', 'ui-next/shell/credentials-page/core/brands.test.ts']) {
+      expect(isAllowed(hit(file, 'kubernetes')), file).toBe(true);
+      expect(isAllowed(hit(file, 'Kubernetes')), file).toBe(true);
+    }
+
+    // The page's table names the id of a built-in kind, `k8s.token`: its first word is `k8s`.
+    expect(isAllowed(hit('ui-next/shell/credentials-page/core/brands.ts', 'k8s'))).toBe(true);
+    expect(isAllowed(hit(mark, 'k8s'))).toBe(false);
+  });
+
+  it('still refuses the word everywhere else, in a lookalike path, and every other plugin word in the same files', () => {
+    for (const file of ['packages/kit/src/components/KindTile/KindTile.tsx', 'packages/kit/src/components/BrandMarks/marks.ts', 'packages/kit/src/components/BrandMark.ts', 'ui-next/shell/credentials-page/core/catalog.ts', 'ui-next/shell/Frame.tsx']) {
+      expect(isAllowed(hit(file, 'kubernetes')), file).toBe(false);
+    }
+
+    for (const word of ['pods', 'kubectl', 'k8s', 'kubeconfig', 'namespace', 'kubernetesPods']) {
+      expect(isAllowed(hit(mark, word)), word).toBe(false);
+    }
+
+    for (const word of ['pods', 'kubectl', 'kubeconfig', 'namespace', 'k8sPods']) {
+      expect(isAllowed(hit('ui-next/shell/credentials-page/core/brands.ts', word)), word).toBe(false);
+    }
+  });
+
+  it('is what scanTrees applies: the word in a brand mark file passes, the same word one directory over fails', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'vocabulary-brand-'));
+    try {
+      for (const [file, text] of [
+        [mark, "export const id = 'kubernetes';\n"],
+        ['packages/kit/src/components/BrandMark/other.ts', 'kubectl\n'],
+        ['packages/kit/src/components/Other/other.ts', "export const id = 'kubernetes';\n"],
+      ]) {
+        mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+        writeFileSync(path.join(root, file), text);
+      }
+
+      expect(scanTrees(root).map((found) => `${found.file}:${found.word}`).sort()).toEqual(['packages/kit/src/components/BrandMark/other.ts:kubectl', 'packages/kit/src/components/Other/other.ts:kubernetes']);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('names one word only', () => {
+    expect(BRAND_MARK_ALLOWANCE.words).toEqual(['kubernetes']);
+    expect(BRAND_KIND_ALLOWANCE.words).toEqual(['kubernetes', 'k8s']);
   });
 });
 
