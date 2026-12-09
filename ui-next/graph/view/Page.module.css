@@ -457,9 +457,9 @@
     min-block-size: 0;
   }
 
-  /* The answer of an earlier statement, while the text in the editor is another: dimmed, and marked out of date in the toolbar. */
+  /* The answer of an earlier statement, while the text in the editor is another: dimmed to the opacity the kit gives what is not current (a dimmed edge of the graph is .35, a disabled band of the time axis about .45), so that the rows read as past in every theme, and marked in the toolbar. */
   .results[data-graph-stale='true'] {
-    opacity: 0.6;
+    opacity: 0.4;
   }
 
   .catalogueMarks {
