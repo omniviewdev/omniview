@@ -158,6 +158,9 @@ test('countBlinks is a number that goes to nothing and comes back, for a label',
   // another plugin's sidebar between (its own labels, no Pods) says nothing of this one's: the counts of Pods are still those it had
   const other = [record(900, 1, { counts: COUNTS }), record(950, 1, { counts: { Things: '' } }), record(1000, 1, { counts: { Things: '' } }), record(1100, 3, { counts: { Pods: '', Deployments: '' } }), record(1300, 3, { counts: COUNTS })];
   assert.equal(analysed(other.slice(2), {}, { frames: other }).countBlinks, 2);
+  // another plugin's sidebar at the click, then this one back with every number in its first frame (a sidebar that kept its counts): no label blinked
+  const back = [record(900, 1, { counts: COUNTS }), record(950, 1, { counts: { Things: '~5' } }), record(1000, 1, { counts: { Things: '~5' } }), record(1100, 3, { counts: COUNTS })];
+  assert.equal(analysed(back.slice(2), {}, { frames: back }).countBlinks, 0);
   // control: a sidebar that had no number before the click and shows blank counts and then numbers is the first draw, not a blink
   const first = [record(900, 1, { counts: null }), record(1000, 1, { counts: null }), away[3], away[4]];
   assert.equal(analysed(first.slice(1), {}, { frames: first }).countBlinks, 0);
