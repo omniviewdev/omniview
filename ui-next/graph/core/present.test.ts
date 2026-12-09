@@ -3,7 +3,7 @@ import type { GraphHistoryCoverage, GraphHistoryOlderDetails } from '@omniviewde
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
 import { address, changePage, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, nodeChange, opened, PLUGIN, recording, refuse, REQUEST, scanned, settle, version, versions } from '../testing';
-import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, compareMarksOf, failureRows, finderMarksOf, foundRowOf, inspectorMark, olderDetailsLine, olderDetailsMark, presetOptionsOf, problemLine, recordedMarksOf, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
+import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, compareMarksOf, failureRows, finderMarksOf, foundRowOf, inspectorMark, kindStateMark, olderDetailsLine, olderDetailsMark, presetOptionsOf, problemLine, recordedMarksOf, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
 import { UPDATING_AFTER_MS } from './model';
 import type { FinderMore, FinderResults, Found } from './types';
 
@@ -546,6 +546,16 @@ describe('the marks of the finder', () => {
   it('says how many pages it read when it stopped, and nothing of being cut while it is still looking', () => {
     expect(finderMarksOf(ready({}, true, 8), say, undefined).map((mark) => mark.detail)).toEqual(['The search read 8 pages and stopped before it had looked through all of them.']);
     expect(finderMarksOf(ready({}, true, 3, { kind: 'looking', pages: 3 }), say, undefined)).toEqual([]);
+  });
+
+  it('draws a kind the host is not reading as the mark that kind has in the list of what is recorded, with the same glyph, name and tip, and no mark over a list that waits', () => {
+    for (const state of ['starting', 'interrupted', 'stopped', 'incomplete'] as const) {
+      const row = { id: 'widgets', label: 'Widget', state, partial: false, details: undefined, older: undefined };
+      expect(kindStateMark(state), state).toEqual(recordedMarksOf(row, say)[0]);
+    }
+
+    expect(kindStateMark('starting')).toMatchObject({ icon: 'loader-circle', spin: true, label: 'Starting', detail: 'Starting' });
+    expect(finderMarksOf({ kind: 'waiting', state: 'starting' }, say, undefined)).toEqual([]);
   });
 });
 
