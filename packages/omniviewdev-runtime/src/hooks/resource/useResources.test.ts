@@ -1525,25 +1525,23 @@ it('shares one catalog and one target resolution across mounts while the generat
   client.clear();
 });
 
-it('reuses a target admission across remounts within five minutes of resolving it, then resolves it again', async () => {
-  // The app's queries are stale at once, so only the hook's own freshness window can spare the second resolution.
+it('reuses a target admission across remounts within its connection generation, however long ago it was resolved', async () => {
+  // The app's queries are stale at once, so only the hook's own freshness can spare the second resolution.
   const { client, wrapper } = setup({ staleTime: 0 });
+  native.resolveTarget.mockImplementationOnce(() => ready(targetOf('first'))).mockImplementation(() => ready(targetOf('again')));
   const first = mountTarget(wrapper);
-  await waitFor(() => expect(first.result.current.data?.targetId).toBe('target'));
+  await waitFor(() => expect(first.result.current.data?.targetId).toBe('first'));
+  // On screen for ten minutes, then away for one.
+  await advance(10 * 60_000);
   first.unmount();
-  await advance(4 * 60_000);
+  await advance(60_000);
   const second = mountTarget(wrapper);
-  expect(second.result.current.data?.targetId).toBe('target');
+  // The admission is there in the first render: the page keeps its target ID, and so the source view that lingers for it.
+  expect(second.result.current.data?.targetId).toBe('first');
   await settle();
+  expect(second.result.current.data?.targetId).toBe('first');
   expect(native.resolveTarget).toHaveBeenCalledTimes(1);
   second.unmount();
-  await advance(90_000);
-  const third = mountTarget(wrapper);
-  // An admission past its window is hidden while it resolves again.
-  expect(third.result.current.data).toBeUndefined();
-  await waitFor(() => expect(third.result.current.data?.targetId).toBe('target'));
-  expect(native.resolveTarget).toHaveBeenCalledTimes(2);
-  third.unmount();
   client.clear();
 });
 

@@ -93,3 +93,28 @@ it.each([
   expect(native.check).toHaveBeenCalledTimes(checks);
   expect(returned.result.current.collection.isSynced).toBe(true);
 });
+
+it('draws a page that was on screen for ten minutes in its first commit when it returns, and asks for no target or view again', async () => {
+  // The host issues a new target ID for every resolution, and a new target ID is a new source view.
+  let resolutions = 0;
+  native.resolveTarget.mockImplementation(async () => ({
+    targetId: `target-${String(++resolutions)}`, target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1',
+  }));
+  const first = renderHook(usePage, { wrapper });
+  await waitFor(() => expect(first.result.current.collection.isSynced).toBe(true));
+  await advance(10 * 60_000);
+  first.unmount();
+  await advance(1_000);
+  const commits: ReturnType<typeof usePage>[] = [];
+  renderHook(() => {
+    const page = usePage();
+    React.useLayoutEffect(() => {
+      commits.push(page);
+    });
+    return page;
+  }, { wrapper });
+  expect(commits[0].collection.acquired?.page.records).toEqual([row]);
+  await advance(0);
+  expect(native.resolveTarget).toHaveBeenCalledTimes(1);
+  expect(native.open).toHaveBeenCalledTimes(1);
+});
