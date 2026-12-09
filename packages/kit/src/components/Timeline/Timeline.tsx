@@ -139,10 +139,10 @@ export function Timeline({ label, domain, format, rows, now, labelWidth = 130, .
       data-ov-meta={hasMeta ? 'true' : undefined}
       data-ov-value={hasValue ? 'true' : undefined}
     >
-      <div className={styles.grid} aria-hidden="true" style={{ '--_rows': rows.length + 1 }}>
+      <div className={styles.grid} data-ov-part="grid" aria-hidden="true" style={{ '--_rows': rows.length + 1 }}>
         <span className={styles.lane}>
           {ticks.map((tick) => (
-            <span key={tick} className={styles.line} style={{ '--_at': round(scale(tick)) }} />
+            <span key={tick} className={styles.line} data-ov-part="grid-line" style={{ '--_at': round(scale(tick)) }} />
           ))}
         </span>
       </div>
@@ -174,7 +174,7 @@ export function Timeline({ label, domain, format, rows, now, labelWidth = 130, .
                 )}
               </span>
             ) : null}
-            <span className={styles.plot}>
+            <span className={styles.plot} data-ov-part="plot">
               <span className={styles.lane}>
                 {cadence === undefined ? null : (
                   <span

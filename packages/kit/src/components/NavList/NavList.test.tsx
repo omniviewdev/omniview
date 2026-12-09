@@ -5,7 +5,8 @@ import axe from 'axe-core';
 import { useState, type ReactElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
-import { NavList, navListTabId, type NavListGroup, type NavListProps } from './NavList';
+import { TabPanel } from '../Tabs';
+import { NavList, type NavListGroup, type NavListProps } from './NavList';
 import * as examples from './NavList.examples';
 
 const GROUPS: readonly NavListGroup[] = [
@@ -32,7 +33,7 @@ const GROUPS: readonly NavListGroup[] = [
 
 const noop = () => undefined;
 const list = (props: Partial<NavListProps> = {}) => (
-  <NavList label="Parts" groups={GROUPS} selected="all" onSelect={noop} controls="panel" {...props} />
+  <NavList label="Parts" groups={GROUPS} selected="all" onSelect={noop} id="parts" {...props} />
 );
 const tabs = () => screen.getAllByRole('tab');
 const tab = (name: RegExp | string) => screen.getByRole('tab', { name });
@@ -44,10 +45,10 @@ describe('NavList structure', () => {
     expect(tablist.getAttribute('aria-orientation')).toBe('vertical');
     expect(tabs()).toHaveLength(6);
     for (const item of tabs()) {
-      expect(item.getAttribute('aria-controls')).toBe('panel');
+      expect(item.getAttribute('aria-controls')).toBe('parts-panel');
     }
 
-    expect(tab('Whole set').getAttribute('id')).toBe(navListTabId('panel', 'all'));
+    expect(tab('Whole set').getAttribute('id')).toBe('parts-tab-all');
     expect(tab('Whole set').getAttribute('aria-selected')).toBe('true');
     expect(tabs().filter((item) => item.getAttribute('aria-selected') === 'true')).toHaveLength(1);
   });
@@ -92,6 +93,31 @@ describe('NavList structure', () => {
     expect(glyphs[0]?.getAttribute('data-ov-role')).toBe('running');
     expect(glyphs[0]?.querySelector('svg')?.getAttribute('data-ov-glyph')).toBe('play');
     expect(tab('b, Yes')).toBeTruthy();
+  });
+
+  it('draws the clock, not the loader, for a state that waits to start, with the same word', () => {
+    const { container } = render(list({ groups: [{ id: 'g', items: [
+      { id: 'a', label: 'a', status: { role: 'progress', label: 'Pending', queued: true } },
+      { id: 'b', label: 'b', status: { role: 'progress', label: 'Starting' } },
+    ] }], selected: 'a' }));
+    const glyphs = [...container.querySelectorAll('[data-ov-part="status"] svg')].map((svg) => svg.getAttribute('data-ov-glyph'));
+    expect(glyphs).toEqual(['clock', 'loader-circle']);
+    expect(tab('a, Pending')).toBeTruthy();
+  });
+
+  it('lets the TabPanel of the kit be the panel it switches, with no wiring of the caller', () => {
+    render(
+      <>
+        {list({ selected: 'worker' })}
+        <TabPanel id="parts" selected="worker">
+          Worker
+        </TabPanel>
+      </>,
+    );
+    const panel = screen.getByRole('tabpanel');
+    expect(panel.getAttribute('id')).toBe('parts-panel');
+    expect(panel.getAttribute('aria-labelledby')).toBe(tab('Units: worker').id);
+    expect(tab('Units: worker').getAttribute('aria-controls')).toBe(panel.id);
   });
 
   it('draws the fallback glyph of a visual, and a second line for a detail', () => {
@@ -220,7 +246,7 @@ describe('NavList as a controlled part', () => {
 
   it('passes data attributes through but owns the role, the name and the styling', () => {
     const Loose = NavList as unknown as (props: Record<string, unknown>) => ReactElement;
-    render(<Loose label="Parts" groups={GROUPS} selected="all" onSelect={noop} controls="panel" data-testid="probe" className="restyled" style={{ width: 1 }} role="list" aria-label="Other" />);
+    render(<Loose label="Parts" groups={GROUPS} selected="all" onSelect={noop} id="parts" data-testid="probe" className="restyled" style={{ width: 1 }} role="list" aria-label="Other" />);
     const root = screen.getByTestId('probe');
     expect(root.getAttribute('role')).toBe('tablist');
     expect(root.getAttribute('aria-label')).toBe('Parts');
@@ -230,13 +256,13 @@ describe('NavList as a controlled part', () => {
 
   it('requires a name, the groups, the selection, a handler and the panel, and nothing that restyles it', () => {
     // @ts-expect-error the list needs its accessible name
-    const noLabel: NavListProps = { groups: [], selected: '', onSelect: noop, controls: 'p' };
-    // @ts-expect-error the list names the panel it switches
+    const noLabel: NavListProps = { groups: [], selected: '', onSelect: noop, id: 'p' };
+    // @ts-expect-error the list needs the base id of the ids it derives
     const noControls: NavListProps = { label: 'a', groups: [], selected: '', onSelect: noop };
     // @ts-expect-error a state is one of the closed roles
     const badRole: NavListGroup = { id: 'g', items: [{ id: 'a', label: 'a', status: { role: 'broken', label: 'Broken' } }] };
     // @ts-expect-error a consumer cannot restyle a kit part
-    const styled: NavListProps = { label: 'a', groups: [], selected: '', onSelect: noop, controls: 'p', style: { width: 1 } };
+    const styled: NavListProps = { label: 'a', groups: [], selected: '', onSelect: noop, id: 'p', style: { width: 1 } };
     expect([noLabel, noControls, badRole, styled]).toHaveLength(4);
   });
 });

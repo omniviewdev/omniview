@@ -8,20 +8,30 @@ describe('niceTicks', () => {
     [[0, 10], [0, 5, 10]],
     [[0, 100], [0, 50, 100]],
     [[0, 120], [0, 50, 100]],
-    [[0, 40], [0, 20, 40]],
+    [[0, 40], [0, 10, 20, 30, 40]],
+    [[0, 90], [0, 20, 40, 60, 80]],
+    [[0, 8], [0, 2, 4, 6, 8]],
     [[0, 60], [0, 20, 40, 60]],
     [[10, 20], [10, 15, 20]],
     [[0, 1], [0, 0.5, 1]],
     [[0, 0.3], [0, 0.1, 0.2, 0.3]],
     [[0, 100000], [0, 50000, 100000]],
-  ] as const)('stands on 1, 2 and 5 times a power of ten, at most four of them, for %j', ([from, to], expected) => {
+  ] as const)('stands on 1, 2 and 5 times a power of ten, at most five of them, for %j', ([from, to], expected) => {
     expect(niceTicks(from, to)).toEqual(expected);
   });
 
-  it('never gives more than four ticks, whatever the range', () => {
+  it('gives three to five ticks for every whole range from 1 to 1000, so that no axis is left with two', () => {
+    for (let to = 1; to <= 1000; to += 1) {
+      const count = niceTicks(0, to).length;
+      expect(count, `0 to ${String(to)}`).toBeGreaterThanOrEqual(3);
+      expect(count, `0 to ${String(to)}`).toBeLessThanOrEqual(5);
+    }
+  });
+
+  it('never gives more than five ticks, nor one outside the range, whatever the range', () => {
     for (const [from, to] of [[0, 7], [3, 91], [0, 1234567], [-50, 50], [0, 0.0042], [1e9, 1e9 + 77]] as const) {
       const ticks = niceTicks(from, to);
-      expect(ticks.length).toBeLessThanOrEqual(4);
+      expect(ticks.length).toBeLessThanOrEqual(5);
       expect(ticks.length).toBeGreaterThan(0);
       for (const tick of ticks) {
         expect(tick).toBeGreaterThanOrEqual(from);

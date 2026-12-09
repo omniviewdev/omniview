@@ -8,22 +8,32 @@ import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { Timeline, type TimelineProps, type TimelineRow } from './Timeline';
 import * as examples from './Timeline.examples';
 
-const seconds = (value: number) => `${String(value)} s`;
+const seconds = (value: number) => String(value);
 const draw = (props: Partial<TimelineProps> & { readonly rows: readonly TimelineRow[] }) =>
-  render(<Timeline label="Start" domain={[0, 100]} format={seconds} {...props} />);
+  render(<Timeline label="Start" domain={[0, 100]} format={seconds} unit="s" {...props} />);
 const root = () => screen.getByRole('group', { name: 'Start' });
 const parts = (name: string, within: ParentNode = root()) => [...within.querySelectorAll<HTMLElement>(`[data-ov-part="${name}"]`)];
 const row = (id: string) => root().querySelector<HTMLElement>(`[data-ov-row="${id}"]`)!;
 const custom = (node: HTMLElement | undefined, name: string) => node?.style.getPropertyValue(name);
 
 describe('Timeline axis', () => {
-  it('draws at most four ticks on 1, 2 and 5, each named with the caller\'s unit, once and at its place', () => {
+  it('draws at most five ticks on 1, 2 and 5, the number of each from the caller and the unit once, after the last', () => {
     const format = vi.fn(seconds);
     draw({ domain: [0, 160], format, rows: [] });
     const ticks = parts('tick');
-    expect(ticks.map((tick) => tick.textContent)).toEqual(['0 s', '50 s', '100 s', '150 s']);
+    expect(ticks.map((tick) => tick.textContent)).toEqual(['0', '50', '100', '150 s']);
     expect(ticks.map((tick) => custom(tick, '--_at'))).toEqual(['0', '31.25', '62.5', '93.75']);
     expect(format.mock.calls.map(([value]) => value)).toEqual([0, 50, 100, 150]);
+  });
+
+  it('labels a range that 4 ticks left with two: 0 to 90 has five ticks', () => {
+    draw({ domain: [0, 90], rows: [] });
+    expect(parts('tick').map((tick) => tick.textContent)).toEqual(['0', '20', '40', '60', '80 s']);
+  });
+
+  it('draws no unit without one', () => {
+    draw({ domain: [0, 160], unit: undefined, rows: [] });
+    expect(parts('tick').map((tick) => tick.textContent)).toEqual(['0', '50', '100', '150']);
   });
 
   it('keeps a label at an end of the axis inside it', () => {
@@ -120,9 +130,9 @@ describe('Timeline cadence', () => {
     expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['0', '100', '10']);
   });
 
-  it('stops at 120 ticks however small the step is', () => {
+  it('runs to the end however small the step is, so that the drawing never says the checks stop early', () => {
     const drawn = cadence(0, 1, undefined, [0, 1000]);
-    expect([custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['11.9', '119']);
+    expect([custom(drawn, '--_from'), custom(drawn, '--_size'), custom(drawn, '--_gaps')]).toEqual(['0', '100', '1000']);
   });
 
   it('starts at the first tick that is inside the domain', () => {
@@ -162,6 +172,14 @@ describe('Timeline columns', () => {
     expect(root().getAttribute('data-ov-meta')).toBe('true');
     expect(parts('value').map((value) => value.textContent)).toEqual(['30 s']);
     expect(parts('value', row('b'))).toHaveLength(0);
+  });
+
+  it('has the chip width the caller chose, 160 px by default', () => {
+    const rows = [{ id: 'a', label: 'A', meta: 'TCP :80' }];
+    const { rerender } = draw({ rows });
+    expect(root().getAttribute('data-ov-meta-width')).toBe('160');
+    rerender(<Timeline label="Start" domain={[0, 100]} format={seconds} rows={rows} metaWidth={240} />);
+    expect(root().getAttribute('data-ov-meta-width')).toBe('240');
   });
 });
 
@@ -220,11 +238,13 @@ describe('Timeline props', () => {
     const noLabel: TimelineProps = { domain: [0, 1], format: seconds, rows: [] };
     // @ts-expect-error the label width comes from a closed set
     const width: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], labelWidth: 100 };
+    // @ts-expect-error the chip width comes from a closed set
+    const meta: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], metaWidth: 200 };
     // @ts-expect-error a span shape comes from a closed set
     const shape: TimelineRow = { id: 'a', label: 'a', spans: [{ from: 0, to: 1, label: 'x', shape: 'wavy' }] };
     // @ts-expect-error a consumer cannot restyle a kit part
     const styled: TimelineProps = { label: 'a', domain: [0, 1], format: seconds, rows: [], style: { width: 1 } };
-    expect([noLabel, width, shape, styled]).toHaveLength(4);
+    expect([noLabel, width, meta, shape, styled]).toHaveLength(5);
   });
 });
 
@@ -249,6 +269,30 @@ describe('the Timeline stylesheet', () => {
 
   it('shares the columns of the whole timeline with every row, so that the labels and the lanes line up', () => {
     expect(declarationsOf(css, '.row')).toMatchObject({ 'grid-template-columns': 'subgrid', 'grid-column': '1 / -1' });
+  });
+
+  it('takes the two layers behind and over the rows out of the placement, so that they span every row', () => {
+    for (const selector of ['.grid', '.over']) {
+      expect(declarationsOf(css, selector).position).toBe('absolute');
+    }
+  });
+
+  it('gives the chip and the value columns widths that do not depend on the rows, so that stacked timelines line up', () => {
+    const columns = cssRules(css).map((entry) => entry.declarations['grid-template-columns'] ?? '').join('\n');
+    expect(columns).not.toMatch(/fit-content|auto/u);
+    expect(columns).toContain('72px');
+    expect(columns).toContain('var(--_meta)');
+    for (const width of ['160', '240']) {
+      expect(declarationsOf(css, `.root[data-ov-meta-width='${width}']`)['--_meta']).toBe(`${width}px`);
+    }
+  });
+
+  it('does not pinch an open span where it meets its tail, and fades toward the end in either direction of writing', () => {
+    expect(declarationsOf(css, '.span[data-ov-open=\'true\']')).toMatchObject({ 'border-start-end-radius': '0', 'border-end-end-radius': '0' });
+    expect(declarationsOf(css, '.tail')).toMatchObject({ 'border-start-start-radius': '0', 'border-end-start-radius': '0' });
+    expect(declarationsOf(css, '.tail')['background-image']).toContain('var(--_direction)');
+    expect(declarationsOf(css, '.root')['--_direction']).toBe('to right');
+    expect(declarationsOf(css, '.root:dir(rtl)')['--_direction']).toBe('to left');
   });
 
   it('takes the label width from the closed set', () => {

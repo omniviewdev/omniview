@@ -107,6 +107,13 @@ describe('Meter looks', () => {
     expect(micro.querySelector('[data-ov-part="value"]')?.textContent).toBe('5 / 10');
   });
 
+  it('gives the value a column of the width the caller chose, so that tracks on one scale end together', () => {
+    const { rerender } = render(<Meter label="Memory" max={10} parts={[]} valueText="2 MiB" />);
+    expect(meter().querySelector('[data-ov-part="value"]')?.hasAttribute('data-ov-width')).toBe(false);
+    rerender(<Meter label="Memory" max={10} parts={[]} valueText="2 MiB" valueWidth={10} />);
+    expect(meter().querySelector('[data-ov-part="value"]')?.getAttribute('data-ov-width')).toBe('10');
+  });
+
   it('draws no value column when there is no value text', () => {
     render(<Meter label="Memory" max={10} parts={[]} />);
     expect(meter().querySelector('[data-ov-part="value"]')).toBeNull();
@@ -153,9 +160,11 @@ describe('Meter props', () => {
     const noMax: MeterProps = { label: 'a', parts: [] };
     // @ts-expect-error the size comes from a closed set
     const size: MeterProps = { label: 'a', max: 1, parts: [], size: 'huge' };
+    // @ts-expect-error the value column comes from a closed set
+    const valueWidth: MeterProps = { label: 'a', max: 1, parts: [], valueWidth: 7 };
     // @ts-expect-error a consumer cannot restyle a kit part
     const styled: MeterProps = { label: 'a', max: 1, parts: [], style: { width: 1 } };
-    expect([noLabel, noMax, size, styled]).toHaveLength(4);
+    expect([noLabel, noMax, size, valueWidth, styled]).toHaveLength(5);
   });
 });
 
@@ -185,9 +194,24 @@ describe('the Meter stylesheet', () => {
     expect(declarationsOf(css, '.rail')).toMatchObject({ 'background-color': 'var(--ov-progress-track)' });
   });
 
-  it('fades the track of an open end and nothing else, so that a mark at the end stays whole', () => {
+  it('fades the end of an open meter, the track and the amounts alike, and never the marks', () => {
     expect(declarationsOf(css, '.root[data-ov-end=\'open\'] > .track > .rail')['mask-image']).toMatch(/^linear-gradient\(/u);
-    expect(cssRules(css).filter((entry) => entry.declarations['mask-image'] !== undefined)).toHaveLength(1);
+    expect(declarationsOf(css, '.root[data-ov-end=\'open\'] > .track > .fills')['mask-image']).toMatch(/^linear-gradient\(/u);
+    expect(cssRules(css).filter((entry) => entry.declarations['mask-image'] !== undefined)).toHaveLength(2);
+  });
+
+  it('fades toward the end of the track in either direction of writing', () => {
+    expect(declarationsOf(css, '.root')['--_direction']).toBe('to right');
+    expect(declarationsOf(css, '.root:dir(rtl)')['--_direction']).toBe('to left');
+    for (const entry of cssRules(css).filter((rule) => rule.declarations['mask-image'] !== undefined)) {
+      expect(entry.declarations['mask-image']).toContain('var(--_direction)');
+    }
+  });
+
+  it('keeps a track at least 60 px long, and a value column that a longer value widens and never cuts', () => {
+    expect(declarationsOf(css, '.track')['min-inline-size']).toBe('60px');
+    expect(declarationsOf(css, '.value[data-ov-width=\'10\']')['min-inline-size']).toBe('10ch');
+    expect(declarationsOf(css, '.value')['text-align']).toBe('end');
   });
 
   it('hatches a derived part with stripes of its own fill, and never marks by colour alone', () => {
