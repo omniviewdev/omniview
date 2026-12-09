@@ -100,8 +100,37 @@ function classOf(error: AppError): FailedState {
   return 'failed';
 }
 
-/** The class of an envelope and the line to show with it: its detail when that is safe, else the class's own sentence. */
+/**
+ * The host's codes for a start it refused on the connection's credential (`backend/pkg/apperror/resource.go`), and the one line that says why in the window's own words. The host's sentences for them are longer than a line that is safe to show, and the
+ * class they would fall into says the wrong thing: a credential that is not valid for the server, that was approved for another, whose issuer is not running, that is damaged or whose store cannot be read is not a sign-in, a person's access or a server
+ * that does not answer. Signing in again does not end it; the person ends it on the Credentials page (`ConnectionV1.credentialRefused`, `ConnectionsHostV1.openCredentials`), so each line is only the cause, short enough for a row.
+ */
+const CREDENTIAL_REFUSALS: Readonly<Record<string, string>> = {
+  CREDENTIAL_TARGET_MISMATCH: 'Its credential was approved for another server.',
+  CREDENTIAL_AUDIENCE_MISMATCH: 'Its credential is not valid for this server.',
+  CREDENTIAL_ISSUER_UNAVAILABLE: 'The plugin that issues its credential is not running.',
+  CREDENTIAL_RECORD_DAMAGED: 'A record of its credential is damaged.',
+  CREDENTIAL_STORE_UNREADABLE: 'The credential store can\'t be read now.',
+  CREDENTIAL_REMOVAL_LIST_UNUSABLE: 'Its credentials are unavailable for now.',
+};
+
+/** The window's line for a code the host refused a start on the connection's credential with; nothing for any other code, an inherited member of an object included. */
+function refusalLine(code: string | undefined): string | undefined {
+  return code !== undefined && Object.hasOwn(CREDENTIAL_REFUSALS, code) ? CREDENTIAL_REFUSALS[code] : undefined;
+}
+
+/** Whether the host refused the start on the connection's credential, by the code it kept (`HostConnection.code`): what a person sees as the Credentials page's business, and not as a sign-in. */
+export function isCredentialRefusal(code: string | undefined): boolean {
+  return refusalLine(code) !== undefined;
+}
+
+/** The class of an envelope and the line to show with it: for a refusal of the credential, the window's line for its code, as a connection that did not start; else its detail when that is safe, else the class's own sentence. */
 function describe(error: AppError): Failure {
+  const refusal = refusalLine(error.code);
+  if (refusal !== undefined) {
+    return { state: 'failed', reason: refusal };
+  }
+
   const state = classOf(error);
   return { state, reason: safeReason(error.detail, REASONS[state]) };
 }

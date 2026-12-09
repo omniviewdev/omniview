@@ -514,7 +514,9 @@ function createHost(plugins: PluginSource, panel: PanelStore | undefined, sessio
     slots,
     connections,
     scopes: scopes && { selection: scopes.saved.store, values: scopes.values },
-    connectionsHosts: connectionsHostsOf(connections, verbs),
+    connectionsHosts: connectionsHostsOf(connections, verbs, () => {
+      openHostPage(navigation.tabs, credentialsPage, 'connection');
+    }),
     verbs,
     deletes: createResourceDeletes(notices.store),
     problems,

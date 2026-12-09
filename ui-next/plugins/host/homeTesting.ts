@@ -47,7 +47,7 @@ export function pluginSource(initial: readonly PluginEntry[]): FakePlugins {
 }
 
 /** One connection as the host's store lists it. */
-export const connection = (plugin: string, key: string, name: string, state: ConnectionState = 'connected', over: Partial<Pick<HostConnection, 'detail' | 'reason' | 'labels' | 'busy' | 'sourceName'>> = {}): HostConnection => ({ plugin, key, name, state, reason: undefined, ...over });
+export const connection = (plugin: string, key: string, name: string, state: ConnectionState = 'connected', over: Partial<Pick<HostConnection, 'detail' | 'reason' | 'code' | 'labels' | 'busy' | 'sourceName'>> = {}): HostConnection => ({ plugin, key, name, state, reason: undefined, ...over });
 
 export type FakeStore = ConnectionsStore & {
   /** The state is replaced: a list is read, a read failed. */

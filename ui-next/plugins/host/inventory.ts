@@ -39,12 +39,21 @@ const FAILED_PHASES: ReadonlySet<string> = new Set(['Failed', 'BuildFailed']);
  */
 const waitingForItsDevServer = (plugin: InstalledPlugin): boolean => plugin.devMode === true && plugin.hasPage === false && !plugin.extension;
 
-/** The plugins whose interface the window should load, in the order the host lists them. */
+/**
+ * A plugin whose manifest lists its capabilities and not `ui` (`HasUICapabilities`, the SDK's): a backend with nothing to draw, which has no bundle, so that reading one is not a load that failed. A list that is empty or absent (an inventory that says nothing of
+ * them) is not this: the plugin is loaded as it always was.
+ */
+const withoutInterface = (plugin: InstalledPlugin): boolean => Array.isArray(plugin.capabilities) && plugin.capabilities.length > 0 && !plugin.capabilities.includes('ui');
+
+/**
+ * The plugins whose interface the window should load, in the order the host lists them. A plugin with no interface has no entry, in any phase: it has nothing to open, and no bundle that could fail to load; the Plugins page, which reads the host's phase, says how
+ * it runs.
+ */
 export function describePlugins(plugins: readonly InstalledPlugin[]): readonly PluginDescriptor[] {
   return (
     plugins
       // Product-owned frontends and plugins the user turned off have no bundle to load here.
-      .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
+      .filter((plugin) => plugin.origin !== 'builtin' && plugin.enabled && !withoutInterface(plugin) && (plugin.hasPage !== false || waitingForItsDevServer(plugin)))
       .map((plugin): PluginDescriptor => {
         const incompatible = readIncompatibility(plugin.incompatible);
         return {

@@ -42,6 +42,14 @@ describe('describePlugins', () => {
     expect(describePlugins([plugin({ id: 'built', origin: 'builtin' }), plugin({ id: 'off', enabled: false }), plugin({ id: 'acme' })]).map((described) => described.id)).toEqual(['acme']);
   });
 
+  // A backend that works and has nothing to draw (its manifest lists `credential` and no `ui`) has no bundle: reading one was a load that failed, and the rail drew its mark with the badge "did not load".
+  it('has no entry for a plugin whose manifest lists capabilities and not `ui`, whatever the host holds it as, and loads every plugin that lists `ui` or lists nothing', () => {
+    const backend = { id: 'backend', capabilities: ['credential'] };
+
+    expect(describePlugins([plugin(backend), plugin({ ...backend, id: 'down', phase: 'Failed' }), plugin({ ...backend, id: 'old', incompatible: { pluginProtocol: 9, accepted: { oldest: 1, newest: 2 } } })])).toEqual([]);
+    expect(describePlugins([plugin({ id: 'page', capabilities: ['ui', 'resource'] }), plugin({ id: 'unsaid', capabilities: [] }), plugin({ id: 'unknown', capabilities: null }), plugin({ id: 'older' })]).map((described) => described.id)).toEqual(['page', 'unsaid', 'unknown', 'older']);
+  });
+
   it.each(['Failed', 'BuildFailed'])('says the host holds a plugin as failed when its phase is %s', (phase) => {
     expect(describePlugins([plugin({ id: 'acme', phase })])).toEqual([{ id: 'acme', name: 'Name of acme', failed: true }]);
   });

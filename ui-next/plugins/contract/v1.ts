@@ -536,6 +536,8 @@ export type ConnectionV1 = {
   readonly role: StatusRole;
   /** Why the last start failed, in one line the host made safe to show (never a stack, a payload or a page of output). Absent unless the state is a failure the host saw. */
   readonly reason?: string | undefined;
+  /** Set when the host refused to start the connection on its credential (not valid for the server, approved for another, its issuer not running, a record damaged, the store unreadable): `reason` says why in the host's words and `state` is `failed`, never `unauthorized`, because signing in does not end it. The credential is dealt with on the Credentials page (`ConnectionsHostV1.openCredentials`). Absent otherwise. */
+  readonly credentialRefused?: true | undefined;
   /** What the host is doing to the connection now, when it is doing something: `connecting` while a start runs, else the verb that holds it. Absent when it is doing nothing, which is when a verb runs: a page draws it over the state's word ("Disconnecting…") and may disable what would be refused. */
   readonly busy?: ConnectionBusyV1 | undefined;
 };
@@ -599,6 +601,8 @@ export type ConnectionsHostV1 = {
    * `{ ok: true }`, or why not in the host's own sentence (a name it does not accept, a plugin that is restarting, a name it could not save). THIS plugin's connection only: the host binds the call to the plugin whose handle this is, and, like the other verbs, does not hold it to the page that made it. The host draws no dialog: the page draws its own field. Absent on a host that predates it: a plugin tests for it.
    */
   readonly rename?: ((key: string, name: string) => Promise<ConnectionVerbResultV1>) | undefined;
+  /** Opens the window's Credentials page, where the credential a connection was refused on (`ConnectionV1.credentialRefused`) is chosen, replaced or bound again: a tab, and the tab that shows it is shown. For a person's action (a press, a menu item). Absent on a host that predates it: a plugin tests for it. */
+  readonly openCredentials?: (() => void) | undefined;
   /** Asks the plugin's backend to load its connections again (it may find new ones and lose others) and reads the host's list; calls that overlap share one. It used to read only what the host already holds (KL4), so call it from a person's action, not from an effect. It never rejects: a load that failed is `failed: true` in the view. */
   readonly refresh: () => Promise<void>;
 };

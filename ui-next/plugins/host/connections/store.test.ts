@@ -103,6 +103,7 @@ const UNAUTHORIZED = envelope({ type: 'omniview:resource/unauthorized', title: '
 const FORBIDDEN = envelope({ type: 'omniview:resource/forbidden', title: 'Access denied', status: 403, detail: 'The role may not connect.', code: 'FORBIDDEN', recovery: 'none' });
 const NOT_RESPONDING = envelope({ type: 'omniview:connection/failed', title: 'Source unavailable', status: 503, detail: 'The server refused the connection.', code: 'UNAVAILABLE', recovery: 'reconnect' });
 const BROKEN = envelope({ detail: 'The plugin could not open it.' });
+const REFUSED = envelope({ type: 'omniview:credential/store-unavailable', title: 'Credential not valid for this server', status: 424, code: 'CREDENTIAL_AUDIENCE_MISMATCH', recovery: 'none', detail: 'The credential that was issued for this connection is not valid for the server that the connection points at, so it was not sent. '.repeat(2) });
 
 /**
  * What the host's list can say of a connection whose start failed: the readiness FAILED with its error (the host's public form, `readinessError`), the state that error is and the host's own line (none when the host gave no
@@ -112,6 +113,7 @@ const HOST_SAYS: Array<[name: string, error: AppError | undefined, state: Connec
   ['a sign-in is needed', UNAUTHORIZED, 'unauthorized', 'The provider requires authentication.'],
   ['access is denied', FORBIDDEN, 'forbidden', 'The role may not connect.'],
   ['the server does not answer', NOT_RESPONDING, 'unreachable', 'The server refused the connection.'],
+  ['the host refused the start on its credential', REFUSED, 'failed', 'Its credential is not valid for this server.'],
   ['the start failed and the host did not classify it', BROKEN, 'failed', 'The plugin could not open it.'],
   ['the start failed and the host gave no error', undefined, 'failed', undefined],
 ];
@@ -719,7 +721,7 @@ describe('what the host says of a start that failed', () => {
     const world = build();
     const audience = envelope({ type: 'omniview:credential/store-unavailable', status: 424, code: 'CREDENTIAL_AUDIENCE_MISMATCH', detail: 'The credential that was issued for this connection is not valid for the server that the connection points at, so it was not sent. '.repeat(2) });
     await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', audience)] });
-    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'The connection did not start.', code: 'CREDENTIAL_AUDIENCE_MISMATCH' });
+    expect(connection(world, 'acme', 'main')).toMatchObject({ state: 'failed', reason: 'Its credential is not valid for this server.', code: 'CREDENTIAL_AUDIENCE_MISMATCH' });
     const before = world.store.getSnapshot();
     await loadedWith(world, { acme: [record('main', 'Main', 'FAILED', audience)] });
     expect(world.store.getSnapshot()).toBe(before);

@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseAppError, type AppError } from '@omniviewdev/runtime/ui/v1';
 import { describe, expect, it } from 'vitest';
 import { NAME_MAX } from '../connectionName';
 import type { ConnectionBusy, ConnectionState, HostConnection } from './types';
-import { DETAIL_MAX, detailOf, faceOf, failureOf, labelsOf, nameOf, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, type FailedState } from './words';
+import { DETAIL_MAX, detailOf, faceOf, failureOf, isCredentialRefusal, labelsOf, nameOf, outcomeOfStatus, refusalOf, safeReason, stateOfReadiness, unhealthyReason, verbFailure, type FailedState } from './words';
 
 // The words of a connection (words.ts): what each state is called, what the host's answers (a readiness word, an `apperror` envelope, a status) come to, and the one line a person may be shown about a failure.
 // No runtime and no host: the envelopes are the ones the host sends, and the errors are delivered the way the runtime delivers them.
@@ -262,10 +265,10 @@ describe('stateOfReadiness', () => {
     expect(withError.reason).toBeUndefined();
   });
 
-  // The host's sentences for a refusal of a credential are longer than a line that is safe to show, so the line falls back to the class's own: the code is what still says which refusal it was.
+  // The host's sentences for a refusal of a credential are longer than a line that is safe to show, so the window words the refusal by its code, which it keeps beside the line; the class's sentence stands for any other code.
   it('keeps the host\'s code for a failure it classified, and the class\'s sentence for a line that is too long', () => {
-    const refused = stateOfReadiness('FAILED', envelope({ type: 'omniview:credential/store-unavailable', status: 424, code: 'CREDENTIAL_AUDIENCE_MISMATCH', detail: `The credential was not sent. ${'It is not valid for the server. '.repeat(8)}` }));
-    expect(refused).toEqual({ state: 'failed', reason: FALLBACKS.failed, code: 'CREDENTIAL_AUDIENCE_MISMATCH' });
+    const refused = stateOfReadiness('FAILED', envelope({ type: 'omniview:resource/provider', status: 500, code: 'PROVIDER_ERROR', detail: `The provider failed. ${'It said so at length. '.repeat(12)}` }));
+    expect(refused).toEqual({ state: 'failed', reason: FALLBACKS.failed, code: 'PROVIDER_ERROR' });
     expect(stateOfReadiness('FAILED', envelope(UNAUTHORIZED))).toMatchObject({ state: 'unauthorized', code: 'UNAUTHORIZED' });
   });
 
@@ -277,6 +280,52 @@ describe('stateOfReadiness', () => {
     }
 
     expect(stateOfReadiness('CONNECTED', envelope({ code: 'CREDENTIAL_AUDIENCE_MISMATCH' }))).not.toHaveProperty('code');
+  });
+});
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..');
+
+/** What the host says of a start it refused on the connection's credential (`backend/pkg/apperror/resource.go`): its type, status and recovery with the code, and a sentence far longer than a line that is safe to show. */
+const refusal = (code: string, patch: Partial<AppError> = {}): AppError =>
+  envelope({ type: 'omniview:credential/store-unavailable', title: 'Credential not valid for this server', status: 424, code, recovery: 'none', detail: `The credential was not sent. ${'It is not valid for the server. '.repeat(8)}`, ...patch });
+
+const REFUSED = [
+  'CREDENTIAL_TARGET_MISMATCH',
+  'CREDENTIAL_AUDIENCE_MISMATCH',
+  'CREDENTIAL_ISSUER_UNAVAILABLE',
+  'CREDENTIAL_RECORD_DAMAGED',
+  'CREDENTIAL_STORE_UNREADABLE',
+  'CREDENTIAL_REMOVAL_LIST_UNUSABLE',
+] as const;
+
+describe('a start the host refused on the connection\'s credential', () => {
+  it.each(REFUSED)('says why for %s in one line of the window\'s words, as a connection that failed and not as a sign-in, and keeps the code', (code) => {
+    const failed = stateOfReadiness('FAILED', refusal(code));
+
+    expect(failed).toMatchObject({ state: 'failed', code });
+    expect(failed.reason).not.toBe(FALLBACKS.failed);
+    expect(failed.reason).not.toBe(FALLBACKS.unauthorized);
+    expect(failed.reason?.length).toBeLessThanOrEqual(60);
+    expect(failureOf(delivered(refusal(code)))).toEqual({ state: 'failed', reason: failed.reason });
+    expect(isCredentialRefusal(code)).toBe(true);
+  });
+
+  it('is told apart by its code, whatever class the rest of the envelope names: an issuer that is not running says reconnect, and is still no server that does not answer', () => {
+    expect(stateOfReadiness('FAILED', refusal('CREDENTIAL_ISSUER_UNAVAILABLE', { recovery: 'reconnect' })).state).toBe('failed');
+    expect(stateOfReadiness('FAILED', refusal('CREDENTIAL_TARGET_MISMATCH', { status: 401, type: 'omniview:resource/unauthorized' })).state).toBe('failed');
+  });
+
+  it('holds its codes to the codes the host spells, and leaves every other code to the class it names', () => {
+    const host = readFileSync(path.join(repo, 'backend/pkg/apperror/resource.go'), 'utf8');
+    for (const code of REFUSED) {
+      expect({ code, spelledByHost: host.includes(`"${code}"`) }).toEqual({ code, spelledByHost: true });
+    }
+
+    for (const code of ['UNAUTHORIZED', 'FORBIDDEN', 'CREDENTIAL_TIMEOUT', 'constructor', '__proto__', 'toString', undefined]) {
+      expect(isCredentialRefusal(code)).toBe(false);
+    }
+
+    expect(stateOfReadiness('FAILED', envelope({ ...UNAUTHORIZED, code: 'constructor' }))).toMatchObject({ state: 'unauthorized', reason: UNAUTHORIZED.detail });
   });
 });
 
