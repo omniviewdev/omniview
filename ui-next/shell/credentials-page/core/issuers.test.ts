@@ -300,15 +300,15 @@ describe('requestOf: what is sent for a recipe', () => {
   });
 });
 
-describe('how it ended, in the words of the main area', () => {
+describe('how it ended, in the words of the window\'s short confirmation', () => {
   it('says that nothing is issued yet once the host kept the recipe', () => {
-    expect(createdOutcome()).toEqual({ tone: 'info', title: 'Created', line: 'Nothing is issued yet. The issuer is asked at a connection\'s start.' });
+    expect(createdOutcome()).toEqual({ severity: 'success', title: 'Created', line: 'Nothing is issued yet. The issuer is asked at a connection\'s start.' });
   });
 
-  it('says asking again as the host answers it: it had stopped asking, or it had not', () => {
-    expect(askedOutcome(true)).toEqual({ tone: 'info', title: 'Asking again', line: 'The issuer is asked for a lease again.' });
-    expect(askedOutcome(false)).toEqual({ tone: 'info', title: 'Nothing changed', line: 'Omniview had not stopped asking.' });
-    expect(refusedAskOutcome('The credential was not found.')).toEqual({ tone: 'error', title: 'Couldn\'t ask again', line: 'The credential was not found.' });
+  it('says asking again as the host answers it: it had stopped asking, or it had not, or it refused with no sheet to say it in', () => {
+    expect(askedOutcome(true)).toEqual({ severity: 'info', title: 'Asking again', line: 'The issuer is asked for a lease again.' });
+    expect(askedOutcome(false)).toEqual({ severity: 'info', title: 'Nothing changed', line: 'Omniview had not stopped asking.' });
+    expect(refusedAskOutcome('The credential was not found.')).toEqual({ severity: 'error', title: 'Couldn\'t ask again', line: 'The credential was not found.' });
   });
 
   it('keeps every title to 32 characters and every line to 80: a state of this page is a title and one short line', () => {

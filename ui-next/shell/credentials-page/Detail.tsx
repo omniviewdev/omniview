@@ -188,6 +188,9 @@ const editable = (row: Row): boolean => row.form === 'credential' && row.kind ==
 /** An issued credential the host stopped asking the issuer for (its lease says it needs attention): a person may ask it to try again, once whatever stopped it was dealt with elsewhere. */
 const askable = (row: Row): boolean => row.form === 'credential' && row.kind === 'issued' && row.pluginRunning && row.issued?.lease.state === 'needs-attention';
 
+/** Where the lease of an issued credential stands, as one mark: a refusal of Ask again is about that state, and a lease that moved has made it stale. */
+const leaseMark = (row: Row): string => `${row.issued?.lease.state ?? ''}:${row.issued?.lease.failure ?? ''}:${String(row.issued?.lease.expires ?? '')}`;
+
 /** A credential the host can read, of a plugin that runs: a person may bind it to a slot of a connection, an issued one as much as one that was entered. */
 const bindable = (row: Row): boolean => row.form === 'credential' && row.pluginRunning;
 
@@ -200,6 +203,9 @@ export function Detail({ row, store, onEntry, onBind }: DetailProps) {
     setAsked(undefined);
     setFailure(undefined);
   };
+
+  // The host's refusal of Ask again, which has no sheet to be said in: it is said under the actions, where the button was pressed, for the credential it was pressed on and while its lease stands as it did. Pressing again puts it away.
+  const [refusal, setRefusal] = useState<{ readonly key: string; readonly mark: string; readonly text: string } | undefined>(undefined);
 
   // Choosing a credential from the detail's own lists (an input, an issued credential that reads this one) replaces the detail, and the control that was chosen goes with it: the focus moves to the detail, which has a name, so that a keyboard user is not left on nothing.
   const detailRef = useRef<HTMLElement>(null);
@@ -269,7 +275,14 @@ export function Detail({ row, store, onEntry, onBind }: DetailProps) {
                 <Button
                   size="compact"
                   onClick={() => {
-                    void store.askAgain(row.plugin, row.id);
+                    const { key, plugin, id } = row;
+                    const mark = leaseMark(row);
+                    setRefusal(undefined);
+                    void store.askAgain(plugin, id).then((why) => {
+                      if (why !== undefined) {
+                        setRefusal({ key, mark, text: why });
+                      }
+                    });
                   }}
                 >
                   {ISSUED.again}
@@ -307,6 +320,11 @@ export function Detail({ row, store, onEntry, onBind }: DetailProps) {
                 </Button>
               ) : null}
             </Stack>
+          ) : null}
+          {refusal?.key === row.key && refusal.mark === leaseMark(row) ? (
+            <Notice tone="error" title={ISSUED.outcome.refused.again} live="alert" data-cu-part="ask-refused">
+              {refusal.text}
+            </Notice>
           ) : null}
           <Facts row={row} />
           {row.attention && row.note !== '' ? <Notice tone={row.face.role === 'error' ? 'error' : 'warning'}>{row.note}</Notice> : null}

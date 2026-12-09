@@ -239,13 +239,13 @@ export function requestOf(issuer: IssuerFacts, draft: IssuedDraft): WireIssuedRe
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// How it ended, in the words of the main area.
+// How it ended, in the words of the window's short confirmation.
 
-/** What the main area says when the host kept the recipe: nothing is issued yet. */
-export const createdOutcome = (): ChangeOutcome => ({ tone: 'info', ...ISSUED.outcome.created });
+/** What the window says when the host kept the recipe: nothing is issued yet. */
+export const createdOutcome = (): ChangeOutcome => ({ severity: 'success', ...ISSUED.outcome.created });
 
-/** What the main area says of asking the issuer again: the host says whether it had stopped asking. */
-export const askedOutcome = (reset: boolean): ChangeOutcome => ({ tone: 'info', ...(reset ? ISSUED.outcome.asked : ISSUED.outcome.notStopped) });
+/** What the window says of asking the issuer again: the host says whether it had stopped asking. Where it asked, it is under way: the lease is the issuer's to answer. */
+export const askedOutcome = (reset: boolean): ChangeOutcome => ({ severity: 'info', ...(reset ? ISSUED.outcome.asked : ISSUED.outcome.notStopped) });
 
-/** What the main area says when the host refused to ask again, with its own sentence. */
-export const refusedAskOutcome = (text: string): ChangeOutcome => ({ tone: 'error', title: ISSUED.outcome.refused.again, line: text });
+/** What the window says when the host refused to ask again, with its own sentence. There is no sheet to say it in. */
+export const refusedAskOutcome = (text: string): ChangeOutcome => ({ severity: 'error', title: ISSUED.outcome.refused.again, line: text });

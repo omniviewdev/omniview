@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { ConnectionsState } from '../../plugins/host/connections';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
 import { pageMemoryOf } from '../../plugins/host/pageMemory';
+import { useMaybeNotices } from '../notices/context';
 import { BindSheet, type BindMode } from './BindSheet';
 import type { CredentialsClient } from './core/types';
 import { ENTRY, PAGE } from './core/words';
@@ -17,7 +18,7 @@ import { StatePanel } from './StatePanel';
 import { createCredentialsStore, type ConnectionSource, type Schedule } from './store';
 
 // The Credentials page of the host: every credential of every credential-capable plugin, the ones that were entered and the ones a plugin issues, what state each is in, and which connections use it. The list is the host's list page, with the filter bar the
-// plugins' resource lists have, and the detail is the quick-view panel of the window's other pages; when there is no list to draw (the store cannot be used, nothing is there yet, a change of a binding just ended) the main area is one centred panel and the detail goes. This page READS, RESETS the store behind a typed confirmation where only a reset ends its state, and changes one credential at a time behind a form or a
+// plugins' resource lists have, and the detail is the quick-view panel of the window's other pages; when there is no list to draw (the store cannot be used, nothing is there yet) the main area is one centred panel and the detail goes. This page READS, RESETS the store behind a typed confirmation where only a reset ends its state, and changes one credential at a time behind a form or a
 // confirmation of its own (enter, replace, rename, delete) and one binding at a time behind the form of its own (bind, change, clear: it applies at the next start unless the person chooses to restart the connection): no secret comes back from the host (the service answers metadata only; what a person types goes in the one call that keeps it). The page keeps its store (`store.ts`) for as long as the tab lives, and the store listens
 // to the host only while the page is on screen.
 
@@ -37,7 +38,18 @@ const NONE: ConnectionsState = { loaded: true, failed: false, connections: [] };
 const NO_CONNECTIONS: ConnectionSource = { subscribe: () => () => undefined, getSnapshot: () => NONE, refresh: async () => undefined };
 
 function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps & { readonly deps: CredentialsPageDeps }) {
-  const [store] = useState(() => createCredentialsStore({ client: deps.client, connections: connections?.store ?? NO_CONNECTIONS, schedule: deps.schedule }));
+  // How a change the host made ended is said in a short confirmation, a toast of the window's own: the sheet closes and the list and the header stay as they were. The window's notices are one object for as long as the window lives, and the store is made once with them.
+  const notices = useMaybeNotices();
+  const [store] = useState(() =>
+    createCredentialsStore({
+      client: deps.client,
+      connections: connections?.store ?? NO_CONNECTIONS,
+      schedule: deps.schedule,
+      announce: (outcome) => {
+        notices?.store.notify({ severity: outcome.severity, title: outcome.title, detail: outcome.line, initiator: 'user' });
+      },
+    }),
+  );
   const snapshot = useCredentials(store);
   const memory = useMemo(() => pageMemoryOf(tabs, tabId), [tabs, tabId]);
   const [asking, setAsking] = useState(false);
@@ -78,7 +90,7 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
       ) : (
         <>
           <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
-            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} covered={dialog || entry !== undefined || binding !== undefined || issuing} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onIssued={openIssued} onConnections={showConnections} />}
+            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onIssued={openIssued} onConnections={showConnections} />}
           </div>
           {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} />}
         </>

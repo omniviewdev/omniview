@@ -46,9 +46,9 @@ if (held !== null) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// The window: its plugin store over the plugins of the world (interfaces that load at once), and its connections over a fake host.
+// The window: its plugin store over the plugins of the world (interfaces that load at once), and its connections over a fake host. A plugin that lists its capabilities and not `ui` has no interface and no entry in the rail (`describePlugins`), so these list it.
 
-const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => ({ id: plugin.id, origin: 'external', enabled: true, phase: 'Running', metadata: { name: plugin.name, version: '1.0.0' }, capabilities: ['credential'] }));
+const installed: readonly InstalledPlugin[] = world.plugins.map((plugin) => ({ id: plugin.id, origin: 'external', enabled: true, phase: 'Running', metadata: { name: plugin.name, version: '1.0.0' }, capabilities: ['credential', 'ui'] }));
 const loader: LoaderDeps = {
   importBundle: async (id) => ({ contributionV1: acme({ plugin: { name: id }, rail: { icon: 'box' } }) }),
   clearBundle: () => undefined,
