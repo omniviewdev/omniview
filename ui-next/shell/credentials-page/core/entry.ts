@@ -1,5 +1,5 @@
 import { BOUNDS, plain } from './text';
-import type { ChangeOutcome, WireDeclarations, WireType } from './types';
+import type { ChangeOutcome, WireChoice, WireDeclarations, WireType } from './types';
 import { fieldLabel, inSentence, typeTitle } from './titles';
 import { DELETE, ENTRY, FORM } from './words';
 
@@ -49,8 +49,11 @@ export type EntryType = {
   readonly fields: readonly EntryField[];
 };
 
-/** A slot of the plugin's connections, by the name the host's calls name it, and the ids of the types it takes exactly. */
-export type SlotDeclaration = { readonly name: string; readonly accepts: readonly string[] };
+/**
+ * A slot of the plugin's connections, by the name the host's calls name it, and the ids of the types it takes exactly, with the words its plugin declares for it (`credential.presentation.v1`): what a person calls it (its name where the plugin states no title) and one line that
+ * says what it is for, or empty. The name is what the host is asked by; the title is only ever drawn.
+ */
+export type SlotDeclaration = { readonly name: string; readonly accepts: readonly string[]; readonly title: string; readonly description: string };
 
 export type Declared = { readonly types: readonly EntryType[]; readonly slots: readonly SlotDeclaration[]; readonly maxLabel: number };
 
@@ -75,13 +78,13 @@ function slotsOf(wire: WireDeclarations | null | undefined): readonly SlotDeclar
     }
 
     seen.add(name);
-    return [{ name, accepts: [...new Set((slot.accepts ?? []).slice(0, MAX_ACCEPTS).map((id) => plain(id, BOUNDS.type)).filter((id) => id !== ''))] }];
+    return [{ name, accepts: [...new Set((slot.accepts ?? []).slice(0, MAX_ACCEPTS).map((id) => plain(id, BOUNDS.type)).filter((id) => id !== ''))], title: plain(slot.title, SAY.title) || name, description: plain(slot.description, SAY.description) }];
   });
 }
 
 /** The bounds of what a plugin may declare for a person to read, which are the SDK's (`credential.presentation.v1`): the page keeps the same, and cuts what is beyond them. */
-const SAY = { title: 64, label: 64, description: 256, help: 256, placeholder: 128, initial: 256, value: 128, group: 64 } as const;
-const MAX_CHOICES = 32;
+export const SAY = { title: 64, label: 64, description: 256, help: 256, placeholder: 128, initial: 256, value: 128, group: 64 } as const;
+export const MAX_CHOICES = 32;
 const MAX_GROUPS = 8;
 
 /**
@@ -107,6 +110,14 @@ export function inLabels(text: string, fields: readonly EntryField[]): string {
   return text.replace(quoted, (found) => said.get(found) ?? found);
 }
 
+/** The values a person may pick for a field or a parameter, each with the name a form shows for it: bounded and cleaned, and none without a value. */
+export function choicesOf(wire: readonly WireChoice[] | null | undefined): readonly EntryChoice[] {
+  return (wire ?? []).slice(0, MAX_CHOICES).flatMap((choice): EntryChoice[] => {
+    const value = plain(choice.value, SAY.value);
+    return value === '' ? [] : [{ value, label: plain(choice.label, SAY.label) || value }];
+  });
+}
+
 function fieldsOf(fields: WireType['fields'] | null | undefined): readonly EntryField[] {
   return distinct((fields ?? []).slice(0, MAX_FIELDS).flatMap((field): EntryField[] => {
     const name = plain(field.name, BOUNDS.slot);
@@ -116,10 +127,7 @@ function fieldsOf(fields: WireType['fields'] | null | undefined): readonly Entry
 
     // A default and choices belong to a control that a secret or a multiline field has not: the page keeps none for one, whatever it was told.
     const plainField = !field.secret && !field.multiline;
-    const choices = !plainField ? [] : (field.choices ?? []).slice(0, MAX_CHOICES).flatMap((choice): EntryChoice[] => {
-      const value = plain(choice.value, SAY.value);
-      return value === '' ? [] : [{ value, label: plain(choice.label, SAY.label) || value }];
-    });
+    const choices = plainField ? choicesOf(field.choices) : [];
     return [{
       name,
       label: plain(field.label, SAY.label) || fieldLabel(name),

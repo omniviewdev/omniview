@@ -1,5 +1,5 @@
 import { slotsFor } from './bindings';
-import type { SlotDeclaration } from './entry';
+import { choicesOf, SAY, type EntryChoice, type SlotDeclaration } from './entry';
 import { BOUNDS, countOf, plain } from './text';
 import type { ChangeOutcome, Row, WireCandidate, WireIssuedRequest, WireIssuer } from './types';
 import { ISSUED } from './words';
@@ -7,19 +7,42 @@ import { ISSUED } from './words';
 // What the page makes of the issuers the plugins declare and the candidates an issuer offers, and what it checks of a recipe before it asks the host to keep one. Every text here is a plugin's own (the issuer's id, its parameters and inputs, a candidate's label, provenance,
 // tier and claims): it is bounded and cleaned before it enters the page, and is drawn as text and nothing else. The host checks the same again and has the last word.
 
+/**
+ * A typed parameter of an issuer, with the words its plugin declares for it (`credential.presentation.v1`): what a person calls it (its name where the plugin states no label), one line that says what to enter, an example (shown where the field is empty and never sent), what the form
+ * starts it with, where it stands in the form (from 1: those that state an order come first, the lowest first; 0 is none) and the values it offers, none for a parameter that offers none. A parameter is a setting, never a secret and never several lines.
+ */
+export type IssuerParameter = {
+  readonly name: string;
+  readonly required: boolean;
+  readonly format: string;
+  readonly label: string;
+  readonly help: string;
+  readonly placeholder: string;
+  readonly initial: string;
+  readonly order: number;
+  readonly choices: readonly EntryChoice[];
+};
+
+/** An input of an issuer: the credential of the issuer's plugin it reads, by the name it declares it by, the ids of the types it takes, and what a person calls it (its name where its plugin states no title) and what it is for, in one line or none. */
+export type IssuerInput = { readonly name: string; readonly accepts: readonly string[]; readonly title: string; readonly description: string };
+
 /** An issuer a running plugin declares, as the page holds it. `reason` is empty for one the host serves. */
 export type IssuerFacts = {
   /** The issuer's identity: its plugin and its id. */
   readonly key: string;
   readonly plugin: string;
   readonly issuer: string;
+  /** What a person calls the issuer: the title its plugin declares for it, else its id. */
+  readonly title: string;
+  /** One line that says what the issuer does, or empty. */
+  readonly description: string;
   /** The id of the type of credential it makes. */
   readonly produces: string;
   readonly serving: boolean;
   /** Why the host does not serve it: `asks-a-person`, `revokes`, or `unknown` for a word of a newer host; empty when it is served. */
   readonly reason: string;
-  readonly parameters: ReadonlyArray<{ readonly name: string; readonly required: boolean; readonly format: string }>;
-  readonly inputs: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] }>;
+  readonly parameters: readonly IssuerParameter[];
+  readonly inputs: readonly IssuerInput[];
 };
 
 /** One thing an issuer offers to make a credential of. */
@@ -51,7 +74,10 @@ const names = <T extends { readonly name: string }>(list: readonly T[]): readonl
   });
 };
 
-/** The issuers the host listed, in its order, one for each plugin and id, each with its parameters and inputs once by name. */
+/** The parameters of an issuer in the order a form shows them: those that state an order first, the lowest first, then the others in the order they were declared. */
+const inOrder = (list: readonly IssuerParameter[]): readonly IssuerParameter[] => [...list.filter((parameter) => parameter.order > 0).sort((a, b) => a.order - b.order), ...list.filter((parameter) => parameter.order === 0)];
+
+/** The issuers the host listed, in its order, one for each plugin and id, each with its parameters and inputs once by name and the words its plugin declares for them. */
 export function issuersOf(wire: readonly WireIssuer[] | null | undefined): readonly IssuerFacts[] {
   const seen = new Set<string>();
   return (wire ?? []).slice(0, MAX_ISSUERS).flatMap((entry): IssuerFacts[] => {
@@ -68,11 +94,40 @@ export function issuersOf(wire: readonly WireIssuer[] | null | undefined): reado
         key,
         plugin,
         issuer,
+        title: plain(entry.title, SAY.title) || issuer,
+        description: plain(entry.description, SAY.description),
         produces: plain(entry.produces, BOUNDS.type),
         serving: entry.serving,
         reason: entry.serving ? '' : entry.reason === 'asks-a-person' || entry.reason === 'revokes' ? entry.reason : 'unknown',
-        parameters: names((entry.parameters ?? []).slice(0, MAX_NAMES).map((parameter) => ({ name: plain(parameter.name, BOUNDS.slot), required: parameter.required, format: plain(parameter.format, BOUNDS.type) }))),
-        inputs: names((entry.inputs ?? []).slice(0, MAX_NAMES).map((input) => ({ name: plain(input.name, BOUNDS.slot), accepts: (input.accepts ?? []).slice(0, MAX_ACCEPTS).map((id) => plain(id, BOUNDS.type)).filter((id) => id !== '') }))),
+        parameters: inOrder(
+          names(
+            (entry.parameters ?? []).slice(0, MAX_NAMES).map((parameter): IssuerParameter => {
+              const name = plain(parameter.name, BOUNDS.slot);
+              return {
+                name,
+                required: parameter.required,
+                format: plain(parameter.format, BOUNDS.type),
+                label: plain(parameter.label, SAY.label) || name,
+                help: plain(parameter.help, SAY.help),
+                placeholder: plain(parameter.placeholder, SAY.placeholder),
+                initial: plain(parameter.default, SAY.initial),
+                order: countOf(parameter.order),
+                choices: choicesOf(parameter.choices),
+              };
+            }),
+          ),
+        ),
+        inputs: names(
+          (entry.inputs ?? []).slice(0, MAX_NAMES).map((input): IssuerInput => {
+            const name = plain(input.name, BOUNDS.slot);
+            return {
+              name,
+              accepts: (input.accepts ?? []).slice(0, MAX_ACCEPTS).map((id) => plain(id, BOUNDS.type)).filter((id) => id !== ''),
+              title: plain(input.title, SAY.title) || name,
+              description: plain(input.description, SAY.description),
+            };
+          }),
+        ),
       },
     ];
   });

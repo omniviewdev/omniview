@@ -58,3 +58,15 @@ WebKit, 1440 x 900, Void, the parts page: `CUG-assets/kit/ChoiceCards-<Example>-
 
 - 2026-12-09: worktree made from `origin/main`, packages built; the study, the owner's screenshots of the earlier app and `docs/ui-next/AGENTS.md` read. The host and the kit are plugin-agnostic and the vocabulary guard (`packages/kit/eslint/vocabulary.mjs`) refuses the Kubernetes words in `ui-next/` and the kit, so the study's Kubernetes group and kinds are named for what they are (a cluster's API) and a declared category the page has no word for is titled by its id read as words.
 - 2026-12-09: PR 1 written (kit): `ChoiceCards`, two glyphs, examples, tests, the form probe's `choicecards` section and eight negative controls, docs guidance, API report.
+
+## PR 2 (declared words): work in progress, saved on `wip/credentials-declared-words`
+
+Not finished and not a pull request: the branch does not type-check yet (the tests that build a `SlotDeclaration` by hand need its two new members, and the store tests' call sequences gain the declarations reads). Done: `core/types.ts` (`WireDeclarations.slots` and `WireIssuer` carry the declared title, description, and each parameter's label, help, example, default, order and choices; `UsedBy.slotTitle`, `InputUse.title`, `ReadBy.inputTitle`, `Row.issuerTitle`), `core/entry.ts` (`SlotDeclaration` has `title` (its name where none is declared) and `description`; `choicesOf`, `SAY` and `MAX_CHOICES` are exported), `core/issuers.ts` (`IssuerFacts` has `title`, `description`, `IssuerParameter[]` in the order a form shows them, `IssuerInput[]`), `core/presentation.ts` (`Presentation`, `NO_WORDS`, `presentationOf(declared, issuers)`: the declared words first, the page's own after, the id or name last).
+
+Left, in this order:
+
+1. `core/model.ts`: thread a `Presentation` (default `NO_WORDS`) through `rowsOfAll`, `rowsOf`, `credentialRow`, `bindingUse`, `usesOf`, `chainOf` and `inputsOf`: `typeWord` from `typeTitle`, `UsedBy.slotTitle`, `InputUse.title`, `ReadBy.inputTitle`, `Row.issuerTitle`.
+2. `store.ts`: keep `declared` (by plugin) and the issuer list; read them for every running plugin in `readAll` before the lists (store usable, or a person asked) and in `readInventory` (store usable), so a plugin that starts is read; `presentationOf` them; pass it to `rowsOfAll`; the snapshot gets `declared(plugin)` and `declaredAll`. `hooks.ts` `useSlotDeclarations` goes (ConnectionsView and IssuedSheet read the snapshot's).
+3. `core/slots.ts`, `SlotDetail.tsx`, `ConnectionsList.tsx`, `catalog.ts`: the slot by its title (column, filter, search), what it takes by type titles, its description.
+4. `Detail.tsx` (the issuer's title in Lease, input and slot titles in Inputs and Used by), `BindSheet.tsx` (slot options and fact by title), `IssuedSheet.tsx` (issuer by title with its line, each setting by label with its help, example, default, choices and order, each input by title).
+5. `testing.ts`: slot and issuer presentation in the `presented` world, and the probe's `presented` scene reads the list, the detail, the slots, the issuer sheet and the bind sheet; tests for each.

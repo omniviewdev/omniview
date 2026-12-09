@@ -92,13 +92,13 @@ export type WireType = {
   readonly groups?: ReadonlyArray<{ readonly name: string; readonly title: string; readonly collapsed: boolean }> | null | undefined;
 };
 
-/** What `GetCredentialDeclarations` answers of a plugin: the plugin, the types a person may enter, each with its fields and the words a form shows for them, the slots of its connections, each with the ids of the types it takes, and the longest label the host keeps, in bytes. `reason` says why there are no types while the plugin is not loaded. */
+/** What `GetCredentialDeclarations` answers of a plugin: the plugin, the types a person may enter, each with its fields and the words a form shows for them, the slots of its connections, each with the ids of the types it takes and the title and line its plugin declares for it, and the longest label the host keeps, in bytes. `reason` says why there are no types while the plugin is not loaded. */
 export type WireDeclarations = {
   readonly plugin?: string | undefined;
   readonly reason: string;
   readonly maxLabelBytes: number;
   readonly types: readonly WireType[];
-  readonly slots?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null }> | null | undefined;
+  readonly slots?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null; readonly title?: string | undefined; readonly description?: string | undefined }> | null | undefined;
 };
 
 /** When a change of a binding reaches a connection that runs: at its next start, or now, which stops it and starts it again (`BindingApplyMode`). */
@@ -111,15 +111,30 @@ export type WireBindingResult = {
   readonly restart?: unknown;
 };
 
-/** An issuer a running plugin declares (`ListCredentialIssuers`): the type it makes, whether the host serves it and why not, the typed parameters it declares and the credentials it reads (its inputs). All of it is the plugin's own text. */
+/**
+ * An issuer a running plugin declares (`ListCredentialIssuers`): the type it makes, whether the host serves it and why not, the typed parameters it declares and the credentials it reads (its inputs), with the words its plugin declares for each (`credential.presentation.v1`:
+ * a title and a line for the issuer and each input, a label, a line, an example, a default, an order and the values it offers for each parameter). All of it is the plugin's own text; each is empty where the plugin states none.
+ */
 export type WireIssuer = {
   readonly plugin: string;
   readonly issuer: string;
   readonly produces: string;
   readonly serving: boolean;
   readonly reason: string;
-  readonly parameters?: ReadonlyArray<{ readonly name: string; readonly required: boolean; readonly format: string }> | null | undefined;
-  readonly inputs?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null }> | null | undefined;
+  readonly title?: string | undefined;
+  readonly description?: string | undefined;
+  readonly parameters?: ReadonlyArray<{
+    readonly name: string;
+    readonly required: boolean;
+    readonly format: string;
+    readonly label?: string | undefined;
+    readonly help?: string | undefined;
+    readonly placeholder?: string | undefined;
+    readonly default?: string | undefined;
+    readonly order?: number | undefined;
+    readonly choices?: readonly WireChoice[] | null | undefined;
+  }> | null | undefined;
+  readonly inputs?: ReadonlyArray<{ readonly name: string; readonly accepts: readonly string[] | null; readonly title?: string | undefined; readonly description?: string | undefined }> | null | undefined;
 };
 
 /** One thing an issuer offers to make a credential of (`ListCredentialCandidates`), as the issuer describes it: text of the plugin's, held to printable text by the SDK. It holds no material. */
@@ -266,6 +281,8 @@ export type ConnectionNames = {
 export type UsedBy = {
   readonly connection: string;
   readonly slot: string;
+  /** What a person calls the slot: its plugin's title for it, else its name; empty for a damaged record of a connection's bindings, which has none. */
+  readonly slotTitle: string;
   readonly known: 'listed' | 'unlisted' | 'unread';
   readonly name: string;
   readonly face: Face | undefined;
@@ -283,6 +300,8 @@ export type UsedBy = {
 export type InputUse = {
   /** The name the issuer declares the input by. */
   readonly name: string;
+  /** What a person calls the input: its issuer's title for it, else its name. */
+  readonly title: string;
   readonly known: 'listed' | 'missing' | 'unread';
   /** The key of the credential's row, when it is listed; empty otherwise. */
   readonly key: string;
@@ -293,8 +312,8 @@ export type InputUse = {
   readonly rejected: boolean;
 };
 
-/** An issued credential that reads a credential through one of its inputs: a row of its own (`key`). */
-export type ReadBy = { readonly key: string; readonly label: string; readonly input: string; readonly face: Face };
+/** An issued credential that reads a credential through one of its inputs: a row of its own (`key`). `inputTitle` is what a person calls the input: its issuer's title for it, else its name. */
+export type ReadBy = { readonly key: string; readonly label: string; readonly input: string; readonly inputTitle: string; readonly face: Face };
 
 /** How the last attempt to make a lease failed, or why the host stopped asking: a word, and one line of what is at fault and what helps. */
 export type FailureWords = { readonly label: string; readonly line: string };
@@ -334,6 +353,8 @@ export type Row = {
   readonly issued: IssuedFacts | undefined;
   /** The plugin whose issuer makes an issued credential, by the name its manifest gives (the id where it is not a plugin the page lists). Empty for a credential that is not issued. */
   readonly issuerName: string;
+  /** What a person calls the issuer of an issued credential: its plugin's title for it, else its id. Empty for a credential that is not issued. */
+  readonly issuerTitle: string;
 };
 
 export type PanelTone = 'info' | 'warning' | 'error';
