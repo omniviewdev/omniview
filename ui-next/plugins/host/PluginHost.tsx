@@ -111,7 +111,7 @@ import { openExternal } from './openExternal';
 import { portNamesOf } from './portNames';
 import { windowActivation, type PortForwardNetwork, type PortForwarding } from './portForward';
 import { useGuardedHeader } from './pageFailures';
-import { pageMemoryOf, type TabPageMemory } from './pageMemory';
+import { usePageMemory, type TabPageMemory } from './pageMemory';
 import { ownData } from './detailScope';
 import { askedRecord } from './inspectRecord';
 import { Inspectors } from './inspectors';
@@ -419,7 +419,7 @@ type WarmupDeps = {
 };
 
 /** What opening a route is called to the tab model, by what showed the intent to open it: the `source` that `Contributions.complete` is asked with. */
-const OPENED_BY: Readonly<Record<IntentSource, string>> = { pointer: 'sidebar', focus: 'sidebar', palette: 'search', link: 'link' };
+const OPENED_BY: Readonly<Record<IntentSource, string>> = { pointer: 'sidebar', focus: 'sidebar', palette: 'search', link: 'link', 'link-focus': 'link' };
 
 /** What an intent that ends names: the prefetcher reads its key and nothing else. */
 const NOWHERE: Route = { plugin: '', contribution: '', params: NO_PARAMS };
@@ -1711,8 +1711,8 @@ function HostPage({ entries, route, tabId, location, pluginName, frames, names, 
   const handler = useMemo(() => createLinkHandler({ tabs, platform, plugin: route.plugin, connection, intent: (key, to, source, phase) => {
     intent(key, phase === 'on' ? to : undefined, source);
   } }), [tabs, platform, route.plugin, connection, intent]);
-  // What a page keeps is the tab's `pageState`: the same object for as long as the tab is, so the page's own hooks may depend on it.
-  const memory = useMemo(() => pageMemoryOf(tabs, tabId), [tabs, tabId]);
+  // What a page keeps is the `pageState` of the tab's entry it is drawn for (`usePageMemory`): the same object for as long as the page is, so the page's own hooks may depend on it. A page the tab left, held on screen while the next one loads, reads its own and writes nothing.
+  const memory = usePageMemory(tabs, tabId);
   const connectionSettings = useMemo(() => connectionSettingsOf(connectionsHosts), [connectionsHosts]);
   // A page of the host's own, in a boundary of its own so that a page that throws loses itself and nothing of the window.
   const hosted = hostPageOf(route);
@@ -2330,16 +2330,16 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
     userTabs.open({ route: pageRouteOf(railPlugin, target) }, { how: dispositionOf(event, { platform }), source: 'sidebar' });
   };
 
-  // The pointer rests on an entry of the sidebar, or the focus is on one (`on`), or neither is any more (`off`): the page the entry opens is warmed (`createWarmup`). The tree does not say which of the two it was, and the pointer's wait is the shorter of the two. An entry of a view
-  // of an extension, a connection or a group opens no page of the plugin.
-  const onSidebarIntent = (id: string, phase: 'on' | 'off'): void => {
+  // The pointer rests on an entry of the sidebar, or the focus is on one (`on`), or neither is any more (`off`): the page the entry opens is warmed (`createWarmup`). The tree says which of the two it was: the pointer's wait is the shorter of the two, and the two
+  // are intents of their own, so that the pointer that leaves does not end the one of the focus that stays. An entry of a view of an extension, a connection or a group opens no page of the plugin.
+  const onSidebarIntent = (id: string, phase: 'on' | 'off', source: 'pointer' | 'focus'): void => {
     let route: Route | undefined;
     if (phase === 'on' && railPlugin !== undefined && !mount.group?.leaves.some((leaf) => leaf.node.id === id)) {
       const target = targetOf(id);
       route = target?.kind === 'page' ? pageRouteOf(railPlugin, target) : undefined;
     }
 
-    host.warmup.intent(`sidebar:${id}`, route, 'pointer');
+    host.warmup.intent(`sidebar:${id}:${source}`, route, source);
   };
 
   // An open that names no connection waits for the list of connections when it has not come back (rule R4): the plugin is never opened on a connection nobody chose, and a press that comes first is answered when the list is known. A plugin that

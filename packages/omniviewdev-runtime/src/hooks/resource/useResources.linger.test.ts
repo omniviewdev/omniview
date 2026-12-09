@@ -54,7 +54,7 @@ beforeEach(() => {
   native.catalog.mockReset().mockResolvedValue({ provider: 'provider', revision: 'catalog-1', types: [{ type: 'items', displayName: 'Items' }] });
   native.resolveTarget.mockReset().mockResolvedValue({ targetId: 'target', target, authority: { continuity: 'connectionLocal', limitations: [] }, catalogRevision: 'catalog-1' });
   const snapshot = { viewGeneration: 'g1', records: new Map([['one', row]]), status: following, complete: true };
-  native.open.mockReset().mockImplementation(async () => ({ getSnapshot: () => snapshot, subscribe: () => () => {}, refresh: vi.fn(), close: vi.fn() }));
+  native.open.mockReset().mockImplementation(async () => ({ getSnapshot: () => snapshot, recordCount: () => snapshot.records.size, subscribe: () => () => {}, refresh: vi.fn(), close: vi.fn() }));
 });
 afterEach(async () => {
   cleanup();

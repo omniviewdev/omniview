@@ -34,14 +34,14 @@ export function createLinkHandler({ tabs, platform, plugin, connection, intent }
       // The model's answer is not the link's to report: a refusal (the plugin cannot serve it) or a window (there is none) changes nothing, and the page stays where it is.
       tabs.open({ route: { plugin, contribution: target.page, params: paramsOfTarget(target, connection) } }, { how: dispositionOf(activation, { platform }), source: 'link' });
     },
-    // The route a click would open, in the tab model's canonical form: one key for one route, whatever order its parameters were written in.
+    // The route a click would open, in the tab model's canonical form: one key for one route, whatever order its parameters were written in. The pointer and the focus hold the route apart, so that the pointer that leaves does not end the intent of the focus that stays, and the focus waits longer.
     onIntent:
       intent === undefined
         ? undefined
-        : (target, phase) => {
+        : (target, phase, how) => {
           const route = normaliseRoute({ plugin, contribution: target.page, params: paramsOfTarget(target, connection) });
           if (route !== undefined) {
-            intent(`link:${routeKeyOf(route)}`, route, 'link', phase);
+            intent(`link:${routeKeyOf(route)}:${how}`, route, how === 'focus' ? 'link-focus' : 'link', phase);
           }
         },
   };

@@ -2,9 +2,9 @@ import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
-import { pageMemoryOf } from '../../plugins/host/pageMemory';
+import { usePageMemory } from '../../plugins/host/pageMemory';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
-import { useLocation } from '../../shell/tabs/hooks';
+import { useDrawnPage, usePageLocation } from '../../shell/tabs/drawn';
 import { createGraphModel, type GraphModel, type GraphSnapshot } from '../core/model';
 import { sayOf, type Say } from '../core/present';
 import type { HistoryPort, KindsPort, Timers } from '../core/types';
@@ -19,7 +19,7 @@ import { VersionPane } from './VersionPane';
 
 // The Graph page: one model for each tab (`createGraphModel`), read with `useSyncExternalStore`, and three panes that draw what it says. Nothing here decides anything: the model keeps the request, reads, the states and the memory of the tab, and
 // `present.ts` turns a state into the sentences and banners; the panes lay out kit parts. The page follows its tab's route (`followsRoute`): a link, Back or Forward that changes the route's parameters is handed to the model, which writes
-// its own changes into the route.
+// its own changes into the route. It follows the route of the entry it is drawn for (`usePageLocation`): once the tab is at another page, the Graph page held on screen while that page loads follows nothing and writes nothing.
 
 /** What the page needs of the window besides the tab: the reads of the history, the names of the kinds, the setting that turns history on, and the clocks. The real ones are `index.ts`. */
 export type GraphPageDeps = {
@@ -60,9 +60,12 @@ function Details({ model, state, say, timeZone }: { readonly model: GraphModel; 
 type BodyProps = HostPageProps & { readonly deps: GraphPageDeps };
 
 function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyProps) {
-  const location = useLocation(tabs, tabId);
+  // The route of the entry this page was drawn for: a page the tab left, held on screen while the page it moved to loads, keeps its own and follows nothing.
+  const location = usePageLocation(tabs, tabId);
   const route = location?.route;
   const params = route === undefined || route.kind === 'extension-view' ? NO_PARAMS : route.params;
+  const memory = usePageMemory(tabs, tabId);
+  const drawn = useDrawnPage();
   const [model] = useState(() =>
     createGraphModel(
       {
@@ -70,8 +73,13 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyPro
         kinds: deps.kinds,
         connections: connections?.store,
         recorded: deps.recorded(),
-        // A change the person makes is written into the route: the entry stays for what refines the view (the time, the steps) and is a new one for what moves it (another resource, another connection), so Back goes where they were.
+        // A change the person makes is written into the route: the entry stays for what refines the view (the time, the steps) and is a new one for what moves it (another resource, another connection), so Back goes where they were. A page the tab has left writes
+        // nothing: the route is the page's the tab is at.
         writeRoute: (written, how) => {
+          if (drawn !== null && !drawn.current()) {
+            return;
+          }
+
           const next = { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: written };
           if (how === 'replace') {
             tabs.replace(tabId, next);
@@ -79,7 +87,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyPro
             tabs.navigate(tabId, { route: next }, { history: 'push', source: 'page' });
           }
         },
-        memory: pageMemoryOf(tabs, tabId),
+        memory,
         clock: deps.clock,
         timers: deps.timers,
         follower: deps.follower,

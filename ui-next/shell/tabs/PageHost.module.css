@@ -46,8 +46,9 @@
   }
 
   /*
-   * One page the slot draws. The page on screen is no box of its own, so the slot lays it out as it always did. A page that waits (the tab moved to it while the old page is held) is drawn over the old one, at its size and with the slot's own padding (the rules of `.content` above),
-   * and is neither seen nor reached: it lays out as it will once it is shown, and shows nothing until then.
+   * One page the slot draws. The page on screen is no box of its own, so the slot lays it out as it always did, in that page's layout: a page that is held keeps the layout it was drawn in. A page that waits (the tab moved to it while the old page is held) is drawn over
+   * the old one, at its size, padded as its own layout pads a slot (`data-layout` on the layer, the rules of `.content` above), and is neither seen nor reached: it lays out as it will once it is shown, and shows nothing until then. It is transparent as well as hidden: a
+   * part inside it can make itself visible again (the kit's pending reveal ends at `visibility: visible`), and no part inside can undo the opacity of the layer.
    */
   .layer {
     display: contents;
@@ -65,17 +66,18 @@
     padding: var(--ov-spacing-12);
     overflow: hidden;
     visibility: hidden;
+    opacity: 0;
     pointer-events: none;
   }
 
-  .content[data-layout='pane'] > .layer[data-page-layer='staged'],
-  .content[data-layout='frame'] > .layer[data-page-layer='staged'] {
+  .layer[data-page-layer='staged'][data-layout='pane'],
+  .layer[data-page-layer='staged'][data-layout='frame'] {
     display: flex;
     flex-direction: column;
     padding-block-end: 0;
   }
 
-  .content[data-layout='frame'] > .layer[data-page-layer='staged'] {
+  .layer[data-page-layer='staged'][data-layout='frame'] {
     padding-inline: 0;
   }
 }

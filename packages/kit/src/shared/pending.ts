@@ -90,11 +90,13 @@ export function usePendingVisible(pending: boolean, { delayMs = PENDING_DELAY_MS
     }, rest);
   }, [pending, delayMs, minVisibleMs]);
 
-  // The timer belongs to the machine, not to one run of the effect above (which would clear a holding timer when the wait ends): only an unmount clears it.
+  // The timer belongs to the machine, not to one run of the effect above (which would clear a holding timer when the wait ends): only the effects going away clear it. An unmount does, and so does a hidden tab (`Activity` cleans
+  // its effects up and keeps its state): what was shown goes with the machine, so a tab that is shown again draws no indicator of a wait that ended meanwhile, and a wait that goes on counts its delay again.
   useEffect(
     () => () => {
       clearTimeout(machine.current.timer);
       machine.current.phase = 'idle';
+      setVisible(false);
     },
     [],
   );

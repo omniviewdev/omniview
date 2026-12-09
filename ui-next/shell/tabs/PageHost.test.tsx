@@ -1,10 +1,15 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import postcss from 'postcss';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { KeepAlive, TabRoute } from '../core/tabs';
+import type { KeepAlive, TabRoute, TabsStore } from '../core/tabs';
 import { boot, cloudPage } from '../core/tabs/testing';
 import { Shell } from '../Shell';
+import { useDrawnPage, usePageLocation, type DrawnPage } from './drawn';
 import { PAGE_HOLD_MS, useReportSettled } from './settle';
 
 // The page host draws the pages of the tabs the model says are mounted. Every page here is the same invented one, keyed by the page it was opened for: a counter with state, and an
@@ -12,6 +17,22 @@ import { PAGE_HOLD_MS, useReportSettled } from './settle';
 
 const log: string[] = [];
 const ticks: Record<string, number> = {};
+
+// The page host's stylesheet, as text: jsdom lays nothing out and paints nothing, so what it says of a page is asserted here and what the browser paints from it is the probes' (as the kit does, `pendingMotion.test.ts`).
+const css = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'PageHost.module.css'), 'utf8');
+
+/** The declarations the stylesheet gives `selector`, from every rule that names it, the later winning. */
+function declared(selector: string): Readonly<Record<string, string>> {
+  const found: Record<string, string> = {};
+  postcss.parse(css).walkRules((rule) => {
+    if (rule.selectors.includes(selector)) {
+      rule.walkDecls((declaration) => {
+        found[declaration.prop] = declaration.value;
+      });
+    }
+  });
+  return found;
+}
 
 function pageName(route: TabRoute): string {
   if (route.kind === 'extension-view') {
@@ -495,24 +516,60 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     return <p data-probe={name}>{`page ${name}`}</p>;
   }
 
-  function hold(settleAfter: Readonly<Record<string, number | undefined>> = {}, options: { readonly pageKey?: Parameters<typeof Shell>[0]['pageKey']; readonly layout?: 'document' | 'pane' } = {}) {
+  // What a page is told of where it was drawn (`usePageLocation`), and the page host's answer to whether the tab is at it (`useDrawnPage`), as each page's last commit had them, by the page's name.
+  const drawnBy = new Map<string, DrawnPage | null>();
+  function Place({ store, id }: { readonly store: TabsStore; readonly id: string }) {
+    const drawn = useDrawnPage();
+    const location = usePageLocation(store, id);
+    const name = location === undefined ? '' : pageName(location.route);
+    useLayoutEffect(() => {
+      drawnBy.set(name, drawn);
+    });
+    return <i data-place={name} />;
+  }
+
+  type Layout = 'document' | 'pane' | 'frame' | 'split';
+  type HoldOptions = { readonly pageKey?: Parameters<typeof Shell>[0]['pageKey']; readonly layout?: Layout; readonly layouts?: Readonly<Record<string, Layout>> };
+
+  // The window as the product's host draws it: what it registers follows the tab on screen, in the render that moves the tab (`layouts`: the layout of each page, by its name).
+  function Window({ store, settleAfter, options }: { readonly store: TabsStore; readonly settleAfter: Readonly<Record<string, number | undefined>>; readonly options: HoldOptions }) {
+    const location = useSyncExternalStore(store.subscribe, () => {
+      const state = store.getSnapshot();
+      return state.active === null ? undefined : state.tabs[state.active]?.location;
+    });
+    const layout = options.layouts === undefined || location === undefined ? options.layout : options.layouts[pageName(location.route)];
+    return (
+      <Shell
+        registration={{ plugin: { name: 'Cloud' }, ...(layout ? { layout } : {}) }}
+        tabs={store}
+        renderPage={({ id, location: at }) => (
+          <>
+            <Loading name={pageName(at.route)} settleAfter={settleAfter[pageName(at.route)]} />
+            <Place store={store} id={id} />
+          </>
+        )}
+        {...(options.pageKey ? { pageKey: options.pageKey } : {})}
+        empty={null}
+      />
+    );
+  }
+
+  function hold(settleAfter: Readonly<Record<string, number | undefined>> = {}, options: HoldOptions = {}) {
     vi.useFakeTimers();
     marks.length = 0;
+    drawnBy.clear();
     const h = boot({ home: false });
     const ids = h.openAll(['alpha', 'other']);
     const [id, other] = ids;
     moving = id ?? '';
     h.store.goto(1);
-    render(
-      <Shell
-        registration={{ plugin: { name: 'Cloud' }, ...(options.layout ? { layout: options.layout } : {}) }}
-        tabs={h.store}
-        renderPage={({ location }) => <Loading name={pageName(location.route)} settleAfter={settleAfter[pageName(location.route)]} />}
-        {...(options.pageKey ? { pageKey: options.pageKey } : {})}
-        empty={null}
-      />,
-    );
-    return { h, id: id ?? '', other: other ?? '' };
+    const view = render(<Window store={h.store} settleAfter={settleAfter} options={options} />);
+    // The window drawn again with what the host gives it then: a host gives a new `pageKey` on each render.
+    const redraw = (next: HoldOptions) => {
+      view.rerender(<Window store={h.store} settleAfter={settleAfter} options={next} />);
+    };
+
+    return { h, id: id ?? '', other: other ?? '', redraw };
   }
 
   // What the tab that moves draws: its own slot, since the other tab's page is in the document too.
@@ -693,16 +750,44 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(probe('albatross')).not.toBeNull();
   });
 
-  it('holds when the tab is reloaded: the page is drawn again beside the old one', () => {
+  it('does not hold when the tab is reloaded: the page is drawn again from scratch, in its place and alone', () => {
     const { h, id } = hold({ alpha: undefined });
     act(() => {
       h.store.reload(id);
     });
 
-    expect(layer('held')?.querySelector('[data-probe="alpha"]')).not.toBeNull();
-    expect(layer('staged')?.querySelector('[data-probe="alpha"]')).not.toBeNull();
-    wait(PAGE_HOLD_MS);
+    expect(layer('held')).toBeNull();
+    expect(layer('staged')).toBeNull();
     expect(slotOfMoving()?.querySelectorAll('[data-probe="alpha"]')).toHaveLength(1);
+    expect(marks).toEqual(['on alpha', 'off alpha', 'on alpha']);
+  });
+
+  it('does not hold when the page key changes and the route does not (the page\'s plugin came ready): the page is drawn again in its place, never beside itself', () => {
+    let ready = false;
+    const pageKey = ({ location }: { readonly location: { readonly key: string } }) => `${location.key}${ready ? '|ready' : ''}`;
+    const { redraw } = hold({ alpha: undefined }, { pageKey });
+    ready = true;
+    redraw({ pageKey: (tab) => pageKey(tab) });
+
+    expect(layer('held')).toBeNull();
+    expect(layer('staged')).toBeNull();
+    expect(slotOfMoving()?.querySelectorAll('[data-probe="alpha"]')).toHaveLength(1);
+    expect(marks).toEqual(['on alpha', 'off alpha', 'on alpha']);
+  });
+
+  it('keeps holding when the page that waits is drawn again for its own route (a reload while it loads), and keeps the first deadline', () => {
+    const { h, id } = hold({ beta: undefined });
+    go(h, id, 'beta');
+    wait(100);
+    act(() => {
+      h.store.reload(id);
+    });
+
+    expect(layer('held')).toContainElement(probe('alpha'));
+    expect(layer('staged')).toContainElement(probe('beta'));
+    wait(PAGE_HOLD_MS - 100);
+    expect(layer('held')).toBeNull();
+    expect(layer('shown')).toContainElement(probe('beta'));
   });
 
   it('leaves the offset of the region where it was while it holds, and puts the new page at the top when it shows it', () => {
@@ -719,10 +804,91 @@ describe('holding the page a tab leaves while the page it moves to loads', () =>
     expect(top).toBe(0);
   });
 
+  it('leaves the offset of the region where it was while it holds, though the page it moves to has another layout', () => {
+    const { h, id } = hold({ beta: undefined }, { layouts: { alpha: 'document', beta: 'pane', other: 'document' } });
+    const region = document.querySelector<HTMLElement>('[data-shell-part="page"]')!;
+    let top = 0;
+    Object.defineProperty(region, 'scrollTop', { configurable: true, get: () => top, set: (value: number) => (top = value) });
+    top = 240;
+    fireEvent.scroll(region);
+
+    go(h, id, 'beta');
+    expect(top).toBe(240);
+    wait(PAGE_HOLD_MS);
+    expect(top).toBe(0);
+  });
+
+  it('keeps the layout of the page it holds on its slot and on the region, and lays out the page that waits in that page\'s own', () => {
+    const { h, id } = hold({ beta: undefined }, { layouts: { alpha: 'document', beta: 'pane', other: 'document' } });
+    const region = document.querySelector<HTMLElement>('[data-shell-part="page"]');
+    go(h, id, 'beta');
+
+    expect(slotOfMoving()).toHaveAttribute('data-layout', 'document');
+    expect(region).toHaveAttribute('data-layout', 'document');
+    expect(region).toHaveProperty('tabIndex', 0);
+    expect(layer('staged')).toHaveAttribute('data-layout', 'pane');
+    wait(PAGE_HOLD_MS);
+    expect(slotOfMoving()).toHaveAttribute('data-layout', 'pane');
+    expect(region).toHaveAttribute('data-layout', 'pane');
+    expect(region).not.toHaveAttribute('tabindex');
+  });
+
+  it('keeps the island clear while it holds a page that draws its own islands, and only while it does', () => {
+    const { h, id } = hold({ beta: undefined, gamma: undefined }, { layouts: { alpha: 'pane', beta: 'pane', gamma: 'split', other: 'pane' } });
+    const island = screen.getByRole('main');
+    go(h, id, 'gamma');
+    expect(island).not.toHaveAttribute('data-split');
+    wait(PAGE_HOLD_MS);
+    expect(island).toHaveAttribute('data-split');
+
+    go(h, id, 'beta');
+    expect(layer('held')).toContainElement(probe('gamma'));
+    expect(island).toHaveAttribute('data-split');
+    wait(PAGE_HOLD_MS);
+    expect(island).not.toHaveAttribute('data-split');
+  });
+
   it('keeps no layer of its own for the page that is not held: one page, one element, as the page host always drew it', () => {
     hold({});
 
     expect(layer('shown')).toContainElement(probe('alpha'));
     expect(slotOfMoving()?.querySelectorAll('[data-page-layer]')).toHaveLength(1);
+  });
+
+  it('gives each page the location it was drawn for: the page the tab left reads its own while it is held, and the page that waits reads the new one', () => {
+    const { h, id } = hold({ beta: undefined });
+    go(h, id, 'beta');
+
+    expect(layer('held')?.querySelector('[data-place]')).toHaveAttribute('data-place', 'alpha');
+    expect(layer('staged')?.querySelector('[data-place]')).toHaveAttribute('data-place', 'beta');
+  });
+
+  it('tells a page whether the tab is at it at the moment it asks: not once the tab moved to another page, and still after the tab moved within a page that follows its route, before anything is drawn again', () => {
+    const { h, id } = hold({ beta: undefined }, { pageKey: ({ location }) => pageName(location.route).slice(0, 1) });
+    const alpha = drawnBy.get('alpha');
+    act(() => {
+      h.store.navigate(id, cloudPage('albatross'));
+      expect(alpha?.current()).toBe(true);
+      h.store.navigate(id, cloudPage('beta'));
+      expect(alpha?.current()).toBe(false);
+    });
+
+    expect(layer('held')).toContainElement(probe('alpha'));
+    expect(drawnBy.get('beta')?.current()).toBe(true);
+    expect(drawnBy.get('alpha')?.current()).toBe(false);
+  });
+
+  it('hides the page that waits so that nothing inside it can show itself: it is transparent, which no part inside can undo (the kit\'s pending reveal turns `visibility` back on)', () => {
+    expect(declared('.layer[data-page-layer=\'staged\']')).toMatchObject({ visibility: 'hidden', opacity: '0', 'pointer-events': 'none' });
+  });
+
+  it('lays out the page that waits in its own layout, and nothing of the layout of the page that is held reaches it', () => {
+    expect(declared('.layer[data-page-layer=\'staged\'][data-layout=\'pane\']')).toMatchObject({ display: 'flex', 'flex-direction': 'column', 'padding-block-end': '0' });
+    expect(declared('.layer[data-page-layer=\'staged\'][data-layout=\'frame\']')).toMatchObject({ display: 'flex', 'flex-direction': 'column', 'padding-inline': '0' });
+    const staged: string[] = [];
+    postcss.parse(css).walkRules((rule) => {
+      staged.push(...rule.selectors.filter((selector) => selector.includes('[data-page-layer=\'staged\']')));
+    });
+    expect(staged.filter((selector) => selector.includes('.content['))).toEqual([]);
   });
 });

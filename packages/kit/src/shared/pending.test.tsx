@@ -1,5 +1,5 @@
 import { act, render } from '@testing-library/react';
-import { StrictMode, useEffect, type ReactElement } from 'react';
+import { Activity, StrictMode, useEffect, type ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PENDING_DELAY_MS, PENDING_MIN_VISIBLE_MS, SLOW_PENDING_MS, usePendingVisible } from './pending';
 
@@ -193,5 +193,88 @@ describe('usePendingVisible', () => {
     });
     expect(visibleNow(container)).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  describe('in a tab that is hidden and shown again (Activity: its effects are cleaned up and run again, its state stays)', () => {
+    type Mode = 'visible' | 'hidden';
+    const tab = (mode: Mode, pending: boolean, options?: Options): ReactElement => (
+      <Activity mode={mode}>
+        <Probe pending={pending} options={options} seen={[]} />
+      </Activity>
+    );
+
+    it('draws no indicator for a wait that ended while the tab was hidden: it does not stay on "Refreshing…" for good', () => {
+      const { container, rerender } = render(tab('visible', false));
+      rerender(tab('visible', true));
+      act(() => {
+        vi.advanceTimersByTime(PENDING_DELAY_MS);
+      });
+      expect(visibleNow(container)).toBe(true);
+
+      rerender(tab('hidden', true));
+      rerender(tab('hidden', false));
+      act(() => {
+        vi.runAllTimers();
+      });
+      rerender(tab('visible', false));
+      act(() => {
+        vi.runAllTimers();
+      });
+
+      expect(visibleNow(container)).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('waits the delay again for a wait that is still running when the tab is shown: what was shown before it was hidden is not shown at once', () => {
+      const { container, rerender } = render(tab('visible', false));
+      rerender(tab('visible', true));
+      act(() => {
+        vi.advanceTimersByTime(PENDING_DELAY_MS);
+      });
+      expect(visibleNow(container)).toBe(true);
+
+      rerender(tab('hidden', true));
+      act(() => {
+        vi.runAllTimers();
+      });
+      rerender(tab('visible', true));
+      expect(visibleNow(container)).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(PENDING_DELAY_MS - 1);
+      });
+      expect(visibleNow(container)).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(visibleNow(container)).toBe(true);
+    });
+
+    it('with no minimum, the next wait after the tab returns shows after its delay, not at once', () => {
+      const none: Options = { delayMs: 1000, minVisibleMs: 0 };
+      const { container, rerender } = render(tab('visible', false, none));
+      rerender(tab('visible', true, none));
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(visibleNow(container)).toBe(true);
+
+      rerender(tab('hidden', true, none));
+      rerender(tab('hidden', false, none));
+      act(() => {
+        vi.runAllTimers();
+      });
+      rerender(tab('visible', false, none));
+      rerender(tab('visible', true, none));
+
+      expect(visibleNow(container)).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(999);
+      });
+      expect(visibleNow(container)).toBe(false);
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(visibleNow(container)).toBe(true);
+    });
   });
 });

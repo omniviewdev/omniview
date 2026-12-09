@@ -1896,7 +1896,7 @@ export type LinkActivation = {
 export type LinkHandler = {
     readonly hrefOf: (target: LinkTarget) => string;
     readonly onOpen: (target: LinkTarget, activation: LinkActivation) => void;
-    readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off') => void) | undefined;
+    readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
 
 // @public (undocumented)

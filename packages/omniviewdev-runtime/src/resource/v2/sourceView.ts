@@ -44,6 +44,8 @@ export interface SourceViewClient {
   readonly mode: HostSourceViewOpened['mode'];
   subscribe(listener: () => void): () => void;
   getSnapshot(): SourceViewSnapshot;
+  /** How many records the view lists now. Unlike `getSnapshot()` it hands nothing out, so the next change still edits the records in place instead of copying them all. */
+  recordCount(): number;
   refresh(): Promise<void>;
   close(): void;
 }
@@ -125,7 +127,8 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
   let membershipFailure: SourceMembershipFailure | undefined;
 
   function notify(immediate: boolean) {
-    if (closed || (!immediate && (frame !== undefined || timer !== undefined || intervalTimer !== undefined))) return;
+    // A view nobody listens to (a released one that lingers keeps following its source) has nothing to deliver and schedules nothing: whoever subscribes next reads the snapshot it finds, and every reader does so when it subscribes.
+    if (closed || listeners.size === 0 || (!immediate && (frame !== undefined || timer !== undefined || intervalTimer !== undefined))) return;
     const deliver = () => {
       frame = undefined;
       timer = undefined;
@@ -388,6 +391,9 @@ export async function openSourceView(pluginID: string, request: HostSourceViewRe
         if (membershipFailure) retiredSourceSnapshots.set(published, membershipFailure);
       }
       return published;
+    },
+    recordCount() {
+      return snapshot.records.size;
     },
     async refresh() {
       const wasFailed = failed;

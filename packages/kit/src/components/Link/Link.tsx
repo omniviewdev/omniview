@@ -1,4 +1,4 @@
-import { createContext, useContext, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import styles from './Link.module.css';
 
@@ -21,10 +21,11 @@ export type LinkHandler = {
   /** The link was chosen: a click (the modifiers say how), a middle click, Enter on the focused link. */
   readonly onOpen: (target: LinkTarget, activation: LinkActivation) => void;
   /**
-   * The person is about to open the target (`on`: the pointer rests on the link, or the keyboard focuses it) or no longer is (`off`: the pointer leaves, focus leaves). A touch is
-   * not an intent: it never reports. The link keeps no state and no timer for it: how long an intent must last before the host acts is the host's to say.
+   * The person is about to open the target (`on`: the pointer rests on the link, or the keyboard focuses it, and `how` says which of the two) or no longer is (`off`: the pointer leaves, focus leaves, or the link goes away with either still on it: a link that is
+   * unmounted, or hidden with its tab, gets no leave and no blur, so it says `off` itself, for what it said `on` for and to the handler it said it to). A touch is not an intent: it never reports. The link keeps no timer for it, and no state
+   * but that memory: how long an intent must last before the host acts is the host's to say.
    */
-  readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off') => void) | undefined;
+  readonly onIntent?: ((target: LinkTarget, phase: 'on' | 'off', how: 'pointer' | 'focus') => void) | undefined;
 };
 
 const LinkContext = createContext<LinkHandler | null>(null);
@@ -57,6 +58,18 @@ function activationOf(event: MouseEvent<HTMLAnchorElement>): LinkActivation {
   return { type: event.type, button: event.button, metaKey: event.metaKey, ctrlKey: event.ctrlKey, shiftKey: event.shiftKey, altKey: event.altKey };
 }
 
+type IntentHow = 'pointer' | 'focus';
+/** What a link told its handler it is about to open, and to which handler: the `off` that ends it names the same. */
+type Told = { readonly handler: LinkHandler; readonly to: LinkTarget };
+type ToldBy = Record<IntentHow, Told | null>;
+
+/** Says `off` for the intent that began in the way `how` (if one did and has not ended), to the handler it began with. */
+function endIntent(told: ToldBy, how: IntentHow): void {
+  const held = told[how];
+  told[how] = null;
+  held?.handler.onIntent?.(held.to, 'off', how);
+}
+
 /**
  * A link to a destination in the host: a native anchor, so the platform shows its address and offers "Copy Link", and Enter on it is a
  * click. A left click (modified or not) and a middle click are the host's to open: the link reports what the person did through the
@@ -66,6 +79,16 @@ function activationOf(event: MouseEvent<HTMLAnchorElement>): LinkActivation {
  */
 export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactElement {
   const handler = useContext(LinkContext);
+  const told = useRef<ToldBy>({ pointer: null, focus: null });
+  // The link goes away with the pointer or the focus on it: it is unmounted, or hidden with its tab (`Activity` cleans the effects up and keeps the element). No leave and no blur comes, so what it has not ended ends now.
+  useEffect(() => {
+    const kept = told.current;
+    return () => {
+      endIntent(kept, 'pointer');
+      endIntent(kept, 'focus');
+    };
+  }, []);
+
   if (handler === null) {
     throw new TypeError('Link needs a LinkProvider');
   }
@@ -96,26 +119,33 @@ export function Link({ to, children, mono, label, ...rest }: LinkProps): ReactEl
     }
   };
 
-  // What the person is about to open, for a host that prepares it (the kit keeps no state and no timer: how long an intent lasts before the host acts is the host's). A touch has no hover to rest on.
+  // What the person is about to open, for a host that prepares it (the kit keeps no timer: how long an intent lasts before the host acts is the host's). A touch has no hover to rest on.
   const { onIntent } = handler;
+  const begin = (how: IntentHow) => {
+    if (onIntent !== undefined) {
+      told.current[how] = { handler, to };
+      onIntent(to, 'on', how);
+    }
+  };
+
   const onPointerEnter = (event: PointerEvent<HTMLAnchorElement>) => {
     if (event.pointerType !== 'touch') {
-      onIntent?.(to, 'on');
+      begin('pointer');
     }
   };
 
   const onPointerLeave = (event: PointerEvent<HTMLAnchorElement>) => {
     if (event.pointerType !== 'touch') {
-      onIntent?.(to, 'off');
+      endIntent(told.current, 'pointer');
     }
   };
 
   const onFocus = () => {
-    onIntent?.(to, 'on');
+    begin('focus');
   };
 
   const onBlur = () => {
-    onIntent?.(to, 'off');
+    endIntent(told.current, 'focus');
   };
 
   return (

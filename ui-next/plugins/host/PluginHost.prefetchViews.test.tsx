@@ -54,6 +54,7 @@ const READ = { pluginID: 'acme', request, collection: true } as const;
 /** The native source view the runtime opens, as far as `useResources` asks of it. */
 type OpenedView = {
   readonly getSnapshot: () => { readonly viewGeneration: string; readonly records: Map<string, Record<string, unknown>>; readonly status: HostSourceStatus; readonly complete: boolean };
+  readonly recordCount: () => number;
   readonly subscribe: () => () => void;
   readonly refresh: Mock;
   readonly close: Mock;
@@ -62,7 +63,7 @@ type OpenedView = {
 /** A source view whose snapshot is complete from the start, with one record. */
 function opened(): OpenedView {
   const snapshot = { viewGeneration: 'g1', records: new Map<string, Record<string, unknown>>([['r1', {}]]), status: following, complete: true };
-  return { getSnapshot: () => snapshot, subscribe: () => () => undefined, refresh: vi.fn(), close: vi.fn() };
+  return { getSnapshot: () => snapshot, recordCount: () => snapshot.records.size, subscribe: () => () => undefined, refresh: vi.fn(), close: vi.fn() };
 }
 
 /** What the page reads: the one collection, through the curated entry, as its own data hook and its warm-up both do. */

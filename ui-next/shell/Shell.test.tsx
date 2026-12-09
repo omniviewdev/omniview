@@ -439,7 +439,7 @@ describe('the sidebar tree', () => {
     expect(onChoose).toHaveBeenCalledTimes(3);
   });
 
-  it('tells the host which entry the pointer rests on or the focus is on, and when it stops, and never for a group', async () => {
+  it('tells the host which entry the pointer rests on or the focus is on, in which way, and when it stops, and never for a group', async () => {
     const user = userEvent.setup();
     const onSidebarIntent = vi.fn();
     renderShell(registration, { onSidebarIntent });
@@ -451,7 +451,7 @@ describe('the sidebar tree', () => {
       screen.getByRole('treeitem', { name: 'Widgets 89' }).focus();
     });
 
-    expect(onSidebarIntent.mock.calls).toEqual([['gadgets', 'on'], ['gadgets', 'off'], ['widgets', 'on']]);
+    expect(onSidebarIntent.mock.calls).toEqual([['gadgets', 'on', 'pointer'], ['gadgets', 'off', 'pointer'], ['widgets', 'on', 'focus']]);
   });
 
   it('leaves the current entry to the host: choosing one selects nothing until the screen registers the page it opened', async () => {

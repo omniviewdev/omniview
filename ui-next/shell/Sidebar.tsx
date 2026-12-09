@@ -4,7 +4,7 @@ import type { ModifierEvent } from './core/tabs';
 import type { TreeMemory } from './core/tree';
 import type { ShellSidebar } from './registration';
 import styles from './Sidebar.module.css';
-import { Tree } from './Tree';
+import { Tree, type TreeIntent } from './Tree';
 
 type SidebarProps = {
   /** Absent while the plugin's frame is on its way: the region is there, at its rectangle, with no title and no tree. */
@@ -17,8 +17,8 @@ type SidebarProps = {
   readonly onOpen: ((owner: string | undefined, open: readonly string[]) => void) | undefined;
   /** What the window remembers of its sidebars' trees: the tree of this entry recalls its groups there when it mounts, so a plugin that stopped and was loaded again shows them as they were left. Absent: the tree forgets with its screen. */
   readonly memory?: TreeMemory | undefined;
-  /** An entry may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`). Told as the tree tells it. */
-  readonly onIntent?: ((id: string, phase: 'on' | 'off') => void) | undefined;
+  /** An entry may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), and which of the two it was. Told as the tree tells it. */
+  readonly onIntent?: TreeIntent | undefined;
 };
 
 /**

@@ -1,7 +1,7 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { ConnectionsState } from '../../plugins/host/connections';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
-import { pageMemoryOf } from '../../plugins/host/pageMemory';
+import { pageMemoryOf, usePageMemory } from '../../plugins/host/pageMemory';
 import { isPlainObject } from '../core/tabs/json';
 import { useMaybeNotices } from '../notices/context';
 import { BindSheet, type BindMode } from './BindSheet';
@@ -61,7 +61,7 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
     }),
   );
   const snapshot = useCredentials(store);
-  const memory = useMemo(() => pageMemoryOf(tabs, tabId), [tabs, tabId]);
+  const memory = usePageMemory(tabs, tabId);
   const [asking, setAsking] = useState(false);
   const [entry, setEntry] = useState<EntryMode | undefined>(undefined);
   const [binding, setBinding] = useState<BindMode | undefined>(undefined);
@@ -163,7 +163,8 @@ export function createCredentialsPage(deps: CredentialsPageDeps): HostPageDefini
     rail: { order: 0 },
     // The key that names the page, pressed while the page is on its Connections side, is the page's front again.
     opened: (tabs, tab) => {
-      const memory = pageMemoryOf(tabs, tab);
+      // The page is being opened in this tab now, so its memory is the current one.
+      const memory = pageMemoryOf(tabs, tab, () => true);
       if (viewOf(memory.read()) !== 'credentials') {
         memory.write(withView(memory.read(), 'credentials'));
       }

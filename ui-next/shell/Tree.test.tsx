@@ -475,7 +475,7 @@ describe('a group that says it starts open (`expanded`, KL7)', () => {
 describe('the intent of an entry (a pointer that rests, a focus): told to the host, never drawn', () => {
   const nodes = [group('things', 'Things', [entry('a', 'Alpha', 1), entry('b', 'Beta', 2)]), group('more', 'More', [entry('c', 'Gamma', 3)])];
 
-  it('tells it when the pointer enters an entry and when it leaves, for a mouse and a pen, and never for a touch', () => {
+  it('tells it when the pointer enters an entry and when it leaves, for a mouse and a pen, and never for a touch, and says it was the pointer', () => {
     const onIntent = vi.fn();
     renderTree(nodes, { onIntent });
     const alpha = screen.getByRole('treeitem', { name: 'Alpha 1' });
@@ -487,10 +487,10 @@ describe('the intent of an entry (a pointer that rests, a focus): told to the ho
     fireEvent.pointerEnter(alpha, { pointerType: 'touch' });
     fireEvent.pointerLeave(alpha, { pointerType: 'touch' });
 
-    expect(onIntent.mock.calls).toEqual([['a', 'on'], ['a', 'off'], ['a', 'on'], ['a', 'off']]);
+    expect(onIntent.mock.calls).toEqual([['a', 'on', 'pointer'], ['a', 'off', 'pointer'], ['a', 'on', 'pointer'], ['a', 'off', 'pointer']]);
   });
 
-  it('tells it when an entry gets the focus and loses it', () => {
+  it('tells it when an entry gets the focus and loses it, and says it was the focus: the host waits longer for a focus than for a pointer that rests', () => {
     const onIntent = vi.fn();
     renderTree(nodes, { onIntent });
 
@@ -501,7 +501,53 @@ describe('the intent of an entry (a pointer that rests, a focus): told to the ho
       screen.getByRole('treeitem', { name: 'Alpha 1' }).focus();
     });
 
-    expect(onIntent.mock.calls).toEqual([['b', 'on'], ['b', 'off'], ['a', 'on']]);
+    expect(onIntent.mock.calls).toEqual([['b', 'on', 'focus'], ['b', 'off', 'focus'], ['a', 'on', 'focus']]);
+  });
+
+  it('says off for what the pointer or the focus is on when the tree goes away: an entry that is gone sends no leave and no blur', () => {
+    const onIntent = vi.fn();
+    const { unmount } = renderTree(nodes, { onIntent });
+    fireEvent.pointerEnter(screen.getByRole('treeitem', { name: 'Alpha 1' }), { pointerType: 'mouse' });
+    act(() => {
+      screen.getByRole('treeitem', { name: 'Beta 2' }).focus();
+    });
+    onIntent.mockClear();
+
+    unmount();
+
+    expect(onIntent).toHaveBeenCalledTimes(2);
+    expect(onIntent.mock.calls).toEqual(expect.arrayContaining([['a', 'off', 'pointer'], ['b', 'off', 'focus']]));
+  });
+
+  it('says nothing more when the tree goes away after the pointer left and the focus moved on', () => {
+    const onIntent = vi.fn();
+    const { unmount } = renderTree(nodes, { onIntent });
+    const alpha = screen.getByRole('treeitem', { name: 'Alpha 1' });
+    fireEvent.pointerEnter(alpha, { pointerType: 'mouse' });
+    fireEvent.pointerLeave(alpha, { pointerType: 'mouse' });
+    act(() => {
+      alpha.focus();
+      alpha.blur();
+    });
+
+    unmount();
+
+    expect(onIntent).toHaveBeenCalledTimes(4);
+  });
+
+  it('ends an intent only when the tree goes away, not when its host makes its function again (the window does with every render), and says it to the function the intent began with', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { again, unmount } = renderTree(nodes, { onIntent: first });
+    fireEvent.pointerEnter(screen.getByRole('treeitem', { name: 'Alpha 1' }), { pointerType: 'mouse' });
+
+    again({ onIntent: second });
+    expect(first.mock.calls).toEqual([['a', 'on', 'pointer']]);
+    expect(second).not.toHaveBeenCalled();
+
+    unmount();
+    expect(first.mock.calls).toEqual([['a', 'on', 'pointer'], ['a', 'off', 'pointer']]);
+    expect(second).not.toHaveBeenCalled();
   });
 
   it('is told of entries and not of groups: a group opens or closes, it opens no page', () => {

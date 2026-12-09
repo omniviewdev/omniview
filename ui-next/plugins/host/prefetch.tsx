@@ -4,7 +4,7 @@ import type { ContextV1 } from '../contract/v1';
 import { ContributionBoundary } from './ContributionBoundary';
 
 // Prefetch on intent. A person who rests the pointer on a sidebar entry or a link, focuses one with the keyboard, or highlights a palette row is about to open a page. The page's own optional hook
-// (`usePrefetch`, contract v1) reads what `usePage` will read, so that the click finds it: the host mounts the hook in a slot that draws nothing, for as long as the intent lasts and a moment after.
+// (`usePrefetch`, contract v1) reads what `usePage` will read, so that the click finds it: the host mounts the hook in a slot that draws nothing, for as long as the intent lasts (at most `INTENT_LIFETIME_MS`) and a moment after.
 // Mounting the page's own hooks, and no second function that mimics them, gives the same keys, reference counts and cancellation on unmount (docs/ui-next/optimisations.md MNR-D7: live sources only for
 // views on screen; a prefetch holds the acquisition the page would, and lets go when released).
 //
@@ -17,10 +17,16 @@ export const INTENT_DWELL_MS = 80;
 export const INTENT_DEBOUNCE_MS = 120;
 /** How long a slot stays after the intent ends. A slot is let go at once when its page opens: the page holds what it read. */
 export const PREFETCH_RELEASE_MS = 2_000;
+/**
+ * How long the intents that hold a page may last with no new one taking hold of it. A pointer that rests longer, or a focus that stays, is no longer about to open anything, and a link or an entry that went away with the pointer or the
+ * focus on it (Back, a closed tab, a tab that is hidden, a tree that is built again) never says that its intent ended: they all end then, as if each had said so, and the slot goes `PREFETCH_RELEASE_MS` later.
+ */
+export const INTENT_LIFETIME_MS = 10_000;
 /** How many pages are warmed at once. The newest intent wins and the oldest slot is evicted. */
 export const MAX_PREFETCHES = 2;
 
-export type IntentSource = 'pointer' | 'focus' | 'palette' | 'link';
+/** What showed the intent: the pointer resting on a sidebar entry, the focus on one, a highlighted row of the palette, the pointer resting on a link, the focus on a link. A focus and a highlight wait longer than a pointer. */
+export type IntentSource = 'pointer' | 'focus' | 'palette' | 'link' | 'link-focus';
 
 /** A page that is being warmed: the route, and its key (`routeKeyOf`). */
 export type PrefetchRequest = {
@@ -59,7 +65,7 @@ export function routeKeyOf({ plugin, contribution, params }: Route): string {
 
 type Timer = ReturnType<typeof setTimeout>;
 type Intent = { readonly route: Route; readonly routeKey: string; timer: Timer | undefined };
-type Slot = { readonly request: PrefetchRequest; readonly owners: Set<string>; release: Timer | undefined; used: number };
+type Slot = { readonly request: PrefetchRequest; readonly owners: Set<string>; release: Timer | undefined; lifetime: Timer | undefined; used: number };
 
 const NONE: readonly PrefetchRequest[] = Object.freeze([]);
 
@@ -80,6 +86,31 @@ export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps =
     }
   };
 
+  const drop = (slot: Slot): void => {
+    clearTimeout(slot.release);
+    clearTimeout(slot.lifetime);
+    slots.delete(slot.request.key);
+  };
+
+  const end = (key: string): void => {
+    const intent = intents.get(key);
+    if (intent === undefined) {
+      return;
+    }
+
+    clearTimeout(intent.timer);
+    intents.delete(key);
+    const slot = slots.get(intent.routeKey);
+    if (slot?.owners.delete(key) === true && slot.owners.size === 0) {
+      clearTimeout(slot.lifetime);
+      slot.lifetime = undefined;
+      slot.release = setTimeout(() => {
+        drop(slot);
+        publish();
+      }, PREFETCH_RELEASE_MS);
+    }
+  };
+
   const hold = (slot: Slot, key: string): void => {
     slot.owners.add(key);
     clock += 1;
@@ -88,11 +119,15 @@ export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps =
       clearTimeout(slot.release);
       slot.release = undefined;
     }
-  };
 
-  const drop = (slot: Slot): void => {
-    clearTimeout(slot.release);
-    slots.delete(slot.request.key);
+    // The lifetime counts from the last intent that took hold of the page.
+    clearTimeout(slot.lifetime);
+    slot.lifetime = setTimeout(() => {
+      slot.lifetime = undefined;
+      for (const owner of [...slot.owners]) {
+        end(owner);
+      }
+    }, INTENT_LIFETIME_MS);
   };
 
   const fire = (key: string): void => {
@@ -131,27 +166,10 @@ export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps =
       }
     }
 
-    const slot: Slot = { request: { key: intent.routeKey, route: intent.route }, owners: new Set(), release: undefined, used: 0 };
+    const slot: Slot = { request: { key: intent.routeKey, route: intent.route }, owners: new Set(), release: undefined, lifetime: undefined, used: 0 };
     slots.set(intent.routeKey, slot);
     hold(slot, key);
     publish();
-  };
-
-  const end = (key: string): void => {
-    const intent = intents.get(key);
-    if (intent === undefined) {
-      return;
-    }
-
-    clearTimeout(intent.timer);
-    intents.delete(key);
-    const slot = slots.get(intent.routeKey);
-    if (slot?.owners.delete(key) === true && slot.owners.size === 0) {
-      slot.release = setTimeout(() => {
-        drop(slot);
-        publish();
-      }, PREFETCH_RELEASE_MS);
-    }
   };
 
   return {
@@ -182,6 +200,11 @@ export function createPrefetcher({ hidden, mounted, eligible }: PrefetcherDeps =
     opened: (routeKey) => {
       const slot = slots.get(routeKey);
       if (slot !== undefined) {
+        // The intents that held it are over with it. One that stayed would make the next `on` of its key for the same page do nothing until an `off` that may never come.
+        for (const owner of slot.owners) {
+          intents.delete(owner);
+        }
+
         drop(slot);
         publish();
       }

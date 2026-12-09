@@ -9,12 +9,15 @@ export const MIN_DELIVERY_INTERVAL_MS = 100;
  */
 export const VIEW_LINGER_MS = 300_000;
 
-/** The most released views kept open at once. Past it, the view released longest ago closes at once. A page such as an overview holds several. */
+/**
+ * The most released views kept open at once. Past it, the view released longest ago closes at once, those that only a prefetch acquired before those a page left (`PREFETCH_VIEW_LINGER_MS`). A page such as an overview holds several.
+ * A view that only a prefetch acquired and has just been released is the last of those to go, and then it goes itself: it never costs a page's view its place.
+ */
 export const MAX_LINGERING_VIEWS = 16;
 
 /**
  * The most records the released views may hold together, which bounds the memory they keep. Past it, the views released longest ago
- * close at once. The view released last always stays, however many it holds.
+ * close at once, in the same order. The view a page released last always stays, however many it holds.
  */
 export const MAX_LINGERING_RECORDS = 10_000;
 

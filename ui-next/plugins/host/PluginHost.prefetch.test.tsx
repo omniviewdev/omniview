@@ -10,7 +10,7 @@ import { pluginSource, unusedVerbs } from './homeTesting';
 import type { ConnectionsApi, StateRecord } from './connections/api';
 import * as palette from './palette';
 import { PluginHost } from './PluginHost';
-import { INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, PREFETCH_RELEASE_MS } from './prefetch';
+import { INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, PREFETCH_RELEASE_MS } from './prefetch';
 import type { PluginEntry } from './pluginStore';
 import { NO_ROUTE, type HostRoute } from './route';
 
@@ -153,15 +153,54 @@ describe('a pointer that rests on an entry of the sidebar', () => {
     expect(warm.log).toEqual([]);
   });
 
-  it('is told by the keyboard as well: a focus that stays warms the entry it is on', () => {
+  it('is told by the keyboard as well: a focus that stays warms the entry it is on, after the longer wait of a focus', () => {
     mount();
 
     act(() => {
       entry('Gadgets').focus();
     });
-    wait(INTENT_DEBOUNCE_MS);
+    wait(INTENT_DWELL_MS);
+    expect(warm.live).toBe(0);
+    wait(INTENT_DEBOUNCE_MS - INTENT_DWELL_MS - 1);
+    expect(warm.live).toBe(0);
+    wait(1);
 
     expect(warm.log).toEqual(['on gadgets']);
+  });
+
+  it('holds the page for the pointer and for the focus apart: the pointer that leaves does not let it go while the focus stays', () => {
+    mount();
+    hover('Gadgets');
+    act(() => {
+      entry('Gadgets').focus();
+    });
+    wait(INTENT_DEBOUNCE_MS);
+    expect(warm.live).toBe(1);
+
+    leave('Gadgets');
+    wait(PREFETCH_RELEASE_MS * 2);
+    expect(warm.live).toBe(1);
+
+    act(() => {
+      entry('Gadgets').blur();
+    });
+    wait(PREFETCH_RELEASE_MS);
+    expect(warm.live).toBe(0);
+  });
+
+  it('lets the warm-up of an entry go when the sidebar is built again with the pointer on it, which sends no leave', () => {
+    const { plugins } = mount();
+    hover('Gadgets');
+    wait(INTENT_DWELL_MS);
+    expect(warm.live).toBe(1);
+
+    act(() => {
+      plugins.set([{ id: 'acme', name: 'Acme plugin', phase: 'ready', contribution: acme({ sidebar: { label: 'Acme navigation, again', title: 'Acme', nodes }, pages: { widgets: linking, gadgets, plain } }) }]);
+    });
+    expect(screen.queryByRole('tree', { name: 'Acme navigation' })).toBeNull();
+    wait(PREFETCH_RELEASE_MS);
+
+    expect(warm.live).toBe(0);
   });
 
   it('holds one warm-up for the pointer: the entry it moves to is warmed, and the one it left is let go after the release', () => {
@@ -273,6 +312,64 @@ describe('a pointer that rests on a link', () => {
     wait(INTENT_DWELL_MS + PREFETCH_RELEASE_MS);
 
     expect(warm.log).toEqual([]);
+  });
+});
+
+describe('a link that goes away with the pointer or the focus on it', () => {
+  it('waits longer for a focus than for the pointer', () => {
+    mount();
+
+    act(() => {
+      screen.getByRole('link', { name: 'alpha' }).focus();
+    });
+    wait(INTENT_DWELL_MS);
+    expect(warm.live).toBe(0);
+    wait(INTENT_DEBOUNCE_MS - INTENT_DWELL_MS);
+
+    expect(warm.log).toEqual(['on gadgets']);
+    expect(warm.contexts[0]?.route).toEqual({ page: 'gadgets', connection: undefined, params: {} });
+  });
+
+  it('lets the warm-up go when the page the link is in is left in its tab: a link that is gone sends no leave', () => {
+    const { tabs } = mount();
+    fireEvent.pointerEnter(screen.getByRole('link', { name: 'alpha' }), { pointerType: 'mouse' });
+    wait(INTENT_DWELL_MS);
+    expect(warm.live).toBe(1);
+
+    act(() => {
+      tabs().open({ route: { plugin: 'acme', contribution: 'plain', params: {} } }, { how: 'here', source: 'test' });
+    });
+    wait(PREFETCH_RELEASE_MS);
+
+    expect(warm.live).toBe(0);
+  });
+
+  it('lets the warm-up go when the tab the link is in is hidden by another: the page stays, and its link is not under the pointer', () => {
+    const { tabs } = mount();
+    act(() => {
+      screen.getByRole('link', { name: 'alpha' }).focus();
+    });
+    wait(INTENT_DEBOUNCE_MS);
+    expect(warm.live).toBe(1);
+
+    act(() => {
+      tabs().open({ route: { plugin: 'acme', contribution: 'plain', params: {} } }, { how: 'new', source: 'test' });
+    });
+    wait(PREFETCH_RELEASE_MS);
+
+    expect(warm.live).toBe(0);
+  });
+
+  it('lets the warm-up go after INTENT_LIFETIME_MS when nothing said the intent ended, whatever the control was', () => {
+    mount();
+    fireEvent.pointerEnter(screen.getByRole('link', { name: 'alpha' }), { pointerType: 'mouse' });
+    wait(INTENT_DWELL_MS);
+    expect(warm.live).toBe(1);
+
+    // The pointer rests on the link for as long as it can: no more than a lifetime, then the page is let go as an `off` lets it go.
+    wait(INTENT_LIFETIME_MS + PREFETCH_RELEASE_MS);
+
+    expect(warm.live).toBe(0);
   });
 });
 

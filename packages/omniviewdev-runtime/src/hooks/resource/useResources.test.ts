@@ -140,6 +140,7 @@ function source() {
   const listeners = new Set<() => void>();
   return {
     getSnapshot: () => snapshot,
+    recordCount: () => snapshot.records.size,
     subscribe: (listener: () => void) => {
       listeners.add(listener);
       return () => {

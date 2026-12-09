@@ -25,9 +25,11 @@ import styles from './Shell.module.css';
 import { Sidebar } from './Sidebar';
 import { StatusBar } from './StatusBar';
 import { TabsProvider } from './tabs/context';
+import { usePageHold } from './tabs/hold';
 import { PageHost, type PageTab } from './tabs/PageHost';
 import { useTabChords } from './tabs/useTabChords';
 import { TopRow } from './TopRow';
+import type { TreeIntent } from './Tree';
 import { useInspectorRoom } from './useInspectorRoom';
 import { useRegionKeys } from './useRegionKeys';
 
@@ -53,10 +55,10 @@ export type ShellProps = {
    */
   readonly onSidebarOpen?: ((owner: string | undefined, open: readonly string[]) => void) | undefined;
   /**
-   * An entry of the sidebar's tree may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), with its id. Told before the choice so that the host can get the page ready; the shell keeps no state and no timer for it, and the
-   * host does the timing. Absent: nobody listens.
+   * An entry of the sidebar's tree may be chosen soon: the pointer rests on it or the focus is on it (`on`), or it no longer does (`off`), with its id and which of the two it was (the host waits longer for a focus). Told before the choice so that the host can get the page ready; the shell keeps no
+   * timer for it, and the host does the timing. The tree says `off` for what is still on when it goes away, for neither a leave nor a blur comes. Absent: nobody listens.
    */
-  readonly onSidebarIntent?: ((id: string, phase: 'on' | 'off') => void) | undefined;
+  readonly onSidebarIntent?: TreeIntent | undefined;
   /**
    * An entry of the rail was chosen: its id. As with the tree, the shell does not switch anything itself: the host shows that entry's sidebar by registering it as `current`, and only then
    * is it selected. Choosing one closes no tab: tabs of several places stay open together.
@@ -127,6 +129,9 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
   useRegionKeys(root, drawn?.onClose);
   usePanelChords(panel?.store);
   useTabChords(tabs, onCloseWindow);
+  // The page on screen: while the tab on screen holds the page it left (the page it moved to loads), that page, laid out as it was drawn. The island is clear under a page that draws its own islands.
+  const hold = usePageHold(tabs, layout, pageKey);
+  const shown = hold.held?.layout ?? layout;
 
   const hasRail = (rail !== undefined && rail.entries.length > 0) || pending || held;
   const hasSidebar = sidebar !== undefined || pending || held;
@@ -137,10 +142,10 @@ export function Shell({ registration, tabs, renderPage, pageKey, empty, onChoose
         <div className={styles.frame} data-shell-part="frame" data-rail={hasRail ? '' : undefined} data-sidebar={hasSidebar ? '' : undefined} data-inspector={drawn === undefined ? undefined : ''}>
           {hasRail ? <Rail rail={rail} onSelect={onSelectRail} onSelectFooter={onSelectRailFooter} onMove={onMoveRail} onHide={onHideRail} /> : null}
           {hasSidebar ? <Sidebar sidebar={sidebar} owner={rail?.current} onChoose={onChoose} onOpen={onSidebarOpen} memory={treeMemory} onIntent={onSidebarIntent} /> : null}
-          <main className={styles.island} data-shell-region="island" data-split={layout === 'split' ? '' : undefined} data-shell-focus="" tabIndex={-1} aria-label={`${plugin.name} workspace`}>
+          <main className={styles.island} data-shell-region="island" data-split={shown === 'split' ? '' : undefined} data-shell-focus="" tabIndex={-1} aria-label={`${plugin.name} workspace`}>
             {/* A document page that scrolls is a tab stop of its own, as the tabs pattern asks of a panel that may hold no focusable content: a page of text
                 scrolls from the keyboard. A pane scrolls nothing here: its own region is the stop. */}
-            <PageHost renderPage={renderPage} pageKey={pageKey} empty={empty} layout={layout === 'split' ? 'pane' : layout} prefix={prefix} panelId={panelId} />
+            <PageHost renderPage={renderPage} pageKey={pageKey} empty={empty} layout={layout} hold={hold} prefix={prefix} panelId={panelId} />
           </main>
           <InspectorSlot tabs={tabs} pageKey={pageKey} inspector={inspector} room={room} />
         </div>

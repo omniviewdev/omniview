@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GraphHistoryVersions } from '@omniviewdev/runtime/models';
-import { createTabsStore, type TabsStore } from '../../shell';
+import { createTabsStore, Shell, type Location, type TabsStore } from '../../shell';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
 import type { HostConnections } from '../../plugins/host/connections';
 import { createContributions, type PluginSource } from '../../plugins/host/contributions';
@@ -13,7 +13,7 @@ import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
 import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse } from '../../testing/prose';
-import { address, changePage, changes, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
+import { address, changePage, changes, connection, CONNECTION, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
 
 // The page over a host whose every answer the test gives: what each pane draws for each state of the history, and what pressing a control does to the model and to the tab's route. The canvas, the axis and the rest are the kit's parts.
@@ -1237,5 +1237,95 @@ describe('the Graph page: no sentence on a main surface', () => {
       await settle();
     });
     noProse();
+  });
+});
+
+describe('the Graph page while its tab moves to another page', () => {
+  const ELSEWHERE = 'elsewhere';
+  const graphOf = (location: Location): boolean => location.route.kind !== 'extension-view' && location.route.contribution === GRAPH_PAGE;
+
+  /**
+   * The Graph page in a window that draws it as the product does (`Shell`'s page host): the page the tab leaves stays on screen while the page it moved to loads, which here never ends. The tab came to the Graph page (on `params`) from another page of the host,
+   * which names no connection.
+   */
+  function windowed(options: { readonly params?: Record<string, string>; readonly connections?: Parameters<typeof fakeConnections>[0]; readonly recorded?: Parameters<typeof fakeRecorded>[0] } = {}) {
+    const history = fakeHistory();
+    const connections = fakeConnections(options.connections);
+    const recorded = fakeRecorded(options.recorded);
+    const deps: GraphPageDeps = {
+      history: history.port,
+      kinds: fakeKinds().port,
+      recorded: () => recorded.source as unknown as RecordedStore,
+      clock: { now: () => NOW_MS, tick: () => 0 },
+      timers: fakeTimers().timers,
+      follower: createFollowerDouble().follower,
+      unavailable: () => undefined,
+    };
+    const page = createGraphPage(deps);
+    registerHostPage(page);
+    registerHostPage({ id: ELSEWHERE, title: 'Elsewhere', icon: 'network', Page: () => null });
+    const plugins: PluginSource = { getSnapshot: () => [], subscribe: () => () => undefined };
+    const tabs = createTabsStore({ contributions: createContributions({ plugins, frames: new Published() }) });
+    tabs.open({ route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params: {} } }, { how: 'new' });
+    const tabId = tabs.getSnapshot().order[0] ?? '';
+    tabs.navigate(tabId, { route: { plugin: HOST_PLUGIN, contribution: GRAPH_PAGE, params: options.params ?? paramsOf(REQUEST) } });
+    render(createElement(Shell, {
+      registration: { plugin: { name: 'Omniview' } },
+      tabs,
+      // The product's key: the Graph page follows its route, so every route of it is the same page.
+      pageKey: ({ location }) => (graphOf(location) ? GRAPH_PAGE : location.key),
+      renderPage: ({ id, location }) => graphOf(location)
+        ? createElement(page.Page, { tabs, tabId: id, plugins, onRetry: vi.fn(), openPlugin: vi.fn(), connections: { store: connections.source } as unknown as HostConnections })
+        : createElement('p', null, 'Elsewhere'),
+      empty: null,
+    }));
+    const leave = (params: Record<string, string>) => {
+      act(() => {
+        tabs.navigate(tabId, { route: { plugin: HOST_PLUGIN, contribution: ELSEWHERE, params } });
+      });
+    };
+
+    const back = () => {
+      act(() => {
+        tabs.back(tabId);
+      });
+    };
+
+    const at = (): string | undefined => {
+      const route = tabs.getSnapshot().tabs[tabId]?.location.route;
+      return route === undefined || route.kind === 'extension-view' ? undefined : route.contribution;
+    };
+
+    return { history, connections, leave, back, at };
+  }
+
+  it('leaves the tab where it went: Back to a page that names no connection is not undone by the Graph page held on screen, which would take the tab to the graph of the only connection', () => {
+    const made = windowed();
+    expect(made.at()).toBe(GRAPH_PAGE);
+    made.back();
+
+    expect(made.at()).toBe(ELSEWHERE);
+  });
+
+  it('reads nothing for the route of the page the tab went to while it is held on screen, and keeps what it was reading', () => {
+    const made = windowed();
+    const reads = made.history.calls.info.length;
+    // The page the tab goes to carries the connection the tab was in (the tab model's scope), and no plugin.
+    made.leave({});
+
+    expect(made.history.calls.info).toHaveLength(reads);
+    expect(made.history.calls.info.some((call) => call.cancelled())).toBe(false);
+    expect(made.at()).toBe(ELSEWHERE);
+  });
+
+  it('writes nothing into the route while it is held on screen: a connection that comes to be the only one it could open is not opened in a tab that is at another page', () => {
+    const both = [{ plugin: PLUGIN, connection: CONNECTION }, { plugin: PLUGIN, connection: 'south' }];
+    const made = windowed({ params: {}, connections: [connection(CONNECTION), connection('south')], recorded: both });
+    made.back();
+    act(() => {
+      made.connections.set({ connections: [connection(CONNECTION), connection('south', 'disconnected')] });
+    });
+
+    expect(made.at()).toBe(ELSEWHERE);
   });
 });

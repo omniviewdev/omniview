@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Route } from '../../shell';
 import type { ContextV1 } from '../contract/v1';
-import { createPrefetcher, INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, MAX_PREFETCHES, PREFETCH_RELEASE_MS, PrefetchHost, routeKeyOf, type Prefetcher } from './prefetch';
+import { createPrefetcher, INTENT_DEBOUNCE_MS, INTENT_DWELL_MS, INTENT_LIFETIME_MS, MAX_PREFETCHES, PREFETCH_RELEASE_MS, PrefetchHost, routeKeyOf, type Prefetcher } from './prefetch';
 
 // The prefetcher decides WHEN a page's warm-up runs: a person's intent (the pointer rests, the keyboard focuses, a palette row is highlighted, a link is hovered) must last a moment before anything is read, at most two warm-ups
 // are held, and one is let go two seconds after the intent ends. The host (`PrefetchHost`) mounts the page's own `usePrefetch` for each request in a slot that draws nothing and contains whatever the hook does wrong.
@@ -241,6 +241,93 @@ describe('the prefetcher: how long a warm-up is held', () => {
     expect(routeKeyOf(route('item', { name: 'a', space: 'b' }))).toBe(routeKeyOf(route('item', { space: 'b', name: 'a' })));
     expect(routeKeyOf(route('item', { name: 'a' }))).not.toBe(routeKeyOf(route('item', { name: 'b' })));
     expect(routeKeyOf(route('item'))).not.toBe(routeKeyOf({ plugin: 'other', contribution: 'item', params: {} }));
+  });
+});
+
+describe('the prefetcher: an intent that never ends', () => {
+  // A link or an entry that goes away with the pointer or the focus on it (Back, a closed tab, a tab that is hidden, a tree that is built again) never says `off`.
+  it('lets a slot go INTENT_LIFETIME_MS after its intent began, as an `off` lets it go: PREFETCH_RELEASE_MS later', () => {
+    const prefetcher = createPrefetcher();
+    prefetcher.intent('link', widgets, 'link', 'on');
+    vi.advanceTimersByTime(INTENT_DWELL_MS);
+    expect(keys(prefetcher)).toEqual(['widgets']);
+
+    vi.advanceTimersByTime(INTENT_LIFETIME_MS - 1);
+    vi.advanceTimersByTime(PREFETCH_RELEASE_MS - 1);
+    expect(keys(prefetcher)).toEqual(['widgets']);
+    vi.advanceTimersByTime(1);
+    expect(keys(prefetcher)).toEqual(['widgets']);
+    vi.advanceTimersByTime(1);
+    expect(keys(prefetcher)).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+    prefetcher.dispose();
+  });
+
+  it('counts the lifetime from the last intent that took hold of the page, which holds the page for the others as well', () => {
+    const prefetcher = createPrefetcher();
+    prefetcher.intent('row', widgets, 'pointer', 'on');
+    vi.advanceTimersByTime(INTENT_DWELL_MS);
+    vi.advanceTimersByTime(INTENT_LIFETIME_MS - 1_000);
+    // The page is warm: this intent holds it at once, and the lifetime starts again.
+    prefetcher.intent('link', widgets, 'link', 'on');
+    vi.advanceTimersByTime(INTENT_LIFETIME_MS - 1);
+    expect(keys(prefetcher)).toEqual(['widgets']);
+
+    vi.advanceTimersByTime(1);
+    vi.advanceTimersByTime(PREFETCH_RELEASE_MS);
+    expect(keys(prefetcher)).toEqual([]);
+    prefetcher.dispose();
+  });
+
+  it('does not touch an intent that ended first: its release is the only timer left, and nothing is ended later', () => {
+    const prefetcher = createPrefetcher();
+    prefetcher.intent('row', widgets, 'pointer', 'on');
+    vi.advanceTimersByTime(INTENT_DWELL_MS);
+    prefetcher.intent('row', widgets, 'pointer', 'off');
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(PREFETCH_RELEASE_MS);
+    expect(keys(prefetcher)).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+
+    prefetcher.intent('row', widgets, 'pointer', 'on');
+    vi.advanceTimersByTime(INTENT_DWELL_MS);
+    vi.advanceTimersByTime(INTENT_LIFETIME_MS - 1);
+    expect(keys(prefetcher)).toEqual(['widgets']);
+    prefetcher.dispose();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('lets the key of an intent that ended by itself take hold of the same page again, with a new intent', () => {
+    const prefetcher = createPrefetcher();
+    prefetcher.intent('link', widgets, 'link', 'on');
+    vi.advanceTimersByTime(INTENT_DWELL_MS + INTENT_LIFETIME_MS + PREFETCH_RELEASE_MS);
+    expect(keys(prefetcher)).toEqual([]);
+
+    // The person leaves the link and comes back to it: the same key, the same page.
+    prefetcher.intent('link', widgets, 'link', 'on');
+    vi.advanceTimersByTime(INTENT_DWELL_MS);
+    expect(keys(prefetcher)).toEqual(['widgets']);
+    prefetcher.dispose();
+  });
+
+  it('ends the intents that held a page when it opens: the same key takes hold of the same page again with its next `on`, and its late `off` touches nothing', () => {
+    const prefetcher = createPrefetcher();
+    prefetcher.intent('link', widgets, 'link', 'on');
+    prefetcher.intent('row', widgets, 'pointer', 'on');
+    vi.advanceTimersByTime(INTENT_DWELL_MS);
+    prefetcher.opened(routeKeyOf(widgets));
+    expect(keys(prefetcher)).toEqual([]);
+
+    // The page went again (its tab closed) and the pointer is still on the link: a new intent, not a no-op for the one that was.
+    prefetcher.intent('link', widgets, 'link', 'on');
+    vi.advanceTimersByTime(INTENT_DWELL_MS);
+    expect(keys(prefetcher)).toEqual(['widgets']);
+
+    // The `off` of the intent that opened it came late: it is not the new one's.
+    prefetcher.intent('row', widgets, 'pointer', 'off');
+    vi.advanceTimersByTime(PREFETCH_RELEASE_MS);
+    expect(keys(prefetcher)).toEqual(['widgets']);
+    prefetcher.dispose();
   });
 });
 
