@@ -182,6 +182,28 @@ describe('rowsOfAll: the chain, from an issued credential to the credentials it 
     const rows = rowsOfAll([plugin([credential({ id: 'a', label: 'ci-token' }), credential({ id: 'cr-d', status: 'damaged', kind: '', label: '' })])], names({}));
     expect(rows.map((row) => [row.inputs, row.readBy])).toEqual([[[], []], [[], []]]);
   });
+
+  it('words a recipe whose input the page knows was deleted as the host words it once it asks, and only for what is known: a list that does not hold the input is not enough, because it may be older than the recipe', () => {
+    const held = [plugin([reading('a', 'idle', { login: 'cr-gone' })]), issuer([login])];
+    expect(rowsOfAll(held, names({})).find((row) => row.label === 'a')).toMatchObject({ face: { word: 'Idle' }, issued: { lease: { state: 'idle', failure: 'none' } } });
+    const gone = new Set([JSON.stringify(['delta', 'cr-gone'])]);
+    expect(rowsOfAll(held, names({}), gone).find((row) => row.label === 'a')).toMatchObject({
+      face: { word: 'Needs attention' }, attention: true, issued: { lease: { state: 'needs-attention', failure: 'input-gone', input: 'login' } }, failure: { label: 'Input deleted' }, note: 'Input \u201clogin\u201d was deleted. Make a new issued credential.',
+    });
+    // A recipe whose issuer is away is worded the same, and one whose input the list holds is not.
+    const rows = rowsOfAll([plugin([reading('away', 'issuer-unavailable', { login: 'cr-gone' }), reading('fine', 'idle', { login: 'cr-login' })]), issuer([login])], names({}), gone);
+    expect(rows.find((row) => row.label === 'away')?.issued?.lease).toMatchObject({ state: 'needs-attention', failure: 'input-gone' });
+    expect(rows.find((row) => row.label === 'fine')?.issued?.lease).toMatchObject({ state: 'idle', failure: 'none' });
+  });
+
+  it('keeps the host\'s word for a lease it holds or is making, and for a reason it gave', () => {
+    const gone = new Set([JSON.stringify(['delta', 'cr-gone'])]);
+    const rows = rowsOfAll([plugin([reading('held', 'active', { login: 'cr-gone' }), reading('making', 'issuing', { login: 'cr-gone' }), reading('refused', 'idle', { login: 'cr-gone' }, { failure: 'access-required' })]), issuer([login])], names({}), gone);
+    const leaseOf = (label: string) => rows.find((row) => row.label === label)?.issued?.lease;
+    expect(leaseOf('held')).toMatchObject({ state: 'active', failure: 'none' });
+    expect(leaseOf('making')).toMatchObject({ state: 'issuing', failure: 'none' });
+    expect(leaseOf('refused')).toMatchObject({ state: 'idle', failure: 'access-required' });
+  });
 });
 
 describe('rowsOf: what the host cannot read', () => {

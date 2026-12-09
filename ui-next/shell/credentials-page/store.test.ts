@@ -1,10 +1,10 @@
-import { describe, expect, it, vi, type Mock } from 'vitest';
+import { afterEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { boundTo } from './core/bindings';
 import type { IssuerFacts } from './core/issuers';
 import type { ChangeOutcome } from './core/types';
 import type { CredentialsSnapshot } from './store';
 import { COALESCE_MS, createCredentialsStore, END_SLACK_MS, WAIT_MS, type CredentialsStore, type Shown } from './store';
-import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
+import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, issued, manualClock, refusal, stored, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // What the Credentials page holds and when it reads: the store over the in-memory service, with the page's two waits on a clock the test drives. It reads when it is shown, when a person asks and when the host says something changed; one call is
 // pending at a time; it listens to nothing while nobody listens to it; and a read that waits on the keychain can be given up.
@@ -47,6 +47,15 @@ type Setup = {
 /** After the end of every lease of the worlds below, so that a store whose test says nothing of time has no lease that ends later: a test about the end of a lease gives the instant it means. */
 const LATER = NOW + 24 * 60 * 60_000;
 
+/** The stores that tests listen to, which stop with their test: a store that goes on reading after a test failed (a read that is asked for again and again) would starve the tests after it. */
+const listened: Array<() => void> = [];
+
+afterEach(() => {
+  for (const stop of listened.splice(0)) {
+    stop();
+  }
+});
+
 function setup(world: World = filled(NOW), listed = FILLED_CONNECTIONS, now: () => number = () => LATER): Setup {
   const twin = createTwin(world);
   const clock = manualClock();
@@ -64,7 +73,14 @@ function setup(world: World = filled(NOW), listed = FILLED_CONNECTIONS, now: () 
     },
   });
   const listener = vi.fn();
-  return { twin, clock, connections, store, listener, said, visible, show: () => store.subscribe(listener) };
+  return {
+    twin, clock, connections, store, listener, said, visible,
+    show: () => {
+      const stop = store.subscribe(listener);
+      listened.push(stop);
+      return stop;
+    },
+  };
 }
 
 const snapshot = (store: CredentialsStore): CredentialsSnapshot => store.getSnapshot();
@@ -1347,5 +1363,134 @@ describe('the window being shown again', () => {
     visible.again();
     expect(clock.pending()).toBe(0);
     expect(twin.calls.length).toBe(after);
+  });
+});
+
+describe('an issued credential whose input was deleted, which nothing asked the host for a lease of', () => {
+  const base = filled(NOW);
+  const world: World = {
+    ...base,
+    credentials: {
+      ...base.credentials,
+      atlas: [
+        ...(base.credentials.atlas ?? []),
+        issued({ id: 'cr-never', label: 'never asked', lease: { state: 'idle' }, inputs: { login: 'cr-vault-deleted' } }),
+        issued({ id: 'cr-fine', label: 'never asked, input there', lease: { state: 'idle' }, inputs: { login: 'cr-vault-login' } }),
+        issued({ id: 'cr-held', label: 'lease held', lease: { state: 'active', expires: new Date(NOW + 42 * 60_000).toISOString() }, inputs: { login: 'cr-vault-deleted' } }),
+        issued({ id: 'cr-away-never', label: 'never asked, issuer away', lease: { state: 'issuer-unavailable' }, inputs: { login: 'cr-vault-deleted' } }),
+      ],
+    },
+  };
+
+  it('says that the input is deleted and that it needs attention, as the host does once something asks, because the list of its issuer\'s plugin was read after the recipe and does not hold it, and says nothing of a recipe whose input is there or whose lease the host holds', async () => {
+    const { store, show } = setup(world);
+    show();
+    await idle(store);
+    const row = (label: string) => snapshot(store).rows.find((candidate) => candidate.label === label);
+    expect(row('never asked')).toMatchObject({ face: { word: 'Needs attention' }, attention: true, issued: { lease: { state: 'needs-attention', failure: 'input-gone', input: 'login' } }, failure: { label: 'Input deleted' } });
+    expect(row('never asked, issuer away')).toMatchObject({ face: { word: 'Needs attention' }, issued: { lease: { failure: 'input-gone' } } });
+    expect(row('never asked, input there')).toMatchObject({ face: { word: 'Idle' }, issued: { lease: { state: 'idle', failure: 'none' } } });
+    expect(row('lease held')).toMatchObject({ face: { word: 'Active' }, issued: { lease: { state: 'active' } } });
+  });
+});
+
+describe('an input that the list of its issuer\'s plugin does not hold: deleted, or not made when the list was read', () => {
+  const before = filled(NOW);
+  /** What another window made: a login of Delta Vault, and a recipe of Atlas that reads it. */
+  const after: World = {
+    ...before,
+    credentials: {
+      ...before.credentials,
+      atlas: [...(before.credentials.atlas ?? []), issued({ id: 'cr-made', label: 'made elsewhere', lease: { state: 'idle' }, inputs: { login: 'cr-made-login' } })],
+      'delta-vault': [...(before.credentials['delta-vault'] ?? []), stored({ id: 'cr-made-login', label: 'made login', type: 'delta.login/v1' })],
+    },
+  };
+  const madeElsewhere = (twin: Twin): void => {
+    twin.set(after);
+    twin.emit({ kind: 'changed', plugin: 'delta-vault', credential: 'cr-made-login', change: 'created' });
+    twin.emit({ kind: 'changed', plugin: 'atlas', credential: 'cr-made', change: 'created' });
+  };
+
+  const rowOf = (store: CredentialsStore, label: string) => snapshot(store).rows.find((row) => row.label === label);
+  const reads = (twin: Twin) => names(twin).filter((call) => call === 'credentials:delta-vault').length;
+  /** A recipe that nothing asked a lease of, which reads a login that Delta Vault does not hold, and Delta Vault sorts before the plugin that holds the recipe. */
+  const never: World = {
+    ...before,
+    plugins: before.plugins.map((plugin) => (plugin.id === 'delta-vault' ? { ...plugin, name: 'Aardvark Vault' } : plugin)),
+    credentials: { ...before.credentials, atlas: [...(before.credentials.atlas ?? []), issued({ id: 'cr-never', label: 'never asked', lease: { state: 'idle' }, inputs: { login: 'cr-vault-deleted' } })] },
+  };
+
+  it('does not say the input is deleted from the list that was read before the recipe: Atlas is read first, and the list of Delta Vault, which is still being read, does not hold the login yet', async () => {
+    const { twin, clock, store, show } = setup(before);
+    show();
+    await idle(store);
+    twin.hold('credentials', 'delta-vault');
+    madeElsewhere(twin);
+    clock.fire(COALESCE_MS);
+    await turns();
+    expect(rowOf(store, 'made elsewhere')?.face.word).toBe('Idle');
+    twin.release();
+    await idle(store);
+    expect(rowOf(store, 'made elsewhere')).toMatchObject({ face: { word: 'Idle' }, inputs: [{ name: 'login', known: 'listed' }] });
+  });
+
+  it('does not say it from that list when the read that would replace it failed, and asks for nothing more of the plugin that failed: the page says it could not read it', async () => {
+    const { twin, clock, store, show } = setup(before);
+    show();
+    await idle(store);
+    twin.fail('credentials', 'delta-vault', new Error('Delta Vault did not answer'));
+    madeElsewhere(twin);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(rowOf(store, 'made elsewhere')?.face.word).toBe('Idle');
+    expect(snapshot(store).problems.map((problem) => problem.plugin)).toEqual(['delta-vault']);
+    expect(reads(twin)).toBe(2);
+    await turns();
+    expect(reads(twin)).toBe(2);
+  });
+
+  it('says it once a list that was read after the recipe does not hold the input, and keeps saying it through a read of the recipe\'s plugin and a read of the issuer\'s that failed: an id is never made again', async () => {
+    const { twin, clock, store, show } = setup(after);
+    show();
+    await idle(store);
+    expect(rowOf(store, 'made elsewhere')?.face.word).toBe('Idle');
+    twin.set({ ...after, credentials: { ...after.credentials, 'delta-vault': (after.credentials['delta-vault'] ?? []).filter((credential) => credential.id !== 'cr-made-login') } });
+    twin.emit({ kind: 'changed', plugin: 'delta-vault', credential: 'cr-made-login', change: 'deleted' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(rowOf(store, 'made elsewhere')).toMatchObject({ face: { word: 'Needs attention' }, failure: { label: 'Input deleted' }, issued: { lease: { failure: 'input-gone', input: 'login' } } });
+    twin.fail('credentials', 'delta-vault', new Error('Delta Vault did not answer'));
+    twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
+    twin.emit({ kind: 'changed', plugin: 'delta-vault', credential: 'cr-vault-login', change: 'renamed' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(snapshot(store).problems.map((problem) => problem.plugin)).toEqual(['delta-vault']);
+    expect(rowOf(store, 'made elsewhere')?.face.word).toBe('Needs attention');
+  });
+
+  it('reads the list of the issuer\'s plugin once more when it was read before the recipe, and then says the input is deleted: the plugin sorts before the one that holds the recipe', async () => {
+    const { twin, store, show } = setup(never);
+    show();
+    await idle(store);
+    expect(rowOf(store, 'never asked')).toMatchObject({ face: { word: 'Needs attention' }, failure: { label: 'Input deleted' } });
+    expect(reads(twin)).toBe(2);
+    expect(names(twin).at(-1)).toBe('credentials:delta-vault');
+    // What is known to be deleted is not asked again: a read of everything asks the list once.
+    void store.refresh();
+    await idle(store);
+    expect(reads(twin)).toBe(3);
+    expect(rowOf(store, 'never asked')?.face.word).toBe('Needs attention');
+  });
+
+  it('asks for nothing more of a store that cannot be read: the keychain locked while the lists were being read, and the plugin of the issuer is not read again for a recipe', async () => {
+    const { twin, store, show } = setup(never);
+    twin.hold('credentials', 'atlas');
+    show();
+    await turns();
+    twin.emit({ kind: 'status', status: unusable('custody-locked', 'retry') });
+    twin.release();
+    await idle(store);
+    expect(reads(twin)).toBe(1);
+    expect(rowOf(store, 'never asked')?.face.word).toBe('Idle');
   });
 });

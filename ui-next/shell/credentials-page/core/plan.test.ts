@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, wantsAfter, type Occurrence, type Wants } from './plan';
+import { deletedAfterRead, endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, undecidedIssuers, wantsAfter, type Occurrence, type Wants } from './plan';
+import { keyOf } from './text';
 import type { CredentialFacts, LeaseFacts, PluginFacts } from './types';
 
 // What the page reads again, and when: an event adds to what is wanted, and a burst of them is one plan.
@@ -72,6 +73,13 @@ const issued = (id: string, over: Partial<LeaseFacts> = {}): CredentialFacts => 
 });
 const plugin = (id: string, credentials: readonly CredentialFacts[] | undefined): PluginFacts => ({ id, name: id, running: true, credentials, bindings: undefined, damaged: [], problem: undefined });
 
+/** A recipe that nothing asked a lease of, of the plugin `vault`, that reads these credentials of it. */
+const reading = (id: string, ...inputs: readonly string[]): CredentialFacts => ({
+  ...stored(id),
+  kind: 'issued',
+  issued: { issuerPlugin: 'vault', issuer: 'tokens', candidate: 'fixed', maxLeaseSeconds: 0, inputs: inputs.map((credential, at) => ({ name: `input-${String(at)}`, credential })), lease: lease({ state: 'idle' }) },
+});
+
 describe('holdingIssued', () => {
   it('names the plugins that hold a credential a plugin issues: where one stands depends on whether its issuer runs, which no event of the credentials says', () => {
     expect(holdingIssued([plugin('a', [stored('s'), issued('i')]), plugin('b', [stored('s')]), plugin('c', []), plugin('d', undefined), plugin('e', [issued('j')])])).toEqual(['a', 'e']);
@@ -99,5 +107,46 @@ describe('endedLeases', () => {
     expect(endedLeases(held, NOW)).toEqual(['a']);
     expect(endedLeases(held, NOW + MINUTE)).toEqual(['a', 'b']);
     expect(endedLeases(held, NOW - 2 * MINUTE)).toEqual([]);
+  });
+});
+
+describe('deletedAfterRead', () => {
+  const held = [plugin('atlas', [reading('r', 'cr-here', 'cr-gone')]), plugin('vault', [stored('cr-here')])];
+
+  it('adds what recipes read and the list just read does not hold, as the plugin and the id, and nothing that the list holds', () => {
+    expect(deletedAfterRead(held, 'vault', new Set())).toEqual(new Set([keyOf('vault', 'cr-gone')]));
+  });
+
+  it('keeps what was deleted already, and is the same set when the list adds nothing', () => {
+    const known = new Set([keyOf('vault', 'cr-gone')]);
+    expect(deletedAfterRead(held, 'vault', known)).toBe(known);
+    const more = deletedAfterRead([plugin('atlas', [reading('r', 'cr-gone', 'cr-other')]), plugin('vault', [])], 'vault', known);
+    expect([...more].sort()).toEqual([keyOf('vault', 'cr-gone'), keyOf('vault', 'cr-other')].sort());
+  });
+
+  it('says nothing for a list that was not the one read, for a plugin that was not read, and for a credential of a plugin that is not the recipe\'s issuer', () => {
+    const none = new Set<string>();
+    expect(deletedAfterRead(held, 'atlas', none)).toBe(none);
+    expect(deletedAfterRead([plugin('atlas', [reading('r', 'cr-gone')]), plugin('vault', undefined)], 'vault', none)).toBe(none);
+    expect(deletedAfterRead([plugin('atlas', [reading('r', 'cr-gone'), stored('cr-gone')]), plugin('vault', [])], 'atlas', none)).toBe(none);
+  });
+});
+
+describe('undecidedIssuers', () => {
+  it('names the plugin whose list does not hold what a recipe reads, when the page does not know it was deleted: a list read before the recipe cannot say', () => {
+    expect(undecidedIssuers([plugin('atlas', [reading('r', 'cr-here', 'cr-gone')]), plugin('vault', [stored('cr-here')])], new Set())).toEqual(new Set(['vault']));
+  });
+
+  it('names none once the credential is known to be deleted, nor for a credential the list holds, a plugin that was not read, or a recipe that reads nothing', () => {
+    const gone = new Set([keyOf('vault', 'cr-gone')]);
+    expect(undecidedIssuers([plugin('atlas', [reading('r', 'cr-gone')]), plugin('vault', [])], gone)).toEqual(new Set());
+    expect(undecidedIssuers([plugin('atlas', [reading('r', 'cr-here')]), plugin('vault', [stored('cr-here')])], new Set())).toEqual(new Set());
+    expect(undecidedIssuers([plugin('atlas', [reading('r', 'cr-gone')]), plugin('vault', undefined)], new Set())).toEqual(new Set());
+    expect(undecidedIssuers([plugin('atlas', [reading('r'), stored('s')]), plugin('vault', [])], new Set())).toEqual(new Set());
+  });
+
+  it('names none for a plugin whose last read failed: a read that keeps failing would be asked for again and again', () => {
+    const refusing: PluginFacts = { ...plugin('vault', []), problem: { kind: 'other', text: 'refused' } };
+    expect(undecidedIssuers([plugin('atlas', [reading('r', 'cr-gone')]), refusing], new Set())).toEqual(new Set());
   });
 });

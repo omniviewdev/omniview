@@ -269,10 +269,39 @@ function problemRow(plugin: PluginFacts, text: string): Row {
 /** By label as plain text (a machine's locale moves no row), then plugin, then id: the order the list opens in. */
 const byLabel = (a: Row, b: Row): number => raw(a.label.toLowerCase(), b.label.toLowerCase()) || raw(a.label, b.label) || raw(a.pluginName, b.pluginName) || raw(a.id, b.id) || raw(a.key, b.key);
 
-/** Every row of every plugin, in the order the list opens in. */
-export function rowsOfAll(plugins: readonly PluginFacts[], names: ConnectionNames): readonly Row[] {
+/** No credential is known to be deleted. */
+const NOT_GONE: ReadonlySet<string> = new Set<string>();
+
+/**
+ * What the host will find when it is first asked for a lease of a recipe whose input credential is gone. It parks the recipe then (`input-gone`), and until something asks it says `idle` (or `issuer-unavailable`) of a recipe that has no cache entry, so a recipe nothing
+ * has asked reads Idle, with the input shown as missing, and no way out. The page knows an input is gone when it read the list of the issuer's plugin after the recipe, and the list did not hold it (`gone`, kept by the store, as `keyOf(plugin, id)`: an id is never made again, so
+ * a credential that was deleted stays deleted); a list that is older than the recipe, a read that is pending and one that failed say nothing of it, and the host's word stays. Such a recipe is worded as the host words it once it knows: needs attention, with the input that
+ * was deleted. A lease the host holds or is making (`active`, `renewing`, `issuing`, `expired`) and a reason the host has already given are the host's word and are kept.
+ */
+function recorded(plugins: readonly PluginFacts[], gone: ReadonlySet<string>): readonly PluginFacts[] {
+  if (gone.size === 0) {
+    return plugins;
+  }
+
+  return plugins.map((plugin) => ({
+    ...plugin,
+    credentials: plugin.credentials?.map((credential): CredentialFacts => {
+      const issued = credential.kind === 'issued' ? credential.issued : undefined;
+      if (issued === undefined || (issued.lease.state !== 'idle' && issued.lease.state !== 'issuer-unavailable') || issued.lease.failure !== 'none') {
+        return credential;
+      }
+
+      const input = issued.inputs.find((candidate) => gone.has(keyOf(issued.issuerPlugin, candidate.credential)));
+      return input === undefined ? credential : { ...credential, status: 'needs-attention', issued: { ...issued, lease: { ...issued.lease, state: 'needs-attention', failure: 'input-gone', input: input.name } } };
+    }),
+  }));
+}
+
+/** Every row of every plugin, in the order the list opens in. `gone` is what the store knows was deleted, as `keyOf(plugin, id)`. */
+export function rowsOfAll(plugins: readonly PluginFacts[], names: ConnectionNames, gone: ReadonlySet<string> = NOT_GONE): readonly Row[] {
   const issuers = new Map(plugins.map((plugin) => [plugin.id, plugin.name]));
-  const chain = chainOf(plugins);
-  const rows = plugins.flatMap((plugin) => rowsOf(plugin, names, issuers, chain));
+  const held = recorded(plugins, gone);
+  const chain = chainOf(held);
+  const rows = held.flatMap((plugin) => rowsOf(plugin, names, issuers, chain));
   return rows.sort(byLabel);
 }

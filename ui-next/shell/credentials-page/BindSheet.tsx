@@ -40,8 +40,8 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
   const plugin = mode.kind === 'bind' ? mode.row.plugin : mode.plugin;
   const use = mode.kind === 'bind' ? undefined : mode.use;
   const current = mode.kind === 'bind' ? undefined : mode.current;
-  // Choosing a credential for a slot that has none is a bind, and the sheet says so.
-  const words = BIND[mode.kind === 'change' && current === undefined ? 'bind' : mode.kind];
+  // The sheet and its button have one name, Bind, for a slot that holds nothing and for one that holds a credential: what a bind replaces is said beside the button.
+  const words = BIND[mode.kind === 'clear' ? 'clear' : 'bind'];
   // `null` while the host is read, `undefined` when it could not say; a clear needs no declaration.
   const [declared, setDeclared] = useState<Declared | undefined | null>(mode.kind === 'clear' ? undefined : null);
   const [connection, setConnection] = useState('');
@@ -168,7 +168,7 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
   };
 
   // The one thing to say beside the main button, whose name never changes: the credential a bind takes the slot off, or, for the credential a slot holds already, the approval that binding it is.
-  const consequence = mode.kind !== 'bind' || held === undefined ? undefined : same ? (approves ? BIND.approve.line : BIND.same.line) : replacesWords(held.row);
+  const consequence = mode.kind === 'clear' || held === undefined ? undefined : same ? (approves ? BIND.approve.line : BIND.same.line) : replacesWords(held.row);
   // What the slot holds now, for a person who was told it changed: what the host said as the person confirmed, while there is such a word, else what this window's rows say.
   const now = told === undefined ? held?.row.label : told.now;
   const moved = changedMeanwhile || told !== undefined;
@@ -214,7 +214,7 @@ export function BindSheet({ mode, rows, connectionsOf, store, onClose }: BindShe
             </>
           ) : null}
           {mode.kind === 'change' ? (
-            <Field label={BIND.field.credential} required help={approves ? BIND.approve.line : undefined}>
+            <Field label={BIND.field.credential} required>
               <Select value={chosenCredential?.id ?? ''} onValueChange={setCredential} options={fits.map((candidate) => ({ value: candidate.id, label: candidate.attention ? `${candidate.label} \u00b7 ${candidate.face.word}` : candidate.label }))} placeholder={BIND.pick.credential} />
             </Field>
           ) : null}
