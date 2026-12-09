@@ -20,10 +20,11 @@
   const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
   const visible = (element) => element.getClientRects().length > 0;
   const probe = () => window.__omniviewWKPerf;
+  // The recorder accepts only stage names of letters, digits, dots and underscores; a step label carries spaces and colons.
   const mark = (stage, detail) => {
     const recorder = probe();
     if (recorder !== undefined && typeof recorder.mark === 'function') {
-      recorder.mark(stage, detail);
+      recorder.mark(stage.replace(/[^A-Za-z0-9.]/g, '_'), detail);
     }
   };
 
