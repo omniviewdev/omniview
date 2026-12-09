@@ -3,7 +3,7 @@ import { PluginCapability } from '@omniviewdev/runtime/models';
 import { Events, onEventsReconnect } from '@omniviewdev/runtime/runtime';
 import * as CredentialService from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice';
 import { BindingApplyMode, CredentialStoreErasure } from '../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/models';
-import { readRunning, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
+import { readStateChanged, STATE_CHANGE_EVENT } from '../../plugins/host/lifecycle';
 import { eventOf, EVENTS } from './core/read';
 import type { ApplyMode, CredentialsClient } from './core/types';
 
@@ -108,9 +108,9 @@ export const credentialsClient: CredentialsClient = {
   },
   onInventoryChanged: (listener) => {
     const stops = INVENTORY_EVENTS.map((name) => Events.On(name, listener));
-    // A normal reload completes with this transition, not with a dev-install or inventory event.
+    // A normal reload completes with the transition to Running, not with a dev-install or inventory event, and a plugin that stops is a state change to another phase and nothing else: where an issued credential stands (`Issuer unavailable`) depends on whether its issuer runs.
     stops.push(Events.On(STATE_CHANGE_EVENT, ({ data }) => {
-      if (readRunning(data) !== undefined) {
+      if (readStateChanged(data) !== undefined) {
         listener();
       }
     }));

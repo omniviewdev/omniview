@@ -16,7 +16,18 @@ const resetRecipe = vi.hoisted(() => vi.fn());
 
 vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear, ListCredentialIssuers: issuers, ListCredentialCandidates: offered, CreateIssuedCredential: makeIssued, ResetIssuedCredential: resetRecipe }));
 vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: {} }));
-vi.mock('@omniviewdev/runtime/runtime', () => ({ Events: { On: () => () => undefined }, onEventsReconnect: () => () => undefined }));
+const handlers = vi.hoisted(() => new Map<string, Set<(event: { readonly data?: unknown }) => void>>());
+vi.mock('@omniviewdev/runtime/runtime', () => ({
+  Events: {
+    On: (name: string, callback: (event: { readonly data?: unknown }) => void) => {
+      handlers.set(name, (handlers.get(name) ?? new Set()).add(callback));
+      return () => {
+        handlers.get(name)?.delete(callback);
+      };
+    },
+  },
+  onEventsReconnect: () => () => undefined,
+}));
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const types = readFileSync(path.join(repo, 'backend/pkg/plugin/credential_service_types.go'), 'utf8');
@@ -90,5 +101,29 @@ describe('the calls of the issued credentials', () => {
     resetRecipe.mockRejectedValue(refusal);
     await expect(credentialsClient.createIssued('atlas', { issuerPlugin: 'v', issuer: 't', parameters: { candidate: 'k', maxLeaseSeconds: 0 }, issuerParameters: {}, inputs: {}, label: 'l' })).rejects.toBe(refusal);
     await expect(credentialsClient.resetRecipe('atlas', 'issue-1')).rejects.toBe(refusal);
+  });
+});
+
+describe('the events that say the inventory moved', () => {
+  const emit = (name: string, data: unknown): void => {
+    for (const handler of [...(handlers.get(name) ?? [])]) {
+      handler({ data });
+    }
+  };
+
+  it('include a plugin that stops, not only one that runs: where an issued credential stands depends on whether its issuer runs, and the host says nothing else of its stop', () => {
+    const heard = vi.fn();
+    const stop = credentialsClient.onInventoryChanged(heard);
+    emit('plugin/state_change', { pluginID: 'vault', from: 'Starting', to: 'Running' });
+    expect(heard).toHaveBeenCalledTimes(1);
+    emit('plugin/state_change', { pluginID: 'vault', from: 'Running', to: 'Stopped', reason: 'force: ' });
+    emit('plugin/state_change', { pluginID: 'vault', from: 'Stopped', to: 'Stopped' });
+    expect(heard).toHaveBeenCalledTimes(3);
+    emit('plugin/state_change', { to: 'Stopped' });
+    emit('plugin/state_change', null);
+    expect(heard).toHaveBeenCalledTimes(3);
+    stop();
+    emit('plugin/state_change', { pluginID: 'vault', to: 'Running' });
+    expect(heard).toHaveBeenCalledTimes(3);
   });
 });
