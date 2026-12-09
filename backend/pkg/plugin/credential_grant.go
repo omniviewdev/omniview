@@ -175,7 +175,7 @@ func (s *CredentialService) grantedInputs(ctx context.Context, issuerPlugin stri
 func (s *CredentialService) grantRequest(
 	ctx context.Context, pluginID string, id credentialhost.CredentialID, purpose GrantPurpose,
 ) (GrantRequest, error) {
-	held, err := s.credentialsByID(ctx, pluginID)
+	held, err := s.credentialsByID(ctx)
 	if err != nil {
 		return GrantRequest{}, err
 	}

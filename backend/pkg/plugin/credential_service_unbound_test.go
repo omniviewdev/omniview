@@ -36,10 +36,6 @@ func TestAPluginThatIsNotRunningWithCredentialSupportIsRefusedAlikeWhetherItIsSt
 	}
 	callsOf := func(plugin string) []call {
 		return []call{
-			{"create", func() error {
-				_, err := svc.CreateCredential(ctx, plugin, CreateCredentialRequest{Type: tokenOf(plugin), Label: "late", Material: replacement})
-				return err
-			}},
 			{"set", func() error {
 				_, err := svc.SetCredentialBinding(ctx, plugin, "conn-2", api, string(held), BindingApplyModeNow)
 				return err
@@ -50,12 +46,8 @@ func TestAPluginThatIsNotRunningWithCredentialSupportIsRefusedAlikeWhetherItIsSt
 			}},
 		}
 	}
-	// A credential can be replaced only where one is held.
 	calls := map[string][]call{
-		stopped: append(callsOf(stopped), call{"replace", func() error {
-			_, err := svc.ReplaceCredentialMaterial(ctx, stopped, string(held), replacement)
-			return err
-		}}),
+		stopped:      callsOf(stopped),
 		declaresNone: callsOf(declaresNone),
 	}
 	var first *apperror.AppError
@@ -71,6 +63,13 @@ func TestAPluginThatIsNotRunningWithCredentialSupportIsRefusedAlikeWhetherItIsSt
 			require.Equal(t, first.Detail, failure.Detail, "%s of %s is told in the one sentence", refused.name, plugin)
 		}
 	}
+	for _, plugin := range []string{stopped, declaresNone} {
+		_, err := svc.CreateCredential(ctx, CreateCredentialRequest{Type: tokenOf(plugin), Label: "late", Material: replacement})
+		require.Equal(t, "CREDENTIAL_TYPE_INVALID", asAppError(t, err).Code, "a credential is the host's: of a type that no running plugin takes, it is refused as one that is not accepted (%s)", plugin)
+	}
+	_, replaceErr := svc.ReplaceCredentialMaterial(ctx, string(held), replacement)
+	require.Equal(t, "CREDENTIAL_TYPE_INVALID", asAppError(t, replaceErr).Code,
+		"the material of a credential of a type that no running plugin declares cannot be checked, so it is not replaced")
 	require.Contains(t, first.Detail, "Uninstalling the plugin removes them")
 	require.Empty(t, events.getEvents(), "nothing was changed, so no window is told")
 	require.Equal(t, []CredentialBinding{{Plugin: stopped, Connection: conn, Slot: api, Credential: held}}, f.listed(stopped, ""),
@@ -78,11 +77,11 @@ func TestAPluginThatIsNotRunningWithCredentialSupportIsRefusedAlikeWhetherItIsSt
 	require.Empty(t, f.listed(declaresNone, ""), "and the plugin that declares none has none")
 	require.Len(t, f.summaries(stopped), 1, "the credential was neither replaced nor added to")
 
-	listed, err := svc.ListCredentials(ctx, stopped)
+	listed, err := svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Len(t, listed, 1)
 	require.Equal(t, uint64(1), listed[0].Revision, "the refused replacement did not reach it")
-	renamed, err := svc.RenameCredential(ctx, stopped, string(held), "renamed")
+	renamed, err := svc.RenameCredential(ctx, string(held), "renamed")
 	require.NoError(t, err, "what needs nothing of what the plugin declares goes on")
 	require.Equal(t, "renamed", renamed.Label)
 
@@ -95,7 +94,7 @@ func TestAPluginThatIsNotRunningWithCredentialSupportIsRefusedAlikeWhetherItIsSt
 	f.set(stopped, conn, api, held)
 	_, err = f.pm.UninstallPlugin(stopped)
 	require.NoError(t, err)
-	listed, err = svc.ListCredentials(ctx, stopped)
+	listed, err = svc.ListCredentials(ctx)
 	require.NoError(t, err)
 	require.Len(t, listed, 1, "a credential is the host's: uninstalling the plugin that declared its type leaves it, listed under that plugin")
 	views, err := svc.ListCredentialBindings(ctx, stopped, "")

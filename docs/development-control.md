@@ -76,19 +76,21 @@ Send `POST /v1/control` with a `devcontract.Request` v1 envelope. Unknown envelo
 | `operation.get` | `{"operationID":"id","includeOutput":false}` |
 | `operation.wait` | `{"operationID":"id","timeoutMS":30000}` |
 | `credentials.status` | `{}` |
-| `credentials.declarations`, `credentials.list` | `{"pluginID":"plugin-id"}` |
-| `credentials.create` | `{"pluginID":"plugin-id","type":"type-id","label":"label","material":{"field":"text"}}` |
-| `credentials.replace` | `{"pluginID":"plugin-id","credentialID":"id","material":{"field":"text"}}` |
-| `credentials.rename` | `{"pluginID":"plugin-id","credentialID":"id","label":"label"}` |
-| `credentials.delete` | `{"pluginID":"plugin-id","credentialID":"id"}` |
+| `credentials.declarations` | `{"pluginID":"plugin-id"}` |
+| `credentials.list`, `credentials.types` | `{}`; a credential is the host's, so both are the host's, and `credentials.types` lists what a credential can be stored of |
+| `credentials.uses` | `{"credentialID":"id"}`; the bindings that name the credential and the recipes that read it |
+| `credentials.create` | `{"type":"type-id","label":"label","material":{"field":"text"}}` |
+| `credentials.replace` | `{"credentialID":"id","material":{"field":"text"}}` |
+| `credentials.rename` | `{"credentialID":"id","label":"label"}` |
+| `credentials.delete` | `{"credentialID":"id"}` |
 | `credentials.bindings` | `{"pluginID":"plugin-id","connectionID":""}`; an empty connection lists every connection |
 | `credentials.bind` | `{"pluginID":"plugin-id","connectionID":"id","slot":"slot","credentialID":"id","apply":"now"}`; `apply` is `now` or `next-start` |
 | `credentials.unbind` | `{"pluginID":"plugin-id","connectionID":"id","slot":"slot","apply":"now"}` |
 | `credentials.reset` | `{"erase":"every-stored-credential-and-binding-of-every-plugin"}` |
 | `credentials.issuers` | `{}` |
 | `credentials.candidates` | `{"issuerPlugin":"plugin-id","issuer":"issuer"}`; the issuer's plugin is asked for what it offers, and nothing is issued |
-| `credentials.create-issued` | `{"pluginID":"plugin-id","issuerPlugin":"plugin-id","issuer":"issuer","parameters":{"candidate":"key","maxLeaseSeconds":3600},"issuerParameters":{"role":"view"},"inputs":{"vault":"credential-id"},"label":"label"}`; `maxLeaseSeconds` is `0` for the host's default, or from 2 to 86400; `issuerParameters` is optional: text values by the name of the typed parameters that `credentials.issuers` lists for the issuer, which the host keeps with the credential and gives the issuer with every lease; `inputs` is the ID of a credential of the issuer's plugin for each input that `credentials.issuers` lists for the issuer, which the host reads when it asks the issuer for a lease and gives the issuer a reference to it that works for that call alone: the issuer reads the material of the credential through it, and is never given the credential's ID or a handle that outlives the call |
-| `credentials.reset-recipe` | `{"pluginID":"plugin-id","credentialID":"id"}` |
+| `credentials.create-issued` | `{"issuerPlugin":"plugin-id","issuer":"issuer","parameters":{"candidate":"key","maxLeaseSeconds":3600},"issuerParameters":{"role":"view"},"inputs":{"vault":"credential-id"},"label":"label"}`; `maxLeaseSeconds` is `0` for the host's default, or from 2 to 86400; `issuerParameters` is optional: text values by the name of the typed parameters that `credentials.issuers` lists for the issuer, which the host keeps with the credential and gives the issuer with every lease; `inputs` is the ID of a credential of the host for each input that `credentials.issuers` lists for the issuer, which the host reads when it asks the issuer for a lease and gives the issuer a reference to it that works for that call alone: the issuer reads the material of the credential through it, and is never given the credential's ID or a handle that outlives the call |
+| `credentials.reset-recipe` | `{"credentialID":"id"}` |
 
 The envelope generation targets the host; rebuild and dependency-watch parameter generations target the managed plugin. Obtain the latter from dev status. `plugin.dev.dependencies` requires an explicit `enabled` boolean and invokes the canonical generation-checked backend watcher, so the workspace supervisor can transfer dependency-invalidation ownership without a second watcher or a no-op acknowledgment. Wait for the returned operation to succeed before claiming ownership; stale/stopped instances fail. Installed plugin operations target the manager's installed records, never marketplace publisher listings. Archive inputs remain caller-owned. There is no arbitrary filesystem-read, shell, Go-method, bound-method, or cancellation endpoint.
 

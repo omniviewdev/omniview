@@ -51,7 +51,6 @@ const (
 
 // CredentialChangedPayload is sent with EventCredentialChanged.
 type CredentialChangedPayload struct {
-	PluginID     string                      `json:"pluginID"`
 	CredentialID credentialhost.CredentialID `json:"credentialID"`
 	Change       CredentialChangeKind        `json:"change"`
 }

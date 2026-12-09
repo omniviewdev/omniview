@@ -462,15 +462,11 @@ export enum CredentialChangeKind {
  * CredentialChangedPayload is sent with EventCredentialChanged.
  */
 export class CredentialChangedPayload {
-    "pluginID": string;
     "credentialID": credentialhost$0.CredentialID;
     "change": CredentialChangeKind;
 
     /** Creates a new CredentialChangedPayload instance. */
     constructor($$source: Partial<CredentialChangedPayload> = {}) {
-        if (!("pluginID" in $$source)) {
-            this["pluginID"] = "";
-        }
         if (!("credentialID" in $$source)) {
             this["credentialID"] = "";
         }
@@ -748,7 +744,6 @@ export class CredentialFieldGroup {
  */
 export class CredentialInfo {
     "id": credentialhost$0.CredentialID;
-    "plugin": string;
     "type": string;
     "label": string;
     "created": string;
@@ -775,9 +770,6 @@ export class CredentialInfo {
     constructor($$source: Partial<CredentialInfo> = {}) {
         if (!("id" in $$source)) {
             this["id"] = "";
-        }
-        if (!("plugin" in $$source)) {
-            this["plugin"] = "";
         }
         if (!("type" in $$source)) {
             this["type"] = "";
@@ -808,10 +800,10 @@ export class CredentialInfo {
      * Creates a new CredentialInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialInfo {
-        const $$createField9_0 = $$createType15;
+        const $$createField8_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issued" in $$parsedSource) {
-            $$parsedSource["issued"] = $$createField9_0($$parsedSource["issued"]);
+            $$parsedSource["issued"] = $$createField8_0($$parsedSource["issued"]);
         }
         return new CredentialInfo($$parsedSource as Partial<CredentialInfo>);
     }
@@ -1561,6 +1553,92 @@ export enum CredentialTypeOrigin {
      * name.
      */
     CredentialTypeOriginPlugin = "plugin",
+};
+
+/**
+ * CredentialUse is one place that a credential is used by a plugin, which that plugin was allowed by a person to read. There is no material in
+ * it.
+ */
+export class CredentialUse {
+    "kind": CredentialUseKind;
+
+    /**
+     * Plugin is the plugin that reads the credential: the one whose connection is bound to it, or whose issuer reads it for a recipe.
+     */
+    "plugin": string;
+
+    /**
+     * Connection is the connection that is bound to the credential, and is empty for an input.
+     */
+    "connection": string;
+
+    /**
+     * Slot is the slot of the binding, or the name of the input.
+     */
+    "slot": string;
+
+    /**
+     * Recipe is the recipe that reads the credential, and is empty for a binding.
+     */
+    "recipe": credentialhost$0.CredentialID;
+
+    /**
+     * Status is "needs-attention" while a target rejected the credential for the plugin, until its material is replaced or the use is bound
+     * again, and "ready" otherwise.
+     */
+    "status": CredentialStatus;
+
+    /** Creates a new CredentialUse instance. */
+    constructor($$source: Partial<CredentialUse> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = CredentialUseKind.$zero;
+        }
+        if (!("plugin" in $$source)) {
+            this["plugin"] = "";
+        }
+        if (!("connection" in $$source)) {
+            this["connection"] = "";
+        }
+        if (!("slot" in $$source)) {
+            this["slot"] = "";
+        }
+        if (!("recipe" in $$source)) {
+            this["recipe"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = CredentialStatus.$zero;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialUse instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialUse {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialUse($$parsedSource as Partial<CredentialUse>);
+    }
+}
+
+/**
+ * CredentialUseKind says how a plugin uses a credential.
+ */
+export enum CredentialUseKind {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialUseBinding: a slot of a connection of the plugin is bound to the credential.
+     */
+    CredentialUseBinding = "binding",
+
+    /**
+     * CredentialUseInput: a recipe that the plugin issues reads the credential for one of the inputs of its issuer.
+     */
+    CredentialUseInput = "input",
 };
 
 /**

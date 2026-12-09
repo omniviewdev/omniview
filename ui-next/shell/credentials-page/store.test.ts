@@ -275,15 +275,18 @@ describe('what the host says changed', () => {
     expect(clock.pending()).toBe(0);
   });
 
-  it('reads the bindings as well when a credential was deleted, and only the bindings when a binding changed', async () => {
+  it('reads everything when a credential changed, which is the host\'s and may be in any plugin\'s list, and only the bindings of the plugin when a binding changed', async () => {
     const { twin, clock, store, show } = setup();
     show();
     await idle(store);
     let before = twin.calls.length;
-    twin.emit({ kind: 'changed', plugin: 'borealis', credential: 'cr-registry', change: 'deleted' });
+    twin.emit({ kind: 'changed', credential: 'cr-registry', change: 'deleted' });
     clock.fire(COALESCE_MS);
     await idle(store);
-    expect(names(twin).slice(before)).toEqual(['credentials:borealis', 'bindings:borealis:']);
+    expect(names(twin).slice(before)).toEqual([
+      'status', 'credentials:atlas', 'bindings:atlas:', 'bindings:atlas:production', 'bindings:atlas:staging', 'bindings:atlas:review', 'bindings:atlas:sandbox',
+      'credentials:borealis', 'bindings:borealis:', 'credentials:cirrus', 'bindings:cirrus:', 'credentials:delta-vault', 'bindings:delta-vault:',
+    ]);
     before = twin.calls.length;
     twin.emit({ kind: 'binding', plugin: 'borealis', connection: 'registry', slot: 'login', change: 'cleared' });
     clock.fire(COALESCE_MS);
@@ -782,7 +785,7 @@ describe('what a person chose to see', () => {
     // The chosen credential is gone: its plugin lists no more of it.
     const world = twin.world();
     twin.set({ credentials: { ...world.credentials, atlas: (world.credentials.atlas ?? []).filter((entry) => entry.id !== 'cr-ci-token') } });
-    twin.emit({ kind: 'changed', plugin: 'atlas', credential: 'cr-ci-token', change: 'deleted' });
+    twin.emit({ kind: 'changed', credential: 'cr-ci-token', change: 'deleted' });
     clock.fire(COALESCE_MS);
     await idle(store);
     expect(snapshot(store).rows.some((row) => row.label === 'ci-token')).toBe(false);
@@ -953,7 +956,7 @@ describe('the reset of the credential store', () => {
     const { twin, clock, store, show } = setup(damaged());
     show();
     await idle(store);
-    for (const event of [{ kind: 'reset' }, { kind: 'status', status: unusable('damaged', 'user') }, { kind: 'changed', plugin: 'atlas', credential: 'cr-ci-token', change: 'deleted' }, { kind: 'lease', plugin: 'atlas', credential: 'cr-active' }, { kind: 'binding', plugin: 'atlas', connection: 'production', slot: 'api', change: 'set' }] as const) {
+    for (const event of [{ kind: 'reset' }, { kind: 'status', status: unusable('damaged', 'user') }, { kind: 'changed', credential: 'cr-ci-token', change: 'deleted' }, { kind: 'lease', plugin: 'atlas', credential: 'cr-active' }, { kind: 'binding', plugin: 'atlas', connection: 'production', slot: 'api', change: 'set' }] as const) {
       twin.emit(event);
     }
 
@@ -1407,8 +1410,8 @@ describe('an input that the list of its issuer\'s plugin does not hold: deleted,
   };
   const madeElsewhere = (twin: Twin): void => {
     twin.set(after);
-    twin.emit({ kind: 'changed', plugin: 'delta-vault', credential: 'cr-made-login', change: 'created' });
-    twin.emit({ kind: 'changed', plugin: 'atlas', credential: 'cr-made', change: 'created' });
+    twin.emit({ kind: 'changed', credential: 'cr-made-login', change: 'created' });
+    twin.emit({ kind: 'changed', credential: 'cr-made', change: 'created' });
   };
 
   const rowOf = (store: CredentialsStore, label: string) => snapshot(store).rows.find((row) => row.label === label);
@@ -1455,13 +1458,13 @@ describe('an input that the list of its issuer\'s plugin does not hold: deleted,
     await idle(store);
     expect(rowOf(store, 'made elsewhere')?.face.word).toBe('Idle');
     twin.set({ ...after, credentials: { ...after.credentials, 'delta-vault': (after.credentials['delta-vault'] ?? []).filter((credential) => credential.id !== 'cr-made-login') } });
-    twin.emit({ kind: 'changed', plugin: 'delta-vault', credential: 'cr-made-login', change: 'deleted' });
+    twin.emit({ kind: 'changed', credential: 'cr-made-login', change: 'deleted' });
     clock.fire(COALESCE_MS);
     await idle(store);
     expect(rowOf(store, 'made elsewhere')).toMatchObject({ face: { word: 'Needs attention' }, failure: { label: 'Input deleted' }, issued: { lease: { failure: 'input-gone', input: 'login' } } });
     twin.fail('credentials', 'delta-vault', new Error('Delta Vault did not answer'));
     twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-active' });
-    twin.emit({ kind: 'changed', plugin: 'delta-vault', credential: 'cr-vault-login', change: 'renamed' });
+    twin.emit({ kind: 'changed', credential: 'cr-vault-login', change: 'renamed' });
     clock.fire(COALESCE_MS);
     await idle(store);
     expect(snapshot(store).problems.map((problem) => problem.plugin)).toEqual(['delta-vault']);

@@ -245,15 +245,10 @@ func (s *CredentialService) ListCredentialCandidates(ctx context.Context, issuer
 // written unless the person allows it (CREDENTIAL_GRANT_DENIED, CREDENTIAL_GRANT_NO_WINDOW, CREDENTIAL_GRANT_UNANSWERED,
 // CREDENTIAL_GRANT_BUSY and CREDENTIAL_GRANT_REFUSED_RECENTLY refuse it). Nobody is asked for a recipe that the host would refuse, for an input
 // that is not there or is of a type that its input does not take.
-func (s *CredentialService) CreateIssuedCredential(
-	ctx context.Context, pluginID string, request CreateIssuedCredentialRequest,
-) (CredentialInfo, error) {
+func (s *CredentialService) CreateIssuedCredential(ctx context.Context, request CreateIssuedCredentialRequest) (CredentialInfo, error) {
 	issued, err := s.issued()
 	if err != nil {
 		return CredentialInfo{}, err
-	}
-	if s.manager.CredentialDeclarations(pluginID).Reason != DeclarationsKnown {
-		return CredentialInfo{}, s.failure(ErrCredentialPluginNotBound)
 	}
 	maxTTL, valid := leaseCap(request.Parameters.MaxLeaseSeconds)
 	if !valid {
@@ -274,7 +269,7 @@ func (s *CredentialService) CreateIssuedCredential(
 	if !made(err) {
 		return CredentialInfo{}, s.failure(err)
 	}
-	s.credentialChanged(CredentialChangedPayload{PluginID: "", CredentialID: id, Change: CredentialChangeCreated})
+	s.credentialChanged(CredentialChangedPayload{CredentialID: id, Change: CredentialChangeCreated})
 	now := time.Now().UTC()
 	known := IssuedCredentialInfo{
 		ID: id, IssuerPlugin: request.IssuerPlugin, Issuer: request.Issuer, Candidate: request.Parameters.Candidate,
@@ -284,7 +279,7 @@ func (s *CredentialService) CreateIssuedCredential(
 	if info, infoErr := issued.Info(ctx, id); infoErr == nil {
 		known = info
 	}
-	return issuedInfo(issued, pluginID, known), nil
+	return issuedInfo(issued, known), nil
 }
 
 // ResetIssuedCredential makes the host ask the issuer again for a credential that it stopped asking for, which is one whose
@@ -292,7 +287,7 @@ func (s *CredentialService) CreateIssuedCredential(
 // its replacement. Whatever stopped it was dealt with elsewhere, by the user: this only tells the host to try again, for every plugin that
 // reads it, and the credential is parked again if the same thing happens. A credential that the host had not stopped asking for is left as it
 // is. The credential must be a recipe.
-func (s *CredentialService) ResetIssuedCredential(ctx context.Context, pluginID, credentialID string) (IssuedCredentialReset, error) {
+func (s *CredentialService) ResetIssuedCredential(ctx context.Context, credentialID string) (IssuedCredentialReset, error) {
 	issued, err := s.issued()
 	if err != nil {
 		return IssuedCredentialReset{Reset: false}, err
@@ -318,28 +313,15 @@ func (s *CredentialService) leaseChanged(pluginID string, id credentialhost.Cred
 	s.emitter.Emit(EventCredentialLeaseChanged, CredentialLeaseChangedPayload{PluginID: pluginID, CredentialID: id})
 }
 
-// listed is the credentials that the plugin's forms are for, the ones that a person entered and the ones that plugins issue, oldest first:
-// the host's credentials of the types that a slot of the plugin, or an input of one of its issuers, takes (credentialRegistry.takes), with the
-// records that cannot be read, which have no type to place and which every plugin's list shows, so that they can be deleted.
-func (s *CredentialService) listed(ctx context.Context, stored *StoredCredentials, pluginID string) ([]CredentialInfo, error) {
-	infos, err := s.hostCredentials(ctx, stored, pluginID)
-	if err != nil {
-		return nil, err
-	}
-	registry := stored.types()
-	return slices.DeleteFunc(infos, func(info CredentialInfo) bool { return info.Type != "" && !registry.shownTo(pluginID, info.Type) }), nil
-}
-
-// hostCredentials is every credential of the host, the ones that a person entered and the ones that plugins issue, oldest first, each
-// told as the plugin's page shows it: a recipe says where its lease stands for the plugin.
-func (s *CredentialService) hostCredentials(ctx context.Context, stored *StoredCredentials, pluginID string) ([]CredentialInfo, error) {
+// hostCredentials is every credential of the host, the ones that a person entered and the ones that plugins issue, oldest first. A stored
+// credential that a target rejected for some plugin is listed as needing attention, until its material is replaced.
+func (s *CredentialService) hostCredentials(ctx context.Context, stored *StoredCredentials) ([]CredentialInfo, error) {
 	infos, err := stored.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	for i := range infos {
-		infos[i].Plugin = pluginID
-		if infos[i].Status == CredentialReady && stored.Rejected(pluginID, infos[i].ID) {
+		if infos[i].Status == CredentialReady && stored.RejectedByAny(infos[i].ID) {
 			infos[i].Status = CredentialNeedsAttention
 		}
 	}
@@ -355,16 +337,16 @@ func (s *CredentialService) hostCredentials(ctx context.Context, stored *StoredC
 		return infos, nil
 	}
 	for _, recipe := range recipes {
-		infos = append(infos, issuedInfo(issued, pluginID, recipe))
+		infos = append(infos, issuedInfo(issued, recipe))
 	}
 	slices.SortFunc(infos, compareInfos)
 	return infos, nil
 }
 
-// issuedInfo is what is known of a recipe as a credential is listed for the plugin: where its lease stands for each plugin that reads it, and as
-// a whole, which is the one that needs a person most. A credential that needs attention is not served, as one that was entered and was
-// rejected is not, and is told as the same status.
-func issuedInfo(issued *IssuedCredentials, pluginID string, info IssuedCredentialInfo) CredentialInfo {
+// issuedInfo is what is known of a recipe as a credential is listed: where its lease stands for each plugin that reads it, and as a whole,
+// which is the one that needs a person most. A credential that needs attention is not served, as one that was entered and was rejected is
+// not, and is told as the same status.
+func issuedInfo(issued *IssuedCredentials, info IssuedCredentialInfo) CredentialInfo {
 	leases := issued.LeasesOf(info)
 	lease := issued.Standing(info, leases)
 	status := CredentialReady
@@ -372,7 +354,7 @@ func issuedInfo(issued *IssuedCredentials, pluginID string, info IssuedCredentia
 		status = CredentialNeedsAttention
 	}
 	return CredentialInfo{
-		ID: info.ID, Plugin: pluginID, Type: info.Type, Label: info.Label, Created: info.Created, Updated: info.Updated,
+		ID: info.ID, Type: info.Type, Label: info.Label, Created: info.Created, Updated: info.Updated,
 		Revision: 0, Status: status, Kind: CredentialKindIssued,
 		Issued: &CredentialIssuance{
 			IssuerPlugin: info.IssuerPlugin, Issuer: info.Issuer,

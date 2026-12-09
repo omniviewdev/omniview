@@ -24,7 +24,6 @@ RenameCredential: CREDENTIAL_NOT_FOUND omniview:resource/not-found 404 "Credenti
 ReplaceCredentialMaterial: CREDENTIAL_NOT_FOUND omniview:resource/not-found 404 "Credential not found" "That credential no longer exists. Reload the list."
 CreateCredential with a type that is not declared: CREDENTIAL_TYPE_INVALID omniview:validation 422 "Credential type not accepted" "This plugin does not accept that kind of credential. Choose one of the types that the plugin lists."
 CreateCredential with no label: CREDENTIAL_LABEL_INVALID omniview:validation 422 "Credential name not valid" "A credential's name must be 1 to 256 bytes of printable text. Enter another name."
-CreateCredential of a plugin that does not run: CREDENTIAL_PLUGIN_NOT_BOUND omniview:plugin/not-loaded 404 "Credential support not available" "The plugin is not running with credential support, so its credentials cannot be created or replaced and its bindings cannot be changed until it is. Uninstalling the plugin removes them."
 SetCredentialBinding: CREDENTIAL_NOT_FOUND omniview:resource/not-found 404 "Credential not found" "That credential no longer exists. Reload the list."
 ClearCredentialBinding: {"result":"unchanged","stoppedMeanwhile":false}
 `
@@ -52,22 +51,20 @@ func TestWithNothingStoredTheServiceTellsWhatItToldBeforeIssuedCredentialsWereLi
 		fmt.Fprintf(&transcript, "%s: %s\n", call, encoded)
 	}
 
-	listed, err := service.ListCredentials(ctx, bindingPluginA)
+	listed, err := service.ListCredentials(ctx)
 	told("ListCredentials", listed, err)
 	bindings, err := service.ListCredentialBindings(ctx, bindingPluginA, "")
 	told("ListCredentialBindings", bindings, err)
 	told("GetCredentialStoreStatus", service.GetCredentialStoreStatus(ctx), nil)
-	told("DeleteCredential", nil, service.DeleteCredential(ctx, bindingPluginA, absent))
-	_, err = service.RenameCredential(ctx, bindingPluginA, absent, "another name")
+	told("DeleteCredential", nil, service.DeleteCredential(ctx, absent))
+	_, err = service.RenameCredential(ctx, absent, "another name")
 	told("RenameCredential", nil, err)
-	_, err = service.ReplaceCredentialMaterial(ctx, bindingPluginA, absent, held)
+	_, err = service.ReplaceCredentialMaterial(ctx, absent, held)
 	told("ReplaceCredentialMaterial", nil, err)
-	_, err = service.CreateCredential(ctx, bindingPluginA, CreateCredentialRequest{Type: "nothing.like/v1", Label: "a label", Material: held})
+	_, err = service.CreateCredential(ctx, CreateCredentialRequest{Type: "nothing.like/v1", Label: "a label", Material: held})
 	told("CreateCredential with a type that is not declared", nil, err)
-	_, err = service.CreateCredential(ctx, bindingPluginA, CreateCredentialRequest{Type: tokenOf(bindingPluginA), Label: "", Material: held})
+	_, err = service.CreateCredential(ctx, CreateCredentialRequest{Type: tokenOf(bindingPluginA), Label: "", Material: held})
 	told("CreateCredential with no label", nil, err)
-	_, err = service.CreateCredential(ctx, "not-installed", CreateCredentialRequest{Type: tokenOf(bindingPluginA), Label: "a label", Material: held})
-	told("CreateCredential of a plugin that does not run", nil, err)
 	set, err := service.SetCredentialBinding(ctx, bindingPluginA, "conn-1", api, absent, BindingApplyModeNextStart)
 	told("SetCredentialBinding", set, err)
 	cleared, err := service.ClearCredentialBinding(ctx, bindingPluginA, "conn-1", api, BindingApplyModeNextStart)

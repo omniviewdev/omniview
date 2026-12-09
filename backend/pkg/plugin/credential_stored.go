@@ -244,7 +244,6 @@ func (*CredentialsUnavailableError) Is(target error) bool { return target == Err
 // (credential_service_issued.go).
 type CredentialInfo struct {
 	ID      credentialhost.CredentialID `json:"id"`
-	Plugin  string                      `json:"plugin"`
 	Type    string                      `json:"type"`
 	Label   string                      `json:"label"`
 	Created time.Time                   `json:"created"`
@@ -491,7 +490,7 @@ func (s *StoredCredentials) Create(ctx context.Context, in NewCredential) (crede
 		if !made(err) {
 			return "", storedFailure(err)
 		}
-		told = CredentialChangedPayload{PluginID: "", CredentialID: id, Change: CredentialChangeCreated}
+		told = CredentialChangedPayload{CredentialID: id, Change: CredentialChangeCreated}
 		return id, err
 	}
 	return "", &CredentialsUnavailableError{Reason: StoredReasonUnavailable}
@@ -530,7 +529,7 @@ func (s *StoredCredentials) Replace(ctx context.Context, id credentialhost.Crede
 		return 0, storedFailure(err)
 	}
 	s.publishReplaced(id, next.revision)
-	told = CredentialChangedPayload{PluginID: "", CredentialID: id, Change: CredentialChangeReplaced}
+	told = CredentialChangedPayload{CredentialID: id, Change: CredentialChangeReplaced}
 	return next.revision, err
 }
 
@@ -563,7 +562,7 @@ func (s *StoredCredentials) Rename(ctx context.Context, id credentialhost.Creden
 	if err = s.write(ctx, view, id, next, cur.handle, fieldsOf(cur.material)); !made(err) {
 		return storedFailure(err)
 	}
-	told = CredentialChangedPayload{PluginID: "", CredentialID: id, Change: CredentialChangeRenamed}
+	told = CredentialChangedPayload{CredentialID: id, Change: CredentialChangeRenamed}
 	return err
 }
 
@@ -604,7 +603,7 @@ func (s *StoredCredentials) Delete(ctx context.Context, id credentialhost.Creden
 	} else {
 		s.publishGone(id)
 	}
-	told = CredentialChangedPayload{PluginID: "", CredentialID: id, Change: CredentialChangeDeleted}
+	told = CredentialChangedPayload{CredentialID: id, Change: CredentialChangeDeleted}
 	return err
 }
 
@@ -636,23 +635,23 @@ func (s *StoredCredentials) List(ctx context.Context) ([]CredentialInfo, error) 
 }
 
 // infoOfSummary is the information of a record that was listed, from its metadata alone: whether its secret can be read is not
-// known here. A credential has no plugin: the per-plugin calls of the service say whose forms a credential is shown in.
+// known here. A credential is the host's and says no plugin.
 func infoOfSummary(summary credentialstore.Summary) CredentialInfo {
 	if summary.Damaged {
 		return CredentialInfo{
-			ID: credentialhost.CredentialID(summary.ID), Plugin: "", Type: "", Label: "", Created: time.Time{},
+			ID: credentialhost.CredentialID(summary.ID), Type: "", Label: "", Created: time.Time{},
 			Updated: time.Time{}, Revision: 0, Status: CredentialDamaged, Kind: "", Issued: nil,
 		}
 	}
 	meta, ok := decodeStoredMeta(summary.Kind, summary.Meta)
 	if !ok {
 		return CredentialInfo{
-			ID: credentialhost.CredentialID(summary.ID), Plugin: "", Type: "", Label: "", Created: time.Time{},
+			ID: credentialhost.CredentialID(summary.ID), Type: "", Label: "", Created: time.Time{},
 			Updated: summary.Updated, Revision: 0, Status: CredentialUnreadable, Kind: "", Issued: nil,
 		}
 	}
 	return CredentialInfo{
-		ID: credentialhost.CredentialID(summary.ID), Plugin: "", Type: meta.typeID, Label: meta.label,
+		ID: credentialhost.CredentialID(summary.ID), Type: meta.typeID, Label: meta.label,
 		Created: meta.created, Updated: summary.Updated, Revision: meta.revision, Status: CredentialReady, Kind: CredentialKindStored,
 		Issued: nil,
 	}

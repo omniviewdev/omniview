@@ -52,7 +52,7 @@ export type CredentialPlugin = { readonly id: string; readonly name: string; rea
 
 /** What the host tells the window, one value for each `credential/*` event, read from the payload by the seam's adapter. */
 export type CredentialEvent =
-  | { readonly kind: 'changed'; readonly plugin: string; readonly credential: string; readonly change: string }
+  | { readonly kind: 'changed'; readonly credential: string; readonly change: string }
   | { readonly kind: 'lease'; readonly plugin: string; readonly credential: string }
   | { readonly kind: 'binding'; readonly plugin: string; readonly connection: string; readonly slot: string; readonly change: string }
   | { readonly kind: 'status'; readonly status: WireStatus }
@@ -116,7 +116,7 @@ export type WireIssuedRequest = {
 export type CredentialsClient = {
   /** `GetCredentialStoreStatus`. Never prompts, and creates no file. */
   readonly status: (signal: AbortSignal) => Promise<WireStatus>;
-  /** `ListCredentials`: the stored and the issued credentials of one plugin, oldest first. MAY raise the keychain prompt. */
+  /** `ListCredentials`: the host's credentials, stored and issued, that the plugin's page shows (the types that its slots and its issuers' inputs take, and the ones it declares), oldest first. MAY raise the keychain prompt. */
   readonly credentials: (plugin: string, signal: AbortSignal) => Promise<readonly WireCredential[] | null>;
   /** `ListCredentialBindings`: the bindings of one plugin, or of one of its connections when `connection` is not empty. MAY raise the keychain prompt. */
   readonly bindings: (plugin: string, connection: string, signal: AbortSignal) => Promise<readonly WireBinding[] | null>;

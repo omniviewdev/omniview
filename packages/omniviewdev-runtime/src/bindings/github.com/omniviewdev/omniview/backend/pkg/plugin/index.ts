@@ -39,6 +39,8 @@ export {
     CredentialTargetClaim,
     CredentialTypeDeclaration,
     CredentialTypeOrigin,
+    CredentialUse,
+    CredentialUseKind,
     DeclarationsReason,
     DeprecatedProtocolPayload,
     InventoryChangedPayload,
