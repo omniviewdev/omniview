@@ -1,0 +1,318 @@
+// Dev tool, never part of the product (docs/ui-next/status/FLK.md; navigation.mjs analyses what this records). Plain browser JavaScript that defines `window.__flk`:
+// it is added to a page as a script (`page.addInitScript`, `page.evaluate`) or embedded in an in-page script (`navigation.wkperf.js`), so it names nothing outside the page and imports nothing.
+//
+// What it records, on the page's own clock (`performance.now()`):
+//   frames   the page as a person sees it, one reading for each animation frame, run-length encoded: a record is kept only when its reading differs from the one before (or at the click of a step),
+//            with `n`, how many animation frames it lasted. The reading (`readFrame`): the visible page slot and its h1, the rows in it, whether a skeleton is visible (a busy status with
+//            `visibility: visible` and `opacity > 0.05`, which is what a person sees: the kit holds one hidden for 250 ms), the empty, error and stale marks, the header's progress chip, the footer's busy
+//            status, the pending text, every sidebar row's count, and whether a staged page is on screen.
+//   calls    every POST to `/wails/runtime`: the method (a name, or the id of a generated binding), request and response bytes, time to the response.
+//   events   every Wails event the host dispatches into the page: name and bytes.
+//   steps    `step(label)` ... `endStep()` bracket one interaction; its time zero is the first click (or key) the page receives after `step`, taken in the capture phase before the application sees it.
+// With `window.__omniviewWKPerf` present (the native profiling build, docs/development-wkperf.md) it also marks the step on the profiler's timeline: `flk.<n>.<label>.click|title|rows|settled` and
+// `flk.<n>.summary` with numbers.
+(() => {
+  if (window.__flk !== undefined) {
+    return;
+  }
+
+  const SETTLE_MS = 500;
+  const norm = (text) => (text ?? '').replace(/\s+/g, ' ').trim();
+  const visible = (element) => element.getClientRects().length > 0;
+  const probe = () => window.__omniviewWKPerf;
+  const mark = (stage, detail) => {
+    const recorder = probe();
+    if (recorder !== undefined && typeof recorder.mark === 'function') {
+      recorder.mark(stage, detail);
+    }
+  };
+
+  // Whether a person can see this busy status: it is drawn (a box), it is not hidden by `visibility`, and it and its parents up to the slot are not (almost) transparent.
+  const seen = (element, slot) => {
+    const box = element.getBoundingClientRect();
+    if (box.width <= 4 || box.height <= 4 || getComputedStyle(element).visibility !== 'visible') {
+      return false;
+    }
+
+    let opacity = 1;
+    for (let at = element; at !== null && at !== slot.parentElement; at = at.parentElement) {
+      opacity *= Number(getComputedStyle(at).opacity);
+    }
+
+    return opacity > 0.05;
+  };
+
+  const readFrame = () => {
+    const slot = [...document.querySelectorAll('[data-page-slot]')].find(visible) ?? null;
+    const heading = slot === null ? null : norm(slot.querySelector('h1')?.textContent) || null;
+    // A table that loads draws placeholder rows (`tbody[aria-hidden]`, `tr[data-ov-placeholder]`): they are the skeleton, not data.
+    const dataRows = slot === null ? [] : [...slot.querySelectorAll('tbody tr, [data-ov-part=list-row]')].filter((row) => row.closest('[aria-busy=true], [aria-hidden=true]') === null);
+    const root = slot?.querySelector('[data-ov-state]') ?? null;
+    const state = root?.getAttribute('data-ov-state') ?? null;
+    const alert = slot === null ? false : [...slot.querySelectorAll('[role=alert]')].some(visible);
+    const chip = slot?.querySelector('[data-ov-state-chip] [data-ov-role=progress]') ?? null;
+    const footer = slot?.querySelector('[data-ov-part=footer] [data-ov-part=status][aria-busy=true]') ?? null;
+    const pending = slot === null ? null : ([...slot.querySelectorAll('[data-ov-pending]')].find(visible) ?? null);
+    const lead = slot?.querySelector('[data-ov-part=footer] [data-ov-cluster=lead]') ?? null;
+    const rows = [...document.querySelectorAll('[role=tree] [role=treeitem]')].filter((row) => row.querySelector('[data-shell-part=count]') !== null);
+    const counts = {};
+    for (const row of rows) {
+      const label = norm(row.children[1]?.textContent);
+      if (label !== '' && !(label in counts)) {
+        const count = row.querySelector('[data-shell-part=count]');
+        counts[label] = norm(count?.querySelector('[aria-hidden=true]')?.textContent ?? count?.textContent);
+      }
+    }
+
+    return {
+      tab: norm(document.querySelector('[role=tablist][aria-label="Open tabs"] [role=tab][aria-selected=true]')?.getAttribute('aria-label')) || null,
+      // The tab whose page is on screen: two pages of two tabs can have the same heading (a list of the same kind in two connections).
+      slot: slot?.getAttribute('data-tab-id') ?? null,
+      heading,
+      rows: dataRows.length,
+      first: dataRows.length === 0 ? null : norm(dataRows[0].textContent).slice(0, 60),
+      // The kit's two skeletons: a busy status with a box (`LoadingRegion`), and the placeholder rows of a loading table (`table[data-ov-loading] > tbody`); each is held hidden for 250 ms and then faded in.
+      skeleton: slot === null ? false : [...slot.querySelectorAll('[role=status][aria-busy=true], table[data-ov-loading] > tbody')].some((element) => seen(element, slot)),
+      empty: state === 'empty' || state === 'no-match',
+      error: state === 'error' || alert,
+      stale: slot === null ? false : [...slot.querySelectorAll('[role=img][aria-label]')].some((element) => /out of date/i.test(element.getAttribute('aria-label') ?? '')),
+      detail: slot === null ? false : [...slot.querySelectorAll('[data-detail-section], [data-ov-part=key-value]')].some(visible),
+      chip: chip === null ? null : norm(chip.textContent) || null,
+      footer: footer === null ? null : norm(footer.textContent) || null,
+      pending: pending === null ? null : norm(pending.textContent) || null,
+      lead: lead === null ? null : norm(lead.textContent) || null,
+      counts: rows.length === 0 ? null : counts,
+      staged: document.querySelector('[data-page-slot][inert], [data-page-staged]') !== null,
+    };
+  };
+
+  const frames = [];
+  const calls = [];
+  const events = [];
+  const steps = [];
+  let lastKey = '';
+  let active = null;
+  let armed = null;
+  let raf = 0;
+  const started = performance.now();
+
+  const sample = (forceNew) => {
+    const now = performance.now();
+    const frame = readFrame();
+    const key = JSON.stringify(frame);
+    const changed = forceNew || key !== lastKey;
+    if (changed) {
+      lastKey = key;
+      frames.push({ t: now, last: now, n: 0, ...frame });
+    }
+
+    return { now, frame, changed };
+  };
+
+  // The online marks of the profiler's timeline: the same four moments `navigation.mjs` measures, found while the page runs.
+  const follow = (now, frame, changed) => {
+    if (active === null || active.t0 === null) {
+      return;
+    }
+
+    if (changed) {
+      active.lastChange = now;
+    }
+
+    const at = (name) => mark(`flk.${String(active.n)}.${active.label}.${name}`);
+    if (active.title === undefined && frame.heading !== null && (frame.heading !== active.old || frame.slot !== active.oldSlot) && (active.expect === undefined || frame.heading === active.expect)) {
+      active.title = now - active.t0;
+      active.heading = frame.heading;
+      at('title');
+    }
+
+    if (active.title !== undefined && active.rows === undefined && frame.rows > 0) {
+      active.rows = now - active.t0;
+      at('rows');
+    }
+
+    if (active.settled === undefined && now - active.lastChange >= SETTLE_MS) {
+      active.settled = active.lastChange - active.t0;
+      at('settled');
+      mark(`flk.${String(active.n)}.summary`, {
+        timeToTitle: active.title ?? -1,
+        timeToRows: active.rows ?? -1,
+        timeToSettled: active.settled,
+        frames: frames.filter((record) => record.t >= active.t0).length,
+        calls: calls.filter((call) => call.t >= active.t0).length,
+        events: events.filter((event) => event.t >= active.t0).length,
+      });
+    }
+  };
+
+  const tick = () => {
+    const { now, frame, changed } = sample(false);
+    frames[frames.length - 1].n += 1;
+    frames[frames.length - 1].last = now;
+    follow(now, frame, changed);
+    raf = requestAnimationFrame(tick);
+  };
+
+  // The transport: the same wrap as the PERF-list spy. Reading each response's size clones it, so use `spy.bodies = false` for a timing run.
+  const spy = { on: true, bodies: true };
+  const origFetch = window.fetch;
+  window.fetch = async function flkFetch(input, init) {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input?.url ?? '');
+    if (!spy.on || !url.endsWith('/wails/runtime') || typeof init?.body !== 'string') {
+      return origFetch.apply(this, arguments);
+    }
+
+    let name = '?';
+    try {
+      const body = JSON.parse(init.body);
+      name = body.args?.methodName ?? (body.args?.methodID === undefined ? `${String(body.object)}.${String(body.method)}` : `#${String(body.args.methodID)}`);
+    } catch {
+      // not JSON
+    }
+
+    const entry = { t: performance.now(), name, reqBytes: init.body.length };
+    calls.push(entry);
+    const response = await origFetch.apply(this, arguments);
+    entry.ms = performance.now() - entry.t;
+    entry.status = response.status;
+    if (spy.bodies) {
+      entry.resBytes = (await response.clone().text()).length;
+    }
+
+    return response;
+  };
+
+  // The runtime installs `_wails` when its module runs, which may be after this script: the events are wrapped as soon as it is there.
+  let wrapped = false;
+  const wrapEvents = () => {
+    const wails = window._wails;
+    if (wrapped || wails === undefined || typeof wails.dispatchWailsEvent !== 'function') {
+      return;
+    }
+
+    wrapped = true;
+    const original = wails.dispatchWailsEvent;
+    wails.dispatchWailsEvent = function flkDispatch(event) {
+      if (spy.on) {
+        let bytes = 0;
+        try {
+          bytes = JSON.stringify(event).length;
+        } catch {
+          // cyclic
+        }
+
+        events.push({ t: performance.now(), name: event?.name ?? '?', bytes });
+      }
+
+      return original.apply(this, arguments);
+    };
+  };
+
+  wrapEvents();
+  let waiter = 0;
+  if (!wrapped) {
+    waiter = setInterval(() => {
+      wrapEvents();
+      if (wrapped) {
+        clearInterval(waiter);
+      }
+    }, 20);
+  }
+
+  const begin = (cause) => {
+    if (active === null || active.t0 !== null) {
+      return;
+    }
+
+    const before = frames.length === 0 ? readFrame() : frames[frames.length - 1];
+    active.old = before.heading;
+    active.oldSlot = before.slot;
+    active.cause = cause;
+    // Time zero: a record of its own that holds the page as it was when the click arrived, so that the frames after the click are counted from here.
+    const { now } = sample(true);
+    active.t0 = now;
+    active.lastChange = now;
+    mark(`flk.${String(active.n)}.${active.label}.click`);
+  };
+
+  // A press comes before its click, and a tab selects on the press: the first of the two is time zero.
+  const onClick = () => {
+    begin('click');
+  };
+  const onKey = () => {
+    begin('key');
+  };
+
+  const disarm = () => {
+    document.removeEventListener('pointerdown', onClick, true);
+    document.removeEventListener('click', onClick, true);
+    document.removeEventListener('keydown', onKey, true);
+  };
+
+  const flk = {
+    version: 1,
+    frames,
+    calls,
+    events,
+    steps,
+    spy,
+    /**
+     * Starts a step. `on` says what is time zero: `click` (default: the next click the page receives), `key` (the next key press) or `now`. `expect` is the heading the step ends on, when the old one is not enough.
+     */
+    step(label, { on = 'click', expect } = {}) {
+      if (active !== null) {
+        flk.endStep();
+      }
+
+      active = { n: steps.length + 1, label, on, expect, t0: null, t1: null, old: null };
+      disarm();
+      if (on === 'now') {
+        begin('now');
+      } else {
+        document.addEventListener(on === 'key' ? 'keydown' : 'pointerdown', on === 'key' ? onKey : onClick, { capture: true, once: true });
+        if (on !== 'key') {
+          document.addEventListener('click', onClick, { capture: true, once: true });
+        }
+      }
+    },
+    /** Ends the step and returns its record: `t0` is null when no click came. */
+    endStep() {
+      disarm();
+      if (active === null) {
+        return null;
+      }
+
+      const step = { n: active.n, label: active.label, on: active.on, expect: active.expect, t0: active.t0, t1: performance.now(), old: active.old, oldSlot: active.oldSlot };
+      steps.push(step);
+      active = null;
+      return step;
+    },
+    /** What was recorded, as plain data. */
+    snapshot() {
+      return JSON.parse(JSON.stringify({ version: 1, startedAt: started, frames, calls, events, steps, userAgent: navigator.userAgent, viewport: [innerWidth, innerHeight] }));
+    },
+    /** How long the page has shown what it shows now: a driver waits on it to know the page is quiet. */
+    idleMs() {
+      return performance.now() - (frames.length === 0 ? started : frames[frames.length - 1].t);
+    },
+    /** The one reading of the page now, for a driver that waits on it. */
+    read: readFrame,
+    /** Forgets what was recorded; the spies and the sampler keep running. */
+    reset() {
+      frames.length = 0;
+      calls.length = 0;
+      events.length = 0;
+      steps.length = 0;
+      lastKey = '';
+      active = null;
+    },
+    stop() {
+      cancelAnimationFrame(raf);
+      clearInterval(waiter);
+      window.fetch = origFetch;
+    },
+  };
+
+  window.__flk = flk;
+  raf = requestAnimationFrame(tick);
+})();
