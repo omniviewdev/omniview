@@ -384,7 +384,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
     try {
       const labelled = render(<GraphCanvas {...withGraph(reachGraph())} steps={3} />);
       expect(scaleOf(labelled.container)).toBeCloseTo(0.5, 5);
-      fireEvent.click(screen.getByRole('button', { name: 'Fit to window' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
       expect(scaleOf(labelled.container)).toBeLessThan(0.5);
       labelled.unmount();
       const crowded = generatedGraph(160);
@@ -416,7 +416,7 @@ describe('GraphCanvas: fitting the graph to its box', () => {
   it('counts a fit made with the tool as not moved: the graph then follows its nodes again', () => {
     const { container, rerender } = render(<GraphCanvas {...withGraph(basicGraph())} steps={1} />);
     fireEvent.wheel(canvasOf(container), { deltaY: -100, clientX: 400, clientY: 250 });
-    fireEvent.click(screen.getByRole('button', { name: 'Fit to window' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Fit and tidy' }));
     rerender(<GraphCanvas {...withGraph(reachGraph())} steps={3} />);
     const layout = layoutGraph(buildModel(reachGraph().nodes, reachGraph().edges, 'app'), 'rings', 3);
     expect(scaleOf(container)).toBeCloseTo(fitContent(layout.content, BOX, true).k, 5);

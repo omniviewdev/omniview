@@ -19,7 +19,6 @@ export function ExploreGuide() {
       <GuideRow mark={<span aria-hidden="true">~</span>}>{rows.range}</GuideRow>
       <GuideRow mark={glyph('history')}>{rows.start}</GuideRow>
       <GuideRow mark={<Badge icon="dot" tone="success" pulse label="Live" focusable={false} />}>{rows.live}</GuideRow>
-      <GuideRow mark={glyph('clock')}>{rows.old}</GuideRow>
       <GuideHeading>{GUIDE.graph}</GuideHeading>
       <GuideRow mark={swatch('dashed')}>{rows.removed}</GuideRow>
       <GuideRow mark={swatch('frame')}>{rows.gapFrame}</GuideRow>

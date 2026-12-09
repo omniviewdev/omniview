@@ -57,6 +57,9 @@ export type PlacedEdge = {
 /** `populated`: a node is on the ring. The label of a ring with none is put at a default place on its ellipse, which is not part of the picture of the nodes. */
 export type PlacedRing = { readonly step: number; readonly cx: number; readonly cy: number; readonly rx: number; readonly ry: number; readonly labelAt: GraphPoint; readonly populated: boolean };
 
+/** Where a node that left the graph was, kept for a while so that one that comes back to the same ring takes its place again when it is free. */
+export type Remembered = { readonly ring: number; readonly x: number; readonly y: number; readonly side: GraphLabelSide };
+
 export type GraphLayout = {
   /** In reading order: the centre, then each ring in turn, each as it comes around the ring (top to bottom in a layered layout). The list view and the keyboard follow this order. */
   readonly nodes: readonly PlacedNode[];
@@ -68,6 +71,10 @@ export type GraphLayout = {
   readonly bounds: GraphRect;
   /** The nodes with their labels, without the rings. */
   readonly content: GraphRect;
+  /** The places of the nodes that left, the last `MEMORY_LIMIT` of them, for the layout that is made from this one (see `layoutGraph`'s `seed`). */
+  readonly memory: ReadonlyMap<string, Remembered>;
+  /** How many nodes have been put in place one at a time, or have left, since a layout was made whole: how far the picture is from the one a whole layout would draw. 0 for a whole layout. */
+  readonly drift: number;
 };
 
 /** How many connections of a node are left out, as a whole number (0 for none, and for anything that is not a positive number). */
@@ -104,6 +111,16 @@ const LABEL_LEVELS = [LABEL_MAX_CHARS, 18, 12, 8] as const;
 const SUBLABEL_LEVELS = 2;
 /** The scales a ring has to reach before it may use the next level of shortening: it grows first. */
 const SHORTEN_FROM = [1.5, 1.8, 2.1] as const;
+
+// Putting a node in place among the nodes that stay (`arrangeSeeded`): the places tried are `SLOT_ARC` apart along a ring and `SLOT_OUT` apart across it, `SLOT_ANGLES` of them each way round and `SLOT_OUTS` outward, nearest to where the node
+// belongs first; a node that none of them takes goes on outward, one step at a time, up to `SLOT_LIMIT` steps.
+const SLOT_ARC = 22;
+const SLOT_OUT = 28;
+const SLOT_ANGLES = 48;
+const SLOT_OUTS = 10;
+const SLOT_LIMIT = 400;
+/** The most places of nodes that left that a layout keeps. */
+const MEMORY_LIMIT = 400;
 
 type Ellipse = { readonly rx: number; readonly ry: number };
 
@@ -475,6 +492,10 @@ type Arrangement = {
   readonly order: readonly string[];
   /** The angle of each node on its ring, for the places labels of rings can go. */
   readonly angles: ReadonlyMap<string, number>;
+  /** Where the label of each ring goes, for the rings whose label stays where it was. */
+  readonly labelAt?: ReadonlyMap<number, GraphPoint>;
+  readonly memory?: ReadonlyMap<string, Remembered>;
+  readonly drift?: number;
 };
 
 /** The room a node takes with its label on a side: its body and its label, or its body alone when no label is drawn. */
@@ -524,6 +545,280 @@ function arrangeRings(model: GraphModel, measure: Measure, last: number): Arrang
   }
 
   return { positions, sides, ellipses: placement.ellipses, order, angles };
+}
+
+const angleOn = (at: GraphPoint, ellipse: Ellipse): number => Math.atan2(at.y / ellipse.ry, at.x / ellipse.rx);
+const wrap = (angle: number): number => ((angle % TAU) + TAU) % TAU;
+
+/** The sides a label may go at a place, in the order they are tried: `preferred` first. */
+const labelSides = (x: number, y: number, preferred?: GraphLabelSide): readonly GraphLabelSide[] => {
+  const all = sidesFor(x, y);
+  return preferred === undefined ? all : [preferred, ...all.filter((side) => side !== preferred)];
+};
+
+/** The middle of the widest gap between angles round a circle: where a node goes when what it hangs from does not say. 0, the right, when there are none. */
+function widestGap(angles: readonly number[]): number {
+  const sorted = angles.map(wrap).sort((a, b) => a - b);
+  let width = -1;
+  let middle = 0;
+  for (const [index, angle] of sorted.entries()) {
+    const next = index === sorted.length - 1 ? (sorted[0] ?? 0) + TAU : (sorted[index + 1] ?? 0);
+    if (next - angle > width) {
+      width = next - angle;
+      middle = (angle + next) / 2;
+    }
+  }
+
+  return middle;
+}
+
+/** The level of shortening a label was drawn at, from what was drawn: the first level that gives that text, and past the one that leaves the second line out when it was left out. */
+function levelDrawn(text: Texts, drawn: { readonly label: string; readonly sublabel: string | undefined }): number {
+  const found = Math.max(0, text.labels.indexOf(drawn.label));
+  return text.sublabel !== undefined && drawn.sublabel === undefined ? Math.max(found, SUBLABEL_LEVELS) : found;
+}
+
+/** The places along a ring and outward from it, `out` steps beyond it, nearest `around` first on each side. */
+function spotsOn(ellipse: Ellipse, around: number, out: number): GraphPoint[] {
+  const scale = 1 + (out * SLOT_OUT) / ellipse.ry;
+  const rx = ellipse.rx * scale;
+  const ry = ellipse.ry * scale;
+  const step = SLOT_ARC / ((rx + ry) / 2);
+  const spots: GraphPoint[] = [];
+  for (let k = 0; k <= SLOT_ANGLES; k += 1) {
+    spots.push(onEllipse(rx, ry, around + k * step));
+    if (k > 0) {
+      spots.push(onEllipse(rx, ry, around - k * step));
+    }
+  }
+
+  return spots;
+}
+
+/**
+ * `rings`, from the layout before it (`seed`): every node that was there stays where it was, with its label on the side it was on, so that a graph that changes a little changes only a little. A node that is new goes to the nearest free place on its ring: beside the
+ * node it hangs from (in the widest gap of its ring when that has none placed), or where it was when it left, if it comes back to the same ring and the place is free; where the places beside its neighbour are taken, the ring grows outward there, until a place is
+ * free. A node that stays but whose room grew so that it overlaps another (a longer label, a pill) is put in place again like a new one, near where it was. Nodes that left leave a gap, and no other node moves. Nothing is placed over anything: every place is tested against
+ * every box already there, as in a whole layout. The rings keep the size they had, and a ring that is new is as wide as a whole layout would make it at least.
+ */
+function arrangeSeeded(model: GraphModel, measure: Measure, texts: ReadonlyMap<string, Texts>, last: number, seed: GraphLayout, centre: GraphNode): Arrangement {
+  const positions = new Map<string, GraphPoint>([[centre.id, { x: 0, y: 0 }]]);
+  const sides = new Map<string, GraphLabelSide>([[centre.id, 'below']]);
+  const grid = createGrid();
+
+  /** What a node takes of the picture: its body and the room of its label on a side. Each is tested against what is already there, as in a whole layout, where the boxes of one ring are its bodies and its labels, and not the room each node takes together. */
+  const occupy = (id: string, at: GraphPoint, side: GraphLabelSide): void => {
+    grid.add(measure.body(id, at.x, at.y));
+    const rect = measure.label(id, at.x, at.y, side, measure.levels.get(id) ?? 0);
+    if (rect !== undefined) {
+      grid.add(rect);
+    }
+  };
+
+  occupy(centre.id, { x: 0, y: 0 }, 'below');
+
+  const ellipses = new Map<number, Ellipse>();
+  for (const ring of seed.rings) {
+    if (ring.step <= last) {
+      ellipses.set(ring.step, { rx: ring.rx, ry: ring.ry });
+    }
+  }
+
+  for (let ring = 1; ring <= last; ring += 1) {
+    if (!ellipses.has(ring)) {
+      const inside = ellipses.get(ring - 1) ?? { rx: BASE_RX - STEP_RX, ry: BASE_RY - STEP_RY };
+      ellipses.set(ring, { rx: Math.max(BASE_RX + STEP_RX * (ring - 1), inside.rx + STEP_RX), ry: Math.max(BASE_RY + STEP_RY * (ring - 1), inside.ry + STEP_RY) });
+    }
+  }
+
+  const ellipseOf = (ring: number): Ellipse => ellipses.get(ring) ?? { rx: BASE_RX + STEP_RX * (ring - 1), ry: BASE_RY + STEP_RY * (ring - 1) };
+
+  // The nodes that stay keep their places, in the order of the model, so that the same graph always gives the same result when two of them have come to overlap.
+  const waiting: Array<{ readonly id: string; readonly from: GraphPoint | undefined }> = [];
+  const staying = new Set<string>();
+  for (const node of model.nodes) {
+    if (node === centre) {
+      continue;
+    }
+
+    const before = seed.byId.get(node.id);
+    if (before === undefined || before.centre || before.ring !== model.rings.get(node.id)) {
+      waiting.push({ id: node.id, from: undefined });
+      continue;
+    }
+
+    const level = levelDrawn(texts.get(node.id)!, before);
+    measure.levels.set(node.id, level);
+    const side = grid.hits(measure.body(node.id, before.x, before.y))
+      ? undefined
+      : labelSides(before.x, before.y, before.side).find((candidate) => {
+        const rect = measure.label(node.id, before.x, before.y, candidate, level);
+        return rect === undefined || !grid.hits(rect);
+      });
+    if (side === undefined) {
+      waiting.push({ id: node.id, from: { x: before.x, y: before.y } });
+    } else {
+      positions.set(node.id, { x: before.x, y: before.y });
+      sides.set(node.id, side);
+      staying.add(node.id);
+      occupy(node.id, { x: before.x, y: before.y }, side);
+    }
+  }
+
+  const memory = new Map(seed.memory);
+  let departed = 0;
+  for (const node of seed.nodes) {
+    if (!model.byId.has(node.id)) {
+      departed += 1;
+      memory.delete(node.id);
+      memory.set(node.id, { ring: node.ring, x: node.x, y: node.y, side: node.side });
+    }
+  }
+
+  /** The side a node's label can take at a place at a level, or none when the node cannot be there: its body, or every side of its label, overlaps something. */
+  const roomAt = (id: string, at: GraphPoint, level: number, preferred?: GraphLabelSide): GraphLabelSide | undefined => {
+    if (grid.hits(measure.body(id, at.x, at.y))) {
+      return undefined;
+    }
+
+    // No label is drawn at rest in a graph this large: the body alone has to fit.
+    if (measure.label(id, at.x, at.y, 'right') === undefined) {
+      return outwardSide(at.x, false);
+    }
+
+    return labelSides(at.x, at.y, preferred).find((side) => {
+      const rect = measure.label(id, at.x, at.y, side, level);
+      return rect !== undefined && !grid.hits(rect);
+    });
+  };
+
+  const put = (id: string, at: GraphPoint, side: GraphLabelSide, level: number): void => {
+    measure.levels.set(id, level);
+    positions.set(id, at);
+    sides.set(id, side);
+    occupy(id, at, side);
+  };
+
+  const parents = parentsOf(model, new Set(model.nodes.filter((node) => node !== centre).map((node) => node.id)), centre.id);
+  for (const { id, from } of waiting) {
+    const ring = model.rings.get(id) ?? 1;
+    const ellipse = ellipseOf(ring);
+    const left = memory.get(id);
+    if (from === undefined && left?.ring === ring) {
+      for (let level = 0; level < LABEL_LEVELS.length && !positions.has(id); level += 1) {
+        const side = roomAt(id, left, level, left.side);
+        if (side !== undefined) {
+          put(id, { x: left.x, y: left.y }, side, level);
+        }
+      }
+
+      if (positions.has(id)) {
+        continue;
+      }
+    }
+
+    const parent = parents.get(id);
+    const hangsFrom = parent === undefined || parent === centre.id ? undefined : positions.get(parent);
+    const around =
+      from !== undefined
+        ? angleOn(from, ellipse)
+        : hangsFrom !== undefined
+          ? angleOn(hangsFrom, ellipse)
+          : widestGap(model.nodes.flatMap((node) => (model.rings.get(node.id) === ring && positions.has(node.id) ? [angleOn(positions.get(node.id)!, ellipse)] : [])));
+    const ideal = from ?? onEllipse(ellipse.rx, ellipse.ry, around);
+
+    // The places near where it belongs, nearest first, with its label whole where there is room and shortened only where there is not.
+    const spots: Array<{ readonly at: GraphPoint; readonly cost: number }> = [];
+    for (let out = 0; out <= SLOT_OUTS; out += 1) {
+      for (const at of spotsOn(ellipse, around, out)) {
+        spots.push({ at, cost: Math.hypot(at.x - ideal.x, at.y - ideal.y) });
+      }
+    }
+
+    spots.sort((a, b) => a.cost - b.cost);
+    for (let level = 0; level < LABEL_LEVELS.length && !positions.has(id); level += 1) {
+      for (const { at } of spots) {
+        const side = roomAt(id, at, level);
+        if (side !== undefined) {
+          put(id, at, side, level);
+          break;
+        }
+      }
+    }
+
+    // A ring too full there for any of them grows outward there, a step at a time, until a place is free.
+    for (let out = SLOT_OUTS + 1; out <= SLOT_LIMIT && !positions.has(id); out += 1) {
+      for (const at of spotsOn(ellipse, around, out)) {
+        const side = roomAt(id, at, 0);
+        if (side !== undefined) {
+          put(id, at, side, 0);
+          break;
+        }
+      }
+    }
+
+    if (!positions.has(id)) {
+      put(id, ideal, outwardSide(ideal.x, false), LABEL_LEVELS.length - 1);
+    }
+  }
+
+  for (const node of model.nodes) {
+    memory.delete(node.id);
+  }
+
+  for (const key of memory.keys()) {
+    if (memory.size <= MEMORY_LIMIT) {
+      break;
+    }
+
+    memory.delete(key);
+  }
+
+  const angles = new Map<string, number>();
+  for (const [id, at] of positions) {
+    if (id !== centre.id) {
+      angles.set(id, angleOn(at, ellipseOf(model.rings.get(id) ?? 1)));
+    }
+  }
+
+  // The reading order: the nodes that stayed, in the order they were in, and each of the others after the last that comes before it round its ring.
+  const byRing = new Map<number, string[]>();
+  for (const node of seed.nodes) {
+    if (staying.has(node.id)) {
+      const list = byRing.get(node.ring);
+      if (list === undefined) {
+        byRing.set(node.ring, [node.id]);
+      } else {
+        list.push(node.id);
+      }
+    }
+  }
+
+  for (const { id } of waiting) {
+    const ring = model.rings.get(id) ?? 1;
+    const list = byRing.get(ring) ?? [];
+    byRing.set(ring, list);
+    const start = angles.get(list[0] ?? '') ?? 0;
+    const along = wrap((angles.get(id) ?? 0) - start);
+    const index = list.findIndex((other) => wrap((angles.get(other) ?? 0) - start) > along);
+    list.splice(index < 0 ? list.length : index, 0, id);
+  }
+
+  const order = [centre.id];
+  for (let ring = 1; ring <= last; ring += 1) {
+    order.push(...(byRing.get(ring) ?? []));
+  }
+
+  // A ring's label stays where it was unless a node now stands there.
+  const labelAt = new Map<number, GraphPoint>();
+  for (const ring of seed.rings) {
+    const { x, y } = ring.labelAt;
+    if (ring.step <= last && !grid.hits({ x0: x - 36, y0: y - 10, x1: x + 36, y1: y + 10 })) {
+      labelAt.set(ring.step, ring.labelAt);
+    }
+  }
+
+  return { positions, sides, ellipses, order, angles, labelAt, memory, drift: seed.drift + waiting.length + departed };
 }
 
 /** The layer of each node of the chain: one more than its parent's when a connection runs from the parent to it, one less when it runs the other way. The first connection to reach a node, in the model's order, decides. */
@@ -760,8 +1055,11 @@ function bendsOf(edges: readonly GraphEdge[]): Map<string, number> {
 /**
  * The layout of a graph. `steps` is how many rings are drawn (and so how many are in `rings`), more if a node is on an outer one. A graph of more than `LABELLED_NODE_LIMIT` nodes is laid out without room for labels, since
  * it draws none but those of the centre, the selection, the focus and the hover. The same model, kind and steps always give the same layout.
+ *
+ * Given the layout it follows (`seed`, a `rings` layout about the same centre) it is a layout made from that one: the nodes that are in both stay where they were, the ones that are new are put in place beside what they hang from, and the ones that left leave a gap (see
+ * `arrangeSeeded`). A seed that does not suit (another centre, a layered layout) is not used, and the layout is made whole.
  */
-export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: number): GraphLayout {
+export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: number, seed?: GraphLayout): GraphLayout {
   const texts = new Map<string, Texts>();
   for (const node of model.nodes) {
     texts.set(node.id, {
@@ -787,7 +1085,8 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
   }
 
   const last = Math.max(outer, Number.isFinite(steps) ? Math.max(0, Math.floor(steps)) : 0);
-  const arranged = kind === 'layers' ? arrangeLayers(model, measure, last) : arrangeRings(model, measure, last);
+  const centreNode = model.centre;
+  const arranged = kind === 'layers' ? arrangeLayers(model, measure, last) : seed !== undefined && centreNode !== undefined && seed.byId.get(centreNode.id)?.centre === true ? arrangeSeeded(model, measure, texts, last, seed, centreNode) : arrangeRings(model, measure, last);
 
   const nodes: PlacedNode[] = [];
   const byId = new Map<string, PlacedNode>();
@@ -853,10 +1152,10 @@ export function layoutGraph(model: GraphModel, kind: GraphLayoutKind, steps: num
       }
     }
 
-    rings.push({ step, cx: 0, cy: 0, rx: round(ellipse.rx), ry: round(ellipse.ry), labelAt: roundPoint(ringLabelAt(ellipse, onRing)), populated: onRing.length > 0 });
+    rings.push({ step, cx: 0, cy: 0, rx: round(ellipse.rx), ry: round(ellipse.ry), labelAt: arranged.labelAt?.get(step) ?? roundPoint(ringLabelAt(ellipse, onRing)), populated: onRing.length > 0 });
     bounds = unite(bounds, { x0: -ellipse.rx, y0: -ellipse.ry, x1: ellipse.rx, y1: ellipse.ry });
   }
 
   const nothing: GraphRect = { x0: 0, y0: 0, x1: 0, y1: 0 };
-  return { nodes, byId, edges, rings, bounds: bounds ?? nothing, content: content ?? nothing };
+  return { nodes, byId, edges, rings, bounds: bounds ?? nothing, content: content ?? nothing, memory: arranged.memory ?? new Map(), drift: arranged.drift ?? 0 };
 }

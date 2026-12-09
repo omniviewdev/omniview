@@ -1,7 +1,7 @@
 import { adjacentChange, Disclosure, GraphCanvas, GraphViewToggle, isRangePresetValue, KeyValue, Select, StatusSummary, TabPanel, TimeAxis, WorkspaceToolbar, type GraphEdge, type GraphLegend, type GraphLegendEntry, type GraphNode, type GraphTime } from '@omniviewdev/kit';
 import { useId } from 'react';
 import { NotLiveMark } from '../../shell/core/history/NotLive';
-import { FOLLOW_MS, type GraphModel, type GraphSnapshot } from '../core/model';
+import type { GraphModel, GraphSnapshot } from '../core/model';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, connectionName, failureRows, presetOptionsOf, statusLineOf, whereAt, type BannerAction, type CanvasPlan, type Say } from '../core/present';
 import { AXIS, CANVAS, COMPARE, FAILURE, LANDMARK, stateWords, TOOLBAR } from '../words';
 import { AdvancedPanel } from './AdvancedCentre';
@@ -19,8 +19,6 @@ type CentreProps = {
   readonly model: GraphModel;
   readonly state: GraphSnapshot;
   readonly say: Say;
-  /** The page's clock, as an instant. */
-  readonly now: string;
   readonly timeZone: string | undefined;
   readonly openSettings: ((target: string) => void) | undefined;
 };
@@ -173,7 +171,7 @@ function Canvas({ model, state, say, plan, time, run }: CanvasProps) {
 }
 
 /** `marked`: the banner over the graph already says, with its own glyph beside the time, what is known about it (not observed, before the history, partly observed), so the readout under the canvas draws no mark for it. */
-function Axis({ model, state, now, timeZone, say, marked }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly now: string; readonly timeZone: string | undefined; readonly say: Say; readonly marked: boolean }) {
+function Axis({ model, state, timeZone, say, marked }: { readonly model: GraphModel; readonly state: GraphSnapshot; readonly timeZone: string | undefined; readonly say: Say; readonly marked: boolean }) {
   const { axis, request, graph, ui } = state;
   const following = state.following && graph.kind === 'ready';
   return (
@@ -185,7 +183,7 @@ function Axis({ model, state, now, timeZone, say, marked }: { readonly model: Gr
       density={axis.density}
       bucketMinutes={axis.bucketMinutes}
       value={request.at ?? 'live'}
-      now={now}
+      now={state.now}
       zone={ui.zone}
       timeZone={timeZone}
       busy={graph.kind === 'loading'}
@@ -193,7 +191,7 @@ function Axis({ model, state, now, timeZone, say, marked }: { readonly model: Gr
       loading={(axis.coverage === 'loading' && axis.bands === undefined) || (axis.changes === 'loading' && axis.density === undefined)}
       collapsed={ui.axisHidden}
       onCollapsedChange={model.setAxisHidden}
-      liveDetail={following && graph.kind === 'ready' ? AXIS.followingTip(say.agoShort(graph.data.readAt), FOLLOW_MS / 1000) : undefined}
+      liveDetail={following ? AXIS.followingTip(say.moment(state.now)) : undefined}
       changeAt={axis.changes === 'ready' && !axis.changesCut ? (from, direction) => adjacentChange(axis.changeTimes, from, direction) : undefined}
       rangePreset={axis.preset}
       rangePresets={presetOptionsOf(state)}
@@ -214,7 +212,7 @@ function Axis({ model, state, now, timeZone, say, marked }: { readonly model: Gr
 }
 
 /** What the Explore view shows under the strip of views: the toolbar, what the page says of what is drawn, the canvas, the time axis and the status line. */
-function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
+function ExplorePanel({ model, state, say, timeZone }: CentreProps) {
   const plan = canvasOf(state, say);
   const comparing = state.request.compare !== undefined;
   const banners = comparing ? compareBannersOf(state, say) : bannersOf(state, say);
@@ -258,7 +256,7 @@ function ExplorePanel({ model, state, say, now, timeZone }: CentreProps) {
           </Disclosure>
         </div>
       ) : null}
-      <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} now={now} timeZone={timeZone} /> : <Axis model={model} state={state} now={now} timeZone={timeZone} say={say} marked={marked} />}</div>
+      <div className={styles.axis}>{comparing ? <RangeAxis model={model} state={state} timeZone={timeZone} /> : <Axis model={model} state={state} timeZone={timeZone} say={say} marked={marked} />}</div>
       {(comparing || line.length === 0) && state.live ? null : (
         <div className={styles.status}>
           {comparing || line.length === 0 ? <span /> : <StatusSummary label={LANDMARK.status} items={line} />}

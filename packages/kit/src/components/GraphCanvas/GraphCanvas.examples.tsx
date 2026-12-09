@@ -17,7 +17,7 @@ import {
   type VisualSource,
 } from '@omniviewdev/kit';
 import styles from './GraphCanvas.examples.module.css';
-import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, neighbourhoodGraph, reachGraph, statesGraph, type SampleGraph } from './exampleGraphs';
+import { SAMPLE_KINDS, SAMPLE_NOUNS, basicGraph, chainGraph, compareGraph, generatedGraph, growingGraph, neighbourhoodGraph, reachGraph, statesGraph, type SampleGraph } from './exampleGraphs';
 
 // A graph written the way a consumer writes it: the nodes, the connections and the kinds are the caller's, and so are the selection and the view. The data is neutral: an application, its releases and instances, the settings
 // and the credential it uses, and the host an instance runs on.
@@ -202,6 +202,41 @@ export const Topology = () => (
   <Explore graph={chainGraph()} label="Graph, centred on an instance, in layers." layout="layers" slots={[{ id: 'none', nodeId: 'inst', side: 'below', label: 'No dependants' }]} size="tall" />
 );
 
+/**
+ * A graph that changes while it is drawn, as a host's does when it watches a live system. Add and remove instances: the ones that stay keep their places and the view stays where it is, a new one goes beside the release it hangs from, and one that leaves leaves a gap. The fit tool
+ * tidies as well as fits, and is drawn as the call to action once the picture has drifted from a whole layout or part of it is out of the view. Nothing is ever tidied by itself.
+ */
+export const GrowsInPlace = () => {
+  const [present, setPresent] = useState<readonly number[]>([0, 1, 2, 3, 4, 5]);
+  const [next, setNext] = useState(6);
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined);
+  const graph = growingGraph(present);
+  return (
+    <div className={styles.column}>
+      <div className={styles.row}>
+        <Button
+          onClick={() => {
+            setPresent((before) => [...before, next]);
+            setNext((before) => before + 1);
+          }}
+        >
+          Add an instance
+        </Button>
+        <Button
+          onClick={() => {
+            setPresent((before) => before.slice(1));
+          }}
+        >
+          Remove an instance
+        </Button>
+      </div>
+      <div className={styles.stage}>
+        <GraphCanvas state="ready" label="Graph, centred on checkout-api. Instances come and go." nodes={graph.nodes} edges={graph.edges} kinds={SAMPLE_KINDS} nouns={SAMPLE_NOUNS} centreId="c" selectedId={selectedId} onSelect={setSelectedId} />
+      </div>
+    </div>
+  );
+};
+
 /** The text alternative of the same graph: a table with one row for each node, its kind, its state in words and every connection read from it. `L` switches back. */
 export const ListView = () => <Explore graph={neighbourhoodGraph()} label="Graph, centred on checkout-api." view="list" />;
 
@@ -317,14 +352,17 @@ export const EngineFailure = () => {
   );
 };
 
-/** The tools of a viewer on their own, in a column: zoom in, zoom out, fit and a command that opens the graph elsewhere. */
+/** The tools of a viewer on their own, in a column: zoom in, zoom out, fit and tidy, and a command that opens the graph elsewhere. The third column is the fit tool offered: the picture has drifted from a whole layout or part of it is out of the view, and the tool is drawn as the call to action. */
 export const Controls = () => (
   <div className={styles.row}>
     <div className={styles.sample}>
-      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} openElsewhere={{ label: 'Open in the graph page', onOpen: () => undefined }} />
+      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit and tidy" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} openElsewhere={{ label: 'Open in the graph page', onOpen: () => undefined }} />
     </div>
     <div className={styles.sample}>
-      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} compact />
+      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit and tidy" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} compact />
+    </div>
+    <div className={styles.sample}>
+      <GraphControls label="Zoom and fit" zoomInLabel="Zoom in" zoomOutLabel="Zoom out" fitLabel="Fit and tidy" onZoomIn={() => undefined} onZoomOut={() => undefined} onFit={() => undefined} offered />
     </div>
   </div>
 );

@@ -1069,6 +1069,7 @@ export type GraphControlsProps = {
     readonly onZoomIn: () => void;
     readonly onZoomOut: () => void;
     readonly onFit: () => void;
+    readonly offered?: boolean | undefined;
     readonly openElsewhere?: {
         readonly label: string;
         readonly onOpen: () => void;

@@ -20,7 +20,7 @@ export const WithBadges = () => (
   <Stack direction="row" justify="end">
     <Guide label="About this list" width="standard">
       <GuideRow mark={<Badge count={250} atLeast tone="warning" label="Shown" focusable={false} />}>More exist than are shown.</GuideRow>
-      <GuideRow mark={<Badge icon="dot" pulse tone="success" label="Live" focusable={false} />}>Following now; checked about every 30 s.</GuideRow>
+      <GuideRow mark={<Badge icon="dot" pulse tone="success" label="Live" focusable={false} />}>Following now; updated when the history changes.</GuideRow>
     </Guide>
   </Stack>
 );

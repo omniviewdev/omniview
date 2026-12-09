@@ -49,12 +49,6 @@ export const graphPage = createGraphPage({
   recorded: recordedStore,
   clock: { now: () => Date.now(), tick: () => performance.now() },
   timers: {
-    every: (ms, run) => {
-      const timer = setInterval(run, ms);
-      return () => {
-        clearInterval(timer);
-      };
-    },
     after: (ms, run) => {
       const timer = setTimeout(run, ms);
       return () => {
@@ -62,7 +56,7 @@ export const graphPage = createGraphPage({
       };
     },
   },
-  // What tells the page that what the host records of its connection changed (`recording`); made when the first page follows, so that nothing is asked of the page's globals when this file is loaded.
+  // What tells the page that what the host records of its connection, and what it holds of its history, changed (the host's signal); made when the first page follows, so that nothing is asked of the page's globals when this file is loaded.
   follower: {
     onChange: (target, listener, options) => graphHistoryFollower().onChange(target, listener, options),
     onLive: (target, listener) => graphHistoryFollower().onLive(target, listener),

@@ -62,9 +62,8 @@ export type Kinds = { readonly provider: string; readonly names: ReadonlyMap<str
 
 export type KindsPort = (plugin: string, connection: string) => Cancellable<Kinds>;
 
-/** Timers the model runs on, so that a test chooses when they fire. Each answers the function that cancels it. */
+/** The timer the model runs on, so that a test chooses when it fires: one-shot only, since nothing the page reads is read by the clock. It answers the function that cancels it. */
 export type Timers = {
-  readonly every: (ms: number, run: () => void) => () => void;
   readonly after: (ms: number, run: () => void) => () => void;
 };
 
@@ -109,14 +108,16 @@ export type GraphData = {
   readonly readMs: number;
   /** When it was read: an instant. */
   readonly readAt: string;
+  /** The instant the host says the answer is complete up to, or empty when it says none: what a graph that follows now is as of. */
+  readonly settled: string;
 };
 
 export type GraphView =
   /** Nothing is asked: no resource is chosen, or the history cannot be read. */
   | { readonly kind: 'idle' }
   | { readonly kind: 'loading' }
-  /** `refreshing`: it is being read again (following live), and what is drawn is the last read. `stale`: the last re-read failed, and what is drawn is the read before it. */
-  | { readonly kind: 'ready'; readonly data: GraphData; readonly refreshing: boolean; readonly stale: Problem | undefined }
+  /** `stale`: the last read again failed, and what is drawn is the read before it. A read again that is in flight draws nothing of itself: what is drawn is the last read until the next comes. */
+  | { readonly kind: 'ready'; readonly data: GraphData; readonly stale: Problem | undefined }
   | { readonly kind: 'failed'; readonly problem: Problem }
   /** The host has no history of this resource, or none at this time. */
   | { readonly kind: 'absent'; readonly problem: Problem };

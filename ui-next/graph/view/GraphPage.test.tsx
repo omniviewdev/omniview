@@ -11,6 +11,7 @@ import { HOST_PLUGIN, registerHostPage, type HostPageDefinition } from '../../pl
 import { Published } from '../../plugins/host/published';
 import { addressKeyOf, GRAPH_PAGE, paramsOf } from '../route';
 import { FIND_PAGE, FIND_ROUND_PAGES } from '../core/model';
+import { createFollowerDouble } from '../../testing/followerDouble';
 import { expectNoProse } from '../../testing/prose';
 import { address, changePage, changes, coverageResult, edge, fakeConnections, fakeHistory, fakeKinds, fakeRecorded, fakeTimers, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
 import { createGraphPage, type GraphPageDeps } from './GraphPage';
@@ -36,12 +37,14 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
   const connections = fakeConnections();
   const recorded = fakeRecorded(options.recorded);
   const timers = fakeTimers();
+  const follower = createFollowerDouble();
   const deps: GraphPageDeps = {
     history: history.port,
     kinds: kinds.port,
     recorded: () => recorded.source as unknown as RecordedStore,
     clock: { now: () => NOW_MS, tick: () => 0 },
     timers: timers.timers,
+    follower: follower.follower,
     unavailable: () => undefined,
   };
   const page: HostPageDefinition = createGraphPage(deps);
@@ -57,7 +60,7 @@ function mount(options: { readonly params?: Record<string, string>; readonly set
     return route === undefined || route.kind === 'extension-view' ? {} : route.params;
   };
 
-  return { history, kinds, recorded, timers, tabs, tabId, params, openSettings };
+  return { history, kinds, recorded, timers, follower, tabs, tabId, params, openSettings };
 }
 
 type Mounted = ReturnType<typeof mount>;

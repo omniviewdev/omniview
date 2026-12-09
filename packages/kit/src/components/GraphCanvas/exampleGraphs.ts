@@ -210,3 +210,54 @@ export function generatedGraph(count: number): SampleGraph {
 
   return { nodes, edges };
 }
+
+/**
+ * A centre `c` (an application), `spokes` nodes on ring 1 that hang from it (`s0`, `s1`, ...), and `leaves` nodes on ring 2 that hang from each spoke (`s0l0`, ...). `more` adds leaves to a spoke, `[spoke, count, from]` making `count` leaves of it from number `from`: the same graph a
+ * little later, for the examples and the tests of a graph that changes.
+ */
+export function hubGraph(spokes: number, leaves: number, more: ReadonlyArray<readonly [number, number, number]> = []): SampleGraph {
+  const nodes: GraphNode[] = [{ id: 'c', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true }];
+  const edges: GraphEdge[] = [];
+  const add = (id: string, kind: string, label: string, step: number, parent: string) => {
+    nodes.push({ id, kind, label, step, state: 'present', live: true });
+    edges.push(edge(`${parent}>${id}`, parent, id, undefined));
+  };
+
+  for (let spoke = 0; spoke < spokes; spoke += 1) {
+    add(`s${String(spoke)}`, 'release', `release-${String(spoke)}`, 1, 'c');
+    for (let leaf = 0; leaf < leaves; leaf += 1) {
+      add(`s${String(spoke)}l${String(leaf)}`, 'instance', `instance-${String(spoke)}-${String(leaf)}`, 2, `s${String(spoke)}`);
+    }
+  }
+
+  for (const [spoke, count, from] of more) {
+    for (let leaf = from; leaf < from + count; leaf += 1) {
+      add(`s${String(spoke)}l${String(leaf)}`, 'instance', `instance-${String(spoke)}-${String(leaf)}`, 2, `s${String(spoke)}`);
+    }
+  }
+
+  return { nodes, edges };
+}
+
+/** The graph without the nodes `gone` and the connections of them: the same graph a little later, when they have left. */
+export function withoutNodes(graph: SampleGraph, gone: readonly string[]): SampleGraph {
+  const out = new Set(gone);
+  return { nodes: graph.nodes.filter((node) => !out.has(node.id)), edges: graph.edges.filter((link) => !out.has(link.from) && !out.has(link.to)) };
+}
+
+/** A centre and four releases, and the instances `present` names: instance `n` hangs from release `n % 4`. Instances come and go and the rest of the graph is the same, which is what a host that watches a live system sees. */
+export function growingGraph(present: readonly number[]): SampleGraph {
+  const nodes: GraphNode[] = [{ id: 'c', kind: 'application', label: 'checkout-api', step: 0, state: 'present', live: true }];
+  const edges: GraphEdge[] = [];
+  for (let release = 0; release < 4; release += 1) {
+    nodes.push({ id: `r${String(release)}`, kind: 'release', label: `release-${String(release)}`, step: 1, state: 'present', live: true });
+    edges.push(edge(`c>r${String(release)}`, 'c', `r${String(release)}`, undefined));
+  }
+
+  for (const number of present) {
+    nodes.push({ id: `i${String(number)}`, kind: 'instance', label: `instance-${String(number)}`, step: 2, state: 'present', live: true });
+    edges.push(edge(`r${String(number % 4)}>i${String(number)}`, `r${String(number % 4)}`, `i${String(number)}`, undefined));
+  }
+
+  return { nodes, edges };
+}

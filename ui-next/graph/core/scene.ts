@@ -204,3 +204,27 @@ export function sceneOf(read: GraphHistoryNeighbourhood, options: SceneOptions):
     centreUnobserved: Boolean(centre?.unobserved),
   };
 }
+
+/** A resource that was drawn and is not in what was read now: the node as it was drawn, what the page held of it, and how it was drawn. */
+export type Ghost = { readonly id: string; readonly canvas: GraphNode; readonly node: SceneNode; readonly kind: GraphKind | undefined };
+
+/** The resource `id` of a scene that was drawn, to be kept when what is read next no longer holds it. Nothing for one the scene does not draw. */
+export function ghostOf(scene: Scene, id: string): Ghost | undefined {
+  const node = scene.byId.get(id);
+  const canvas = scene.nodes.find((drawn) => drawn.id === id);
+  return node === undefined || canvas === undefined ? undefined : { id, canvas, node, kind: scene.kinds[canvas.kind] };
+}
+
+/**
+ * The scene with a ghost drawn in it, as a resource that is gone, where it was and as it was named: it is the "removed" of the canvas, with its words and no action, and what the page says of it (the inspector) says it was removed. The counts of the scene are of what was
+ * read, and the ghost was not read: they stay. A scene that holds the resource again is the scene as it is.
+ */
+export function withGhost(scene: Scene, ghost: Ghost): Scene {
+  if (scene.byId.has(ghost.id)) {
+    return scene;
+  }
+
+  const gone: GraphNode = { ...ghost.canvas, state: 'removed', stateLabel: stateWords.label('removed', false), live: false, mark: undefined };
+  const kinds = ghost.kind === undefined || scene.kinds[gone.kind] !== undefined ? scene.kinds : { ...scene.kinds, [gone.kind]: ghost.kind };
+  return { ...scene, nodes: [...scene.nodes, gone], kinds, byId: new Map([...scene.byId, [ghost.id, { ...ghost.node, state: 'removed', unobserved: false, unresolved: false }]]) };
+}
