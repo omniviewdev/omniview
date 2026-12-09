@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, scanned, version, versions, world } from '../testing';
+import { address, changePage, changes, COMPLETE, connection, coverageResult, edge, info, match, matches, neighbourhood, node, nodeChange, off, PLUGIN, recording, refuse, scanned, version, versions, world } from '../testing';
 import { addressKeyOf } from '../route';
 import { resourceKeyOf } from '@omniviewdev/runtime/ui/v1';
 import { CHANGES_PAGES, FIND_MOST, FIND_PAGE, FIND_REST_MS, FIND_ROUND_PAGES, HISTORY_PAGE, MAX_NODES } from './model';
@@ -197,18 +197,19 @@ describe('the access to a connection’s history', () => {
     expect(made.model.getSnapshot().access.kind).toBe('unrecordable');
   });
 
-  it('is not absent while the host is not recording the kind of the resource: it asks again when the host says what it records changed, and reads the resource again when the kind is recording', async () => {
+  it('does not fail while the host is not recording the kind of the resource: the read waits, asks the host again what it records when the host says that changed, and reads the resource again when the kind is recording', async () => {
     const listing = recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] });
     const made = await opened({}, info({ recording: listing }));
-    made.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
-    await settle();
-    expect(made.model.getSnapshot().graph.kind, 'a kind that is being listed has no record that says nothing was recorded').toBe('failed');
+    await refuse(made.host, made.host.calls.neighbourhood[0], NOT_FOUND);
+    expect(made.model.getSnapshot().graph.kind, 'a kind that is being listed has no record that says nothing was recorded, and what it is refused with is not a failure').toBe('loading');
 
+    const asked = made.host.calls.info.length;
     made.advance(TEN_MINUTES);
-    expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(1);
+    expect(made.host.calls.info, 'nothing asks by the clock').toHaveLength(asked);
     made.follower.signal({ recording: true }, TARGET);
-    expect(made.host.calls.info, 'the access is asked again when the host says the kind changed').toHaveLength(2);
-    made.host.calls.info[1]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
+    expect(made.host.calls.info, 'the access is asked again when the host says the kind changed').toHaveLength(asked + 1);
+    expect(made.host.calls.neighbourhood, 'and what waits is not asked while the access is, since the refusal may have been of what it no longer says').toHaveLength(1);
+    made.host.calls.info[asked]?.resolve(info({ recording: recording({ environment: true, types: [{ type: 'widgets', state: 'recording', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] }) }));
     await settle();
     expect(made.host.calls.neighbourhood, 'and the resource is read again once the kind is recording').toHaveLength(2);
     made.host.calls.neighbourhood[1]?.resolve(READ);
@@ -410,8 +411,7 @@ describe('the graph', () => {
 
   it('is absent, not failed, when the host has no history of the resource, and failed with a way to ask again for anything else', async () => {
     const absent = await opened();
-    absent.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
-    await settle();
+    await refuse(absent.host, absent.host.calls.neighbourhood[0], NOT_FOUND);
     expect(absent.model.getSnapshot().graph).toMatchObject({ kind: 'absent', problem: { kind: 'not-found' } });
 
     const failed = await opened();
@@ -1089,18 +1089,16 @@ describe('the History view', () => {
     expect(failed.model.getSnapshot().history.versions.kind).toBe('loading');
 
     const absent = await opened({ params: ROUTE });
-    absent.host.calls.history[0]?.reject(NOT_FOUND);
-    await settle();
+    await refuse(absent.host, absent.host.calls.history[0], NOT_FOUND);
     expect(absent.model.getSnapshot().history.versions.kind).toBe('absent');
   });
 
-  it('does not say the versions are absent while the host is not recording the kind of the resource', async () => {
+  it('does not fail while the host is not recording the kind of the resource: the list waits for it', async () => {
     const listing = recording({ environment: true, types: [{ type: 'widgets', state: 'starting', partial: false }, { type: 'sprockets', state: 'recording', partial: false }] });
     const made = await opened({ params: ROUTE }, info({ recording: listing }));
-    made.host.calls.history[0]?.reject(NOT_FOUND);
-    await settle();
+    await refuse(made.host, made.host.calls.history[0], NOT_FOUND);
 
-    expect(made.model.getSnapshot().history.versions.kind).toBe('failed');
+    expect(made.model.getSnapshot().history.versions.kind).toBe('loading');
   });
 
   it('says the gaps could not be read, which the list does not draw as none, and reads them again on retry', async () => {

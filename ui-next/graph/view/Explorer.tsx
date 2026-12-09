@@ -3,7 +3,7 @@ import { resourceVisualKey, typeVisualKey } from '@omniviewdev/runtime/ui/v1';
 import type { ResourceAddress } from '@omniviewdev/runtime/models';
 import type { Choice } from '../core/types';
 import type { GraphModel, GraphSnapshot } from '../core/model';
-import { finderMarksOf, foundRowOf, problemLine, recordedKinds, recordedMarksOf, recordedOf, withoutAccess, type Say } from '../core/present';
+import { finderMarksOf, foundRowOf, kindStateMark, problemLine, recordedKinds, recordedMarksOf, recordedOf, withoutAccess, type Say } from '../core/present';
 import { addressKeyOf } from '../route';
 import { CONNECTION, FILTERS, FINDER, LANDMARK, RECORDED, relationshipTitle, typeStateWord } from '../words';
 import { Catalogue } from './Catalogue';
@@ -147,6 +147,8 @@ function Results({ model, state, say }: FinderProps) {
   switch (results.kind) {
     case 'idle':
       return null;
+    case 'waiting':
+      return <Marks marks={[kindStateMark(results.state)]} />;
     case 'loading':
       return <Status role="progress">{FINDER.reading}</Status>;
     case 'failed':

@@ -2,7 +2,7 @@ import type { BadgeProps, StatusSummaryItem, TimeBand } from '@omniviewdev/kit';
 import type { GraphHistoryCoverage, GraphHistoryOlderDetails } from '@omniviewdev/runtime/models';
 import { describe, expect, it } from 'vitest';
 import { paramsOf } from '../route';
-import { address, changePage, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, nodeChange, opened, PLUGIN, recording, REQUEST, scanned, settle, version, versions } from '../testing';
+import { address, changePage, changes, COMPLETE, coverageResult, drawn, edge, info, neighbourhood, node, nodeChange, opened, PLUGIN, recording, refuse, REQUEST, scanned, settle, version, versions } from '../testing';
 import { bannersOf, canvasLabelOf, canvasOf, compareBannersOf, compareMarksOf, failureRows, finderMarksOf, foundRowOf, inspectorMark, olderDetailsLine, olderDetailsMark, presetOptionsOf, problemLine, recordedMarksOf, recordedOf, sayOf, statusLineOf, typeDetailsOf, whenText, whereAt, type Say } from './present';
 import { UPDATING_AFTER_MS } from './model';
 import type { FinderMore, FinderResults, Found } from './types';
@@ -161,13 +161,11 @@ describe('the canvas', () => {
 
   it('says the history has no record of the resource by a dashed glyph and a title, with the way back to live only for a time that is not now', async () => {
     const now = await opened();
-    now.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
-    await settle();
+    await refuse(now.host, now.host.calls.neighbourhood[0], NOT_FOUND);
     expect(canvasOf(now.model.getSnapshot(), say)).toEqual({ kind: 'empty', icon: 'circle-dashed', title: 'Not recorded', action: undefined });
 
     const past = await opened({ params: PAST });
-    past.host.calls.neighbourhood[0]?.reject(NOT_FOUND);
-    await settle();
+    await refuse(past.host, past.host.calls.neighbourhood[0], NOT_FOUND);
     expect(canvasOf(past.model.getSnapshot(), say)).toEqual({ kind: 'empty', icon: 'circle-dashed', title: 'Not recorded', action: 'live' });
   });
 
