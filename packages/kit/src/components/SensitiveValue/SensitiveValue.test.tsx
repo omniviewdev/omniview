@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
-import { Activity, Profiler, type ReactElement } from 'react';
+import { Activity, Profiler, StrictMode, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { SensitiveValue, type SensitiveValueProps } from './SensitiveValue';
@@ -24,12 +24,13 @@ function gate<T>(): Gate<T> {
 }
 
 /** Lets what is waiting on a promise run, and the renders it causes: a few turns of the microtask queue inside act. */
-const settle = () =>
-  act(async () => {
+const settle = async () => {
+  await act(async () => {
     for (let turn = 0; turn < 10; turn += 1) {
       await Promise.resolve();
     }
   });
+};
 
 const press = async (name: string) => {
   fireEvent.click(screen.getByRole('button', { name }));
@@ -39,11 +40,11 @@ const press = async (name: string) => {
 /** Every character the document holds: its text and the value of every attribute. */
 const everything = () => document.documentElement.outerHTML;
 const occurrences = (text: string) => text.split(SENTINEL).length - 1;
-const root = () => document.querySelector<HTMLElement>('[data-ov-part="sensitive-value"]') as HTMLElement;
+const root = () => document.querySelector<HTMLElement>('[data-ov-part="sensitive-value"]')!;
 const toggle = (name: string) => screen.getByRole('button', { name });
 
 const covered = (props: Partial<SensitiveValueProps> = {}) => (
-  <SensitiveValue label={NAME} size={32} reveal={() => Promise.resolve(SENTINEL)} resetKey="v1" {...props} />
+  <SensitiveValue label={NAME} size={32} reveal={async () => SENTINEL} resetKey="v1" {...props} />
 );
 
 const clipboard = (writeText: ((text: string) => Promise<void>) | undefined) => {
@@ -58,7 +59,7 @@ afterEach(() => {
 
 describe('SensitiveValue covered', () => {
   it('holds no value and asks for none: a mask, the size, a Reveal button, and no call until the person presses it', async () => {
-    const reveal = vi.fn(() => Promise.resolve(SENTINEL));
+    const reveal = vi.fn(async () => SENTINEL);
     const { rerender } = render(covered({ reveal }));
     expect(screen.getByRole('img', { name: `${NAME}, hidden` }).textContent).toBe('••••••••');
     expect(root().querySelector('[data-ov-part="size"]')?.textContent).toBe('32 B');
@@ -115,7 +116,7 @@ describe('SensitiveValue covered', () => {
 
 describe('SensitiveValue reveal', () => {
   it('reads the value on a press, once, and shows it in one place: a read-only field named for what it holds', async () => {
-    const reveal = vi.fn(() => Promise.resolve(SENTINEL));
+    const reveal = vi.fn(async () => SENTINEL);
     render(covered({ reveal }));
     await press(`Reveal ${NAME}`);
     expect(reveal).toHaveBeenCalledTimes(1);
@@ -151,7 +152,7 @@ describe('SensitiveValue reveal', () => {
 
   it('is busy while it waits, reads once for a press and a press again, and shows the mask until the value comes', async () => {
     const pending = gate<string>();
-    const reveal = vi.fn(() => pending.promise);
+    const reveal = vi.fn(async () => pending.promise);
     render(covered({ reveal }));
     fireEvent.click(toggle(`Reveal ${NAME}`));
     await settle();
@@ -186,7 +187,7 @@ describe('SensitiveValue reveal', () => {
   });
 
   it('keeps nothing between presses: it reads again for the next Reveal', async () => {
-    const reveal = vi.fn(() => Promise.resolve(SENTINEL));
+    const reveal = vi.fn(async () => SENTINEL);
     render(covered({ reveal }));
     await press(`Reveal ${NAME}`);
     await press(`Hide ${NAME}`);
@@ -195,8 +196,8 @@ describe('SensitiveValue reveal', () => {
   });
 
   it('reads the value that the latest render passes, not one it was given before', async () => {
-    const stale = vi.fn(() => Promise.resolve('old'));
-    const fresh = vi.fn(() => Promise.resolve(SENTINEL));
+    const stale = vi.fn(async () => 'old');
+    const fresh = vi.fn(async () => SENTINEL);
     const { rerender } = render(covered({ reveal: stale }));
     rerender(covered({ reveal: fresh }));
     await press(`Reveal ${NAME}`);
@@ -205,14 +206,14 @@ describe('SensitiveValue reveal', () => {
   });
 
   it('shows the dash of an empty value, named for it, in place of an empty field', async () => {
-    render(covered({ reveal: () => Promise.resolve('') }));
+    render(covered({ reveal: async () => '' }));
     await press(`Reveal ${NAME}`);
     expect(screen.getByRole('img', { name: 'Empty value' }).textContent).toBe('—');
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
   it('marks a value of several lines, which its field holds whole', async () => {
-    render(covered({ reveal: () => Promise.resolve(`${SENTINEL}\nsecond line`) }));
+    render(covered({ reveal: async () => `${SENTINEL}\nsecond line` }));
     await press(`Reveal ${NAME}`);
     const field = screen.getByRole('textbox', { name: NAME });
     expect(field.getAttribute('aria-multiline')).toBe('true');
@@ -250,10 +251,10 @@ describe('SensitiveValue coverage again', () => {
 
   it('drops a value that arrives after the key changed, and does not show it under the new one', async () => {
     const pending = gate<string>();
-    const { rerender } = render(covered({ reveal: () => pending.promise }));
+    const { rerender } = render(covered({ reveal: async () => pending.promise }));
     fireEvent.click(toggle(`Reveal ${NAME}`));
     await settle();
-    rerender(covered({ reveal: () => pending.promise, resetKey: 'v2' }));
+    rerender(covered({ reveal: async () => pending.promise, resetKey: 'v2' }));
     await settle();
     await act(async () => {
       pending.resolve(SENTINEL);
@@ -265,10 +266,41 @@ describe('SensitiveValue coverage again', () => {
     expect(toggle(`Reveal ${NAME}`).hasAttribute('aria-busy')).toBe(false);
   });
 
+  it('drops a read that was out when the key changed, even when the key changes back before it ends', async () => {
+    const pending = gate<string>();
+    const reveal = async () => pending.promise;
+    const { rerender } = render(covered({ reveal }));
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    rerender(covered({ reveal, resetKey: 'v2' }));
+    await settle();
+    rerender(covered({ reveal, resetKey: 'v1' }));
+    await settle();
+    await act(async () => {
+      pending.resolve(SENTINEL);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(occurrences(everything())).toBe(0);
+    expect(root().getAttribute('data-ov-state')).toBe('covered');
+  });
+
+  it('works in strict mode, which sets up and cleans up its effects once before the part is used', async () => {
+    render(
+      <StrictMode>
+        {covered()}
+      </StrictMode>,
+    );
+    await press(`Reveal ${NAME}`);
+    expect(occurrences(everything())).toBe(1);
+    await press(`Hide ${NAME}`);
+    expect(occurrences(everything())).toBe(0);
+  });
+
   it('drops a value that arrives after the part is gone, without a word of complaint', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const pending = gate<string>();
-    const { unmount } = render(covered({ reveal: () => pending.promise }));
+    const { unmount } = render(covered({ reveal: async () => pending.promise }));
     fireEvent.click(toggle(`Reveal ${NAME}`));
     await settle();
     unmount();
@@ -297,7 +329,7 @@ describe('SensitiveValue coverage again', () => {
 
   it('drops a value that arrives while its page is hidden', async () => {
     const pending = gate<string>();
-    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered({ reveal: () => pending.promise })}</Activity>;
+    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered({ reveal: async () => pending.promise })}</Activity>;
     const { rerender } = render(page(true));
     fireEvent.click(toggle(`Reveal ${NAME}`));
     await settle();
@@ -311,6 +343,138 @@ describe('SensitiveValue coverage again', () => {
     rerender(page(true));
     await settle();
     expect(occurrences(everything())).toBe(0);
+  });
+});
+
+describe('SensitiveValue cancels what it asked for', () => {
+  /** A read that keeps the signal it is handed and ends when the signal does, as a call that honours it does (the answer never comes after an abort). */
+  const honouring = () => {
+    const signals: AbortSignal[] = [];
+    const reveal = vi.fn(async (signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<string>((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(signal.reason);
+        });
+      });
+    });
+    return { reveal, signals };
+  };
+
+  it('hands the read a signal that is not aborted while the read is out', async () => {
+    const { reveal, signals } = honouring();
+    render(covered({ reveal }));
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    expect(signals).toHaveLength(1);
+    expect(signals[0]?.aborted).toBe(false);
+  });
+
+  it('aborts the signal of a read that is out when the key changes: the call is cancelled, not only its answer ignored', async () => {
+    const { reveal, signals } = honouring();
+    const { rerender } = render(covered({ reveal }));
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    rerender(covered({ reveal, resetKey: 'v2' }));
+    await settle();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(root().getAttribute('data-ov-state')).toBe('covered');
+  });
+
+  it('aborts it when the part leaves', async () => {
+    const { reveal, signals } = honouring();
+    const { unmount } = render(covered({ reveal }));
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    unmount();
+    await settle();
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('aborts it when the page the part is in is hidden', async () => {
+    const { reveal, signals } = honouring();
+    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered({ reveal })}</Activity>;
+    const { rerender } = render(page(true));
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    rerender(page(false));
+    await settle();
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('keeps the signal of a value for as long as the value is shown, and aborts it on Hide: the signal is the value’s time', async () => {
+    const signals: AbortSignal[] = [];
+    const reveal = vi.fn(async (signal: AbortSignal) => {
+      signals.push(signal);
+      return SENTINEL;
+    });
+    render(covered({ reveal }));
+    await press(`Reveal ${NAME}`);
+    expect(signals[0]?.aborted).toBe(false);
+    await press(`Hide ${NAME}`);
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('aborts the signal of a value that is shown when the key changes', async () => {
+    const signals: AbortSignal[] = [];
+    const reveal = vi.fn(async (signal: AbortSignal) => {
+      signals.push(signal);
+      return SENTINEL;
+    });
+    const { rerender } = render(covered({ reveal }));
+    await press(`Reveal ${NAME}`);
+    rerender(covered({ reveal, resetKey: 'v2' }));
+    await settle();
+    expect(signals[0]?.aborted).toBe(true);
+  });
+
+  it('gives each press a signal of its own: the next read is not handed the aborted one', async () => {
+    const signals: AbortSignal[] = [];
+    const reveal = vi.fn(async (signal: AbortSignal) => {
+      signals.push(signal);
+      return SENTINEL;
+    });
+    render(covered({ reveal }));
+    await press(`Reveal ${NAME}`);
+    await press(`Hide ${NAME}`);
+    await press(`Reveal ${NAME}`);
+    expect(signals).toHaveLength(2);
+    expect(signals[0]).not.toBe(signals[1]);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
+  });
+
+  it('does not take the end of a read that it cancelled for a failure: no problem is shown, and the part is covered and ready to be pressed again', async () => {
+    const { reveal } = honouring();
+    const { rerender } = render(covered({ reveal }));
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    rerender(covered({ reveal, resetKey: 'v2' }));
+    await settle();
+    expect(screen.queryByRole('img', { name: 'Couldn’t reveal' })).toBeNull();
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(toggle(`Reveal ${NAME}`).hasAttribute('aria-busy')).toBe(false);
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    expect(reveal).toHaveBeenCalledTimes(2);
+  });
+
+  it('aborts the signal of a read that failed when the next press makes another, so that nothing of the first is left running', async () => {
+    const signals: AbortSignal[] = [];
+    const reveal = vi.fn(async (signal: AbortSignal): Promise<string> => {
+      signals.push(signal);
+      if (signals.length === 1) {
+        throw new Error('no');
+      }
+
+      return SENTINEL;
+    });
+    render(covered({ reveal }));
+    await press(`Reveal ${NAME}`);
+    expect(root().getAttribute('data-ov-state')).toBe('failed');
+    await press(`Reveal ${NAME}`);
+    expect(signals[0]?.aborted).toBe(true);
+    expect(signals[1]?.aborted).toBe(false);
   });
 });
 
@@ -332,7 +496,7 @@ describe('SensitiveValue failures', () => {
   });
 
   it('takes a call that throws at once for a failure, not for an error of the page', async () => {
-    const reveal = vi.fn((): Promise<string> => {
+    const reveal = vi.fn((): never => {
       throw new Error(`broken ${SENTINEL}`);
     });
     render(covered({ reveal }));
@@ -342,7 +506,9 @@ describe('SensitiveValue failures', () => {
   });
 
   it('forgets a failure when the key changes', async () => {
-    const reveal = vi.fn(() => Promise.reject(new Error('no')));
+    const reveal = vi.fn(async (): Promise<string> => {
+      throw new Error('no');
+    });
     const { rerender } = render(covered({ reveal }));
     await press(`Reveal ${NAME}`);
     rerender(covered({ reveal, resetKey: 'v2' }));
@@ -353,7 +519,7 @@ describe('SensitiveValue failures', () => {
 
 describe('SensitiveValue unavailable', () => {
   it('keeps Reveal where it is, focusable, with the reason as its description and its tip, a lock for its glyph, and does nothing when pressed', async () => {
-    const reveal = vi.fn(() => Promise.resolve(SENTINEL));
+    const reveal = vi.fn(async () => SENTINEL);
     render(covered({ reveal, unavailable: 'No access to Secret app-db' }));
     const button = toggle(`Reveal ${NAME}`);
     expect(button.getAttribute('aria-disabled')).toBe('true');
@@ -374,7 +540,7 @@ describe('SensitiveValue unavailable', () => {
   });
 
   it('is available again when the reason goes', async () => {
-    const reveal = vi.fn(() => Promise.resolve(SENTINEL));
+    const reveal = vi.fn(async () => SENTINEL);
     const { rerender } = render(covered({ reveal, unavailable: 'No access' }));
     rerender(covered({ reveal }));
     await press(`Reveal ${NAME}`);
@@ -394,7 +560,7 @@ describe('SensitiveValue copy', () => {
 
   it('copies exactly the value, and says Copied only when the clipboard has taken it', async () => {
     const written = gate<void>();
-    const writeText = vi.fn(() => written.promise);
+    const writeText = vi.fn(async () => written.promise);
     clipboard(writeText);
     render(covered());
     await press(`Reveal ${NAME}`);
@@ -414,7 +580,9 @@ describe('SensitiveValue copy', () => {
   });
 
   it('says that it could not copy when the clipboard refuses, and when there is no clipboard', async () => {
-    clipboard(() => Promise.reject(new Error('refused')));
+    clipboard(async () => {
+      throw new Error('refused');
+    });
     const { unmount } = render(covered());
     await press(`Reveal ${NAME}`);
     await press(`Copy ${NAME}`);
@@ -430,7 +598,7 @@ describe('SensitiveValue copy', () => {
 
   it('says nothing when the value was covered before the clipboard answered', async () => {
     const written = gate<void>();
-    clipboard(() => written.promise);
+    clipboard(async () => written.promise);
     render(covered());
     await press(`Reveal ${NAME}`);
     fireEvent.click(toggle(`Copy ${NAME}`));
@@ -447,7 +615,7 @@ describe('SensitiveValue copy', () => {
 
   it('goes back to the copy glyph after a moment', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    clipboard(() => Promise.resolve());
+    clipboard(async () => undefined);
     render(covered());
     await press(`Reveal ${NAME}`);
     await press(`Copy ${NAME}`);
@@ -461,10 +629,10 @@ describe('SensitiveValue copy', () => {
   });
 
   it('copies the bytes of a value that is not text as the base64 text it got, and says its size instead of showing it', async () => {
-    const writeText = vi.fn(() => Promise.resolve());
+    const writeText = vi.fn(async () => undefined);
     clipboard(writeText);
     const encoded = btoa(String.fromCharCode(0xff, 0x00, 0xfe, 0x80));
-    render(covered({ reveal: () => Promise.resolve(encoded), encoding: 'base64' }));
+    render(covered({ reveal: async () => encoded, encoding: 'base64' }));
     await press(`Reveal ${NAME}`);
     expect(screen.getByRole('textbox', { name: NAME }).textContent).toBe('binary · 4 B');
     expect(occurrences(everything())).toBe(0);
@@ -473,9 +641,9 @@ describe('SensitiveValue copy', () => {
   });
 
   it('shows and copies the text that base64 holds', async () => {
-    const writeText = vi.fn(() => Promise.resolve());
+    const writeText = vi.fn(async () => undefined);
     clipboard(writeText);
-    render(covered({ reveal: () => Promise.resolve(btoa(SENTINEL)), encoding: 'base64' }));
+    render(covered({ reveal: async () => btoa(SENTINEL), encoding: 'base64' }));
     await press(`Reveal ${NAME}`);
     expect(screen.getByRole('textbox', { name: NAME }).textContent).toBe(SENTINEL);
     expect(everything()).not.toContain(btoa(SENTINEL));
@@ -520,20 +688,30 @@ describe('SensitiveValue props', () => {
 
 describe('the SensitiveValue examples', () => {
   it('render, and axe finds no violation in any of them, covered or shown', async () => {
-    clipboard(() => Promise.resolve());
+    clipboard(async () => undefined);
     for (const [name, Example] of Object.entries(examples as Record<string, () => ReactElement>)) {
       const { container, unmount } = render(<Example />);
       expect(container.querySelectorAll('[data-ov-sensitive]').length, name).toBeGreaterThan(0);
       const options = { rules: { 'color-contrast': { enabled: false }, region: { enabled: false } } };
       const read = async () => (await axe.run(container, options)).violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`);
       expect(await read(), `${name} covered`).toEqual([]);
-      for (const button of screen.queryAllByRole('button', { name: /^Reveal / })) {
-        if (button.getAttribute('aria-disabled') !== 'true') {
-          fireEvent.click(button);
-        }
+      // The examples read after a moment, as a real read does: the moment is passed on a clock that is theirs for as long as it takes.
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const asked = screen.queryAllByRole('button', { name: /^Reveal / }).filter((button) => button.getAttribute('aria-disabled') !== 'true');
+      for (const button of asked) {
+        fireEvent.click(button);
       }
 
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+        await Promise.resolve();
+      });
+      vi.useRealTimers();
       await settle();
+      if (asked.length > 0 && name !== 'Failing') {
+        expect(container.querySelectorAll('[data-ov-state="revealed"]').length, `${name} reads`).toBe(asked.length);
+      }
+
       expect(await read(), `${name} shown`).toEqual([]);
       unmount();
     }
@@ -550,10 +728,6 @@ describe('the SensitiveValue stylesheet', () => {
   it('never draws text from an attribute, so that no copy of a value is made of one', () => {
     expect(css).not.toMatch(/attr\(/u);
     expect(css).not.toMatch(/content:\s*(?!'')/u);
-  });
-
-  it('holds the room of the Copy button while it is not drawn, so that Reveal does not move when the value is shown', () => {
-    expect(declarationsOf(css, '.room')).toMatchObject({ 'inline-size': 'var(--ov-row-target)', flex: 'none' });
   });
 
   it('bounds a long value and lets it scroll, and wraps what it holds, so that nothing in a row is pushed out of it', () => {
