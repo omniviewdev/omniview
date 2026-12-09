@@ -35,7 +35,7 @@ export type TimelineCadence = {
   readonly from: number;
   /** The distance between two ticks. */
   readonly every: number;
-  /** Where the ticks stop. Default: the end of the domain. At most 120 ticks are drawn, from the first. */
+  /** Where the ticks stop. Default: the end of the domain. Ticks closer than 4 px are thinned to every k-th one, on real checks. */
   readonly until?: number | undefined;
   /** What the ticks are, in words ("Every 10 s"): a part of the row's name. */
   readonly label: string;
@@ -61,17 +61,19 @@ export type TimelineProps = {
   readonly label: string;
   /** The start and the end of the axis, in the unit of the rows' spans, marks and cadence. */
   readonly domain: readonly [number, number];
-  /** The text of a tick, with its unit ("30 s"). */
+  /** The text of a tick: its number, with no unit ("30"). The unit is `unit`, drawn once, after the last tick. */
   readonly format: (value: number) => string;
+  /** The unit of the axis ("s", "MiB"), drawn once after the last tick and never on every tick. */
+  readonly unit?: string | undefined;
   readonly rows: readonly TimelineRow[];
   /** A line over every row at one moment, named by its label. */
   readonly now?: TimelineMark | undefined;
   /** The width of the label column, in px. Default 130. */
   readonly labelWidth?: 96 | 130 | 160 | undefined;
+  /** The width of the chip column, in px, when some row has a chip. It does not follow the chips, so that timelines stacked with the same widths have lanes of the same length. Default 160. */
+  readonly metaWidth?: 160 | 240 | undefined;
 } & DataAttributes;
 
-/** Ticks of a cadence that are drawn, from the first. */
-const MAX_CADENCE_TICKS = 120;
 /** A label within this share of an end of the axis is aligned to the end, so that it stays inside the axis. */
 const END_SHARE = 10;
 
@@ -105,7 +107,7 @@ function cadenceOf(cadence: TimelineCadence, domain: readonly [number, number], 
     return undefined;
   }
 
-  const count = Math.min(Math.floor((until - first) / every + 1e-9) + 1, MAX_CADENCE_TICKS);
+  const count = Math.floor((until - first) / every + 1e-9) + 1;
   const gaps = count - 1;
   return { from: scale(first), size: (gaps * every * 100) / (end - start), gaps };
 }
@@ -118,11 +120,11 @@ function nameOf(row: TimelineRow): string {
 }
 
 /**
- * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a bracket, a repeating check as a line of ticks. The axis is the domain's, with at most four ticks on 1, 2 and 5 times a power of ten
- * and the caller's text for each; every row shares it, and the columns of the labels, the chips and the values. A row is an image named by its label and everything it draws, so the numbers are read once, by words. Nothing outside the domain is
+ * Rows of spans, ticks at a cadence and marks on one axis: a duration drawn as a bar, a wait as stripes, a window as a bracket, a repeating check as a line of ticks. The axis is the domain's, with three to five ticks on 1, 2 and 5 times a power of ten,
+ * the caller's number for each and the unit once, after the last; every row shares it, and the columns of the labels, the chips and the values. A row is an image named by its label and everything it draws, so the numbers are read once, by words. Nothing outside the domain is
  * drawn outside the lane. A `now` line crosses every row. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function Timeline({ label, domain, format, rows, now, labelWidth = 130, ...rest }: TimelineProps) {
+export function Timeline({ label, domain, format, unit, rows, now, labelWidth = 130, metaWidth = 160, ...rest }: TimelineProps) {
   const scale = scaleOf(domain);
   const ticks = niceTicks(domain[0], domain[1]);
   const hasMeta = rows.some((row) => row.meta !== undefined);
@@ -136,10 +138,11 @@ export function Timeline({ label, domain, format, rows, now, labelWidth = 130, .
       aria-label={label}
       data-ov-part="timeline"
       data-ov-label-width={labelWidth}
+      data-ov-meta-width={hasMeta ? metaWidth : undefined}
       data-ov-meta={hasMeta ? 'true' : undefined}
       data-ov-value={hasValue ? 'true' : undefined}
     >
-      <div className={styles.grid} data-ov-part="grid" aria-hidden="true" style={{ '--_rows': rows.length + 1 }}>
+      <div className={styles.grid} data-ov-part="grid" aria-hidden="true">
         <span className={styles.lane}>
           {ticks.map((tick) => (
             <span key={tick} className={styles.line} data-ov-part="grid-line" style={{ '--_at': round(scale(tick)) }} />
@@ -148,11 +151,11 @@ export function Timeline({ label, domain, format, rows, now, labelWidth = 130, .
       </div>
       <div className={styles.axis} data-ov-part="axis" aria-hidden="true">
         <span className={styles.lane}>
-          {ticks.map((tick) => {
+          {ticks.map((tick, index) => {
             const at = scale(tick);
             return (
               <span key={tick} className={styles.tick} data-ov-part="tick" data-ov-align={at < END_SHARE ? 'start' : at > 100 - END_SHARE ? 'end' : 'center'} style={{ '--_at': round(at) }}>
-                {format(tick)}
+                {unit !== undefined && index === ticks.length - 1 ? `${format(tick)} ${unit}` : format(tick)}
               </span>
             );
           })}
@@ -225,7 +228,7 @@ export function Timeline({ label, domain, format, rows, now, labelWidth = 130, .
         );
       })}
       {now === undefined ? null : (
-        <div className={styles.over} style={{ '--_rows': rows.length + 1 }}>
+        <div className={styles.over} data-ov-part="over">
           <span className={styles.lane}>
             <span {...dataAttributes(tip(now.label))} className={styles.now} role="img" aria-label={now.label} data-ov-part="now" data-ov-tone={now.tone} style={{ '--_at': round(scale(now.at)) }}>
               {now.icon === undefined ? null : <Icon name={now.icon} size={12} />}

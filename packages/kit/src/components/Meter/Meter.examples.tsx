@@ -11,23 +11,26 @@ const Row = ({ name, children }: RowProps) => (
   </div>
 );
 
-/** An amount against a bound: the fill is the amount, the line across the track is the bound, and the value stands beside the bar. */
+/** An amount against a bound: the fill is the amount, the line across the track is the bound, and the value stands beside the bar in a column of the width the caller chose, so that both tracks end at one place. */
 export const Default = () => (
   <div className={styles.frame}>
-    <Row name="CPU">
-      <Meter label="CPU" max={1000} parts={[{ value: 250, label: 'Request 250 m' }]} marks={[{ at: 1000, label: 'Limit 1000 m', tone: 'error' }]} valueText="250 m / 1000 m" />
+    <Row name="Compute">
+      <Meter label="Compute" max={1000} valueWidth={18} parts={[{ value: 250, label: 'Request 250 units' }]} marks={[{ at: 1000, label: 'Limit 1000 units', tone: 'error' }]} valueText="250 / 1000 units" />
     </Row>
     <Row name="Memory">
-      <Meter label="Memory" max={512} parts={[{ value: 512, label: 'Request 512 MiB' }]} marks={[{ at: 512, label: 'Limit 512 MiB', tone: 'error' }]} valueText="512 MiB / 512 MiB" />
+      <Meter label="Memory" max={1000} valueWidth={18} parts={[{ value: 1000, label: 'Request 1000 MiB' }]} marks={[{ at: 1000, label: 'Limit 1000 MiB', tone: 'error' }]} valueText="1000 / 1000 MiB" />
     </Row>
   </div>
 );
 
-/** A quantity with no upper bound: the track fades out, and the amount keeps its edge. */
+/** A quantity with no upper bound: the track fades out, and so does an amount that reaches the end of the scale. */
 export const OpenEnd = () => (
   <div className={styles.frame}>
     <Row name="Storage">
-      <Meter label="Storage" max={1024} end="open" parts={[{ value: 256, label: 'Request 256 MiB' }]} valueText="256 MiB / —" />
+      <Meter label="Storage" max={1024} end="open" valueWidth={10} parts={[{ value: 256, label: 'Request 256 MiB' }]} valueText="256 MiB / —" />
+    </Row>
+    <Row name="Largest">
+      <Meter label="Largest storage" max={1024} end="open" valueWidth={10} parts={[{ value: 1024, label: 'Request 1024 MiB' }]} valueText="1024 MiB / —" />
     </Row>
   </div>
 );
@@ -36,7 +39,7 @@ export const OpenEnd = () => (
 export const Derived = () => (
   <div className={styles.frame}>
     <Row name="Memory">
-      <Meter label="Memory" max={512} parts={[{ value: 128, label: 'Request from the limit 128 MiB', hatch: true }]} marks={[{ at: 128, label: 'Limit 128 MiB', tone: 'error' }]} valueText="128 MiB / 128 MiB" />
+      <Meter label="Memory" max={512} valueWidth={18} parts={[{ value: 128, label: 'Derived 128 MiB', hatch: true }]} marks={[{ at: 128, label: 'Limit 128 MiB', tone: 'error' }]} valueText="128 MiB / 128 MiB" />
     </Row>
   </div>
 );
@@ -52,7 +55,7 @@ export const SharedScale = () => (
   <div className={styles.frame}>
     {SHARED.map((entry) => (
       <Row key={entry.name} name={entry.name}>
-        <Meter label={`${entry.name} memory`} max={1000} parts={[{ value: entry.value, label: `Request ${String(entry.value)} MiB` }]} valueText={`${String(entry.value)} MiB`} />
+        <Meter label={`${entry.name} memory`} max={1000} valueWidth={10} parts={[{ value: entry.value, label: `Request ${String(entry.value)} MiB` }]} valueText={`${String(entry.value)} MiB`} />
       </Row>
     ))}
   </div>
@@ -66,8 +69,8 @@ const BUDGET_PARTS: readonly MeterPart[] = [
 ];
 
 const BUDGET_MARKS: readonly MeterMark[] = [
-  { at: 900, label: 'Sum of limits 900 MiB', dashed: true, tone: 'error' },
-  { at: 640, label: 'Init peak 640 MiB', tone: 'warning' },
+  { at: 900, label: 'Total bound 900 MiB', dashed: true, tone: 'error' },
+  { at: 640, label: 'Peak 640 MiB', tone: 'warning' },
 ];
 
 /** A tall bar of stacked amounts: each part is named inside while it is wide enough, a dashed line is the sum of the bounds, and a stripe is an overhead. */
@@ -81,10 +84,10 @@ export const Stacked = () => (
 export const Micro = () => (
   <div className={styles.frame}>
     <Row name="Weight">
-      <Meter label="Weight" max={100} size="micro" parts={[{ value: 60, label: 'Weight 60' }]} marks={[{ at: 80, label: 'Preferred 80', tone: 'warning' }]} valueText="60" />
+      <Meter label="Weight" max={100} size="micro" parts={[{ value: 60, label: 'Weight 60' }]} marks={[{ at: 80, label: 'Preferred 80', tone: 'warning' }]} valueText="60" valueWidth={4} />
     </Row>
     <Row name="Share">
-      <Meter label="Share" max={100} size="micro" parts={[{ value: 25, label: 'Share 25' }]} valueText="25" />
+      <Meter label="Share" max={100} size="micro" parts={[{ value: 25, label: 'Share 25' }]} valueText="25" valueWidth={4} />
     </Row>
   </div>
 );
@@ -94,17 +97,17 @@ export const Tones = () => (
   <div className={styles.frame}>
     {(['success', 'warning', 'error', 'info', 'muted', 'purple', 'cyan'] as const).map((tone, index) => (
       <Row key={tone} name={tone}>
-        <Meter label={`${tone} amount`} max={7} parts={[{ value: index + 1, label: `${tone} ${String(index + 1)}`, tone }]} valueText={String(index + 1)} />
+        <Meter label={`${tone} amount`} max={7} parts={[{ value: index + 1, label: `${tone} ${String(index + 1)}`, tone }]} valueText={String(index + 1)} valueWidth={4} />
       </Row>
     ))}
   </div>
 );
 
-/** An amount past the end of the track, and a mark past it, stay on the track. */
+/** An amount past the end of the track stays on it: the quota is exceeded, and the bar is full. */
 export const Clamped = () => (
   <div className={styles.frame}>
     <Row name="Disk">
-      <Meter label="Disk" max={100} parts={[{ value: 140, label: 'Used 140 GiB', tone: 'error' }]} marks={[{ at: 120, label: 'Quota 120 GiB' }]} valueText="140 GiB / 100 GiB" />
+      <Meter label="Disk" max={100} valueWidth={18} parts={[{ value: 140, label: 'Used 140 GiB', tone: 'error' }]} marks={[{ at: 100, label: 'Quota 100 GiB' }]} valueText="140 GiB / 100 GiB" />
     </Row>
   </div>
 );

@@ -78,9 +78,9 @@ export const entries = {
     category: 'Navigation',
     summary: 'NavList is a vertical list of entries that switches one panel, in groups under headings: the master list of a tool window.',
     guidance: [
-      'Give the list an accessible label, each entry a stable id, and pass the id of the panel it switches as controls. Own selected and onSelect in the calling view, and give the panel role="tabpanel" with aria-labelledby set to navListTabId(controls, selected).',
+      'Give the list an accessible label and each entry a stable id. Own selected and onSelect in the calling view, and give NavList and TabPanel the same base id and selected value, as with Tabs: the panel takes its name from the selected entry and remains a Tab stop.',
       'Group entries under a heading, or leave a group without a label for a lead entry. Set order="sequence" on a group of steps: they are numbered from 1 and joined by a line.',
-      'An entry has a label cut in the middle, a muted second line in detail, the glyph of what it stands for in visual, the role and word of its state in status, and up to two marks. The state is a glyph with its word as the tip, never a colour alone.',
+      'An entry has a label cut in the middle, a muted second line in detail, the glyph of what it stands for in visual, the role and word of its state in status, and up to two marks. The state is a glyph with its word as the tip, never a colour alone; set queued on a state that waits to start and it draws the clock.',
       'Tab enters the list once, on the selected entry. Up and Down move across groups and wrap, Home and End jump to the ends, and a letter goes to the next entry that starts with it. Moving focus with those keys also selects the entry.',
     ],
   },

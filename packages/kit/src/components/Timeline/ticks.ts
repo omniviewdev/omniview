@@ -2,10 +2,10 @@
 const STEPS = [1, 2, 5] as const;
 
 /**
- * The ticks of an axis from `from` to `to`: the multiples of the smallest step of 1, 2 or 5 times a power of ten that gives `max` ticks or fewer, so that a tick is always a round number and a short axis is never crowded.
+ * The ticks of an axis from `from` to `to`: the multiples of the smallest step of 1, 2 or 5 times a power of ten that gives `max` ticks or fewer, so that a tick is always a round number and a short axis is never crowded or bare: every range has three to five ticks.
  * Each value is computed from the whole number of steps and one division, so that 0.3 is 0.3 and never 0.30000000000000004. A range that is not one (equal ends, an end that is not a number) has no tick.
  */
-export function niceTicks(from: number, to: number, max = 4): number[] {
+export function niceTicks(from: number, to: number, max = 5): number[] {
   if (!Number.isFinite(from) || !Number.isFinite(to) || !(to > from)) {
     return [];
   }

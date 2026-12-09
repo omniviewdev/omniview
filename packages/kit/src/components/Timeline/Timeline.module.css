@@ -1,9 +1,12 @@
 @layer ov.components {
-  /* One grid for the whole timeline, so that every row shares its columns: the label (a width of the closed set), a chip (as wide as the widest, at most 240 px), the lane (the rest) and the value
-     (as wide as the widest). A column that no row uses is not there. The axis, the lines under the rows and the moment over them are items of the same grid, in the lane's column. */
+  /* One grid for the whole timeline, so that every row shares its columns: the label (a width of the closed set), a chip (a width of the closed set), the lane (the rest) and the value (72 px). No width
+     follows the rows, so timelines stacked with the same widths have lanes of the same length. A column that no row uses is not there. The axis is an item of the same grid, in the lane's column; the lines
+     under the rows and the moment over them are laid over the lane's column, out of the placement, from the first row to the last. */
   .root {
     --_label: 130px;
+    --_meta: 160px;
     --_plot: 2;
+    --_direction: to right;
 
     position: relative;
     display: grid;
@@ -25,17 +28,29 @@
   .root[data-ov-meta='true'] {
     --_plot: 3;
 
-    grid-template-columns: var(--_label) fit-content(240px) minmax(0, 1fr);
+    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr);
   }
 
   .root[data-ov-value='true'] {
-    grid-template-columns: var(--_label) minmax(0, 1fr) auto;
+    grid-template-columns: var(--_label) minmax(0, 1fr) 72px;
   }
 
   .root[data-ov-meta='true'][data-ov-value='true'] {
     --_plot: 3;
 
-    grid-template-columns: var(--_label) fit-content(240px) minmax(0, 1fr) auto;
+    grid-template-columns: var(--_label) var(--_meta) minmax(0, 1fr) 72px;
+  }
+
+  .root:dir(rtl) {
+    --_direction: to left;
+  }
+
+  .root[data-ov-meta-width='160'] {
+    --_meta: 160px;
+  }
+
+  .root[data-ov-meta-width='240'] {
+    --_meta: 240px;
   }
 
   .root[data-ov-label-width='96'] {
@@ -97,11 +112,11 @@
     transform: translateX(100%);
   }
 
-  /* The lines of the axis under the rows: in the lane's column, from the first row to the last, behind them. */
+  /* The lines of the axis under the rows: in the lane's column, over the height of the whole timeline, behind the rows. A placed item would take a row of its own and the rows would move away from it. */
   .grid,
   .over {
-    position: relative;
-    grid-row: 1 / span var(--_rows, 1);
+    position: absolute;
+    inset: 0;
     grid-column: var(--_plot) / span 1;
     pointer-events: none;
   }
@@ -147,6 +162,8 @@
   }
 
   .value {
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--ov-fg-muted);
     font-size: var(--ov-fs-12);
     font-variant-numeric: tabular-nums;
@@ -194,7 +211,15 @@
   /* The rest of a span that is still going on: the bar fades out toward the end of the axis. */
   .tail {
     background-color: transparent;
-    background-image: linear-gradient(90deg, var(--_fill), transparent);
+    border-start-start-radius: 0;
+    border-end-start-radius: 0;
+    background-image: linear-gradient(var(--_direction), var(--_fill), transparent);
+  }
+
+  /* An open span meets its tail with a straight edge, so that the two are one bar. */
+  .span[data-ov-open='true'] {
+    border-start-end-radius: 0;
+    border-end-end-radius: 0;
   }
 
   .span[data-ov-tone='success'],
@@ -248,7 +273,8 @@
   }
 
   /* Ticks at a cadence: ONE box with a repeating tick of 2 px in its background, as long as the ticks run, 1 px before its place so that a tick is centred on it. The gap between two ticks is the box's
-     length less the last tick, over the number of gaps: exactly the cadence. A single tick is a plain one. */
+     length less the last tick, over the number of gaps: exactly the cadence. Where that is under 4 px the pitch is rounded up to a whole number of cadences that makes 4 px, so that
+     the drawn ticks are real checks (every k-th one) and a dense cadence stays a line of ticks and never a bar. A single tick is a plain one. */
   .cadence {
     --_fill: var(--ov-fg-muted);
 
@@ -257,11 +283,11 @@
     inset-inline-start: calc(var(--_from, 0) * 1% - 1px);
     inline-size: calc(var(--_size, 0) * 1% + 2px);
     block-size: 8px;
-    background-image: repeating-linear-gradient(90deg, var(--_fill) 0 2px, transparent 2px calc((100% - 2px) / var(--_gaps, 1)));
+    background-image: repeating-linear-gradient(var(--_direction), var(--_fill) 0 2px, transparent 2px round(up, 4px, calc((100% - 2px) / var(--_gaps, 1))));
   }
 
   .cadence[data-ov-single='true'] {
-    background-image: linear-gradient(90deg, var(--_fill) 0 2px, transparent 2px);
+    background-image: linear-gradient(var(--_direction), var(--_fill) 0 2px, transparent 2px);
   }
 
   /* A mark is centred on its place: a diamond of the tone, or the glyph it asks for, whose ink is the tone. */

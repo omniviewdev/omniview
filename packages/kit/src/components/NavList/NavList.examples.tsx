@@ -1,4 +1,4 @@
-import { NavList, navListTabId, Text, type NavListGroup } from '@omniviewdev/kit';
+import { NavList, TabPanel, Text, type NavListGroup } from '@omniviewdev/kit';
 import { useId, useState } from 'react';
 import styles from './NavList.examples.module.css';
 
@@ -11,16 +11,16 @@ type FrameProps = {
 /** A list beside the panel it switches: the selection is the example's own state. */
 function Frame({ groups, initial, width = 'list' }: FrameProps) {
   const [selected, setSelected] = useState(initial);
-  const controls = `${useId()}-panel`;
+  const id = useId();
   const current = groups.flatMap((group) => group.items).find((item) => item.id === selected);
   return (
     <div className={styles.pane}>
       <div className={styles[width]}>
-        <NavList label="Sections" groups={groups} selected={selected} onSelect={setSelected} controls={controls} />
+        <NavList label="Sections" groups={groups} selected={selected} onSelect={setSelected} id={id} />
       </div>
-      <div id={controls} className={styles.panel} role="tabpanel" aria-labelledby={navListTabId(controls, selected)} tabIndex={0}>
+      <TabPanel id={id} selected={selected}>
         <Text variant="heading">{current?.label ?? ''}</Text>
-      </div>
+      </TabPanel>
     </div>
   );
 }
@@ -52,7 +52,7 @@ export const Sequence = () => (
         items: [
           { id: 'fetch', label: 'fetch', status: { role: 'healthy', label: 'Done' } },
           { id: 'build', label: 'build', status: { role: 'error', label: 'Failed' } },
-          { id: 'test', label: 'test', status: { role: 'progress', label: 'Waiting' } },
+          { id: 'test', label: 'test', status: { role: 'progress', label: 'Pending', queued: true } },
         ],
       },
       WORKERS,
@@ -60,7 +60,7 @@ export const Sequence = () => (
   />
 );
 
-/** A second line that says what the entry points at, and marks after the label: two at most, each named by its word. */
+/** A second line that says what the entry points at, a state that waits to start (the clock), and marks after the label: two at most, each named by its word. */
 export const DetailAndMarks = () => (
   <Frame
     initial="api"
@@ -70,8 +70,8 @@ export const DetailAndMarks = () => (
         label: 'Workers',
         items: [
           { id: 'api', label: 'api', status: { role: 'running', label: 'Running' }, marks: [{ icon: 'pin', label: 'Pinned' }] },
-          { id: 'sidecar', label: 'sidecar', marks: [{ icon: 'repeat', label: 'Repeats' }, { icon: 'lock', label: 'Read only' }], status: { role: 'running', label: 'Running' } },
-          { id: 'debugger', label: 'debugger', detail: '→ api', visual: { fallback: 'beaker' }, status: { role: 'attention', label: 'Waiting' } },
+          { id: 'helper', label: 'helper', marks: [{ icon: 'repeat', label: 'Repeats' }, { icon: 'lock', label: 'Read only' }], status: { role: 'running', label: 'Running' } },
+          { id: 'debugger', label: 'debugger', detail: '→ api', visual: { fallback: 'beaker' }, status: { role: 'progress', label: 'Pending', queued: true } },
         ],
       },
     ]}
@@ -88,8 +88,8 @@ export const LongLabels = () => (
         id: 'workers',
         label: 'Workers',
         items: [
-          { id: 'a', label: 'checkout-service-7d9f8b-x2k4p', detail: '→ checkout-service-primary', status: { role: 'running', label: 'Running' }, marks: [{ icon: 'pin', label: 'Pinned' }] },
-          { id: 'b', label: 'checkout-service-7d9f8b-q9m1z', status: { role: 'error', label: 'Failed' } },
+          { id: 'a', label: 'nightly-report-renderer-7d9f8b-x2k4p', detail: '→ nightly-report-primary', status: { role: 'running', label: 'Running' }, marks: [{ icon: 'pin', label: 'Pinned' }] },
+          { id: 'b', label: 'nightly-report-renderer-7d9f8b-q9m1z', status: { role: 'error', label: 'Failed' } },
         ],
       },
     ]}

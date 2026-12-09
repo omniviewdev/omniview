@@ -47,16 +47,16 @@ export const entries = {
     guidance: [
       'Give the meter a label for what is measured and max for the value of a full track. Pass the same max to meters that are compared, so that equal amounts are equally long.',
       'Each part has a label with its number in words, which is the part’s tip and a piece of the accessible name. An amount that is derived or assumed is drawn as stripes with hatch. A mark is a line across the track for a bound or a peak, dashed when it is not met yet.',
-      'Use end="open" when the quantity has no upper bound: the empty track fades out, and the amounts and marks stay whole. Amounts and marks beyond the track stay on it.',
-      'The size is micro (4 px, one mark, no word inside), standard (12 px) or tall (24 px, where a part can print its text while it is wide enough). Put the value in valueText, in the caller’s words and unit.',
+      'Use end="open" when the quantity has no upper bound: the empty track and the last 16 px of the amounts fade out (so an amount that reaches the end still reads as open), and the marks stay whole. Amounts and marks beyond the track stay on it.',
+      'The size is micro (4 px, one mark, no word inside), standard (12 px) or tall (24 px, where a part can print its text while it is wide enough). Put the value in valueText, in the caller’s words and unit, and give meters of one column the same valueWidth (4, 10 or 18 characters) so that their tracks end together; a longer value widens its column and is never cut.',
     ],
   },
   Timeline: {
     category: 'Primitives',
     summary: 'Rows of durations, waits, windows, ticks at a cadence and marks on one axis.',
     guidance: [
-      'Give the timeline a label, the domain of its axis and a format that writes a tick with its unit. The axis has at most four ticks on 1, 2 and 5 times a power of ten; each timeline has its own axis, and labelWidth keeps the lanes of several timelines at the same place.',
-      'A row has a label, an optional code chip in meta, spans, a cadence, marks and a value at its end. A span is a bar for work, hatch for a wait or bracket for a window; set open on a span that is still going on. A cadence is one box that repeats a tick, at most 120 of them, so never build a node for each tick.',
+      'Give the timeline a label, the domain of its axis, a format that writes the number of a tick and the unit once. The axis has three to five ticks on 1, 2 and 5 times a power of ten and the unit after the last; each timeline has its own axis, and labelWidth, metaWidth and the fixed 72 px value column keep the lanes of timelines stacked with the same widths at the same place.',
+      'A row has a label, an optional code chip in meta, spans, a cadence, marks and a value at its end. A span is a bar for work, hatch for a wait or bracket for a window; set open on a span that is still going on. A cadence is one box that repeats a tick up to the end of the axis, however small its step (ticks closer than 4 px are thinned to every k-th check), so never build a node for each tick.',
       'Each row is an image named by its label and everything it draws, so write the words of every span, mark and cadence. A now line crosses every row; it is named by its label.',
       'The chip and the value columns are drawn only when some row has one. Nothing is drawn outside the lane: a span or a mark outside the domain is cut to it.',
     ],

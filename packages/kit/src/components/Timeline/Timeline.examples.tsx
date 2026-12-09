@@ -1,7 +1,7 @@
 import { Text, Timeline, type TimelineRow } from '@omniviewdev/kit';
 import styles from './Timeline.examples.module.css';
 
-const seconds = (value: number) => (value === 0 ? '0' : value % 60 === 0 && value >= 60 ? `${String(value / 60)} min` : `${String(value)} s`);
+const number = (value: number) => String(value);
 
 const STARTUP: readonly TimelineRow[] = [
   { id: 'hook', label: 'Hook', meta: 'exec warmup.sh', spans: [{ from: 0, to: 4, label: 'Hook runs 4 s' }], marks: [{ at: 4, label: 'Hook done' }] },
@@ -16,10 +16,10 @@ const STARTUP: readonly TimelineRow[] = [
   },
 ];
 
-/** Rows on one axis: a bar for work, stripes for a wait, a bracket for a window, ticks at a cadence and a glyph where something is done. A chip after each label and a value at its end. */
+/** Rows on one axis: a bar for work, stripes for a wait, a bracket for a window, ticks at a cadence and a glyph where something is done. A chip after each label and a value at its end; the unit is on the axis once. */
 export const Default = () => (
   <div className={styles.frame}>
-    <Timeline label="Start" domain={[0, 120]} format={seconds} rows={STARTUP} />
+    <Timeline label="Start" domain={[0, 120]} format={number} unit="s" rows={STARTUP} />
   </div>
 );
 
@@ -29,7 +29,8 @@ export const NowAndOpen = () => (
     <Timeline
       label="Startup"
       domain={[0, 300]}
-      format={seconds}
+      format={number}
+      unit="s"
       now={{ at: 120, label: 'Now', tone: 'info' }}
       rows={[
         { id: 'fetch', label: 'fetch', spans: [{ from: 0, to: 40, label: 'fetch 40 s', tone: 'success' }] },
@@ -40,35 +41,39 @@ export const NowAndOpen = () => (
   </div>
 );
 
-/** Two timelines with one label width and each with its own axis: the lanes start at the same place. */
+const SEVERAL: ReadonlyArray<{ readonly label: string; readonly rows: readonly TimelineRow[] }> = [
+  { label: 'Start', rows: [{ id: 'delay', label: 'Delay', meta: 'GET :8080 /ready', spans: [{ from: 0, to: 10, label: 'Delay 10 s', shape: 'hatch' }], cadence: { from: 10, every: 5, label: 'Every 5 s' }, value: '10 s' }] },
+  {
+    label: 'Stop',
+    rows: [
+      { id: 'hook', label: 'Hook', meta: 'sleep 5 s', spans: [{ from: 0, to: 5, label: 'Hook 5 s', tone: 'purple' }] },
+      { id: 'grace', label: 'Grace', spans: [{ from: 0, to: 30, label: 'Grace 30 s', shape: 'bracket' }], marks: [{ at: 30, label: 'Killed', icon: 'close', tone: 'error' }], value: '30 s' },
+    ],
+  },
+];
+
+/** Timelines stacked with one label width, one chip width and each its own axis: the lanes start and end at the same places, so equal times stand at equal places. */
 export const SeveralAxes = () => (
   <div className={styles.frame}>
-    <Text variant="title">Start</Text>
-    <Timeline label="Start" domain={[0, 30]} format={seconds} labelWidth={96} rows={[{ id: 'delay', label: 'Delay', spans: [{ from: 0, to: 10, label: 'Delay 10 s', shape: 'hatch' }], cadence: { from: 10, every: 5, label: 'Every 5 s' } }]} />
-    <Text variant="title">Stop</Text>
-    <Timeline
-      label="Stop"
-      domain={[0, 30]}
-      format={seconds}
-      labelWidth={96}
-      rows={[
-        { id: 'hook', label: 'Hook', spans: [{ from: 0, to: 5, label: 'Hook 5 s', tone: 'purple' }] },
-        { id: 'grace', label: 'Grace', spans: [{ from: 0, to: 30, label: 'Grace 30 s', shape: 'bracket' }], marks: [{ at: 30, label: 'Killed', icon: 'close', tone: 'error' }], value: '30 s' },
-      ]}
-    />
+    {SEVERAL.map((entry) => (
+      <div key={entry.label} className={styles.frame}>
+        <Text variant="title">{entry.label}</Text>
+        <Timeline label={entry.label} domain={[0, 30]} format={number} unit="s" labelWidth={96} rows={entry.rows} />
+      </div>
+    ))}
   </div>
 );
 
-/** A cadence is one box: a tick every second over a long axis is capped at 120 ticks, and a cadence that starts before the axis begins at its first tick. */
+/** A cadence is one box that runs to the end of its axis, whatever its step: where the ticks would be closer than 4 px every k-th check is drawn, and a cadence that starts before the axis begins at its first tick. */
 export const DenseCadence = () => (
   <div className={styles.frame}>
-    <Timeline label="Checks" domain={[0, 600]} format={seconds} labelWidth={160} rows={[{ id: 'fast', label: 'Every second', cadence: { from: 0, every: 1, label: 'Every second' } }, { id: 'slow', label: 'Every 30 s', cadence: { from: -10, every: 30, label: 'Every 30 s' } }]} />
+    <Timeline label="Checks" domain={[0, 600]} format={number} unit="s" labelWidth={160} rows={[{ id: 'fast', label: 'Every second', cadence: { from: 0, every: 1, label: 'Every second' } }, { id: 'slow', label: 'Every 30 s', cadence: { from: -10, every: 30, label: 'Every 30 s' } }]} />
   </div>
 );
 
 /** No row to draw: the axis stands alone. */
 export const Empty = () => (
   <div className={styles.frame}>
-    <Timeline label="Nothing yet" domain={[0, 60]} format={seconds} rows={[]} />
+    <Timeline label="Nothing yet" domain={[0, 90]} format={number} unit="s" rows={[]} />
   </div>
 );

@@ -42,6 +42,8 @@ export type MeterProps = {
   readonly size?: 'micro' | 'standard' | 'tall' | undefined;
   /** The value beside the bar, in the caller's words and unit ("250 mCPU / 1 core"). It is also in the accessible name. */
   readonly valueText?: string | undefined;
+  /** The least width of the value column, in characters of its figures (4, 10 or 18). Meters in one column pass the same, so that their tracks end at one place whatever each value says; a longer value widens its column and is never cut. */
+  readonly valueWidth?: 4 | 10 | 18 | undefined;
 } & DataAttributes;
 
 const MICRO_MARKS = 1;
@@ -72,10 +74,10 @@ function stack(parts: readonly MeterPart[], max: number): Placed[] {
 
 /**
  * A quantity against a scale: a track of 4, 12 or 24 px, amounts stacked from zero, lines across it, and the value beside it. It is an image named by its label, its value and the words of its parts and marks; colour is never the
- * only cue (a derived amount is hatched, a bound is a line, the value is text). Amounts and marks beyond the track stay on it. The caller owns the scale: meters that are compared share one `max`. Props are closed: no `className`,
+ * only cue (a derived amount is hatched, a bound is a line, the value is text). Amounts and marks beyond the track stay on it. The caller owns the scale: meters that are compared share one `max` and one `valueWidth`. Props are closed: no `className`,
  * no `style`; `data-*` passes through.
  */
-export function Meter({ label, max, parts, marks, end = 'closed', size = 'standard', valueText, ...rest }: MeterProps) {
+export function Meter({ label, max, parts, marks, end = 'closed', size = 'standard', valueText, valueWidth, ...rest }: MeterProps) {
   const lines = size === 'micro' ? (marks ?? []).slice(0, MICRO_MARKS) : (marks ?? []);
   const words = [...parts.map((part) => part.label), ...lines.map((mark) => mark.label)];
   const name = `${label}${valueText === undefined ? '' : `, ${valueText}`}${words.length === 0 ? '' : `: ${words.join('; ')}`}`;
@@ -117,7 +119,7 @@ export function Meter({ label, max, parts, marks, end = 'closed', size = 'standa
         ))}
       </span>
       {valueText === undefined ? null : (
-        <span className={styles.value} data-ov-part="value">
+        <span className={styles.value} data-ov-part="value" data-ov-width={valueWidth}>
           {valueText}
         </span>
       )}

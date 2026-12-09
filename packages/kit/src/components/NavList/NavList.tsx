@@ -18,8 +18,8 @@ export type NavListItem = {
   readonly detail?: string | undefined;
   /** The glyph of the thing the entry stands for, as the window's visual store has it (`VisualRef`), with the registry glyph to draw until it has one. Absent: no glyph. */
   readonly visual?: VisualRef | undefined;
-  /** The entry's state, a glyph at its end: the glyph is the role's, the label is its word, which is read and is the glyph's tip. */
-  readonly status?: { readonly role: StatusRole; readonly label: string } | undefined;
+  /** The entry's state, a glyph at its end: the glyph is the role's (the clock for `queued`: work that waits to start), the label is its word, which is read and is the glyph's tip. */
+  readonly status?: { readonly role: StatusRole; readonly label: string; readonly queued?: boolean | undefined } | undefined;
   /** Glyphs after the label that say something about the entry (pinned, repeating), named by their labels. Two at most are drawn. */
   readonly marks?: readonly IdentityMark[] | undefined;
 };
@@ -41,14 +41,12 @@ export type NavListProps = {
   /** The id of the selected entry. */
   readonly selected: string;
   readonly onSelect: (id: string) => void;
-  /** The id of the panel the list switches: every entry controls it, and the panel's `aria-labelledby` is `navListTabId(controls, selected)`. */
-  readonly controls: string;
+  /** The base id the parts' ids derive from, as `Tabs` has it: an entry's tab is `<id>-tab-<entry id>`, the one panel it switches is `<id>-panel`. Pair it with the kit's `TabPanel` of the same `id`. */
+  readonly id: string;
 } & DataAttributes;
 
-/** The id of the tab of an entry, for the `aria-labelledby` of the panel it switches. */
-export function navListTabId(controls: string, id: string): string {
-  return `${controls}-tab-${id}`;
-}
+const tabId = (base: string, id: string) => `${base}-tab-${id}`;
+const panelId = (base: string) => `${base}-panel`;
 
 const TYPED_RESET_MS = 1000;
 
@@ -75,10 +73,10 @@ function joinOf(index: number, count: number): 'before' | 'after' | 'both' | und
 /**
  * A vertical list of entries that switches one panel, in groups under headings: the master list of a tool window. It is a tablist: one Tab stop (the selected entry), the arrows Up and Down move to the neighbour across
  * the groups and wrap, Home and End go to the ends, a letter goes to the next entry whose label starts with it (typed fast, to the one that starts with all of them), and an entry that gets the focus this way is selected.
- * A group may be a sequence, whose entries are numbered steps joined by a line. A row is as high as a row of a list (a second line for a detail makes it taller). Pair it with a panel that has the id `controls`.
+ * A group may be a sequence, whose entries are numbered steps joined by a line. A row is as high as a row of a list (a second line for a detail makes it taller). Pair it with a `TabPanel` of the same `id`.
  * Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function NavList({ label, groups, selected, onSelect, controls, ...rest }: NavListProps): ReactElement | null {
+export function NavList({ label, groups, selected, onSelect, id, ...rest }: NavListProps): ReactElement | null {
   const typed = useRef({ text: '', at: 0 });
   const drawn = groups.filter((group) => group.items.length > 0);
   const flat = drawn.flatMap((group) => group.items);
@@ -155,16 +153,16 @@ export function NavList({ label, groups, selected, onSelect, controls, ...rest }
           {group.items.map((item, index) => {
             const isSelected = item.id === selected;
             const step = group.order === 'sequence' ? index + 1 : undefined;
-            const glyph = item.status === undefined ? undefined : statusGlyph(item.status.label, item.status.role, undefined);
+            const glyph = item.status === undefined ? undefined : statusGlyph(item.status.label, item.status.role, item.status.queued);
             return (
               <button
                 key={item.id}
                 type="button"
                 role="tab"
-                id={navListTabId(controls, item.id)}
+                id={tabId(id, item.id)}
                 className={styles.item}
                 aria-selected={isSelected}
-                aria-controls={controls}
+                aria-controls={panelId(id)}
                 aria-label={nameOf(group, item, step)}
                 tabIndex={item.id === stop ? 0 : -1}
                 data-ov-part="item"

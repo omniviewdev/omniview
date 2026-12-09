@@ -2311,6 +2311,7 @@ export type MeterProps = {
     readonly end?: 'closed' | 'open' | undefined;
     readonly size?: 'micro' | 'standard' | 'tall' | undefined;
     readonly valueText?: string | undefined;
+    readonly valueWidth?: 4 | 10 | 18 | undefined;
 } & DataAttributes;
 
 // @public
@@ -2361,6 +2362,7 @@ export type NavListItem = {
     readonly status?: {
         readonly role: StatusRole;
         readonly label: string;
+        readonly queued?: boolean | undefined;
     } | undefined;
     readonly marks?: readonly IdentityMark[] | undefined;
 };
@@ -2371,11 +2373,8 @@ export type NavListProps = {
     readonly groups: readonly NavListGroup[];
     readonly selected: string;
     readonly onSelect: (id: string) => void;
-    readonly controls: string;
+    readonly id: string;
 } & DataAttributes;
-
-// @public
-export function navListTabId(controls: string, id: string): string;
 
 // @public
 export function Notice(input: NoticeProps): JSX.Element;
@@ -3627,9 +3626,11 @@ export type TimelineProps = {
     readonly label: string;
     readonly domain: readonly [number, number];
     readonly format: (value: number) => string;
+    readonly unit?: string | undefined;
     readonly rows: readonly TimelineRow[];
     readonly now?: TimelineMark | undefined;
     readonly labelWidth?: 96 | 130 | 160 | undefined;
+    readonly metaWidth?: 160 | 240 | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
