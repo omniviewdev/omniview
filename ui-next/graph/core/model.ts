@@ -514,7 +514,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     const { value } = info;
     if (!value.available) {
       // graph-history: remove at publication
-      return value.reason === 'off' ? { kind: 'off' } : { kind: 'unavailable', reason: value.reason === 'notInBuild' ? 'notInBuild' : 'file' };
+      return value.reason === 'off' ? { kind: 'off', whole: !recorded.getSnapshot().on } : { kind: 'unavailable', reason: value.reason === 'notInBuild' ? 'notInBuild' : 'file' };
     }
 
     const { recording } = value;
@@ -1905,7 +1905,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       emit();
     },
     turnOn: async () => {
-      if (request.connection === '' || turningOn.busy) {
+      if (request.connection === '' || turningOn.busy || !recorded.getSnapshot().on) {
         return;
       }
 

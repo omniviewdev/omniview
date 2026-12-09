@@ -17,11 +17,17 @@ import type { AccessSource } from './recordedAccess';
 
 const PLUGINS: readonly ListedPlugin[] = [{ plugin: 'acme', connections: [{ id: 'east', name: 'East cluster' }, { id: 'west', name: 'West cluster' }] }];
 
-function hostWith(initial: string, refuse?: string) {
+function hostWith(initial: string, refuse?: string, enabled?: boolean) {
   let stored = initial;
   const commits: string[] = [];
+  const switches: unknown[] = [];
   const snapshot = (): HostSnapshot => ({
-    categories: { graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [setting('connections', 'text', 'Recorded connections', '', stored)]) },
+    categories: {
+      graphHistory: category('graphHistory', 'Resource history', '', 'LuHistory', [
+        ...(enabled === undefined ? [] : [setting('enabled', 'toggle', 'Enabled', '', enabled)]),
+        setting('connections', 'text', 'Recorded connections', '', stored),
+      ]),
+    },
   });
   const client: RecordedClient = {
     snapshot: async () => snapshot(),
@@ -36,11 +42,15 @@ function hostWith(initial: string, refuse?: string) {
         stored = text;
       }
 
+      if ('graphHistory.enabled' in values) {
+        switches.push(values['graphHistory.enabled']);
+      }
+
       return { snapshot: snapshot(), applied: true, uncertain: false, message: '' };
     },
     onChanged: () => () => undefined,
   };
-  return { client, commits };
+  return { client, commits, switches };
 }
 
 const listing = (plugins: readonly ListedPlugin[]): ConnectionsClient => ({ list: async () => plugins, onChanged: () => () => undefined });
@@ -396,5 +406,33 @@ describe('GraphHistoryConnections, when the window is not told of changes', () =
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('GraphHistoryConnections, while the whole history is off', () => {
+  it('draws every switch off and unavailable, marks nothing, asks the host nothing, and turns nothing on when one is pressed', async () => {
+    const host = hostWith('[{"plugin":"acme","connection":"west"}]', undefined, false);
+    const asked = vi.fn(following);
+    const { container } = render(<GraphHistoryConnections level="h3" settings={host.client} connections={listing(PLUGINS)} access={asked} />);
+
+    const east = await screen.findByRole('switch', { name: 'Record history of East cluster' });
+    const west = await screen.findByRole('switch', { name: 'Record history of West cluster' });
+
+    await waitFor(() => {
+      expect(east).toHaveAttribute('aria-disabled', 'true');
+    });
+    expect(west).toHaveAttribute('aria-disabled', 'true');
+    expect(west, 'in the list, and not recording').toHaveAttribute('aria-checked', 'false');
+    expect(east).toHaveAttribute('aria-checked', 'false');
+    expect(container.querySelector('[data-ov-part="records-nothing"]')).toBeNull();
+    expectNoProse(container);
+
+    fireEvent.click(east);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(host.commits).toEqual([]);
+    expect(host.switches).toEqual([]);
+    expect(asked).not.toHaveBeenCalled();
   });
 });

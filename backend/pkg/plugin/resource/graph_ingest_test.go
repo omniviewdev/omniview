@@ -232,6 +232,7 @@ type ingestSettings struct {
 	level   atomic.Value
 }
 
+func (s *ingestSettings) Active() bool                { return true }
 func (s *ingestSettings) Enabled(string, string) bool { return s.enabled.Load() }
 func (s *ingestSettings) NeighbourhoodDepth() int     { return 2 }
 func (s *ingestSettings) RetentionDays() int          { return 30 }

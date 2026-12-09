@@ -62,8 +62,12 @@ tasks:
     cmds:
       - |
         set -e
-        HOST_MODFILE="$({{.HOST_BOOTSTRAP}})"
-        {{.TARGET_ENV}} GOWORK=off GOFLAGS= go build {{.FLAGS_FOR_UI}} -modfile="$HOST_MODFILE" -o {{.OUTPUT | shellQuote}} .
+        HOST_MODFILE="$({{.HOST_BOOTSTRAP}} --link-history-provider)"
+        # A graph that links a history provider has its overlay beside the module file, under the same stem (docs/development-native-toolchain.md).
+        HOST_OVERLAY="${HOST_MODFILE%.mod}.overlay.json"
+        [ -f "$HOST_OVERLAY" ] || HOST_OVERLAY=
+        {{.TARGET_ENV}} GOWORK=off GOFLAGS= go build {{.FLAGS_FOR_UI}} -modfile="$HOST_MODFILE" ${HOST_OVERLAY:+-overlay="$HOST_OVERLAY"} -o {{.OUTPUT | shellQuote}} .
+        if [ -n "$HOST_OVERLAY" ]; then {{.HOST_BOOTSTRAP}} --verify-binary {{.OUTPUT | shellQuote}}; fi
 
   generate:bindings:
     label: generate:bindings (BUILD_FLAGS={{.BUILD_FLAGS}})

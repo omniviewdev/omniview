@@ -62,6 +62,9 @@ type graphHistoryReachFunc func(context.Context, GraphHistoryTarget) (graphHisto
 // GraphHistorySettings is what the host reads of the graph history settings. The host's settings provider holds them;
 // a test answers from memory.
 type GraphHistorySettings interface {
+	// Active says whether the history is on as a whole: the person's first switch. Off, nothing is recorded, nothing is read and the
+	// history files are left alone, whatever else is set.
+	Active() bool
 	// Enabled says whether recording is on for a connection of a plugin.
 	Enabled(pluginID, connection string) bool
 	// NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with.
@@ -142,6 +145,10 @@ func NewGraphHistoryService(
 	}
 	for _, option := range options {
 		option(service)
+	}
+	if ingest != nil {
+		wake := service.wakeMaintenance
+		ingest.settingsChanged.Store(&wake)
 	}
 	return service
 }
@@ -243,9 +250,13 @@ func (s *GraphHistoryService) runCall(ctx context.Context, operation string, tar
 	})
 }
 
-// available says whether the history can serve the connection of a call: it must be open, and recording must be on
-// for a connection the call names. Info says the same, so a window that asked first is never refused.
+// available says whether the history can serve the connection of a call: the history must be on, it must be open, and recording must be on
+// for a connection the call names. Info says the same, so a window that asked first is never refused. A history that is off is not asked
+// anything, so that its files are left alone.
 func (s *GraphHistoryService) available(ctx context.Context, target GraphHistoryTarget) error {
+	if !s.settings.Active() {
+		return graphhistory.Unavailable(graphhistory.ReasonOff)
+	}
 	info, err := s.backend.Info(ctx)
 	if err != nil {
 		return err

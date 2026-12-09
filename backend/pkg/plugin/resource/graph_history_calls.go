@@ -131,11 +131,12 @@ func checkGraphHistoryCatalogTypes(types []graphhistory.CatalogEntry, allow []gr
 	return nil
 }
 
-// Info says whether the history can be read, and why not when it cannot. A request that names a connection also asks
-// whether recording is on for it; one that names none asks about the history as a whole. An unavailable history is an
-// answer and never an error, so a window can ask before it shows anything. What it says of a connection is what that
-// connection observes: the start of the history is told only to a connection that reaches something of it, and a connection
-// that reaches nothing is told nothing of the environment it shares. The size and the settings are those of the whole history.
+// Info says whether the history can be read, and why not when it cannot. A history that is turned off says so without being asked
+// anything, so that its files are left alone. A request that names a connection also asks whether recording is on for it; one that
+// names none asks about the history as a whole. An unavailable history is an answer and never an error, so a window can ask before
+// it shows anything. What it says of a connection is what that connection observes: the start of the history is told only to a
+// connection that reaches something of it, and a connection that reaches nothing is told nothing of the environment it shares. The
+// size and the settings are those of the whole history.
 func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfoRequest) (GraphHistoryInfo, error) {
 	target := GraphHistoryTarget{PluginID: request.PluginID, Route: request.Route, Reference: nil}
 	if err := validateGraphHistoryTarget(target, targetOptional); err != nil {
@@ -143,6 +144,10 @@ func (s *GraphHistoryService) Info(ctx context.Context, request GraphHistoryInfo
 	}
 	var result GraphHistoryInfo
 	err := s.serve(ctx, "graphhistory.Info", target, s.readTimeout, false, func(ctx context.Context, call *graphHistoryCall) error {
+		if !s.settings.Active() {
+			result = unavailableInfo(graphhistory.ReasonOff)
+			return nil
+		}
 		info, err := s.backend.Info(ctx)
 		if err != nil {
 			return s.backendError(ctx, call.operation, err)

@@ -271,6 +271,8 @@ export const CONNECTIONS = {
   saveFailed: 'Not saved',
   saveFailedFallback: 'The recorded connections could not be saved.',
   unavailable: 'Unavailable',
+  /** Why the switches of the connections are drawn off, and cannot be pressed, while the whole history is off: its own switch, above them, is the one way to turn it on. */
+  historyOff: 'History is off. Turn on Enabled, above, to choose what is recorded.',
   groupOf: (plugin: string): string => `Connections of ${plugin}`,
   toggle: (name: string): string => `Record history of ${name}`,
   toggleUnlisted: (connection: string, plugin: string): string => `Record history of ${connection} of ${plugin}`,

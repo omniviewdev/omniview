@@ -362,8 +362,8 @@ export function fakeConnections(initial: readonly HostConnection[] = [connection
   };
 }
 
-export function fakeRecorded(initial: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> = [{ plugin: PLUGIN, connection: CONNECTION }]) {
-  let state: RecordedState = { phase: 'ready', recorded: initial };
+export function fakeRecorded(initial: ReadonlyArray<{ readonly plugin: string; readonly connection: string }> = [{ plugin: PLUGIN, connection: CONNECTION }], on = true) {
+  let state: RecordedState = { phase: 'ready', recorded: initial, on };
   const listeners = new Set<() => void>();
   const written: Array<{ readonly plugin: string; readonly connection: string; readonly on: boolean }> = [];
   const set = (next: RecordedState): void => {
@@ -384,7 +384,7 @@ export function fakeRecorded(initial: ReadonlyArray<{ readonly plugin: string; r
       },
       record: async (entry: { readonly plugin: string; readonly connection: string }, on: boolean) => {
         written.push({ ...entry, on });
-        set({ phase: 'ready', recorded: on ? [...state.recorded, entry] : state.recorded.filter((held) => held.connection !== entry.connection) });
+        set({ phase: 'ready', recorded: on ? [...state.recorded, entry] : state.recorded.filter((held) => held.connection !== entry.connection), on: state.on });
       },
     },
     set,
@@ -408,11 +408,11 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly memory?: unknown; readonly nowMs?: number } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly historyOn?: boolean; readonly memory?: unknown; readonly nowMs?: number } = {}) {
   const host = fakeHistory();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
-  const recorded = fakeRecorded(options.recorded);
+  const recorded = fakeRecorded(options.recorded, options.historyOn);
   const memory = fakeMemory(options.memory);
   let now = options.nowMs ?? 1_700_000_000_000;
   let monotonic = 0;

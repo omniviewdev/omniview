@@ -46,6 +46,7 @@ const clearing = (connection: string, rest: Partial<GraphHistoryConnectionClear>
 });
 
 const history = category('graphHistory', 'Resource history', '', 'LuHistory', [
+  setting('enabled', 'toggle', 'Enabled', 'Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, the connections chosen below are recorded.', true),
   setting('connections', 'text', 'Recorded connections', 'The connections whose history is recorded, none until turned on. Managed with the list on this page.', '[]'),
   setting('neighbourhoodDepth', 'integer', 'Graph depth', 'Steps around a resource shown when a graph opens, from 1 to 5. A view can go further or stay closer.', 2),
   setting('retentionDays', 'integer', 'Retention (days)', 'Days of history kept, from 1 to 3650. Older history is deleted a little at a time.', 365),
@@ -211,5 +212,27 @@ describe('the Resource history page', () => {
       m.unmount();
       teardown();
     }
+  });
+  it('draws the switch of the whole history as the first row, a switch and its label with the sentence in a tip, and saves the choice', async () => {
+    const m = await mount({ page: 'graphHistory', first: async () => snapshot() });
+    const toggle = await screen.findByRole('switch', { name: 'Enabled' });
+    const page = document.querySelector<HTMLElement>('[data-settings-page-id="graphHistory"]');
+    const rows = page?.querySelector('[data-settings-part="rows"]');
+    if (page === null || rows === null || rows === undefined) {
+      throw new Error('the page is not drawn');
+    }
+
+    expect(rows.firstElementChild, 'before every other row').toContainElement(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('img', { name: 'About Enabled' }).getAttribute('data-ov-tip')).toContain('Off, nothing is recorded or read');
+    expectNoProse(page);
+    expect(page.querySelector('[data-ov-part="help"]')).toBeNull();
+
+    await m.user.click(toggle);
+    await settle(m.clock);
+
+    expect(m.host.calls.commit).toEqual([{ 'graphHistory.enabled': false }]);
+    m.unmount();
+    teardown();
   });
 });

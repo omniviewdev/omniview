@@ -86,8 +86,8 @@ export type Access =
   /** No connection is named and none can be: either nothing records history, or what does is not connected. */
   | { readonly kind: 'none'; readonly why: 'nothing-recorded' | 'none-connected' | 'unreadable' }
   | { readonly kind: 'failed'; readonly problem: Problem }
-  /** Recording is off for the connection: the person has not turned it on. */
-  | { readonly kind: 'off' }
+  /** Recording is off for the connection (the person has not turned it on), or for the whole history (`whole`: its own switch in Settings is off, and only that switch turns it on). */
+  | { readonly kind: 'off'; readonly whole: boolean }
   /** The history cannot be used: its file, or this build. */
   | { readonly kind: 'unavailable'; readonly reason: 'file' | 'notInBuild' }
   | { readonly kind: 'not-connected' }
