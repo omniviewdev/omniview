@@ -32,7 +32,7 @@ async function abortable<T>(call: Cancellable<T>, signal: AbortSignal): Promise<
 const applied = (apply: ApplyMode): BindingApplyMode => (apply === 'now' ? BindingApplyMode.BindingApplyModeNow : BindingApplyMode.BindingApplyModeNextStart);
 
 /** The events that say the inventory of installed plugins may have changed: the ones the window's own inventory reads again after (`useInstalledPlugins`, Settings' list of plugins), and a plugin that began to run. */
-const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/enablement_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_reload_complete', 'plugin/recovered', 'plugin/unloaded'] as const;
+const INVENTORY_EVENTS = ['plugin/init_complete', 'plugin/inventory_changed', 'plugin/enablement_changed', 'plugin/install_finished', 'plugin/update_complete', 'plugin/dev_install_complete', 'plugin/dev_reload_complete', 'plugin/recovered', 'plugin/unloaded', 'plugin/crash', 'plugin/crash_recovery_failed'] as const;
 
 export const credentialsClient: CredentialsClient = {
   // A signal that has ended starts no call: the check comes before the call, which begins as it is made.

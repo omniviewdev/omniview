@@ -350,6 +350,36 @@ func TestLeaseCacheEveryChangeOfStateIsNotedForTheObserverOnceAndABeginningOrEnd
 	require.Equal(t, want, noted(), "an entry that was forgotten")
 }
 
+// A lease that cannot be renewed is replaced by another that the issuer makes, and a lease that is not replaced ends: both are changes that a window
+// that lists the recipe has to be told of, as it is told of a renewal (a window that is not told shows the lease it read, until a person asks again).
+func TestLeaseCacheTheNewLeaseThatReplacesOneThatCannotBeRenewedAndTheEndOfALeaseAreNotedForTheObserver(t *testing.T) {
+	rig := newCacheRig(t)
+	start := rig.clock.Now()
+	noted := rig.noting()
+	want := []entryKey{rig.key()}
+
+	held := rig.lease()
+	rig.cache.Release(held)
+	require.Equal(t, want, noted(), "the entry was made and a lease landed")
+	require.True(t, rig.state().Expires.Equal(start.Add(100*time.Second)), "the lease lives 100 s")
+
+	rig.step(70 * time.Second) // the middle of the 60 to 80 s in which the host asks for another: the lease cannot be renewed, so it is a new issue
+	require.Equal(t, want, noted(), "the new lease that replaced it")
+	require.True(t, rig.state().Expires.Equal(start.Add(170*time.Second)), "it ends later than the one it replaced: %s", rig.state().Expires)
+	require.Equal(t, 2, rig.issuer.callCount(), "an issue, and not a renewal")
+
+	rig.issuer.failWith(ErrSignInRequired)
+	rig.step(70 * time.Second) // the next ask, which parks the entry: the lease that is served goes on being served
+	require.Equal(t, want, noted(), "an entry that was parked with a lease that it still serves")
+	require.True(t, rig.state().Served)
+
+	rig.step(30 * time.Second) // the instant the lease that is served ends
+	require.Equal(t, want, noted(), "the lease reached its expiry and no other was made")
+	state := rig.state()
+	require.False(t, state.Served)
+	require.Equal(t, credential.StatusNeedsInteraction, state.Status, "an entry that waits for a person is told so when its lease ends")
+}
+
 func TestLeaseCacheTheEvictionOfAnIdleEntryIsNotedForTheObserver(t *testing.T) {
 	rig := newCacheRig(t)
 	rig.longLived()

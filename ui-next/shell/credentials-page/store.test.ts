@@ -3,7 +3,7 @@ import { boundTo } from './core/bindings';
 import type { IssuerFacts } from './core/issuers';
 import type { ChangeOutcome } from './core/types';
 import type { CredentialsSnapshot } from './store';
-import { COALESCE_MS, createCredentialsStore, WAIT_MS, type CredentialsStore, type Shown } from './store';
+import { COALESCE_MS, createCredentialsStore, END_SLACK_MS, WAIT_MS, type CredentialsStore, type Shown } from './store';
 import { connection, createTwin, fakeConnections, filled, FILLED_CONNECTIONS, manualClock, refusal, storeError, unusable, USABLE, withLease, type FakeConnections, type ManualClock, type Twin, type World } from './testing';
 
 // What the Credentials page holds and when it reads: the store over the in-memory service, with the page's two waits on a clock the test drives. It reads when it is shown, when a person asks and when the host says something changed; one call is
@@ -44,7 +44,10 @@ type Setup = {
   readonly visible: Visible;
 };
 
-function setup(world: World = filled(NOW), listed = FILLED_CONNECTIONS): Setup {
+/** After the end of every lease of the worlds below, so that a store whose test says nothing of time has no lease that ends later: a test about the end of a lease gives the instant it means. */
+const LATER = NOW + 24 * 60 * 60_000;
+
+function setup(world: World = filled(NOW), listed = FILLED_CONNECTIONS, now: () => number = () => LATER): Setup {
   const twin = createTwin(world);
   const clock = manualClock();
   const connections = fakeConnections(listed);
@@ -55,6 +58,7 @@ function setup(world: World = filled(NOW), listed = FILLED_CONNECTIONS): Setup {
     connections: connections.source,
     schedule: clock.schedule,
     shown: visible.source,
+    now,
     announce: (outcome) => {
       said.push(outcome);
     },
@@ -305,8 +309,49 @@ describe('what the host says changed', () => {
     twin.emitInventory();
     clock.fire(COALESCE_MS);
     await idle(store);
-    expect(names(twin).slice(before)).toEqual(['plugins', 'credentials:epsilon', 'bindings:epsilon:']);
+    // Atlas holds issued credentials, which are read again as well (the next test says why).
+    expect(names(twin).slice(before)).toEqual(['plugins', 'credentials:atlas', 'credentials:epsilon', 'bindings:epsilon:']);
     expect(snapshot(store).plugins).toBe(4);
+  });
+
+  it('reads the credentials of the plugins that hold an issued credential, and no other list, when the inventory changed: where one stands depends on whether its issuer runs, and no credential event says that', async () => {
+    const { twin, clock, store, show } = setup();
+    show();
+    await idle(store);
+    const before = twin.calls.length;
+    twin.emitInventory();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['plugins', 'credentials:atlas']);
+  });
+
+  it('shows an issued credential as it stands once the plugin that issues it began to run, though it was read before it did and no lease moved', async () => {
+    // The first read of a window that opens while the plugins are still starting: the issuer is not running, so the host says its recipes cannot be asked.
+    const away: World = { ...withLease(filled(NOW), 'atlas', 'cr-active', { state: 'issuer-unavailable', expires: undefined }), plugins: filled(NOW).plugins.map((plugin) => (plugin.id === 'delta-vault' ? { ...plugin, running: false } : plugin)) };
+    const { twin, clock, store, show } = setup(away);
+    show();
+    await idle(store);
+    const state = () => snapshot(store).rows.find((row) => row.label === 'deploy token')?.face.word;
+    expect(state()).toBe('Issuer unavailable');
+    // It began to run: the host says so by the inventory, and has no lease event for a recipe that nothing asked a lease of.
+    twin.set({ ...withLease(twin.world(), 'atlas', 'cr-active', { state: 'idle' }), plugins: filled(NOW).plugins });
+    twin.emitInventory();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(state()).toBe('Idle');
+  });
+
+  it('reads no list for an inventory that moved while the store cannot be used: a read nobody asked for must not raise the keychain\'s prompt', async () => {
+    const { twin, clock, store, show } = setup();
+    show();
+    await idle(store);
+    // The keychain locked after the lists were read: the host says so, and the credentials that were read stay on the screen.
+    twin.emit({ kind: 'status', status: unusable('custody-locked', 'retry') });
+    const before = twin.calls.length;
+    twin.emitInventory();
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['plugins']);
   });
 
   it('drops every list and reads everything after a reset', async () => {
@@ -339,6 +384,98 @@ describe('what the host says changed', () => {
     void store.refresh();
     await idle(store);
     expect(snapshot(store).stale).toBe(false);
+  });
+});
+
+describe('a lease that ends', () => {
+  const MINUTE = 60_000;
+  const at = (minutes: number): string => new Date(NOW + minutes * MINUTE).toISOString();
+
+  /** A store whose window tells the time a test says: the world has the build token ending in 7 minutes and the deploy token in 42. */
+  function clocked(world: World = filled(NOW)) {
+    let time = NOW;
+    const made = setup(world, FILLED_CONNECTIONS, () => time);
+    const move = (instant: number): void => {
+      time = instant;
+    };
+
+    return { ...made, now: () => time, move };
+  }
+
+  const word = (store: CredentialsStore, label: string) => snapshot(store).rows.find((row) => row.label === label)?.face.word;
+
+  it('asks the host once, a moment after the nearest lease it shows ends, and for no other', async () => {
+    const { clock, store, show } = clocked();
+    show();
+    await idle(store);
+    expect(clock.delays()).toEqual([7 * MINUTE + END_SLACK_MS]);
+  });
+
+  it('reads the plugin that holds the lease when it ends and shows what the host says: a lease that was made again, which nobody told', async () => {
+    const { twin, clock, store, show, move } = clocked();
+    show();
+    await idle(store);
+    const before = twin.calls.length;
+    twin.set(withLease(twin.world(), 'atlas', 'cr-renewing', { state: 'active', expires: at(19) }));
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(names(twin).slice(before)).toEqual(['credentials:atlas']);
+    expect(word(store, 'build token')).toBe('Active');
+    expect(snapshot(store).rows.find((row) => row.label === 'build token')?.issued?.lease.expires).toBe(NOW + 19 * MINUTE);
+  });
+
+  it('shows that the lease ended when the host says so, though it never said it', async () => {
+    const { twin, clock, store, show, move } = clocked();
+    show();
+    await idle(store);
+    expect(word(store, 'build token')).toBe('Renewing');
+    twin.set(withLease(twin.world(), 'atlas', 'cr-renewing', { state: 'expired', expires: undefined }));
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(word(store, 'build token')).toBe('Expired');
+  });
+
+  it('asks again for the next end, and never for one that has passed: a lease the host still says is served after its end is not read in a loop', async () => {
+    const { twin, clock, store, show, move, now } = clocked();
+    show();
+    await idle(store);
+    // The host's answer does not change: the build token still ends at the instant it ended.
+    move(NOW + 7 * MINUTE + END_SLACK_MS);
+    clock.fire(7 * MINUTE + END_SLACK_MS);
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(clock.delays()).toEqual([NOW + 42 * MINUTE - now() + END_SLACK_MS]);
+    const before = twin.calls.length;
+    await turns();
+    expect(twin.calls).toHaveLength(before);
+  });
+
+  it('moves the instant when a read says a lease ends later, and holds one timer', async () => {
+    const { twin, clock, store, show } = clocked();
+    show();
+    await idle(store);
+    twin.set(withLease(twin.world(), 'atlas', 'cr-renewing', { expires: at(90) }));
+    twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'cr-renewing' });
+    clock.fire(COALESCE_MS);
+    await idle(store);
+    expect(clock.delays()).toEqual([42 * MINUTE + END_SLACK_MS]);
+  });
+
+  it('holds no timer once nobody listens, or when the host shows no lease that ends later', async () => {
+    const { clock, store, show } = clocked();
+    const stop = show();
+    await idle(store);
+    expect(clock.pending()).toBe(1);
+    stop();
+    expect(clock.pending()).toBe(0);
+    const none = setup({ ...filled(NOW), credentials: { ...filled(NOW).credentials, atlas: [] } }, FILLED_CONNECTIONS, () => NOW);
+    none.show();
+    await idle(none.store);
+    expect(none.clock.pending()).toBe(0);
   });
 });
 

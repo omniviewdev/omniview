@@ -7,7 +7,7 @@ import { bodyOf, type Body } from './core/body';
 import { outcomeOf, type Replaced, type Verb } from './core/bindings';
 import { panelOf, rowsOfAll } from './core/model';
 import { askedOutcome, candidatesOf, createdOutcome, issuersOf, refusedAskOutcome, type CandidateFacts, type IssuerFacts } from './core/issuers';
-import { isNothing, NOTHING, wantsAfter, type Occurrence, type Wants } from './core/plan';
+import { endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, wantsAfter, type Occurrence, type Wants } from './core/plan';
 import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
 import { canReset, type ResetOutcome } from './core/reset';
 import { BOUNDS, keyOf, plain } from './core/text';
@@ -17,8 +17,8 @@ import type { ApplyMode, ChangeOutcome, ConnectionChoice, ConnectionName, Connec
 // (`CredentialsClient`) and the window's connections, so that the page costs nothing while it is not on screen.
 //
 // IT LISTENS ONLY WHILE SOMEBODY LISTENS TO IT (a page that is hidden holds no subscription: React releases its effects). The first listener subscribes to the host's events, the inventory and the connections, and reads everything; the last one removes them all, cancels
-// what is pending and clears its timers, and what was read stays, so a page shown again has its rows at once while it reads again. There is no timer, no polling and no read on focus: the page reads when it is shown, when a person asks (`refresh`, `retry`) and when the host
-// says something changed (the events, 100 ms after the first of a burst, as the connection store reads).
+// what is pending and clears its timers, and what was read stays, so a page shown again has its rows at once while it reads again. There is no poll and no read on focus: the page reads when it is shown, when a person asks (`refresh`, `retry`), when the host
+// says something changed (the events, 100 ms after the first of a burst, as the connection store reads) and when a lease it shows ends (`watchEnd`: one timer, for the nearest end).
 //
 // READS ARE SERIAL AND CAN BE GIVEN UP. A read of the credentials may raise the keychain's prompt, which holds the store's lock for as long as the person takes: the status, every other plugin's reads and the start of a connection wait behind it. So one call is pending at a time, a
 // call that is pending for `WAIT_MS` says so (`waiting`, and the page offers to stop waiting: `cancel`), and nothing retries by itself. The lists are read only while the store is usable, or when a person asks and the store says that trying again can help (it is the list that
@@ -59,6 +59,9 @@ export const COALESCE_MS = 100;
 
 /** How long a read may be pending before the page says it is waiting (a keychain's prompt takes as long as the person takes; a read that is quick never says it). */
 export const WAIT_MS = 750;
+
+/** How long after the end of a lease the page asks the host again: a lease the host made again, or one it ended, at that very instant has been told by then, and the instant the host counts is not the page's to the millisecond. */
+export const END_SLACK_MS = 1000;
 
 export type CredentialsSnapshot = {
   /** The first read has ended, whatever it came to. Until then there is nothing to say of the credentials, and the page says it is loading. */
@@ -165,6 +168,8 @@ export type CredentialsStoreDeps = {
   readonly schedule?: Schedule | undefined;
   /** Where the page hears that its window was shown again. Default: the document's visibility. */
   readonly shown?: Shown | undefined;
+  /** The window's clock, in milliseconds since the epoch: what the page counts the end of a lease against. Default: `Date.now`. */
+  readonly now?: (() => number) | undefined;
   /** Where the short confirmation of a change the host made goes: told once for each, with what it came to. Default: nowhere (a window with no toasts). */
   readonly announce?: ((outcome: ChangeOutcome) => void) | undefined;
 };
@@ -199,7 +204,7 @@ type Step = 'inventory' | 'all' | 'status' | { readonly plugin: string; readonly
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
 
-export function createCredentialsStore({ client, connections, schedule = timeout, shown = documentShown, announce }: CredentialsStoreDeps): CredentialsStore {
+export function createCredentialsStore({ client, connections, schedule = timeout, shown = documentShown, now = Date.now, announce }: CredentialsStoreDeps): CredentialsStore {
   const listeners = new Set<() => void>();
   let status: StoreStatus | undefined;
   let statusFailed = false;
@@ -228,6 +233,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let stops: Array<() => void> = [];
   let stopTimer: (() => void) | undefined;
   let stopWaiting: (() => void) | undefined;
+  /** The timer that asks the host again when the nearest lease the page shows ends, and the instant it was set for (`watchEnd`). */
+  let stopEnd: (() => void) | undefined;
+  let endAt: number | undefined;
   let revision = 0;
   let cached: { readonly revision: number; readonly value: CredentialsSnapshot } | undefined;
   let named: { readonly state: ConnectionsState; readonly names: ConnectionNames } | undefined;
@@ -258,6 +266,37 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       const before = held.get(plugin.id);
       return { id: plugin.id, name: plugin.name, running: plugin.running, credentials: before?.credentials, bindings: before?.bindings, damaged: before?.damaged ?? [], problem: before?.problem };
     });
+  };
+
+  /**
+   * Asks the host again when the nearest lease the page shows ends. What the page holds of a lease is true until the instant the host said it is served until: at that instant the host has made another or ended it, and the page has heard so from its event, unless
+   * that event did not reach it. One timer is held, for the nearest end after now, and it is set again after each read; an end that has passed is not set for again, so a lease the host still says is served after its end is read once, and not in a loop.
+   */
+  const watchEnd = (): void => {
+    const at = listening ? nextLeaseEnd(plugins, now()) : undefined;
+    if (at === endAt) {
+      return;
+    }
+
+    stopEnd?.();
+    stopEnd = undefined;
+    endAt = at;
+    if (at === undefined) {
+      return;
+    }
+
+    stopEnd = schedule(() => {
+      stopEnd = undefined;
+      endAt = undefined;
+      const ended = endedLeases(plugins, now());
+      if (ended.length === 0) {
+        watchEnd();
+        return;
+      }
+
+      wants = { ...wants, credentials: new Set([...wants.credentials, ...ended]) };
+      gather();
+    }, Math.max(at - now(), 0) + END_SLACK_MS);
   };
 
   /** Waits for a call, and says that the page is waiting when the call has been pending for `WAIT_MS`. */
@@ -351,6 +390,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
         }
 
         patch(plugin, { credentials, problem: undefined });
+        watchEnd();
         changed();
       } catch (error) {
         const failure = refused(error, run);
@@ -428,7 +468,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     }
   };
 
-  /** The list of plugins that declare the capability. A plugin that is new is read, when the store can be. */
+  /** The list of plugins that declare the capability. A plugin that is new is read, when the store can be, and so is one that holds an issued credential: where such a credential stands depends on whether the plugin that issues it runs, which no credential event says. */
   const readInventory = async (run: number, signal: AbortSignal): Promise<void> => {
     try {
       const list = pluginsOf(await awaiting(client.plugins(signal)));
@@ -440,8 +480,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       setPlugins(list);
       inventory = 'ready';
       const fresh = plugins.filter(({ id }) => !known.has(id)).map(({ id }) => id);
-      if (status?.usable === true && fresh.length > 0) {
-        wants = { ...wants, credentials: new Set([...wants.credentials, ...fresh]), bindings: new Set([...wants.bindings, ...fresh]) };
+      if (status?.usable === true) {
+        wants = { ...wants, credentials: new Set([...wants.credentials, ...fresh, ...holdingIssued(plugins)]), bindings: new Set([...wants.bindings, ...fresh]) };
       }
 
       changed();
@@ -459,6 +499,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     if (wants.reset) {
       wants = { ...wants, reset: false, all: true };
       plugins = plugins.map((plugin) => ({ ...plugin, credentials: undefined, bindings: undefined, damaged: [], problem: undefined }));
+      watchEnd();
       selectedKey = undefined;
       changed();
     }
@@ -621,6 +662,9 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     stopTimer = undefined;
     stopWaiting?.();
     stopWaiting = undefined;
+    stopEnd?.();
+    stopEnd = undefined;
+    endAt = undefined;
     controller?.abort();
     controller = undefined;
     running = -1;
