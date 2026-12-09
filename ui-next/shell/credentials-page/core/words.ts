@@ -191,7 +191,8 @@ export const ENTRY = Object.freeze({
 export const BIND = Object.freeze({
   open: 'Bind',
   bind: { title: 'Bind credential', confirm: 'Bind' },
-  change: { title: 'Change credential', confirm: 'Change' },
+  /** The pencil on the line of a connection that uses a credential, and Choose… of a slot: both open the sheet of Bind, whatever the slot holds; the sheet says what the bind replaces. This is only the pencil's own name. */
+  change: 'Change',
   clear: { title: 'Clear credential', confirm: 'Clear' },
   /** The host counts a bind of the credential a slot holds already as an approval of the server its connection reports now (`credential_binding.go`): the one answer to a connection refused for a target that changed. The button keeps its name; the line says it. */
   approve: { line: 'Approves the server this connection reports now.' },

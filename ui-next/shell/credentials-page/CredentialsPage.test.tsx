@@ -1822,15 +1822,15 @@ describe('binding a credential to a slot of a connection', () => {
 
   it('changes the credential of a slot from the line of its connection: only what the slot takes is offered, an issued credential too, the bound one is chosen, and the host is asked once', async () => {
     const { twin, notices } = await drawn();
-    const sheet = await openUse('ci-token', 'Change Production, slot api', 'Change credential');
+    const sheet = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
     expect(within(sheet).getByText('Production')).toBeInTheDocument();
     expect(offered(sheet, /^Credential/)).toEqual(['archive token \u00b7 Issuer unavailable', 'audit token \u00b7 Expired', 'build token', 'ci-token', 'deploy token', 'dev-login', 'mesh client certificate \u00b7 Needs attention', 'nightly job \u00b7 Idle', 'preview token \u00b7 Requesting', 'release token \u00b7 Needs attention']);
     expect(boxOf(sheet, /^Credential/).value).toBe('cr-ci-token');
     choose(sheet, /^Credential/, 'dev-login');
-    await confirm(sheet, 'Change');
+    await confirm(sheet, 'Bind');
     expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'production', slot: 'api', credential: 'cr-dev-login', apply: 'next-start' }]);
     expect(told(notices)).toEqual(['success Replaced: dev-login replaces ci-token from its next start.']);
-    const deploy = await openUse('deploy token', 'Change Production, slot deploy', 'Change credential');
+    const deploy = await openUse('deploy token', 'Change Production, slot deploy', 'Bind credential');
     expect(offered(deploy, /^Credential/)).not.toContain('dev-login');
     expect(offered(deploy, /^Credential/)).not.toContain('mesh client certificate \u00b7 Needs attention');
     expect(offered(deploy, /^Credential/)).toContain('ci-token');
@@ -1923,14 +1923,37 @@ describe('binding a credential to a slot of a connection', () => {
     fireEvent.click(bind);
     await flush();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
-    const change = await openUse('ci-token', 'Change Production, slot api', 'Change credential');
-    expect(within(change).getByRole('button', { name: 'Change' })).toHaveAttribute('aria-disabled', 'true');
-    expect(within(change).getByRole('button', { name: 'Change' })).toHaveAccessibleDescription('It is bound to this credential already.');
+    const change = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
+    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAccessibleDescription('It is bound to this credential already.');
     choose(change, /^Credential/, 'dev-login');
-    expect(within(change).getByRole('button', { name: 'Change' })).not.toHaveAttribute('aria-disabled', 'true');
+    expect(within(change).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
     choose(change, /^Credential/, 'ci-token');
-    expect(within(change).getByRole('button', { name: 'Change' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(change).getByRole('button', { name: 'Bind' })).toHaveAttribute('aria-disabled', 'true');
     expect(asked(twin, 'bind')).toEqual([]);
+  });
+
+  it('names the sheet of a slot that holds a credential as it names Bind, with one button, and says beside it what the bind replaces, as Bind does', async () => {
+    await drawn();
+    const change = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
+    expect(within(change).queryByRole('button', { name: 'Change' })).toBeNull();
+    expect(within(change).getByRole('button', { name: 'Bind' })).toBeInTheDocument();
+    // It opens on the credential the slot holds, as Bind does once its slot is chosen: nothing to replace by it yet.
+    expect(holds(change)).toBe('Already bound to this credential.');
+    choose(change, /^Credential/, 'dev-login');
+    expect(holds(change)).toBe('Replaces ci-token');
+    fireEvent.click(within(change).getByRole('button', { name: 'Cancel' }));
+    const clear = await openUse('ci-token', 'Clear Production, slot api', 'Clear credential');
+    expect(within(clear).getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+  });
+
+  it('offers a new issued credential, and no Ask again, for a recipe whose input was deleted though nothing asked the host for its lease', async () => {
+    const base = filled(NOW);
+    await drawn({ ...base, credentials: { ...base.credentials, atlas: [...(base.credentials.atlas ?? []), issued({ id: 'cr-never', label: 'never asked', lease: { state: 'idle' }, inputs: { login: 'cr-vault-deleted' } })] } });
+    press('Show details of never asked');
+    expect(within(detailOf()).getByRole('button', { name: 'New issued credential' })).toBeInTheDocument();
+    expect(within(detailOf()).queryByRole('button', { name: 'Ask again' })).toBeNull();
+    expect(within(detailOf()).getByText(/was deleted\. Make a new issued credential\./)).toBeInTheDocument();
   });
 
   it('approves what the host refused a connection for, which is binding the credential it uses again (the host counts that as the approval): the line beside the button says it, from the bind and from the change, and the host is asked once each', async () => {
@@ -1942,16 +1965,16 @@ describe('binding a credential to a slot of a connection', () => {
     expect(within(sheet).queryByRole('button', { name: 'Approve' })).toBeNull();
     await confirm(sheet, 'Bind');
     expect(asked(twin, 'bind')).toMatchObject([{ connection: 'production', slot: 'api', credential: 'cr-ci-token' }]);
-    const change = await openUse('ci-token', 'Change Production, slot api', 'Change credential');
-    expect(within(change).getByText('Approves the server this connection reports now.')).toBeInTheDocument();
-    await confirm(change, 'Change');
+    const change = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
+    expect(holds(change)).toBe('Approves the server this connection reports now.');
+    await confirm(change, 'Bind');
     expect(asked(twin, 'bind')).toHaveLength(2);
     expect(asked(twin, 'bind')[1]).toMatchObject({ connection: 'production', slot: 'api', credential: 'cr-ci-token' });
   });
 
   it('follows the window as it says a connection starts or stops while a Change is open: Now is offered once Staging runs, and withdrawn, with the next start chosen again, when it stops', async () => {
     const { connections } = await drawn();
-    const sheet = await openUse('ci-token', 'Change Staging, slot api', 'Change credential');
+    const sheet = await openUse('ci-token', 'Change Staging, slot api', 'Bind credential');
     const now = (): HTMLElement => within(sheet).getByRole('radio', { name: 'Now' });
     expect(now()).toHaveAttribute('aria-disabled', 'true');
     act(() => {
@@ -1984,7 +2007,7 @@ describe('binding a credential to a slot of a connection', () => {
 
   it('gives the focus back to the control a sheet was opened from, though a click does not focus a button on a Mac: Bind, Change and Clear', async () => {
     await drawn();
-    for (const [credential, control, title] of [['dev-login', 'Bind', 'Bind credential'], ['ci-token', 'Change Production, slot api', 'Change credential'], ['ci-token', 'Clear Staging, slot api', 'Clear credential']] as const) {
+    for (const [credential, control, title] of [['dev-login', 'Bind', 'Bind credential'], ['ci-token', 'Change Production, slot api', 'Bind credential'], ['ci-token', 'Clear Staging, slot api', 'Clear credential']] as const) {
       press(`Show details of ${credential}`);
       const opener = within(detailOf()).getByRole('button', { name: control });
       fireEvent.click(opener);
@@ -2017,13 +2040,13 @@ describe('binding a credential to a slot of a connection', () => {
 
     it('is said to have changed and is not changed over: the Change opened on ci-token is refused once another window bound the slot to dev-login, and nothing is asked of the host', async () => {
       const { twin, clock: timers } = await drawn();
-      const sheet = await openUse('ci-token', 'Change Production, slot api', 'Change credential');
+      const sheet = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
       choose(sheet, /^Credential/, 'deploy token');
       expect(movedOf(sheet)).toBeNull();
-      expect(within(sheet).getByRole('button', { name: 'Change' })).not.toHaveAttribute('aria-disabled', 'true');
+      expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
       await otherWindow(timers, async () => twin.client.bind('atlas', 'production', 'api', 'cr-dev-login', 'next-start'));
       expect(movedOf(sheet)).toBe('Changed meanwhile. Now: dev-login.');
-      const change = within(sheet).getByRole('button', { name: 'Change' });
+      const change = within(sheet).getByRole('button', { name: 'Bind' });
       expect(change).toHaveAttribute('aria-disabled', 'true');
       expect(change).toHaveAccessibleDescription('The slot changed meanwhile.');
       fireEvent.click(change);
@@ -2052,14 +2075,14 @@ describe('binding a credential to a slot of a connection', () => {
 
     it('is caught as the person confirms when this window has not heard of the change yet: the host is asked what the slot holds, the sheet stays open and says it changed, and nothing is changed', async () => {
       const { twin } = await drawn();
-      const sheet = await openUse('ci-token', 'Change Production, slot api', 'Change credential');
+      const sheet = await openUse('ci-token', 'Change Production, slot api', 'Bind credential');
       choose(sheet, /^Credential/, 'deploy token');
       // The host's world changed and this window was told nothing: no event, no read.
       twin.set({ bindings: { ...twin.world().bindings, atlas: [...(twin.world().bindings.atlas ?? []).filter((entry) => !(entry.connection === 'production' && entry.slot === 'api')), { connection: 'production', slot: 'api', credential: 'cr-dev-login', exists: true, status: 'ready', damaged: false }] } });
       expect(movedOf(sheet)).toBeNull();
-      await confirm(sheet, 'Change');
+      await confirm(sheet, 'Bind');
       expect(movedOf(sheet)).toBe('Changed meanwhile. Now: dev-login.');
-      expect(screen.getByRole('dialog', { name: 'Change credential' })).toBe(sheet);
+      expect(screen.getByRole('dialog', { name: 'Bind credential' })).toBe(sheet);
       expect(asked(twin, 'bind')).toEqual([]);
       expect(panelOf()).toBeNull();
       expect(twin.world().bindings.atlas?.find((entry) => entry.connection === 'production' && entry.slot === 'api')?.credential).toBe('cr-dev-login');
@@ -2191,10 +2214,10 @@ describe('the slots of each connection', () => {
     press('Show details of Production, slot api');
     fireEvent.click(within(slotDetail()).getByRole('button', { name: 'Choose\u2026' }));
     await flush();
-    const change = sheetOf('Change credential');
+    const change = sheetOf('Bind credential');
     expect(credentialBox(change).value).toBe('cr-ci-token');
     fireEvent.change(credentialBox(change), { target: { value: 'cr-dev-login' } });
-    fireEvent.click(within(change).getByRole('button', { name: 'Change' }));
+    fireEvent.click(within(change).getByRole('button', { name: 'Bind' }));
     await flush();
     expect(asked(twin, 'bind')).toMatchObject([{ plugin: 'atlas', connection: 'production', slot: 'api', credential: 'cr-dev-login' }]);
     press('Show details of Staging, slot api');
@@ -2231,7 +2254,7 @@ describe('the slots of each connection', () => {
   it('gives the focus back to Choose\u2026 and to Clear when their sheet is cancelled, though a click does not focus a button on a Mac', async () => {
     await openSlots();
     press('Show details of Production, slot api');
-    for (const [name, title] of [['Choose\u2026', 'Change credential'], ['Clear', 'Clear credential']] as const) {
+    for (const [name, title] of [['Choose\u2026', 'Bind credential'], ['Clear', 'Clear credential']] as const) {
       const opener = within(slotDetail()).getByRole('button', { name });
       fireEvent.click(opener);
       await flush();
@@ -2261,13 +2284,13 @@ describe('the slots of each connection', () => {
     };
 
     it('is said to have changed and is not changed over, for a Change from the slot\'s detail: the sheet opened on ci-token is refused once another window bound the slot to deploy token, nothing is asked of the host, and the list follows', async () => {
-      const { sheet, twin, timers } = await open('Production, slot api', 'Choose\u2026', 'Change credential');
+      const { sheet, twin, timers } = await open('Production, slot api', 'Choose\u2026', 'Bind credential');
       fireEvent.change(credentialBox(sheet), { target: { value: 'cr-dev-login' } });
       expect(movedOf(sheet)).toBeNull();
-      expect(within(sheet).getByRole('button', { name: 'Change' })).not.toHaveAttribute('aria-disabled', 'true');
+      expect(within(sheet).getByRole('button', { name: 'Bind' })).not.toHaveAttribute('aria-disabled', 'true');
       await otherWindow(timers, async () => twin.client.bind('atlas', 'production', 'api', 'cr-active', 'next-start'));
       expect(movedOf(sheet)).toBe('Changed meanwhile. Now: deploy token.');
-      const change = within(sheet).getByRole('button', { name: 'Change' });
+      const change = within(sheet).getByRole('button', { name: 'Bind' });
       expect(change).toHaveAttribute('aria-disabled', 'true');
       expect(change).toHaveAccessibleDescription('The slot changed meanwhile.');
       fireEvent.click(change);

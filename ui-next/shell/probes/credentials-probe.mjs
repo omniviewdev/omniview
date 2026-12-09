@@ -44,6 +44,7 @@
 //                               key-narrow       the sheet that enters a key is 440 px wide, not 640                                             -> scene.multiline
 //                               now-silent       the warning that Now restarts the connection is not drawn                                       -> scene.bind
 //                               holds-silent     the sheet does not say, beside its button, what a bind replaces                                  -> scene.bind
+//                               change-named     the sheet that Choose and the pencil open names its button Change, not Bind                          -> scene.bind
 //                               moved-silent     the sheet does not say that another window changed the slot it was opened on                   -> scene.bind
 //                               now-open         Now is offered for a connection that does not run                                               -> scene.bind
 //                               result-covers    a result takes the main area again: the list is not drawn once a change ended                    -> confirm.stays
@@ -283,6 +284,24 @@ Object.assign(CONTROLS, {
   // The covered field of a key is the part's and holds bullets: one that holds the key's text has put the key in the page.
   'key-shown': { section: 'multiline', scenes: ['filled'], named: 'scene.multiline', allowed: ['scene.multiline'], plant: async (page) => page.evaluate((text) => { const area = document.querySelector('dialog[data-cu-part="entry"] textarea[data-ov-masked]'); if (area !== null) area.value = text; }, MULTILINE_KEY) },
   'key-narrow': { section: 'multiline', scenes: ['filled'], named: 'scene.multiline', allowed: ['scene.multiline'], plant: style('dialog[data-cu-part="entry"] [data-ov-part="frame"] { inline-size: 440px !important; }') },
+  // The sheet that Choose and the pencil open has the one name of Bind, as the action has one: a sheet that calls its button Change for a slot that holds a credential has two words for one thing.
+  'change-named': {
+    section: 'bind',
+    scenes: ['filled'],
+    named: 'scene.bind',
+    allowed: ['scene.bind'],
+    plant: async (page) =>
+      page.evaluate(() => {
+        const rewrite = () => {
+          for (const dialog of document.querySelectorAll('dialog[data-cu-part="bind"]')) {
+            const chooses = [...dialog.querySelectorAll('select')].some((select) => /^Credential/.test((select.labels?.[0]?.textContent ?? '').trim()));
+            const primary = dialog.querySelector('[data-ov-part="primary"]');
+            if (chooses && primary !== null && primary.textContent === 'Bind') primary.textContent = 'Change';
+          }
+        };
+        new MutationObserver(rewrite).observe(document.body, { childList: true, subtree: true, characterData: true });
+      }),
+  },
   // A bind that takes a slot off its credential says so before it does: a sheet that does not say what the slot holds has made the replacement silent.
   'holds-silent': { section: 'bind', scenes: ['filled'], named: 'scene.bind', allowed: ['scene.bind'], plant: style('[data-cu-part="holds"] { display: none !important; }') },
   // A change that another window made under an open sheet is said and not made over: a sheet that does not say it has let the person revert it unknowing.
@@ -1578,7 +1597,7 @@ async function bindSection(browser, engine, viewportName, viewport, origin, plan
         await sheet.getByLabel(/^Credential/).selectOption({ label: 'deploy token' });
         await sleep(100);
         const fresh = await read();
-        if (fresh === null || fresh.moved !== null || fresh.confirm !== 'Change' || fresh.confirmOff) fail('scene.bind', `the Change sheet says ${JSON.stringify(fresh?.moved)} and its button is "${fresh?.confirm}" ${fresh?.confirmOff ? 'off' : 'on'} before anything moved (wanted nothing said, and Change on for another credential)`);
+        if (fresh === null || fresh.moved !== null || fresh.confirm !== 'Bind' || fresh.confirmOff) fail('scene.bind', `the Change sheet says ${JSON.stringify(fresh?.moved)} and its button is "${fresh?.confirm}" ${fresh?.confirmOff ? 'off' : 'on'} before anything moved (wanted nothing said, and Bind on for another credential)`);
         await page.evaluate(() => window.__twin.client.bind('atlas', 'production', 'api', 'cr-active', 'next-start'));
         await sleep(800);
         const stale = await read();

@@ -7,7 +7,7 @@ import { bodyOf, type Body } from './core/body';
 import { outcomeOf, type Replaced, type Verb } from './core/bindings';
 import { panelOf, rowsOfAll } from './core/model';
 import { askedOutcome, candidatesOf, createdOutcome, issuersOf, refusedAskOutcome, type CandidateFacts, type IssuerFacts } from './core/issuers';
-import { endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, wantsAfter, type Occurrence, type Wants } from './core/plan';
+import { deletedAfterRead, endedLeases, holdingIssued, isNothing, nextLeaseEnd, NOTHING, undecidedIssuers, wantsAfter, type Occurrence, type Wants } from './core/plan';
 import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
 import { canReset, type ResetOutcome } from './core/reset';
 import { BOUNDS, keyOf, plain } from './core/text';
@@ -238,6 +238,8 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   let endAt: number | undefined;
   /** The instant the end timer last fired: the lease ends up to it were read for. */
   let handled: number | undefined;
+  /** The credentials the page knows were deleted, as `keyOf(plugin, id)` (`deletedAfterRead`): an id is never made again, so they stay deleted until a reset. */
+  let gone: ReadonlySet<string> = NO_IDS;
   let revision = 0;
   let cached: { readonly revision: number; readonly value: CredentialsSnapshot } | undefined;
   let named: { readonly state: ConnectionsState; readonly names: ConnectionNames } | undefined;
@@ -400,6 +402,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
         }
 
         patch(plugin, { credentials, problem: undefined });
+        gone = deletedAfterRead(plugins, plugin, gone);
         watchEnd();
         changed();
       } catch (error) {
@@ -510,6 +513,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     if (wants.reset) {
       wants = { ...wants, reset: false, all: true };
       plugins = plugins.map((plugin) => ({ ...plugin, credentials: undefined, bindings: undefined, damaged: [], problem: undefined }));
+      gone = NO_IDS;
       watchEnd();
       selectedKey = undefined;
       changed();
@@ -530,7 +534,14 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       return 'status';
     }
 
-    const at = plugins.find(({ id }) => wants.credentials.has(id) || wants.bindings.has(id));
+    let at = plugins.find(({ id }) => wants.credentials.has(id) || wants.bindings.has(id));
+    if (at === undefined && (status?.usable === true || person)) {
+      // Nothing is wanted: the plugin of an issuer that was read before the recipes that read what its list does not hold is read once more, and so says whether that is deleted (`undecidedIssuers`). Never for a store that is not read (the prompt) or a plugin that refused.
+      const undecided = undecidedIssuers(plugins, gone);
+      wants = { ...wants, credentials: undecided };
+      at = plugins.find(({ id }) => undecided.has(id));
+    }
+
     if (at === undefined) {
       wants = { ...wants, credentials: NO_IDS, bindings: NO_IDS };
       return undefined;
@@ -691,7 +702,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
       named = { state, names: namesOf(state) };
     }
 
-    const rows = rowsOfAll(plugins, named.names);
+    const rows = rowsOfAll(plugins, named.names, gone);
     const panel = status === undefined ? undefined : panelOf(status);
     return {
       loaded,

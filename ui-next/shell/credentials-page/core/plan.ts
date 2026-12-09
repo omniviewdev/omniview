@@ -1,9 +1,11 @@
+import { keyOf } from './text';
 import type { CredentialEvent, CredentialFacts, PluginFacts } from './types';
 
 // What the page reads again, and when. Four things say it must: the page is shown (it reads everything), a person asks (Refresh, Retry), the host says something changed (the `credential/*` events, the inventory of plugins, and the
 // connection to the host coming back), and the window is shown again after it was hidden (the document's `visibilitychange` to visible): a webview that is hidden, occluded or suspended may be told nothing, and what the host said meanwhile is not
 // replayed, so a lease that renewed then would be shown as it was until the next event or Refresh. A fifth is the page's own countdown: a lease the page shows ends at an instant, and at that instant what it holds is no longer true, so the
-// host is asked once (`nextLeaseEnd`). Never a poll or a focus: a window takes the focus as often as a person moves between windows, and focus is not visibility. A read of the credentials may raise the keychain's prompt, which holds the whole
+// host is asked once (`nextLeaseEnd`). A sixth is its own doubt: a recipe reads a credential that the list of its issuer's plugin does not hold, and that list was read before the recipe, so the credential may be deleted or not made yet: the list is read once more
+// (`undecidedIssuers`). Never a poll or a focus: a window takes the focus as often as a person moves between windows, and focus is not visibility. A read of the credentials may raise the keychain's prompt, which holds the whole
 // credential layer until it is answered (the status, every other plugin's reads, the start of a connection), so the page reads only when somebody has a reason to. A burst of events is one plan: this file only adds to what is wanted, the store
 // reads it once.
 
@@ -77,3 +79,47 @@ export function nextLeaseEnd(plugins: readonly PluginFacts[], now: number): numb
 
 /** The plugins that hold a lease that ended after `since` (by default, ever) and by `now`, once each, in the order the page holds them. */
 export const endedLeases = (plugins: readonly PluginFacts[], now: number, since = Number.NEGATIVE_INFINITY): readonly string[] => plugins.filter((plugin) => endsOf(plugin).some((end) => end > since && end <= now)).map(({ id }) => id);
+
+/**
+ * The credentials that recipes read as inputs, and the plugin of their issuer, whose list was read and does not hold them: `keyOf(plugin, id)`, with that plugin. One snapshot cannot say what became of them: the list may have been read before they were made and the recipe
+ * after.
+ */
+function unlistedInputs(plugins: readonly PluginFacts[]): ReadonlyMap<string, string> {
+  const listed = new Map(plugins.map((plugin) => [plugin.id, plugin.credentials === undefined ? undefined : new Set(plugin.credentials.map(({ id }) => id))]));
+  const unlisted = new Map<string, string>();
+  for (const plugin of plugins) {
+    for (const credential of plugin.credentials ?? []) {
+      if (credential.kind !== 'issued' || credential.issued === undefined) {
+        continue;
+      }
+
+      const { issuerPlugin, inputs } = credential.issued;
+      for (const input of inputs) {
+        if (listed.get(issuerPlugin)?.has(input.credential) === false) {
+          unlisted.set(keyOf(issuerPlugin, input.credential), issuerPlugin);
+        }
+      }
+    }
+  }
+
+  return unlisted;
+}
+
+/**
+ * `gone`, and what the list of `plugin`, which was just read, adds to it. A recipe is made over credentials that exist, and an id is never made again, so a credential that a recipe the page held already reads, and that a list read after it does not hold, was deleted
+ * for good: it stays deleted whatever is read next. Nothing else says so: a list that was read before the recipe, a read that is pending and one that failed prove nothing, because the credential may not have been made when that list was read.
+ */
+export function deletedAfterRead(plugins: readonly PluginFacts[], plugin: string, gone: ReadonlySet<string>): ReadonlySet<string> {
+  const found = [...unlistedInputs(plugins)].filter(([key, issuer]) => issuer === plugin && !gone.has(key)).map(([key]) => key);
+  return found.length === 0 ? gone : new Set([...gone, ...found]);
+}
+
+/**
+ * The plugins whose list is read once more, when nothing else is wanted, so that the page can say whether a credential that a recipe reads is deleted: the recipe was read after the list of its issuer's plugin (the plugin was read first), and the list does not hold the
+ * credential, which the list cannot say is deleted. The read that follows is after the recipe, and either finds the credential or puts it in `gone`. A plugin whose last read failed is not asked again for this, or a read that keeps failing would repeat without end: a person's
+ * Retry and the next event read it.
+ */
+export function undecidedIssuers(plugins: readonly PluginFacts[], gone: ReadonlySet<string>): ReadonlySet<string> {
+  const refusing = new Set(plugins.filter(({ problem }) => problem !== undefined).map(({ id }) => id));
+  return new Set([...unlistedInputs(plugins)].filter(([key, issuer]) => !gone.has(key) && !refusing.has(issuer)).map(([, issuer]) => issuer));
+}

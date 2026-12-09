@@ -136,7 +136,7 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
           <IconButton
             icon="pencil"
             size="row"
-            label={named(BIND.change.confirm)}
+            label={named(BIND.change)}
             onClick={(event) => {
               // The sheet gives the focus back to what opened it, which must hold it when it opens: a Mac browser does not focus a button that was pressed.
               event.currentTarget.focus();
