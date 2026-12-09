@@ -10,9 +10,8 @@ import type { GraphHistoryInfo } from '@omniviewdev/runtime/models';
  */
 export type AccessSource = (plugin: string, connection: string, signal: AbortSignal) => Promise<GraphHistoryInfo>;
 
-/** The host's own reading, cancelled with the signal. */
-export const hostAccess: AccessSource = async (plugin, connection, signal) => {
-  const asked = GraphHistoryClient.Info({ pluginID: plugin, route: { connection } });
+/** A call of the host that is cancelled when the signal aborts: a window that hides or a list that changes asks the host for nothing it no longer needs. */
+export async function cancelledWith<Answer>(asked: Promise<Answer> & { readonly cancel: () => unknown }, signal: AbortSignal): Promise<Answer> {
   const cancel = (): void => {
     void asked.cancel();
   };
@@ -26,7 +25,10 @@ export const hostAccess: AccessSource = async (plugin, connection, signal) => {
   return asked.finally(() => {
     signal.removeEventListener('abort', cancel);
   });
-};
+}
+
+/** The host's own reading, cancelled with the signal. A request that names no plugin and no connection asks about the history as a whole. */
+export const hostAccess: AccessSource = async (plugin, connection, signal) => cancelledWith(GraphHistoryClient.Info({ pluginID: plugin, route: { connection } }), signal);
 
 /** Why a recorded connection records nothing: its own access lets the host read no kind of it (`noAccess`), or the host will not record the kinds it can read (`cannotRecord`). */
 export type Nothing = 'noAccess' | 'cannotRecord';

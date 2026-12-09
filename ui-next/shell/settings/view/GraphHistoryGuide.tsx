@@ -9,6 +9,8 @@ export function GraphHistoryGuide() {
     <Guide label={GUIDE.label} align="start">
       <GuideHeading>{GUIDE.recording}</GuideHeading>
       <GuideRow mark={<Icon name="history" />}>{GUIDE.recordingRows.what}</GuideRow>
+      <GuideRow mark={<Icon name="layers" />}>{GUIDE.recordingRows.all}</GuideRow>
+      <GuideRow mark={<Icon name="circle-check" />}>{GUIDE.recordingRows.chosen}</GuideRow>
       <GuideRow mark={<Icon name="eye-off" />}>{GUIDE.recordingRows.access}</GuideRow>
       <GuideRow mark={<Icon name="circle-minus" />}>{GUIDE.recordingRows.noAccess}</GuideRow>
       <GuideRow mark={<Icon name="circle-minus" />}>{GUIDE.recordingRows.cannotRecord}</GuideRow>
@@ -16,6 +18,15 @@ export function GraphHistoryGuide() {
       <GuideRow mark={<Icon name="circle-dashed" />}>{GUIDE.recordingRows.removed}</GuideRow>
       <GuideNote>{GUIDE.recordingNotes.off}</GuideNote>
       <GuideNote>{GUIDE.recordingNotes.shown}</GuideNote>
+      <GuideHeading>{GUIDE.usage}</GuideHeading>
+      <GuideRow mark={<Icon name="gauge" />}>{GUIDE.usageRows.gauge}</GuideRow>
+      <GuideRow mark={<Icon name="clock" />}>{GUIDE.usageRows.kept}</GuideRow>
+      <GuideRow mark={<Icon name="status-warning" />}>{GUIDE.usageRows.near}</GuideRow>
+      <GuideRow mark={<Icon name="triangle-alert" />}>{GUIDE.usageRows.at}</GuideRow>
+      <GuideRow mark={<Icon name="status-warning" />}>{GUIDE.usageRows.large}</GuideRow>
+      <GuideRow mark={<Icon name="database" />}>{GUIDE.usageRows.resources}</GuideRow>
+      <GuideRow mark={<Icon name="history" />}>{GUIDE.usageRows.since}</GuideRow>
+      <GuideNote>{GUIDE.usageRows.size}</GuideNote>
       <GuideHeading>{GUIDE.older}</GuideHeading>
       <GuideRow mark={<Icon name="shield" />}>{GUIDE.olderRows.sensitive}</GuideRow>
       <GuideRow mark={<Icon name="status-warning" />}>{GUIDE.olderRows.awaiting}</GuideRow>

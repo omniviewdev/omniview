@@ -101,6 +101,7 @@ import { createHostPalette, type HostPalette } from './palette';
 import { cardOfSession, newSessionOf, panelPluginsOf, routeAddressOf, sessionV1, toolOf } from './panel';
 import { panelHostsOf } from './panelHost';
 import { historyHostsOf, useHistory, type HistoryHosts, type HistorySource } from './historyHost';
+import { watchRecordingNotice } from './recordingNotice';
 import { createResourceShells } from './resourceShells';
 import { contextResolver } from './tabContext';
 import { createResourceDeletes, deleteIdentity, listDeleteActions, listRowWitness, matchesDeleteSelection, ResourceDeleteQuestion, usePageResourceDelete, type ResourceDeletes } from './resourceDelete';
@@ -2136,6 +2137,9 @@ export function PluginHost({ plugins, inventory, link, onRetry, onRetryInventory
       }),
     [host],
   );
+
+  // A profile that records every connection is told once, when the window sees it: "Recording connections", with Settings (`recordingNotice.ts`). A window that has no history, or a build that does not offer one, says nothing.
+  useEffect(() => (history?.offered() === true ? watchRecordingNotice(history.recorded, host.notices.store, host.settings.open) : undefined), [history, host]);
 
   const location = useSyncExternalStore(tabs.subscribe, () => {
     const state = tabs.getSnapshot();

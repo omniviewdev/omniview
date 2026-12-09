@@ -29,6 +29,9 @@ export const NOT_DRAWN: Readonly<Record<string, 'picker' | 'elsewhere'>> = Objec
   'extensions.disabled': 'elsewhere',
   'resourceVisuals.configuration': 'elsewhere',
   'graphHistory.connections': 'elsewhere',
+  'graphHistory.excluded': 'elsewhere',
+  'graphHistory.record': 'elsewhere',
+  'graphHistory.noticed': 'elsewhere',
 });
 
 export type NotDrawnReason = 'picker' | 'elsewhere' | 'developer' | 'type' | 'presence';

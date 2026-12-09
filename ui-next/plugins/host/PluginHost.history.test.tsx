@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installDialog } from '../../shell/palette/testing';
 import type { RecordedState } from '../../shell/settings/model/recordedConnections';
+import { recordedState } from '../../shell/settings/model/testing';
 import type { ContextV1, DetailPageV1, DetailView } from '../contract/v1';
 import { acme } from '../testing';
 import type { HistorySource } from './historyHost';
@@ -85,6 +86,7 @@ function setting(initial: RecordedState) {
         listeners.delete(listener);
       };
     },
+    markNoticed: async () => undefined,
     set: (next: RecordedState) => {
       state = next;
       for (const listener of [...listeners]) {
@@ -94,7 +96,7 @@ function setting(initial: RecordedState) {
   };
 }
 
-const recording = (...connections: readonly string[]): RecordedState => ({ phase: 'ready', recorded: connections.map((connection) => ({ plugin: 'acme', connection })), on: true });
+const recording = (...connections: readonly string[]): RecordedState => recordedState(connections.map((connection) => ({ plugin: 'acme', connection })));
 
 function sourceOf(recorded: HistorySource['recorded']): HistorySource {
   const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });

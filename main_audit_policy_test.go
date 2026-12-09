@@ -381,6 +381,45 @@ func TestGraphHistoryChoicesStayDeniedToARemoteWindow(t *testing.T) {
 	}
 }
 
+// TestRecordingChoicesStayDeniedToARemoteWindow pins that how the host records connections is a person's choice in a window of the
+// host: a view-only browser that reaches the host from outside reads the settings (it is told which connections are left out) and
+// never changes them, whichever of them the call names. The mode, the list of left-out connections, the list of chosen ones and the
+// memory of the notice are committed by the one settings call, so that call is what stays denied.
+func TestRecordingChoicesStayDeniedToARemoteWindow(t *testing.T) {
+	policy := auditPolicy(t)
+	const service = "github.com/omniviewdev/omniview/backend/pkg/settings.Binding."
+	reflected := make(map[string]struct{})
+	for _, fqn := range reflectedFQNs(t) {
+		reflected[fqn] = struct{}{}
+	}
+	commit := service + "Commit"
+	read := service + "GetSnapshot"
+	for _, fqn := range []string{commit, read} {
+		_, bound := reflected[fqn]
+		require.True(t, bound, "%s is not a bound method any more: update this test", fqn)
+	}
+
+	for name, values := range map[string]string{
+		"the mode":                     `{"graphHistory.record":"all"}`,
+		"a connection left out":        `{"graphHistory.excluded":"[{\"plugin\":\"acme\",\"connection\":\"east\"}]"}`,
+		"a connection chosen":          `{"graphHistory.connections":"[{\"plugin\":\"acme\",\"connection\":\"east\"}]"}`,
+		"the memory of the notice":     `{"graphHistory.noticed":true}`,
+		"the mode and the limit":       `{"graphHistory.record":"chosen","graphHistory.maxSizeMiB":64}`,
+		"the switch of the whole kind": `{"graphHistory.enabled":false}`,
+	} {
+		body := `{"object":0,"method":0,"args":{"call-id":"c1","methodName":` + strconv.Quote(commit) + `,"args":[{"kind":"host"},` + values + `]}}`
+		verdict := policy.EvaluateRuntime(runtimeRequest(body))
+		require.False(t, verdict.Allowed, name)
+		require.Equal(t, auditgate.ReasonMethodDenied, verdict.Reason, name)
+		require.Equal(t, commit, verdict.FQN, name)
+		require.Empty(t, verdict.Forward, "%s: nothing is forwarded upstream", name)
+	}
+
+	rule, ok := policy.Method(read)
+	require.True(t, ok, read)
+	require.Equal(t, auditgate.Allow, rule.Decision, "the page reads the settings that say which connections are recorded")
+}
+
 var registeredEventPattern = regexp.MustCompile(`export const \w+ = "([^"]+)";`)
 
 // Every event the host registers by name must be classified by an explicit

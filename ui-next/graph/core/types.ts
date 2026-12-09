@@ -77,7 +77,7 @@ export type Choice = { readonly plugin: string; readonly key: string; readonly n
 export type ConnectionsView =
   | { readonly kind: 'loading' }
   | { readonly kind: 'failed' }
-  | { readonly kind: 'ready'; readonly choices: readonly Choice[]; readonly current: Choice | undefined; readonly recordedCount: number };
+  | { readonly kind: 'ready'; readonly choices: readonly Choice[]; readonly current: Choice | undefined; readonly nothingRecorded: boolean };
 
 /** Whether the history can be read for the connection, and why not when it cannot. */
 export type Access =

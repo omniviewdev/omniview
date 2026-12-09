@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -14,15 +15,20 @@ import (
 
 const (
 	settingGraphHistoryEnabled     = "enabled"
+	settingGraphHistoryRecord      = "record"
+	settingGraphHistoryExcluded    = "excluded"
 	settingGraphHistoryConnections = "connections"
+	settingGraphHistoryNoticed     = "noticed"
 	settingGraphHistoryDepth       = "neighbourhoodDepth"
 	settingGraphHistoryRetention   = "retentionDays"
 	settingGraphHistorySize        = "maxSizeMiB"
 	settingGraphHistoryPromptness  = "promptness"
 
-	// graphHistoryEnabledID, graphHistoryConnectionsID, graphHistoryDepthID, graphHistoryRetentionID, graphHistorySizeID and
-	// graphHistoryPromptnessID are the commit ids of the settings the host reads.
+	// graphHistoryEnabledID, graphHistoryRecordID, graphHistoryExcludedID, graphHistoryConnectionsID, graphHistoryDepthID, graphHistoryRetentionID,
+	// graphHistorySizeID and graphHistoryPromptnessID are the commit ids of the settings the host reads.
 	graphHistoryEnabledID     = "graphHistory." + settingGraphHistoryEnabled
+	graphHistoryRecordID      = "graphHistory." + settingGraphHistoryRecord
+	graphHistoryExcludedID    = "graphHistory." + settingGraphHistoryExcluded
 	graphHistoryConnectionsID = "graphHistory." + settingGraphHistoryConnections
 	graphHistoryDepthID       = "graphHistory." + settingGraphHistoryDepth
 	graphHistoryRetentionID   = "graphHistory." + settingGraphHistoryRetention
@@ -53,12 +59,31 @@ const (
 	maxGraphHistoryName = settings.MaxConnectionIDBytes
 )
 
+// GraphHistoryRecord says which connections the host records while they are connected.
+type GraphHistoryRecord string
+
+const (
+	// GraphHistoryRecordAll records every connection while it is connected, except the ones a person left out: the list of the
+	// "excluded" setting.
+	GraphHistoryRecordAll GraphHistoryRecord = "all"
+	// GraphHistoryRecordChosen records only the connections a person turned on: the list of the "connections" setting. It is what
+	// recording was before it had a mode.
+	GraphHistoryRecordChosen GraphHistoryRecord = "chosen"
+)
+
+// valid reports whether the text is one of the two modes.
+func (r GraphHistoryRecord) valid() bool {
+	return r == GraphHistoryRecordAll || r == GraphHistoryRecordChosen
+}
+
 // GraphHistory is the person's choice of what the host records of how connections change over time. The first row is the
-// switch of the whole history: on, which changes nothing by itself, because nothing is recorded until a person turns a
-// connection on (the connection's own entry in the list, and no connection has one); off, nothing is recorded or read
-// and the history files are left as they are, whatever else is set. A build that has no history provider, or whose
-// shell does not draw this page, never reads any of it. The page has no line under its title and a label of a few words
-// for each setting: what a setting means is its description, which the window shows in a tip and not on the page.
+// switch of the whole history: on, which records the connections the mode below it says; off, nothing is recorded or read
+// and the history files are left as they are, whatever else is set. The mode is "all" until a person says otherwise: every
+// connection is recorded while it is connected, except the ones left out (a person's own choice, one switch for each
+// connection); in "chosen" only the connections a person turned on are. Each mode has the list of its own, and the other
+// list is kept while the mode does not use it. A build that has no history provider, or whose shell does not draw this
+// page, never reads any of it. The page has no line under its title and a label of a few words for each setting: what a
+// setting means is its description, which the window shows in a tip and not on the page.
 //
 //nolint:gochecknoglobals // host setting declaration
 var GraphHistory = settings.Category{
@@ -70,17 +95,44 @@ var GraphHistory = settings.Category{
 		settingGraphHistoryEnabled: {
 			ID:          settingGraphHistoryEnabled,
 			Label:       "Enabled",
-			Description: "Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, the connections chosen below are recorded.",
+			Description: "Turns resource history on or off as a whole. Off, nothing is recorded or read and the history files are left as they are. On, connections are recorded as Record says.",
 			Type:        settings.Toggle,
 			Default:     true,
+		},
+		settingGraphHistoryRecord: {
+			ID:          settingGraphHistoryRecord,
+			Label:       "Record",
+			Description: "Which connections are recorded while they are connected: all of them, or only the ones chosen in the list. Managed with the control on this page.",
+			Type:        settings.Text,
+			Default:     string(GraphHistoryRecordAll),
+			Options: []settings.SettingOption{
+				{Value: string(GraphHistoryRecordAll), Label: "All", Description: "Records every connection while it is connected, except the ones left out."},
+				{Value: string(GraphHistoryRecordChosen), Label: "Chosen", Description: "Records only the connections turned on in the list."},
+			},
+			Validator: validateGraphHistoryRecord,
+		},
+		settingGraphHistoryExcluded: {
+			ID:          settingGraphHistoryExcluded,
+			Label:       "Left-out connections",
+			Description: "The connections that are not recorded while Record is All. Managed with the list on this page.",
+			Type:        settings.Text,
+			Default:     "[]",
+			Validator:   validateGraphHistoryConnections,
 		},
 		settingGraphHistoryConnections: {
 			ID:          settingGraphHistoryConnections,
 			Label:       "Recorded connections",
-			Description: "The connections whose history is recorded, none until turned on. Managed with the list on this page.",
+			Description: "The connections that are recorded while Record is Chosen, none until turned on. Managed with the list on this page.",
 			Type:        settings.Text,
 			Default:     "[]",
 			Validator:   validateGraphHistoryConnections,
+		},
+		settingGraphHistoryNoticed: {
+			ID:          settingGraphHistoryNoticed,
+			Label:       "Recording notice",
+			Description: "Whether the notice that recording began was shown. Kept by the window, and not drawn on this page.",
+			Type:        settings.Toggle,
+			Default:     false,
 		},
 		settingGraphHistoryDepth: {
 			ID:          settingGraphHistoryDepth,
@@ -130,8 +182,8 @@ type GraphHistoryConnection struct {
 	Connection string `json:"connection"`
 }
 
-// ParseGraphHistoryConnections reads the list of recorded connections: a JSON list of distinct entries with a plugin and
-// a connection each, at most 1024 of them in at most 64 KiB, and nothing else.
+// ParseGraphHistoryConnections reads a list of connections, the chosen ones or the ones left out: a JSON list of distinct entries
+// with a plugin and a connection each, at most 1024 of them in at most 64 KiB, and nothing else.
 func ParseGraphHistoryConnections(text string) ([]GraphHistoryConnection, error) {
 	if len(text) > maxGraphHistoryConnectionsBytes {
 		return nil, errGraphHistoryConnections
@@ -159,7 +211,7 @@ func ParseGraphHistoryConnections(text string) ([]GraphHistoryConnection, error)
 	return entries, nil
 }
 
-var errGraphHistoryConnections = errors.New("not a list of recorded connections")
+var errGraphHistoryConnections = errors.New("not a list of connections")
 
 func validGraphHistoryName(name string) bool {
 	return name != "" && len(name) <= maxGraphHistoryName && utf8.ValidString(name) && !strings.ContainsRune(name, 0)
@@ -182,21 +234,56 @@ func validateGraphHistoryConnections(value any) settings.ValidationResult {
 	return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
 }
 
+// validateGraphHistoryRecord accepts the two modes and nothing else.
+func validateGraphHistoryRecord(value any) settings.ValidationResult {
+	if text, ok := value.(string); ok && GraphHistoryRecord(text).valid() {
+		return settings.ValidationResult{Valid: true, Code: validValueCode, Message: validValueMessage}
+	}
+	return settings.ValidationResult{Valid: false, Code: "graph_history_record", Message: "Choose All or Chosen."}
+}
+
+// MigrateGraphHistoryValues gives a profile that chose connections before recording had a mode the mode it had: it records only
+// those. A profile that stored no list of them has not chosen anything, and records as every fresh profile does. Nothing is edited
+// in place, a mode that was stored is left as it is, and so it migrates once.
+func MigrateGraphHistoryValues(values map[string]any) (map[string]any, bool) {
+	if _, stored := values[settingGraphHistoryRecord]; stored {
+		return values, false
+	}
+	if _, chose := values[settingGraphHistoryConnections]; !chose {
+		return values, false
+	}
+	migrated := make(map[string]any, len(values)+1)
+	maps.Copy(migrated, values)
+	migrated[settingGraphHistoryRecord] = string(GraphHistoryRecordChosen)
+	return migrated, true
+}
+
 // GraphHistoryActive reports whether the history is on as a whole: the person's first switch, which is on until it is
 // turned off. A host that does not declare the category has no such switch, and the history is as on as that host lets it
-// be: with no list of recorded connections it records nothing, and the build that has no history says so itself.
+// be: with no mode to read it records nothing, and the build that has no history says so itself.
 func GraphHistoryActive(provider settings.Provider) bool {
 	on, err := provider.GetBool(graphHistoryEnabledID)
 	return err != nil || on
 }
 
-// GraphHistoryEnabled reports whether recording is on for a connection of a plugin: it is when the history is on and the
-// person has put the connection in the list. A list that cannot be read turns nothing on.
+// GraphHistoryEnabled reports whether recording is on for a connection of a plugin: it is when the history is on and the mode
+// records the connection. Every connection is recorded in "all" except the ones in the list of left-out connections, and only
+// the ones in the list of chosen connections in "chosen". A mode or a list that cannot be read, and a connection that no
+// plugin can have, turn nothing on.
 func GraphHistoryEnabled(provider settings.Provider, plugin, connection string) bool {
-	if !GraphHistoryActive(provider) {
+	if !GraphHistoryActive(provider) || !validGraphHistoryName(plugin) || !validGraphHistoryName(connection) {
 		return false
 	}
-	text, err := provider.GetString(graphHistoryConnectionsID)
+	mode, err := provider.GetString(graphHistoryRecordID)
+	if err != nil || !GraphHistoryRecord(mode).valid() {
+		return false
+	}
+	chosen := GraphHistoryRecord(mode) == GraphHistoryRecordChosen
+	listID := graphHistoryExcludedID
+	if chosen {
+		listID = graphHistoryConnectionsID
+	}
+	text, err := provider.GetString(listID)
 	if err != nil {
 		return false
 	}
@@ -204,7 +291,7 @@ func GraphHistoryEnabled(provider settings.Provider, plugin, connection string) 
 	if err != nil {
 		return false
 	}
-	return slices.Contains(entries, GraphHistoryConnection{Plugin: plugin, Connection: connection})
+	return slices.Contains(entries, GraphHistoryConnection{Plugin: plugin, Connection: connection}) == chosen
 }
 
 // GraphHistoryReader reads the graph history settings the host acts on, from the provider that holds them.
