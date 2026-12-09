@@ -105,7 +105,7 @@ function RowName({ header }: { readonly header: MatrixHeader }) {
   );
 }
 
-/** The name of a column: its glyph, when it has one, and its text or a link, which the column turns upright when any column name is long. */
+/** The name of a column: its glyph, when it has one, and its text or a link, which the column turns upright when any column name is long. The glyph and the text are two pieces of one heading: only the text is turned, so that the glyph stays upright on the text's axis. */
 function ColumnName({ header, upright }: { readonly header: MatrixHeader; readonly upright: boolean }) {
   return (
     <span {...dataAttributes(upright ? tip(header.label) : {})} className={styles.heading} data-ov-part="heading">
@@ -114,7 +114,9 @@ function ColumnName({ header, upright }: { readonly header: MatrixHeader; readon
           <ResourceGlyph visual={header.visual.visual} type={header.visual.type} fallback={fallbackOf(header.visual)} size={16} />
         </span>
       )}
-      {header.to === undefined ? header.label : <Link to={header.to}>{header.label}</Link>}
+      <span className={styles.headingText} data-ov-part="heading-text">
+        {header.to === undefined ? header.label : <Link to={header.to}>{header.label}</Link>}
+      </span>
     </span>
   );
 }

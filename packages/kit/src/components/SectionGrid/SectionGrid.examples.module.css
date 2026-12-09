@@ -1,0 +1,28 @@
+/* The places the examples stand in: a wide page, a middling one and a narrow one, and the plain table of the full-row section. */
+@layer ov.components {
+  .wide {
+    width: 1200px;
+    max-width: 100%;
+  }
+
+  .medium {
+    width: 760px;
+    max-width: 100%;
+  }
+
+  .narrow {
+    width: 342px;
+    max-width: 100%;
+  }
+
+  .table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: start;
+  }
+
+  /* The parts page lays its examples out in cells of about 200 px, which is less than the grid needs: its places take the whole row. */
+  [data-example^='SectionGrid/'] {
+    grid-column: 1 / -1;
+  }
+}

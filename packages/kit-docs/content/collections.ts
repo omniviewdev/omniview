@@ -103,6 +103,7 @@ export const entries = {
       'Compute counts in the caller. Omit unknown counts; zero is a real count and leaves the chip muted.',
       'The group takes one tab stop. Left and Right move focus, Home and End jump to the ends, and activation calls onSelect.',
       'Use SearchField for free text or Select for a long list of options. QuickFilters does not apply the filter or change selection itself.',
+      'Set compact where there is no room for a chip for each filter, such as the heading of a section beside its search: the strip is one row-size button that says the filter in force and its count, and opens the window’s menu of All and the filters, each with its count. It needs the window’s MenuHost.',
     ],
   },
   FilterList: {
@@ -137,12 +138,21 @@ export const entries = {
   },
   PathTree: {
     category: 'Collections',
-    summary: 'Absolute paths as a tree, with a guide for each level and two slots for each row.',
+    summary: 'Absolute paths as a filesystem tree: a line for each segment, the name first and the type after it, facts in columns that line up, lines that open.',
     guidance: [
-      'Give the tree a label and rows that have absolute paths. A path under another is nested under it and written from it, a run of directories that lead one way is folded into one label such as “/var/lib/data”, and the whole path of a line is its tip.',
-      'The tree follows the order of the rows, so pass them sorted by path to have it sorted. A row that names the root (“/”) puts the whole tree under it.',
-      'Each row has lead before the path and trail at the end of the line, and a tip for the reason behind a mark. The slots hold what you draw (a glyph, a chip, a state) and a directory that no row names has none. The list is not a tree widget: nothing in it is selected or opened, so what the slots hold stays in the Tab order.',
-      'A path longer than its line is cut in the middle and read whole.',
+      'Give the tree a label and rows that have absolute paths. A line is drawn for each segment of a path, nested and indented under its parent with a guide for each level; nothing is folded into one label. A row that names the root (“/”) puts the whole tree under it, and the whole path of a line is its tip.',
+      'Each row has a type after the name and cells at the end of the line, by the id of a column: declare the columns once (id, a label that a reader hears, and align) and every cell of a column lines up whatever the depth of its line. A directory that no row names is muted and has no type or cells.',
+      'A line with lines under it opens and closes them with a toggle before its name, open to begin with. A row with details opens and closes what is under it the same way, closed to begin with; use it for the contents of what the row stands for. The toggles are Tab stops, and the tree remembers what was opened when its rows change.',
+      'The tree follows the order of the rows, so pass them sorted by path to have it sorted. A name longer than its line is cut in the middle and read whole. Where the tree is narrow the cells of a line stand under its name.',
+    ],
+  },
+  SectionGrid: {
+    category: 'Collections',
+    summary: 'Lay the sections of a page out in as many columns as the width holds, and stack them where it is narrow.',
+    guidance: [
+      'Pass the sections in order, each with an id and its content (a SectionCard, a table). The sections that take one column share the width in columns of 20 rem at the least, so two split it in half and three in thirds; a section with span="full" takes a row of its own between them.',
+      'A section that has nothing to draw takes no cell and leaves no gap, so a page can pass every section and let the ones with nothing to say drop out. Sections are as high as they are and are not stretched to the height of the tallest in their row.',
+      'Use it for the sections of one page or tab. Use CardGrid for cards of a collection and Stack for a layout that is not a grid of sections.',
     ],
   },
   WorkspaceToolbar: {

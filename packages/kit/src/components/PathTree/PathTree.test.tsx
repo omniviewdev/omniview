@@ -16,7 +16,7 @@ const COLUMNS: readonly PathTreeColumn[] = [
 const tree = (rows: readonly PathTreeRow[], columns?: readonly PathTreeColumn[], label = 'Locations') => <PathTree label={label} rows={rows} {...(columns === undefined ? {} : { columns })} />;
 const root = () => screen.getByRole('list', { name: 'Locations' });
 const items = () => [...root().querySelectorAll<HTMLElement>('[data-ov-part="item"]')];
-const rowOf = (item: HTMLElement) => item.querySelector<HTMLElement>(':scope > [data-ov-part="row"]');
+const rowOf = (item: HTMLElement | undefined) => item?.querySelector<HTMLElement>(':scope > [data-ov-part="row"]');
 const labelOf = (item: HTMLElement) => rowOf(item)?.querySelector('[data-ov-part="label"]')?.textContent;
 const depthOf = (item: HTMLElement) => rowOf(item)?.style.getPropertyValue('--_depth');
 /** The drawn lines, in reading order, as `depth name`. */
@@ -126,12 +126,20 @@ describe('PathTree columns', () => {
     expect(cells[0]?.style.getPropertyValue('--_at')).toBe('3');
   });
 
-  it('draws no cell for a name that is not a column, and sets the number of columns for the whole list', () => {
+  it('draws no cell for a name that is not a column, and sets the number of columns for a tree that has facts, and for none that has not', () => {
     render(tree([{ path: '/a', cells: { source: 'disk', stray: 'x' } }], COLUMNS));
     expect(root().textContent).toBe('adisk');
     expect(root().style.getPropertyValue('--_columns')).toBe('2');
+    expect(root().getAttribute('data-ov-facts')).toBe('few');
     render(tree([{ path: '/b' }], undefined, 'Plain'));
     expect(screen.getByRole('list', { name: 'Plain' }).style.getPropertyValue('--_columns')).toBe('0');
+    expect(screen.getByRole('list', { name: 'Plain' }).hasAttribute('data-ov-facts')).toBe(false);
+  });
+
+  it('says how many columns of facts a tree has in two measures, few (one or two) and many, which the stylesheet reads to know when the facts no longer fit beside the names', () => {
+    render(tree([{ path: '/a' }], [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }, { id: 'c', label: 'C' }], 'Many'));
+    expect(screen.getByRole('list', { name: 'Many' }).getAttribute('data-ov-facts')).toBe('many');
+    expect(screen.getByRole('list', { name: 'Many' }).style.getPropertyValue('--_columns')).toBe('3');
   });
 
   it('says on a cell where its column wants it: at the end of the column, or at its start', () => {
@@ -149,7 +157,7 @@ describe('PathTree opening and closing', () => {
   it('gives a line with lines under it a toggle that holds its name, open to begin with, and a line with nothing under it none', () => {
     render(tree(NESTED));
     expect(screen.getAllByRole('button').map((button) => [button.textContent, button.getAttribute('aria-expanded')])).toEqual([['etc', 'true'], ['app', 'true']]);
-    expect(rowOf(items()[3] as HTMLElement)?.querySelector('button')).toBeNull();
+    expect(rowOf(items()[3])?.querySelector('button')).toBeNull();
     expect(items().map((item) => item.querySelector(':scope > [data-ov-part="row"] > [data-ov-part="name"] > [data-ov-part="gutter"]') !== null)).toEqual([false, false, true, true, true]);
   });
 
@@ -175,7 +183,7 @@ describe('PathTree opening and closing', () => {
   it('leaves the type and the cells of a line that is closed where they are', () => {
     render(tree([{ path: '/etc/app', type: 'T', cells: { source: 'S' } }, { path: '/etc/app/x' }], COLUMNS));
     fireEvent.click(toggleOf('app'));
-    expect(rowOf(items()[1] as HTMLElement)?.textContent).toBe('appTS');
+    expect(rowOf(items()[1])?.textContent).toBe('appTS');
   });
 
   it('is a button of the keyboard: a Tab stop that a click, and so Enter and Space, presses', () => {
@@ -192,7 +200,7 @@ describe('PathTree opening and closing', () => {
     const toggle = toggleOf('app');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(toggle);
-    const panel = screen.getByTestId('keys').closest('[data-ov-part="details"]') as HTMLElement;
+    const panel = screen.getByTestId('keys').closest<HTMLElement>('[data-ov-part="details"]')!;
     expect(panel.id).toBe(toggle.getAttribute('aria-controls'));
     expect(panel.getAttribute('role')).toBe('group');
     expect(within(root()).getByRole('group', { name: 'app' })).toBe(panel);
@@ -205,9 +213,9 @@ describe('PathTree opening and closing', () => {
   it('draws the details of a row after its line and before the lines under it, at the depth of the row', () => {
     render(tree([{ path: '/etc/app', details: <p data-testid="keys">keys</p> }, { path: '/etc/app/tls.crt' }]));
     fireEvent.click(toggleOf('app'));
-    const app = items()[1] as HTMLElement;
-    expect([...app.children].map((child) => child.getAttribute('data-ov-part'))).toEqual(['row', 'details', 'group']);
-    expect((app.querySelector('[data-ov-part="details"]') as HTMLElement).style.getPropertyValue('--_depth')).toBe('1');
+    const app = items()[1];
+    expect([...(app?.children ?? [])].map((child) => child.getAttribute('data-ov-part'))).toEqual(['row', 'details', 'group']);
+    expect(app?.querySelector<HTMLElement>('[data-ov-part="details"]')?.style.getPropertyValue('--_depth')).toBe('1');
   });
 
   it('gives a row that has both its lines and its details one toggle for them together', () => {
@@ -273,12 +281,13 @@ describe('the PathTree stylesheet', () => {
   });
 
   it('is one grid whose tracks every line shares, so that the cells of a column line up whatever the depth of the line: the name takes what is left, a column is as wide as its widest cell', () => {
-    expect(declarationsOf(css, '.root')).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0, 1fr) repeat(var(--_columns, 0), auto)' });
+    expect(declarationsOf(css, '.root')).toMatchObject({ display: 'grid', 'grid-template-columns': 'minmax(0, 1fr)' });
+    expect(declarationsOf(css, '.root[data-ov-facts]')['grid-template-columns']).toBe('minmax(0, 1fr) repeat(var(--_columns, 1), auto)');
     for (const selector of ['.item', '.group', '.row']) {
       expect(declarationsOf(css, selector), selector).toMatchObject({ display: 'grid', 'grid-column': '1 / -1', 'grid-template-columns': 'subgrid' });
     }
 
-    expect(declarationsOf(css, '.cell')['grid-column']).toBe('var(--_at)');
+    expect(declarationsOf(css, '.cell')['grid-column']).toBe('var(--_at, 2)');
     expect(declarationsOf(css, '.cell[data-ov-align=\'end\']')['justify-self']).toBe('end');
   });
 
@@ -316,10 +325,12 @@ describe('the PathTree stylesheet', () => {
     expect(declarationsOf(css, '.details')['padding-inline-start']).toContain('var(--_depth, 0)');
   });
 
-  it('measures its own place, and where that is narrow it sets the cells of a line under its name instead of beside it', () => {
+  it('measures its own place, and where that is narrow it sets the cells of a line under its name instead of beside it, sooner for a tree with many columns', () => {
     expect(declarationsOf(css, '.frame')).toMatchObject({ 'container-type': 'inline-size', 'min-inline-size': '0' });
     const narrow = cssRules(css).filter(({ context }) => context.some((entry) => entry.startsWith('@container')));
-    expect(narrow.length).toBeGreaterThan(0);
-    expect(narrow.some(({ selector, declarations }) => selector === '.row' && declarations['flex-wrap'] === 'wrap')).toBe(true);
+    expect(narrow.some(({ selector, declarations }) => selector.endsWith('.row') && declarations['flex-wrap'] === 'wrap')).toBe(true);
+    expect(narrow.some(({ selector }) => selector.includes('[data-ov-facts=\'many\']'))).toBe(true);
+    expect(narrow.some(({ selector, context }) => selector.includes('[data-ov-facts] .row') && context.some((entry) => entry.includes('36rem')))).toBe(true);
+    expect(narrow.some(({ selector, context }) => selector.includes('[data-ov-facts=\'many\'] .row') && context.some((entry) => entry.includes('56rem')))).toBe(true);
   });
 });

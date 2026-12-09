@@ -1,11 +1,21 @@
 @layer ov.components {
-  /* The paths as a nest of lists, one line for each, 16 px of indent for each level of nesting. The list draws no edge and no fill of its own: the pane it stands in owns them. The guides run through the
-     indent of every line, so that they are one line from the line a directory stands on to its last descendant. A guide is a 1 px line on the axis of its level, in the subtle edge colour; the gradient follows
-     the direction of writing. The type is the code face of the paths at the body size. */
+  /* The tree measures its own place: where that is narrow, the cells of a line stand under its name (below). A box that measures its inline size is as wide as its place and no wider, so a tree fills the width it is given. */
+  .frame {
+    container-type: inline-size;
+    min-inline-size: 0;
+  }
+
+  /* The paths as a nest of lists that share the tracks of one grid: the name takes what is left, and a tree with facts has one `auto` track for each column, as wide as its widest cell, so that the cells of a column line up
+     whatever the depth of their lines. Every list and line below is a subgrid of the whole width. The list draws no edge and no fill of its own: the pane it stands in owns them. 16 px of indent for each level of nesting; the
+     guides run through the indent of every line, so that they are one line from the line a directory stands on to its last descendant. A guide is a 1 px line on the axis of its level, in the subtle edge colour; the gradient
+     follows the direction of writing. The type is the interface's at the body size, and the names are in the code face. */
   .root {
     --_step: 16px;
     --_direction: to right;
 
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: var(--ov-spacing-8);
     box-sizing: border-box;
     min-inline-size: 0;
     margin: 0;
@@ -21,22 +31,32 @@
     list-style: none;
   }
 
+  .root[data-ov-facts] {
+    grid-template-columns: minmax(0, 1fr) repeat(var(--_columns, 1), auto);
+  }
+
   .root:dir(rtl) {
     --_direction: to left;
   }
 
-  .group,
-  .item {
+  .item,
+  .group {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  /* A line: as high as a row of a list at the density in force, with the hover of a row. The words of a line stand on one baseline (the path and what the trail says of it), so the line is set from the top with the row's own
-     padding (with a pixel given back at the bottom for the baseline shift of words of two sizes), which makes the line exactly a row high; a glyph in the lead slot is centred on the line. Its depth is the data the indent and the guides read. */
+  /* A line: as high as a row of a list at the density in force, with the hover of a row. The words of a line stand on one baseline (the name, the type and what the cells say), so the line is set from the top with the row's own
+     padding (with a pixel given back at the bottom for the baseline shift of words of two sizes), which makes the line exactly a row high; a glyph or a box in a slot is centred on the line. Its depth is the data the indent, the
+     guides and the details read. */
   .row {
     position: relative;
-    display: flex;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
     box-sizing: border-box;
     align-items: baseline;
     min-block-size: var(--ov-row-height);
@@ -65,36 +85,144 @@
     pointer-events: none;
   }
 
-  /* The room of the nesting: as wide as the guides, so that the line starts after them. */
+  /* The name cell: the room of the nesting, the place of the toggle, the name, and the type after it, on one baseline. It is the first track; the name gives way in the middle and the type keeps its size. */
+  .name {
+    display: flex;
+    grid-column: 1;
+    align-items: baseline;
+    min-inline-size: 0;
+  }
+
   .indent {
     flex: none;
     inline-size: calc(var(--_depth, 0) * var(--_step));
   }
 
-  .lead {
-    display: inline-flex;
+  /* Where a line has nothing to open, the place of the toggle is empty and as wide as the toggle's glyph, so that the names of the lines of one depth start at one place whether they open or not. */
+  .gutter {
     flex: none;
-    align-items: center;
-    align-self: center;
-    margin-inline-end: var(--ov-spacing-4);
+    inline-size: var(--_step);
   }
 
-  /* The path takes what the slots leave and gives way in the middle, so that its end stays whole. A directory that no row names is muted: it only leads on. */
+  /* The toggle is the glyph and the name of a line that opens: a quiet button as high as the line, with the chevron on the middle of the line and the name on the baseline of the words around it. The chevron turns a quarter
+     when the line is open. The type and the cells are not in it: what the slots hold is a control of its own. */
+  .toggle {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--ov-radius-control);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+
+  .toggle > svg {
+    flex: none;
+    align-self: center;
+    color: var(--ov-icon);
+  }
+
+  .toggle[aria-expanded='true'] > svg {
+    transform: rotate(90deg);
+  }
+
+  .toggle:focus-visible {
+    outline: 2px solid var(--ov-accent);
+    outline-offset: -2px;
+  }
+
+  /* The name takes only what it needs and gives way in the middle, so that its end stays whole. A directory that no row names is muted: it only leads on. */
   .label {
-    flex: 1 1 auto;
+    flex: 0 1 auto;
     min-inline-size: 0;
     font-family: var(--ov-font-code);
     font-variant-ligatures: none;
   }
 
-  .row[data-ov-structural='true'] > .label {
+  .row[data-ov-structural='true'] .label {
     color: var(--ov-fg-muted);
   }
 
-  .trail {
+  .type {
     display: inline-flex;
     flex: none;
     align-items: center;
     margin-inline-start: var(--ov-spacing-8);
+  }
+
+  /* A cell stands in the track of its column, set by its own place among the columns, and is as wide as the column. A cell that is narrower than its column stands at the start of it, or at its end when the column says so. */
+  .cell {
+    display: flex;
+    grid-column: var(--_at, 2);
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  .cell[data-ov-align='end'] {
+    justify-self: end;
+  }
+
+  /* What is under a row once it is opened: after its line, as wide as the list, from the place of the name (the room of its depth, 8 px of inset and the toggle's glyph), with a little air above and below. */
+  .details {
+    grid-column: 1 / -1;
+    min-inline-size: 0;
+    /* stylelint-disable-next-line declaration-property-value-allowed-list -- the place of the name: the line's 8 px of inset, the room of its depth and the toggle's glyph */
+    padding-inline-start: calc(var(--ov-spacing-8) + (var(--_depth, 0) + 1) * var(--_step));
+    padding-inline-end: var(--ov-spacing-8);
+    padding-block: var(--ov-spacing-4);
+  }
+
+  /* Where the tree is narrower than the cells of its line need beside the name (about 12 rem for each column and 16 for the name: two columns or fewer below 36 rem, more below 56), the line is a row that wraps: the name takes
+     the whole first line, and the cells follow it under the name, from its place. */
+  @container (max-inline-size: 56rem) {
+    .root[data-ov-facts='many'],
+    .root[data-ov-facts='many'] .item,
+    .root[data-ov-facts='many'] .group {
+      display: block;
+    }
+
+    .root[data-ov-facts='many'] .row {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: var(--ov-spacing-8);
+    }
+
+    .root[data-ov-facts='many'] .name {
+      flex: 1 0 100%;
+    }
+
+    .root[data-ov-facts='many'] .name + .cell {
+      /* stylelint-disable-next-line declaration-property-value-allowed-list -- the place of the name: the room of the line's depth and the toggle's glyph */
+      margin-inline-start: calc((var(--_depth, 0) + 1) * var(--_step));
+    }
+  }
+
+  @container (max-inline-size: 36rem) {
+    .root[data-ov-facts],
+    .root[data-ov-facts] .item,
+    .root[data-ov-facts] .group {
+      display: block;
+    }
+
+    .root[data-ov-facts] .row {
+      display: flex;
+      flex-wrap: wrap;
+      column-gap: var(--ov-spacing-8);
+    }
+
+    .root[data-ov-facts] .name {
+      flex: 1 0 100%;
+    }
+
+    .root[data-ov-facts] .name + .cell {
+      /* stylelint-disable-next-line declaration-property-value-allowed-list -- the place of the name: the room of the line's depth and the toggle's glyph */
+      margin-inline-start: calc((var(--_depth, 0) + 1) * var(--_step));
+    }
   }
 }

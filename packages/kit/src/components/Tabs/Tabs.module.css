@@ -64,12 +64,7 @@
     outline-offset: -2px;
   }
 
-  /* The count: the mock's `.count` on a tab, in the face's own type, muted, in tabular figures. Its leading space is collapsed by the
-     face (a flex container), so the gap is the only space. */
-  .count {
-    color: var(--ov-fg-muted);
-    font-variant-numeric: tabular-nums;
-  }
+  /* A count after the label is the kit's count box (a `Count`), which paints itself: the face holds it as a flex item 4 px from the label (the space between them is collapsed by the face), so a count is one box everywhere. */
 
   /* The panel is a tab stop (the tabs pattern asks it of a panel that may start with text): its focus is drawn inside it, as the face's and the page region's are. */
   .panel:focus-visible {

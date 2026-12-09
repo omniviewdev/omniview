@@ -38,8 +38,9 @@ describe('Chip', () => {
       expect(chip.querySelectorAll('[data-ov-part="count-box"]')).toHaveLength(1);
       expect(chip.querySelector('[data-ov-part="count-box"]')?.textContent).toBe('80');
       expect(chip.querySelector('b')).toBeNull();
-      // The words before the value keep their trailing space, as the mock draws it.
-      expect(chip.firstChild?.textContent).toBe('Running ');
+      // The words and the box are apart by a space of their own, which a flex line does not draw and a reader hears.
+      expect(chip.firstChild?.textContent).toBe('Running');
+      expect(chip.childNodes[1]?.textContent).toBe(' ');
     });
 
     it('prints a count of zero: zero is a value, not an absent one', () => {
@@ -124,7 +125,7 @@ describe('Chip', () => {
       const chip = screen.getByRole('button');
       expect([...chip.querySelectorAll('*')].map((child) => child.getAttribute('data-ov-part') ?? child.tagName)).toEqual(['SPAN', 'count-box']);
       expect(container.querySelectorAll('*')).toHaveLength(3);
-      expect(chip.querySelector('span')?.firstChild?.textContent).toBe('Failed ');
+      expect(chip.querySelector('span')?.firstChild?.textContent).toBe('Failed');
     });
   });
 
@@ -386,8 +387,9 @@ describe('the Chip stylesheet', () => {
     expect(rule('.root[data-ov-shape=\'action\']:hover')).toEqual({ 'background-image': 'linear-gradient(var(--ov-hover-row), var(--ov-hover-row))' });
   });
 
-  it('prints a count in the plain text colour and the regular weight', () => {
-    expect(rule('.root b')).toMatchObject({ color: 'var(--ov-fg)', 'font-weight': '400' });
+  it('paints no count of its own: the count is the box of the kit, which keeps the code face off it and its size when the words are cut', () => {
+    expect(css).not.toMatch(/\.root b\b|\.root > b\b/u);
+    expect(css).toContain(':not(svg, [data-ov-part=\'count-box\'])');
   });
 
   it('lets the text of a toggle or a removable chip give way to the line with an ellipsis, inside the chip', () => {

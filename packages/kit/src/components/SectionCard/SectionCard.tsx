@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
 import commandStyles from '../../shared/command.module.css';
+import { Count } from '../Count';
 import { useExpanded, type ExpandState } from '../Disclosure/useExpanded';
 import { Icon } from '../Icon';
 import { Line } from '../Line';
@@ -10,7 +11,9 @@ export type SectionCardProps = {
   readonly title: string;
   /** The heading's level: 2 for a section of a page (the page's one h1 is its header's), 3 or 4 below. The look is the same. Default 2. */
   readonly level?: 2 | 3 | 4 | undefined;
-  /** A muted 12px fragment after the title (a count, a scope): "3". */
+  /** How many the section holds, in the count box of the kit after the title. Zero is a count. */
+  readonly count?: number | undefined;
+  /** A muted 12px fragment after the title and the count (a scope, a window of time): "last 24 hours". A number of things is `count`. */
   readonly meta?: string | undefined;
   /** Commands at the end of the lane (ghost, compact `Button`s or `IconButton`s). */
   readonly actions?: ReactNode;
@@ -34,21 +37,24 @@ const drawn = (node: ReactNode) => node !== undefined && node !== null && node !
 /**
  * A section of a page: no box and no fill, a heading lane (28 px, a 1 px rule under it) and a body (the mock's `H.card`, design 12 section 13).
  * The lane holds the title (13/16, 600, a real `h2`, `h3` or `h4`: the heading is the page's outline, so the card itself is a plain `div`),
- * an optional muted fragment after it (a count, a scope) on the title's baseline (a `Line`), and the commands at the end. A body with `pad` sits
+ * an optional count in the count box of the kit and a muted fragment after it (a scope) on the title's baseline (a `Line`), and the commands at
+ * the end: ghost, compact buttons, or a search field and a filter of the section, which are row size so that the lane keeps its height. When the
+ * lane has no room for the title and the commands, the commands go under the title. A body with `pad` sits
  * on the 12 px inset; a table sits flush. A command in the lane keeps the lane at its height when it is a `row` size button (24 px): the lane
  * takes the button's padding back. With `collapse` the body unmounts while closed. Props are closed: no `className`, no `style`; `data-*` passes through.
  */
-export function SectionCard({ title, level = 2, meta, actions, pad, collapse, children, ...rest }: SectionCardProps) {
+export function SectionCard({ title, level = 2, count, meta, actions, pad, collapse, children, ...rest }: SectionCardProps) {
   const Heading = HEADINGS[level];
   const { open, toggle, bodyId } = useExpanded(collapse ?? ALWAYS_OPEN);
   const hasBody = drawn(children) && open;
   return (
     <div {...dataAttributes(rest)} className={styles.root} data-ov-part="section-card">
       <div className={styles.lane} data-ov-part="lane">
-        <Line as="div" gap={8}>
+        <Line as="div" gap={8} data-ov-part="group">
           <Heading className={styles.heading} data-ov-part="heading" data-ov-clip="">
             {title}
           </Heading>
+          {count === undefined ? null : <Count value={count} />}
           {meta !== undefined && meta !== '' ? (
             <span className={styles.meta} data-ov-part="meta">
               {meta}

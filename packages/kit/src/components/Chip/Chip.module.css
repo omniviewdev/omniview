@@ -62,17 +62,11 @@
     align-self: center;
   }
 
-  /* The pieces of a chip give way to the line, inside the chip, with an ellipsis. */
-  .label,
-  .root > b {
+  /* The words of a chip give way to the line, inside the chip, with an ellipsis. The count box after them is a box of the kit (`Count`) that keeps its size and its place, and the words are what is cut. */
+  .label {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-  }
-
-  .root b {
-    color: var(--ov-fg);
-    font-weight: 400;
   }
 
   /* A glyph keeps the icon role, whatever the text colour is. */
@@ -89,7 +83,7 @@
   }
 
   /* An identifier or a path: the code face for the words, at the chip's size, without ligatures. The line they stand on keeps the context's face. */
-  .root[data-ov-mono='true'] > :not(svg) {
+  .root[data-ov-mono='true'] > :not(svg, [data-ov-part='count-box']) {
     font-family: var(--ov-font-code);
     font-variant-ligatures: none;
   }

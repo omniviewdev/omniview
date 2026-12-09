@@ -24,6 +24,8 @@ export type MenuEntry = {
   /** Display text for a shortcut already owned by the application. */
   readonly shortcut?: string | undefined;
   readonly metadata?: string | MenuMetadata | undefined;
+  /** How many the entry stands for (the choices of a filter, with how many things each holds): the kit's count box, after the metadata in the same place, and said in the entry's description. Zero is a count. */
+  readonly count?: number | undefined;
   /** Unavailable items never activate. Arrow and page keys skip them; typeahead can focus them. A reason is also shown as a tip. */
   readonly disabled?: boolean | string | undefined;
   readonly destructive?: boolean | undefined;

@@ -1,0 +1,32 @@
+@layer ov.components {
+  /* The sections of a page: the runs of sections that share a row and the sections of a row of their own, one over the other, 16 px apart. */
+  .root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--ov-spacing-16);
+    min-inline-size: 0;
+  }
+
+  /* A run shares its width in columns of 20 rem at the least: as many as the width holds, no more than the run has sections (an empty track of `auto-fit` collapses, so two sections split the width in half and three in
+     thirds), and one column where the run is narrower than 20 rem. A section is as high as it is, not as high as the tallest of its row. */
+  .run {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+    align-items: start;
+    gap: var(--ov-spacing-16);
+    min-inline-size: 0;
+  }
+
+  /* A cell shrinks below what it holds, so that what is in it (a table, a matrix) scrolls or clips by its own rules, and a cell that holds nothing is not a cell: nor is a run that has none left. */
+  .section {
+    min-inline-size: 0;
+  }
+
+  .section:empty {
+    display: none;
+  }
+
+  .run:not(:has(> .section:not(:empty))) {
+    display: none;
+  }
+}

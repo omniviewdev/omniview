@@ -3,9 +3,9 @@ import { useState } from 'react';
 
 // A field written the way a consumer writes it: the caller owns the draft. A page that searches a long list waits 500 ms after the last
 // change before it filters; the field reports every change at once and leaves that delay to the page.
-function Draft({ initial = '', count, invalid }: { readonly initial?: string; readonly count?: string; readonly invalid?: boolean }) {
+function Draft({ initial = '', count, invalid, size }: { readonly initial?: string; readonly count?: string; readonly invalid?: boolean; readonly size?: 'standard' | 'row' }) {
   const [draft, setDraft] = useState(initial);
-  return <SearchField label="Search items" value={draft} onValueChange={setDraft} count={count} invalid={invalid} />;
+  return <SearchField label="Search items" value={draft} onValueChange={setDraft} count={count} invalid={invalid} size={size} />;
 }
 
 /** An empty field: the glyph and the hint. It is one tab stop. */
@@ -16,6 +16,9 @@ export const WithText = () => <Draft initial="orders" />;
 
 /** A search in content has a result to show ("3 of 12"): the count lane takes a fixed width inside the field, so the text it holds can change or go and nothing moves. */
 export const WithCount = () => <Draft initial="orders" count="3 of 12" />;
+
+/** The row size, for a dense lane such as the heading of a section: the row target high, 200 px to start with and never under 140, with the same glyph, clear button and count lane. */
+export const Row = () => <Draft initial="orders" count="3 of 12" size="row" />;
 
 /** The text cannot be searched for: the field and its lane take the error colour, and the field says so to assistive technology. */
 export const Invalid = () => <Draft initial="(orders" count="Invalid pattern" invalid />;

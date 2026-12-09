@@ -10,6 +10,14 @@ export const entries = {
       'The chip is as tall as a line of text, so it fits a cell of a 24 px table row. Use it in its own narrow fixed column or after a path, not as a status of the row.',
     ],
   },
+  Count: {
+    category: 'Primitives',
+    summary: 'A number in the one small box the kit uses for how many: after a tab label, in a filter, in a heading, in a menu.',
+    guidance: [
+      'Put it after the words it counts. Tabs, Chip, SectionCard, Disclosure, FilterList, the facets of PagedPicker and Menu entries draw it for their count prop, so use that prop there and use Count only where a part has none.',
+      'Zero is a count and is printed as 0; thousands are grouped; set atLeast when the number is a floor and the plus follows it. It holds the number and nothing else: the words before it say what is counted.',
+    ],
+  },
   Badge: {
     category: 'Primitives',
     summary: 'A mark with a name and no text: a glyph, a number or both, for a state a page would otherwise say in a sentence.',

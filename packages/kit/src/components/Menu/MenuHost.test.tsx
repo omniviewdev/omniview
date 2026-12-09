@@ -338,7 +338,7 @@ describe('delegated MenuHost', () => {
             { kind: 'radio', id: 'source', label: 'Source', value: 'all', onChange: () => undefined, options: [
               { id: 'all', label: 'All', count: 9 },
               { id: 'inline', label: 'Inline', count: 0 },
-              { id: 'pod', label: 'Pod', count: 1204, metadata: 'Set by the platform' },
+              { id: 'shared', label: 'Shared', count: 1204, metadata: 'Set by the platform' },
               { id: 'file', label: 'File' },
             ] },
           ],
@@ -351,10 +351,10 @@ describe('delegated MenuHost', () => {
     const boxOf = (name: string) => screen.getByRole('menuitemradio', { name }).querySelector('[data-ov-menu-metadata] [data-ov-part="count-box"]');
     expect(boxOf('All')?.textContent).toBe('9');
     expect(boxOf('Inline')?.textContent).toBe('0');
-    expect(boxOf('Pod')?.textContent).toBe('1,204');
+    expect(boxOf('Shared')?.textContent).toBe('1,204');
     expect(boxOf('File')).toBeNull();
     expect(screen.getByRole('menuitemradio', { name: 'All' }).getAttribute('aria-description')).toBe('9');
-    expect(screen.getByRole('menuitemradio', { name: 'Pod' }).getAttribute('aria-description')).toBe('Set by the platform; 1,204');
+    expect(screen.getByRole('menuitemradio', { name: 'Shared' }).getAttribute('aria-description')).toBe('Set by the platform; 1,204');
     expect(screen.getByRole('menuitemradio', { name: 'File' }).hasAttribute('aria-description')).toBe(false);
   });
 

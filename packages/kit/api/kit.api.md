@@ -408,6 +408,15 @@ export type ConfirmSubject = {
 };
 
 // @public
+export function Count(input: CountProps): JSX.Element;
+
+// @public (undocumented)
+export type CountProps = {
+    readonly value: number;
+    readonly atLeast?: boolean | undefined;
+} & DataAttributes;
+
+// @public
 export function CoverageLegend(input: CoverageLegendProps): JSX.Element;
 
 // @public
@@ -756,6 +765,7 @@ export function Disclosure(input: DisclosureProps): JSX.Element;
 // @public (undocumented)
 export type DisclosureProps = {
     readonly title: string;
+    readonly count?: number | undefined;
     readonly meta?: string | undefined;
     readonly level?: 3 | 4 | undefined;
     readonly lead?: ReactNode;
@@ -2238,6 +2248,7 @@ export type MenuEntry = {
     readonly visual?: VisualRef | undefined;
     readonly shortcut?: string | undefined;
     readonly metadata?: string | MenuMetadata | undefined;
+    readonly count?: number | undefined;
     readonly disabled?: boolean | string | undefined;
     readonly destructive?: boolean | undefined;
     readonly hints?: readonly MenuKeyHint[] | undefined;
@@ -2726,17 +2737,26 @@ export function parseInstant(text: string): bigint | undefined;
 export function PathTree(input: PathTreeProps): ReactElement | null;
 
 // @public (undocumented)
+export type PathTreeColumn = {
+    readonly id: string;
+    readonly label: string;
+    readonly align?: 'start' | 'end' | undefined;
+};
+
+// @public (undocumented)
 export type PathTreeProps = {
     readonly label: string;
+    readonly columns?: readonly PathTreeColumn[] | undefined;
     readonly rows: readonly PathTreeRow[];
 } & DataAttributes;
 
 // @public (undocumented)
 export type PathTreeRow = {
     readonly path: string;
-    readonly lead?: ReactNode;
-    readonly trail?: ReactNode;
+    readonly type?: ReactNode;
+    readonly cells?: Readonly<Record<string, ReactNode>> | undefined;
     readonly tip?: string | undefined;
+    readonly details?: ReactNode;
 };
 
 // @public
@@ -2872,6 +2892,7 @@ export type QuickFiltersProps = {
     readonly filters: readonly QuickFilter[];
     readonly selected: string | null;
     readonly narrowed?: boolean | undefined;
+    readonly compact?: boolean | undefined;
     readonly onSelect: (id: string | null) => void;
 } & DataAttributes;
 
@@ -3038,6 +3059,7 @@ export type SearchFieldProps = {
     readonly count?: string | undefined;
     readonly invalid?: boolean | undefined;
     readonly pending?: boolean | undefined;
+    readonly size?: 'standard' | 'row' | undefined;
 } & DataAttributes;
 
 // @public (undocumented)
@@ -3060,12 +3082,28 @@ export function SectionCard(input: SectionCardProps): JSX.Element;
 export type SectionCardProps = {
     readonly title: string;
     readonly level?: 2 | 3 | 4 | undefined;
+    readonly count?: number | undefined;
     readonly meta?: string | undefined;
     readonly actions?: ReactNode;
     readonly pad?: boolean | undefined;
     readonly collapse?: ExpandState | undefined;
     readonly children?: ReactNode;
 } & DataAttributes;
+
+// @public
+export function SectionGrid(input: SectionGridProps): ReactElement;
+
+// @public (undocumented)
+export type SectionGridProps = {
+    readonly sections: readonly SectionGridSection[];
+} & DataAttributes;
+
+// @public (undocumented)
+export type SectionGridSection = {
+    readonly id: string;
+    readonly content: ReactNode;
+    readonly span?: 'full' | undefined;
+};
 
 // @public
 export function SegmentedControl<Value extends string>(input: SegmentedControlProps<Value>): JSX.Element;

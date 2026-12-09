@@ -1,0 +1,21 @@
+@layer ov.components {
+  /* The compact control: the face of a quiet row command (shared/command.module.css, the control edge, the row target high) that holds the filter in force, its count box and the menu's chevron, 4 px apart. It gives way to a narrow
+     lane (the words are cut with an ellipsis, the box and the chevron keep their size), and a filter that narrows the list keeps the inactive selection fill, as an open popover or a pressed toggle does. */
+  .face {
+    flex-shrink: 1;
+    max-inline-size: 100%;
+  }
+
+  .face[data-ov-narrowing='true'] {
+    --_bg: var(--ov-selection-inactive);
+    --_hover: var(--ov-selection-inactive);
+    --_active: var(--ov-selection-inactive);
+  }
+
+  .text {
+    min-inline-size: 0;
+    max-inline-size: 16rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

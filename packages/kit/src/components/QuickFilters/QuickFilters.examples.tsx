@@ -11,7 +11,7 @@ const STATES: readonly QuickFilter[] = [
 
 // A strip written the way a consumer writes it: the caller owns the choice, and clicking the chosen state again goes back to All. `outside` is a narrowing the strip does not hold (a folder):
 // choosing a chip leaves it.
-function Strip({ total, filters, initial = null, outside = false }: { readonly total?: number; readonly filters: readonly QuickFilter[]; readonly initial?: string | null; readonly outside?: boolean }) {
+function Strip({ total, filters, initial = null, outside = false, compact = false }: { readonly total?: number; readonly filters: readonly QuickFilter[]; readonly initial?: string | null; readonly outside?: boolean; readonly compact?: boolean }) {
   const [selected, setSelected] = useState<string | null>(initial);
   const [narrowed, setNarrowed] = useState(outside);
   return (
@@ -21,6 +21,7 @@ function Strip({ total, filters, initial = null, outside = false }: { readonly t
       filters={filters}
       selected={selected}
       narrowed={narrowed}
+      compact={compact}
       onSelect={(id) => {
         setNarrowed(false);
         setSelected(id === selected ? null : id);
@@ -48,3 +49,9 @@ export const CountsUnknown = () => <Strip filters={STATES.map(({ id, label, tone
 
 /** The page is narrowed by something the strip does not hold (a folder, a saved view): All is not pressed either, so no chip is. Choose a chip and the strip is the page's choice again. */
 export const NarrowedElsewhere = () => <Strip total={89} filters={STATES} outside />;
+
+/** The same choice as one control, for a lane that has no room for the chips: the face says the filter in force and its count in the count box, and a menu offers All and the filters, one choice, each with its count. */
+export const Compact = () => <Strip total={89} filters={STATES} compact />;
+
+/** A filter in force: the face keeps the selection fill, as a pressed chip does, and says the filter and its count. */
+export const CompactFailedSelected = () => <Strip total={89} filters={STATES} initial="failed" compact />;

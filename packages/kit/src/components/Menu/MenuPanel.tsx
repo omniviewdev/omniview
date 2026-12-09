@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { fallbackOf } from '../../shared/visualRef';
+import { Count } from '../Count';
+import { countText } from '../Count/Count';
 import { Icon } from '../Icon';
 import { KeyHint } from '../KeyHint';
 import { ResourceGlyph } from '../ResourceGlyph';
@@ -15,7 +17,7 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
   const metadata = typeof entry.metadata === 'string' ? entry.metadata : entry.metadata?.text;
   const metadataIcon = typeof entry.metadata === 'object' ? entry.metadata.icon : undefined;
   const radio = row.role === 'menuitemradio';
-  const description = [reason, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.shortcut];
+  const description = [reason, entry.destructive === true ? 'Destructive action' : undefined, metadata, entry.count === undefined ? undefined : countText(entry.count), entry.shortcut];
   for (const hint of entry.hints ?? []) {
     description.push(`${hint.spokenKeys ?? hint.keys}: ${hint.label}`);
   }
@@ -53,10 +55,11 @@ function MenuButton({ row, expanded }: { readonly row: MenuRow; readonly expande
         </span>
       )}
       <span className={styles.label} data-ov-menu-clip="">{entry.label}</span>
-      {entry.metadata === undefined ? null : (
+      {entry.metadata === undefined && entry.count === undefined ? null : (
         <span className={styles.metadata} data-ov-menu-metadata="" data-ov-metadata-icon={metadataIcon === undefined ? undefined : ''}>
           {metadataIcon === undefined ? null : <Icon name={metadataIcon} />}
-          <span className={styles.metadataText} data-ov-menu-clip="">{metadata}</span>
+          {entry.metadata === undefined ? null : <span className={styles.metadataText} data-ov-menu-clip="">{metadata}</span>}
+          {entry.count === undefined ? null : <Count value={entry.count} />}
         </span>
       )}
       {entry.shortcut === undefined ? null : <span className={styles.shortcut}><KeyHint keys={entry.shortcut} /></span>}

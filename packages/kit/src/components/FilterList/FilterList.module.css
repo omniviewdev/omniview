@@ -73,13 +73,5 @@
     font-size: var(--ov-fs-12);
   }
 
-  /* The count is the last thing of the row, at its end, in the figures of a table so that the counts of a group line up. */
-  .count {
-    flex: none;
-    margin-inline-start: auto;
-    padding-inline-start: var(--ov-spacing-8);
-    color: var(--ov-fg-muted);
-    font-size: var(--ov-fs-12);
-    font-variant-numeric: tabular-nums;
-  }
+  /* The count after the name is the kit's count box (a `Count`), which paints itself: the name takes what is left, so the box is the last thing of the row, at its end, and the right edges of a group's counts line up. */
 }

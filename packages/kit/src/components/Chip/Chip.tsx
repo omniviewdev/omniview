@@ -1,4 +1,5 @@
 import { dataAttributes, type DataAttributes } from '../../shared/dataAttributes';
+import { Count } from '../Count';
 import { Icon, type IconName } from '../Icon';
 import { MiddleEllipsis } from '../MiddleEllipsis';
 import { tip as tipAttributes } from '../TooltipHost';
@@ -13,7 +14,7 @@ export type ChipTone = 'success' | 'warning' | 'error' | 'info' | 'muted' | 'neu
 type ChipContent = {
   /** The chip's text. It names the chip: the name of a toggle, and what a Remove button removes. */
   readonly children: string;
-  /** A number after the text, in the plain text colour: a key and its value (`Failed 3`). Zero is a value. */
+  /** A number after the text, in the count box of the kit: a key and its value (`Failed 3`). Zero is a value. */
   readonly count?: number | undefined;
   readonly tone?: ChipTone | undefined;
 } & DataAttributes;
@@ -70,9 +71,14 @@ export type ChipProps = StaticChip | ToggleChip | RemovableChip;
  * wraps, and its text gives way to the line with an ellipsis (the full text is the caller's to tip).
  */
 export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, onClick, pressed, onRemove, ...rest }: ChipProps) {
-  // The text before the count keeps its trailing space, as the mock draws a key and its value.
-  const text = count === undefined ? children : `${children} `;
-  const value = count === undefined ? null : <b>{count}</b>;
+  // A key and its value: a space separates the words from the box, in the text and not in the words, so that the chip reads "Failed 3" to assistive technology and the words keep their own box to be cut.
+  const value =
+    count === undefined ? null : (
+      <>
+        {' '}
+        <Count value={count} />
+      </>
+    );
 
   if (onClick !== undefined) {
     return (
@@ -87,10 +93,8 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
           onClick();
         }}
       >
-        <span className={styles.label}>
-          {text}
-          {value}
-        </span>
+        <span className={styles.label}>{children}</span>
+        {value}
       </button>
     );
   }
@@ -98,10 +102,8 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
   if (onRemove !== undefined) {
     return (
       <span {...dataAttributes(rest)} className={styles.root} data-ov-shape="removable" data-ov-tone={tone}>
-        <span className={styles.label}>
-          {text}
-          {value}
-        </span>
+        <span className={styles.label}>{children}</span>
+        {value}
         <button
           type="button"
           className={styles.remove}
@@ -129,7 +131,7 @@ export function Chip({ children, count, tone, size, icon, mono, cut, tail, tip, 
       data-ov-mono={mono === true ? 'true' : undefined}
     >
       {icon === undefined ? null : <Icon name={icon} size={12} />}
-      {cut === 'middle' ? <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>{text}</MiddleEllipsis> : <span {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)} className={styles.label}>{text}</span>}
+      {cut === 'middle' ? <MiddleEllipsis {...dataAttributes(tipped)} tail={tail}>{children}</MiddleEllipsis> : <span {...dataAttributes(tip === undefined ? { 'data-ov-clip': '' } : tipped)} className={styles.label}>{children}</span>}
       {value}
     </span>
   );

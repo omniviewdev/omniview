@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { dataAttributes } from '../../shared/dataAttributes';
 import { fallbackOf, type VisualRef } from '../../shared/visualRef';
 import { Button } from '../Button';
+import { Count } from '../Count';
 import { Icon } from '../Icon';
 import { menuTrigger } from '../Menu';
 import { ResourceGlyph } from '../ResourceGlyph';
@@ -98,7 +99,11 @@ export const FacetRow = memo(function FacetRow({ id, index, size, checked, activ
       <span className={styles.body}>
         <span className={styles.label}>{value}</span>
       </span>
-      {count === undefined ? null : <span className={styles.figure}>{count}</span>}
+      {count === undefined ? null : (
+        <span className={styles.facetCount}>
+          <Count value={count} />
+        </span>
+      )}
     </div>
   );
 });

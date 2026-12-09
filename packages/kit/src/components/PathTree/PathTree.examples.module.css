@@ -1,5 +1,10 @@
-/* The frames of the examples: a box as wide as a detail pane, and a narrow one that cuts long paths. */
+/* The frames of the examples: a wide pane for the tree with its columns, a box as wide as a detail pane, a narrow one that cuts long names, and one that is narrower than the facts of a line need. */
 @layer ov.components {
+  .wide {
+    width: 100%;
+    max-width: 1000px;
+  }
+
   .frame {
     width: 100%;
     max-width: 420px;
@@ -10,8 +15,13 @@
     max-width: 260px;
   }
 
-  /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take 2 cells. */
+  .compact {
+    width: 100%;
+    max-width: 420px;
+  }
+
+  /* The parts page lays its examples out in cells of about 200 px, which is less than this part needs: its figures take the whole row. */
   [data-example^='PathTree/'] {
-    grid-column: span 2;
+    grid-column: 1 / -1;
   }
 }
