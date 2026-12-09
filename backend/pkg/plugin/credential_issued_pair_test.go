@@ -465,7 +465,8 @@ func TestTheUninstallOfTheIssuerErasesTheRecipesThatNameItAndTheConnectionIsTold
 	require.Equal(t, "err:credential-required", ic.check("conn-1"))
 }
 
-// Each plugin agrees the extensions of the role that it declares and no others: the issuer the audience and the consumer the target.
+// Each plugin agrees the extensions of the role that it declares and no others: the issuer the audience and the consumer the target. A plugin
+// names the presentation of declarations whatever it declares, so both agree that.
 func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) {
 	ic := newIssuedChain(t)
 	agree := func(client *credential.PluginClient) []protocol.Feature {
@@ -478,10 +479,11 @@ func TestOnlyAPluginThatDeclaresIssuersNegotiatesTheIssuerFeature(t *testing.T) 
 
 	require.Equal(t, []protocol.Feature{
 		protocol.FeatureAudience, protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureIssuers, protocol.FeatureMaterial,
-		protocol.FeatureParameters,
+		protocol.FeatureParameters, protocol.FeaturePresentation,
 	}, agree(issuer), "a plugin that declares an issuer agrees the feature, the audience that it may name and the parameters that it takes")
 	require.Equal(t, []protocol.Feature{
-		protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeatureSlots, protocol.FeatureTarget,
+		protocol.FeatureAWSCredentials, protocol.FeatureHostCallback, protocol.FeatureMaterial, protocol.FeaturePresentation, protocol.FeatureSlots,
+		protocol.FeatureTarget,
 	}, agree(ic.sdk), "and one that declares none does not, and agrees the target that a consumer reports")
 
 	_, err := ic.pm.IssuedCredentials().Create(t.Context(), credentialPluginID, NewIssuedCredential{

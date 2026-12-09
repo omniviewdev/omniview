@@ -17,18 +17,62 @@ import (
 
 // The vault is tested behind the SDK's own transports, as the plugin that it is: the declarations that the host admits, the checks that the SDK
 // makes of each lease, and the classes that a failure reaches the host as. The host that is scripted offers only what the Omniview host offers
-// (the material, the callbacks, the slots, the issuers, the parameters of an issuer and the AWS type), so that nothing here needs an extension
-// that the host does not negotiate.
+// (the material, the callbacks, the slots, the issuers, the parameters of an issuer, the AWS type and the presentation of declarations), so
+// that nothing here needs an extension that the host does not negotiate.
 
 func mountVault(t *testing.T) (*credentialtest.Harness, *timeutil.FakeClock) {
 	t.Helper()
 	moving := timeutil.NewFakeClock()
 	v := newVault(moving.Now, rand.Reader, func(string, ...any) {})
 	v.origin = "https://127.0.0.1:18200"
-	h := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: nil, Issuers: []credential.Issuer{v.issuer(), v.typedIssuer()}, Slots: slots()},
+	h := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer()}, Slots: slots()},
 		credentialtest.WithClock(moving),
 		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureLeaseInputs))
 	return h, moving
+}
+
+// The plugin describes itself with its words to a host that negotiated the presentation of declarations, as the Omniview host does since SDK
+// v0.35.0, so that the Credentials page can be tried with them, and without them to a host that did not: the SDK omits them, and the plugin
+// loads on a host that predates them exactly as it did.
+func TestThePluginDescribesItselfWithItsWordsToAHostThatReadsThemAndWithoutThemToOneThatDoesNot(t *testing.T) {
+	h, _ := mountVault(t)
+
+	inventory := h.Declarations()
+
+	if len(inventory.Types) != 1 || inventory.Types[0].ID != loginTypeID || inventory.Types[0].Extends != credential.TypeBearer {
+		t.Fatalf("the plugin declares one type, of a bearer token: %+v", inventory.Types)
+	}
+	login := inventory.Types[0]
+	if login.Title != "Fake Vault login" || len(login.Groups) != 2 || len(login.Fields) != 4 {
+		t.Fatalf("the type has its title, its groups and its fields: %+v", login)
+	}
+	byName := map[string]credential.Field{}
+	for _, field := range login.Fields {
+		byName[field.Name] = field
+	}
+	if byName["address"].Label != "Server address" || byName["engine"].Default != "kv" || len(byName["engine"].Choices) != 3 {
+		t.Fatalf("a field has its label, default and choices: %+v", login.Fields)
+	}
+	if token := byName["token"]; !token.Secret || token.Default != "" || len(token.Choices) != 0 || token.Placeholder == "" {
+		t.Fatalf("the token is secret, has an example and no default or choices: %+v", token)
+	}
+	if inventory.Slots[0].Title != "Cloud access" || inventory.Issuers[1].Parameters[0].Default != "view" || inventory.Issuers[0].Title == "" {
+		t.Fatalf("the slot, the issuers and the parameters have their words too: %+v", inventory)
+	}
+
+	moving := timeutil.NewFakeClock()
+	v := newVault(moving.Now, rand.Reader, func(string, ...any) {})
+	old := credentialtest.Mount(t, pluginID, credential.PluginOpts{Types: types(), Issuers: []credential.Issuer{v.issuer(), v.typedIssuer()}, Slots: slots()},
+		credentialtest.WithClock(moving),
+		credentialtest.WithoutFeatures(protocol.FeatureTarget, protocol.FeatureAudience, protocol.FeatureLeaseInputs, protocol.FeaturePresentation))
+	bare := old.Declarations()
+	if bare.Types[0].Title != "" || len(bare.Types[0].Groups) != 0 || bare.Types[0].Fields[0].Label != "" || bare.Slots[0].Title != "" ||
+		bare.Issuers[0].Title != "" || bare.Issuers[1].Parameters[0].Label != "" {
+		t.Fatalf("a host that did not negotiate the presentation is shown none of it: %+v", bare)
+	}
+	if len(bare.Types[0].Fields) != 4 || bare.Types[0].Fields[0].Name != "address" || !bare.Types[0].Fields[3].Secret {
+		t.Fatalf("and is still shown the plugin: %+v", bare.Types[0])
+	}
 }
 
 // hostClass is the class that the host makes of a failure of an issuer: the cache's words for it, from the reason or the class that the SDK reduced

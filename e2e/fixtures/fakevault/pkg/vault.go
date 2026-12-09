@@ -167,6 +167,8 @@ func (v *vault) issuer() credential.Issuer {
 	return credential.Issuer{
 		ID: issuerID, Produces: credential.TypeBearer, Requires: nil, Parameters: nil, Revocation: credential.TTLBound, Interaction: nil,
 		Discover: v.discover, Issue: v.issue, Renew: v.renew, Revoke: nil, Observe: nil,
+		Title: "Fake Vault token", Description: "A fake token that expires, and that can be renewed or not, by the candidate.",
+		Category: credential.CategoryToken, Icon: "key-round",
 	}
 }
 
@@ -176,17 +178,65 @@ func (v *vault) typedIssuer() credential.Issuer {
 	return credential.Issuer{
 		ID: typedIssuerID, Produces: credential.TypeBearer, Requires: nil,
 		Parameters: []credential.Field{
-			{Name: roleParameter, Secret: false, Required: true, Format: "text", Multiline: false},
-			{Name: namespaceParameter, Secret: false, Required: false, Format: "text", Multiline: false},
+			{
+				Name: roleParameter, Secret: false, Required: true, Format: "text", Multiline: false,
+				Label: "Role", Help: "What the token may do. The vault refuses forbidden.", Placeholder: "view", Group: "", Default: "view", Order: 1,
+				Choices: []credential.Choice{{Value: "view", Label: "View"}, {Value: "edit", Label: "Edit"}, {Value: refusedRole, Label: "Forbidden (refused)"}},
+			},
+			{
+				Name: namespaceParameter, Secret: false, Required: false, Format: "text", Multiline: false,
+				Label: "Namespace", Help: "Vault Enterprise only.", Placeholder: "team-a", Group: "", Default: "", Order: 0, Choices: nil,
+			},
 		},
 		Revocation: credential.TTLBound, Interaction: nil, Discover: v.discover, Issue: v.issueTyped, Renew: v.renew, Revoke: nil, Observe: nil,
+		Title: "Fake Vault token for a role", Description: "The same token, made for a role and a namespace.",
+		Category: credential.CategoryToken, Icon: "key-round",
 	}
 }
 
 // slots is the one slot of the plugin. The fixture has no connection to bind it to: it takes the AWS credential type so that a recipe of an
 // issuer of AWS credentials, which no plugin takes yet, can be made for it in a development workspace.
 func slots() []credential.Slot {
-	return []credential.Slot{{Name: awsSlot, Accepts: []string{credential.TypeAWSCredentials}}}
+	return []credential.Slot{{
+		Name: awsSlot, Accepts: []string{credential.TypeAWSCredentials},
+		Title: "Cloud access", Description: "Takes AWS credentials, which no other plugin takes yet.",
+	}}
+}
+
+// loginTypeID is the one type that the plugin declares: the login of a secrets vault, which a person may enter by hand.
+const loginTypeID = pluginID + ".login/v1"
+
+// types is the one type of the plugin. It is here for its words more than for any use: it makes a bearer token of what a vault takes (the
+// server and a token, with a namespace and a secrets engine) and carries every kind of presentation that a plugin may declare
+// (credential.presentation.v1), so that the Credentials page can be tried with a type whose title, labels, help, groups, default and choices
+// are a plugin's own, as the Vault plugin's will be. Nothing consumes a credential of the type: the plugin has no connection.
+func types() []credential.Type {
+	return []credential.Type{{
+		ID: loginTypeID, Extends: credential.TypeBearer,
+		Validate: func(context.Context, credential.Material) error { return nil }, Import: nil, Describe: nil,
+		Title: "Fake Vault login", Description: "A token and the server that it is for, as a secrets vault takes them.",
+		Category: credential.CategoryToken, Icon: "key-round",
+		Groups: []credential.FieldGroup{{Name: "server", Title: "Server", Collapsed: false}, {Name: "signin", Title: "Sign in", Collapsed: false}},
+		Fields: []credential.Field{
+			{
+				Name: "address", Secret: false, Required: true, Format: credential.FormatURL, Multiline: false,
+				Label: "Server address", Help: "Where the vault listens.", Placeholder: "https://vault.example.com:8200", Group: "server", Default: "", Order: 1, Choices: nil,
+			},
+			{
+				Name: "namespace", Secret: false, Required: false, Format: "vault-namespace", Multiline: false,
+				Label: "Namespace", Help: "Vault Enterprise only.", Placeholder: "team-a", Group: "server", Default: "", Order: 0, Choices: nil,
+			},
+			{
+				Name: "engine", Secret: false, Required: false, Format: credential.FormatText, Multiline: false,
+				Label: "Secrets engine", Help: "Which engine the token reads from.", Placeholder: "", Group: "server", Default: "kv", Order: 0,
+				Choices: []credential.Choice{{Value: "kv", Label: "Key-value"}, {Value: "aws", Label: "AWS"}, {Value: "pki", Label: "PKI"}},
+			},
+			{
+				Name: "token", Secret: true, Required: true, Format: "", Multiline: false,
+				Label: "Vault token", Help: "What vault login prints.", Placeholder: "hvs.CAESIExample", Group: "signin", Default: "", Order: 0, Choices: nil,
+			},
+		},
+	}}
 }
 
 func (v *vault) discover(ctx context.Context) ([]credential.Candidate, error) {

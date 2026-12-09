@@ -75,25 +75,48 @@ const (
 )
 
 // CredentialIssuerParameter is a typed parameter that an issuer declares: a value that the user gives when a credential is made of the
-// issuer, which the host passes to the issuer with every lease that it asks for. It is the issuer's own text.
+// issuer, which the host passes to the issuer with every lease that it asks for. It is the issuer's own text. Label, Help, Placeholder,
+// Default, Order and Choices are its presentation, as a field of a type has it (CredentialFieldDeclaration), and are empty when the issuer
+// states none; a parameter is never secret or multiline and has no group, so a form may start it from its Default and offer its Choices.
 type CredentialIssuerParameter struct {
 	Name     string `json:"name"`
 	Required bool   `json:"required"`
 	// Format is the issuer's hint of what the value is like, such as a duration. It is not checked, and may be empty.
 	Format string `json:"format"`
+	// Label is what a form calls the parameter, of at most 64 bytes.
+	Label string `json:"label"`
+	// Help is one line that says what to enter, of at most 256 bytes.
+	Help string `json:"help"`
+	// Placeholder is an example of a value, of at most 128 bytes: never a value that a form submits.
+	Placeholder string `json:"placeholder"`
+	// Default is the value that a form starts the parameter with, of at most 256 bytes. The host does not supply it for a person who leaves
+	// the parameter out.
+	Default string `json:"default"`
+	// Order, from 1 to 1000, puts the parameter before those that have none, lowest first; the others follow in the order in which they
+	// are listed. Zero is none.
+	Order uint32 `json:"order"`
+	// Choices are the values that a form lets a person pick from, at most 32, or none. The list is never nil.
+	Choices []CredentialChoice `json:"choices"`
 }
 
 // CredentialIssuerInput is an input that an issuer declares: a credential of the issuer's plugin that the host reads for the issuer when it
 // asks it for a lease, and that a credential of the issuer is made with one of for each input. Accepts are the types that the input takes,
-// as the issuer declares them.
+// as the issuer declares them. Title and Description, when the issuer states them, say in its words what the input is for.
 type CredentialIssuerInput struct {
 	Name    string   `json:"name"`
 	Accepts []string `json:"accepts"`
+	// Title is what a person calls the input, of at most 64 bytes.
+	Title string `json:"title"`
+	// Description is one line that says what the input is for, of at most 256 bytes.
+	Description string `json:"description"`
 }
 
 // CredentialIssuer is an issuer that a plugin that runs declares. Plugin is the plugin and Issuer the issuer within it, Produces the type
 // of the credentials that it makes, and Serving says whether the host serves it, which is whether a credential can be made of it now: of an
 // issuer that declares inputs, with a credential for each of them (Inputs, and CreateIssuedCredentialRequest.Inputs).
+//
+// Title, Description, Category and Icon are the issuer's presentation, in its plugin's words, as a type has it (CredentialTypeDeclaration),
+// and are empty when the plugin states none.
 type CredentialIssuer struct {
 	Plugin   string `json:"plugin"`
 	Issuer   string `json:"issuer"`
@@ -101,6 +124,14 @@ type CredentialIssuer struct {
 	Serving  bool   `json:"serving"`
 	// Reason is why the host does not serve the issuer, and is empty when it does.
 	Reason IssuerReason `json:"reason"`
+	// Title is what a person calls the issuer, of at most 64 bytes.
+	Title string `json:"title"`
+	// Description is one line that says what the issuer does, of at most 256 bytes.
+	Description string `json:"description"`
+	// Category is one of the SDK's closed list, or empty (CredentialTypeDeclaration.Category).
+	Category string `json:"category"`
+	// Icon is the ID of a glyph, or empty (CredentialTypeDeclaration.Icon).
+	Icon string `json:"icon"`
 	// Parameters are the typed parameters that the issuer declares, in the order in which it declares them: a credential of the issuer is
 	// made with a value for each that is required, and may be made with one for each of the others. The list is never nil.
 	Parameters []CredentialIssuerParameter `json:"parameters"`

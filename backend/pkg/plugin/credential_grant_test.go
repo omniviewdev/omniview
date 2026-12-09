@@ -480,7 +480,7 @@ func TestEveryTypeOfTheHostHasItsWordsInAQuestion(t *testing.T) {
 		credential.TypeBearer, credential.TypeBasic, credential.TypeX509, credential.TypeSSHKey, credential.TypeSSHCert,
 		credential.TypeOAuthTokenSet, credential.TypeOpaque, credential.TypeAWSCredentials,
 	} {
-		_, canonical := canonicalCredentialFields(id)
+		_, canonical := canonicalCredentialType(id)
 		require.True(t, canonical, id)
 		require.NotEqual(t, id, grantTypeTitle(id))
 	}

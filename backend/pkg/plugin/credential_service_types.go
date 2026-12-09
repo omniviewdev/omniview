@@ -130,8 +130,27 @@ const (
 	DeclarationsNone DeclarationsReason = "declares-nothing"
 )
 
-// CredentialFieldDeclaration is one field of a credential type that a user enters, with everything a form needs of it. The SDK's
-// declarations carry no label for a field and no display name for a type: a form names a field by Name and a type by its ID.
+// CredentialChoice is one value that a person may pick for a field, and the name that a form shows for it: a hint for a control, never
+// a check (the host checks no value against it).
+type CredentialChoice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// CredentialFieldGroup is a section of the form of a type: the name that its fields give in CredentialFieldDeclaration.Group, the
+// heading that a form shows, and whether it shows the section folded.
+type CredentialFieldGroup struct {
+	Name      string `json:"name"`
+	Title     string `json:"title"`
+	Collapsed bool   `json:"collapsed"`
+}
+
+// CredentialFieldDeclaration is one field of a credential type that a user enters, with everything a form needs of it.
+//
+// Label, Help, Placeholder, Group, Default, Order and Choices are the field's presentation: what a form shows for it, in the words of the
+// type's owner (CredentialTypeDeclaration.Origin). Each is empty when the owner states none, so that a form falls back to its own words,
+// and none is part of the material. A Placeholder is an example, never a value: a form does not submit or copy it. A secret or multiline
+// field has no Default and no Choices: the SDK refuses to declare them for one, and the host never tells them.
 type CredentialFieldDeclaration struct {
 	// Name is the name of the field in the material.
 	Name string `json:"name"`
@@ -146,22 +165,75 @@ type CredentialFieldDeclaration struct {
 	Multiline bool `json:"multiline"`
 	// MaxBytes is the most bytes of value that the host keeps of one field.
 	MaxBytes int `json:"maxBytes"`
+	// Label is what a form calls the field, of at most 64 bytes.
+	Label string `json:"label"`
+	// Help is one line that says what to enter, of at most 256 bytes.
+	Help string `json:"help"`
+	// Placeholder is an example of a value, of at most 128 bytes.
+	Placeholder string `json:"placeholder"`
+	// Group is the name of the CredentialFieldGroup of the type that the field is shown in, or empty.
+	Group string `json:"group"`
+	// Default is the value that a form starts the field with, of at most 256 bytes.
+	Default string `json:"default"`
+	// Order, from 1 to 1000, puts the field before the fields of its group that have none, lowest first; the others follow in the order
+	// in which they are listed. Zero is none.
+	Order uint32 `json:"order"`
+	// Choices are the values that a form lets a person pick from, at most 32, or none. The list is never nil.
+	Choices []CredentialChoice `json:"choices"`
 }
 
+// CredentialTypeOrigin says whose words the presentation of a type is.
+type CredentialTypeOrigin string
+
+const (
+	// CredentialTypeOriginCore: the type is one of the SDK's canonical types (the namespace "core"), and its presentation is the SDK's own
+	// English, which no plugin can change.
+	CredentialTypeOriginCore CredentialTypeOrigin = "core"
+	// CredentialTypeOriginPlugin: the plugin declared the type, and what it says of it is the plugin's text, to be shown beside the plugin's
+	// name.
+	CredentialTypeOriginPlugin CredentialTypeOrigin = "plugin"
+)
+
 // CredentialTypeDeclaration is a credential type that a user may enter for a plugin, with the fields of its schema: those that it
-// declares or inherits, merged as the SDK merges them.
+// declares or inherits, merged as the SDK merges them, a field that it repeats keeping the presentation that it does not state.
+//
+// Title, Description, Category, Icon and Groups are the presentation of the type itself, which a type does not inherit: it names the
+// type, and a subtype is another one. The text is plain (one line of printable UTF-8 with no angle bracket), which the SDK checked
+// when the plugin declared it, and is shown, never read as markup. Each is empty when the owner states none.
 type CredentialTypeDeclaration struct {
 	// ID is the type's ID, which CreateCredentialRequest names.
 	ID     string                       `json:"id"`
 	Fields []CredentialFieldDeclaration `json:"fields"`
+	// Origin says whose words the presentation is: the SDK's, for a canonical type, or the plugin's.
+	Origin CredentialTypeOrigin `json:"origin"`
+	// Owner is the plugin that declared the type, when Origin is CredentialTypeOriginPlugin, and is empty for a canonical type.
+	Owner string `json:"owner"`
+	// Title is what a person calls the type, of at most 64 bytes.
+	Title string `json:"title"`
+	// Description is one line that says what the type is for, of at most 256 bytes.
+	Description string `json:"description"`
+	// Category is one of the SDK's closed list ("token", "login", "certificate", "ssh", "cloud", "kubernetes", "database",
+	// "source-control", "other"), or empty.
+	Category string `json:"category"`
+	// Icon is the ID of a glyph (lowercase letters, digits and single hyphens), which a form maps to a picture of its own: an ID it does
+	// not know is no picture. It is never a URL or an image. It may be empty.
+	Icon string `json:"icon"`
+	// Groups are the sections of the form, in the order in which a form shows them: those of the type's base and its own, at most 8. The list
+	// is never nil.
+	Groups []CredentialFieldGroup `json:"groups"`
 }
 
 // CredentialSlotDeclaration is a slot that the plugin defines for each of its connections to be bound to a credential: the
-// name that SetCredentialBinding names, and the IDs of the types that it takes, exactly.
+// name that SetCredentialBinding names, and the IDs of the types that it takes, exactly. Title and Description, when the plugin states
+// them, say in its words what the slot is for, and are empty otherwise.
 type CredentialSlotDeclaration struct {
 	// Name is the slot's ID.
 	Name    string   `json:"name"`
 	Accepts []string `json:"accepts"`
+	// Title is what a person calls the slot, of at most 64 bytes.
+	Title string `json:"title"`
+	// Description is one line that says what the slot is for, of at most 256 bytes.
+	Description string `json:"description"`
 }
 
 // CredentialDeclarations is what a plugin declares of the credentials that a user enters for it and of the slots of its

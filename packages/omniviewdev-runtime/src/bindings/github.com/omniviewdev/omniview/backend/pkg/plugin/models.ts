@@ -491,6 +491,35 @@ export class CredentialChangedPayload {
 }
 
 /**
+ * CredentialChoice is one value that a person may pick for a field, and the name that a form shows for it: a hint for a control, never
+ * a check (the host checks no value against it).
+ */
+export class CredentialChoice {
+    "value": string;
+    "label": string;
+
+    /** Creates a new CredentialChoice instance. */
+    constructor($$source: Partial<CredentialChoice> = {}) {
+        if (!("value" in $$source)) {
+            this["value"] = "";
+        }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialChoice instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialChoice {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialChoice($$parsedSource as Partial<CredentialChoice>);
+    }
+}
+
+/**
  * CredentialDeclarations is what a plugin declares of the credentials that a user enters for it and of the slots of its
  * connections, as the plugin's bind pinned it. A plugin that is not loaded or that declares nothing has none: Reason says which,
  * and Types and Slots are empty. It is an answer, and not an error.
@@ -545,8 +574,12 @@ export class CredentialDeclarations {
 }
 
 /**
- * CredentialFieldDeclaration is one field of a credential type that a user enters, with everything a form needs of it. The SDK's
- * declarations carry no label for a field and no display name for a type: a form names a field by Name and a type by its ID.
+ * CredentialFieldDeclaration is one field of a credential type that a user enters, with everything a form needs of it.
+ * 
+ * Label, Help, Placeholder, Group, Default, Order and Choices are the field's presentation: what a form shows for it, in the words of the
+ * type's owner (CredentialTypeDeclaration.Origin). Each is empty when the owner states none, so that a form falls back to its own words,
+ * and none is part of the material. A Placeholder is an example, never a value: a form does not submit or copy it. A secret or multiline
+ * field has no Default and no Choices: the SDK refuses to declare them for one, and the host never tells them.
  */
 export class CredentialFieldDeclaration {
     /**
@@ -580,6 +613,42 @@ export class CredentialFieldDeclaration {
      */
     "maxBytes": number;
 
+    /**
+     * Label is what a form calls the field, of at most 64 bytes.
+     */
+    "label": string;
+
+    /**
+     * Help is one line that says what to enter, of at most 256 bytes.
+     */
+    "help": string;
+
+    /**
+     * Placeholder is an example of a value, of at most 128 bytes.
+     */
+    "placeholder": string;
+
+    /**
+     * Group is the name of the CredentialFieldGroup of the type that the field is shown in, or empty.
+     */
+    "group": string;
+
+    /**
+     * Default is the value that a form starts the field with, of at most 256 bytes.
+     */
+    "default": string;
+
+    /**
+     * Order, from 1 to 1000, puts the field before the fields of its group that have none, lowest first; the others follow in the order
+     * in which they are listed. Zero is none.
+     */
+    "order": number;
+
+    /**
+     * Choices are the values that a form lets a person pick from, at most 32, or none. The list is never nil.
+     */
+    "choices": CredentialChoice[];
+
     /** Creates a new CredentialFieldDeclaration instance. */
     constructor($$source: Partial<CredentialFieldDeclaration> = {}) {
         if (!("name" in $$source)) {
@@ -600,6 +669,27 @@ export class CredentialFieldDeclaration {
         if (!("maxBytes" in $$source)) {
             this["maxBytes"] = 0;
         }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("help" in $$source)) {
+            this["help"] = "";
+        }
+        if (!("placeholder" in $$source)) {
+            this["placeholder"] = "";
+        }
+        if (!("group" in $$source)) {
+            this["group"] = "";
+        }
+        if (!("default" in $$source)) {
+            this["default"] = "";
+        }
+        if (!("order" in $$source)) {
+            this["order"] = 0;
+        }
+        if (!("choices" in $$source)) {
+            this["choices"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -608,8 +698,45 @@ export class CredentialFieldDeclaration {
      * Creates a new CredentialFieldDeclaration instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialFieldDeclaration {
+        const $$createField12_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("choices" in $$parsedSource) {
+            $$parsedSource["choices"] = $$createField12_0($$parsedSource["choices"]);
+        }
         return new CredentialFieldDeclaration($$parsedSource as Partial<CredentialFieldDeclaration>);
+    }
+}
+
+/**
+ * CredentialFieldGroup is a section of the form of a type: the name that its fields give in CredentialFieldDeclaration.Group, the
+ * heading that a form shows, and whether it shows the section folded.
+ */
+export class CredentialFieldGroup {
+    "name": string;
+    "title": string;
+    "collapsed": boolean;
+
+    /** Creates a new CredentialFieldGroup instance. */
+    constructor($$source: Partial<CredentialFieldGroup> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("collapsed" in $$source)) {
+            this["collapsed"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new CredentialFieldGroup instance from a string or object.
+     */
+    static createFrom($$source: any = {}): CredentialFieldGroup {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new CredentialFieldGroup($$parsedSource as Partial<CredentialFieldGroup>);
     }
 }
 
@@ -681,7 +808,7 @@ export class CredentialInfo {
      * Creates a new CredentialInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialInfo {
-        const $$createField9_0 = $$createType13;
+        const $$createField9_0 = $$createType15;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("issued" in $$parsedSource) {
             $$parsedSource["issued"] = $$createField9_0($$parsedSource["issued"]);
@@ -748,7 +875,7 @@ export class CredentialIssuance {
         const $$createField2_0 = $$createType0;
         const $$createField3_0 = $$createType1;
         const $$createField4_0 = $$createType1;
-        const $$createField5_0 = $$createType14;
+        const $$createField5_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("parameters" in $$parsedSource) {
             $$parsedSource["parameters"] = $$createField2_0($$parsedSource["parameters"]);
@@ -770,6 +897,9 @@ export class CredentialIssuance {
  * CredentialIssuer is an issuer that a plugin that runs declares. Plugin is the plugin and Issuer the issuer within it, Produces the type
  * of the credentials that it makes, and Serving says whether the host serves it, which is whether a credential can be made of it now: of an
  * issuer that declares inputs, with a credential for each of them (Inputs, and CreateIssuedCredentialRequest.Inputs).
+ * 
+ * Title, Description, Category and Icon are the issuer's presentation, in its plugin's words, as a type has it (CredentialTypeDeclaration),
+ * and are empty when the plugin states none.
  */
 export class CredentialIssuer {
     "plugin": string;
@@ -781,6 +911,26 @@ export class CredentialIssuer {
      * Reason is why the host does not serve the issuer, and is empty when it does.
      */
     "reason": IssuerReason;
+
+    /**
+     * Title is what a person calls the issuer, of at most 64 bytes.
+     */
+    "title": string;
+
+    /**
+     * Description is one line that says what the issuer does, of at most 256 bytes.
+     */
+    "description": string;
+
+    /**
+     * Category is one of the SDK's closed list, or empty (CredentialTypeDeclaration.Category).
+     */
+    "category": string;
+
+    /**
+     * Icon is the ID of a glyph, or empty (CredentialTypeDeclaration.Icon).
+     */
+    "icon": string;
 
     /**
      * Parameters are the typed parameters that the issuer declares, in the order in which it declares them: a credential of the issuer is
@@ -811,6 +961,18 @@ export class CredentialIssuer {
         if (!("reason" in $$source)) {
             this["reason"] = IssuerReason.$zero;
         }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+        if (!("category" in $$source)) {
+            this["category"] = "";
+        }
+        if (!("icon" in $$source)) {
+            this["icon"] = "";
+        }
         if (!("parameters" in $$source)) {
             this["parameters"] = [];
         }
@@ -825,14 +987,14 @@ export class CredentialIssuer {
      * Creates a new CredentialIssuer instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialIssuer {
-        const $$createField5_0 = $$createType16;
-        const $$createField6_0 = $$createType18;
+        const $$createField9_0 = $$createType18;
+        const $$createField10_0 = $$createType20;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("parameters" in $$parsedSource) {
-            $$parsedSource["parameters"] = $$createField5_0($$parsedSource["parameters"]);
+            $$parsedSource["parameters"] = $$createField9_0($$parsedSource["parameters"]);
         }
         if ("inputs" in $$parsedSource) {
-            $$parsedSource["inputs"] = $$createField6_0($$parsedSource["inputs"]);
+            $$parsedSource["inputs"] = $$createField10_0($$parsedSource["inputs"]);
         }
         return new CredentialIssuer($$parsedSource as Partial<CredentialIssuer>);
     }
@@ -841,11 +1003,21 @@ export class CredentialIssuer {
 /**
  * CredentialIssuerInput is an input that an issuer declares: a credential of the issuer's plugin that the host reads for the issuer when it
  * asks it for a lease, and that a credential of the issuer is made with one of for each input. Accepts are the types that the input takes,
- * as the issuer declares them.
+ * as the issuer declares them. Title and Description, when the issuer states them, say in its words what the input is for.
  */
 export class CredentialIssuerInput {
     "name": string;
     "accepts": string[];
+
+    /**
+     * Title is what a person calls the input, of at most 64 bytes.
+     */
+    "title": string;
+
+    /**
+     * Description is one line that says what the input is for, of at most 256 bytes.
+     */
+    "description": string;
 
     /** Creates a new CredentialIssuerInput instance. */
     constructor($$source: Partial<CredentialIssuerInput> = {}) {
@@ -855,6 +1027,12 @@ export class CredentialIssuerInput {
         if (!("accepts" in $$source)) {
             this["accepts"] = [];
         }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
 
         Object.assign(this, $$source);
     }
@@ -863,7 +1041,7 @@ export class CredentialIssuerInput {
      * Creates a new CredentialIssuerInput instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialIssuerInput {
-        const $$createField1_0 = $$createType19;
+        const $$createField1_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accepts" in $$parsedSource) {
             $$parsedSource["accepts"] = $$createField1_0($$parsedSource["accepts"]);
@@ -874,7 +1052,9 @@ export class CredentialIssuerInput {
 
 /**
  * CredentialIssuerParameter is a typed parameter that an issuer declares: a value that the user gives when a credential is made of the
- * issuer, which the host passes to the issuer with every lease that it asks for. It is the issuer's own text.
+ * issuer, which the host passes to the issuer with every lease that it asks for. It is the issuer's own text. Label, Help, Placeholder,
+ * Default, Order and Choices are its presentation, as a field of a type has it (CredentialFieldDeclaration), and are empty when the issuer
+ * states none; a parameter is never secret or multiline and has no group, so a form may start it from its Default and offer its Choices.
  */
 export class CredentialIssuerParameter {
     "name": string;
@@ -884,6 +1064,38 @@ export class CredentialIssuerParameter {
      * Format is the issuer's hint of what the value is like, such as a duration. It is not checked, and may be empty.
      */
     "format": string;
+
+    /**
+     * Label is what a form calls the parameter, of at most 64 bytes.
+     */
+    "label": string;
+
+    /**
+     * Help is one line that says what to enter, of at most 256 bytes.
+     */
+    "help": string;
+
+    /**
+     * Placeholder is an example of a value, of at most 128 bytes: never a value that a form submits.
+     */
+    "placeholder": string;
+
+    /**
+     * Default is the value that a form starts the parameter with, of at most 256 bytes. The host does not supply it for a person who leaves
+     * the parameter out.
+     */
+    "default": string;
+
+    /**
+     * Order, from 1 to 1000, puts the parameter before those that have none, lowest first; the others follow in the order in which they
+     * are listed. Zero is none.
+     */
+    "order": number;
+
+    /**
+     * Choices are the values that a form lets a person pick from, at most 32, or none. The list is never nil.
+     */
+    "choices": CredentialChoice[];
 
     /** Creates a new CredentialIssuerParameter instance. */
     constructor($$source: Partial<CredentialIssuerParameter> = {}) {
@@ -896,6 +1108,24 @@ export class CredentialIssuerParameter {
         if (!("format" in $$source)) {
             this["format"] = "";
         }
+        if (!("label" in $$source)) {
+            this["label"] = "";
+        }
+        if (!("help" in $$source)) {
+            this["help"] = "";
+        }
+        if (!("placeholder" in $$source)) {
+            this["placeholder"] = "";
+        }
+        if (!("default" in $$source)) {
+            this["default"] = "";
+        }
+        if (!("order" in $$source)) {
+            this["order"] = 0;
+        }
+        if (!("choices" in $$source)) {
+            this["choices"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -904,7 +1134,11 @@ export class CredentialIssuerParameter {
      * Creates a new CredentialIssuerParameter instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialIssuerParameter {
+        const $$createField8_0 = $$createType13;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("choices" in $$parsedSource) {
+            $$parsedSource["choices"] = $$createField8_0($$parsedSource["choices"]);
+        }
         return new CredentialIssuerParameter($$parsedSource as Partial<CredentialIssuerParameter>);
     }
 }
@@ -1011,7 +1245,8 @@ export class CredentialPrivilegeTier {
 
 /**
  * CredentialSlotDeclaration is a slot that the plugin defines for each of its connections to be bound to a credential: the
- * name that SetCredentialBinding names, and the IDs of the types that it takes, exactly.
+ * name that SetCredentialBinding names, and the IDs of the types that it takes, exactly. Title and Description, when the plugin states
+ * them, say in its words what the slot is for, and are empty otherwise.
  */
 export class CredentialSlotDeclaration {
     /**
@@ -1019,6 +1254,16 @@ export class CredentialSlotDeclaration {
      */
     "name": string;
     "accepts": string[];
+
+    /**
+     * Title is what a person calls the slot, of at most 64 bytes.
+     */
+    "title": string;
+
+    /**
+     * Description is one line that says what the slot is for, of at most 256 bytes.
+     */
+    "description": string;
 
     /** Creates a new CredentialSlotDeclaration instance. */
     constructor($$source: Partial<CredentialSlotDeclaration> = {}) {
@@ -1028,6 +1273,12 @@ export class CredentialSlotDeclaration {
         if (!("accepts" in $$source)) {
             this["accepts"] = [];
         }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
 
         Object.assign(this, $$source);
     }
@@ -1036,7 +1287,7 @@ export class CredentialSlotDeclaration {
      * Creates a new CredentialSlotDeclaration instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialSlotDeclaration {
-        const $$createField1_0 = $$createType19;
+        const $$createField1_0 = $$createType21;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("accepts" in $$parsedSource) {
             $$parsedSource["accepts"] = $$createField1_0($$parsedSource["accepts"]);
@@ -1172,7 +1423,11 @@ export class CredentialTargetClaim {
 
 /**
  * CredentialTypeDeclaration is a credential type that a user may enter for a plugin, with the fields of its schema: those that it
- * declares or inherits, merged as the SDK merges them.
+ * declares or inherits, merged as the SDK merges them, a field that it repeats keeping the presentation that it does not state.
+ * 
+ * Title, Description, Category, Icon and Groups are the presentation of the type itself, which a type does not inherit: it names the
+ * type, and a subtype is another one. The text is plain (one line of printable UTF-8 with no angle bracket), which the SDK checked
+ * when the plugin declared it, and is shown, never read as markup. Each is empty when the owner states none.
  */
 export class CredentialTypeDeclaration {
     /**
@@ -1180,6 +1435,44 @@ export class CredentialTypeDeclaration {
      */
     "id": string;
     "fields": CredentialFieldDeclaration[];
+
+    /**
+     * Origin says whose words the presentation is: the SDK's, for a canonical type, or the plugin's.
+     */
+    "origin": CredentialTypeOrigin;
+
+    /**
+     * Owner is the plugin that declared the type, when Origin is CredentialTypeOriginPlugin, and is empty for a canonical type.
+     */
+    "owner": string;
+
+    /**
+     * Title is what a person calls the type, of at most 64 bytes.
+     */
+    "title": string;
+
+    /**
+     * Description is one line that says what the type is for, of at most 256 bytes.
+     */
+    "description": string;
+
+    /**
+     * Category is one of the SDK's closed list ("token", "login", "certificate", "ssh", "cloud", "kubernetes", "database",
+     * "source-control", "other"), or empty.
+     */
+    "category": string;
+
+    /**
+     * Icon is the ID of a glyph (lowercase letters, digits and single hyphens), which a form maps to a picture of its own: an ID it does
+     * not know is no picture. It is never a URL or an image. It may be empty.
+     */
+    "icon": string;
+
+    /**
+     * Groups are the sections of the form, in the order in which a form shows them: those of the type's base and its own, at most 8. The list
+     * is never nil.
+     */
+    "groups": CredentialFieldGroup[];
 
     /** Creates a new CredentialTypeDeclaration instance. */
     constructor($$source: Partial<CredentialTypeDeclaration> = {}) {
@@ -1189,6 +1482,27 @@ export class CredentialTypeDeclaration {
         if (!("fields" in $$source)) {
             this["fields"] = [];
         }
+        if (!("origin" in $$source)) {
+            this["origin"] = CredentialTypeOrigin.$zero;
+        }
+        if (!("owner" in $$source)) {
+            this["owner"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("description" in $$source)) {
+            this["description"] = "";
+        }
+        if (!("category" in $$source)) {
+            this["category"] = "";
+        }
+        if (!("icon" in $$source)) {
+            this["icon"] = "";
+        }
+        if (!("groups" in $$source)) {
+            this["groups"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -1197,14 +1511,40 @@ export class CredentialTypeDeclaration {
      * Creates a new CredentialTypeDeclaration instance from a string or object.
      */
     static createFrom($$source: any = {}): CredentialTypeDeclaration {
-        const $$createField1_0 = $$createType21;
+        const $$createField1_0 = $$createType23;
+        const $$createField8_0 = $$createType25;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("fields" in $$parsedSource) {
             $$parsedSource["fields"] = $$createField1_0($$parsedSource["fields"]);
         }
+        if ("groups" in $$parsedSource) {
+            $$parsedSource["groups"] = $$createField8_0($$parsedSource["groups"]);
+        }
         return new CredentialTypeDeclaration($$parsedSource as Partial<CredentialTypeDeclaration>);
     }
 }
+
+/**
+ * CredentialTypeOrigin says whose words the presentation of a type is.
+ */
+export enum CredentialTypeOrigin {
+    /**
+     * The Go zero value for the underlying type of the enum.
+     */
+    $zero = "",
+
+    /**
+     * CredentialTypeOriginCore: the type is one of the SDK's canonical types (the namespace "core"), and its presentation is the SDK's own
+     * English, which no plugin can change.
+     */
+    CredentialTypeOriginCore = "core",
+
+    /**
+     * CredentialTypeOriginPlugin: the plugin declared the type, and what it says of it is the plugin's text, to be shown beside the plugin's
+     * name.
+     */
+    CredentialTypeOriginPlugin = "plugin",
+};
 
 /**
  * DeclarationsReason says why a plugin has no declarations to show.
@@ -1568,7 +1908,7 @@ export class LoadPluginOptions {
      * Creates a new LoadPluginOptions instance from a string or object.
      */
     static createFrom($$source: any = {}): LoadPluginOptions {
-        const $$createField2_0 = $$createType23;
+        const $$createField2_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("ExistingState" in $$parsedSource) {
             $$parsedSource["ExistingState"] = $$createField2_0($$parsedSource["ExistingState"]);
@@ -1709,7 +2049,7 @@ export class MarketplaceReleaseHistory {
      * Creates a new MarketplaceReleaseHistory instance from a string or object.
      */
     static createFrom($$source: any = {}): MarketplaceReleaseHistory {
-        const $$createField0_0 = $$createType25;
+        const $$createField0_0 = $$createType29;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("versions" in $$parsedSource) {
             $$parsedSource["versions"] = $$createField0_0($$parsedSource["versions"]);
@@ -1813,7 +2153,7 @@ export class PluginReleaseState {
      * Creates a new PluginReleaseState instance from a string or object.
      */
     static createFrom($$source: any = {}): PluginReleaseState {
-        const $$createField2_0 = $$createType27;
+        const $$createField2_0 = $$createType31;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("channels" in $$parsedSource) {
             $$parsedSource["channels"] = $$createField2_0($$parsedSource["channels"]);
@@ -2098,7 +2438,7 @@ export class UnloadedPayload {
      * Creates a new UnloadedPayload instance from a string or object.
      */
     static createFrom($$source: any = {}): UnloadedPayload {
-        const $$createField2_0 = $$createType29;
+        const $$createField2_0 = $$createType33;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("incompatibility" in $$parsedSource) {
             $$parsedSource["incompatibility"] = $$createField2_0($$parsedSource["incompatibility"]);
@@ -2176,21 +2516,25 @@ const $$createType8 = CredentialTypeDeclaration.createFrom;
 const $$createType9 = $Create.Array($$createType8);
 const $$createType10 = CredentialSlotDeclaration.createFrom;
 const $$createType11 = $Create.Array($$createType10);
-const $$createType12 = CredentialIssuance.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);
-const $$createType14 = IssuedLease.createFrom;
-const $$createType15 = CredentialIssuerParameter.createFrom;
-const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = CredentialIssuerInput.createFrom;
+const $$createType12 = CredentialChoice.createFrom;
+const $$createType13 = $Create.Array($$createType12);
+const $$createType14 = CredentialIssuance.createFrom;
+const $$createType15 = $Create.Nullable($$createType14);
+const $$createType16 = IssuedLease.createFrom;
+const $$createType17 = CredentialIssuerParameter.createFrom;
 const $$createType18 = $Create.Array($$createType17);
-const $$createType19 = $Create.Array($Create.Any);
-const $$createType20 = CredentialFieldDeclaration.createFrom;
-const $$createType21 = $Create.Array($$createType20);
-const $$createType22 = types$0.PluginStateRecord.createFrom;
-const $$createType23 = $Create.Nullable($$createType22);
-const $$createType24 = registry$0.VersionInfo.createFrom;
+const $$createType19 = CredentialIssuerInput.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = $Create.Array($Create.Any);
+const $$createType22 = CredentialFieldDeclaration.createFrom;
+const $$createType23 = $Create.Array($$createType22);
+const $$createType24 = CredentialFieldGroup.createFrom;
 const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = registry$1.PluginChannel.createFrom;
-const $$createType27 = $Create.Array($$createType26);
-const $$createType28 = types$0.Incompatibility.createFrom;
-const $$createType29 = $Create.Nullable($$createType28);
+const $$createType26 = types$0.PluginStateRecord.createFrom;
+const $$createType27 = $Create.Nullable($$createType26);
+const $$createType28 = registry$0.VersionInfo.createFrom;
+const $$createType29 = $Create.Array($$createType28);
+const $$createType30 = registry$1.PluginChannel.createFrom;
+const $$createType31 = $Create.Array($$createType30);
+const $$createType32 = types$0.Incompatibility.createFrom;
+const $$createType33 = $Create.Nullable($$createType32);
