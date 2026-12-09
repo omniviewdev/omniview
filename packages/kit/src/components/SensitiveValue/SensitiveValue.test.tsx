@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
-import { Activity, Profiler, StrictMode, type ReactElement } from 'react';
+import { Activity, Profiler, StrictMode, useLayoutEffect, type ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cssRules, declarationsOf } from '../../../scripts/cssRules.ts';
 import { SensitiveValue, type SensitiveValueProps } from './SensitiveValue';
@@ -649,6 +649,212 @@ describe('SensitiveValue copy', () => {
     expect(everything()).not.toContain(btoa(SENTINEL));
     await press(`Copy ${NAME}`);
     expect(writeText).toHaveBeenCalledWith(SENTINEL);
+  });
+});
+
+/** A component that notes when a commit that it is in has reached its layout phase. */
+function Layout({ onCommit }: { readonly onCommit: () => void }) {
+  useLayoutEffect(() => {
+    onCommit();
+  });
+  return null;
+}
+
+describe('SensitiveValue review: what the value was read for', () => {
+  it('covers a value that is shown when the part is given another label, in the render that carries it: it was read for a name that is gone', async () => {
+    const { rerender } = render(covered());
+    await press(`Reveal ${NAME}`);
+    expect(occurrences(everything())).toBe(1);
+    rerender(covered({ label: 'API_TOKEN' }));
+    await settle();
+    expect(occurrences(everything())).toBe(0);
+    expect(screen.getByRole('img', { name: 'API_TOKEN, hidden' })).toBeTruthy();
+  });
+
+  it('drops a read that was out when the label changed, and cancels it', async () => {
+    const pending = gate<string>();
+    const signals: AbortSignal[] = [];
+    const reveal = async (signal: AbortSignal) => {
+      signals.push(signal);
+      return pending.promise;
+    };
+    const { rerender } = render(covered({ reveal }));
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    rerender(covered({ reveal, label: 'API_TOKEN' }));
+    await settle();
+    await act(async () => {
+      pending.resolve(SENTINEL);
+      await Promise.resolve();
+    });
+    await settle();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(occurrences(everything())).toBe(0);
+    expect(screen.getByRole('img', { name: 'API_TOKEN, hidden' })).toBeTruthy();
+  });
+});
+
+describe('SensitiveValue review: covered inside the commit', () => {
+  it('has covered the value and cancelled its read by the end of the commit that carries a new key, before a passive effect has run: a press cannot land between the two and be lost', async () => {
+    const signals: AbortSignal[] = [];
+    const seen: boolean[] = [];
+    const reveal = async (signal: AbortSignal) => {
+      signals.push(signal);
+      return new Promise<string>(() => undefined);
+    };
+    const tree = (resetKey: string) => (
+      <>
+        <SensitiveValue label={NAME} reveal={reveal} resetKey={resetKey} />
+        <Layout
+          onCommit={() => {
+            seen.push(signals[0]?.aborted === true);
+          }}
+        />
+      </>
+    );
+    const { rerender } = render(tree('v1'));
+    fireEvent.click(toggle(`Reveal ${NAME}`));
+    await settle();
+    seen.length = 0;
+    rerender(tree('v2'));
+    expect(seen[0]).toBe(true);
+  });
+
+  it('blanks the field that held the value as soon as its page is hidden: a page that is not rendered again until the browser is idle does not keep the value in its tree meanwhile', async () => {
+    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered()}</Activity>;
+    const { rerender } = render(page(true));
+    await press(`Reveal ${NAME}`);
+    const field = screen.getByRole('textbox', { name: NAME });
+    expect(field.textContent).toBe(SENTINEL);
+    rerender(page(false));
+    await settle();
+    expect(field.textContent).toBe('');
+  });
+});
+
+describe('SensitiveValue review: the focus', () => {
+  it('hands the focus to the toggle when a new key covers the value while the field has it: it does not fall to the page', async () => {
+    const { rerender } = render(covered());
+    await press(`Reveal ${NAME}`);
+    const button = toggle(`Hide ${NAME}`);
+    const field = screen.getByRole('textbox', { name: NAME });
+    field.focus();
+    expect(document.activeElement).toBe(field);
+    rerender(covered({ resetKey: 'v2' }));
+    await settle();
+    expect(toggle(`Reveal ${NAME}`)).toBe(button);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('hands it to the toggle when Copy has it, too', async () => {
+    const { rerender } = render(covered());
+    await press(`Reveal ${NAME}`);
+    toggle(`Copy ${NAME}`).focus();
+    rerender(covered({ resetKey: 'v2' }));
+    await settle();
+    expect(document.activeElement).toBe(toggle(`Reveal ${NAME}`));
+  });
+
+  it('leaves the focus where it is when the value is covered while something else has it', async () => {
+    const { rerender } = render(
+      <>
+        <input aria-label="elsewhere" />
+        {covered()}
+      </>,
+    );
+    await press(`Reveal ${NAME}`);
+    const other = screen.getByLabelText('elsewhere');
+    other.focus();
+    rerender(
+      <>
+        <input aria-label="elsewhere" />
+        {covered({ resetKey: 'v2' })}
+      </>,
+    );
+    await settle();
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('does not reach for the focus when the part leaves or its page is hidden: the toggle goes with it, and a tip must not open for it', async () => {
+    const page = (shown: boolean) => <Activity mode={shown ? 'visible' : 'hidden'}>{covered()}</Activity>;
+    const { rerender, unmount } = render(page(true));
+    await press(`Reveal ${NAME}`);
+    screen.getByRole('textbox', { name: NAME }).focus();
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    rerender(page(false));
+    await settle();
+    expect(focus).not.toHaveBeenCalled();
+    rerender(page(true));
+    await settle();
+    await press(`Reveal ${NAME}`);
+    screen.getByRole('textbox', { name: NAME }).focus();
+    focus.mockClear();
+    unmount();
+    expect(focus).not.toHaveBeenCalled();
+  });
+});
+
+describe('SensitiveValue review: a second copy', () => {
+  it('says Copied again for a second copy and counts its moment from that copy: the live region changes, and the glyph stays for the whole moment', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    clipboard(async () => undefined);
+    render(covered());
+    await press(`Reveal ${NAME}`);
+    const status = screen.getByRole('status');
+    await press(`Copy ${NAME}`);
+    expect(status.textContent).toBe('Copied');
+    const changes = new MutationObserver(() => undefined);
+    changes.observe(status, { childList: true, characterData: true, subtree: true });
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+      await Promise.resolve();
+    });
+    await press(`Copy ${NAME}`);
+    expect(changes.takeRecords().length).toBeGreaterThan(0);
+    expect(status.textContent.trim()).toBe('Copied');
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+      await Promise.resolve();
+    });
+    expect(toggle(`Copy ${NAME}`).querySelector('[data-ov-glyph="check"]')).not.toBeNull();
+    await act(async () => {
+      vi.advanceTimersByTime(1500);
+      await Promise.resolve();
+    });
+    expect(toggle(`Copy ${NAME}`).querySelector('[data-ov-glyph="copy"]')).not.toBeNull();
+    expect(status.textContent).toBe('');
+    changes.disconnect();
+  });
+});
+
+describe('SensitiveValue review: gaps in what is pinned', () => {
+  it('can still hide a value that is shown when the reason Reveal cannot run arrives: a value is never trapped on the screen', async () => {
+    const { rerender } = render(covered());
+    await press(`Reveal ${NAME}`);
+    rerender(covered({ unavailable: 'No access' }));
+    await settle();
+    expect(toggle(`Hide ${NAME}`).getAttribute('aria-disabled')).toBeNull();
+    await press(`Hide ${NAME}`);
+    expect(occurrences(everything())).toBe(0);
+    expect(toggle(`Reveal ${NAME}`).getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('says nothing when the value was covered by a new key before the clipboard answered', async () => {
+    const written = gate<void>();
+    clipboard(async () => written.promise);
+    const { rerender } = render(covered());
+    await press(`Reveal ${NAME}`);
+    fireEvent.click(toggle(`Copy ${NAME}`));
+    await settle();
+    rerender(covered({ resetKey: 'v2' }));
+    await settle();
+    await act(async () => {
+      written.resolve();
+      await Promise.resolve();
+    });
+    await settle();
+    expect(screen.getByRole('status').textContent).toBe('');
+    expect(root().getAttribute('data-ov-state')).toBe('covered');
   });
 });
 

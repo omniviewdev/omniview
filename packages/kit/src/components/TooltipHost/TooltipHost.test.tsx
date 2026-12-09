@@ -1,6 +1,7 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { Profiler, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SensitiveValue } from '../SensitiveValue';
 import { TooltipHost } from './TooltipHost';
 import { GAP, MARGIN } from './placement';
 import { tip } from './tip';
@@ -1253,5 +1254,86 @@ describe('TooltipHost', () => {
       expect(document.documentElement.getAttribute('style')).toBeNull();
       expect([...document.documentElement.style].filter((property) => property.startsWith('--'))).toEqual([]);
     });
+  });
+});
+
+describe('a part that holds a value the page keeps only while it is asked for', () => {
+  const SECRET = 'zq7-sentinel-4f91c2';
+  const cut = (target: Element | undefined) => {
+    const element = defined(target);
+    Object.defineProperty(element, 'scrollWidth', { configurable: true, value: 140 });
+    Object.defineProperty(element, 'clientWidth', { configurable: true, value: 100 });
+  };
+
+  it('says nothing for a clipping element that holds a part marked sensitive, though its text is cut: what it shows could be the value', () => {
+    mount(
+      <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+        <span data-ov-sensitive="">{SECRET}</span>
+      </span>,
+    );
+    const clip = document.querySelector('[data-ov-clip]');
+    cut(clip as Element);
+    hover(clip as Element, 1000);
+    expect(isOpen()).toBe(false);
+    expect(host().textContent).toBe('');
+  });
+
+  it('says nothing for a clipping element that is inside such a part', () => {
+    mount(
+      <span data-ov-sensitive="">
+        <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+          {SECRET}
+        </span>
+      </span>,
+    );
+    const clip = document.querySelector('[data-ov-clip]');
+    cut(clip as Element);
+    hover(clip as Element, 1000);
+    expect(isOpen()).toBe(false);
+    expect(host().textContent).toBe('');
+  });
+
+  it('still says the name that a caller gave a clipping element that holds such a part: the name is the caller’s words, not what the element shows', () => {
+    mount(
+      <span data-ov-clip="" data-ov-full="API token" style={{ overflow: 'hidden' }}>
+        <span data-ov-sensitive="">{SECRET}</span>
+      </span>,
+    );
+    const clip = document.querySelector('[data-ov-clip]');
+    cut(clip as Element);
+    hover(clip as Element);
+    expect(isOpen()).toBe(true);
+    expect(host().textContent).toBe('API token');
+  });
+
+  it('leaves no text in the page when a tip closes', () => {
+    mount(<button type="button" {...tip('Reveal DB_PASSWORD')}>x</button>);
+    const trigger = document.querySelector('button');
+    hover(trigger as Element);
+    expect(host().textContent).toBe('Reveal DB_PASSWORD');
+    leave(trigger as Element);
+    expect(isOpen()).toBe(false);
+    expect(host().textContent).toBe('');
+  });
+
+  it('does not copy a value that is shown out of the part that holds it, and the page holds none of it after Hide', async () => {
+    mount(
+      <span data-ov-clip="" style={{ overflow: 'hidden' }}>
+        <SensitiveValue label="DB_PASSWORD" size={32} reveal={async () => SECRET} resetKey="v1" />
+      </span>,
+    );
+    fireEvent.click(document.querySelector('button[aria-label="Reveal DB_PASSWORD"]') as Element);
+    await flush();
+    await flush();
+    await flush();
+    const field = document.querySelector('[data-ov-part="value"]');
+    expect(field?.textContent).toBe(SECRET);
+    cut(document.querySelector('[data-ov-clip]') as Element);
+    hover(field as Element);
+    expect(isOpen()).toBe(false);
+    expect(host().textContent).toBe('');
+    fireEvent.click(document.querySelector('button[aria-label="Hide DB_PASSWORD"]') as Element);
+    await flush();
+    expect(document.documentElement.outerHTML.split(SECRET).length - 1).toBe(0);
   });
 });
