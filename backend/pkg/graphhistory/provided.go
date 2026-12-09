@@ -25,9 +25,10 @@ type registration struct {
 var provided registration
 
 // graph-history: remove at publication
-// Provide registers the function that opens the graph history a build includes. A build that includes one adds a
-// file to package main that calls Provide from an init function; a build without one never calls it. It panics when
-// called twice or with nil, because either is a mistake of the build and no run of the host can recover from it.
+// Provide registers the function that opens the graph history a build includes. A build that includes one links a
+// package that calls Provide from an init function: the build adds a blank import of that package to package main from
+// outside the tree (scripts/hostmod and docs/development-native-toolchain.md), and a build without one never calls it. It
+// panics when called twice or with nil, because either is a mistake of the build and no run of the host can recover from it.
 func Provide(open Opener) {
 	if open == nil {
 		panic("graphhistory: Provide needs an opener")

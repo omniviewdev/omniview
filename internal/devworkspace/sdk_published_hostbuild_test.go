@@ -36,10 +36,18 @@ const overrideMod, overrideSum = %q, %q
 func main() {
 	root := flag.String("root", ".", "")
 	output := flag.String("output-directory", "", "")
+	link := flag.Bool("link-history-provider", false, "")
+	verify := flag.String("verify-binary", "", "")
 	format := flag.String("format", "modfile", "")
 	flag.Parse()
 	if err := os.WriteFile(filepath.Join(filepath.Dir(*root), "hostmod.ran"), nil, 0o600); err != nil {
 		panic(err)
+	}
+	if *verify != "" {
+		if err := os.WriteFile("hostmod.verified", []byte(*verify), 0o600); err != nil {
+			panic(err)
+		}
+		return
 	}
 	mod, err := os.ReadFile(filepath.Join(*root, "go.mod"))
 	if err != nil {
@@ -55,11 +63,18 @@ func main() {
 	if overrideSum != "" {
 		sum = []byte(overrideSum)
 	}
-	modfile := filepath.Join(*output, "host.mod")
+	stem := "host"
+	if *link && os.Getenv("OMNIVIEW_HISTORY_PROVIDER_DIR") != "" {
+		stem = "history-provider"
+		if err := os.WriteFile(filepath.Join(*output, stem+".overlay.json"), []byte("{\"Replace\":{}}"), 0o600); err != nil {
+			panic(err)
+		}
+	}
+	modfile := filepath.Join(*output, stem+".mod")
 	if err := os.WriteFile(modfile, mod, 0o600); err != nil {
 		panic(err)
 	}
-	if err := os.WriteFile(filepath.Join(*output, "host.sum"), sum, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(*output, stem+".sum"), sum, 0o600); err != nil {
 		panic(err)
 	}
 	if *format != "json" {
@@ -243,4 +258,39 @@ func TestPublishedHostBuildRefusesAGoEnvironmentFileGOFLAGS(t *testing.T) {
 	require.False(t, f.hostmodRan())
 	f.requireNoCompile(t)
 	require.FileExists(t, file)
+}
+
+// With a history provider named in the environment, the host build asks hostmod to link it, compiles with the module file hostmod prints
+// and the overlay that sits beside it, and has hostmod check that the binary links the provider. Without one it does none of that.
+func TestPublishedHostBuildLinksTheHistoryProviderTheEnvironmentNames(t *testing.T) {
+	for _, named := range []bool{true, false} {
+		t.Run(map[bool]string{true: "a provider is named", false: "none is named"}[named], func(t *testing.T) {
+			provider := ""
+			if named {
+				provider = t.TempDir()
+			}
+			t.Setenv("OMNIVIEW_HISTORY_PROVIDER_DIR", provider)
+			env := newPubEnv(t)
+			f := env.hostFixture("", "")
+
+			require.NoError(t, f.build())
+
+			builds := pubInvocationsOf(t, f.goLog, "build")
+			require.Len(t, builds, 1)
+			runs := pubInvocationsOf(t, f.goLog, "run")
+			require.NotEmpty(t, runs)
+			require.Contains(t, runs[0], "--link-history-provider", "hostmod decides from the environment; the build always asks")
+			if named {
+				require.Regexp(t, `-modfile=\S*/toolsrc/hostmod/history-provider\.mod -overlay=\S*/toolsrc/hostmod/history-provider\.overlay\.json`, builds[0])
+				require.Len(t, runs, 2)
+				require.Regexp(t, `--verify-binary \S+/Omniview-server$`, runs[1])
+				require.FileExists(t, filepath.Join(f.host, "hostmod.verified"))
+				return
+			}
+			require.Regexp(t, `-modfile=\S*/toolsrc/hostmod/host\.mod`, builds[0])
+			require.NotContains(t, builds[0], "-overlay")
+			require.Len(t, runs, 1)
+			require.NoFileExists(t, filepath.Join(f.host, "hostmod.verified"))
+		})
+	}
 }

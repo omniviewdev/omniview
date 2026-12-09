@@ -472,7 +472,7 @@ func (s *workspaceSupervisor) graph(ctx context.Context) (*BuildGraph, error) {
 	}
 	return s.manager.NewBuildGraph(ctx, s.workspace.Manifest.WorkspaceID, BuildOptions{
 		Generation: s.generation, GoBuildCacheDirectory: s.goBuildCache, VerifySDK: s.sdkVerifier(), ObserveSDK: s.observeSDK, DowngradeSDK: s.downgradeSDK,
-		HostBuild: s.buildHost, HostVariant: s.hostVariant(), HostOutput: s.hostOutput(), ReuseHost: s.reuseHost,
+		HostBuild: s.buildHost, HostVariant: s.hostVariant(), HostOutput: s.hostOutput(), ReuseHost: s.hostReuse(),
 		Bindings: func(ctx context.Context, host, outputDirectory string) (resultErr error) {
 			hostModOutput, prepareErr := prepareStableHostModTree(s.workspace, s.generation)
 			if prepareErr != nil {
@@ -606,6 +606,7 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 		return err
 	}
 	hostmod := []string{"run", "./scripts/hostmod/main.go", "--root", host, "--output-directory", hostModOutput.Directory}
+	hostmod = append(hostmod, "--link-history-provider")
 	if !published {
 		hostmod = append(hostmod, "--sdk-source", sdkDirectory)
 	}
@@ -619,7 +620,8 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 	if err = json.Unmarshal(raw, &hostModule); err != nil {
 		return err
 	}
-	if hostModule.Modfile != filepath.Join(hostModOutput.Directory, "host.mod") {
+	linked := hostModule.Modfile == filepath.Join(hostModOutput.Directory, linkedModfileName)
+	if !linked && hostModule.Modfile != filepath.Join(hostModOutput.Directory, plainModfileName) {
 		return fmt.Errorf("host module preparation returned no owned effective modfile")
 	}
 	verify := s.sdkVerifier()
@@ -704,6 +706,10 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 		}
 	}()
 	build := []string{"build", "-modfile=" + hostModule.Modfile}
+	if linked {
+		// The overlay that adds the import of the history provider sits beside its module file, under the same stem.
+		build = append(build, "-overlay="+strings.TrimSuffix(hostModule.Modfile, ".mod")+".overlay.json")
+	}
 	if published {
 		// Never the repository's vendor tree, never an implicit module edit.
 		build = append(build, "-mod=readonly")
@@ -711,6 +717,11 @@ func (s *workspaceSupervisor) buildHost(ctx context.Context, request HostBuildRe
 	build = append(build, "-tags="+hostUITags(tags), "-buildvcs=false", "-ldflags=-X github.com/omniviewdev/omniview/internal/instance.buildChannel=local", "-o", binary, ".")
 	if _, err = s.runLaunchCommand(ctx, host, env, s.output, "go", build...); err != nil {
 		return err
+	}
+	if linked {
+		if _, err = s.runLaunchCommand(ctx, host, env, s.output, "go", "run", "./scripts/hostmod/main.go", "--verify-binary", binary); err != nil {
+			return err
+		}
 	}
 	after, err := observe(ctx)
 	if err != nil {
@@ -756,7 +767,11 @@ func (s *workspaceSupervisor) hostVariant() string {
 	if runtimeKind == "" {
 		runtimeKind = PluginRuntimeManaged
 	}
-	return fmt.Sprintf("mode=%s mcp=%t plugins=%s platform=%s/%s", s.options.Mode, s.options.MCP, runtimeKind, runtime.GOOS, runtime.GOARCH)
+	variant := fmt.Sprintf("mode=%s mcp=%t plugins=%s platform=%s/%s", s.options.Mode, s.options.MCP, runtimeKind, runtime.GOOS, runtime.GOARCH)
+	if provider, _ := historyProviderBuild(s.historyProviderEnvironment()); provider != "" {
+		variant += " history-provider=" + provider
+	}
+	return variant
 }
 
 // hostExecutable is the go build output name inside the host output tree.
@@ -806,6 +821,15 @@ func (s *workspaceSupervisor) reuseHost(_ context.Context, sdk devsdk.Identity) 
 	s.binary = binary
 	s.mu.Unlock()
 	return nil
+}
+
+// hostReuse is what the build graph asks to adopt an unchanged host: reuseHost, except for a host that links a history provider the graph
+// cannot fingerprint, which it builds again.
+func (s *workspaceSupervisor) hostReuse() func(context.Context, devsdk.Identity) error {
+	if _, adoptable := historyProviderBuild(s.historyProviderEnvironment()); !adoptable {
+		return func(context.Context, devsdk.Identity) error { return errHistoryProviderUnfingerprinted }
+	}
+	return s.reuseHost
 }
 
 func (s *workspaceSupervisor) seed(ctx context.Context) error {

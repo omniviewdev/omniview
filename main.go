@@ -284,6 +284,10 @@ func (c auditStartupCheck) verifyServiceTypes(registered ...any) {
 func main() {
 	// The environment the host was launched with, before the host adds to it: a terminal's shell starts from it. The first statement of main (main_launch_environment_test.go).
 	shellenv.RememberLaunchEnvironment()
+	// A build that links a history provider asks the binary whether it has a history, to prove that the provider registered itself: the answer ends the run before anything starts (history_selfcheck.go).
+	if historySelfCheck(os.Getenv, os.Stdout) {
+		return
+	}
 	// The profiling controls are host-only and leave the environment next, before anything can start a child, so neither the login shell nor a plugin inherits them. The record above keeps
 	// them, and a terminal's shell never gets them from it: OMNIVIEW_* is host-private (shellenv.HostPrivate).
 	perfControls, err := instance.ConsumeWKPerfEnvironment()
