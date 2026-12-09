@@ -398,11 +398,14 @@ describe('callAction', () => {
       await failureOf(callAction({ pluginID, request }));
       await settle();
 
-      expect(surfaced.spans.map((span) => span.name)).toEqual(['frontend.resource.call', 'frontend.resource.call']);
-      const everything = JSON.stringify([surfaced.spans, logs.map((log) => log.mock.calls), { ...localStorage }, { ...sessionStorage }]);
+      // The connection's readiness check records its own spans as well: what matters is that each call has its one span, and that no span of any kind holds a member of either side.
+      expect(surfaced.spans.filter((span) => span.name === 'frontend.resource.call')).toHaveLength(2);
+      // An Error serializes to `{}`, so what was logged is read with the same reader as an error that is thrown.
+      const everything = [JSON.stringify([surfaced.spans, { ...localStorage }, { ...sessionStorage }]), everythingOf(logs.map((log) => log.mock.calls))].join('\n');
       expect(everything).not.toContain(SENT);
       expect(everything).not.toContain(ANSWERED);
       expect(everything).not.toContain('password');
+      expect(logs.flatMap((log) => log.mock.calls)).toEqual([]);
       expect(localStorage).toHaveLength(0);
       expect(sessionStorage).toHaveLength(0);
     });

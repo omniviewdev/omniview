@@ -16,7 +16,7 @@
 //      older host's entry lacks the name and a plugin that imports it gets `undefined`, so a plugin that needs a newer name says which host
 //      version has it. Anything else is `./v2`.
 //
-// The values are the owner's data accessors and helpers, the log session store, a plugin's own saved data and the opaque native-root accessor. No component, no router, no raw RPC.
+// The values are the owner's data accessors and helpers, the log session store, a plugin's own saved data, the one-shot action call and the opaque native-root accessor. No component, no router, no raw RPC.
 // The TYPES are the closure of their signatures: every type a hook's parameters or results mention is exported here, so the API report holds the
 // whole shape a plugin compiles against and a change to any of them shows in its diff (the build fails on a type that is mentioned and not exported).
 
@@ -71,6 +71,7 @@ export type { SourceContinuity, SourceCoverage, SourceMode, SourceSessionState }
 // `Record` is `ResourceRecord` here: a module that exports `Record` shadows the global one for whoever imports it.
 export type {
   AccessRoute,
+  ActionRequest,
   Count,
   Coverage,
   Dimension,
@@ -89,15 +90,23 @@ export type {
   ScopeConstraint,
   ScopeEntry,
   SourcePage,
+  TypeActionTarget,
   Value,
 } from '../resource/v2/domain';
-export type { Schema, SchemaProperty, SchemaType } from '../resource/v2/ancillary';
+export type { ActionDescriptor, ActionScope, Schema, SchemaProperty, SchemaType } from '../resource/v2/ancillary';
 
 // One schema observation for an owner's acquired native target. Not linked to contribution roles.
 export { resolveResourceSchema } from './resolveResourceSchema';
 export type { ResolveResourceSchemaOptions } from './resolveResourceSchema';
 export type { AuxiliarySchemaTarget, SchemaTarget } from '../resource/v2/domain';
 export type { EditorSchemaDocument, EditorSchemaResult, EditorSchemaStatus } from '../resource/v2/schema';
+
+// One action of a plugin's backend, run once (B-34): `callAction({ pluginID, request, signal? })` asks the host's finite `Action` and answers the value to its caller. It is the reverse of the main entry's `useExecuteAction`: nothing is kept in the query client, nothing is
+// invalidated, no notification is raised and no activity record is made, so a value that must not outlive the press that asked for it (a stored secret shown on request, a credential typed into a form) is held by the component that asked and by nothing else. A rejection holds
+// the host's public problem and nothing else. A MINOR addition, on the terms of rule 4: a host that predates it has an entry without the name, so a plugin that needs it tests for it. A contributor is given no copy of it (`ui-next/plugins/host/extensionRuntime.ts`), and a
+// plugin's own page is given one that runs only for its own plugin (`ui-next/plugins/loader/importBundle.ts`).
+export { callAction } from './callAction';
+export type { CallActionOptions } from './callAction';
 
 // The visuals the host resolved (packs, user rules and inheritance are the host's; nothing here evaluates one), by key: a resource or one of its
 // parts, a resource type, a connection, a folder. A key is built by these functions alone. `useVisual` reads one (the object's, else its type's);

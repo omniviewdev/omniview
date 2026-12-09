@@ -10,6 +10,7 @@ const runtime = '@omniviewdev/runtime/ui/v1';
 const productionViews = ['react', 'react/jsx-runtime', 'react/compiler-runtime', '@omniviewdev/kit', runtime];
 /** What the host's copy of the runtime entry leaves out for a contribution, and why (A29, LH2): the names that stay with the owner's own pages. */
 const withheldNames: Readonly<Record<string, string>> = {
+  callAction: 'running an action of the backend stays with the plugin\'s own pages',
   extensionRootOf: 'the handle of the owner\'s native root stays with the owner\'s own page',
   pluginData: 'a plugin\'s own saved data stays with the plugin\'s own pages',
   resolveResourceSchema: 'editor schema resolution belongs to the plugin\'s own pages',
