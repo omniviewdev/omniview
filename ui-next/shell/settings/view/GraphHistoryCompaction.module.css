@@ -1,4 +1,12 @@
 @layer ov.shell {
+  /* The section's title and, beside it, the mark that the figures are not told of changes. */
+  .lane {
+    display: flex;
+    align-items: center;
+    gap: var(--ov-spacing-8);
+    min-block-size: var(--ov-lh-16);
+  }
+
   /* One row: the disk, its two numbers and the button. The button and what it did stay at the end; the row wraps in a narrow page. */
   .row {
     display: flex;

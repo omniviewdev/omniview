@@ -1,12 +1,14 @@
 import { Chip, EmptyState, Line, Notice, StaleIndicator, Stack, Text, tip } from '@omniviewdev/kit';
-import { GraphHistoryClient } from '@omniviewdev/runtime/api';
+import { GraphHistoryClient, type GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { GraphHistoryConnectionOlderDetails, GraphHistoryOlderDetails as OlderDetails, GraphHistoryOlderDetailsDecision } from '@omniviewdev/runtime/models';
 import { parseAppError } from '@omniviewdev/runtime/ui/v1';
 import { useContext, useEffect, useState } from 'react';
 import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
 import { SettingsWindowShown } from '../context';
+import { NotLive } from '../../core/history/NotLive';
 import { useCompaction } from './compaction';
 import { hostCompactionCost, type CompactionCostSource } from './compactionCost';
+import { hostChanges } from './historySignal';
 import { CHOICE, OLDER, OLDER_PROBLEM, SECTION } from './historyWords';
 import { ORDER, rowOf } from './olderDetailsView';
 import { OlderDetailsChoice, type Choice } from './OlderDetailsChoice';
@@ -47,6 +49,8 @@ export type GraphHistoryOlderDetailsProps = {
   readonly compact?: (() => Promise<void>) | undefined;
   /** Reads what compacting asks of the disk. Absent: the host's. */
   readonly cost?: CompactionCostSource | undefined;
+  /** What tells the list that the host's record changed, so that it reads again and never by the clock, and that the window is no longer told. Absent: the window's own. */
+  readonly changes?: GraphHistoryFollower | undefined;
 };
 
 const hostClient: GraphHistoryOlderDetailsClient = {
@@ -57,10 +61,6 @@ const hostClient: GraphHistoryOlderDetailsClient = {
 
 const hostCompact = async (): Promise<void> => GraphHistoryClient.Compact();
 
-/** While a removal is under way the list is asked every two seconds, which is what its progress is; otherwise slowly, since only a restart or another window changes it. */
-const POLL_REMOVING_MS = 2_000;
-const POLL_IDLE_MS = 15_000;
-
 /** What a choice is about: the questions the row showed, each type and the instant its details stopped being recorded from. */
 const decisionOf = (entry: GraphHistoryConnectionOlderDetails, types: readonly OlderDetails[]): GraphHistoryOlderDetailsDecision => ({
   target: { pluginID: entry.pluginID, route: { connection: entry.connection } },
@@ -70,12 +70,12 @@ const decisionOf = (entry: GraphHistoryConnectionOlderDetails, types: readonly O
 /** What a choice came to. `changed` is the host's refusal of a question that is another by now. */
 type Outcome = 'saved' | 'changed' | 'failed';
 
-export function GraphHistoryOlderDetails({ level, client = hostClient, connections = runtimeConnections, compact = hostCompact, cost = hostCompactionCost }: GraphHistoryOlderDetailsProps) {
+export function GraphHistoryOlderDetails({ level, client = hostClient, connections = runtimeConnections, compact = hostCompact, cost = hostCompactionCost, changes = hostChanges }: GraphHistoryOlderDetailsProps) {
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Editor level={level} client={client} connections={connections} compact={compact} cost={cost} /> : null;
+  return shown ? <Editor level={level} client={client} connections={connections} compact={compact} cost={cost} changes={changes} /> : null;
 }
 
-function Editor({ level, client, connections, compact, cost }: Required<GraphHistoryOlderDetailsProps>) {
+function Editor({ level, client, connections, compact, cost, changes }: Required<GraphHistoryOlderDetailsProps>) {
   const [listed, setListed] = useState<Listed>({ phase: 'loading' });
   const [plugins, setPlugins] = useState<readonly ListedPlugin[]>([]);
   const [serial, setSerial] = useState(0);
@@ -83,16 +83,23 @@ function Editor({ level, client, connections, compact, cost }: Required<GraphHis
   const [saving, setSaving] = useState<string>();
   const [failure, setFailure] = useState<string>();
   const [notice, setNotice] = useState<'changed' | 'retry'>();
-  const removing = listed.phase === 'ready' && listed.entries.some(({ types }) => types.some(({ state }) => state === 'removing'));
   const compaction = useCompaction(compact, cost, serial, () => {
     setSerial((n) => n + 1);
   });
 
-  // The record, asked at once and then again by the time above, and whenever a choice was made or failed or the history was compacted, so that the list shows what the host holds.
+  // The record, asked at once and then again when the host says that its record changed (at each step of a removal, which is what its count is), and whenever a choice was made or failed or the history was compacted, so that the list shows what the host
+  // holds. A change that comes while the list is being read is read again when that ends. A list that the window is no longer told of (its events do not reach it) says so with the mark of a page that is not live, which the section draws.
   useEffect(() => {
     let live = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let reading = false;
+    let again = false;
     const ask = (): void => {
+      if (reading) {
+        again = true;
+        return;
+      }
+
+      reading = true;
       client
         .list()
         .then(
@@ -108,18 +115,25 @@ function Editor({ level, client, connections, compact, cost }: Required<GraphHis
           },
         )
         .finally(() => {
-          if (live) {
-            timer = setTimeout(ask, removing ? POLL_REMOVING_MS : POLL_IDLE_MS);
+          reading = false;
+          if (live && again) {
+            again = false;
+            ask();
           }
         });
     };
 
     ask();
+    const stop = changes.onChange(undefined, ({ record }) => {
+      if (record) {
+        ask();
+      }
+    });
     return () => {
       live = false;
-      clearTimeout(timer);
+      stop();
     };
-  }, [client, removing, serial]);
+  }, [client, changes, serial]);
 
   // The names of the connections are for reading: a connection the host no longer lists is named by its id.
   useEffect(() => {
@@ -238,6 +252,7 @@ function Editor({ level, client, connections, compact, cost }: Required<GraphHis
       <div className={styles.lane}>
         <Text as={level} variant="title">{SECTION.older}</Text>
         {listed.stale ? <StaleIndicator label={OLDER_PROBLEM.staleDetail} graceMs={0} /> : null}
+        <NotLive changes={changes} />
       </div>
       {notice === undefined ? null : (
         <Notice

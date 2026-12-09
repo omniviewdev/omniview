@@ -166,6 +166,7 @@ func (s *GraphHistoryService) clearStep(ctx context.Context, details *GraphHisto
 	}
 	// The history is cleared: what the sources list now is the first of what it holds, and room that the clearing freed lets a history that
 	// stopped for want of disk record again.
+	s.ingest.environmentCleared(pass.environment)
 	s.ingest.decideAgain()
 	s.resumeAfterRoom(ctx)
 	return clearDone, cost

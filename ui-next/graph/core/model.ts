@@ -1,6 +1,7 @@
 import { bucketMinutesFor, changeDensityOf, changeTimes, instantFromMillis, instantOf, isRangePresetValue, justBefore, observedBandsOf, parseInstant, presetInForce, presetRange, presetsForRecord, undatedChangeTimes, type CodeEditorMarker, type TimeSpan } from '@omniviewdev/kit';
 import type { GraphHistoryCatalogRequest, GraphHistoryChanges, GraphHistoryChangesRequest, GraphHistoryDetails, GraphHistoryFindRequest, GraphHistoryInfo, GraphHistoryMatches, GraphHistoryNeighbourhoodRequest, GraphHistoryRequest, GraphHistoryStatementRequest, GraphHistoryVersion, GraphHistoryVersions } from '@omniviewdev/runtime/models';
 import { coverageUnitsOf } from '@omniviewdev/runtime/ui/v1';
+import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import type { PageMemory } from '../../page';
 import type { ConnectionsStore, HostConnection } from '../../plugins/host/connections';
 import type { RecordedStore } from '../../shell/settings/model/recordedConnections';
@@ -112,6 +113,8 @@ export type GraphSnapshot = {
   readonly now: string;
   /** The graph shows now and is read again on a timer. */
   readonly following: boolean;
+  /** The host tells the page of changes of the connection it shows: false while the host has not granted what the page follows with, has let go of it, or the page's events do not reach it. A page with nothing to follow is live. */
+  readonly live: boolean;
   /** What the History view is of: the versions of the resource, the gaps, the list they make and the version that is chosen. Nothing while another view is shown. */
   readonly history: HistoryView;
   /** What the comparison of the graph at two times is, while the route names two: its reads, the list of changes, and what is selected in it. */
@@ -133,6 +136,11 @@ export type GraphModelDeps = {
   /** The wall clock, and a monotonic one for timing a read, both in milliseconds. */
   readonly clock: { readonly now: () => number; readonly tick: () => number };
   readonly timers: Timers;
+  /**
+   * What tells the page that what the host records of its connection changed (the host's signal, `recording`): the access is asked again then, and not by the clock. Absent: a page that the host cannot tell, which asks again as it did.
+   * The data of the graph is not followed here: its refresh is still the page's timer.
+   */
+  readonly follower?: GraphHistoryFollower | undefined;
 };
 
 export type GraphModel = {
@@ -299,13 +307,15 @@ const foundOf = (page: GraphHistoryMatches): Found[] =>
   page.matches.map((match) => ({ address: match.resource.reference.address, addressKey: match.resource.addressKey, state: match.state, removed: match.removed ? { at: match.removedAt, after: match.removedGap } : undefined }));
 
 export function createGraphModel(deps: GraphModelDeps, params: Params): GraphModel {
-  const { history, kinds, connections, recorded, writeRoute, memory, clock, timers } = deps;
+  const { history, kinds, connections, recorded, writeRoute, memory, clock, timers, follower } = deps;
   const listeners = new Set<() => void>();
   const first = requestOf(params);
   const remembered = uiOf(memory.read());
 
   // ---- State ----
   let request = first.request;
+  // Whether the host's signal reaches the page, as the follower says (see `follow`): true when the page follows nothing.
+  let told = true;
   let ignored = first.ignored;
   let ui = remembered.ui;
   let selection = remembered.selection;
@@ -625,6 +635,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       ui,
       now: nowInstant,
       following: access.kind === 'ready' && request.resource !== undefined && request.view === 'explore' && (request.compare === undefined ? request.at === undefined : request.compare === 'live'),
+      live: told,
     };
   };
 
@@ -1191,6 +1202,47 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     kindProvider = '';
   }
 
+  // ---- The host's signal ----
+  let following: { readonly key: string; readonly stop: () => void } | undefined;
+  /** Follows what the host records of the connection the page shows while the page is attached, and stops following the one it showed: another connection is another interest. Only `recording` is followed: the page reads no data from the signal yet. */
+  const follow = (): void => {
+    const key = follower === undefined || attached === 0 || request.connection === '' ? undefined : connectionKey(request);
+    if (following?.key === key) {
+      return;
+    }
+
+    following?.stop();
+    following = undefined;
+    told = true;
+    if (follower !== undefined && key !== undefined) {
+      const target = { pluginID: request.plugin, connectionID: request.connection };
+      // The page is not told until the follower says that it is.
+      told = false;
+      const stopChanges = follower.onChange(target, ({ recording }) => {
+        if (recording) {
+          retries.access += 1;
+          sync();
+          emit();
+        }
+      });
+      let starting = true;
+      const stopLive = follower.onLive(target, (isLive) => {
+        told = isLive;
+        if (!starting) {
+          emit();
+        }
+      });
+      starting = false;
+      following = {
+        key,
+        stop: () => {
+          stopChanges();
+          stopLive();
+        },
+      };
+    }
+  };
+
   /** Makes `next` what the page shows, and tells the route when the person did it. */
   const move = (next: GraphRequest, how: 'replace' | 'push' | undefined): void => {
     if (sameRequest(next, request)) {
@@ -1202,6 +1254,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     }
 
     request = next;
+    follow();
     if (how !== undefined) {
       writeRoute(paramsOf(request), how);
     }
@@ -1222,12 +1275,15 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
   const ticker = (): void => {
     tick += 1;
     const access = accessOf(setupFor());
-    // A resource whose kind the host is listing, trying again or reads only in part cannot be read yet: the access is asked again each tick, so that the read is made again as soon as the kind is recording.
+    // A resource whose kind the host is listing, trying again or reads only in part cannot be read yet. A page that the host tells (`follower`) asks the access when the host says that what it records changed, which is when the kind is recording; a page it cannot tell asks it again each tick, so that the read is made again as soon as the kind is recording.
     const state = kindStateOf(access, request.resource);
     if (access.kind === 'starting' || access.kind === 'unrecordable' || state === 'starting' || state === 'interrupted' || state === 'incomplete') {
-      retries.access += 1;
-      sync();
-      emit();
+      if (follower === undefined) {
+        retries.access += 1;
+        sync();
+        emit();
+      }
+
       return;
     }
 
@@ -1235,8 +1291,11 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       return;
     }
 
-    // What the host records with the connection changes under an open page (a credential is refused, a kind stops), and what a read reaches with it, so the access is asked again on the tick that follows live: the page does not say "Recording" over what can no longer be read for longer than that.
-    retries.access += 1;
+    // What the host records with the connection changes under an open page (a credential is refused, a kind stops), and what a read reaches with it. The host says so to a page it can tell; a page it cannot tell asks the access again on the tick that follows live, so that it does not say "Recording" over what can no longer be read for longer than that.
+    if (follower === undefined) {
+      retries.access += 1;
+    }
+
     if (request.at === undefined && request.resource !== undefined && graph.kind === 'ready' && !graphLane.busy()) {
       nowMs = clock.now();
       refreshes += 1;
@@ -1259,6 +1318,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
     },
     attach: () => {
       attached += 1;
+      follow();
       const stops = [
         ...(connections === undefined ? [] : [connections.subscribe(() => {
           sync();
@@ -1277,6 +1337,7 @@ export function createGraphModel(deps: GraphModelDeps, params: Params): GraphMod
       emit();
       return () => {
         attached -= 1;
+        follow();
         for (const stop of stops) {
           stop();
         }

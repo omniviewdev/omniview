@@ -1,3 +1,4 @@
+import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { Params } from '../../shell/core/tabs/types';
 import { HOST_PLUGIN, type HostPageDefinition, type HostPageProps } from '../../plugins/host/hostPages';
@@ -29,6 +30,8 @@ export type GraphPageDeps = {
   readonly recorded: () => RecordedStore;
   readonly clock: { readonly now: () => number; readonly tick: () => number };
   readonly timers: Timers;
+  /** What tells the page that what the host records of its connection changed. Absent: a window whose page the host cannot tell. */
+  readonly follower?: GraphHistoryFollower | undefined;
   /** Why the page is not offered, if it is not (`HostPageDefinition.unavailable`). */
   readonly unavailable: () => string | undefined;
 };
@@ -80,6 +83,7 @@ function GraphPageBody({ tabs, tabId, connections, openSettings, deps }: BodyPro
         memory: pageMemoryOf(tabs, tabId),
         clock: deps.clock,
         timers: deps.timers,
+        follower: deps.follower,
       },
       params,
     ),

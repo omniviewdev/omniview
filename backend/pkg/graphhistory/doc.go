@@ -193,6 +193,45 @@
 // The instant of a statement is a parameter of the request, [StatementQuery.At], so that the text stays as the person wrote it. The
 // meta says which instant applied.
 //
+// # What an answer is complete up to
+//
+// Every answer says, in Settled, the instant up to which it is complete for the populations of the Allow list of its call: every frame
+// the sink was given for any of those populations and stamped at or before that instant had been committed, or dropped as [EventRelist]
+// tells, before the answer was read. So the answer holds, for those populations, everything that was recorded as having happened up to
+// Settled, and nothing recorded later can add to what happened at or before it: a read of an instant at or before Settled is final
+// (until the history is redacted, expired or cleared), and a read of a later instant may still change when the frames the sink holds
+// are written. An implementation takes the instant before it begins to read, never after: an instant taken after the read began would
+// vouch for commits the read did not see.
+//
+// It is the least over the populations of the list and over those alone. A population holds it back only while the sink holds a frame
+// of it that is not committed yet, and then to just before that frame's stamp; a frame held back for a population outside the list
+// never holds it back, and it says nothing of such a population, which is how it stays inside what the caller may read: it belongs to
+// one answer and is never told to anyone else. With no frame of the list waiting, it is not before the stamp of the last frame given
+// to any of its populations. For one list it never goes back from one call to the next, and it is never later than [Sink.Clock] was
+// when it was taken; two answers with different lists say nothing of each other, so a window that takes it from an answer whose list
+// was another treats it as a new beginning. Empty means that the implementation cannot say, and a window then claims nothing of how
+// complete the answer is.
+//
+// A window may draw a view of now as complete up to it, read the changes after it and keep what two answers both return once, take a
+// read of an instant at or before it as final, and keep reading (on [EventCommitted]) for as long as the instant it shows is later than
+// the Settled of what it holds. It must not read it as the clock: how far behind the clock it is says how long the sink holds changes.
+//
+// # When the history changed, and how promptly it is written
+//
+// [EventCommitted] tells the host that frames were committed, and which populations they changed, without an instant, at least once
+// and in no order: the rules are those of the constant. The host turns it into one signal for each connection that observes a named
+// population, and the window reads again. It is the only way a window learns of a change that no call of its own made, so an
+// implementation that never sends it leaves every window showing what it read last.
+//
+// [Promptness] is how soon the sink commits what the host reports: [PromptnessLive], the default, as soon as it can, or
+// [PromptnessEconomy], holding changes and writing the last state of what changed. It is one setting for every population, set with
+// [Sink.SetPromptness] at any time (the host sets it when it opens the history and whenever the person changes it) and reported in
+// [Info.Promptness], so that how finely a resource was recorded never depends on who was looking at it.
+//
+// A sink built against a seam without these three has no SetPromptness, and so does not compile where it becomes a [Backend]: the
+// one place it fails is the opener that [Provide] is given. The package graphhistorytest holds a test for each rule of the commit event,
+// of the instant an answer is complete up to and of the promptness, which an implementation runs against itself.
+//
 // # Building an implementation
 //
 // An implementation is a package of its own, which imports this one and nothing else of the host:

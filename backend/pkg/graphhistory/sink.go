@@ -68,9 +68,17 @@ type Sink interface {
 	Close(ctx context.Context) error
 	// SetEventHandler installs the function that hears of what the host acts on: [Event]. It replaces the one before it and
 	// may be called at any time. The handler is called from goroutines of the sink, never from a frame call, so it
-	// may call the sink; it must return soon. The sink drops events past a bound that only a handler that does not return
-	// can reach, and keeps the state.
+	// may call the sink and read; it must return soon. The sink drops events past a bound that only a handler that does not
+	// return can reach, and keeps the state, but it never drops a commit: see [EventCommitted].
 	SetEventHandler(handler func(Event))
+	// SetPromptness sets how promptly the sink commits what the host reports (see [Promptness]). It may be called at any time:
+	// before the first frame, while frames are queued, and again. It takes effect for the changes that arrive after the call;
+	// changes the sink already holds are written when they would have been, or sooner, and no frame that was given is dropped,
+	// merged across populations or reordered. It is the same for every population of every environment. The level is the
+	// sink's for as long as it lives, whether or not its files are open: a sink that opens them later runs with the level it was
+	// last told, and [Info.Promptness] says which. A value that is not a level is [ErrInvalid] and changes nothing. A sink that
+	// commits as soon as it can whatever the level accepts every level and reports the one it was given.
+	SetPromptness(promptness Promptness) error
 }
 
 // EnvironmentSpec describes a target to [Sink.EnsureEnvironment].
@@ -207,6 +215,14 @@ type Event struct {
 	Relist RelistReason `json:"relist"`
 	// Err is the cause of EventStopped and EventFailed. The host logs its class and never its text.
 	Err error `json:"-"`
+	// Populations, for EventCommitted: the populations whose committed frames changed what a read of them returns, as the host
+	// named them, each at most once and in no order, at most MaxAllow of them. It holds every such population of every
+	// environment that Overflow does not name.
+	Populations []Population `json:"populations"`
+	// Overflow, for EventCommitted: the environments in which more populations were committed than the event can name, each
+	// once. The event names no population of them: every population of each may have been committed, and the host treats it so.
+	// It is empty when Populations is the whole of what was committed.
+	Overflow []Environment `json:"overflow"`
 }
 
 // EventKind says what an [Event] is.
@@ -224,6 +240,24 @@ const (
 	// EventFailed means the history cannot be used any more and the sink has ended: every call after it is [ErrClosed]
 	// or [ErrUnavailable]. The host closes the backend and the history is unavailable until it is opened again.
 	EventFailed EventKind = "failed"
+	// EventCommitted means that frames were committed, so that a read now returns something it did not before. It is what lets
+	// a window read again when the history changed and on no other cause, and these are the rules that keep it from missing a
+	// change and from asking for nothing:
+	//
+	//   - It is sent after the frames are committed: a read that begins after the handler is called sees every frame the event
+	//     names, and the handler may read, as it may call the sink.
+	//   - It names, in Event.Populations, every population one of whose committed frames changed what a read of it returns: a
+	//     node, a version or an edge was opened or closed, or the observation of the population began or ended (a reset, or a
+	//     complete snapshot). A heartbeat, an empty batch and a frame that changes nothing name nothing, so that a population
+	//     nobody changes is never named.
+	//   - It is told at least once for each commit and no more is promised. The sink merges the commits of a span into one event,
+	//     may deliver events concurrently and in any order, and may name a population again for a commit it named already; a
+	//     window reads again for every event it hears and counts none. So the sink loses none: when it would name more
+	//     populations of an environment than an event holds, or has to hold events for a handler that is slow, it merges
+	//     them and says Overflow for that environment, and never drops a commit.
+	//   - It carries no instant. When a change happened is what a read says, and how far a read can be trusted is
+	//     [HistoryResult.Settled] and the Settled of every other read, which is per call and never told to anyone else.
+	EventCommitted EventKind = "committed"
 )
 
 // RelistReason says why a population must be listed again.

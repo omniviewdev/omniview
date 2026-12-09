@@ -37,6 +37,7 @@ import { JOINS_STATEMENT } from './core/joins';
 import { instantFromMillis } from '@omniviewdev/kit';
 import { cancellable, type Cancellable } from './core/lane';
 import type { HistoryPort, KindsPort } from './core/types';
+import { createFollowerDouble } from '../testing/followerDouble';
 import { addressKeyOf, paramsOf, type GraphRequest } from './route';
 
 // Test support for the Graph page: invented resources, the reads of the history as the host answers them, and a fake host whose every call waits for the test to answer it. Nothing here is a plugin's: the types are widgets and sprockets.
@@ -395,13 +396,15 @@ export function fakeMemory(initial?: unknown): PageMemory & { readonly writes: u
 export const REQUEST: GraphRequest = { plugin: PLUGIN, connection: CONNECTION, resource: address('widgets', 'w1', [['region', 'checkout']]), at: undefined, depth: undefined, compare: undefined, view: 'explore' };
 
 /** A model over a fake host, with the route written to a list instead of a tab. */
-export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly memory?: unknown; readonly nowMs?: number } = {}) {
+export function world(options: { readonly params?: Record<string, Json>; readonly connections?: readonly HostConnection[]; readonly recorded?: ReadonlyArray<{ readonly plugin: string; readonly connection: string }>; readonly memory?: unknown; readonly nowMs?: number; readonly told?: boolean } = {}) {
   const host = fakeHistory();
   const kinds = fakeKinds();
   const connections = fakeConnections(options.connections);
   const recorded = fakeRecorded(options.recorded);
   const memory = fakeMemory(options.memory);
   const timers = fakeTimers();
+  // A page that the host can tell of what it records is given the stand-in of the window's follower: the test says when the host says.
+  const follower = options.told === true ? createFollowerDouble() : undefined;
   const routes: Array<{ readonly params: Record<string, Json>; readonly how: 'replace' | 'push' }> = [];
   let now = options.nowMs ?? 1_700_000_000_000;
   let monotonic = 0;
@@ -416,6 +419,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     memory,
     clock: { now: () => now, tick: () => monotonic },
     timers: timers.timers,
+    ...(follower === undefined ? {} : { follower: follower.follower }),
   };
   const params = options.params ?? paramsOf(REQUEST);
   const model: GraphModel = createGraphModel(deps, params);
@@ -427,6 +431,7 @@ export function world(options: { readonly params?: Record<string, Json>; readonl
     recorded,
     memory,
     timers,
+    follower,
     routes,
     advance: (ms: number) => {
       now += ms;

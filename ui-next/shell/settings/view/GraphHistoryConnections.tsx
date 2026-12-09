@@ -1,12 +1,15 @@
 import { Badge, Chip, EmptyState, Line, Stack, Status, Text, Toggle, tip } from '@omniviewdev/kit';
+import type { GraphHistoryFollower } from '@omniviewdev/runtime/api';
 import { useContext, useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react';
 import { SettingsWindowShown } from '../context';
 import { runtimeConnections, type ConnectionsClient, type ListedPlugin } from '../connectionsService';
 import { createRecordedStore, isRecorded, type RecordedClient } from '../model/recordedConnections';
 import { runtimeClient } from '../runtime';
+import { NotLive } from '../../core/history/NotLive';
 import { useClearing } from './clearing';
 import type { GraphHistoryClearClient } from './clearClient';
 import { hostCompact, hostCompactionCost, type CompactionCostSource } from './compactionCost';
+import { hostChanges } from './historySignal';
 import { CONNECTIONS, SECTION } from './historyWords';
 import { hostAccess, nothingRecorded, type AccessSource, type Nothing } from './recordedAccess';
 import styles from './GraphHistoryConnections.module.css';
@@ -35,16 +38,15 @@ export type GraphHistoryConnectionsProps = {
   readonly compact?: (() => Promise<void>) | undefined;
   /** Reads what compacting asks of the disk. Absent: the host's. */
   readonly cost?: CompactionCostSource | undefined;
+  /** What tells the list that the host's recording or record changed, so that it reads again and never by the clock. Absent: the window's own. */
+  readonly changes?: GraphHistoryFollower | undefined;
 };
-
-/** How often the recorded connections are read again: a connection that was refused after it began to record says so only here. */
-const POLL_ACCESS_MS = 15_000;
 
 const NONE: ReadonlyMap<string, Nothing> = new Map();
 
-export function GraphHistoryConnections({ level, settings, connections = runtimeConnections, access = hostAccess, clear, compact = hostCompact, cost = hostCompactionCost }: GraphHistoryConnectionsProps) {
+export function GraphHistoryConnections({ level, settings, connections = runtimeConnections, access = hostAccess, clear, compact = hostCompact, cost = hostCompactionCost, changes = hostChanges }: GraphHistoryConnectionsProps) {
   const shown = useContext(SettingsWindowShown);
-  return shown ? <Editor level={level} settings={settings} connections={connections} access={access} clear={clear} compact={compact} cost={cost} /> : null;
+  return shown ? <Editor level={level} settings={settings} connections={connections} access={access} clear={clear} compact={compact} cost={cost} changes={changes} /> : null;
 }
 
 const keyOf = (plugin: string, connection: string): string => `${plugin}\u0000${connection}`;
@@ -74,6 +76,7 @@ function Editor({
   clear,
   compact,
   cost,
+  changes,
 }: {
   readonly level: Level;
   readonly settings: RecordedClient | undefined;
@@ -82,6 +85,7 @@ function Editor({
   readonly clear: GraphHistoryClearClient | undefined;
   readonly compact: () => Promise<void>;
   readonly cost: CompactionCostSource;
+  readonly changes: GraphHistoryFollower;
 }) {
   const [store] = useState(() => createRecordedStore(settings ?? runtimeClient()));
   const { phase, recorded } = useSyncExternalStore(store.subscribe, store.getSnapshot);
@@ -114,8 +118,8 @@ function Editor({
     };
   }, [connections, serial]);
 
-  // The recorded connections that record nothing, as the host says now: asked once the list is drawn, again when the list, the recorded set or a status changes, and from time to time. A batch still waiting is not asked
-  // again, and what is waiting is cancelled when the effect goes. A connection the host could not answer for is not marked.
+  // The recorded connections that record nothing, as the host says now: asked once the list is drawn, again when the list, the recorded set or a status changes, and when the host says that what it records changed (a connection that was refused after it
+  // began to record says so then). A batch still waiting is not asked again, and what is waiting is cancelled when the effect goes. A connection the host could not answer for is not marked.
   useEffect(() => {
     if (phase !== 'ready' || listed.phase !== 'ready') {
       return undefined;
@@ -128,8 +132,11 @@ function Editor({
 
     const controller = new AbortController();
     let reading = false;
+    // What the host said while a batch was waiting may be what that batch did not see: it is read again when the batch ends.
+    let again = false;
     const read = (): void => {
       if (reading) {
+        again = true;
         return;
       }
 
@@ -147,6 +154,11 @@ function Editor({
           return;
         }
 
+        if (again) {
+          again = false;
+          read();
+        }
+
         const next = new Map<string, Nothing>();
         for (const entry of found) {
           if (entry?.[1] !== undefined) {
@@ -159,12 +171,16 @@ function Editor({
     };
 
     read();
-    const timer = setInterval(read, POLL_ACCESS_MS);
+    const stop = changes.onChange(undefined, ({ recording }) => {
+      if (recording) {
+        read();
+      }
+    });
     return () => {
       controller.abort();
-      clearInterval(timer);
+      stop();
     };
-  }, [access, phase, listed, recorded]);
+  }, [access, changes, phase, listed, recorded]);
 
   // The connections a plugin lists, and then the ones only the list holds: a connection that was removed after it was turned on stays in the list until it is turned off.
   const rows = useMemo(() => {
@@ -176,7 +192,7 @@ function Editor({
 
   /** The name a plugin gave a connection, for the dialog that clears its history: a connection that no plugin lists is named by its id. */
   const nameOf = (plugin: string, connection: string): string => rows.plugins.find((one) => one.plugin === plugin)?.connections.find((held) => held.id === connection)?.name ?? connection;
-  const clearing = useClearing(clear, nameOf, compact, cost);
+  const clearing = useClearing(clear, nameOf, compact, cost, changes);
 
   const blocked = pending !== undefined || phase !== 'ready' ? CONNECTIONS.unavailable : undefined;
   const record = async (plugin: string, connection: string, on: boolean): Promise<void> => {
@@ -239,6 +255,7 @@ function Editor({
       <div className={styles.heading}>
         {title}
         {clearing.lost}
+        <NotLive changes={changes} />
       </div>
       {clearing.notice}
       {rows.plugins.length === 0 && rows.unlisted.length === 0 ? <EmptyState compact icon="unplug" title={CONNECTIONS.empty} /> : null}

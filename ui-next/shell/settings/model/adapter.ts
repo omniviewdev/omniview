@@ -14,6 +14,8 @@ const PAGE_ORDER = ['appearance', 'resourceVisuals', 'general', 'editor', 'termi
 
 export const THEME_FIELD = 'appearance.theme';
 const TEXT_SIZE = 'appearance.textSize';
+/** How promptly the history is written: two choices drawn as one segmented control, whose words are tips. */
+export const PROMPTNESS_FIELD = 'graphHistory.promptness';
 export const LAYOUT_FIELDS: readonly string[] = ['appearance.density', TEXT_SIZE, 'appearance.motion', 'appearance.tabLabels'];
 const APPEARANCE_ORDER: readonly string[] = [THEME_FIELD, ...LAYOUT_FIELDS, ...MATERIAL_FIELDS];
 const appearanceOrder = (id: string): number => {
@@ -128,7 +130,8 @@ function specOf(id: string, key: string, setting: HostSetting, drawn: Drawn, app
   const fallback = secret ? undefined : readValue(kind, setting.default, false);
   const presentation = appearance && id === THEME_FIELD && kind === 'text' ? { display: 'theme-picker' }
     : appearance && kind === 'select' && LAYOUT_FIELDS.includes(id) ? { display: id === TEXT_SIZE ? 'slider' : 'segmented' }
-      : materialPage ? materialField(id) : undefined;
+      : id === PROMPTNESS_FIELD && kind === 'select' ? { display: 'segmented' }
+        : materialPage ? materialField(id) : undefined;
   const paths = kind === 'path' || (kind === 'list' && setting.fileSelection?.enabled === true);
   const constraints: Constraints | undefined = paths
     ? { pathKind: setting.fileSelection?.allowFolders ? 'directory' : 'file', ...(kind === 'list' ? { item: 'path' } : {}) }

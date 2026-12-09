@@ -18,6 +18,31 @@ const (
 	ReasonNotInBuild Reason = "notInBuild"
 )
 
+// Promptness says how soon the sink commits what the host reports: the person's one choice between a history that follows
+// its resources as they change and a smaller one. It states an intent and no duration, so that each implementation chooses
+// the spans that keep it, and it is about when changes are committed and never about what is recorded: every change the
+// host reports is recorded either way, and a level that holds changes back may record the last state of a resource that
+// changed several times meanwhile and not each of them. It applies to every population of every environment, so that how
+// finely a resource was recorded never depends on who was looking at it.
+//
+// The level is set with [Sink.SetPromptness], at any time, and reported in [Info.Promptness]. The members are declared
+// together, in one block of one file, for the reason the reasons above are.
+type Promptness string
+
+// The levels of promptness.
+const (
+	// PromptnessLive commits a change as soon as the implementation can, so that a read a moment after the host reported it
+	// sees it, and keeps each state that lasts long enough to be read: a resource that changes several times in a burst may
+	// have a version for each of them. It is what a sink runs with until it is told another level.
+	PromptnessLive Promptness = "live"
+	// PromptnessEconomy holds the changes of a population back and records what it holds when it writes, so that the history
+	// is smaller and a read sees a change later, by as long as the implementation holds it.
+	PromptnessEconomy Promptness = "economy"
+)
+
+// Valid reports whether the text is a level of promptness.
+func (p Promptness) Valid() bool { return p == PromptnessLive || p == PromptnessEconomy }
+
 // Info is what a host learns of the history before it asks for any of it. It is about the history as a whole and carries no allow
 // list: the host decides what of it a caller is told. The size and the settings are the whole history's and are for the person; the
 // horizon of an environment is told to a connection only while that connection reaches a population of the environment, because
@@ -37,6 +62,10 @@ type Info struct {
 	Horizons []Horizon `json:"horizons"`
 	// Settings lists what the implementation runs with, as pairs of a name and a value, for a person to read.
 	Settings []Setting `json:"settings"`
+	// Promptness is the level the sink commits with now: [PromptnessLive] until the host sets another. It is set whenever
+	// Available is true. An implementation built against a seam that had no level leaves it empty, which the host takes for
+	// a history that does not say.
+	Promptness Promptness `json:"promptness,omitempty"`
 }
 
 // Horizon is the history start of one environment: the earliest instant the history answers for it. Nothing before it

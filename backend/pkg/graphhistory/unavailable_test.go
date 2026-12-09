@@ -22,6 +22,7 @@ func TestAnUnavailableBackendSaysWhyAndServesNothing(t *testing.T) {
 	assert.Equal(t, graphhistory.ReasonFile, info.Reason)
 	assert.Empty(t, info.Version)
 	assert.Zero(t, info.Usage)
+	assert.Empty(t, info.Promptness, "an unavailable backend runs with no level")
 
 	population := graphhistory.Population{Environment: "env-1", Type: "pods", Scope: ""}
 	allow := []graphhistory.Population{population}
@@ -48,6 +49,7 @@ func TestAnUnavailableBackendSaysWhyAndServesNothing(t *testing.T) {
 		"Redact":        second(backend.Redact(ctx, graphhistory.RedactRequest{Population: population, Before: "1", MaxVersions: 1})),
 		"Clear":         second(backend.Clear(ctx, graphhistory.ClearRequest{Environment: "env-1", Before: "1", MaxRows: 1})),
 		"Compact":       backend.Compact(ctx),
+		"SetPromptness": backend.SetPromptness(graphhistory.PromptnessEconomy),
 	}
 	for call, err := range failing {
 		require.ErrorIs(t, err, graphhistory.ErrUnavailable, call)

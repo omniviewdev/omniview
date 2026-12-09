@@ -191,6 +191,10 @@ func (s *GraphHistoryService) removalStep(ctx context.Context, details *GraphHis
 	})
 	cancel()
 	cost := s.clock.Now().Sub(began)
+	if err == nil && result.Removed > 0 {
+		// What a read of the type returns changed: the connections that observe it read again, step by step as the removal goes.
+		s.ingest.maintained(graphhistory.Population{Environment: pass.key.environment, Type: pass.key.typ, Scope: ""})
+	}
 	switch {
 	case err == nil && result.Before == "":
 		return s.removalFailure(ctx, details, pass, errRedactNoInstant), cost

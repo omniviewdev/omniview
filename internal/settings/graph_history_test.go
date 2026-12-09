@@ -120,6 +120,42 @@ func TestTheGraphDepthIsOneToFiveStepsAndTheDefaultWhenItCannotBeRead(t *testing
 	assert.False(t, reader.Enabled("kubernetes", "kind-prod"))
 }
 
+func TestThePromptnessIsLiveOrEconomyAndLiveWhenItCannotBeRead(t *testing.T) {
+	pace := GraphHistory.Settings[settingGraphHistoryPromptness]
+	assert.Equal(t, settings.Text, pace.Type)
+	assert.Equal(t, "live", pace.Default, "every connection is recorded as it changes unless the person chose the slower mode")
+	for _, accepted := range []any{"live", "economy"} {
+		assert.True(t, pace.Validator(accepted).Valid, "%v", accepted)
+	}
+	for _, refused := range []any{"", "fast", "Live", 1, nil} {
+		assert.False(t, pace.Validator(refused).Valid, "%v", refused)
+	}
+
+	provider := settings.NewProvider(settings.ProviderOpts{PluginSettings: []settings.Category{GraphHistory}})
+	reader := NewGraphHistoryReader(provider)
+	assert.Equal(t, "live", string(reader.Promptness()), "nothing saved reads the default")
+	require.NoError(t, provider.SetSetting(graphHistoryPromptnessID, "economy"))
+	assert.Equal(t, "economy", string(reader.Promptness()))
+	assert.Equal(t, "live", string(NewGraphHistoryReader(settings.NewProvider(settings.ProviderOpts{PluginSettings: nil})).Promptness()),
+		"a host that does not declare the category has no say")
+}
+
+// The choices name no duration of an implementation. How long the implementation holds the latest state before it records it is the implementation's to
+// choose, so a figure here is false for every build whose span is another one.
+func TestThePromptnessChoicesNameNoDurationOfAnImplementation(t *testing.T) {
+	pace := GraphHistory.Settings[settingGraphHistoryPromptness]
+	texts := []string{pace.Description}
+	for _, option := range pace.Options {
+		texts = append(texts, option.Description)
+	}
+	for _, text := range texts {
+		assert.False(t, strings.ContainsAny(text, "0123456789"), "a figure in %q", text)
+		for _, unit := range []string{"second", "minute", "hour"} {
+			assert.NotContains(t, strings.ToLower(text), unit, "a duration in %q", text)
+		}
+	}
+}
+
 func TestHowLongAndHowMuchIsKeptAreBoundedAndReadWithDefaults(t *testing.T) {
 	retention := GraphHistory.Settings[settingGraphHistoryRetention]
 	size := GraphHistory.Settings[settingGraphHistorySize]

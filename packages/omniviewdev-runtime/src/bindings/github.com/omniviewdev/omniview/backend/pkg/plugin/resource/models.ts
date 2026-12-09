@@ -710,6 +710,75 @@ export class GraphHistoryCatalogRequest {
 }
 
 /**
+ * GraphHistoryChangedPayload is what EventGraphHistoryChanged carries: which connection, and which of three things changed. Never an instant, a
+ * count, a resource or a population. A window that hears it reads again what the flags name, once for however many events it heard. A payload with
+ * no connection names interests that were let go of and no change (see Lost).
+ */
+export class GraphHistoryChangedPayload {
+    "pluginID": string;
+    "connectionID": string;
+
+    /**
+     * Data says that something a read of the connection's history returns changed: a population the connection observes was committed, what it
+     * observes changed, or maintenance changed what a read returns. It is never set on a signal that only an interest in recording asked for.
+     */
+    "data": boolean;
+
+    /**
+     * Recording says that what Info says of the connection changed.
+     */
+    "recording": boolean;
+
+    /**
+     * Record says that what the host's record says of the connection changed: the questions about older details, how far their
+     * removal has gone, and the clearings of its history.
+     */
+    "record": boolean;
+
+    /**
+     * Lost names the interests the host let go of because a newer page load of the same window needed the room, by the identifiers it made when it
+     * granted them. A page that holds one of them is no longer told of changes through it, and says so; a page that holds none does nothing. The
+     * identifiers are the host's: each is used once and none is made again, so a window cannot name an interest by making an identifier up, and a
+     * named one says nothing a window could use, since the host lets go of an interest only for the window it was granted to. "*" says that the host
+     * let go of more than it names in one signal, so that any interest may be one of them.
+     */
+    "lost"?: string[];
+
+    /** Creates a new GraphHistoryChangedPayload instance. */
+    constructor($$source: Partial<GraphHistoryChangedPayload> = {}) {
+        if (!("pluginID" in $$source)) {
+            this["pluginID"] = "";
+        }
+        if (!("connectionID" in $$source)) {
+            this["connectionID"] = "";
+        }
+        if (!("data" in $$source)) {
+            this["data"] = false;
+        }
+        if (!("recording" in $$source)) {
+            this["recording"] = false;
+        }
+        if (!("record" in $$source)) {
+            this["record"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphHistoryChangedPayload instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphHistoryChangedPayload {
+        const $$createField5_0 = $$createType5;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("lost" in $$parsedSource) {
+            $$parsedSource["lost"] = $$createField5_0($$parsedSource["lost"]);
+        }
+        return new GraphHistoryChangedPayload($$parsedSource as Partial<GraphHistoryChangedPayload>);
+    }
+}
+
+/**
  * GraphHistoryChanges is a page of changes in order of time.
  */
 export class GraphHistoryChanges {
@@ -722,6 +791,13 @@ export class GraphHistoryChanges {
     "next": string;
     "coverage": graphhistory$0.Coverage;
     "truncation": graphhistory$0.Truncation;
+
+    /**
+     * Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
+     * A window that has the changes up to the Settled of an answer reads the next ones after it, from the same list of what the
+     * caller may read.
+     */
+    "settled"?: graphhistory$0.Instant;
 
     /** Creates a new GraphHistoryChanges instance. */
     constructor($$source: Partial<GraphHistoryChanges> = {}) {
@@ -1542,6 +1618,12 @@ export class GraphHistoryInfo {
     "settings": graphhistory$0.Setting[];
 
     /**
+     * Promptness is how soon the history commits what the host reports: the level the person chose, as the history says it runs
+     * with it. Empty when the history does not say, which a window takes for one that cannot follow changes as they happen.
+     */
+    "promptness": graphhistory$0.Promptness;
+
+    /**
      * NeighbourhoodDepth is how many steps around a resource a graph view shows to begin with: the person's setting.
      */
     "neighbourhoodDepth": number;
@@ -1565,6 +1647,9 @@ export class GraphHistoryInfo {
         if (!("settings" in $$source)) {
             this["settings"] = [];
         }
+        if (!("promptness" in $$source)) {
+            this["promptness"] = graphhistory$0.Promptness.$zero;
+        }
         if (!("neighbourhoodDepth" in $$source)) {
             this["neighbourhoodDepth"] = 0;
         }
@@ -1578,7 +1663,7 @@ export class GraphHistoryInfo {
     static createFrom($$source: any = {}): GraphHistoryInfo {
         const $$createField3_0 = $$createType41;
         const $$createField5_0 = $$createType43;
-        const $$createField7_0 = $$createType45;
+        const $$createField8_0 = $$createType45;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("usage" in $$parsedSource) {
             $$parsedSource["usage"] = $$createField3_0($$parsedSource["usage"]);
@@ -1587,7 +1672,7 @@ export class GraphHistoryInfo {
             $$parsedSource["settings"] = $$createField5_0($$parsedSource["settings"]);
         }
         if ("recording" in $$parsedSource) {
-            $$parsedSource["recording"] = $$createField7_0($$parsedSource["recording"]);
+            $$parsedSource["recording"] = $$createField8_0($$parsedSource["recording"]);
         }
         return new GraphHistoryInfo($$parsedSource as Partial<GraphHistoryInfo>);
     }
@@ -1709,6 +1794,11 @@ export class GraphHistoryMatches {
     "coverage": graphhistory$0.Coverage;
     "truncation": graphhistory$0.Truncation;
 
+    /**
+     * Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
+     */
+    "settled"?: graphhistory$0.Instant;
+
     /** Creates a new GraphHistoryMatches instance. */
     constructor($$source: Partial<GraphHistoryMatches> = {}) {
         if (!("matches" in $$source)) {
@@ -1757,6 +1847,15 @@ export class GraphHistoryNeighbourhood {
     "edges": GraphHistoryEdge[];
     "coverage": graphhistory$0.Coverage;
     "truncation": graphhistory$0.Truncation;
+
+    /**
+     * Settled is the instant up to which this answer is complete for what the caller may read: every change the history was given at
+     * or before it had been committed before the answer was read, so an answer as of now holds all of them and nothing recorded later
+     * can add to what happened at or before it. It is the history's claim for this answer and this caller alone, never broadcast, and
+     * the instants of two answers compare only when what the caller could read was the same for both. Empty when the history cannot
+     * say; a window then claims nothing of how complete the answer is. See graphhistory.HistoryResult.Settled.
+     */
+    "settled"?: graphhistory$0.Instant;
 
     /** Creates a new GraphHistoryNeighbourhood instance. */
     constructor($$source: Partial<GraphHistoryNeighbourhood> = {}) {
@@ -2634,6 +2733,11 @@ export class GraphHistoryStatementResult {
      */
     "diagnostic": graphhistory$0.Diagnostic | null;
 
+    /**
+     * Settled is the instant up to which this answer is complete for what the caller may read: see GraphHistoryNeighbourhood.Settled.
+     */
+    "settled"?: graphhistory$0.Instant;
+
     /** Creates a new GraphHistoryStatementResult instance. */
     constructor($$source: Partial<GraphHistoryStatementResult> = {}) {
         if (!("envelopeVersion" in $$source)) {
@@ -2659,6 +2763,65 @@ export class GraphHistoryStatementResult {
             $$parsedSource["diagnostic"] = $$createField2_0($$parsedSource["diagnostic"]);
         }
         return new GraphHistoryStatementResult($$parsedSource as Partial<GraphHistoryStatementResult>);
+    }
+}
+
+/**
+ * GraphHistorySubscribeRequest says what a window asks to be told of, and by which page load: see [GraphHistoryService.Subscribe].
+ */
+export class GraphHistorySubscribeRequest {
+    /**
+     * Target names the connection whose changes the window wants to hear of. It names none for a window that follows the recording and the
+     * record of every connection, as the settings of the history do: such a window never hears data.
+     */
+    "target": GraphHistoryTarget;
+
+    /**
+     * Data says that the window reads the history of the connection, and so wants to hear when what a read returns changed. Without it the
+     * window hears only what Info and the host's record of the connection say. It needs a connection.
+     */
+    "data": boolean;
+
+    /**
+     * Load names the page load that asks: an identifier the page made when it loaded and keeps until it is gone. The interests of one load are
+     * let go together, when the page lets go of the last or when the host is told that the load was replaced.
+     */
+    "load": string;
+
+    /**
+     * Replaces names the load this one took the place of, when the page knows it: the same tab, loaded again. The interests that load left
+     * behind are let go, so that a window that is reloaded does not leave a listener per reload.
+     */
+    "replaces": string;
+
+    /** Creates a new GraphHistorySubscribeRequest instance. */
+    constructor($$source: Partial<GraphHistorySubscribeRequest> = {}) {
+        if (!("target" in $$source)) {
+            this["target"] = (new GraphHistoryTarget());
+        }
+        if (!("data" in $$source)) {
+            this["data"] = false;
+        }
+        if (!("load" in $$source)) {
+            this["load"] = "";
+        }
+        if (!("replaces" in $$source)) {
+            this["replaces"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GraphHistorySubscribeRequest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GraphHistorySubscribeRequest {
+        const $$createField0_0 = $$createType25;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("target" in $$parsedSource) {
+            $$parsedSource["target"] = $$createField0_0($$parsedSource["target"]);
+        }
+        return new GraphHistorySubscribeRequest($$parsedSource as Partial<GraphHistorySubscribeRequest>);
     }
 }
 

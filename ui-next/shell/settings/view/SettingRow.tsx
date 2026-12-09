@@ -1,12 +1,16 @@
-import { Field, IconButton, NumberInput, SecretInput, SegmentedControl, Select, Slider, TextInput, Toggle, tip } from '@omniviewdev/kit';
+import { Field, IconButton, NumberInput, SecretInput, SegmentedControl, Select, Slider, TextInput, Toggle, tip, type IconName } from '@omniviewdev/kit';
 import { useContext, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { FieldState, FormStore, Json, Option, Scalar, SetResult } from '../../core/fields';
 import { SettingsWindowShown } from '../context';
+import { PROMPTNESS_FIELD } from '../model/adapter';
 import type { ScopeSession } from '../model/session';
 import { ListControl } from './ListControl';
 import styles from './SettingRow.module.css';
 import { ThemePicker } from './ThemePicker';
 import { elsewhereNote, laneOf, resetLabel, SECRET_ELSEWHERE } from './words';
+
+/** The glyphs of the choices of a field drawn as a segmented control, where a choice has one: the words of a choice are its tip, and its accessible name is its label. */
+const OPTION_GLYPHS: Readonly<Record<string, Readonly<Record<string, IconName>>>> = { [PROMPTNESS_FIELD]: { live: 'activity', economy: 'hard-drive' } };
 
 // One setting, drawn from its declared field: the kit's row (`Field layout="row"`: the title, the description and the one message lane on one side, the control and the reset slot on the other) around the kit part its kind asks for,
 // bound to the form model and to nothing else. The model decides every state of the row (S126, S127); this puts them on screen. A row subscribes to its own field and to the notes of what changed elsewhere, so a keystroke
@@ -100,10 +104,15 @@ function Control({ field, form, choose, unavailableOption }: { readonly field: F
 
       if (field.spec.display === 'segmented') {
         return (
-          <SegmentedControl label={field.label} value={value} onValueChange={chooseOption} options={options.map(option => ({
-            value: String(option.value), label: option.label,
-            disabledReason: typeof option.disabled === 'string' ? option.disabled : disabled(option) ? 'Unavailable.' : undefined,
-          }))} />
+          <SegmentedControl label={field.label} value={value} onValueChange={chooseOption} options={options.map(option => {
+            const icon = OPTION_GLYPHS[id]?.[String(option.value)];
+            return {
+              value: String(option.value), label: option.label,
+              ...(icon === undefined ? {} : { icon }),
+              ...(option.description === undefined || option.description === '' ? {} : { tip: option.description }),
+              disabledReason: typeof option.disabled === 'string' ? option.disabled : disabled(option) ? 'Unavailable.' : undefined,
+            };
+          })} />
         );
       }
 

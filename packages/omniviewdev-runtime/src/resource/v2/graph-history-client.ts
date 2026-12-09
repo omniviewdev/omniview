@@ -21,6 +21,7 @@ import type {
   GraphHistoryRequest,
   GraphHistoryStatementRequest,
   GraphHistoryStatementResult,
+  GraphHistorySubscribeRequest,
   GraphHistoryTarget,
   GraphHistoryVersions,
 } from './graph-history';
@@ -103,4 +104,12 @@ export function StopClearing(target: GraphHistoryTarget): CancellablePromise<Gra
 /** Whether the host lost its record of choices and clearings, and when it found that out. Reads the host's own record. */
 export function RecordLoss(): CancellablePromise<GraphHistoryRecordLoss> {
   return Call.ByName(`${service}.RecordLoss`);
+}
+/** Asks to be told, through the host's `resource/graph-history/changed` event, when something a window that shows the history of a connection reads again changed. Answers the identifier to give to `Unsubscribe`. Nothing is recorded differently for it. Most callers use `graphHistoryChanges`, which shares one interest and one listener among the pages of a window. */
+export function Subscribe(request: GraphHistorySubscribeRequest): CancellablePromise<string> {
+  return Call.ByName(`${service}.Subscribe`, request);
+}
+/** Lets go of an interest the window took. An identifier that is none, or another window's, is no error and has no effect. */
+export function Unsubscribe(id: string): CancellablePromise<void> {
+  return Call.ByName(`${service}.Unsubscribe`, id);
 }

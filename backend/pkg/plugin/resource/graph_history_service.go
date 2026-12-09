@@ -25,9 +25,15 @@ const (
 	graphHistoryStatementTimeout = 10 * time.Second
 	// graphHistoryCloseTimeout is how long shutdown waits for the history to write what it holds.
 	graphHistoryCloseTimeout = 5 * time.Second
-	// maxGraphHistoryCalls is the number of calls that run at once. A call over it is refused, so that a page that loops
-	// cannot queue unbounded work behind the history's few readers.
+	// maxGraphHistoryCalls is the number of calls that run at once. A call over it waits for a slot for at most
+	// graphHistorySlotWait and is then refused, so that a page that loops cannot queue unbounded work behind the history's few
+	// readers.
 	maxGraphHistoryCalls = 16
+	// graphHistorySlotWait is how long a call over the limit waits for a slot before it is refused. Windows that read together
+	// (the signal of a change reaches every open graph at once) hold the slots for the length of a read, which is a few tens of
+	// milliseconds, so a wait of a quarter of a second lets the reads of one burst follow each other and is short enough that a
+	// loop that never lets a slot go is still refused. A call waits no longer than its own deadline.
+	graphHistorySlotWait = 250 * time.Millisecond
 )
 
 // graphHistoryReach is what a call may reach: the environment recorded for its connection, the populations it may
@@ -64,6 +70,9 @@ type GraphHistorySettings interface {
 	RetentionDays() int
 	// MaxSizeBytes is the most the history may use, in bytes.
 	MaxSizeBytes() int64
+	// Promptness is how soon the history commits what the host reports: the person's choice between a history that follows its
+	// resources as they change and a smaller one.
+	Promptness() graphhistory.Promptness
 }
 
 // GraphHistoryService reads the history of the resources of the host's connections: the versions of one resource, the
@@ -162,21 +171,34 @@ type graphHistoryCall struct {
 // serve runs one call: it takes a slot, admits the target and runs the call under a deadline. A call that reads checks
 // first that the history can serve the connection it names. Whatever serve returns is in the host's words.
 func (s *GraphHistoryService) serve(ctx context.Context, operation string, target GraphHistoryTarget, timeout time.Duration, reads bool, run func(context.Context, *graphHistoryCall) error) error {
+	return s.serveWith(ctx, operation, target, timeout, reads, true, run)
+}
+
+// serveFree runs a call that answers from what the host holds in memory and waits for no plugin and no backend: it is admitted as every call is
+// and runs under the read deadline, but takes no slot. The slots bound the work that reads the history, and a call that only takes or lets go of
+// an interest must not queue behind a read that is slow: a window that cannot ask to be told, or cannot let go of what it asked, has no other
+// way to learn that the history changed, and a refusal for want of a slot says nothing of the history.
+func (s *GraphHistoryService) serveFree(ctx context.Context, operation string, target GraphHistoryTarget, run func(context.Context, *graphHistoryCall) error) error {
+	return s.serveWith(ctx, operation, target, s.readTimeout, false, false, run)
+}
+
+func (s *GraphHistoryService) serveWith(ctx context.Context, operation string, target GraphHistoryTarget, timeout time.Duration, reads, slotted bool, run func(context.Context, *graphHistoryCall) error) error {
 	ctx, end := h3StartOperation(ctx, operation,
 		attribute.String("plugin_id", target.PluginID),
 		attribute.String("connection_id", target.Route.Connection),
 	)
-	err := s.serveAdmitted(ctx, operation, target, timeout, reads, run)
+	err := s.serveAdmitted(ctx, operation, target, timeout, reads, slotted, run)
 	end(&err)
 	return err
 }
 
-func (s *GraphHistoryService) serveAdmitted(ctx context.Context, operation string, target GraphHistoryTarget, timeout time.Duration, reads bool, run func(context.Context, *graphHistoryCall) error) error {
-	select {
-	case s.slots <- struct{}{}:
-		defer func() { <-s.slots }()
-	default:
-		return apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running."), "")
+func (s *GraphHistoryService) serveAdmitted(ctx context.Context, operation string, target GraphHistoryTarget, timeout time.Duration, reads, slotted bool, run func(context.Context, *graphHistoryCall) error) error {
+	if slotted {
+		release, err := s.takeSlot(ctx, timeout)
+		if err != nil {
+			return err
+		}
+		defer release()
 	}
 	ctx, err := s.admitTarget(ctx, operation, target)
 	if err != nil {
@@ -187,6 +209,26 @@ func (s *GraphHistoryService) serveAdmitted(ctx context.Context, operation strin
 	err = s.runCall(runCtx, operation, target, reads, run)
 	finishResource(ctx, &err)
 	return err
+}
+
+// takeSlot takes one of the slots of the calls that run at once, and answers what gives it back. A call over the limit waits for a
+// slot for at most graphHistorySlotWait, never past the deadline it is to run under, and ends with its own context; it is refused
+// when no slot was let go in that time.
+func (s *GraphHistoryService) takeSlot(ctx context.Context, timeout time.Duration) (func(), error) {
+	release := func() { <-s.slots }
+	select {
+	case s.slots <- struct{}{}:
+		return release, nil
+	default:
+	}
+	select {
+	case s.slots <- struct{}{}:
+		return release, nil
+	case <-s.clock.After(min(graphHistorySlotWait, timeout)):
+		return nil, apperror.ForResource(resourcev2.NewError("RESOURCE_LIMIT", "Too many graph history requests are running."), "")
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (s *GraphHistoryService) runCall(ctx context.Context, operation string, target GraphHistoryTarget, reads bool, run func(context.Context, *graphHistoryCall) error) error {

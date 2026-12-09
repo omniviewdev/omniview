@@ -62,6 +62,7 @@ func (u unavailable) Flush(context.Context) error                 { return nil }
 func (u unavailable) Resume(context.Context) error                { return nil }
 func (u unavailable) Close(context.Context) error                 { return nil }
 func (u unavailable) SetEventHandler(func(Event))                 {}
+func (u unavailable) SetPromptness(Promptness) error              { return u.err() }
 func (u unavailable) Clock() Instant                              { return "" }
 
 func (u unavailable) Usage(context.Context) (Usage, error) { return Usage{}, u.err() }

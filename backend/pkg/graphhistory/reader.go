@@ -185,6 +185,9 @@ type HistoryResult struct {
 	Next       string     `json:"next"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+	// to" in the package documentation. Empty when the implementation cannot say.
+	Settled Instant `json:"settled,omitempty"`
 }
 
 // Version is one state of a resource, over the interval in which it was current.
@@ -334,6 +337,9 @@ type NeighbourhoodResult struct {
 	Links      []Link     `json:"links"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+	// to" in the package documentation. Empty when the implementation cannot say.
+	Settled Instant `json:"settled,omitempty"`
 }
 
 // FindQuery asks which resources of one type have a name that begins with a prefix.
@@ -433,6 +439,9 @@ type FindResult struct {
 	Next       string     `json:"next"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+	// to" in the package documentation. Empty when the implementation cannot say.
+	Settled Instant `json:"settled,omitempty"`
 }
 
 // ChangesQuery asks what changed among one resource and its neighbours in a window.
@@ -513,6 +522,9 @@ type ChangesResult struct {
 	Next       string     `json:"next"`
 	Coverage   Coverage   `json:"coverage"`
 	Truncation Truncation `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+	// to" in the package documentation. Empty when the implementation cannot say.
+	Settled Instant `json:"settled,omitempty"`
 }
 
 // CoverageQuery asks since when, and when not, populations of an environment were observed.
@@ -569,6 +581,9 @@ type CoverageResult struct {
 	Populations []PopulationCoverage `json:"populations"`
 	Coverage    Coverage             `json:"coverage"`
 	Truncation  Truncation           `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+	// to" in the package documentation. Empty when the implementation cannot say.
+	Settled Instant `json:"settled,omitempty"`
 }
 
 // StatementQuery asks for one statement to be run.
@@ -604,6 +619,9 @@ type StatementResult struct {
 	// Its meta says how far to trust the answer, and which instant it is as of. The host reads only what Validate checks, and
 	// passes the rest on.
 	Envelope json.RawMessage `json:"envelope"`
+	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+	// to" in the package documentation. Empty when the implementation cannot say.
+	Settled Instant `json:"settled,omitempty"`
 }
 
 // CatalogQuery asks what the allowed populations hold.
@@ -629,4 +647,7 @@ type CatalogResult struct {
 	LabelKeys  []CatalogEntry `json:"labelKeys"`
 	Coverage   Coverage       `json:"coverage"`
 	Truncation Truncation     `json:"truncation"`
+	// Settled is the instant up to which this answer is complete for the populations of Allow: see "What an answer is complete up
+	// to" in the package documentation. Empty when the implementation cannot say.
+	Settled Instant `json:"settled,omitempty"`
 }

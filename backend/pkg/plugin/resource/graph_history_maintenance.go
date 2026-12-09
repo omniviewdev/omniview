@@ -170,7 +170,7 @@ func (s *GraphHistoryService) trim(ctx context.Context) {
 	if usage.UsedBytes > s.settings.MaxSizeBytes() {
 		horizon = laterTime(horizon, sizeHorizon(usage.HistoryStart, now))
 	}
-	s.expire(ctx, graphhistory.ExpireRequest{Horizon: graphhistory.InstantOf(horizon), MaxRows: graphhistory.DefaultExpireRows})
+	s.expire(ctx, graphhistory.ExpireRequest{Horizon: graphhistory.InstantOf(horizon), MaxRows: graphhistory.DefaultExpireRows}, usage.HistoryStart)
 }
 
 // sizeHorizon is the horizon that deletes the oldest share of what is recorded, and never reaches into the last hour.
@@ -194,19 +194,40 @@ func laterTime(a, b time.Time) time.Time {
 }
 
 // expire runs a deletion step by step, with a wait after each step that grows with what the step cost. A deletion that
-// takes more than one step is reported to the activity list.
-func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.ExpireRequest) {
+// takes more than one step is reported to the activity list. The start is the history start that was read before the pass.
+//
+// The windows are told twice for a pass, and not for each of its steps: when the first step that moved the history start or deleted something has, and
+// when a pass of more than one step ends. The first step raises the history start to the horizon ([graphhistory.Maintenance.Expire]), whether or not it
+// deletes anything (a history of long-lived resources has nothing older, and its start moves all the same), so from then on a read returns what it
+// returns when the pass is over, and what is deleted after that is what no read reaches: only the size of the history, and the figures that say it,
+// change as the pass goes on. A signal for each step would tell every window, once for every second of a long pass, that something expired somewhere,
+// and the number of them would say how much.
+func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.ExpireRequest, start graphhistory.Instant) {
 	var finish func(bool)
-	removed := 0
+	end := func(done bool) {
+		if finish != nil {
+			finish(done)
+		}
+	}
+	removed, steps, told := 0, 0, false
+	defer func() {
+		if steps > 1 && removed > 0 {
+			s.ingest.infoChanged()
+		}
+	}()
 	for {
 		began := s.clock.Now()
 		result, err := s.backend.Expire(ctx, request)
 		if err != nil {
 			s.log.Warnw(ctx, "graph history could not delete old history", "errorClass", telemetryutil.ErrorClass(err))
-			if finish != nil {
-				finish(false)
-			}
+			end(false)
 			return
+		}
+		steps++
+		if !told && movedHistory(result, start) {
+			// Every read of the history may return less, and what Info says of its start changed.
+			told = true
+			s.ingest.historyMoved()
 		}
 		removed += result.Removed
 		if !result.More {
@@ -218,19 +239,21 @@ func (s *GraphHistoryService) expire(ctx context.Context, request graphhistory.E
 		pause := max(graphHistoryPauseLeast, graphHistoryPauseFactor*s.clock.Now().Sub(began))
 		select {
 		case <-ctx.Done():
-			if finish != nil {
-				finish(false)
-			}
+			end(false)
 			return
 		case <-s.clock.After(pause):
 		}
 	}
-	if finish != nil {
-		finish(true)
-	}
+	end(true)
 	if removed > 0 {
 		s.resumeAfterRoom(ctx)
 	}
+}
+
+// movedHistory says whether a step of an expiry pass changed what a read of the history returns: it deleted something, or it raised the history start
+// from the one that was read before the pass.
+func movedHistory(result graphhistory.ExpireResult, start graphhistory.Instant) bool {
+	return result.Removed > 0 || result.HistoryStart != start
 }
 
 // resumeAfterRoom lets the history record again when it stopped for want of disk and some was freed.
@@ -263,6 +286,7 @@ func (s *GraphHistoryService) Compact(ctx context.Context) error {
 				return s.backendError(ctx, call.operation, err)
 			}
 			s.details().compacted(began)
+			s.ingest.infoChanged()
 			return nil
 		})
 }

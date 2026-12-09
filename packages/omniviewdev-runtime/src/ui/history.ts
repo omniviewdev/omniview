@@ -110,4 +110,25 @@ export type HistoryHostV1 = {
    * Opens the window's Graph page on the resource, in a new tab, in this connection. For a person's action (a press, a menu item), not for an effect. It never throws: a window that cannot open the page answers why not.
    */
   readonly show: (request: HistoryShowRequestV1) => HistoryShowResultV1;
+  /**
+   * Calls `listener` when the history of the connection changed, so that a page that shows it reads again and on no other cause: it never polls. It is told at most once for each turn of the event loop, with the flags of everything that came
+   * meanwhile put together, and never while the document is hidden; when the document is visible again it is told ONCE, with every flag, whether or not something came. Answers the function that stops it, which a page calls when it goes. The host is
+   * asked to tell the window while any page listens to this connection, and stops when the last stops. The signal carries nothing of what changed: the page reads again, with its own limits, what the flags name.
+   */
+  readonly onChange: (listener: (change: HistoryChangeV1) => void) => () => void;
+  /**
+   * Calls `listener` with whether the page is told of changes of the connection, now and each time that changes: false while the host has not granted the interest of a page that listens (`onChange`) or while the window's events connection is down.
+   * A page draws that it is not live from it; a page that was not live reads again when it is told that it is.
+   */
+  readonly onLive: (listener: (live: boolean) => void) => () => void;
+};
+
+/** What changed of the history of the connection a handle is for: what a page that shows it reads again. */
+export type HistoryChangeV1 = {
+  /** What a read of the history of the connection returns changed: `versions`, `neighbourhood`, `changes`, `coverage` and `find` may now answer otherwise. Never set before the page listened. */
+  readonly data: boolean;
+  /** What `info` says changed: the connection connected or stopped, recording went on or off, a kind began to record or was interrupted, the history was cleared, or the person chose another promptness. */
+  readonly recording: boolean;
+  /** What the host's record of the person's choices about the history of the connection says changed: the questions about older details, how far their removal has gone, and the clearings. */
+  readonly record: boolean;
 };

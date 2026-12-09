@@ -10,6 +10,7 @@ import type { RecordedState } from '../../shell/settings/model/recordedConnectio
 import type { ContextV1, DetailPageV1, DetailView } from '../contract/v1';
 import { acme } from '../testing';
 import type { HistorySource } from './historyHost';
+import { createFollowerDouble } from '../../testing/followerDouble';
 import { registerHostPage } from './hostPages';
 import { PluginHost, type PluginHostProps } from './PluginHost';
 import type { PluginEntry } from './pluginStore';
@@ -99,6 +100,7 @@ function sourceOf(recorded: HistorySource['recorded']): HistorySource {
   const never = (): Cancellable<never> => Object.assign(new Promise<never>(() => undefined), { cancel: () => undefined });
   return {
     reads: { info: () => answered(INFO), neighbourhood: never, changes: never, coverage: never, history: never, find: never },
+    changes: createFollowerDouble().follower,
     authority: { resolve: () => answered({ target: { authority: 'current', provider: 'acme' } }) },
     recorded,
     offered: () => true,

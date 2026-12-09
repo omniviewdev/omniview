@@ -129,6 +129,7 @@ export { isCancelledError, parseAppError } from '../errors/parseAppError';
 export { createHistoryDouble } from './historyDouble';
 export type { HistoryDouble, HistoryDoubleRead, HistoryOperation, HistoryOperations } from './historyDouble';
 export type {
+  HistoryChangeV1,
   HistoryChangesRequestV1,
   HistoryCoverageRequestV1,
   HistoryFindRequestV1,

@@ -66,6 +66,8 @@ type ingestSink struct {
 	failing map[string][]error
 	broken  []string
 	stamp   graphhistory.Instant
+	levels  []graphhistory.Promptness
+	paceErr error
 	// live is what the sink says the history holds as the live version of each resource it was given, and opened how many
 	// versions it opened for it: the history opens one when the content it is given differs from the live version's, as
 	// [graphhistory.Upsert] says.
@@ -209,13 +211,39 @@ func (s *ingestSink) SetEventHandler(handler func(graphhistory.Event)) {
 	s.mu.Unlock()
 }
 
+// SetPromptness records the level the ingest gave the history, and answers the error the test set.
+func (s *ingestSink) SetPromptness(level graphhistory.Promptness) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.levels = append(s.levels, level)
+	return s.paceErr
+}
+
+// promptnesses lists the levels the history was given, in order.
+func (s *ingestSink) promptnesses() []graphhistory.Promptness {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.levels)
+}
+
 // ingestSettings turns recording on and off for every connection.
-type ingestSettings struct{ enabled atomic.Bool }
+type ingestSettings struct {
+	enabled atomic.Bool
+	level   atomic.Value
+}
 
 func (s *ingestSettings) Enabled(string, string) bool { return s.enabled.Load() }
 func (s *ingestSettings) NeighbourhoodDepth() int     { return 2 }
 func (s *ingestSettings) RetentionDays() int          { return 30 }
 func (s *ingestSettings) MaxSizeBytes() int64         { return 1 << 30 }
+
+// Promptness is the level the test chose, live until it chooses.
+func (s *ingestSettings) Promptness() graphhistory.Promptness {
+	if level, chosen := s.level.Load().(graphhistory.Promptness); chosen {
+		return level
+	}
+	return graphhistory.PromptnessLive
+}
 
 // ingestFakeClock is the time the ingest reads and waits on: a wait ends when the test says so, and the time is the one the test
 // set, a day of a past year, until it moves it.

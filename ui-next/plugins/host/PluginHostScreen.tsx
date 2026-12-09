@@ -1,5 +1,5 @@
 import { activityClient, ActivityProvider, useActivities } from '@omniviewdev/runtime';
-import { GraphHistoryClient, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
+import { GraphHistoryClient, graphHistoryFollower, NetworkerClient, ResourceClient, WindowClient } from '@omniviewdev/runtime/api';
 import { window as windowModels } from '@omniviewdev/runtime/models';
 import { Events, Window } from '@omniviewdev/runtime/runtime';
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -83,6 +83,11 @@ const historySource: HistorySource = {
     history: (request) => GraphHistoryClient.History(request),
     find: (request) => GraphHistoryClient.Find(request),
     /* eslint-enable @typescript-eslint/promise-function-async */
+  },
+  // The follower of the host's signal is made when a page first listens, so that nothing is asked of the page's globals when this file is loaded.
+  changes: {
+    onChange: (target, listener, options) => graphHistoryFollower().onChange(target, listener, options),
+    onLive: (target, listener) => graphHistoryFollower().onLive(target, listener),
   },
   authority: {
     // eslint-disable-next-line @typescript-eslint/promise-function-async -- a Wails call answers a promise that has a `cancel` of its own, which an async function would wrap away

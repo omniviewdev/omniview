@@ -77,6 +77,7 @@ func (c *ingestConnection) revisionChanged(revision string) bool {
 	changed := c.revision != "" && c.revision != revision
 	if changed {
 		c.outdated = true
+		c.ingest.stateChangedOf(c.key)
 	}
 	return changed
 }
@@ -267,7 +268,9 @@ func (c *ingestConnection) environmentSpec(identities []resourcev2.EnvironmentId
 // is being cleared has none: its source ends, and what it wrote is reset as stopped, and none begins until the clearing has ended and
 // the connection decides again.
 func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhistory.Environment) {
+	defer c.ingest.stateChangedOf(c.key)
 	c.mu.Lock()
+	wasOutdated := c.outdated
 	c.revision, c.outdated = plan.revision, false
 	c.plan, c.handles = plan, environments
 	held := make(map[string]*ingestSource, len(c.sources))
@@ -275,6 +278,12 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 		held[typ] = source
 	}
 	c.mu.Unlock()
+	if wasOutdated {
+		// A commit of what the connection's sources wrote may have been heard while the plan was outdated, when the connection observed nothing and the
+		// notice reached nobody. A plan that keeps every source lists nothing again, and changes no type or scope, so nothing else tells the windows that
+		// read the connection's data.
+		c.ingest.listed(c.key)
+	}
 	wanted := make(map[string]ingestType, len(plan.types))
 	for _, t := range plan.types {
 		wanted[t.typ] = t
@@ -322,6 +331,7 @@ func (c *ingestConnection) sync(plan ingestPlan, environments map[string]graphhi
 
 // stopRecordingIn ends every source of the connection that records into the history, and waits until each has reset what it wrote.
 func (c *ingestConnection) stopRecordingIn(environment graphhistory.Environment) {
+	defer c.ingest.stateChangedOf(c.key)
 	c.mu.Lock()
 	var ended []*ingestSource
 	for typ, source := range c.sources {
@@ -359,6 +369,7 @@ func (c *ingestConnection) stopAll(reason graphhistory.ResetReason) {
 	clear(c.sources)
 	c.plan, c.handles = ingestPlan{revision: "", types: nil, skipped: nil, unrecorded: nil, names: nil}, nil
 	c.mu.Unlock()
+	c.ingest.stateChangedOf(c.key)
 }
 
 // sameAs reports whether the source follows the type as the plan describes it now.

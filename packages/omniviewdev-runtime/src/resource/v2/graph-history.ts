@@ -43,6 +43,22 @@ export type GraphHistoryInfo = {
   readonly neighbourhoodDepth: number;
   /** What the host records of the connection the request names, when recording is on for it. */
   readonly recording?: GraphHistoryRecording;
+  /** How soon the history commits what the host reports: the level the person chose, as the history says it runs with it. Empty when the history does not say, which a window takes for one that cannot follow changes as they happen. */
+  readonly promptness?: GraphHistoryPromptness;
+};
+
+/** How soon the history writes what the host reports: `live` as it changes, the default, or `economy`, holding changes and writing the last state of what changed, which is smaller and later. One setting for every connection. */
+export type GraphHistoryPromptness = 'live' | 'economy' | '';
+
+/** What a window asks the host to tell it of (`GraphHistoryClient.Subscribe`): the changes of one connection's history, or, naming none, the recording and the record of every connection. */
+export type GraphHistorySubscribeRequest = {
+  readonly target: GraphHistoryTarget;
+  /** The window reads the history of the connection, so it is told when what a read returns changed. Refused without a connection. */
+  readonly data: boolean;
+  /** The page load that asks: an identifier the page made when it loaded. The host lets go of the interests of a load together. */
+  readonly load: string;
+  /** The load this one took the place of, when the page knows it. */
+  readonly replaces: string;
 };
 
 /** What the host does with one type of a connection: it follows it, or it says why not. */
@@ -460,6 +476,11 @@ export type GraphHistoryNeighbourhood = {
   readonly edges: readonly GraphHistoryEdge[];
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
+  /**
+   * The instant this answer is complete up to, for the populations the caller may read: a read of an instant at or before it is final, and a window that keeps reading on the host's signal stops when what it shows is not later than the
+   * `settled` of what it holds. It is not the clock: how far behind the clock it is says how long the history holds changes. Empty when the history cannot say, and then a window claims nothing of how complete the answer is. It belongs to one answer: never carry it to a read of another list.
+   */
+  readonly settled?: GraphHistoryInstant;
 };
 
 /**
@@ -500,6 +521,11 @@ export type GraphHistoryMatches = {
   readonly next: string;
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
+  /**
+   * The instant this answer is complete up to, for the populations the caller may read: a read of an instant at or before it is final, and a window that keeps reading on the host's signal stops when what it shows is not later than the
+   * `settled` of what it holds. It is not the clock: how far behind the clock it is says how long the history holds changes. Empty when the history cannot say, and then a window claims nothing of how complete the answer is. It belongs to one answer: never carry it to a read of another list.
+   */
+  readonly settled?: GraphHistoryInstant;
 };
 
 export type GraphHistoryChangeKind = 'added' | 'removed' | 'modified';
@@ -537,6 +563,11 @@ export type GraphHistoryChanges = {
   readonly next: string;
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
+  /**
+   * The instant this answer is complete up to, for the populations the caller may read: a read of an instant at or before it is final, and a window that keeps reading on the host's signal stops when what it shows is not later than the
+   * `settled` of what it holds. It is not the clock: how far behind the clock it is says how long the history holds changes. Empty when the history cannot say, and then a window claims nothing of how complete the answer is. It belongs to one answer: never carry it to a read of another list.
+   */
+  readonly settled?: GraphHistoryInstant;
 };
 
 /** Why a version of a resource ended. A version that is still current has none. */
@@ -578,6 +609,11 @@ export type GraphHistoryVersions = {
   readonly next: string;
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
+  /**
+   * The instant this answer is complete up to, for the populations the caller may read: a read of an instant at or before it is final, and a window that keeps reading on the host's signal stops when what it shows is not later than the
+   * `settled` of what it holds. It is not the clock: how far behind the clock it is says how long the history holds changes. Empty when the history cannot say, and then a window claims nothing of how complete the answer is. It belongs to one answer: never carry it to a read of another list.
+   */
+  readonly settled?: GraphHistoryInstant;
 };
 
 /** An interval in which a population was not observed, after it was first observed: the time before its first observation is before its history, and is never a gap. */
@@ -600,6 +636,11 @@ export type GraphHistoryCoverageResult = {
   readonly populations: readonly GraphHistoryPopulationCoverage[];
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
+  /**
+   * The instant this answer is complete up to, for the populations the caller may read: a read of an instant at or before it is final, and a window that keeps reading on the host's signal stops when what it shows is not later than the
+   * `settled` of what it holds. It is not the clock: how far behind the clock it is says how long the history holds changes. Empty when the history cannot say, and then a window claims nothing of how complete the answer is. It belongs to one answer: never carry it to a read of another list.
+   */
+  readonly settled?: GraphHistoryInstant;
 };
 
 /**
@@ -619,8 +660,8 @@ export type GraphHistoryDiagnostic = { readonly message: string; readonly line: 
  * `valid_to_gap`), as a version's `fromGap` and `toGap` say it.
  */
 export type GraphHistoryStatementResult =
-  | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null }
-  | { readonly envelopeVersion: 0; readonly envelope: null; readonly diagnostic: GraphHistoryDiagnostic };
+  | { readonly envelopeVersion: number; readonly envelope: unknown; readonly diagnostic: null; readonly settled?: GraphHistoryInstant }
+  | { readonly envelopeVersion: 0; readonly envelope: null; readonly diagnostic: GraphHistoryDiagnostic; readonly settled?: GraphHistoryInstant };
 
 export type GraphHistoryCatalogEntry = { readonly name: string; readonly count: number };
 
@@ -630,4 +671,9 @@ export type GraphHistoryCatalog = {
   readonly labelKeys: readonly GraphHistoryCatalogEntry[];
   readonly coverage: GraphHistoryCoverage;
   readonly truncation: GraphHistoryTruncation;
+  /**
+   * The instant this answer is complete up to, for the populations the caller may read: a read of an instant at or before it is final, and a window that keeps reading on the host's signal stops when what it shows is not later than the
+   * `settled` of what it holds. It is not the clock: how far behind the clock it is says how long the history holds changes. Empty when the history cannot say, and then a window claims nothing of how complete the answer is. It belongs to one answer: never carry it to a read of another list.
+   */
+  readonly settled?: GraphHistoryInstant;
 };
