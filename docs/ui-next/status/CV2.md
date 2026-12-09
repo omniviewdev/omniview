@@ -6,7 +6,7 @@
 - Owner decisions that bind this PR: reveal has no dialog (the press is the consent); a credential-looking inline value is masked by default (the plugin's rule, this PR gives it the part); no explanatory UI (no legends, no helper text; the states are glyphs and words in tips and names); visuals over text and tables.
 - Worktree: `~/Repos/omniviewdev/worktrees/container-views-kit-v2`
 - Branch: `feat/container-views-v2`, cut from `origin/main` `5b120ea9c` (includes #1022: NavList, Meter, Timeline).
-- PR: @@PR@@
+- PR: https://github.com/omniviewdev/omniview/pull/1028 (ready for review, against `main`; opened after the runtime agent reported its half done; not merged by its author). Rebased on `origin/main` at `9188a5801` (#1026) before it was opened; the checks above ran on the tree before that rebase, and CI runs them on the rebased one.
 - Owns (kit agent): `packages/kit/src/components/{SensitiveValue,Matrix,LevelMeter,PathTree}/`, the Timeline additions, their lines in `src/index.ts`, `src/generated/examples.ts` and `api/kit.api.md` (generated), their guidance in `packages/kit-docs/content/`, the `container` section of `packages/kit/probes/kit-probe.mjs`, and this file. The runtime agent owns `packages/omniviewdev-runtime/**`; its lines are below, under the heading of each section.
 
 ## Progress
