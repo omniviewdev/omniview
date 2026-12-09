@@ -14,6 +14,7 @@ const entry = (rest: Partial<GraphHistoryConnectionClear>): GraphHistoryConnecti
   histories: 1,
   also: [],
   removed: 0,
+  begun: false,
   finished: '',
   stoppable: false,
   stopping: false,

@@ -22,8 +22,8 @@ export type ClearChoiceProps = {
   readonly plugin: string;
   /** How many histories the connection has: a choice to clear says how many when there is more than one. */
   readonly histories: number;
-  /** How many records the clearing has deleted: a stop of a clearing that has deleted none leaves the history as it was. */
-  readonly deleted: number;
+  /** Whether the history has answered a step of the clearing: it may have deleted rows then, whatever it counted, and a stop leaves the history partly deleted. A stop of a clearing that has not begun leaves it as it was. */
+  readonly begun: boolean;
   /** The other connections that have the same history: the choice is for them too. */
   readonly shared: readonly ChoiceConnection[];
   readonly saving: boolean;
@@ -39,10 +39,10 @@ function labelOf(one: ChoiceConnection, all: readonly ChoiceConnection[]): strin
   return told || all.some((other) => other.key !== one.key && other.name === one.name) ? `${one.name} (${one.id})` : one.name;
 }
 
-export function ClearChoice({ kind, connection, plugin, histories, deleted, shared, saving, error, onConfirm, onCancel }: ClearChoiceProps) {
+export function ClearChoice({ kind, connection, plugin, histories, begun, shared, saving, error, onConfirm, onCancel }: ClearChoiceProps) {
   const all = [connection, ...shared];
   const stopping = kind === 'stop';
-  const untouched = stopping && deleted === 0;
+  const untouched = stopping && !begun;
   return (
     <ConfirmDialog
       title={stopping ? CLEAR.stopDialog.title : CLEAR.dialog.title}

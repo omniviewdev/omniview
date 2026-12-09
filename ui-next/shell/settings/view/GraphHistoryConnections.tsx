@@ -187,15 +187,14 @@ function Editor({
     const plugins = listed.phase === 'ready' ? listed.plugins : [];
     const known = new Set(plugins.flatMap(({ plugin, connections: held }) => held.map(({ id }) => keyOf(plugin, id))));
     const unlisted = recorded.filter(({ plugin, connection }) => !known.has(keyOf(plugin, connection)));
-    return { plugins, unlisted, known };
+    return { plugins, unlisted };
   }, [listed, recorded]);
 
-  /** The name a plugin gave a connection, for the dialog that clears its history: a connection that no plugin lists is named by its id. */
-  const nameOf = (plugin: string, connection: string): string => rows.plugins.find((one) => one.plugin === plugin)?.connections.find((held) => held.id === connection)?.name ?? connection;
+  /** The name a plugin gave a connection, for the dialog that clears its history, and none when no plugin lists the connection: that is what tells a connection that was removed from one that was added again. */
+  const nameOf = (plugin: string, connection: string): string | undefined => rows.plugins.find((one) => one.plugin === plugin)?.connections.find((held) => held.id === connection)?.name;
   const clearing = useClearing(clear, nameOf, compact, cost, changes);
   // A connection a person removed that still has a history is listed as removed, by the name it had, unless a plugin lists it again, and is no longer one of the recorded connections that no plugin lists.
-  const removedRows = clearing.removed.filter(({ plugin, connection }) => !rows.known.has(keyOf(plugin, connection)));
-  const removedKeys = new Set(removedRows.map(({ plugin, connection }) => keyOf(plugin, connection)));
+  const removedKeys = new Set(clearing.removed.map(({ plugin, connection }) => keyOf(plugin, connection)));
   const unlisted = rows.unlisted.filter(({ plugin, connection }) => !removedKeys.has(keyOf(plugin, connection)));
 
   const blocked = pending !== undefined || phase !== 'ready' ? CONNECTIONS.unavailable : undefined;
@@ -262,7 +261,7 @@ function Editor({
         <NotLive changes={changes} />
       </div>
       {clearing.notice}
-      {rows.plugins.length === 0 && unlisted.length === 0 && removedRows.length === 0 ? <EmptyState compact icon="unplug" title={CONNECTIONS.empty} /> : null}
+      {rows.plugins.length === 0 && unlisted.length === 0 && clearing.removed.length === 0 ? <EmptyState compact icon="unplug" title={CONNECTIONS.empty} /> : null}
       {rows.plugins.map(({ plugin, connections: held }) => (
         <Stack key={plugin} gap={4}>
           <Text variant="caption" tone="muted" data-ov-prose="data">{plugin}</Text>
@@ -312,11 +311,11 @@ function Editor({
           </ul>
         </Stack>
       )}
-      {removedRows.length === 0 ? null : (
+      {clearing.removed.length === 0 ? null : (
         <Stack gap={4}>
           <Text variant="caption" tone="muted">{CONNECTIONS.removed}</Text>
           <ul aria-label={CONNECTIONS.removedGroup} className={styles.list}>
-            {removedRows.map(({ plugin, connection, name }) => {
+            {clearing.removed.map(({ plugin, connection, name }) => {
               const key = keyOf(plugin, connection);
               return (
                 <li key={key} className={styles.row}>

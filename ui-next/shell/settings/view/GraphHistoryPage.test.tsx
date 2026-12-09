@@ -35,6 +35,7 @@ const clearing = (connection: string, rest: Partial<GraphHistoryConnectionClear>
   histories: 1,
   also: [],
   removed: 0,
+  begun: false,
   finished: '',
   stoppable: false,
   stopping: false,

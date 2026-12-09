@@ -118,7 +118,7 @@ describe('GraphHistoryConnections', () => {
 
   it('keeps the switch of a removed connection that is still among the recorded ones, so that it can be turned off before it comes back, and draws none for one that is not', async () => {
     const removed = (connection: string, name: string): GraphHistoryConnectionClear => ({
-      pluginID: 'acme', connection, state: 'idle', clearable: true, histories: 1, also: [], removed: 0, finished: '', stoppable: false, stopping: false, compacted: false, gone: true, name,
+      pluginID: 'acme', connection, state: 'idle', clearable: true, histories: 1, also: [], removed: 0, begun: false, finished: '', stoppable: false, stopping: false, compacted: false, gone: true, name,
     });
     const clear: GraphHistoryClearClient = {
       list: async () => [removed('gone', 'Old cluster'), removed('elsewhere', 'Other cluster')],
