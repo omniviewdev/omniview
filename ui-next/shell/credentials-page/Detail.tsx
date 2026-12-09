@@ -4,7 +4,7 @@ import type { BindMode } from './BindSheet';
 import { capWords } from './core/leases';
 import { stampOf } from './core/text';
 import type { Face, Row, UsedBy as Use } from './core/types';
-import { BIND, DELETE, ENTRY, MISSING, PAGE } from './core/words';
+import { BIND, DELETE, ENTRY, ISSUED, MISSING, PAGE } from './core/words';
 import styles from './CredentialsPage.module.css';
 import { DeleteDialog } from './DeleteDialog';
 import type { EntryMode } from './EntrySheet';
@@ -177,13 +177,16 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
   );
 }
 
-type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'dismiss' | 'remove' | 'retry' | 'select'>; readonly onEntry: (mode: EntryMode) => void; readonly onBind: (mode: BindMode) => void };
+type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'askAgain' | 'dismiss' | 'remove' | 'retry' | 'select'>; readonly onEntry: (mode: EntryMode) => void; readonly onBind: (mode: BindMode) => void };
 
 /** A record the host can delete: a credential it can read, and one it cannot (it has an id and nothing more). A binding whose credential is gone, a damaged record of bindings and a plugin's problem are not credentials. */
 const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credential' || row.form === 'unreadable' || row.form === 'damaged');
 
 /** A credential that was entered, which a person may replace the values of and rename; one a plugin issues holds no material and is not renamed here. */
 const editable = (row: Row): boolean => row.form === 'credential' && row.kind === 'stored';
+
+/** An issued credential the host stopped asking the issuer for (its lease says it needs attention): a person may ask it to try again, once whatever stopped it was dealt with elsewhere. */
+const askable = (row: Row): boolean => row.form === 'credential' && row.kind === 'issued' && row.pluginRunning && row.issued?.lease.state === 'needs-attention';
 
 /** A credential the host can read, of a plugin that runs: a person may bind it to a slot of a connection, an issued one as much as one that was entered. */
 const bindable = (row: Row): boolean => row.form === 'credential' && row.pluginRunning;
@@ -249,7 +252,7 @@ export function Detail({ row, store, onEntry, onBind }: DetailProps) {
           }
           onClose={store.dismiss}
         >
-          {bindable(row) || editable(row) || deletable(row) ? (
+          {bindable(row) || askable(row) || editable(row) || deletable(row) ? (
             <Stack direction="row" data-cu-part="actions">
               {bindable(row) ? (
                 <Button
@@ -260,6 +263,16 @@ export function Detail({ row, store, onEntry, onBind }: DetailProps) {
                   }}
                 >
                   {BIND.open}
+                </Button>
+              ) : null}
+              {askable(row) ? (
+                <Button
+                  size="compact"
+                  onClick={() => {
+                    void store.askAgain(row.plugin, row.id);
+                  }}
+                >
+                  {ISSUED.again}
                 </Button>
               ) : null}
               {editable(row) ? (

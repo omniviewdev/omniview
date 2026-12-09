@@ -11,6 +11,7 @@ import styles from './CredentialsPage.module.css';
 import { Detail } from './Detail';
 import { EntrySheet, type EntryMode } from './EntrySheet';
 import { useCredentials, useSlotDeclarations } from './hooks';
+import { IssuedSheet } from './IssuedSheet';
 import { ResetDialog } from './ResetDialog';
 import { StatePanel } from './StatePanel';
 import { createCredentialsStore, type ConnectionSource, type Schedule } from './store';
@@ -42,6 +43,7 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
   const [asking, setAsking] = useState(false);
   const [entry, setEntry] = useState<EntryMode | undefined>(undefined);
   const [binding, setBinding] = useState<BindMode | undefined>(undefined);
+  const [issuing, setIssuing] = useState(false);
   // The two sides of the same facts: the credentials, and the slots of each connection. The page opens on the credentials.
   const [side, setSide] = useState<'credentials' | 'connections'>('credentials');
   const declarations = useSlotDeclarations(store, snapshot.offering, side === 'connections');
@@ -56,7 +58,10 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
   const openNew = useCallback((): void => {
     setEntry({ kind: 'create' });
   }, []);
-  // A new credential needs a store that can be used and a running plugin that keeps credentials.
+  const openIssued = useCallback((): void => {
+    setIssuing(true);
+  }, []);
+  // A new credential needs a store that can be used and a running plugin that keeps credentials, and so does a new issued one.
   const newReason = snapshot.status?.usable === false ? ENTRY.unusable : snapshot.offering.length === 0 ? ENTRY.noPlugin : undefined;
 
   const showCredentials = useCallback((): void => {
@@ -73,7 +78,7 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
       ) : (
         <>
           <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
-            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} covered={dialog || entry !== undefined || binding !== undefined} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onConnections={showConnections} />}
+            {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} covered={dialog || entry !== undefined || binding !== undefined || issuing} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onIssued={openIssued} onConnections={showConnections} />}
           </div>
           {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} />}
         </>
@@ -100,6 +105,16 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
           }}
         />
       )}
+      {issuing ? (
+        <IssuedSheet
+          offering={snapshot.offering}
+          rows={snapshot.rows}
+          store={store}
+          onClose={() => {
+            setIssuing(false);
+          }}
+        />
+      ) : null}
       {binding === undefined ? null : (
         <BindSheet
           mode={binding}

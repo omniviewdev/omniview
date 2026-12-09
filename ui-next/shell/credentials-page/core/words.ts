@@ -233,6 +233,50 @@ export const SLOTS = Object.freeze({
   reading: 'Reading the slots of each plugin…',
 });
 
+/** Why the host does not serve an issuer, in a few words after its name, by the host's word; a word of a newer host is `unknown`. */
+const ISSUER_REASONS: Readonly<Record<string, string>> = { 'asks-a-person': 'may ask you to sign in', revokes: 'revokes what it makes', unknown: 'not served' };
+
+/**
+ * An issued credential: the recipe a person makes of an issuer's candidate, and what the main area says when it is made or the issuer is asked again. The sheet names each section by what it asks (the plugin that will use it, the issuer, the candidate, the
+ * issuer's own settings, the credentials it reads, the name and the longest lease), and an issuer the host does not serve is listed with why. Nothing is issued when the recipe is made: the issuer is asked when a connection that uses it starts, and says so.
+ */
+export const ISSUED = Object.freeze({
+  open: 'New issued credential',
+  title: 'New issued credential',
+  confirm: 'Create',
+  sections: { issuer: 'Issuer', candidate: 'Candidate', settings: 'Settings', reads: 'Reads', credential: 'Credential' },
+  fields: { plugin: 'For plugin', issuer: 'Issuer', name: 'Name', lease: 'Longest lease', seconds: 'Seconds' },
+  pick: { plugin: 'Choose a plugin', issuer: 'Choose an issuer', input: 'Choose a credential' },
+  choose: { plugin: 'Choose a plugin.', issuer: 'Choose an issuer.', candidate: 'Choose a candidate.' },
+  reading: 'Reading the issuers…',
+  unread: 'Couldn\'t read the issuers. Close this and try again.',
+  nothing: 'No running plugin declares an issuer.',
+  noSlot: 'No slot of this plugin takes what this issuer makes.',
+  noPlugin: 'No plugin that keeps credentials is running.',
+  unusable: 'The credential store cannot be used now.',
+  noInput: 'No credential entered for this plugin fits it.',
+  reasons: ISSUER_REASONS,
+  candidates: { asking: 'Asking the issuer…', none: 'The issuer offers no candidate.', retry: 'Try again', failed: 'The issuer did not answer.' },
+  /** The longest lease: the host's default (an hour) and a few that people choose, and one the person types. */
+  leases: [
+    { value: '0', label: 'Host default' },
+    { value: '300', label: '5 minutes' },
+    { value: '900', label: '15 minutes' },
+    { value: '3600', label: '1 hour' },
+    { value: '28800', label: '8 hours' },
+    { value: '86400', label: '24 hours' },
+  ] as ReadonlyArray<{ readonly value: string; readonly label: string }>,
+  custom: { value: 'custom', label: 'Other…' },
+  problems: { name: 'Required. Name it.', value: 'Required. Enter a value.', input: 'Required. Choose a credential.', line: 'Not valid. Use plain text and ordinary spaces.', seconds: 'Not valid. Use 0, or 2 to 86,400.' },
+  outcome: {
+    created: { title: 'Created', line: 'Nothing is issued yet. The issuer is asked at a connection\'s start.' },
+    asked: { title: 'Asking again', line: 'The issuer is asked for a lease again.' },
+    notStopped: { title: 'Nothing changed', line: 'Omniview had not stopped asking.' },
+    refused: { again: 'Couldn\'t ask again' },
+  },
+  again: 'Ask again',
+});
+
 /** The reset of the credential store: its action, the phrase a person types, the dialog and what the main area says of how it ended. The message is the host's own wording of what the reset erases (`resetErases`, `credential_service_errors.go`). */
 export const RESET = Object.freeze({
   action: 'Reset store',

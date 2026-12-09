@@ -1,6 +1,6 @@
 import type { ConnectionState, HostConnection } from '../../plugins/host/connections';
 import { REASON_CODES } from './core/words';
-import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireBindingResult, WireCredential, WireDeclarations, WireLease, WireStatus } from './core/types';
+import type { CredentialEvent, CredentialPlugin, CredentialsClient, WireBinding, WireBindingResult, WireCandidate, WireCredential, WireDeclarations, WireIssuer, WireLease, WireStatus } from './core/types';
 import type { ConnectionSource, Schedule } from './store';
 
 // The credential service in memory, for tests and probes; nothing in the product imports this file. It answers as the host's service does where the page depends on it: the status never waits on a prompt and a list may; a store that cannot be used
@@ -108,6 +108,27 @@ const DECLARED: Readonly<Record<string, Declarations>> = {
   borealis: { reason: '', maxLabelBytes: 256, types: [{ id: 'core.opaque/v1', fields: [field('value', true)] }], slots: [{ name: 'login', accepts: ['core.opaque/v1'] }] },
 };
 
+/**
+ * The issuers the plugins declare, when the world says nothing: an issuer that makes a bearer token from a login the person entered, with a typed parameter it requires and one it does not; one that makes an X.509 certificate with none; and two the host does not
+ * serve (it may ask a person, and it revokes what it makes). A plugin that is not running declares none.
+ */
+const ISSUERS: readonly WireIssuer[] = [
+  { plugin: 'delta-vault', issuer: 'tokens', produces: 'core.bearer/v1', serving: true, reason: '', parameters: [{ name: 'audience', required: true, format: 'url' }, { name: 'scope', required: false, format: '' }], inputs: [{ name: 'login', accepts: ['delta.login/v1'] }] },
+  { plugin: 'delta-vault', issuer: 'certs', produces: 'core.x509/v1', serving: true, reason: '', parameters: [], inputs: [] },
+  { plugin: 'delta-vault', issuer: 'sso', produces: 'core.bearer/v1', serving: false, reason: 'asks-a-person', parameters: [], inputs: [] },
+  { plugin: 'delta-vault', issuer: 'burst', produces: 'core.bearer/v1', serving: false, reason: 'revokes', parameters: [], inputs: [] },
+];
+
+/** What each issuer offers, by `plugin/issuer`, when the world says nothing: candidates with the tiers and claims an issuer may describe them by, out of the order a person reads them in. */
+const CANDIDATES: Readonly<Record<string, readonly WireCandidate[]>> = {
+  'delta-vault/tokens': [
+    { key: 'renewable', type: 'core.bearer/v1', identityLabel: 'Deploy robot', provenance: 'Vault role deploy-robot', privilegeTier: { scale: 'vault', ordinal: 3 }, targetClaims: [{ kind: 'audience', value: 'https://deploy.example' }] },
+    { key: 'fixed', type: 'core.bearer/v1', identityLabel: 'Read-only auditor', provenance: 'Vault role auditor', privilegeTier: { scale: 'vault', ordinal: 1 }, targetClaims: [{ kind: 'audience', value: 'https://audit.example' }, { kind: 'region', value: 'eu' }] },
+    { key: 'untiered', type: 'core.bearer/v1', identityLabel: 'Ad hoc token', provenance: 'Typed by an operator', privilegeTier: null, targetClaims: [] },
+  ],
+  'delta-vault/certs': [{ key: 'mesh', type: 'core.x509/v1', identityLabel: 'Mesh client', provenance: 'Vault PKI mesh', privilegeTier: { scale: 'pki', ordinal: 2 }, targetClaims: [] }],
+};
+
 export type World = {
   readonly status: WireStatus;
   readonly plugins: readonly CredentialPlugin[];
@@ -123,10 +144,14 @@ export type World = {
   readonly running?: ReadonlyArray<readonly [string, string]> | undefined;
   /** The connections whose restart the host fails, by `plugin/connection`, with the code of the error it answers with. */
   readonly restarts?: Readonly<Record<string, string>> | undefined;
+  /** The issuers the plugins that run declare; absent, the twin's own table. */
+  readonly issuers?: readonly WireIssuer[] | undefined;
+  /** What each issuer offers, by `plugin/issuer`; absent, the twin's own table. */
+  readonly candidates?: Readonly<Record<string, readonly WireCandidate[]>> | undefined;
 };
 
 export type Call = {
-  readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind';
+  readonly name: 'status' | 'credentials' | 'bindings' | 'plugins' | 'reset' | 'remove' | 'declarations' | 'create' | 'replace' | 'rename' | 'bind' | 'unbind' | 'issuers' | 'candidates' | 'createIssued' | 'resetRecipe';
   readonly plugin?: string | undefined;
   readonly connection?: string | undefined;
   readonly id?: string | undefined;
@@ -138,6 +163,12 @@ export type Call = {
   readonly slot?: string | undefined;
   readonly credential?: string | undefined;
   readonly apply?: string | undefined;
+  /** What a person asked of an issuer, kept for a test to read: the issuer, its candidate, the longest lease and what was given for its parameters and inputs. */
+  readonly issuer?: string | undefined;
+  readonly candidate?: string | undefined;
+  readonly seconds?: number | undefined;
+  readonly parameters?: Readonly<Record<string, string>> | undefined;
+  readonly inputs?: Readonly<Record<string, string>> | undefined;
 };
 
 export type Twin = {
@@ -164,6 +195,20 @@ export type Twin = {
   readonly peak: () => number;
   /** How many handlers are listening now. */
   readonly listeners: () => { readonly events: number; readonly inventory: number; readonly reconnect: number };
+};
+
+/**
+ * What the host holds a typed text to (`validIssuerParameter`, `validCredentialLabel`): Go's `unicode.IsPrint` for every character, which is a letter, a mark, a number, a punctuation mark, a symbol or the ASCII space. It is written here again from that definition, character by
+ * character, and is not the page's own rule, so that the twin can refuse what the page lets through.
+ */
+const hostPrints = (text: string): boolean => {
+  for (const character of text) {
+    if (character !== ' ' && !/^[\p{L}\p{M}\p{N}\p{P}\p{S}]$/u.test(character)) {
+      return false;
+    }
+  }
+
+  return true;
 };
 
 /** The credential service in memory over `initial`. */
@@ -218,8 +263,11 @@ export function createTwin(initial: World): Twin {
   /** Whether the store can be read now: usable, or a build with no keychain, whose lists are empty. */
   const readable = (): 'yes' | 'empty' | 'no' => (world.status.usable ? 'yes' : world.status.reason === 'no-custody' && world.status.recovery === 'user' ? 'empty' : 'no');
 
+  /** The plugin runs. */
+  const running = (plugin: string): boolean => world.plugins.some((candidate) => candidate.id === plugin && candidate.running);
+
   /** What a plugin declares: its types and slots, and nothing while it is not running (the host says it is not loaded). */
-  const declarationsOf = (plugin: string): Declarations => (world.plugins.some((candidate) => candidate.id === plugin && candidate.running) ? (world.declarations?.[plugin] ?? DECLARED[plugin] ?? NO_TYPES) : { ...NO_TYPES, reason: 'not-loaded' });
+  const declarationsOf = (plugin: string): Declarations => (running(plugin) ? (world.declarations?.[plugin] ?? DECLARED[plugin] ?? NO_TYPES) : { ...NO_TYPES, reason: 'not-loaded' });
 
   /**
    * What a change of a binding comes to, as the host answers it: the binding is saved and the windows are told; one that was as asked already is `unchanged`; a connection that runs is restarted when the change applies now (`restarted`), and that restart may fail with the
@@ -350,6 +398,107 @@ export function createTwin(initial: World): Twin {
         }
 
         return landed(plugin, connection, slot, undefined, apply);
+      }),
+    // The issuers of the plugins that run, as the host lists them.
+    issuers: async (signal) => serve({ name: 'issuers' }, signal, () => (world.issuers ?? ISSUERS).filter((issuer) => running(issuer.plugin))),
+    // What an issuer offers: it is asked, so the plugin must run and the issuer be one the host serves (a refusal of the host's fixed code, and nothing the issuer said).
+    candidates: async (issuerPlugin, issuer, signal) =>
+      serve({ name: 'candidates', plugin: issuerPlugin, issuer }, signal, () => {
+        if (!running(issuerPlugin)) {
+          throw refusal('omniview:credential/issuer', 'CREDENTIAL_ISSUER_NOT_RUNNING', 409, 'The issuer\'s plugin is not running.');
+        }
+
+        return [...(world.candidates ?? CANDIDATES)[`${issuerPlugin}/${issuer}`] ?? []];
+      }),
+    // The host checks a recipe before it keeps it, in the order it does, with its fixed codes, and keeps nothing of what was refused. What it keeps is a credential that is issued: its lease has not begun.
+    createIssued: async (plugin, request) =>
+      serve({ name: 'createIssued', plugin, issuer: request.issuer, candidate: request.parameters.candidate, label: request.label, seconds: request.parameters.maxLeaseSeconds, parameters: request.issuerParameters, inputs: request.inputs }, new AbortController().signal, () => {
+        const declared = declarationsOf(plugin);
+        const issuer = (world.issuers ?? ISSUERS).find((candidate) => candidate.plugin === request.issuerPlugin && candidate.issuer === request.issuer);
+        const offered = (world.candidates ?? CANDIDATES)[`${request.issuerPlugin}/${request.issuer}`] ?? [];
+        const invalid = (code: string, detail: string): Error => refusal('omniview:validation', code, 422, detail);
+        const seconds = request.parameters.maxLeaseSeconds;
+        if (readable() !== 'yes') {
+          throw storeError(world.status.reason);
+        } else if (declared.reason !== '') {
+          throw refusal('omniview:plugin/not-loaded', 'CREDENTIAL_PLUGIN_NOT_BOUND', 409, 'The plugin is not running with credential support.');
+        } else if (issuer === undefined || !issuer.serving || !running(issuer.plugin) || !(declared.slots ?? []).some((slot) => (slot.accepts ?? []).includes(issuer.produces))) {
+          throw invalid('CREDENTIAL_ISSUER_INVALID', 'That plugin does not offer that issuer, or Omniview does not serve it. Choose one of the issuers that the list shows as served.');
+        } else if (!offered.some((candidate) => candidate.key === request.parameters.candidate)) {
+          throw invalid('CREDENTIAL_CANDIDATE_INVALID', 'The issuer does not offer that candidate. Reload its candidates and choose one of them.');
+        } else if (!Number.isInteger(seconds) || seconds < 0 || seconds > 86_400 || (seconds > 0 && seconds < 2)) {
+          throw invalid('CREDENTIAL_LEASE_CAP_INVALID', 'The longest lease must be 0, for the default, or from 2 to 86400 seconds. Enter another number of seconds.');
+        }
+
+        for (const name of Object.keys(request.issuerParameters)) {
+          if (!issuer.parameters?.some((parameter) => parameter.name === name)) {
+            throw invalid('CREDENTIAL_ISSUER_PARAMETER_UNKNOWN', 'A value was given for a parameter that the issuer does not take. Give values only for the parameters that the issuer lists.');
+          }
+        }
+
+        for (const parameter of issuer.parameters ?? []) {
+          const value = request.issuerParameters[parameter.name];
+          if (value === undefined && parameter.required) {
+            throw invalid('CREDENTIAL_ISSUER_PARAMETER_MISSING', `The parameter "${parameter.name}" is required. Enter a value for it.`);
+          } else if (value !== undefined && (value === '' || !hostPrints(value) || new TextEncoder().encode(value).length > 2048)) {
+            throw invalid('CREDENTIAL_ISSUER_PARAMETER_INVALID', `The value of "${parameter.name}" must be 1 to 2048 bytes of printable text on one line. Enter another value.`);
+          }
+        }
+
+        for (const name of Object.keys(request.inputs)) {
+          if (!issuer.inputs?.some((input) => input.name === name)) {
+            throw invalid('CREDENTIAL_ISSUER_INPUT_UNKNOWN', 'A credential was given for an input that the issuer does not have. Give credentials only for the inputs that the issuer lists.');
+          }
+        }
+
+        for (const input of issuer.inputs ?? []) {
+          const given = request.inputs[input.name];
+          const held = given === undefined ? undefined : (world.credentials[request.issuerPlugin] ?? []).find((entry) => entry.id === given && entry.kind === 'stored');
+          if (given === undefined || given === '') {
+            throw invalid('CREDENTIAL_ISSUER_INPUT_MISSING', `The input "${input.name}" needs a credential. Choose one of the issuer plugin's credentials for it.`);
+          } else if (held === undefined) {
+            throw invalid('CREDENTIAL_ISSUER_INPUT_CREDENTIAL_INVALID', `The credential for the input "${input.name}" is not one that the issuer's plugin has entered. Reload its credentials and choose one of them.`);
+          } else if (!(input.accepts ?? []).includes(held.type)) {
+            throw invalid('CREDENTIAL_ISSUER_INPUT_TYPE_INVALID', `The credential for the input "${input.name}" is of a type that the input does not take. Choose a credential of a type that it takes.`);
+          }
+        }
+
+        if (request.label === '' || !hostPrints(request.label) || new TextEncoder().encode(request.label).length > 256) {
+          throw invalid('CREDENTIAL_LABEL_INVALID', 'The name must be 1 to 256 bytes of printable text.');
+        }
+
+        const id = `issue-${String(calls.filter((call) => call.name === 'createIssued').length)}`;
+        const now = new Date().toISOString();
+        const made: WireCredential = {
+          id,
+          type: issuer.produces,
+          label: request.label,
+          created: now,
+          updated: now,
+          revision: 0,
+          status: 'ready',
+          kind: 'issued',
+          issued: { issuerPlugin: request.issuerPlugin, issuer: request.issuer, parameters: request.parameters, inputs: request.inputs, lease: { state: 'idle', failure: '', input: '' } },
+        };
+        world = { ...world, credentials: { ...world.credentials, [plugin]: [...(world.credentials[plugin] ?? []), made] } };
+        notify({ kind: 'changed', plugin, credential: id, change: 'created' });
+        return id;
+      }),
+    // The host asks the issuer again for a credential it stopped asking for (its state says it needs attention): the lease begins again. One it had not stopped asking for is left as it is.
+    resetRecipe: async (plugin, id) =>
+      serve({ name: 'resetRecipe', plugin, id }, new AbortController().signal, () => {
+        const held = (world.credentials[plugin] ?? []).find((entry) => entry.id === id && entry.kind === 'issued');
+        if (held?.issued === undefined || held.issued === null) {
+          throw refusal('omniview:resource/not-found', 'CREDENTIAL_NOT_FOUND', 404, 'The credential was not found.');
+        }
+
+        const stopped = held.issued.lease.state === 'needs-attention';
+        if (stopped) {
+          world = { ...world, credentials: { ...world.credentials, [plugin]: (world.credentials[plugin] ?? []).map((entry) => (entry.id === id && entry.issued !== undefined && entry.issued !== null ? { ...entry, status: 'ready', issued: { ...entry.issued, lease: { state: 'issuing', failure: '', input: '' } } } : entry)) } };
+          notify({ kind: 'lease', plugin, credential: id });
+        }
+
+        return { reset: stopped };
       }),
     onEvent: (listener) => {
       events.add(listener);

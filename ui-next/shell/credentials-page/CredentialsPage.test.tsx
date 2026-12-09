@@ -629,8 +629,8 @@ describe('the keyboard', () => {
       stops.push(focused.getAttribute('aria-label') ?? focused.textContent?.replace(/\s+/g, ' ').trim().slice(0, 40) ?? '');
     }
 
-    // The header's New credential, Connections and Refresh, the filter bar (search, Add filter and the three pinned filters), the table, its sortable headers, and then the control of each row.
-    expect(stops.slice(0, 10)).toEqual(['New credential', 'Connections', 'Refresh Credentials', 'Search Credentials', 'Add filter', 'State', 'Kind', 'Plugin', 'Credentials', 'Name']);
+    // The header's New credential, New issued credential, Connections and Refresh, the filter bar (search, Add filter and the three pinned filters), the table, its sortable headers, and then the control of each row.
+    expect(stops.slice(0, 11)).toEqual(['New credential', 'New issued credential', 'Connections', 'Refresh Credentials', 'Search Credentials', 'Add filter', 'State', 'Kind', 'Plugin', 'Credentials', 'Name']);
     expect(stops).toContain('Show details of archive token');
     const control = within(rowOf('dev-login')).getByRole('button', { name: 'Show details of dev-login' });
     control.focus();
@@ -643,10 +643,10 @@ describe('the keyboard', () => {
 });
 
 describe('what the page never does', () => {
-  it('draws no control that changes a credential or a binding but the page\'s own: New credential and Connections in the header, Bind, Replace values, Rename credential and Delete in the detail, and Change and Clear on the line of a connection that uses the credential, each of which asks first', async () => {
+  it('draws no control that changes a credential or a binding but the page\'s own: New credential, New issued credential and Connections in the header, Bind, Ask again, Replace values, Rename credential and Delete in the detail, and Change and Clear on the line of a connection that uses the credential, each of which asks first', async () => {
     await drawn();
     const names = screen.getAllByRole('button').map((button) => button.getAttribute('aria-label') ?? button.textContent ?? '');
-    const allowed = /^(New credential|Refresh Credentials|Add filter|State|Kind|Plugin|Name|Used by|Updated|Show details of .+|Close|Connections|Bind|Replace values|Rename credential|Delete|(Change|Clear) .+)$/;
+    const allowed = /^(New credential|Refresh Credentials|Add filter|State|Kind|Plugin|Name|Used by|Updated|Show details of .+|Close|New issued credential|Connections|Bind|Ask again|Replace values|Rename credential|Delete|(Change|Clear) .+)$/;
     expect(names.filter((name) => !allowed.test(name))).toEqual([]);
     expect(screen.queryAllByRole('menuitem')).toEqual([]);
   });
@@ -2154,5 +2154,212 @@ describe('the slots of each connection', () => {
       expect(asked(twin, 'unbind')).toEqual([]);
       expect(panelOf()).toBeNull();
     });
+  });
+});
+
+describe('making an issued credential, and asking an issuer again', () => {
+  const issuedSheet = (): HTMLElement => screen.getByRole('dialog', { name: 'New issued credential' });
+  const asked = (twin: Twin, name: 'createIssued' | 'resetRecipe' | 'candidates') => twin.calls.filter((call) => call.name === name);
+  const boxOf = (sheet: HTMLElement, name: RegExp): HTMLSelectElement => within(sheet).getByRole<HTMLSelectElement>('combobox', { name });
+  const fieldOf = (sheet: HTMLElement, name: RegExp): HTMLElement => within(sheet).getByRole('textbox', { name });
+  const choose = (sheet: HTMLElement, name: RegExp, option: RegExp | string): void => {
+    const box = boxOf(sheet, name);
+    fireEvent.change(box, { target: { value: within(box).getByRole<HTMLOptionElement>('option', { name: option }).value } });
+  };
+
+  const openIssued = async (): Promise<HTMLElement> => {
+    press('New issued credential');
+    await flush();
+    return issuedSheet();
+  };
+
+  const candidates = (sheet: HTMLElement): HTMLElement => within(sheet).getByRole('list', { name: 'Candidates' });
+  const done = (): void => {
+    fireEvent.click(within(panelOf()!).getByRole('button', { name: 'Done' }));
+  };
+
+  /** The sheet filled in as a person would for the issuer that makes a bearer token from a login. */
+  const fill = async (sheet: HTMLElement): Promise<void> => {
+    choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
+    await flush();
+    fireEvent.click(within(candidates(sheet)).getByRole('button', { name: /Deploy robot/ }));
+    fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: 'https://deploy.example' } });
+    choose(sheet, /^login/, /^vault login/);
+    fireEvent.change(fieldOf(sheet, /^Name/), { target: { value: 'ci robot' } });
+    choose(sheet, /^Longest lease/, '15 minutes');
+  };
+
+  it('is a command of the header, opens a sheet that lists the issuers of the plugins that run, and lists the ones the host does not serve with why, without letting them be chosen', async () => {
+    await drawn();
+    const sheet = await openIssued();
+    const issuer = boxOf(sheet, /^Issuer/);
+    const options = within(issuer).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Delta Vault \u00b7 tokens \u00b7 Bearer token',
+      'Delta Vault \u00b7 certs \u00b7 X.509 certificate',
+      'Delta Vault \u00b7 sso \u00b7 Bearer token (may ask you to sign in)',
+      'Delta Vault \u00b7 burst \u00b7 Bearer token (revokes what it makes)',
+    ]);
+    expect(options.map((option) => option.disabled)).toEqual([false, false, true, true]);
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAccessibleDescription('Choose an issuer.');
+  });
+
+  it('asks the issuer for its candidates when it is chosen and lists them in the order a person reads them, with where each comes from, its tier and what it claims, and offers only the plugins that have a slot that takes what the issuer makes', async () => {
+    const { twin } = await drawn();
+    const sheet = await openIssued();
+    choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
+    await flush();
+    expect(asked(twin, 'candidates')).toMatchObject([{ plugin: 'delta-vault', issuer: 'tokens' }]);
+    const rows = within(candidates(sheet)).getAllByRole('listitem').map((item) => item.textContent);
+    expect(rows).toEqual([
+      'Read-only auditorVault role auditor \u00b7 level 1 of vault \u00b7 audience: https://audit.example \u00b7 region: eu',
+      'Deploy robotVault role deploy-robot \u00b7 level 3 of vault \u00b7 audience: https://deploy.example',
+      'Ad hoc tokenTyped by an operator',
+    ]);
+    const plugins = within(boxOf(sheet, /^For plugin/)).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '');
+    expect(plugins.map((option) => [option.textContent, option.disabled])).toEqual([['Atlas Deploy', false], ['Borealis Registry', true], ['Delta Vault', true]]);
+    expect(boxOf(sheet, /^For plugin/).value).toBe('atlas');
+  });
+
+  it('makes the recipe once with exactly what was chosen and typed, says in the main area that nothing is issued yet, and shows the new credential, which is a press away from Bind', async () => {
+    const { twin } = await drawn();
+    const sheet = await openIssued();
+    await fill(sheet);
+    expect(within(sheet).getByRole('button', { name: 'Create' })).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(asked(twin, 'createIssued')).toMatchObject([{ plugin: 'atlas', issuer: 'tokens', candidate: 'renewable', label: 'ci robot', seconds: 900, parameters: { audience: 'https://deploy.example' }, inputs: { login: 'cr-vault-login' } }]);
+    expect(Object.keys(asked(twin, 'createIssued')[0]?.parameters ?? {})).toEqual(['audience']);
+    expect(screen.queryByRole('dialog', { name: 'New issued credential' })).toBeNull();
+    expect(panelOf()).toHaveTextContent('CreatedNothing is issued yet. The issuer is asked at a connection\'s start.Done');
+    done();
+    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'ci robot' })).toBeInTheDocument();
+    expect(within(detailOf()).getByRole('button', { name: 'Bind' })).toBeInTheDocument();
+    expect(labels()).toContain('ci robot');
+  });
+
+  it('says what is missing in short lines before it sends anything, and sends nothing', async () => {
+    const { twin } = await drawn();
+    const sheet = await openIssued();
+    choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
+    await flush();
+    fireEvent.click(within(candidates(sheet)).getByRole('button', { name: /Deploy robot/ }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    expect(within(sheet).getByText('Required. Name it.')).toBeInTheDocument();
+    expect(within(sheet).getAllByText('Required. Enter a value.')).toHaveLength(1);
+    expect(within(sheet).getByText('Required. Choose a credential.')).toBeInTheDocument();
+    expect(asked(twin, 'createIssued')).toEqual([]);
+  });
+
+  it('refuses a setting the host would refuse, by its name and before anything is sent: a no-break space, an em space, an ideographic space and a private-use character are no more printable here than for the host', async () => {
+    const { twin } = await drawn();
+    const sheet = await openIssued();
+    await fill(sheet);
+    for (const text of ['\u00a0', '\u2003', '\u3000', '\ue000']) {
+      fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: `https://deploy.example/a${text}b` } });
+      fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+      await flush();
+      expect(within(sheet).getByText('Not valid. Use plain text and ordinary spaces.')).toBeInTheDocument();
+      expect(asked(twin, 'createIssued')).toEqual([]);
+    }
+
+    fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: 'https://deploy.example/a b' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(asked(twin, 'createIssued')).toMatchObject([{ parameters: { audience: 'https://deploy.example/a b' } }]);
+  });
+
+  it('sends a setting exactly as it was typed, spaces and all, since the host does not trim, and trims only the name, as the entry form does', async () => {
+    const { twin } = await drawn();
+    const sheet = await openIssued();
+    await fill(sheet);
+    fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: ' https://deploy.example ' } });
+    fireEvent.change(fieldOf(sheet, /^scope/), { target: { value: '  ' } });
+    fireEvent.change(fieldOf(sheet, /^Name/), { target: { value: '  ci robot  ' } });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(asked(twin, 'createIssued')).toMatchObject([{ label: 'ci robot', parameters: { audience: ' https://deploy.example ', scope: '  ' } }]);
+  });
+
+  it('draws the issuer\'s own settings and the credentials it reads from what it declares, and drops what was typed for one issuer when another is chosen', async () => {
+    await drawn();
+    const sheet = await openIssued();
+    choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
+    await flush();
+    expect(fieldOf(sheet, /^audience/)).toBeInTheDocument();
+    expect(fieldOf(sheet, /^scope/)).toBeInTheDocument();
+    expect(within(boxOf(sheet, /^login/)).getAllByRole<HTMLOptionElement>('option').filter((option) => option.value !== '').map((option) => option.textContent)).toEqual(['vault login \u00b7 Needs attention']);
+    fireEvent.change(fieldOf(sheet, /^audience/), { target: { value: 'typed for tokens' } });
+    choose(sheet, /^Issuer/, /\u00b7 certs \u00b7/);
+    await flush();
+    expect(within(sheet).queryByRole('textbox', { name: /^audience/ })).toBeNull();
+    expect(within(sheet).queryByRole('combobox', { name: /^login/ })).toBeNull();
+    choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
+    await flush();
+    expect(fieldOf(sheet, /^audience/)).toHaveValue('');
+  });
+
+  it('says a failure of the issuer in the host\'s own words, offers to ask again, and asks the issuer again when the person does', async () => {
+    const { twin } = await drawn();
+    twin.fail('candidates', 'delta-vault', refusal('omniview:credential/issuer', 'CREDENTIAL_ISSUER_FAILED', 502, 'The issuer did not answer. Try again.'));
+    const sheet = await openIssued();
+    choose(sheet, /^Issuer/, /\u00b7 tokens \u00b7/);
+    await flush();
+    expect(within(sheet).getByText('The issuer did not answer. Try again.')).toBeInTheDocument();
+    expect(within(sheet).queryByRole('list', { name: 'Candidates' })).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Create' })).toHaveAttribute('aria-disabled', 'true');
+    twin.fail('candidates', 'delta-vault', undefined);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
+    await flush();
+    expect(asked(twin, 'candidates')).toHaveLength(2);
+    expect(candidates(sheet)).toBeInTheDocument();
+    expect(within(sheet).queryByText('The issuer did not answer. Try again.')).toBeNull();
+  });
+
+  it('says the host\'s refusal in the sheet, which stays open with what was typed', async () => {
+    const { twin } = await drawn();
+    twin.fail('createIssued', 'atlas', refusal('omniview:validation', 'CREDENTIAL_ISSUER_PARAMETER_INVALID', 422, 'The value of "audience" must be 1 to 2048 bytes of printable text on one line. Enter another value.'));
+    const sheet = await openIssued();
+    await fill(sheet);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(issuedSheet()).toBe(sheet);
+    expect(within(sheet).getByText('The value of "audience" must be 1 to 2048 bytes of printable text on one line. Enter another value.')).toBeInTheDocument();
+    expect(fieldOf(sheet, /^audience/)).toHaveValue('https://deploy.example');
+    expect(fieldOf(sheet, /^Name/)).toHaveValue('ci robot');
+    expect(panelOf()).toBeNull();
+  });
+
+  it('asks for the seconds of a longest lease the person types, which is 0 or from 2 to 86,400, and sends them', async () => {
+    const { twin } = await drawn();
+    const sheet = await openIssued();
+    await fill(sheet);
+    choose(sheet, /^Longest lease/, 'Other\u2026');
+    fireEvent.change(fieldOf(sheet, /^Seconds/), { target: { value: '1' } });
+    expect(within(sheet).getByText('Not valid. Use 0, or 2 to 86,400.')).toBeInTheDocument();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    expect(asked(twin, 'createIssued')).toEqual([]);
+    fireEvent.change(fieldOf(sheet, /^Seconds/), { target: { value: '120' } });
+    expect(within(sheet).queryByText('Not valid. Use 0, or 2 to 86,400.')).toBeNull();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Create' }));
+    await flush();
+    expect(asked(twin, 'createIssued')).toMatchObject([{ seconds: 120 }]);
+  });
+
+  it('offers Ask again for an issued credential the host stopped asking the issuer for, and for no other, and says what the host answered', async () => {
+    const { twin } = await drawn();
+    for (const name of ['deploy token', 'nightly job', 'ci-token']) {
+      press(`Show details of ${name}`);
+      expect(within(detailOf()).queryByRole('button', { name: 'Ask again' })).toBeNull();
+    }
+
+    press('Show details of release token');
+    fireEvent.click(within(detailOf()).getByRole('button', { name: 'Ask again' }));
+    await flush();
+    expect(asked(twin, 'resetRecipe')).toMatchObject([{ plugin: 'atlas', id: 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA' }]);
+    expect(panelOf()).toHaveTextContent('Asking againThe issuer is asked for a lease again.Done');
+    done();
+    expect(within(detailOf()).getByRole('heading', { level: 2, name: 'release token' })).toBeInTheDocument();
   });
 });

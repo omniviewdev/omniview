@@ -6,11 +6,12 @@ import { failureOf } from './core/errors';
 import { bodyOf, type Body } from './core/body';
 import { outcomeOf, refusedOutcome, type Replaced, type Verb } from './core/bindings';
 import { panelOf, rowsOfAll } from './core/model';
+import { askedOutcome, candidatesOf, createdOutcome, issuersOf, refusedAskOutcome, type CandidateFacts, type IssuerFacts } from './core/issuers';
 import { isNothing, NOTHING, wantsAfter, type Occurrence, type Wants } from './core/plan';
 import { bindAnswerOf, bindingsOf, credentialsOf, pluginsOf, statusOf } from './core/read';
 import { canReset, type ResetOutcome } from './core/reset';
-import { BOUNDS, plain } from './core/text';
-import type { ApplyMode, ChangeOutcome, ConnectionChoice, ConnectionName, ConnectionNames, CredentialEvent, CredentialPlugin, CredentialsClient, Failure, PluginFacts, PluginProblem, Row, StorePanel, StoreStatus, WireBindingResult } from './core/types';
+import { BOUNDS, keyOf, plain } from './core/text';
+import type { ApplyMode, ChangeOutcome, ConnectionChoice, ConnectionName, ConnectionNames, CredentialEvent, CredentialPlugin, CredentialsClient, Failure, PluginFacts, PluginProblem, Row, StorePanel, StoreStatus, WireBindingResult, WireIssuedRequest } from './core/types';
 
 // What the Credentials page holds: what the host said of the store and of every credential-capable plugin's credentials and bindings, what the person chose to see, and what is being read. A framework-free store over the credential service's seam
 // (`CredentialsClient`) and the window's connections, so that the page costs nothing while it is not on screen.
@@ -114,6 +115,14 @@ export type CredentialsStore = {
   readonly bind: (plugin: string, connection: string, slot: string, credential: string, apply: ApplyMode, expected: string) => Promise<Bound>;
   /** A person confirmed that a slot of a connection is bound to nothing: the same answers as `bind`. A damaged record of a connection's bindings is removed by it, whatever slot is given: `expected` is `undefined` for it, which has no slot to check. */
   readonly unbind: (plugin: string, connection: string, slot: string, apply: ApplyMode, expected: string | undefined) => Promise<Bound>;
+  /** The issuers the plugins that run declare, and whether the host serves each. `undefined` when the host could not say; it never rejects. */
+  readonly issuers: () => Promise<readonly IssuerFacts[] | undefined>;
+  /** What an issuer offers to make a credential of. It asks the issuer, which may take as long as the host's deadline of ten seconds: the signal gives the ask up. Never rejects; a failure is one line, the host's own words. */
+  readonly candidates: (issuer: IssuerFacts, signal: AbortSignal) => Promise<CandidateAnswer>;
+  /** A person confirmed the recipe of an issued credential for a plugin (the page asks only through its sheet). Resolves with `undefined` once the host kept it, and with one line of why not otherwise; never rejects. Once kept, the main area says that nothing is issued yet, the credential is the one on screen, and the plugin is read again. */
+  readonly createIssued: (plugin: string, request: WireIssuedRequest) => Promise<string | undefined>;
+  /** A person asked the host to ask the issuer again for a credential it stopped asking for. How it ended is `change` of the snapshot. Resolves when the host has answered; never rejects. */
+  readonly askAgain: (plugin: string, id: string) => Promise<void>;
   /** The person is done with how the last change ended: the list is the main area again. */
   readonly dismissChange: () => void;
   /** The person chose a credential to see. */
@@ -129,6 +138,12 @@ const DONE: Bound = { kind: 'done' };
 
 /** What `settle` is given back where the slot had moved: not an outcome, because nothing was changed. */
 type Moved = { readonly moved: true; readonly now: string | undefined };
+
+/** What asking an issuer for its candidates came to. */
+export type CandidateAnswer =
+  | { readonly kind: 'ok'; readonly candidates: readonly CandidateFacts[] }
+  | { readonly kind: 'failed'; readonly text: string }
+  | { readonly kind: 'cancelled' };
 
 export type CredentialsStoreDeps = {
   readonly client: CredentialsClient;
@@ -681,7 +696,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
    * again, unless the store refused (the status is read instead: it may be what changed, and a list of a store that cannot be used is no read to make for a person who did not ask for it). A slot that was found bound to another credential than the sheet showed is not
    * changed: `moved` is what the sheet is given, the main area says nothing, and the plugin is read again so that the page shows what the slot holds. One change at a time. It never rejects, and keeps nothing of what it sent.
    */
-  const settle = async (verb: Verb, plugin: string, send: () => Promise<ChangeOutcome | Moved>): Promise<Bound> => {
+  const settle = async (plugin: string, send: () => Promise<ChangeOutcome | Moved>, refused: (text: string) => ChangeOutcome): Promise<Bound> => {
     if (!listening || binding) {
       return DONE;
     }
@@ -700,7 +715,7 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     } catch (error) {
       const failure = failureOf(parseAppError(error));
       if (run === epoch && failure.kind !== 'cancelled') {
-        change = refusedOutcome(verb, failure.text);
+        change = refused(failure.text);
         storeRefused = failure.kind === 'store';
       }
     } finally {
@@ -739,6 +754,30 @@ export function createCredentialsStore({ client, connections, schedule = timeout
   const boundOutcome = (verb: Verb, answered: WireBindingResult, replaced: Replaced | undefined): ChangeOutcome => {
     const answer = bindAnswerOf(answered);
     return outcomeOf(verb, answer.result, answer.stopped, answer.restart === undefined ? undefined : { code: parseAppError(answer.restart).code ?? '' }, replaced);
+  };
+
+  /**
+   * A recipe a person confirmed. The host keeps it and answers its id: nothing is issued yet, which is what the main area says until the person is done with it, and the credential is the one on screen, so that it is a press away from Bind. A refusal is one line for the
+   * sheet, which keeps what was typed. The plugin is read again.
+   */
+  const created = async (plugin: string, request: WireIssuedRequest): Promise<string | undefined> => {
+    const run = epoch;
+    let id: string;
+    try {
+      id = await client.createIssued(plugin, request);
+    } catch (error) {
+      const failure = failureOf(parseAppError(error));
+      return failure.kind === 'cancelled' ? undefined : failure.text;
+    }
+
+    if (listening && run === epoch) {
+      change = createdOutcome();
+      selectedKey = keyOf(plugin, id);
+      readAgain(plugin);
+      changed();
+    }
+
+    return undefined;
   };
 
   return {
@@ -789,28 +828,55 @@ export function createCredentialsStore({ client, connections, schedule = timeout
     rename: async (plugin, id, label) => written(async () => client.rename(plugin, id, label), plugin),
     remove: async (plugin, id) => written(async () => client.remove(plugin, id), plugin),
     bind: async (plugin, connection, slot, credential, apply, expected) =>
-      settle('bind', plugin, async () => {
-        const before = await heldNow(plugin, connection, slot);
-        if (before !== expected) {
-          return movedTo(plugin, before);
-        }
-
-        const answered = await client.bind(plugin, connection, slot, credential, apply);
-        const from = before === '' || before === credential ? undefined : nameOf(plugin, before);
-        const to = nameOf(plugin, credential);
-        return boundOutcome('bind', answered, from === undefined || to === undefined ? undefined : { from, to });
-      }),
-    unbind: async (plugin, connection, slot, apply, expected) =>
-      settle('clear', plugin, async () => {
-        if (expected !== undefined) {
+      settle(
+        plugin,
+        async () => {
           const before = await heldNow(plugin, connection, slot);
           if (before !== expected) {
             return movedTo(plugin, before);
           }
-        }
 
-        return boundOutcome('clear', await client.unbind(plugin, connection, slot, apply), undefined);
-      }),
+          const answered = await client.bind(plugin, connection, slot, credential, apply);
+          const from = before === '' || before === credential ? undefined : nameOf(plugin, before);
+          const to = nameOf(plugin, credential);
+          return boundOutcome('bind', answered, from === undefined || to === undefined ? undefined : { from, to });
+        },
+        (text) => refusedOutcome('bind', text),
+      ),
+    unbind: async (plugin, connection, slot, apply, expected) =>
+      settle(
+        plugin,
+        async () => {
+          if (expected !== undefined) {
+            const before = await heldNow(plugin, connection, slot);
+            if (before !== expected) {
+              return movedTo(plugin, before);
+            }
+          }
+
+          return boundOutcome('clear', await client.unbind(plugin, connection, slot, apply), undefined);
+        },
+        (text) => refusedOutcome('clear', text),
+      ),
+    issuers: async () => {
+      try {
+        return issuersOf(await client.issuers(new AbortController().signal));
+      } catch {
+        return undefined;
+      }
+    },
+    candidates: async (issuer, signal) => {
+      try {
+        return { kind: 'ok', candidates: candidatesOf(await client.candidates(issuer.plugin, issuer.issuer, signal)) };
+      } catch (error) {
+        const failure = failureOf(parseAppError(error));
+        return failure.kind === 'cancelled' ? { kind: 'cancelled' } : { kind: 'failed', text: failure.text };
+      }
+    },
+    createIssued: async (plugin, request) => created(plugin, request),
+    askAgain: async (plugin, id) => {
+      await settle(plugin, async () => askedOutcome((await client.resetRecipe(plugin, id)).reset), refusedAskOutcome);
+    },
     dismissChange: forgetChange,
     cancel: () => {
       if (!listening || !reading) {

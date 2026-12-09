@@ -9,8 +9,12 @@ import { credentialsClient } from './service';
 const reset = vi.hoisted(() => vi.fn());
 const set = vi.hoisted(() => vi.fn());
 const clear = vi.hoisted(() => vi.fn());
+const issuers = vi.hoisted(() => vi.fn());
+const offered = vi.hoisted(() => vi.fn());
+const makeIssued = vi.hoisted(() => vi.fn());
+const resetRecipe = vi.hoisted(() => vi.fn());
 
-vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear }));
+vi.mock('../../../packages/omniviewdev-runtime/src/bindings/github.com/omniviewdev/omniview/backend/pkg/plugin/credentialservice', () => ({ ResetCredentialStore: reset, SetCredentialBinding: set, ClearCredentialBinding: clear, ListCredentialIssuers: issuers, ListCredentialCandidates: offered, CreateIssuedCredential: makeIssued, ResetIssuedCredential: resetRecipe }));
 vi.mock('@omniviewdev/runtime/api', () => ({ PluginManager: {} }));
 vi.mock('@omniviewdev/runtime/runtime', () => ({ Events: { On: () => () => undefined }, onEventsReconnect: () => () => undefined }));
 
@@ -56,5 +60,35 @@ describe('the calls that change a binding', () => {
     clear.mockRejectedValue(refusal);
     await expect(credentialsClient.bind('atlas', 'production', 'api', 'cr-1', 'next-start')).rejects.toBe(refusal);
     await expect(credentialsClient.unbind('atlas', 'production', 'api', 'now')).rejects.toBe(refusal);
+  });
+});
+
+describe('the calls of the issued credentials', () => {
+  it('ask the host for what the page asks, and answer what it answered: the issuers, an issuer\'s candidates, the id of the recipe that was kept, and whether the issuer is asked again', async () => {
+    issuers.mockResolvedValue([{ plugin: 'vault', issuer: 'tokens' }]);
+    offered.mockResolvedValue([{ key: 'k' }]);
+    makeIssued.mockResolvedValue({ id: 'issue-1', label: 'ci robot' });
+    resetRecipe.mockResolvedValue({ reset: true });
+    const signal = new AbortController().signal;
+    await expect(credentialsClient.issuers(signal)).resolves.toEqual([{ plugin: 'vault', issuer: 'tokens' }]);
+    await expect(credentialsClient.candidates('vault', 'tokens', signal)).resolves.toEqual([{ key: 'k' }]);
+    expect(offered.mock.calls).toEqual([['vault', 'tokens']]);
+    const request = { issuerPlugin: 'vault', issuer: 'tokens', parameters: { candidate: 'k', maxLeaseSeconds: 900 }, issuerParameters: { audience: 'x' }, inputs: { login: 'cr-1' }, label: 'ci robot' };
+    await expect(credentialsClient.createIssued('atlas', request)).resolves.toBe('issue-1');
+    expect(makeIssued.mock.calls).toEqual([['atlas', request]]);
+    await expect(credentialsClient.resetRecipe('atlas', 'issue-1')).resolves.toEqual({ reset: true });
+    expect(resetRecipe.mock.calls).toEqual([['atlas', 'issue-1']]);
+  });
+
+  it('start no call for a signal that has ended, and reject with what the host rejected with', async () => {
+    const ended = new AbortController();
+    ended.abort();
+    await expect(credentialsClient.issuers(ended.signal)).rejects.toThrow();
+    await expect(credentialsClient.candidates('vault', 'tokens', ended.signal)).rejects.toThrow();
+    const refusal = new Error('refused');
+    makeIssued.mockRejectedValue(refusal);
+    resetRecipe.mockRejectedValue(refusal);
+    await expect(credentialsClient.createIssued('atlas', { issuerPlugin: 'v', issuer: 't', parameters: { candidate: 'k', maxLeaseSeconds: 0 }, issuerParameters: {}, inputs: {}, label: 'l' })).rejects.toBe(refusal);
+    await expect(credentialsClient.resetRecipe('atlas', 'issue-1')).rejects.toBe(refusal);
   });
 });
