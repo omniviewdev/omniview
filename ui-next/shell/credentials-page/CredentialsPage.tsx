@@ -102,7 +102,7 @@ function CredentialsPageView({ tabs, tabId, connections, deps }: HostPageProps &
           <div className={styles.list} data-cu-part="list" data-cu-body={body.kind}>
             {body.kind === 'panel' ? <StatePanel panel={body.panel} store={store} reading={snapshot.reading} onReset={ask} /> : <CredentialsList snapshot={snapshot} store={store} memory={memory} onNew={openNew} newReason={newReason} onIssued={openIssued} onConnections={showConnections} />}
           </div>
-          {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} />}
+          {body.kind === 'panel' ? null : <Detail row={snapshot.selected} store={store} onEntry={setEntry} onBind={setBinding} onIssued={openIssued} />}
         </>
       )}
       {dialog ? (

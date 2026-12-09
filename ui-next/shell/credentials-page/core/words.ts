@@ -129,6 +129,14 @@ export const FILTERS = Object.freeze({
 export const CONNECTION_UNLISTED = 'Unlisted connection';
 export const CONNECTION_UNREAD = 'Connection';
 export const UNNAMED_CREDENTIAL = 'Unnamed credential';
+/** What a connection that uses a credential the host cannot serve says, whatever the connection last said of itself (Connected, Needs sign-in): its state is not the truth until the connection is checked. */
+export const CANNOT_AUTHENTICATE = { role: 'error', word: 'Can\'t authenticate' } as const satisfies Face;
+
+/**
+ * What a connection's line under an issued credential says of the credential's lease where it does not back the connection now, in the host's meaning of the state (`credential_issued.go`): `idle`, the host holds no lease (the issuer is asked when a connection bound to
+ * the credential starts); `expired`, the lease reached its expiry and no other has been made yet (the issuer is asked again when the connection next needs one: the detail's banner says it). Short, because a line of a list is one line and the slot is on it. It is said beside the connection's own state (the window's), and no state is made of the two.
+ */
+export const USED_LEASE: Readonly<Record<string, string>> = { idle: 'No lease', expired: 'Lease ended' };
 
 /**
  * Why the host refused to start a connection on a credential, by the host's code (`apperror/resource.go`): a title and one line of what to do. The host's own sentences are longer than a line that is safe to show, so the window's connection store keeps the code

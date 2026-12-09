@@ -60,6 +60,9 @@
 //                               rail-no-stop     the bottom group's cell is not a Tab stop                                                      -> rail.keys
 //                               rail-dead        the bottom group's cell does nothing when it is pressed                                        -> rail.open
 //                               rail-stays       the bottom group's cell does nothing while the page is on its Connections side                 -> rail.back
+//                               used-connected   a connection that uses a credential the host cannot serve says Connected                           -> scene.used
+//                               used-bare        a connection under a recipe whose lease ended or was never made does not say so                 -> scene.used
+//                               used-invented    a connection under a recipe whose lease ended says it cannot authenticate, which no host said   -> scene.used
 //   ASSERTION_OFF=<regex>     drops the failures whose line matches, as if the assertion that says them were not there: the control's own is removed with it, and the control must then print NOT DETECTED
 //
 // Assertions (the name starts each line of a failure):
@@ -85,6 +88,7 @@
 //   scene.issued      an issued credential: New issued credential opens a 640 px sheet inside the window that lists the issuers of the plugins that run, the two the host does not serve with why and off; choosing an issuer asks it for its candidates, listed in the order a person reads them (tier, provenance, claims), and offers only the plugin that has a slot for what it makes; the issuer's own settings and the credential it reads are drawn from what it declares; Create makes the recipe once with exactly what was chosen and typed, the sheet goes and a short confirmation says that nothing is issued yet while the list stays, and the credential that was made is the one in the detail, with Bind; a setting with a character the host does not keep (a no-break space) is refused at its field in the page's words and the host is asked nothing, and one with spaces at its ends is sent as it was typed (the host does not trim); an issuer that does not answer is said in the host's words with no list and Create off, and Try again asks it again; Ask again, for a credential the host stopped asking for, asks the host once and a short confirmation says so
 //   confirm.stays     a change that ended (bound, replaced, cleared, an issued credential made, Ask again) leaves the list, the header and, where a credential is shown, the detail on screen: no panel takes the main area
 //   confirm.toast     and a short confirmation, a toast of the window's notices, says how it ended, in words
+//   scene.used        what the connections that use a credential say: a lease that ended or was never made is said beside the connection's own state in the host's meaning (Connected, Lease ended), and makes no state of the two; where the host cannot serve at all (a credential its service rejected) the connection says Can't authenticate, and none says Connected
 //   rail.entry        the rail's bottom group (CU7) is a group named Pages after the plugins' group, with one entry, Credentials
 //   rail.cell         that entry is a whole cell as the plugins' are: as wide as the track (40 px) and 40 px high, from the track's left edge, with a 24 px glyph in the middle of it
 //   rail.pinned       the group stands at the end of the track, under every plugin entry with room between them, and a plugin entry is current only while a plugin's page is
@@ -348,6 +352,57 @@ Object.assign(CONTROLS, {
   'rail-dead': { section: 'rail', scenes: ['filled'], named: 'rail.open', allowed: ['rail.open', 'rail.back'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).addEventListener('click', (event) => event.stopImmediatePropagation(), true), FOOTER_CELL) },
   // The key that names the page takes it back to the credentials from the Connections side: one that does nothing there leaves the person on the side they went to.
   'rail-stays': { section: 'rail', scenes: ['filled'], named: 'rail.back', allowed: ['rail.back'], plant: async (page) => page.evaluate((cell) => document.querySelector(cell).addEventListener('click', (event) => { if (document.querySelector('[role="region"][aria-label="Connections"]') !== null) event.stopImmediatePropagation(); }, true), FOOTER_CELL) },
+  // Where the host cannot serve a credential at all, the connections that use it say so: a page that leaves what they last said (Connected) has the person trust a credential that does not work.
+  'used-connected': {
+    section: 'issued',
+    scenes: ['filled'],
+    named: 'scene.used',
+    allowed: ['scene.used'],
+    plant: async (page) =>
+      page.evaluate(() => {
+        const rewrite = () => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            if (node.nodeValue?.includes('Can\'t authenticate')) node.nodeValue = node.nodeValue.replace('Can\'t authenticate', 'Connected');
+          }
+        };
+        new MutationObserver(rewrite).observe(document.body, { childList: true, subtree: true, characterData: true });
+      }),
+  },
+  // The lease's own state is said beside the connection's: a line that says only Connected under a recipe with no lease has the person believe the credential is in use.
+  'used-bare': {
+    section: 'issued',
+    scenes: ['filled'],
+    named: 'scene.used',
+    allowed: ['scene.used'],
+    plant: async (page) =>
+      page.evaluate(() => {
+        const rewrite = () => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            if (node.nodeValue !== null && /Lease ended|No lease/.test(node.nodeValue)) node.nodeValue = node.nodeValue.replace(/Lease ended|No lease/, '');
+          }
+        };
+        new MutationObserver(rewrite).observe(document.body, { childList: true, subtree: true, characterData: true });
+      }),
+  },
+  // A lease that ended is not a credential that cannot authenticate: the issuer is asked again when the connection next needs one, and a page that says otherwise has made up a state the host never said.
+  'used-invented': {
+    section: 'issued',
+    scenes: ['filled'],
+    named: 'scene.used',
+    allowed: ['scene.used'],
+    plant: async (page) =>
+      page.evaluate(() => {
+        const rewrite = () => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            if (node.nodeValue?.includes('Lease ended')) node.nodeValue = node.nodeValue.replace('Lease ended', 'Can\'t authenticate');
+          }
+        };
+        new MutationObserver(rewrite).observe(document.body, { childList: true, subtree: true, characterData: true });
+      }),
+  },
 });
 if (CONTROL !== '' && CONTROLS[CONTROL] === undefined) throw new Error(`NEGATIVE_CONTROL must be one of ${Object.keys(CONTROLS).join(', ')}`);
 
@@ -389,7 +444,7 @@ const CHAIN = {
     words: ['Its target rejected it. Replace it.'],
     list: { name: 'What uses this credential', items: ['build token Renewing \u00b7 Input login', 'deploy token Active \u00b7 Input login', 'preview token Requesting \u00b7 Input login'] },
   },
-  'preview token': { sections: ['Lease', 'Inputs'], words: ['\u201cvault login\u201d can\'t be used. Replace it or unlock the keychain.', 'Input can\'t be used'] },
+  'preview token': { sections: ['Lease', 'Inputs'], words: ['\u201cvault login\u201d was rejected. Replace it.', 'Input can\'t be used'] },
   'release token': { sections: ['Lease', 'Inputs'], words: ['Input \u201clogin\u201d was deleted. Make a new issued credential.', 'Input deleted', 'Missing credential'] },
 };
 
@@ -1768,7 +1823,23 @@ async function issuedSection(browser, engine, viewportName, viewport, origin, pl
       await sleep(250);
     }
 
-    // C: Ask again, for a credential the host stopped asking the issuer for. First the host refuses it: the detail says so under its actions, where the button was pressed, in the host's own line (a toast alone leaves the detail silent); and the line goes when the host answers the next time.
+    // C0: where the credential an input reads was deleted, asking cannot help: no Ask again, and a new issued credential is offered instead, which opens the sheet that makes one.
+    if (!(await page.evaluate(SELECT, 'release token'))) fail('scene.issued', 'no row "release token" to show in the detail');
+    else {
+      await sleep(150);
+      const detail = page.locator('[data-cu-part="detail"]');
+      const again = await detail.getByRole('button', { name: 'Ask again', exact: true }).count();
+      const fresh = await detail.getByRole('button', { name: 'New issued credential', exact: true }).count();
+      if (again !== 0 || fresh !== 1) fail('scene.issued', `the detail of release token, whose input was deleted, has ${again} Ask again and ${fresh} New issued credential buttons (wanted none, and one: only another recipe can be served)`);
+      await shot('issued-recreate');
+    }
+
+    // C: Ask again, for a credential the host stopped asking the issuer for, whatever stopped it but a deleted input (the host's word of why is moved to a refusal first). Then the host refuses it: the detail says so under its actions, where the button was pressed, in the host's own line (a toast alone leaves the detail silent); and the line goes when the host answers the next time.
+    await page.evaluate(() => {
+      window.__lease('atlas', 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA', { failure: 'refused' });
+      window.__twin.emit({ kind: 'lease', plugin: 'atlas', credential: 'issue-7QK3XD2MPL9ZVT4HRW8B5NC6EA' });
+    });
+    await sleep(900);
     if (!(await page.evaluate(SELECT, 'release token'))) fail('scene.issued', 'no row "release token" to show in the detail');
     else {
       await sleep(150);
@@ -1796,6 +1867,34 @@ async function issuedSection(browser, engine, viewportName, viewport, origin, pl
         if (wrong.length > 0) fail('scene.issued', `after Ask again: ${wrong.join('; ')}`);
         await shot('issued-again');
       }
+    }
+
+    // D: what the connections that use a credential say. A connection's own state is the window's (Connected, Disconnected) and the lease's is the credential's: they are said beside each other, in the host's meaning, and made no one verdict that the page does not know. A lease that ended (no other made yet) or was never made (none held) does not turn a connection into one that cannot authenticate. Where the host cannot serve at all (a credential its service rejected), the connection says it cannot authenticate, whatever it last said of itself.
+    await page.evaluate(() =>
+      Promise.all([
+        window.__twin.client.bind('atlas', 'production', 'deploy', 'cr-expired', 'next-start'),
+        window.__twin.client.bind('atlas', 'staging', 'deploy', 'cr-idle', 'next-start'),
+        window.__twin.client.bind('atlas', 'production', 'api', 'cr-mesh-cert', 'next-start'),
+      ]),
+    );
+    await sleep(900);
+    const USED = [
+      ['audit token', ['Production', 'Connected', 'Lease ended', 'Slot deploy'], ['Can\'t authenticate']],
+      ['nightly job', ['Staging', 'Disconnected', 'No lease', 'Slot deploy'], ['Can\'t authenticate']],
+      ['mesh client certificate', ['Production', 'Can\'t authenticate', 'Slot api'], ['Connected']],
+    ];
+    for (const [name, wanted, unwanted] of USED) {
+      if (!(await page.evaluate(SELECT, name))) {
+        fail('scene.used', `no row "${name}" to show in the detail`);
+        continue;
+      }
+
+      await sleep(150);
+      const lists = (await page.evaluate(DETAIL_READ))?.lists ?? [];
+      const items = lists.find((list) => list.name === 'What uses this credential')?.items ?? [];
+      const line = items.find((item) => item.startsWith(wanted[0])) ?? '';
+      if (wanted.some((word) => !line.includes(word)) || unwanted.some((word) => line.includes(word))) fail('scene.used', `the connection that uses ${name} says ${JSON.stringify(items)} (wanted one line with ${JSON.stringify(wanted)} and none of ${JSON.stringify(unwanted)})`);
+      if (name === 'audit token') await shot('issued-used');
     }
   } finally {
     await context.close();

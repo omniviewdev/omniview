@@ -158,7 +158,7 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
   };
 
   const rows: readonly ListRow[] = [
-    ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, use.slot === '' ? '' : `Slot ${use.slot}`, '', select, asideOf(use))),
+    ...row.usedBy.map((use, index) => lineOf(`c${String(index)}:${use.connection}:${use.slot}`, use.name, use.face, [use.lease ?? '', use.slot === '' ? '' : `Slot ${use.slot}`].filter((part) => part !== '').join(' \u00b7 '), '', select, asideOf(use))),
     ...row.readBy.map((reader, index) => lineOf(`r${String(index)}:${reader.key}:${reader.input}`, reader.label, reader.face, `Input ${reader.input}`, reader.key, select)),
   ];
   // A connection the host refused to start on this credential says why, under the list: the line names the connection, and what the page words of the host's code is the message.
@@ -177,7 +177,7 @@ function UsedBy({ row, select, onBind }: { readonly row: Row; readonly select: (
   );
 }
 
-type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'askAgain' | 'dismiss' | 'remove' | 'retry' | 'select'>; readonly onEntry: (mode: EntryMode) => void; readonly onBind: (mode: BindMode) => void };
+type DetailProps = { readonly row: Row | undefined; readonly store: Pick<CredentialsStore, 'askAgain' | 'dismiss' | 'remove' | 'retry' | 'select'>; readonly onEntry: (mode: EntryMode) => void; readonly onBind: (mode: BindMode) => void; readonly onIssued: () => void };
 
 /** A record the host can delete: a credential it can read, and one it cannot (it has an id and nothing more). A binding whose credential is gone, a damaged record of bindings and a plugin's problem are not credentials. */
 const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credential' || row.form === 'unreadable' || row.form === 'damaged');
@@ -185,8 +185,11 @@ const deletable = (row: Row): boolean => row.id !== '' && (row.form === 'credent
 /** A credential that was entered, which a person may replace the values of and rename; one a plugin issues holds no material and is not renamed here. */
 const editable = (row: Row): boolean => row.form === 'credential' && row.kind === 'stored';
 
-/** An issued credential the host stopped asking the issuer for (its lease says it needs attention): a person may ask it to try again, once whatever stopped it was dealt with elsewhere. */
-const askable = (row: Row): boolean => row.form === 'credential' && row.kind === 'issued' && row.pluginRunning && row.issued?.lease.state === 'needs-attention';
+/** An issued credential the host stopped asking the issuer for (its lease says it needs attention): a person may ask it to try again, once whatever stopped it was dealt with elsewhere. Not where the credential its input reads was deleted: a recipe keeps its inputs for its life, so asking cannot help (`recreatable`). */
+const askable = (row: Row): boolean => row.form === 'credential' && row.kind === 'issued' && row.pluginRunning && row.issued?.lease.state === 'needs-attention' && row.issued.lease.failure !== 'input-gone';
+
+/** An issued credential whose input was deleted: only another recipe can be served, so the fix offered is a new issued credential, where the input is chosen again or entered anew first. */
+const recreatable = (row: Row): boolean => row.form === 'credential' && row.kind === 'issued' && row.pluginRunning && row.issued?.lease.failure === 'input-gone';
 
 /** Where the lease of an issued credential stands, as one mark: a refusal of Ask again is about that state, and a lease that moved has made it stale. */
 const leaseMark = (row: Row): string => `${row.issued?.lease.state ?? ''}:${row.issued?.lease.failure ?? ''}:${String(row.issued?.lease.expires ?? '')}`;
@@ -194,7 +197,7 @@ const leaseMark = (row: Row): string => `${row.issued?.lease.state ?? ''}:${row.
 /** A credential the host can read, of a plugin that runs: a person may bind it to a slot of a connection, an issued one as much as one that was entered. */
 const bindable = (row: Row): boolean => row.form === 'credential' && row.pluginRunning;
 
-export function Detail({ row, store, onEntry, onBind }: DetailProps) {
+export function Detail({ row, store, onEntry, onBind, onIssued }: DetailProps) {
   // The deletion a person is asked to confirm: the key of the row it is on (choosing another puts the dialog away), whether the host is deleting, and why it could not, in words.
   const [asked, setAsked] = useState<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
@@ -258,7 +261,7 @@ export function Detail({ row, store, onEntry, onBind }: DetailProps) {
           }
           onClose={store.dismiss}
         >
-          {bindable(row) || askable(row) || editable(row) || deletable(row) ? (
+          {bindable(row) || askable(row) || recreatable(row) || editable(row) || deletable(row) ? (
             <Stack direction="row" data-cu-part="actions">
               {bindable(row) ? (
                 <Button
@@ -286,6 +289,18 @@ export function Detail({ row, store, onEntry, onBind }: DetailProps) {
                   }}
                 >
                   {ISSUED.again}
+                </Button>
+              ) : null}
+              {recreatable(row) ? (
+                <Button
+                  size="compact"
+                  onClick={(event) => {
+                    // The sheet gives the focus back to what opened it, which must hold it when it opens: a Mac browser does not focus a button that was pressed.
+                    event.currentTarget.focus();
+                    onIssued();
+                  }}
+                >
+                  {ISSUED.open}
                 </Button>
               ) : null}
               {editable(row) ? (

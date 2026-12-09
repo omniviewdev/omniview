@@ -26,9 +26,9 @@ export function leaseWords(state: LeaseFacts['state']): LeaseWords {
 /** The states in which the host stopped asking, or cannot, or the lease ended: what a person looks at first. */
 export const leaseNeedsAttention = (state: LeaseFacts['state']): boolean => state === 'needs-attention' || state === 'issuer-unavailable' || state === 'expired';
 
-type FailureText = { readonly label: string; readonly line: (about: string) => string };
+type FailureText = { readonly label: string; readonly line: (about: string, rejected: boolean) => string };
 
-/** Each way the host says the last attempt failed, or why it stopped asking: a word, and the line that says what is at fault and the one thing that helps. `about` names the input an input failure is about. */
+/** Each way the host says the last attempt failed, or why it stopped asking: a word, and the line that says what is at fault and the one thing that helps. `about` names the input an input failure is about, and `rejected` whether the service its credential is for rejected it. */
 const FAILURES: Readonly<Record<LeaseFailure, FailureText>> = {
   unavailable: { label: 'Unavailable', line: () => 'The issuer failed or did not answer. Omniview tries again.' },
   'access-required': { label: 'Access required', line: () => 'The issuer needs access granted elsewhere. Omniview tries again.' },
@@ -37,7 +37,7 @@ const FAILURES: Readonly<Record<LeaseFailure, FailureText>> = {
   refused: { label: 'Refused', line: () => 'The issuer refused it for good. Make a new one.' },
   rejected: { label: 'Rejected', line: () => 'The target rejected the lease and its replacement. Ask again.' },
   'input-gone': { label: 'Input deleted', line: (about) => `${about} was deleted. Make a new issued credential.` },
-  'input-sign-in': { label: 'Input can\'t be used', line: (about) => `${about} can't be used. Replace it or unlock the keychain.` },
+  'input-sign-in': { label: 'Input can\'t be used', line: (about, rejected) => (rejected ? `${about} was rejected. Replace it.` : `${about} can't be used now. Omniview tries again.`) },
 };
 
 /** What a failure this version has no words for says: that there is a failure, and that the page cannot name it. */
@@ -48,15 +48,16 @@ const SOME_INPUT = 'An input';
 
 /**
  * How the last attempt to make or renew a lease failed, or why the host stopped asking, in the host's fixed words and none of what the issuer said, or nothing when it did not fail. `about` is what an input failure is about, as a noun phrase
- * (`Input "login"`, or the credential's label when the page lists it).
+ * (`Input "login"`, or the credential's label when the page lists it), and `rejected` whether the service that credential is for rejected it: the host says one word, `input-sign-in`, for that and for a locked store, which the page tells apart (a locked
+ * store is a state of the whole page, and a credential that needs attention is a rejected one).
  */
-export function failureWords(failure: LeaseFacts['failure'], about: string = SOME_INPUT): FailureWords | undefined {
+export function failureWords(failure: LeaseFacts['failure'], about: string = SOME_INPUT, rejected = false): FailureWords | undefined {
   if (failure === 'none') {
     return undefined;
   }
 
   const words = entryOf(FAILURES, failure);
-  return words === undefined ? OTHER : { label: words.label, line: words.line(about) };
+  return words === undefined ? OTHER : { label: words.label, line: words.line(about, rejected) };
 }
 
 /** The failures that need a person, or a new credential: the issuer wants access or a sign-in, or refused for good, or the target or an input is at fault. The others (`unavailable`) the host tries again by itself; one this version cannot name says nothing of it. */
