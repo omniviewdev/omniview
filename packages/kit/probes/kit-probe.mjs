@@ -23,6 +23,7 @@
 //               and, for container views v2: the Timeline's caption on the line of its ticks and its windows on the line of the row (a capped window ends where its mark starts, centred on the line), LevelMeter's pips and caption, PathTree's rows
 //               (tiled, indented by the step, guides the height of the row, trails at one edge, words on one baseline), Matrix's cells (centred, rows as high as a row, the names kept in view when it scrolls), SensitiveValue's button (it stays where
 //               it was when the value is shown, and the value does not leave its place)
+//               and SensitiveValue in the rows of a DataTable of thirty rows, scrolled to its start, middle and end, covered and shown: every row is the table's row height and stands where the table puts it, the table is as tall as its rows, and a shown value is one line
 //   commands    DataTable/CommandsInReach at 1440, 1280 and 1024 wide, wider than its two cells: the identity pinned at the start and the commands at the end, the commands whole inside the region, an edge line on them, the scroll padding the pinned columns cover, both pins held at their edges once the region has scrolled, the scroll left alone when the region takes the focus, and a focused control moved clear of both
 // Exit code 1 when anything outside KNOWN_DEVIATIONS differs.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -1129,6 +1130,137 @@ async function containerPartsV2(page, where) {
   }
 }
 
+// SensitiveValue in the rows of a DataTable: a row is as high as the table says whatever a cell holds, because the virtualizer places the rows by that height and a row that is taller drifts out of place (review of
+// plugin #370, P2: a covered part was 24 px and the cell's padding made the row 32; a shown value of several lines grew the row to ~120). Read on a table of thirty rows that scrolls, scrolled to the start, the middle
+// and the end, with values covered and then shown: every mounted row is exactly the table's row height (the one of DataTable/Default), the row of index i stands at the header and i rows from the table's top, the table is
+// as tall as its rows say, and a shown value is one line that ends inside its cell.
+async function sensitiveInTable(page, where) {
+  const near = (a, b, within) => Math.abs(a - b) <= within;
+  const example = 'SensitiveValue/InTable';
+  const reference = await page.locator('[data-example="DataTable/Default"] tbody > tr:not([aria-hidden])').first().evaluate((row) => row.getBoundingClientRect().height);
+  if (!near(reference, 24, 0.5)) fail(where, `DataTable/Default: a row is ${reference} px high, expected 24`);
+  const region = page.locator(`[data-example="${example}"] [role="region"]`);
+  await region.waitFor({ timeout: 4000 });
+  await region.scrollIntoViewIfNeeded();
+  const read = () =>
+    region.evaluate((el) => {
+      const table = el.querySelector('table').getBoundingClientRect();
+      const head = el.querySelector('thead').getBoundingClientRect().height;
+      const rows = [...el.querySelectorAll('tbody > tr:not([aria-hidden])')].map((row) => {
+        const box = row.getBoundingClientRect();
+        const cell = row.lastElementChild.getBoundingClientRect();
+        const value = row.querySelector('[data-ov-part="sensitive-value"]');
+        const field = row.querySelector('[data-ov-part="value"]');
+        const fieldBox = field === null ? undefined : field.getBoundingClientRect();
+        return {
+          index: Number(row.dataset.ovIndex),
+          offset: box.top - table.top,
+          height: box.height,
+          cell: cell.height,
+          value: value === null ? undefined : value.getBoundingClientRect().height,
+          shown: value !== null && value.dataset.ovState === 'revealed',
+          field: fieldBox === undefined ? undefined : { height: fieldBox.height, right: fieldBox.right, cellRight: cell.right, wraps: field.scrollHeight > field.clientHeight + 1 },
+        };
+      });
+      return { scrollTop: el.scrollTop, scrollHeight: el.scrollHeight, head, rows };
+    });
+  const check = (state, at) => async () => {
+    const seen = await read();
+    const label = `${example}, ${state}, scrolled to ${at}`;
+    if (seen.rows.length === 0) return fail(where, `${label}: no row is mounted`);
+    for (const row of seen.rows) {
+      if (!near(row.height, reference, 0.5)) fail(where, `${label}: row ${row.index} is ${row.height} px high, the table's row is ${reference}`);
+      if (!near(row.offset, seen.head + row.index * reference, 0.5)) fail(where, `${label}: row ${row.index} stands ${row.offset} px under the table's top, its place is ${seen.head + row.index * reference}`);
+      if (row.value === undefined) fail(where, `${label}: row ${row.index} holds no SensitiveValue`);
+      else if (row.value > reference + 0.5) fail(where, `${label}: the value of row ${row.index} is ${row.value} px high, past the row's ${reference}`);
+    }
+    if (!near(seen.scrollHeight, seen.head + 30 * reference, 1)) fail(where, `${label}: the table is ${seen.scrollHeight} px tall, its 30 rows and header make ${seen.head + 30 * reference}`);
+    for (const row of seen.rows.filter((one) => one.shown)) {
+      if (row.field === undefined) fail(where, `${label}: row ${row.index} is shown with no field`);
+      else {
+        if (!near(row.field.height, reference, 0.5)) fail(where, `${label}: the value of row ${row.index} is ${row.field.height} px high, expected one line (${reference})`);
+        if (row.field.wraps) fail(where, `${label}: the value of row ${row.index} wraps or scrolls: a table shows one line`);
+        if (row.field.right > row.field.cellRight + 0.5) fail(where, `${label}: the value of row ${row.index} ends at ${row.field.right}, past its cell's ${row.field.cellRight}`);
+      }
+    }
+    return undefined;
+  };
+  const scrollTo = async (top) => {
+    await region.evaluate((el, to) => {
+      el.scrollTop = to;
+    }, top);
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.waitForTimeout(100);
+  };
+  const reveal = async (state) => {
+    const { rows, scrollTop } = await read();
+    const first = Math.floor(scrollTop / reference) + 2;
+    for (const index of [first, first + 1]) {
+      const row = region.locator(`tbody > tr[data-ov-index="${index}"]`);
+      if ((await row.count()) === 0) { fail(where, `${example}, ${state}: row ${index} is not mounted (rows ${rows.map((one) => one.index).join(',')})`); continue; }
+      await row.getByRole('button', { name: /^Reveal / }).click();
+      await row.locator('[data-ov-part="sensitive-value"][data-ov-state="revealed"]').waitFor({ timeout: 4000 });
+    }
+  };
+  const { scrollHeight } = await read();
+  const bottom = scrollHeight - (await region.evaluate((el) => el.clientHeight));
+  const places = [['the start', 0], ['the middle', 15 * reference + 7], ['the end', bottom]];
+  for (const [at, top] of places) {
+    await scrollTo(top);
+    await check('covered', at)();
+  }
+  for (const [at, top] of places) {
+    await scrollTo(top);
+    await reveal(at);
+    await check('shown', at)();
+  }
+
+  // The focus ring of the part's controls is whole in a row: a cell of a flexible column clips (`overflow: hidden`), and in a row as tall as its button the ring (2 px, 2 px off the button) was cut to two vertical bars (WebKit, plugin #370).
+  // The controls are reached by Tab, as a keyboard reaches them, so that the ring is the one `:focus-visible` draws; the ring's box must lie inside every ancestor of the control, up to the region, that clips what it overflows.
+  await scrollTo(0);
+  const row = region.locator('tbody > tr[data-ov-index="4"]');
+  await row.getByRole('button', { name: /^Reveal / }).click();
+  await row.locator('[data-ov-part="sensitive-value"][data-ov-state="revealed"]').waitFor({ timeout: 4000 });
+  // The sequential starting point is the button before the row's: the next Tab stops are the row's own, in the order of the keyboard.
+  await region.locator('tbody > tr[data-ov-index="3"]').getByRole('button').first().focus();
+  const rings = [];
+  for (let press = 0; press < 80 && rings.length < 3; press += 1) {
+    // WebKit on macOS leaves buttons out of the Tab order unless the system asks for it; Alt+Tab reaches them.
+    await page.keyboard.press(where.startsWith('webkit') ? 'Alt+Tab' : 'Tab');
+    const ring = await page.evaluate(() => {
+      const el = document.activeElement;
+      const own = el.closest('tr[data-ov-index="4"]');
+      if (own === null) return undefined;
+      const region = el.closest('[role="region"]');
+      const style = getComputedStyle(el);
+      const grow = el.matches(':focus-visible') ? parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth) : undefined;
+      const box = el.getBoundingClientRect();
+      const clipped = [];
+      for (let node = el.parentElement; node !== null && node !== region; node = node.parentElement) {
+        const at = getComputedStyle(node);
+        const x = at.overflowX !== 'visible';
+        const y = at.overflowY !== 'visible';
+        if (!x && !y) continue;
+        const edge = node.getBoundingClientRect();
+        clipped.push({ node: node.tagName.toLowerCase() + (node.className ? '.' + String(node.className).split(' ')[0] : ''), x, y, left: edge.left + node.clientLeft, right: edge.left + node.clientLeft + node.clientWidth, top: edge.top + node.clientTop, bottom: edge.top + node.clientTop + node.clientHeight });
+      }
+      return { name: el.getAttribute('aria-label') ?? el.tagName, grow, box: { left: box.left, right: box.right, top: box.top, bottom: box.bottom }, clipped, inside: el.closest('[data-ov-part="sensitive-value"]') !== null };
+    });
+    if (ring === undefined) { if (rings.length > 0) break; else continue; }
+    rings.push(ring);
+  }
+  if (rings.length !== 3) fail(where, `${example}: Tab reached ${rings.length} of the 3 controls of a shown value (Hide, the field, Copy)`);
+  for (const ring of rings) {
+    if (ring.grow === undefined) { fail(where, `${example}: ${ring.name} has the focus from the keyboard and not :focus-visible`); continue; }
+    if (ring.name.startsWith('Hide') || ring.name.startsWith('Copy')) {
+      for (const clip of ring.clipped) {
+        const cut = [clip.x && ring.box.left - ring.grow < clip.left - 0.5 ? 'start' : '', clip.x && ring.box.right + ring.grow > clip.right + 0.5 ? 'end' : '', clip.y && ring.box.top - ring.grow < clip.top - 0.5 ? 'top' : '', clip.y && ring.box.bottom + ring.grow > clip.bottom + 0.5 ? 'bottom' : ''].filter(Boolean);
+        if (cut.length > 0) fail(where, `${example}: the focus ring of ${ring.name} is cut at its ${cut.join(', ')} by ${clip.node}`);
+      }
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 const dist = buildUiNext();
 const { server, partsUrl } = await serve(dist);
@@ -1148,6 +1280,7 @@ try {
         if (ONLY === 'container') {
           await containerParts(page, where);
           await containerPartsV2(page, where);
+          await sensitiveInTable(page, where);
         } else {
           await (ONLY === 'glyphs' ? glyphGeometry(page, where) : railGeometry(page, where));
         }
@@ -1165,6 +1298,7 @@ try {
       await railGeometry(page, where);
       await containerParts(page, where);
       await containerPartsV2(page, where);
+      await sensitiveInTable(page, where);
       if (viewportName === viewportNames[0]) {
         await lane(browser, partsUrl, engineName);
         await applied(browser, partsUrl, engineName);

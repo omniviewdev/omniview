@@ -1,4 +1,4 @@
-import { Button, SensitiveValue, Stack, Text } from '@omniviewdev/kit';
+import { Button, DataTable, SensitiveValue, Stack, Text, type DataTableColumn } from '@omniviewdev/kit';
 import { useState, type ReactNode } from 'react';
 import styles from './SensitiveValue.examples.module.css';
 
@@ -127,5 +127,31 @@ export const InRows = () => (
     <Row name="OLD_TOKEN">
       <SensitiveValue label="OLD_TOKEN" size={40} unavailable="No access to this value" resetKey="v1" />
     </Row>
+  </div>
+);
+
+type Entry = { readonly key: string; readonly name: string };
+
+const ENTRIES: readonly Entry[] = Array.from({ length: 30 }, (_, index) => ({ key: `entry-${String(index)}`, name: `SECRET_${String(index).padStart(2, '0')}` }));
+const getEntryKey = (entry: Entry) => entry.key;
+/** Some of the values are one long line, some are of several: a table shows either as one line, cut at the end of its column. */
+const valueOf = (entry: Entry) => (Number(entry.key.slice(6)) % 2 === 0 ? `${entry.name}-${'0123456789abcdef'.repeat(12)}` : `${entry.name}\n-----BEGIN KEY-----\n${'MIIBszCCAVmgAwIBAgIU'.repeat(4)}\n-----END KEY-----`);
+
+// A column list keeps its identity: it is built once, outside the component.
+const entryColumns: ReadonlyArray<DataTableColumn<Entry>> = [
+  { id: 'name', header: 'Name', fit: 'id', text: (entry) => entry.name, cell: (entry) => entry.name },
+  {
+    id: 'value',
+    header: 'Value',
+    fit: 'flex',
+    text: () => '••••••••  32 B',
+    cell: (entry) => <SensitiveValue label={entry.name} size={32} mono reveal={later(valueOf(entry), 50)} resetKey={entry.key} />,
+  },
+];
+
+/** Values in the rows of a table of thirty rows that scrolls: a covered value and a shown one are as high as the row (24 px), so that the rows stay where the table puts them, and a shown value is one line cut at the end of its column, whatever it holds (Copy has all of it). */
+export const InTable = () => (
+  <div className={styles.table}>
+    <DataTable label="Secrets" rows={ENTRIES} getRowKey={getEntryKey} columns={entryColumns} maxHeight={240} />
   </div>
 );

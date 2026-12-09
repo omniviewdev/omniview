@@ -98,8 +98,17 @@ describe('a header with no word to show', () => {
 });
 
 describe('a cell that holds a command (base.css 1317, 1612-1615: it gives back its block padding, so the row keeps its height)', () => {
-  it('takes no block padding when a button is what it holds', () => {
+  it('takes no block padding when a button or a SensitiveValue is what it holds', () => {
     expect(rule('.cell:has(> button)')).toMatchObject({ 'padding-block': '0' });
+    expect(rule('.cell:has(> [data-ov-part=\'sensitive-value\'])')).toMatchObject({ 'padding-block': '0' });
+  });
+
+  it('shows a value that is shown (SensitiveValue) as one line, cut with an ellipsis: a row is as tall as the table says', () => {
+    expect(rule('.cell [data-ov-part=\'sensitive-value\'] [data-ov-part=\'value\']')).toMatchObject({ 'max-block-size': 'none', 'overflow-y': 'hidden', 'text-overflow': 'ellipsis', 'white-space': 'nowrap' });
+  });
+
+  it('does not clip a cell that holds a SensitiveValue: the focus ring of its controls is whole in a row as tall as its button', () => {
+    expect(rule('.cell[data-ov-flexible]:has(> [data-ov-part=\'sensitive-value\'])')).toMatchObject({ overflow: 'visible' });
   });
 
   it('keeps the 24 px command centred in the cell, as the mock does', () => {
