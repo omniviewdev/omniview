@@ -242,7 +242,9 @@ describe('the interests a window takes at the host', () => {
     const host = rig();
     const stop = host.follower.onChange(undefined, () => undefined, { data: true });
     await settle();
-    expect([...host.granted.values()]).toEqual([{ target: { pluginID: '', route: { connection: '' } }, data: false, load: 'load-1', replaces: '' }]);
+    const [request] = [...host.granted.values()];
+    expect(request, 'the request names no connection, and so has no target at all').toEqual({ data: false, load: 'load-1', replaces: '' });
+    expect(JSON.stringify(request), 'a route is decoded as a route of the host, which has a connection: an empty one is refused before the call is made').not.toContain('route');
     stop();
   });
 

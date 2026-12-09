@@ -52,7 +52,11 @@ export type GraphHistoryPromptness = 'live' | 'economy' | '';
 
 /** What a window asks the host to tell it of (`GraphHistoryClient.Subscribe`): the changes of one connection's history, or, naming none, the recording and the record of every connection. */
 export type GraphHistorySubscribeRequest = {
-  readonly target: GraphHistoryTarget;
+  /**
+   * The connection. Left out by a window that follows the recording and the record of every connection: a route is decoded as a route of the host, which has a connection, so `route: { connection: '' }` is refused as an invalid request before the call is made
+   * (see `GraphHistoryInfoRequest`).
+   */
+  readonly target?: GraphHistoryTarget;
   /** The window reads the history of the connection, so it is told when what a read returns changed. Refused without a connection. */
   readonly data: boolean;
   /** The page load that asks: an identifier the page made when it loaded. The host lets go of the interests of a load together. */

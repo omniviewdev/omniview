@@ -12,7 +12,9 @@ import (
 // GraphHistorySubscribeRequest says what a window asks to be told of, and by which page load: see [GraphHistoryService.Subscribe].
 type GraphHistorySubscribeRequest struct {
 	// Target names the connection whose changes the window wants to hear of. It names none for a window that follows the recording and the
-	// record of every connection, as the settings of the history do: such a window never hears data.
+	// record of every connection, as the settings of the history do: such a window never hears data, and its request leaves the target out. A
+	// route is decoded as a route of the host, which has a connection, so `route: { connection: "" }` is refused as an invalid request before the
+	// call is made, as it is for [GraphHistoryInfoRequest].
 	Target GraphHistoryTarget `json:"target"`
 	// Data says that the window reads the history of the connection, and so wants to hear when what a read returns changed. Without it the
 	// window hears only what Info and the host's record of the connection say. It needs a connection.

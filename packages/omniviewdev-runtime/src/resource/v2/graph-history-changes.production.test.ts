@@ -154,6 +154,16 @@ describe('the follower a page makes', () => {
     stop();
   });
 
+  it('asks for the recording and the record of every connection in the shape the host decodes: no target, not an empty route', async () => {
+    const page = await follower();
+    stops.push(page.onChange(undefined, () => undefined));
+    await drain();
+    expect(wails.asked).toHaveLength(1);
+    const [request] = wails.asked as [{ readonly load: string }];
+    expect(JSON.parse(JSON.stringify(request)) as unknown).toEqual({ data: false, load: request.load, replaces: '' });
+    expect(request.load, 'the page load is named by an identifier the page made').toMatch(/^[0-9a-f-]{36}$/u);
+  });
+
   it('says that it cannot tell a page, and draws it not live, when the platform refuses a turn of the event loop', async () => {
     vi.stubGlobal('queueMicrotask', () => {
       throw new TypeError('Illegal invocation');

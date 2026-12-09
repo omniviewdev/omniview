@@ -349,6 +349,12 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     }, wait);
   };
 
+  /** What the host is asked: the connection the entry follows and, for the page that follows every connection, none. The request leaves `target` out for that: a route is decoded as a route of the host, which has a connection, so `route: { connection: '' }` is refused as an invalid request before the call is made. */
+  const requestFor = (entry: Entry, data: boolean): GraphHistorySubscribeRequest =>
+    entry.target === undefined
+      ? { data, load: deps.load, replaces: '' }
+      : { target: { pluginID: entry.target.pluginID, route: { connection: entry.target.connectionID } }, data, load: deps.load, replaces: '' };
+
   /** Makes the host's interest what the page asks: one with data when a page reads, and one at all while a page follows. */
   const reconcile = (entry: Entry): void => {
     if (released || entry.listeners.size === 0) {
@@ -365,7 +371,7 @@ export function createGraphHistoryFollower(deps: GraphHistoryFollowerDeps): Grap
     entry.retry = undefined;
     const next: Interest = { data, dead: false };
     entry.taking = next;
-    deps.subscribe({ target: { pluginID: entry.target?.pluginID ?? '', route: { connection: entry.target?.connectionID ?? '' } }, data, load: deps.load, replaces: '' }).then(
+    deps.subscribe(requestFor(entry, data)).then(
       (id) => {
         if (next.dead || entry.taking !== next) {
           letGo(id);
