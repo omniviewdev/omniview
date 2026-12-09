@@ -344,7 +344,7 @@ func TestAStartIsRefusedAsUnavailableWhenTheIssuerIsNotLoaded(t *testing.T) {
 	require.Empty(t, ic.calls(), "and no issuer was asked for anything")
 }
 
-func TestAStartIsRefusedAsUnauthorizedWhenTheIssuerNoLongerDeclaresWhatTheRecipeNames(t *testing.T) {
+func TestAStartIsRefusedAsACredentialThatCannotBeUsedWhenTheIssuerNoLongerDeclaresWhatTheRecipeNames(t *testing.T) {
 	ic := newIssuedChain(t)
 	view, err := ic.records.OwnerView(t.Context(), credentialPluginID)
 	require.NoError(t, err)
@@ -355,7 +355,7 @@ func TestAStartIsRefusedAsUnauthorizedWhenTheIssuerNoLongerDeclaresWhatTheRecipe
 	}))
 	ic.set("conn-1", id)
 
-	requireCode(t, "UNAUTHORIZED", ic.start("conn-1"))
+	requireCode(t, "CREDENTIAL_UNUSABLE", ic.start("conn-1"))
 
 	require.Empty(t, ic.calls())
 }

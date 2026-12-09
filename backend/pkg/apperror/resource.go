@@ -51,6 +51,14 @@ const CodeCredentialTargetMismatch = "CREDENTIAL_TARGET_MISMATCH" //nolint:gosec
 // the words of the class do not suggest it. They are the host's own, and say nothing of the servers.
 const CodeCredentialAudienceMismatch = "CREDENTIAL_AUDIENCE_MISMATCH" //nolint:gosec // G101: the name of an error class, not a credential.
 
+// CodeCredentialUnusable is the class of a connection start that fails because a credential of the connection cannot be served as it
+// is, and no start of the plugin ends that: the credential's issuer refused for good, an input that the credential is made from is gone
+// or was rejected, the issuer needs a person's sign-in or access of its own, no credential is configured under the id that the connection
+// is bound to, or the keychain that holds it is locked. It is told apart from a plugin's own UNAUTHORIZED, which asks the person to sign
+// in to the connection and is not the answer to any of these. The words of the class are the host's own, and name no cause: the
+// Credentials page says which it is, for the credential.
+const CodeCredentialUnusable = "CREDENTIAL_UNUSABLE" //nolint:gosec // G101: the name of an error class, not a credential.
+
 type resourceClass struct {
 	uri      string
 	status   int
@@ -127,6 +135,12 @@ func classifyResource(code string) (string, resourceClass) {
 			"This connection now points at a different server than the one its credential was approved for, so the credential was not " +
 				"sent. If the new server is the one you want, bind the credential to the connection again to approve it.",
 		}
+	case CodeCredentialUnusable:
+		c = resourceClass{
+			TypeCredentialStoreUnavailable, 424, "none", "Credential can't be used",
+			"A credential for this connection can't be used now, so the connection was not started. The Credentials page says why " +
+				"and what to do about it.",
+		}
 	case CodeCredentialAudienceMismatch:
 		c = resourceClass{
 			TypeCredentialStoreUnavailable, 424, "none", "Credential not valid for this server",
@@ -188,8 +202,8 @@ func codeFromType(e *AppError) string {
 // show provider text the provider's own sentence replaces the class's, after
 // PublicText has cleaned it, and the class's stays when there is none or it is
 // refused. FORBIDDEN, UNAUTHORIZED, INTERNAL, PROVIDER_ERROR, CANCELLED, CREDENTIAL_STORE_UNREADABLE, CREDENTIAL_RECORD_DAMAGED,
-// CREDENTIAL_REMOVAL_LIST_UNUSABLE, CREDENTIAL_ISSUER_UNAVAILABLE, CREDENTIAL_TARGET_MISMATCH and CREDENTIAL_AUDIENCE_MISMATCH always use
-// the class's text.
+// CREDENTIAL_REMOVAL_LIST_UNUSABLE, CREDENTIAL_ISSUER_UNAVAILABLE, CREDENTIAL_UNUSABLE, CREDENTIAL_TARGET_MISMATCH and
+// CREDENTIAL_AUDIENCE_MISMATCH always use the class's text.
 func ForResource(err error, requestID string) *AppError {
 	if err == nil {
 		return nil
@@ -293,7 +307,7 @@ func providerSentence(roe *resource.ResourceOperationError) string {
 func classTextOnly(code string) bool {
 	switch code {
 	case "FORBIDDEN", "UNAUTHORIZED", "INTERNAL", "PROVIDER_ERROR", "CANCELLED", CodeCredentialStoreUnreadable, CodeCredentialRecordDamaged,
-		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable, CodeCredentialTargetMismatch, CodeCredentialAudienceMismatch:
+		CodeCredentialRemovalListUnusable, CodeCredentialIssuerUnavailable, CodeCredentialUnusable, CodeCredentialTargetMismatch, CodeCredentialAudienceMismatch:
 		return true
 	}
 	return false

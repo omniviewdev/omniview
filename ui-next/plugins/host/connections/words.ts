@@ -110,6 +110,7 @@ const CREDENTIAL_REFUSALS: Readonly<Record<string, string>> = {
   CREDENTIAL_AUDIENCE_MISMATCH: 'Its credential is not valid for this server.',
   CREDENTIAL_ISSUER_UNAVAILABLE: 'The plugin that issues its credential is not running.',
   CREDENTIAL_RECORD_DAMAGED: 'A record of its credential is damaged.',
+  CREDENTIAL_UNUSABLE: 'Its credential can\'t be used now.',
   CREDENTIAL_STORE_UNREADABLE: 'The credential store can\'t be read now.',
   CREDENTIAL_REMOVAL_LIST_UNUSABLE: 'Its credentials are unavailable for now.',
 };

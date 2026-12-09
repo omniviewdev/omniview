@@ -161,7 +161,7 @@ func TestAUserCarriesACredentialFromEntryToARunningConnectionThroughTheService(t
 	require.NoError(t, err)
 	require.Equal(t, []CredentialBindingView{{Plugin: plugin, Connection: conn, Slot: api, Credential: first.ID, Exists: false, Status: ""}}, views,
 		"a binding of a credential that is gone is listed, and says so")
-	requireCode(t, "UNAUTHORIZED", c.start(conn))
+	requireCode(t, "CREDENTIAL_UNUSABLE", c.start(conn))
 
 	result, err = c.svc.ClearCredentialBinding(ctx, plugin, conn, api, BindingApplyModeNextStart)
 	require.NoError(t, err)

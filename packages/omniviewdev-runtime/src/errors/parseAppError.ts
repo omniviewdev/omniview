@@ -33,6 +33,7 @@ const resourceCodes: Record<string, readonly [string, number, AppError['recovery
   CREDENTIAL_RECORD_DAMAGED: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   CREDENTIAL_REMOVAL_LIST_UNUSABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   CREDENTIAL_ISSUER_UNAVAILABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'reconnect'],
+  CREDENTIAL_UNUSABLE: [ErrorTypes.CREDENTIAL_STORE_UNAVAILABLE, 424, 'none'],
   INTERNAL: [ErrorTypes.INTERNAL, 500, 'none'],
 };
 
@@ -60,6 +61,11 @@ const hostCredentialWords: Record<string, { readonly title: string; readonly det
     title: 'Credential issuer unavailable',
     detail:
       'The plugin that issues a credential for this connection is not running, so the credential is unavailable until it is. Check that the plugin is installed and enabled, then connect again.',
+  },
+  CREDENTIAL_UNUSABLE: {
+    title: "Credential can't be used",
+    detail:
+      "A credential for this connection can't be used now, so the connection was not started. The Credentials page says why and what to do about it.",
   },
 };
 

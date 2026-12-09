@@ -1447,7 +1447,11 @@ func (r *credentialRouter) audienceOf(who credentialhost.Requester, id credentia
 // the call finished) has no audience that can be told, and is given back as well: the plugin's next call finds the lease that is served.
 func (r *credentialRouter) Lease(ctx context.Context, who credentialhost.Requester, id credentialhost.CredentialID) (credential.Lease, error) {
 	lease, err := r.sourceOf(id).Lease(ctx, who, id)
-	if err != nil || r.pins == nil || who.Input {
+	if err != nil {
+		r.noteUnusable(who, err)
+		return lease, err
+	}
+	if r.pins == nil || who.Input {
 		return lease, err
 	}
 	audience, known := r.audienceOf(who, id, lease.Revision)
@@ -1495,5 +1499,17 @@ func (r *credentialRouter) Subscribe(
 			return credential.Replacement{}, nil, err
 		}
 	}
-	return r.sourceOf(id).Subscribe(ctx, who, id, notify)
+	replacement, stop, err := r.sourceOf(id).Subscribe(ctx, who, id, notify)
+	if err != nil {
+		r.noteUnusable(who, err)
+	}
+	return replacement, stop, err
+}
+
+// noteUnusable notes, for the start that the use fails, that the credential could not be served for a reason that no start of the plugin
+// ends (credential_unusable.go). An input's read is no use of a binding, and a router with no table has none to note it in.
+func (r *credentialRouter) noteUnusable(who credentialhost.Requester, err error) {
+	if r.pins != nil && !who.Input && unusableLeaseFailure(err) {
+		r.pins.noteUnusable(who)
+	}
 }

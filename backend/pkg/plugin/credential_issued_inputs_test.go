@@ -938,7 +938,7 @@ func TestAStartIsRefusedForARecipeWhoseInputsTheIssuerRenamedAndAdmittedForOneTh
 	f.set(bindingPluginA, renamed, api, recipe("ARECIPEOFTHENAMEBEFORE", "session"))
 	f.set(bindingPluginA, current, api, recipe("ARECIPEOFTHENAMENOW", "login"))
 
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, renamed, 0),
+	require.Equal(t, resource.ErrCredentialUnusable, f.attach(bindingPluginA, renamed, 0),
 		"the issuer declares login, and the recipe names session: one input each, and not the same")
 	require.NoError(t, f.attach(bindingPluginA, current, 0), "a recipe that names the input that the issuer declares is admitted")
 }

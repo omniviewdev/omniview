@@ -970,6 +970,6 @@ func TestAStartIsRefusedForARecipeOfAnIssuerThatWasUninstalledWhileTheStoreCould
 	f.custody = restore()
 	f.held = f.open(t.Context())
 
-	require.Equal(t, resource.ErrCredentialRequired, f.attach(bindingPluginA, one, 1), "the recipe that the old plugin's issuer made is gone")
+	require.Equal(t, resource.ErrCredentialUnusable, f.attach(bindingPluginA, one, 1), "the recipe that the old plugin's issuer made is gone")
 	require.Empty(t, owedOnDisk(t, f.cf.svc.Root()), "and the erasure was made")
 }

@@ -611,7 +611,8 @@ func (pm *pluginManager) BindsCredentialSources(pluginID, connectionID string) b
 // A connection that was removed in this run, whose removal of its record of bindings the credential records still owe, has the removal
 // made first, and is refused, as for a store that cannot be read, where it cannot be (ForgetCredentialBindings).
 // A connection that is bound to a recipe whose issuer plugin is not running is refused as resource.ErrCredentialIssuerUnavailable,
-// and one whose issuer no longer declares what the recipe was made for as resource.ErrCredentialRequired (credential_issued.go).
+// and one whose issuer no longer declares what the recipe was made for as resource.ErrCredentialUnusable, as is a credential that the
+// connection is bound to that is gone, is not the plugin's, or is of a type that its slot no longer takes (credential_issued.go).
 func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, connectionID string) error {
 	// Not a person's request: it never prompts, and the start is refused as it is for a locked store (see CredentialRecords).
 	ctx = keycustody.WithoutPrompts(ctx)
@@ -687,7 +688,7 @@ func (pm *pluginManager) LoadCredentialBindings(ctx context.Context, pluginID, c
 			}
 			return resource.ErrCredentialStoreUnreadable
 		case !admitted:
-			return resource.ErrCredentialRequired
+			return resource.ErrCredentialUnusable
 		}
 		return nil
 	})
